@@ -555,6 +555,26 @@ describe('the turns of the AI', () => {
       await withTransaction(pool, (tx) => turns.handedOverIn(tx, conversationId));
       expect(await conversationOf(conversationId)).toMatchObject({ aiDueAt: null, aiFailures: 0 });
     });
+
+    it('tries again as many times as `ai.failuresBeforeHandoff` says (stage 10, part 11)', async () => {
+      const { conversationId } = await due();
+      const first = await taken(conversationId);
+
+      expect(await turns.fail(first, new Date(Date.now() + 10_000), 3)).toBe(1);
+      await db
+        .update(conversations)
+        .set({ aiDueAt: new Date(Date.now() - 100) })
+        .where(eq(conversations.id, conversationId));
+      const second = await taken(conversationId);
+      const retryAt = new Date(Date.now() + 10_000);
+
+      // The second failure of three is retried; with the default of two it would not be.
+      expect(await turns.fail(second, retryAt, 3)).toBe(2);
+      expect(await conversationOf(conversationId)).toMatchObject({
+        aiDueAt: retryAt,
+        aiFailures: 2,
+      });
+    });
   });
 
   it('starts no turn of a conversation that is gone', async () => {

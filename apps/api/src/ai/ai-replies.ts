@@ -9,15 +9,11 @@ import { instagramPlain } from '../channels/instagram/instagram-plain.js';
 import { OutgoingMessages, type QueueOutcome } from '../channels/outgoing-messages.js';
 import { describeError } from '../conversations/data-error.js';
 import type { AiHandoff } from '../conversations/system-notes.js';
+import { settingOf } from '../settings/setting-value.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { AiRunLog } from './ai-run-log.js';
 import { AiTurn, AiTurnError, type AiTurnReply } from './ai-turn.js';
-import {
-  AI_FAILURES_BEFORE_HANDOFF,
-  AiTurns,
-  marksForManager,
-  type TakenTurn,
-} from './ai-turns.js';
+import { AiTurns, marksForManager, type TakenTurn } from './ai-turns.js';
 import { MODEL_CLIENT, type ModelClient, NoKeyModelClient } from './model-client.js';
 import { PromptsStore } from './prompts-store.js';
 
@@ -345,9 +341,12 @@ export class AiReplies implements BeforeApplicationShutdown {
         ? error.code
         : 'internal';
     const handoff = error instanceof AiTurnError ? error.handoff : null;
+    // The failures in a row before a manager (stage 10, part 11).
+    const limit = await settingOf(this.settings, 'ai.failuresBeforeHandoff');
     const failures = await this.turns.fail(
       turn,
       handoff === null ? new Date(Date.now() + AI_RETRY_DELAY_MS) : null,
+      limit,
     );
     if (failures === null) {
       this.logger.warn(fields, 'AI turn lost');
@@ -363,7 +362,7 @@ export class AiReplies implements BeforeApplicationShutdown {
       },
       'AI turn failed',
     );
-    if (handoff === null && failures < AI_FAILURES_BEFORE_HANDOFF) {
+    if (handoff === null && failures < limit) {
       await this.#show(gateway, turn, ['paused']);
       return { outcome: 'retry' };
     }

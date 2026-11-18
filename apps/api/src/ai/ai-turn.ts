@@ -155,7 +155,7 @@ export class AiTurn {
     @Inject(AiContextBuilder) private readonly context: Pick<AiContextBuilder, 'build'>,
     @Inject(AiTools)
     private readonly tools: Pick<AiTools, 'definitions' | 'call'> &
-      Partial<Pick<AiTools, 'settleChoice'>>,
+      Partial<Pick<AiTools, 'settleChoice' | 'definitionsNow'>>,
     @Inject(AiRunLog) private readonly runs: AiTurnRunLog,
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
     @InjectPinoLogger(AiTurn.name) private readonly logger: AiTurnLogger,
@@ -229,6 +229,8 @@ export class AiTurn {
         return await fail(new AiTurnError('no_customer_message', 'failed', runId));
       }
       const input: ResponseInputItem[] = [...context.input];
+      // The tools with the city and the stars of the settings (stage 10, part 11).
+      const tools = (await this.tools.definitionsNow?.()) ?? this.tools.definitions;
       for (let step = 1; step <= maxSteps; step += 1) {
         const last = step === maxSteps;
         // The limit is checked before every request after the first (the take checked the first):
@@ -242,7 +244,15 @@ export class AiTurn {
         let response: ModelResponse;
         try {
           response = await this.model.respond(
-            this.#request(model, effort, context, input, last, toolContext.choice !== undefined),
+            this.#request(
+              model,
+              effort,
+              context,
+              input,
+              last,
+              toolContext.choice !== undefined,
+              tools,
+            ),
             options.signal,
           );
         } catch (error) {
@@ -408,12 +418,13 @@ export class AiTurn {
     input: readonly ResponseInputItem[],
     last: boolean,
     choose: boolean,
+    tools: AiTools['definitions'],
   ): ModelRequest {
     return {
       model: model.id,
       instructions: context.instructions,
       input: [...input],
-      tools: [...this.tools.definitions],
+      tools: [...tools],
       tool_choice: last ? 'none' : choose ? { type: 'function', name: CHOOSE_OFFERS } : 'auto',
       parallel_tool_calls: false,
       reasoning: { effort },

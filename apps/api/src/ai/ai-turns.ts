@@ -1,3 +1,4 @@
+import { SETTINGS } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import type pg from 'pg';
@@ -46,7 +47,7 @@ export const RESTRICTED_WAIT_MS = 10 * 60_000;
  */
 export const MEDIA_WAIT_STEP_MS = 2_000;
 /** Failed turns in a row after which the conversation goes to a manager (spec, sections 7 and 10). */
-export const AI_FAILURES_BEFORE_HANDOFF = 2;
+export const AI_FAILURES_BEFORE_HANDOFF = SETTINGS['ai.failuresBeforeHandoff'].default;
 
 /**
  * Why a turn does not start: `missing` — no such conversation; `not_ai` — a manager answers it;
@@ -653,13 +654,15 @@ export class AiTurns {
 
   /**
    * The turn failed (spec, sections 7, 10 and 11): `failed`, and one failure more in a row. Below
-   * AI_FAILURES_BEFORE_HANDOFF, with `retryAt`, it is due again then, with its job; the caller hands
+   * `failuresBeforeHandoff` (`ai.failuresBeforeHandoff`; none — AI_FAILURES_BEFORE_HANDOFF), with
+   * `retryAt`, it is due again then, with its job; the caller hands
    * the conversation to a manager otherwise. The failures in a row now; null when the turn is no
    * longer running.
    */
   async fail(
     turn: Pick<TakenTurn, 'id' | 'conversationId'>,
     retryAt: Date | null,
+    failuresBeforeHandoff: number = AI_FAILURES_BEFORE_HANDOFF,
   ): Promise<number | null> {
     return withoutCustomerData('fail a turn of the AI', () =>
       withTransaction(this.pool, async (tx) => {
@@ -680,7 +683,7 @@ export class AiTurns {
           .where(eq(conversations.id, turn.conversationId))
           .returning({ failures: conversations.aiFailures });
         if (counted === undefined) return null;
-        if (retryAt !== null && counted.failures < AI_FAILURES_BEFORE_HANDOFF) {
+        if (retryAt !== null && counted.failures < failuresBeforeHandoff) {
           await this.#dueAgain(tx, turn.conversationId, retryAt);
         }
         return counted.failures;

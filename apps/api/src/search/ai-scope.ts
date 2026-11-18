@@ -1,4 +1,5 @@
 import {
+  type DirectionName,
   MEAL_CLASSES,
   type MealClass,
   namesByCommas,
@@ -230,6 +231,18 @@ export function namesAgree(one: string, other: string): boolean {
   const keys = (name: string) => [squash(loose(name)), squash(latinKey(name))];
   const [a, b] = [keys(one), keys(other)];
   return a.some((key, at) => key !== '' && key === b[at]);
+}
+
+/**
+ * The name of the place `name` of a supplier for the customer (stage 10, part 11:
+ * `search.directionNames`): the customer's of the first pair whose name of the supplier is it
+ * (namesAgree: «ALANIA» is «Alania»); undefined — none.
+ */
+export function customerPlaceName(
+  names: readonly DirectionName[],
+  name: string,
+): string | undefined {
+  return names.find((one) => namesAgree(one.supplier, name))?.customer;
 }
 
 /**
