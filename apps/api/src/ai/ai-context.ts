@@ -138,6 +138,8 @@ export function systemPromptKeys(channel: Channel): readonly PromptKey[] {
   return [
     'system.role',
     'system.sales',
+    // Stage 10, part 12: when to hand a conversation over, after the sales it ends.
+    'system.handoff',
     'system.style',
     `system.channel.${channel}`,
     'system.agency',
