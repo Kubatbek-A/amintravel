@@ -59,12 +59,13 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 57 });
+    expect(result).toEqual({ applied: 58 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
     );
     expect(tables.map((row) => row.tablename)).toEqual([
+      'ai_eval_runs',
       'ai_runs',
       'ai_test_turns',
       'ai_turns',
@@ -190,7 +191,7 @@ describe('runMigrations', () => {
       { key: 'system.sales', version: 4, active: true },
       { key: 'system.style', version: 1, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '57' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '58' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -236,7 +237,7 @@ describe('runMigrations', () => {
     await query(url, 'DROP TRIGGER managers_set_updated_at ON managers');
     await query(
       url,
-      'DROP TABLE saved_deal_filters, customer_tags, customer_notes, deal_events, prompts, ai_test_turns, tool_calls, ai_runs, ai_turns, conversation_offers, lead_events, leads, deals',
+      'DROP TABLE saved_deal_filters, customer_tags, customer_notes, deal_events, prompts, ai_eval_runs, ai_test_turns, tool_calls, ai_runs, ai_turns, conversation_offers, lead_events, leads, deals',
     );
     await query(url, 'DROP TABLE login_attempts');
     await query(url, 'DROP TABLE settings, settings_history');
@@ -335,7 +336,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '57' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '58' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -366,8 +367,8 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 57 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '57' }]);
+    expect(results).toEqual([{ applied: 58 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '58' }]);
   });
 
   it('brings a catalog of 0053 to the regions of its towns, empty until the next sync (stage 10, part 3)', async () => {
@@ -383,8 +384,9 @@ describe('runMigrations', () => {
       "INSERT INTO supplier_resorts (supplier_id, external_id, country_external_id, name) SELECT id, '95', '17', 'Алания' FROM suppliers WHERE code = 'kompas'",
     );
 
-    // 0054, the line of the beach of part 7 (0055) and the sales' budget of part 9 (0056).
-    expect(await runMigrations(url)).toEqual({ applied: 3 });
+    // 0054, the line of the beach of part 7 (0055), the sales' budget of part 9 (0056) and the runs
+    // of the check of part 10 (0057).
+    expect(await runMigrations(url)).toEqual({ applied: 4 });
 
     expect(
       await query(
@@ -405,8 +407,8 @@ describe('runMigrations', () => {
       await before.remove();
     }
 
-    // 0055 and the sales' budget of part 9 (0056).
-    expect(await runMigrations(url)).toEqual({ applied: 2 });
+    // 0055, the sales' budget of part 9 (0056) and the runs of the check of part 10 (0057).
+    expect(await runMigrations(url)).toEqual({ applied: 3 });
 
     expect(
       await query(
@@ -460,8 +462,9 @@ describe('runMigrations', () => {
     }
 
     // 0051, 0052, the table of stage 10, part 1 (0053), the regions of part 3 (0054) and the line
-    // of the beach of part 7 (0055), the sales' budget of part 9 (0056).
-    expect(await runMigrations(url)).toEqual({ applied: 6 });
+    // of the beach of part 7 (0055), the sales' budget of part 9 (0056), the runs of the check of
+    // part 10 (0057).
+    expect(await runMigrations(url)).toEqual({ applied: 7 });
 
     const sales = await query<{ version: number; active: boolean; content: string }>(
       url,
@@ -493,6 +496,6 @@ describe('runMigrations', () => {
       await query(url, "SELECT kind FROM system_alerts WHERE kind = 'dead_letter'"),
     ).toHaveLength(1);
     await query(url, "INSERT INTO system_alerts (kind, value) VALUES ('model_rate_limited', 3)");
-    expect(await appliedRows(url)).toEqual([{ count: '57' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '58' }]);
   });
 });

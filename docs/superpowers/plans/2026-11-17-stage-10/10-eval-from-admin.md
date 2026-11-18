@@ -430,6 +430,12 @@ edit('apps/api/test/migrate.int-spec.ts', [
     ("'DROP TABLE saved_deal_filters, customer_tags, customer_notes, deal_events, prompts, ai_test_turns,",
      "'DROP TABLE saved_deal_filters, customer_tags, customer_notes, deal_events, prompts, ai_eval_runs, ai_test_turns,"),
     ("    expect(results).toEqual([{ applied: 57 }, { applied: 0 }]);", "    expect(results).toEqual([{ applied: 58 }, { applied: 0 }]);"),
+    ("    // 0054, the line of the beach of part 7 (0055) and the sales' budget of part 9 (0056).\n    expect(await runMigrations(url)).toEqual({ applied: 3 });",
+     "    // 0054, the line of the beach of part 7 (0055), the sales' budget of part 9 (0056) and the runs\n    // of the check of part 10 (0057).\n    expect(await runMigrations(url)).toEqual({ applied: 4 });"),
+    ("    // 0055 and the sales' budget of part 9 (0056).\n    expect(await runMigrations(url)).toEqual({ applied: 2 });",
+     "    // 0055, the sales' budget of part 9 (0056) and the runs of the check of part 10 (0057).\n    expect(await runMigrations(url)).toEqual({ applied: 3 });"),
+    ("    // of the beach of part 7 (0055), the sales' budget of part 9 (0056).\n    expect(await runMigrations(url)).toEqual({ applied: 6 });",
+     "    // of the beach of part 7 (0055), the sales' budget of part 9 (0056), the runs of the check of\n    // part 10 (0057).\n    expect(await runMigrations(url)).toEqual({ applied: 7 });"),
 ])
 p = Path('apps/api/test/migrate.int-spec.ts')
 s = p.read_text()
@@ -592,7 +598,7 @@ describe('the table of the runs of the check', () => {
 
 - [ ] **Step 2: Проверить**
 
-Run (по одному файлу): `for f in eval-runs-tables migrate database schema deals-transfer hotel-tables; do pnpm --filter @amin/api exec vitest run --project 'api (integration)' test/$f.int-spec.ts 2>&1 | grep -E "Test Files |Tests |FAIL" | head -3; done`
+Run (по одному файлу): `for f in eval-runs-tables migrate database schema deals-transfer hotel-tables; do pnpm vitest run apps/api/test/$f.int-spec.ts 2>&1 | grep -E "Test Files |Tests |FAIL" | head -3; done`
 
 Expected: PASS во всех. Настоящий вывод: см. итоги части в карте этапа.
 
@@ -1263,7 +1269,7 @@ Expected: `edited`.
 
 - [ ] **Step 2: Проверить**
 
-Run: `pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok; pnpm --filter @amin/api exec vitest run --project 'api (unit)' src/ai/eval/eval-run-result.spec.ts src/queue/eval-run-queue.spec.ts src/ai/eval/ai-eval.spec.ts src/queue/queues.spec.ts src/queue/ai-reply-queue.spec.ts 2>&1 | grep -E "Test Files |Tests |FAIL" | head -5; for f in eval-run-runner worker-queue; do pnpm --filter @amin/api exec vitest run --project 'api (integration)' test/$f.int-spec.ts 2>&1 | grep -E "Test Files |Tests |FAIL" | head -3; done`
+Run: `pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok; pnpm vitest run apps/api/src/ai/eval/eval-run-result.spec.ts apps/api/src/queue/eval-run-queue.spec.ts apps/api/src/ai/eval/ai-eval.spec.ts apps/api/src/queue/queues.spec.ts apps/api/src/queue/ai-reply-queue.spec.ts 2>&1 | grep -E "Test Files |Tests |FAIL" | head -5; for f in eval-run-runner worker-queue; do pnpm vitest run apps/api/test/$f.int-spec.ts 2>&1 | grep -E "Test Files |Tests |FAIL" | head -3; done`
 
 Expected: `types-ok`, PASS. Настоящий вывод: см. итоги части в карте этапа.
 
@@ -1780,7 +1786,7 @@ PY
 
 - [ ] **Step 2: Проверить**
 
-Run: `pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok; pnpm --filter @amin/api exec vitest run --project 'api (integration)' test/eval-runs-api.int-spec.ts 2>&1 | grep -E "Test Files |Tests |FAIL" | head -5`
+Run: `pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok; pnpm vitest run apps/api/test/eval-runs-api.int-spec.ts 2>&1 | grep -E "Test Files |Tests |FAIL" | head -5`
 
 Expected: `types-ok`, PASS. Настоящий вывод: см. итоги части в карте этапа.
 

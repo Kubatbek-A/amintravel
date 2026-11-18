@@ -135,6 +135,8 @@ describe('schema constraints', () => {
     );
 
     expect(indexes.rows.map((row) => row.indexname)).toEqual([
+      'ai_eval_runs_created_at_idx',
+      'ai_eval_runs_pkey',
       'ai_runs_conversation_id_created_at_idx',
       'ai_runs_created_at_idx',
       'ai_runs_failed_created_at_idx',
