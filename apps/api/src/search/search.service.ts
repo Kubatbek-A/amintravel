@@ -966,7 +966,12 @@ export class SearchService {
         agencyNotes: {},
         choices: {},
         told: {
-          directions: scope.directions.map((one) => aiDirectionOf(listableDirection(one, options))),
+          // The price «от» is that of the offers a list could have: the order (and the eight shown)
+          // is by it.
+          directions: scope.directions
+            .map((one) => listableDirection(one, options))
+            .sort((one, other) => one.cheapest.price - other.cheapest.price)
+            .map(aiDirectionOf),
           ...(scope.directionUnknown ? { directionUnknown: true as const } : {}),
           ...(scope.newYearMissed ? { newYearMissed: true as const } : {}),
         },

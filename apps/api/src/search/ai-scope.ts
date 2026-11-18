@@ -176,7 +176,7 @@ const squash = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, '');
 function nameKeys(name: string): string[] {
   const keys = [`la:${squash(latinKey(name))}`];
   if (CYRILLIC.test(name)) keys.push(`ru:${squash(loose(name))}`);
-  return keys.filter((key) => key.length > 3);
+  return keys.filter((key) => key.length > 5);
 }
 
 /** The names of a region: its own and the Latin one. */
@@ -318,6 +318,8 @@ const sameWord = (one: Word, other: Word): boolean =>
 
 /** A name of words shorter than four letters («Као Лак», «Хуа Хин») is found whole in the text. */
 const WHOLE_NAME_MIN = 5;
+/** A match of the name of a direction counts this many times more than one of a resort. */
+const NAME_WEIGHT = 100;
 
 /**
  * The direction the customer means by `said` — its name in any spelling (Russian, Latin, the other
@@ -335,8 +337,7 @@ export function matchDirection<T>(
   let best: Direction<T> | undefined;
   let most = 0;
   let tied = false;
-  for (const direction of directions) {
-    const spellings = [...direction.names, ...direction.resorts];
+  const hits = (spellings: readonly string[]): number => {
     const own = spellings.flatMap(wordsOf);
     let found = asked.filter((word) => own.some((one) => sameWord(word, one))).length;
     for (const spelling of spellings) {
@@ -346,6 +347,13 @@ export function matchDirection<T>(
         break;
       }
     }
+    return found;
+  };
+  for (const direction of directions) {
+    // A name of the direction outweighs a resort of another («Кемер»: the direction Kemer, not the
+    // town Kemer of Antalya at another supplier; «Као Лак»: the region, not the town of Phang Nga).
+    const found =
+      hits([...direction.names, ...direction.resorts]) + hits(direction.names) * NAME_WEIGHT;
     if (found > most) {
       best = direction;
       most = found;

@@ -233,6 +233,25 @@ describe('a region of a supplier as a direction (stage 10, part 3: the owner’s
     ] as const) {
       expect([said, matchDirection(places, said)?.name]).toEqual([said, direction]);
     }
+
+    // A resort of one direction named as another direction: the direction wins.
+    const overlapping = directionsOf(
+      [
+        offer({ hotel: 'k:1', resort: 'Кемер', region: region('Кемер', 'Kemer'), price: 1 }),
+        offer({ hotel: 'k:2', resort: 'Кемер', region: region('Анталия', 'Antalya'), price: 2 }),
+        offer({ hotel: 't:1', resort: 'Као Лак', region: region('Пханг Нга'), price: 3 }),
+        offer({ hotel: 't:2', resort: 'Као Лак', region: region('Као Лак'), price: 4 }),
+      ],
+      facts,
+    );
+    for (const [said, direction] of [
+      ['Кемер', 'Кемер'],
+      ['в Кемере', 'Кемер'],
+      ['Као Лак', 'Као Лак'],
+      ['Пханг Нга', 'Пханг Нга'],
+    ] as const) {
+      expect([said, matchDirection(overlapping, said)?.name]).toEqual([said, direction]);
+    }
   });
 });
 

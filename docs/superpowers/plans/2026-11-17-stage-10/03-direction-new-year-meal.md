@@ -1822,7 +1822,12 @@ export function beforeNewYearOf(offer: StoredOffer): BeforeNewYear {
         agencyNotes: {},
         choices: {},
         told: {
-          directions: scope.directions.map((one) => aiDirectionOf(listableDirection(one, options))),
+          // The price «от» is that of the offers a list could have: the order (and the eight shown)
+          // is by it.
+          directions: scope.directions
+            .map((one) => listableDirection(one, options))
+            .sort((one, other) => one.cheapest.price - other.cheapest.price)
+            .map(aiDirectionOf),
           ...(scope.directionUnknown ? { directionUnknown: true as const } : {}),
           ...(scope.newYearMissed ? { newYearMissed: true as const } : {}),
         },
@@ -3015,7 +3020,7 @@ git log --oneline -1 | cut -c1-7
 | Имя для клиента | Русское имя региона (из имён с наибольшим числом отелей), иначе латинское («Dubai»); модель видит и другие имена (`also_named`) и пишет клиенту по-русски | Kompas даёт регионы ОАЭ только латиницей |
 | Регион «не место» | Имя со словами «тур/туры», «экскурс…», «круиз…», «комбинир…», «программ…», tour(s), excursion(s), cruise(s), combined, programme — предложение без направления | «Экскурсионные туры» Kompas в Малайзии — туры по нескольким городам, не место для вопроса |
 | Нет региона | Предложение без направления (город не найден в каталоге, поставщик без регионов, каталог не синхронизирован после 0054). Больше 20 % отелей поиска без направления — вопроса нет и направление не выбирается: список из всех предложений, как до этой части. Не больше 20 % — такие предложения в вопрос не входят и в список выбранного направления не попадают; если направление одно — в списке все предложения | До первой синхронизации после выкладки регионов нет ни у одного города: поведение прежнее, ничего не теряется |
-| Сопоставление слов | `matchDirection`: слова от 4 букв (русские — без окончаний: общий начальный кусок ≥ max(4, длина короче − 2); латинские — так же по `latinKey`), имя из коротких слов («Као Лак», «Хуа Хин») — целиком внутри сказанного (от 5 букв); имена региона и города его предложений («Султанахмет» → Стамбул, «Бельдиби» → Кемер). Два направления с равным числом совпадений («Кемер или Белек») — ни одного: вопрос снова | Клиент не выбрал |
+| Сопоставление слов | `matchDirection`: слова от 4 букв (русские — без окончаний: общий начальный кусок ≥ max(4, длина короче − 2); латинские — так же по `latinKey`), имя из коротких слов («Као Лак», «Хуа Хин») — целиком внутри сказанного (от 5 букв); имена региона и города его предложений («Султанахмет» → Стамбул, «Бельдиби» → Кемер); совпадение с именем направления весит больше совпадения с курортом другого («Као Лак» — направление Као Лак, а не город региона Пханг Нга; «Кемер» — направление Кемер, а не город региона Анталия). Два направления с равным числом совпадений («Кемер или Белек») — ни одного: вопрос снова | Клиент не выбрал |
 | «На море», «побережье» | Не направление: `choose_direction` снова с `direction_unknown`; модель называет подходящие из `directions` и спрашивает, какое | Решение автора (вопрос владельцу В-н4) |
 | Вопрос | Направления, где на условия клиента есть предложения, от дешёвого к дорогому, у каждого цена «от» (без «только для взрослых» и отложенных, с учётом Нового года) и число отелей; курорты и районы не перечисляются; не больше 8 (`DIRECTIONS_SHOWN`), дороже — числом `more_directions` («и ещё N направлений дороже» — одной строкой) | Одно сообщение. Страна с 9+ регионами (Таиланд из Алматы) — 8 строк и одна |
 
@@ -3674,6 +3679,25 @@ describe('a region of a supplier as a direction (stage 10, part 3: the owner’s
       ['Бангкок', 'Бангкок'],
     ] as const) {
       expect([said, matchDirection(places, said)?.name]).toEqual([said, direction]);
+    }
+
+    // A resort of one direction named as another direction: the direction wins.
+    const overlapping = directionsOf(
+      [
+        offer({ hotel: 'k:1', resort: 'Кемер', region: region('Кемер', 'Kemer'), price: 1 }),
+        offer({ hotel: 'k:2', resort: 'Кемер', region: region('Анталия', 'Antalya'), price: 2 }),
+        offer({ hotel: 't:1', resort: 'Као Лак', region: region('Пханг Нга'), price: 3 }),
+        offer({ hotel: 't:2', resort: 'Као Лак', region: region('Као Лак'), price: 4 }),
+      ],
+      facts,
+    );
+    for (const [said, direction] of [
+      ['Кемер', 'Кемер'],
+      ['в Кемере', 'Кемер'],
+      ['Као Лак', 'Као Лак'],
+      ['Пханг Нга', 'Пханг Нга'],
+    ] as const) {
+      expect([said, matchDirection(overlapping, said)?.name]).toEqual([said, direction]);
     }
   });
 });
@@ -4351,6 +4375,28 @@ describe('the AI’s search over the New Year and the directions of a country', 
     }
   });
 
+  it('orders the directions by the price «от» of the hotels a list could have, and cuts the eight by it', async () => {
+    await agencyHotels([{ country: 'Турция', name: 'Kompas Old City', adultsOnlyFrom: 18 }]);
+    try {
+      // The cheapest of Istanbul is Old City, for adults: without it Istanbul starts at 1 800,
+      // dearer than Alanya (1 613) and Kemer (1 690): it comes third.
+      const hotels = HOTELS.map((hotel) =>
+        hotel.hotel === 'Kompas Bosphorus' ? { ...hotel, price: 1_500 } : hotel,
+      );
+      kompasFake.reply('SearchTour_PRICES', (params) => kompasPrices(params, hotels, hotels));
+      crystalFake.reply('SearchTour_PRICES', (params) => pricesAnswer(params, []));
+      const found = await search(owner({ adults: 9, childrenAges: [6] }));
+
+      expect(found.directions?.slice(0, 3).map((one) => [one.name, one.price])).toEqual([
+        ['Алания', 1_613],
+        ['Кемер', 1_690],
+        ['Стамбул', 1_800],
+      ]);
+    } finally {
+      await dropAgencyHotels(['Kompas Old City']);
+    }
+  });
+
   it('tells the price before the holiday against the cheapest trip over it of the direction, not against the list of the agency hotels', async () => {
     await agencyHotels([{ country: 'Турция', name: 'Kompas Belek Royal', first: true }]);
     try {
@@ -4802,7 +4848,7 @@ const squash = (text: string): string => text.replace(/[^\p{L}\p{N}]+/gu, '');
 function nameKeys(name: string): string[] {
   const keys = [`la:${squash(latinKey(name))}`];
   if (CYRILLIC.test(name)) keys.push(`ru:${squash(loose(name))}`);
-  return keys.filter((key) => key.length > 3);
+  return keys.filter((key) => key.length > 5);
 }
 
 /** The names of a region: its own and the Latin one. */
@@ -4944,6 +4990,8 @@ const sameWord = (one: Word, other: Word): boolean =>
 
 /** A name of words shorter than four letters («Као Лак», «Хуа Хин») is found whole in the text. */
 const WHOLE_NAME_MIN = 5;
+/** A match of the name of a direction counts this many times more than one of a resort. */
+const NAME_WEIGHT = 100;
 
 /**
  * The direction the customer means by `said` — its name in any spelling (Russian, Latin, the other
@@ -4961,8 +5009,7 @@ export function matchDirection<T>(
   let best: Direction<T> | undefined;
   let most = 0;
   let tied = false;
-  for (const direction of directions) {
-    const spellings = [...direction.names, ...direction.resorts];
+  const hits = (spellings: readonly string[]): number => {
     const own = spellings.flatMap(wordsOf);
     let found = asked.filter((word) => own.some((one) => sameWord(word, one))).length;
     for (const spelling of spellings) {
@@ -4972,6 +5019,13 @@ export function matchDirection<T>(
         break;
       }
     }
+    return found;
+  };
+  for (const direction of directions) {
+    // A name of the direction outweighs a resort of another («Кемер»: the direction Kemer, not the
+    // town Kemer of Antalya at another supplier; «Као Лак»: the region, not the town of Phang Nga).
+    const found =
+      hits([...direction.names, ...direction.resorts]) + hits(direction.names) * NAME_WEIGHT;
     if (found > most) {
       best = direction;
       most = found;
@@ -5091,7 +5145,8 @@ edit('apps/api/src/search/search-catalog.ts', [
      "  `${supplierId}\\n${externalId}`;\n"
      "\n"
      "const isLooselyNamed = (row: NamedRow, name: string): boolean =>\n"),
-    ("  async #resorts(query: SearchQuery, plans: SupplierPlan[]): Promise<SearchUnknown | undefined> {\n",
+    ("  /** The resorts asked for as each supplier's ids; an unknown one is the answer. */\n"
+     "  async #resorts(query: SearchQuery, plans: SupplierPlan[]): Promise<SearchUnknown | undefined> {\n",
      """  /**
    * The regions of resorts in their suppliers' catalogs (stage 10, part 3: the directions of the
    * AI's search), by resortKey; a resort without one — the supplier gives none, or the catalog has
@@ -5127,6 +5182,7 @@ edit('apps/api/src/search/search-catalog.ts', [
     return regions;
   }
 
+  /** The resorts asked for as each supplier's ids; an unknown one is the answer. */
   async #resorts(query: SearchQuery, plans: SupplierPlan[]): Promise<SearchUnknown | undefined> {
 """),
 ])
@@ -5771,6 +5827,8 @@ git log --oneline -1 | cut -c1-7
 
 Внесено в код и в текст этого плана (коммиты `fix: review of part 3 of stage 10 …`): З1 — при `new_year` запрос отелей турфирмы уходит только в окно праздника (`agencyFrom`), тест с двумя окнами и запасом 2; З2 — `aiScope` ищет выбранное направление среди всех предложений, у направления без новогодних вылетов — список «до праздника» с `new_year_missed`; З3 — `canSpanNewYear`: `new_year` с окном, не способным вместить новогоднюю ночь (январь), не применяется (поиск, `#aiPage`, мир `ai-eval`); З4 — слова в скобках тура входят в сопоставление направления, описание поля `direction`; З5 — строка в описание `search_tours`; З6 — `before_new_year` сравнивается с самым дешёвым новогодним вариантом направления; З7 — «от» и число отелей в вопросе без отелей «только для взрослых» и отложенных в конец (`listableOffers`, `listableDirection`); З8 — `tourPlace`: «Dynamic TR: …», слово `block`/`gds`; З9 — тест `ru-80`: «побережье», переданное как есть, вопрос задаёт заново (слово в `chosenWords` не добавлено: основной сценарий ждёт список); З10 — не ошибка, кода нет.
 
+Исправления проверки задач 7–10 (шаг 3, коммит `fix: review of part 3 of stage 10 …`): З1 — `matchDirection`: совпадение с именем направления весит больше совпадения с курортом (`NAME_WEIGHT` = 100: `found = hits(имена + курорты) + hits(имена) × 100`; при равных именах порядок прежний, «Кемер или Белек» — по-прежнему ничья), «Као Лак» при регионах Пханг Нга (с курортом Као Лак) и Као Лак выбирает Као Лак, «Кемер» при городе Кемер региона Анталия — Кемер; формула отличается от предложенной в отчёте (`hits(имена) × W + hits(курорты)`): у Белека курорт «Белек» совпадал с именем и давал лишнее очко, ничья «Кемер или Белек» пропадала. З2 — после `listableDirection` направления сортируются по цене «от» (`search.service.ts`), тест `search-scope.int-spec.ts`: у Стамбула самое дешёвое предложение — отель «только для взрослых», порядок и предел 8 — по цене без него. З3 — комментарий `#resorts` вернулся на свой метод. З5 — `nameKeys` отсекает ключи короче 3 знаков после префикса (`key.length > 5`). З4 (кода нет) — «Фуджейра» / Fujairah, «Рас-эль-Хайма» / Ras Al Khaimah, «Фукуок» / Phu Quoc (без латинского), «Самуи» / Ko Samui не сводятся, если поставщики пишут по-разному; ответ «Фуджейра» не выбирает Fujairah — модель передаёт `direction` как в `also_named`; решит таблица своих имён направлений (В-н1).
+
 ## Отступления при применении (сводка)
 
 1. Задача 1: Prettier перенёс две строки теста — в плане исправленный текст.
@@ -5799,3 +5857,5 @@ git log --oneline -1 | cut -c1-7
 - В-н3. Порог «регионы неизвестны» — 20 % отелей поиска: выше — вопроса нет, смешанный список (как до части). По умолчанию — так.
 - В-н4. Ответ «на море», «побережье» — не направление: бот называет курорты у моря из вопроса и спрашивает, какой (сделано). Или считать «побережье Турции» набором курортов (Алания, Кемер, Сиде, Анталия, Белек) и показывать их вместе одним списком?
 - В-н5. В вопросе — не больше 8 направлений (самые дешёвые) и строка «и ещё N направлений дороже». По умолчанию — 8.
+- В-н6 (перенос П1). Предложения без региона и «Экскурсионные туры» (до 20 % отелей поиска) при заданном вопросе недоступны клиенту совсем: их нет ни в вопросе, ни в списке выбранного направления. Добавить строку вопроса «Другие (экскурсионные туры и т. п.) — от …» или показывать их при ответе «покажите всё»?
+- В-н7 (перенос П2). Таблица своих имён направлений (В-н1) заодно сведёт написания, которые поставщики пишут по-разному (Фуджейра / Fujairah, Рас-эль-Хайма / Ras Al Khaimah, Фукуок / Phu Quoc, Самуи / Ko Samui) и ответы клиента по-русски на латинские имена ОАЭ. Нужна ли?

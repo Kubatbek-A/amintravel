@@ -226,7 +226,6 @@ export class SearchCatalog {
     return distinctNames(selling, ids);
   }
 
-  /** The resorts asked for as each supplier's ids; an unknown one is the answer. */
   /**
    * The regions of resorts in their suppliers' catalogs (stage 10, part 3: the directions of the
    * AI's search), by resortKey; a resort without one — the supplier gives none, or the catalog has
@@ -262,6 +261,7 @@ export class SearchCatalog {
     return regions;
   }
 
+  /** The resorts asked for as each supplier's ids; an unknown one is the answer. */
   async #resorts(query: SearchQuery, plans: SupplierPlan[]): Promise<SearchUnknown | undefined> {
     if (query.resorts.length === 0) return undefined;
     const rows = await this.db

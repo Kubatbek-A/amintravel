@@ -533,6 +533,28 @@ describe('the AI’s search over the New Year and the directions of a country', 
     }
   });
 
+  it('orders the directions by the price «от» of the hotels a list could have, and cuts the eight by it', async () => {
+    await agencyHotels([{ country: 'Турция', name: 'Kompas Old City', adultsOnlyFrom: 18 }]);
+    try {
+      // The cheapest of Istanbul is Old City, for adults: without it Istanbul starts at 1 800,
+      // dearer than Alanya (1 613) and Kemer (1 690): it comes third.
+      const hotels = HOTELS.map((hotel) =>
+        hotel.hotel === 'Kompas Bosphorus' ? { ...hotel, price: 1_500 } : hotel,
+      );
+      kompasFake.reply('SearchTour_PRICES', (params) => kompasPrices(params, hotels, hotels));
+      crystalFake.reply('SearchTour_PRICES', (params) => pricesAnswer(params, []));
+      const found = await search(owner({ adults: 9, childrenAges: [6] }));
+
+      expect(found.directions?.slice(0, 3).map((one) => [one.name, one.price])).toEqual([
+        ['Алания', 1_613],
+        ['Кемер', 1_690],
+        ['Стамбул', 1_800],
+      ]);
+    } finally {
+      await dropAgencyHotels(['Kompas Old City']);
+    }
+  });
+
   it('tells the price before the holiday against the cheapest trip over it of the direction, not against the list of the agency hotels', async () => {
     await agencyHotels([{ country: 'Турция', name: 'Kompas Belek Royal', first: true }]);
     try {
