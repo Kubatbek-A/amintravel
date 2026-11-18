@@ -1535,7 +1535,7 @@ import {
   EvalScenarioListSchema,
 } from '@amin/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { asc, count, eq } from 'drizzle-orm';
+import { asc, count, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { stepText } from '../src/ai/eval/eval-run-result.js';
 import { EVAL_SCENARIOS } from '../src/ai/eval/eval-scenarios.js';
@@ -1670,8 +1670,11 @@ describe('the check of the AI from the panel (API)', () => {
       total: EVAL_SCENARIOS.length,
       done: 0,
     });
-    const job = await queue.findLatest(aiEvalRunQueue, started.id);
-    expect(job?.data).toEqual({ runId: started.id });
+    expect(await queue.findLatest(aiEvalRunQueue, started.id)).toBeDefined();
+    const jobs = await db.execute<{ data: unknown }>(
+      sql`SELECT data FROM pgboss.job WHERE name = ${aiEvalRunQueue.name} AND singleton_key = ${started.id}`,
+    );
+    expect(jobs.rows).toEqual([{ data: { runId: started.id } }]);
 
     const second = await call('POST', '/eval-runs', admin, { scenarios: [EVAL_SCENARIOS[0]!.id] });
     expect(second.statusCode).toBe(409);
