@@ -20,7 +20,7 @@ import {
   SearchQuerySchema,
   type SearchResponse,
 } from '@amin/contracts';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { FunctionTool } from 'openai/resources/responses/responses';
 import * as z from 'zod';
 import type { ReplyList } from '../conversations/reply-list.js';
@@ -741,6 +741,9 @@ const hotelField = (value: string | null | undefined, max: number): string | nul
 /** What the model is told of a direction not sold now (stage 6, part 5l). */
 const DESTINATION_STOPPED =
   'Это направление сейчас не продаётся: не ищи его и не предлагай. Скажи клиенту одной короткой строкой, что сейчас его не продаём; причину называй только словами reason, без сумм, возраста и условий въезда. Предложи другие направления (suggest_destinations).';
+/** Where the tool writes what it skips (codes only, nothing the customer wrote). */
+const PLACE_LOG = new Logger('AiTools');
+
 const stoppedOutcome = (country: string, stops: StopList): ToolOutcome => ({
   output: {
     status: 'destination_stopped',
@@ -1737,7 +1740,17 @@ export class AiTools {
         ) {
           return outcome;
         }
-        const countries = (await this.search.countriesOfPlace(input.country))
+        // A failure of the catalog does not break the tool: the first answer stands (final check).
+        let named: string[];
+        try {
+          named = await this.search.countriesOfPlace(input.country);
+        } catch {
+          PLACE_LOG.warn('countriesOfPlace failed; the answer of the first search stands');
+          return outcome;
+        }
+        const stops = await this.#stops();
+        const countries = named
+          .filter((name) => !isStopped(name, stops))
           .slice(0, PLACE_COUNTRIES_MAX)
           .map((name) => plain(name, SEARCH_NAME_MAX_LENGTH));
         if (countries.length === 1) {

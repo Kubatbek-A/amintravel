@@ -112,7 +112,9 @@ const toolsFinding = (
     /** The cities the country is sold from (stage 9, part 3). */
     departuresTo?: string[];
     /** The countries a place passed as the country is in (stage 10, part 7). */
-    countriesOfPlace?: string[];
+    countriesOfPlace?: string[] | (() => Promise<string[]>);
+    /** The countries stopped by the setting (stage 10, part 7, the final check). */
+    stopped?: string[];
   } = {},
 ) => {
   let numbered = false;
@@ -130,7 +132,12 @@ const toolsFinding = (
         : { departuresTo: () => Promise.resolve(options.departuresTo!) }),
       ...(options.countriesOfPlace === undefined
         ? {}
-        : { countriesOfPlace: () => Promise.resolve(options.countriesOfPlace!) }),
+        : {
+            countriesOfPlace:
+              typeof options.countriesOfPlace === 'function'
+                ? options.countriesOfPlace
+                : () => Promise.resolve(options.countriesOfPlace as string[]),
+          }),
     },
     { options: unused },
     {
@@ -149,7 +156,16 @@ const toolsFinding = (
               : [],
         ),
     },
-    settings,
+    options.stopped === undefined
+      ? settings
+      : ({
+          get: (key: SettingKey) =>
+            Promise.resolve(
+              key === 'ai.stoppedDestinations'
+                ? { countries: options.stopped.join(', '), reason: 'визовый режим' }
+                : settingDefinition(key).default,
+            ),
+        } as never),
     { create: unused },
     { active: unused },
     undefined,
@@ -1297,6 +1313,50 @@ describe('a direction not sold from the customer’s city (stage 9, part 3)', ()
     }).call('search_tours', thailand, context);
     expect(none.output).toMatchObject({ status: 'unknown_name', field: 'country' });
     expect(none.output).not.toHaveProperty('country_used');
+  });
+
+  it('does not offer a stopped country, nor search it, and keeps the first answer when the catalog fails (stage 10, part 7, the final check)', async () => {
+    const stopped = await toolsFinding(found, {
+      answer: () => unknown as never,
+      departuresTo: [],
+      countriesOfPlace: ['Китай', 'Малайзия'],
+      stopped: ['Малайзия'],
+    }).call('search_tours', thailand, context);
+    // Only China is left: it is searched, and found nothing either — the first answer.
+    expect(stopped.output).toMatchObject({ status: 'unknown_name', field: 'country' });
+    expect(stopped.output).not.toHaveProperty('place_countries');
+
+    const several = await toolsFinding(found, {
+      answer: () => unknown as never,
+      departuresTo: [],
+      countriesOfPlace: ['Китай', 'Малайзия', 'Тайвань'],
+      stopped: ['Малайзия'],
+    }).call('search_tours', thailand, context);
+    expect(several.output).toMatchObject({ place_countries: ['Китай', 'Тайвань'] });
+
+    const failing = await toolsFinding(found, {
+      answer: () => unknown as never,
+      departuresTo: [],
+      countriesOfPlace: () => Promise.reject(new Error('the database is down')),
+    }).call('search_tours', thailand, context);
+    expect(failing.output).toMatchObject({ status: 'unknown_name', field: 'country' });
+    expect(failing.output).not.toHaveProperty('place_countries');
+    expect(failing.output).not.toHaveProperty('country_used');
+  });
+
+  it('returns the first answer, not the list of another country, when the country found has no such direction (final check)', async () => {
+    searched.length = 0;
+    const first = await toolsFinding(found, {
+      answer: () => unknown as never,
+      departuresTo: [],
+    }).call('search_tours', thailand, context);
+    const guarded = await toolsFinding(found, {
+      answer: () => unknown as never,
+      departuresTo: [],
+      countriesOfPlace: ['Россия'],
+    }).call('search_tours', thailand, context);
+    expect(guarded.output).toEqual(first.output);
+    expect(guarded.list).toBeUndefined();
   });
 
   it('answers a country nobody sells as before: the names that would work', async () => {
