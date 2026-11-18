@@ -14,6 +14,7 @@ import { AiRunLog } from './ai-run-log.js';
 import { AiTools } from './ai-tools.js';
 import { AiTurn } from './ai-turn.js';
 import { AiModule } from './ai.module.js';
+import { EvalRunRunner } from './eval/eval-run-runner.js';
 import { ConversationOffers } from './conversation-offers.js';
 import { MODEL_CLIENT, type ModelClient, NoKeyModelClient } from './model-client.js';
 import { OpenAiModelClient } from './openai-model-client.js';
@@ -69,8 +70,10 @@ export class AiTurnModule {
         AiRunLog,
         AiTurn,
         TestChatRunner,
+        // The runs of the check from the panel (stage 10, part 10): the command's runAiEval.
+        EvalRunRunner,
       ],
-      exports: [AiTurn, AiRunLog, MODEL_CLIENT, TestChatRunner, HotelLinkSearch],
+      exports: [AiTurn, AiRunLog, MODEL_CLIENT, TestChatRunner, EvalRunRunner, HotelLinkSearch],
     };
   }
 }

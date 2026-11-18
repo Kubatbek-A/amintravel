@@ -47,6 +47,11 @@ export interface AiEvalOptions {
    * none — numbers and codes only. The dialogues are made up: no customer's data.
    */
   replies?: 'violations' | 'all';
+  /**
+   * Stops the run before the next step once aborted (stage 10, part 10: the job of the worker is
+   * stopped): the run throws the signal's reason; the turn under way is told too.
+   */
+  signal?: AbortSignal;
 }
 
 /** A turn's texts, when asked (stage 9, part 6b): what the model wrote and the list after it. */
@@ -322,6 +327,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     // The numbers of offers the customer named (`№9`, not shown): the reply may name them back.
     const named = new Set<number>();
     for (const [at, step] of scenario.steps.entries()) {
+      options.signal?.throwIfAborted();
       if (runs.spentUsd >= options.budgetUsd) {
         stoppedByBudget = true;
         report.skipped = true;
@@ -335,7 +341,10 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
       const runsBefore = new Set(runs.runs.keys());
       let reply: AiTurnReply | undefined;
       try {
-        reply = await turn.run(dialogue.id, { turnId: 'ai-eval' });
+        reply = await turn.run(dialogue.id, {
+          turnId: 'ai-eval',
+          ...(options.signal === undefined ? {} : { signal: options.signal }),
+        });
       } catch (error) {
         if (error instanceof AiTurnError && error.code === 'budget') {
           stoppedByBudget = true;

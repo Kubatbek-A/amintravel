@@ -723,8 +723,8 @@ const SCENARIO: EvalScenario = {
   supply: 'found',
   recheck: 'same',
   steps: [
-    { text: 'Нужен тур в Турцию' },
-    { text: null, type: 'audio', voice: 'Беру первый' },
+    { text: 'Нужен тур в Турцию', expect: {} },
+    { text: null, type: 'audio', voice: 'Беру первый', expect: {} },
   ],
 };
 
@@ -1074,7 +1074,7 @@ describe('the run of the check from the panel (worker)', () => {
 
   it('runs the chosen dialogues over the made-up world and keeps the outcome by dialogue, writing nothing of a customer', async () => {
     const before = await theirRows();
-    model.script(modelText('Здравствуйте! Куда хотите поехать?'), modelText('Куда именно в Турции?'));
+    model.script(modelText('Здравствуйте, куда хотите поехать?'), modelText('Куда именно в Турции?'));
     const id = await queued({ scenarioIds: ['t-search', 't-clean'] });
 
     const outcome = await runner().run(id, undefined, [
@@ -1130,7 +1130,7 @@ describe('the run of the check from the panel (worker)', () => {
   });
 
   it('stops at its ceiling: the dialogues after it are not run', async () => {
-    model.script(modelText('Здравствуйте! Куда хотите поехать?'));
+    model.script(modelText('Здравствуйте, куда хотите поехать?'));
     const id = await queued({ budgetUsd: 0.0001 });
 
     expect(await runner().run(id, undefined, SCENARIOS)).toEqual({ outcome: 'stopped' });
@@ -1148,7 +1148,7 @@ describe('the run of the check from the panel (worker)', () => {
     let request = '';
     model.script((seen) => {
       request = JSON.stringify(seen);
-      return modelText('Здравствуйте! Куда хотите поехать?');
+      return modelText('Здравствуйте, куда хотите поехать?');
     });
     const id = await queued({
       scenarioIds: ['t-clean'],
