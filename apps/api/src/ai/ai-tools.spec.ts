@@ -172,6 +172,7 @@ const SEARCH = {
   destination: null,
   new_year: false,
   direction: null,
+  cheaper: false,
 };
 
 describe('the tool search_tours and a budget it could not apply (stage 4, part 7)', () => {
@@ -402,17 +403,108 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     const result = await tools.call('search_tours', search, context);
 
     expect(asked).toEqual([[4, 5], []]);
-    expect(result.output).toMatchObject({ status: 'found', stars_widened: true });
+    expect(result.output).toMatchObject({
+      status: 'found',
+      stars_widened: true,
+      stars_not_found: [4, 5],
+    });
+  });
 
+  it('searches any stars when the stars named have nothing, and tells which were not found (stage 10, part 4: «подешевле» as 3★)', async () => {
+    const asked: number[][] = [];
+    const answer = (found: (stars: number[]) => boolean) => (query: SearchQuery) => {
+      asked.push(query.stars);
+      return resultsOf(found(query.stars) ? [OFFER] : []);
+    };
+    const withStars = (stars: number[]) => JSON.stringify({ ...JSON.parse(search), stars });
+
+    // The model's «подешевле»: 3★ or 2–3★ — none on these dates; the customer's 5★ — none either.
+    for (const stars of [[3], [2, 3], [5]]) {
+      asked.length = 0;
+      const result = await toolsFinding(resultsOf([]), {
+        answer: answer((one) => one.length === 0),
+      }).call('search_tours', withStars(stars), context);
+      expect(asked).toEqual([stars, []]);
+      expect(result.output).toMatchObject({
+        status: 'found',
+        stars_widened: true,
+        stars_not_found: stars,
+      });
+    }
+
+    // Found with the stars named: no second search, nothing to tell.
     asked.length = 0;
-    const named = await toolsFinding(resultsOf([]), {
-      answer: (query) => {
-        asked.push(query.stars);
-        return resultsOf([]);
-      },
-    }).call('search_tours', JSON.stringify({ ...JSON.parse(search), stars: [3] }), context);
+    const found = await toolsFinding(resultsOf([]), { answer: answer(() => true) }).call(
+      'search_tours',
+      withStars([3]),
+      context,
+    );
     expect(asked).toEqual([[3]]);
-    expect(named.output).not.toHaveProperty('stars_widened');
+    expect(found.output).not.toHaveProperty('stars_widened');
+    // Every star asked: nothing wider to search.
+    asked.length = 0;
+    const every = await toolsFinding(resultsOf([]), { answer: answer(() => false) }).call(
+      'search_tours',
+      withStars([1, 2, 3, 4, 5]),
+      context,
+    );
+    expect(asked).toEqual([[1, 2, 3, 4, 5]]);
+    expect(every.output).toMatchObject({ status: 'nothing_found' });
+    expect(every.output).not.toHaveProperty('stars_widened');
+
+    const description = toolsFinding(resultsOf([])).definitions.find(
+      (one) => one.name === 'search_tours',
+    )!.description;
+    expect(description).toContain('stars_widened: true — звёзд stars_not_found на эти условия нет');
+    expect(description).toContain('первой строкой скажи, каких звёзд нет');
+  });
+
+  it('tells the meal of the agency’s rule of the list, and that a direction has none of it (stage 10, part 4)', async () => {
+    const ruled = await toolsFinding({
+      ...resultsOf([OFFER]),
+      defaultMeal: ['all_inclusive', 'ultra_all_inclusive'],
+    } as AiSearchResults).call('search_tours', search, context);
+    expect(ruled.output).toMatchObject({
+      default_meal: 'всё включено (AI), ультра всё включено (UAI)',
+    });
+    expect(ruled.output).not.toHaveProperty('meal_widened');
+
+    const widened = await toolsFinding({
+      ...resultsOf([OFFER]),
+      mealWidened: true,
+    } as AiSearchResults).call('search_tours', search, context);
+    expect(widened.output).toMatchObject({ meal_widened: true });
+    expect(widened.output).not.toHaveProperty('default_meal');
+
+    const definition = toolsFinding(resultsOf([])).definitions.find(
+      (one) => one.name === 'search_tours',
+    )!;
+    expect(definition.description).toContain('default_meal');
+    expect(definition.description).toContain('meal_widened: true');
+    expect(JSON.stringify(definition.parameters)).toContain(
+      'пустой список — не назвал: код возьмёт питание турфирмы',
+    );
+  });
+
+  it('asks the same search with cheaper when the customer agrees to see the cheaper ones, never a budget not named (stage 10, part 4)', async () => {
+    searched.length = 0;
+    await toolsFinding(resultsOf([OFFER])).call(
+      'search_tours',
+      JSON.stringify({ ...JSON.parse(search), cheaper: true }),
+      context,
+    );
+    await toolsFinding(resultsOf([OFFER])).call('search_tours', search, context);
+
+    expect(searched.map((one) => (one.options as { cheaper?: boolean }).cheaper)).toEqual([
+      true,
+      undefined,
+    ]);
+    const definition = toolsFinding(resultsOf([])).definitions.find(
+      (one) => one.name === 'search_tours',
+    )!;
+    expect(definition.description).toContain('cheaper: true');
+    expect(definition.description).not.toContain('budget_max ниже цен этого списка');
+    expect(JSON.stringify(definition.parameters)).toContain('только в этом поиске');
   });
 
   it('gives the model the airline, the rating of the guests and the prices of the dates of a month (part 5i)', async () => {
@@ -1239,22 +1331,22 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
     expect(unknown.output).toMatchObject({ status: 'choose_direction', direction_unknown: true });
   });
 
-  it('shows the eight cheapest directions at most, and the number of the dearer ones', async () => {
-    const many: AiDirection[] = Array.from({ length: 11 }, (_, at) => ({
+  it('names no dearer directions beyond those of the question: the search asks none of more than eight (stage 10, part 4)', async () => {
+    const eight: AiDirection[] = Array.from({ length: 8 }, (_, at) => ({
       ...DIRECTIONS[1]!,
       name: `Курорт ${at + 1}`,
       price: 1_000 + at,
     }));
-    const result = await toolsFinding(resultsOf([], { total: 40, directions: many })).call(
+    const result = await toolsFinding(resultsOf([], { total: 40, directions: eight })).call(
       'search_tours',
       JSON.stringify(owner),
       context,
     );
 
     const shown = result.output['directions'] as { direction: string }[];
-    expect(shown.map((one) => one.direction)).toEqual(many.slice(0, 8).map((one) => one.name));
-    expect(result.output['more_directions']).toBe(3);
-    expect(result.output['message']).toContain('more_directions');
+    expect(shown.map((one) => one.direction)).toEqual(eight.map((one) => one.name));
+    expect(result.output).not.toHaveProperty('more_directions');
+    expect(result.output['message']).not.toContain('more_directions');
   });
 
   it('tells the price before the holiday and the New Year missed, heads the list by the direction, and gives no dates of a window over the New Year', async () => {
@@ -1319,6 +1411,6 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
       .properties;
     expect(JSON.stringify(properties['direction'])).toContain('«побережье» — не направление');
     expect(JSON.stringify(properties['direction'])).toContain('also_named');
-    expect(Object.keys(properties).slice(-2)).toEqual(['new_year', 'direction']);
+    expect(Object.keys(properties).slice(-3)).toEqual(['new_year', 'direction', 'cheaper']);
   });
 });

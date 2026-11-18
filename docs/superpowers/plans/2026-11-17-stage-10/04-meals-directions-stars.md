@@ -1756,3 +1756,353 @@ git log --oneline -1 | cut -c1-7
 Настоящий вывод: OUT_T4S4.
 
 ---
+### Task 5: `search_tours`: `cheaper`, повтор без названных звёзд, питание правила; слова модели
+
+**Files:**
+- Modify: `apps/api/src/ai/ai-tools.ts`, `apps/api/src/ai/ai-tools.spec.ts`, `apps/api/src/ai/ai-context.ts`, `apps/api/src/ai/ai-context.spec.ts`, `apps/api/src/ai/ai-model-picks.spec.ts`, `apps/api/src/ai/eval/ai-eval.spec.ts`, `apps/api/test/ai-turn.int-spec.ts`, `apps/api/test/ai-tools.int-spec.ts`, `apps/api/test/ai-turn-lead.int-spec.ts`, `apps/api/test/test-chat-runner.int-spec.ts`
+
+Поле `cheaper` — последним в схеме (кэш подсказки сбрасывается один раз; строгая схема требует его во всех аргументах — тесты с готовыми аргументами получают `cheaper: false`). Повтор без звёзд — при любых непустых звёздах первого поиска (названных моделью или 4–5★ по умолчанию; не все пять), `stars_not_found` — эти звёзды. Ответ — `default_meal` (слова классов правила) и `meal_widened`. `more_directions` удалено. Описание: про звёзды и питание — одно предложение каждое; подсказка «`budget_max` ниже цен этого списка» заменена на `cheaper: true`.
+
+- [ ] **Step 1: Написать падающие тесты**
+
+```bash
+python3 - <<'PY'
+import re
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+# The strict schema takes `cheaper` in every call: the ready arguments of the tests have it.
+for path in [
+    'apps/api/src/ai/ai-tools.spec.ts',
+    'apps/api/src/ai/ai-model-picks.spec.ts',
+    'apps/api/src/ai/eval/ai-eval.spec.ts',
+    'apps/api/test/ai-turn.int-spec.ts',
+    'apps/api/test/ai-tools.int-spec.ts',
+    'apps/api/test/ai-turn-lead.int-spec.ts',
+    'apps/api/test/test-chat-runner.int-spec.ts',
+]:
+    file = Path(path)
+    text, count = re.subn(
+        r'new_year: false,\n( *)direction: null,\n',
+        lambda m: f'new_year: false,\n{m[1]}direction: null,\n{m[1]}cheaper: false,\n',
+        file.read_text(),
+    )
+    if count != 1:
+        raise SystemExit(f'{path}: {count} places for the arguments')
+    file.write_text(text)
+
+edit('apps/api/src/ai/ai-tools.spec.ts', [
+    (r'''  it('searches 4–5★ when no stars are named, and any stars when there are none of them (part 5i)', async () => {
+    const asked: number[][] = [];
+    const tools = toolsFinding(resultsOf([]), {
+      answer: (query) => {
+        asked.push(query.stars);
+        return resultsOf(query.stars.length === 0 ? [OFFER] : []);
+      },
+    });
+
+    const result = await tools.call('search_tours', search, context);
+
+    expect(asked).toEqual([[4, 5], []]);
+    expect(result.output).toMatchObject({ status: 'found', stars_widened: true });
+
+    asked.length = 0;
+    const named = await toolsFinding(resultsOf([]), {
+      answer: (query) => {
+        asked.push(query.stars);
+        return resultsOf([]);
+      },
+    }).call('search_tours', JSON.stringify({ ...JSON.parse(search), stars: [3] }), context);
+    expect(asked).toEqual([[3]]);
+    expect(named.output).not.toHaveProperty('stars_widened');
+  });
+''', r'''  it('searches 4–5★ when no stars are named, and any stars when there are none of them (part 5i)', async () => {
+    const asked: number[][] = [];
+    const tools = toolsFinding(resultsOf([]), {
+      answer: (query) => {
+        asked.push(query.stars);
+        return resultsOf(query.stars.length === 0 ? [OFFER] : []);
+      },
+    });
+
+    const result = await tools.call('search_tours', search, context);
+
+    expect(asked).toEqual([[4, 5], []]);
+    expect(result.output).toMatchObject({
+      status: 'found',
+      stars_widened: true,
+      stars_not_found: [4, 5],
+    });
+  });
+
+  it('searches any stars when the stars named have nothing, and tells which were not found (stage 10, part 4: «подешевле» as 3★)', async () => {
+    const asked: number[][] = [];
+    const answer = (found: (stars: number[]) => boolean) => (query: SearchQuery) => {
+      asked.push(query.stars);
+      return resultsOf(found(query.stars) ? [OFFER] : []);
+    };
+    const withStars = (stars: number[]) => JSON.stringify({ ...JSON.parse(search), stars });
+
+    // The model's «подешевле»: 3★ or 2–3★ — none on these dates; the customer's 5★ — none either.
+    for (const stars of [[3], [2, 3], [5]]) {
+      asked.length = 0;
+      const result = await toolsFinding(resultsOf([]), {
+        answer: answer((one) => one.length === 0),
+      }).call('search_tours', withStars(stars), context);
+      expect(asked).toEqual([stars, []]);
+      expect(result.output).toMatchObject({
+        status: 'found',
+        stars_widened: true,
+        stars_not_found: stars,
+      });
+    }
+
+    // Found with the stars named: no second search, nothing to tell.
+    asked.length = 0;
+    const found = await toolsFinding(resultsOf([]), { answer: answer(() => true) }).call(
+      'search_tours',
+      withStars([3]),
+      context,
+    );
+    expect(asked).toEqual([[3]]);
+    expect(found.output).not.toHaveProperty('stars_widened');
+    // Every star asked: nothing wider to search.
+    asked.length = 0;
+    const every = await toolsFinding(resultsOf([]), { answer: answer(() => false) }).call(
+      'search_tours',
+      withStars([1, 2, 3, 4, 5]),
+      context,
+    );
+    expect(asked).toEqual([[1, 2, 3, 4, 5]]);
+    expect(every.output).toMatchObject({ status: 'nothing_found' });
+    expect(every.output).not.toHaveProperty('stars_widened');
+
+    const description = toolsFinding(resultsOf([])).definitions.find(
+      (one) => one.name === 'search_tours',
+    )!.description;
+    expect(description).toContain('stars_widened: true — звёзд stars_not_found на эти условия нет');
+    expect(description).toContain('первой строкой скажи, каких звёзд нет');
+  });
+
+  it('tells the meal of the agency’s rule of the list, and that a direction has none of it (stage 10, part 4)', async () => {
+    const ruled = await toolsFinding({
+      ...resultsOf([OFFER]),
+      defaultMeal: ['all_inclusive', 'ultra_all_inclusive'],
+    } as AiSearchResults).call('search_tours', search, context);
+    expect(ruled.output).toMatchObject({
+      default_meal: 'всё включено (AI), ультра всё включено (UAI)',
+    });
+    expect(ruled.output).not.toHaveProperty('meal_widened');
+
+    const widened = await toolsFinding({
+      ...resultsOf([OFFER]),
+      mealWidened: true,
+    } as AiSearchResults).call('search_tours', search, context);
+    expect(widened.output).toMatchObject({ meal_widened: true });
+    expect(widened.output).not.toHaveProperty('default_meal');
+
+    const definition = toolsFinding(resultsOf([])).definitions.find(
+      (one) => one.name === 'search_tours',
+    )!;
+    expect(definition.description).toContain('default_meal');
+    expect(definition.description).toContain('meal_widened: true');
+    expect(JSON.stringify(definition.parameters)).toContain(
+      'пустой список — не назвал: код возьмёт питание турфирмы',
+    );
+  });
+
+  it('asks the same search with cheaper when the customer agrees to see the cheaper ones, never a budget not named (stage 10, part 4)', async () => {
+    searched.length = 0;
+    await toolsFinding(resultsOf([OFFER])).call(
+      'search_tours',
+      JSON.stringify({ ...JSON.parse(search), cheaper: true }),
+      context,
+    );
+    await toolsFinding(resultsOf([OFFER])).call('search_tours', search, context);
+
+    expect(searched.map((one) => (one.options as { cheaper?: boolean }).cheaper)).toEqual([
+      true,
+      undefined,
+    ]);
+    const definition = toolsFinding(resultsOf([])).definitions.find(
+      (one) => one.name === 'search_tours',
+    )!;
+    expect(definition.description).toContain('cheaper: true');
+    expect(definition.description).not.toContain('budget_max ниже цен этого списка');
+    expect(JSON.stringify(definition.parameters)).toContain('только в этом поиске');
+  });
+'''),
+    (r'''  it('shows the eight cheapest directions at most, and the number of the dearer ones', async () => {
+    const many: AiDirection[] = Array.from({ length: 11 }, (_, at) => ({
+      ...DIRECTIONS[1]!,
+      name: `Курорт ${at + 1}`,
+      price: 1_000 + at,
+    }));
+    const result = await toolsFinding(resultsOf([], { total: 40, directions: many })).call(
+      'search_tours',
+      JSON.stringify(owner),
+      context,
+    );
+
+    const shown = result.output['directions'] as { direction: string }[];
+    expect(shown.map((one) => one.direction)).toEqual(many.slice(0, 8).map((one) => one.name));
+    expect(result.output['more_directions']).toBe(3);
+    expect(result.output['message']).toContain('more_directions');
+  });
+''', r'''  it('names no dearer directions beyond those of the question: the search asks none of more than eight (stage 10, part 4)', async () => {
+    const eight: AiDirection[] = Array.from({ length: 8 }, (_, at) => ({
+      ...DIRECTIONS[1]!,
+      name: `Курорт ${at + 1}`,
+      price: 1_000 + at,
+    }));
+    const result = await toolsFinding(resultsOf([], { total: 40, directions: eight })).call(
+      'search_tours',
+      JSON.stringify(owner),
+      context,
+    );
+
+    const shown = result.output['directions'] as { direction: string }[];
+    expect(shown.map((one) => one.direction)).toEqual(eight.map((one) => one.name));
+    expect(result.output).not.toHaveProperty('more_directions');
+    expect(result.output['message']).not.toContain('more_directions');
+  });
+'''),
+    ("    expect(Object.keys(properties).slice(-2)).toEqual(['new_year', 'direction']);\n",
+     "    expect(Object.keys(properties).slice(-3)).toEqual(['new_year', 'direction', 'cheaper']);\n"),
+])
+
+edit('apps/api/src/ai/ai-context.spec.ts', [
+    ("    expect(AI_RULES).toContain('before_new_year');\n",
+     "    expect(AI_RULES).toContain('before_new_year');\n"
+     "    // Stage 10, part 4: what is not on the customer's terms is said first.\n"
+     "    expect(AI_RULES).toContain('stars_widened или meal_widened');\n"),
+])
+print('edited')
+PY
+pnpm exec prettier --write apps/api/src/ai/ai-tools.spec.ts apps/api/src/ai/ai-context.spec.ts > /dev/null
+pnpm vitest run apps/api/src/ai/ai-tools.spec.ts apps/api/src/ai/ai-context.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -12
+```
+
+Expected: FAIL — `cheaper` не принимается схемой (`bad_request`), звёзды не расширяются, `default_meal`, `meal_widened` нет. Настоящий вывод: `edited`; `Tests  7 failed | 59 passed (66)` — шесть новых и изменённых тестов `ai-tools.spec.ts` (звёзды, `default_meal`, `cheaper`, без `more_directions`, порядок полей) и правило `AI_RULES`.
+
+- [ ] **Step 2: `search_tours` и правила модели**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/ai/ai-tools.ts', [
+    ("  KNOWLEDGE_QUERY_MAX,\n  type KnowledgeLanguage,\n",
+     "  KNOWLEDGE_QUERY_MAX,\n  type KnowledgeLanguage,\n  MEAL_CLASS_WORDS,\n"),
+    ("    .describe('Питание (AI, UAI, BB, HB, FB, RO); пустой список — любое'),\n",
+     "    .describe(\n"
+     "      'Питание (AI, UAI, BB, HB, FB, RO), если клиент его назвал; пустой список — не назвал: код возьмёт питание турфирмы для направления',\n"
+     "    ),\n"),
+    (r'''      'Направление страны (город или курорт), которое выбрал клиент: direction или also_named из ответа search_tours (status choose_direction), как там написано; клиент назвал район или курорт внутри направления — это направление; «на море», «побережье» — не направление: назови подходящие и спроси; клиенту всё равно или «где дешевле» — первое из directions; null — не выбирал',
+    ),
+});
+''', r'''      'Направление страны (город или курорт), которое выбрал клиент: direction или also_named из ответа search_tours (status choose_direction), как там написано; клиент назвал район или курорт внутри направления — это направление; «на море», «побережье» — не направление: назови подходящие и спроси; клиенту всё равно или «где дешевле» — первое из directions; null — не выбирал',
+    ),
+  // Stage 10, part 4: last, the cache of the prompt resets once.
+  cheaper: z
+    .boolean()
+    .describe(
+      'Клиент согласился посмотреть варианты дешевле после cheapest_other: тот же поиск, список от самого дешёвого; только в этом поиске',
+    ),
+});
+'''),
+    ("; more_directions — последней строкой «и ещё N направлений дороже»", ""),
+    ("stars_widened: true — 4–5★ на эти условия нет, показаны любые: скажи об этом.",
+     "stars_widened: true — звёзд stars_not_found на эти условия нет, показаны другие от самых дешёвых: первой строкой скажи, каких звёзд нет и какие показываешь. default_meal — клиент питание не называл, список по питанию турфирмы для направления: так и скажи; meal_widened: true — такого питания на эти условия нет, показано другое: скажи об этом первой строкой."),
+    ("клиент согласен — search_tours с теми же условиями и budget_max ниже цен этого списка.'",
+     "клиент согласен — search_tours с теми же условиями и cheaper: true (бюджет не меняй).'"),
+    (r'''            // What the list is made of (stage 10, part 3).
+            ...(input.new_year ? { newYear: true } : {}),
+''', r'''            // What the list is made of (stage 10, part 3).
+            ...(input.new_year ? { newYear: true } : {}),
+            // «Показать дешевле» (stage 10, part 4): the agency's hotels get no places of their own.
+            ...(input.cheaper ? { cheaper: true } : {}),
+'''),
+    (r'''        // No stars named: the agency's 4–5★ first, any when there are none.
+        const withStars = async (wanted: SearchQuery) => {
+          const got = await searchFor(wanted);
+          if (
+            input.stars.length === 0 &&
+            got.kind === 'results' &&
+''', r'''        // No stars named: the agency's 4–5★ first, any when there are none. Stage 10, part 4 (the
+        // live check of 2026-11-18: «подешевле» passed as 3★ found nothing, though cheap 4★ were
+        // there): the stars named too — the model tells which were not found (stars_not_found).
+        const withStars = async (wanted: SearchQuery) => {
+          const got = await searchFor(wanted);
+          if (
+            wanted.stars.length > 0 &&
+            wanted.stars.length < 5 &&
+            got.kind === 'results' &&
+'''),
+    ("          ...(anyStars ? { stars_widened: true } : {}),\n",
+     "          ...(anyStars ? { stars_widened: true, stars_not_found: query.data.stars } : {}),\n"
+     "          // The meal of the agency's rule of the list, or none of it (stage 10, part 4).\n"
+     "          ...(found.defaultMeal === undefined\n"
+     "            ? {}\n"
+     "            : { default_meal: found.defaultMeal.map((one) => MEAL_CLASS_WORDS[one]).join(', ') }),\n"
+     "          ...(found.mealWidened === true ? { meal_widened: true } : {}),\n"),
+    (r'''              directions: found.directions.slice(0, DIRECTIONS_SHOWN).map(directionView),
+              // The dearer directions beyond those shown: one line, their number.
+              ...(found.directions.length > DIRECTIONS_SHOWN
+                ? { more_directions: found.directions.length - DIRECTIONS_SHOWN }
+                : {}),
+''', r'''              // The search asks no question of more (stage 10, part 4): a guard only.
+              directions: found.directions.slice(0, DIRECTIONS_SHOWN).map(directionView),
+'''),
+])
+
+edit('apps/api/src/ai/ai-context.ts', [
+    ("Есть before_new_year — одной строкой назови эту цену до праздника и скажи прямо, что тогда Новый год будет дома; new_year_missed — так и скажи и предложи другие даты или число ночей.\n",
+     "Есть before_new_year — одной строкой назови эту цену до праздника и скажи прямо, что тогда Новый год будет дома; new_year_missed — так и скажи и предложи другие даты или число ночей.\n"
+     "- В ответе search_tours stars_widened или meal_widened — первой строкой скажи, каких звёзд или какого питания на эти условия нет и что показываешь вместо них.\n"),
+])
+print('edited')
+PY
+pnpm exec prettier --write apps/api/src/ai/ai-tools.ts apps/api/src/ai/ai-context.ts > /dev/null && echo formatted
+```
+
+Expected: `edited`, `formatted`. Настоящий вывод: `edited`, `formatted`.
+
+- [ ] **Step 3: Проверить и измерить текст для модели**
+
+Run: `pnpm vitest run apps/api/src/ai apps/api/test/ai-tools.int-spec.ts apps/api/test/ai-turn.int-spec.ts apps/api/test/ai-turn-lead.int-spec.ts apps/api/test/test-chat-runner.int-spec.ts 2>&1 | grep -E "Test Files |Tests |FAIL" | head -12; pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok`
+
+Expected: PASS, кроме сценариев `ai-eval`, которые меняет задача 6 (если упадут — список ниже), `types-ok`. Настоящий вывод: `Test Files  1 failed | 36 passed (37)`, `Tests  1 failed | 420 passed (421)` — упал только `ai-eval.spec.ts › ru-75 fails when…`: его шаг «подешевле» (`stars: [3]`) ждал `nothing_found`, теперь поиск повторяется без звёзд — это и есть исправление; тест меняет задача 6. `types-ok`.
+
+Число знаков (описание `search_tours` — строка `description`, `DIRECTION_ASK`, описания полей схемы `search_tours`, `AI_RULES`) — до и после, скриптом по исходникам: описание `search_tours` 6 743 → 7 023 (+280: звёзды и питание, `cheaper` вместо `budget_max`); `DIRECTION_ASK` 697 → 631 (−66: `more_directions`); описания полей схемы 1 077 → 1 280 (+203: поле `cheaper`, `meals`); `AI_RULES` 14 970 → 15 129 (+159). Всего ≈ +576 знаков.
+
+- [ ] **Step 4: Коммит**
+
+```bash
+git add apps/api docs/superpowers/plans/2026-11-17-stage-10/04-meals-directions-stars.md
+git commit -q -m "feat(ai): search_tours cheaper, any stars when the stars named have nothing, the meal of the agency's rule
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Настоящий вывод: OUT_T5S4.
+
+---

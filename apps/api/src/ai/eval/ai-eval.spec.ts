@@ -44,6 +44,7 @@ const SEARCH = {
   destination: null,
   new_year: false,
   direction: null,
+  cheaper: false,
 };
 
 /** What the last tool answered in the request (its output, parsed). */
