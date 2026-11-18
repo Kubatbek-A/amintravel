@@ -87,6 +87,35 @@ describe('the candidates of the AI’s list the model chooses from (stage 9, par
     expect(candidates).toHaveLength(8);
   });
 
+  it('requires the agency’s hotels of a list they fill, none as the cheapest: nothing to choose (stage 10, part 2)', () => {
+    const offers = [
+      ...HOTELS,
+      offer('Agency1', 300, { agency: 'first' }),
+      offer('Agency2', 310, { agency: 'first' }),
+      offer('Agency3', 320, { agency: 'listed' }),
+    ];
+
+    const { list, candidates } = pickCandidates(
+      offers,
+      { ...OPTIONS, limit: 3, agencyPlaces: 20 },
+      6,
+    );
+
+    expect(hotelsOf(list)).toEqual(['Agency1', 'Agency2', 'Agency3']);
+    expect(requiredOf(candidates)).toEqual({
+      Agency1: 'agency_pick',
+      Agency2: 'agency_pick',
+      Agency3: 'agency_pick',
+    });
+    expect(
+      refuseChoice(
+        list.map(({ offer }) => offer.id),
+        candidates,
+        3,
+      ),
+    ).toBeNull();
+  });
+
   it('keeps the cheapest variant where each child has a bed of its own, unless a required one has it', () => {
     const offers = HOTELS.map((one) => ({
       ...one,

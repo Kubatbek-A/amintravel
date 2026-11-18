@@ -36,7 +36,7 @@ import type { HotelDetails, HotelInfo } from '../../search/hotel-details.js';
 import type { HotelCandidate, HotelFinder } from '../../search/hotel-finder.js';
 import type { HotelVariantsOptions, HotelVariantsResult } from '../../search/hotel-variants.js';
 import type { ContentsOffer, OfferContents } from '../../search/offer-contents.js';
-import { pickCandidates } from '../../search/offer-pick.js';
+import { cheaperBesides, pickCandidates } from '../../search/offer-pick.js';
 import { looseName } from '../../search/search-catalog.js';
 import { addDays, dateIn, normalizeName, SEARCH_TIME_ZONE } from '../../search/search-plan.js';
 import { type StoredOffer, toOfferSummary } from '../../search/search-store.js';
@@ -115,6 +115,12 @@ export interface EvalDialogueMore {
    * the agency says of it; none — no hotel of the dialogue is in it.
    */
   agencyHotels?: Readonly<Record<string, { mark: PriorityHotelMark; note: string }>>;
+  /**
+   * The hotels of Turkey only the agency's own request finds (stage 10, part 2: the page of the
+   * supplier has none of them): the AI's search has them besides the dialogue's, the panel's — not;
+   * the request, the budget and the stars apply to them as to any.
+   */
+  agencyOffers?: readonly EvalHotel[];
   /**
    * The variant of each hotel studied for a family (stage 9, part 6), by the names of the hotels:
    * what the study says of the offer listed; none — no hotel was studied.
@@ -403,7 +409,7 @@ export const EVAL_MANY_HOTELS = [
   },
 ] as const;
 /** A hotel of the test dialogues. */
-interface EvalHotel {
+export interface EvalHotel {
   hotel: string;
   resort: string;
   stars: number;
@@ -915,11 +921,16 @@ export class EvalWorld {
       busy: false,
       skipReason: null,
     };
+    // The hotels the agency's own request finds (stage 10, part 2): in the AI's search only.
+    const agencyOnly =
+      options.forAi === true && sold !== EVAL_THAILAND_HOTELS
+        ? (dialogue.more.agencyOffers ?? [])
+        : [];
     const hotels: readonly EvalHotel[] =
       dialogue.supply !== 'found' ||
       (!sameName(query.country, EVAL_COUNTRY) && sold !== EVAL_THAILAND_HOTELS)
         ? []
-        : sold
+        : [...sold, ...agencyOnly]
             .filter(
               (hotel) =>
                 (query.resorts.length === 0 || known(hotel.resort, query.resorts)) &&
@@ -980,21 +991,25 @@ export class EvalWorld {
       childBed: choices[offer.hotelName]?.childBed ?? null,
       stored: offer,
     }));
+    const pickOptions = {
+      limit,
+      party: query.adults + query.childrenAges.length,
+      starsAsked: query.stars,
+      mealAsked: query.meals.length > 0,
+      agencyPlaces: SETTINGS['search.priorityPlaces'].default,
+      childrenAges: query.childrenAges,
+    };
     const pick =
       options.forAi === true
         ? pickCandidates(
             pickable,
-            {
-              limit,
-              party: query.adults + query.childrenAges.length,
-              starsAsked: query.stars,
-              mealAsked: query.meals.length > 0,
-              agencyPlaces: SETTINGS['search.priorityPlaces'].default,
-              childrenAges: query.childrenAges,
-            },
+            pickOptions,
             Math.max(limit, SETTINGS['search.studyHotels'].default),
           )
         : undefined;
+    // The cheapest offer beside a list of the agency's hotels only (stage 10, part 2).
+    const cheaper =
+      pick === undefined ? undefined : cheaperBesides(pickable, pickOptions, pick.list);
     // What the AI reads of each offer: of the list, or of every candidate when the model chooses.
     const described:
       readonly { offer: (typeof pickable)[number]; why: OfferPickReason }[] | undefined =
@@ -1031,6 +1046,16 @@ export class EvalWorld {
                 .filter(({ offer }) => offer.hotel in choices)
                 .map(({ offer }) => [offer.id, choices[offer.hotel]!]),
             ),
+          }),
+      ...(cheaper === undefined
+        ? {}
+        : {
+            cheapestOther: {
+              price: cheaper.stored.price,
+              currency: cheaper.stored.currency,
+              priceKgs: cheaper.stored.priceKgs,
+              resort: cheaper.stored.resortName,
+            },
           }),
       ...(pick === undefined || options.candidates !== true
         ? {}

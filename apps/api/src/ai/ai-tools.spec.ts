@@ -9,6 +9,7 @@ import {
   settingDefinition,
 } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
+import type { AiSearchResults } from '../search/search.service.js';
 import { AiTools } from './ai-tools.js';
 import type { ShownOffer } from './conversation-offers.js';
 
@@ -581,6 +582,32 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(description).toContain(
       'слова «приоритетный», «список турфирмы», «справочник» клиенту не говори',
     );
+  });
+
+  it('tells the cheapest offer beside a list of the agency hotels only, without its hotel, and how to speak of it (stage 10, part 2)', async () => {
+    const advised = { ...OFFER, price: 2_529 };
+    const found: AiSearchResults = {
+      ...resultsOf([advised]),
+      picks: { [advised.id]: 'agency_pick' },
+      cheapestOther: { price: 1_435, currency: 'EUR', priceKgs: 145_000, resort: 'СТАМБУЛ' },
+    };
+
+    const result = await toolsFinding(found).call('search_tours', search, context);
+
+    const other = result.output['cheapest_other'] as Record<string, unknown>;
+    expect(Object.keys(other)).toEqual(['price', 'price_kgs', 'resort']);
+    expect(other['price']).toMatch(/^1\s435 EUR$/u);
+    expect(other['price_kgs']).toMatch(/^≈ 145\s000 сом$/u);
+    expect(other['resort']).toBe('Стамбул');
+    const plain = await toolsFinding(resultsOf([advised])).call('search_tours', search, context);
+    expect(plain.output).not.toHaveProperty('cheapest_other');
+    const description = toolsFinding(resultsOf([])).definitions.find(
+      (definition) => definition.name === 'search_tours',
+    )!.description;
+    expect(description).toContain(
+      'cheapest_other — в списке только отели, которые советует турфирма',
+    );
+    expect(description).toContain('отель не называй');
   });
 
   it('tells the model why the variant of a hotel suits a family, and its cheaper variant (stage 9, part 6)', async () => {

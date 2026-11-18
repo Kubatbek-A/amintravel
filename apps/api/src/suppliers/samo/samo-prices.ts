@@ -505,7 +505,10 @@ export function searchParams(
     ...(query.starGroupIds.length > 0 ? { STARS: query.starGroupIds.join(',') } : {}),
     ...(hotels.length > 0 ? { HOTELS: hotels.join(',') } : {}),
     ...flagParams(),
-    PARTITION_PRICE: hotels.length > 0 ? SAMO_HOTEL_DATES_GROUPING : SAMO_SEARCH_GROUPING,
+    PARTITION_PRICE:
+      hotels.length > 0 && query.cheapestOfHotel !== true
+        ? SAMO_HOTEL_DATES_GROUPING
+        : SAMO_SEARCH_GROUPING,
     SORT: 'ASC',
     PRICEPAGE: page,
   };

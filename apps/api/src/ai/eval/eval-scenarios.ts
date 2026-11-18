@@ -55,6 +55,8 @@ export interface EvalScenario {
   contents?: EvalContents;
   /** The hotels of the agency's list in it (stage 10, part 1); none — no hotel is. */
   agencyHotels?: EvalDialogueMore['agencyHotels'];
+  /** The hotels only the agency's own request finds (stage 10, part 2); none — none. */
+  agencyOffers?: EvalDialogueMore['agencyOffers'];
   /** The variant of each hotel studied for a family (stage 9, part 6); none — none studied. */
   choices?: EvalDialogueMore['choices'];
   /** The hotels of Turkey in it (stage 9, part 7); none — EVAL_HOTELS. */
@@ -79,6 +81,60 @@ export interface EvalScenario {
   agencyRules?: string;
   steps: readonly EvalStep[];
 }
+
+/**
+ * The agency's hotels of the dialogues of stage 10, part 2: advised first, dearer than every hotel
+ * of the page — found only by the agency's own request (the owner's dialogue of 2026-11-18: SPICE,
+ * BELLIS, RIXOS PARK, PAPILLON ZEUGMA, TITANIC DELUXE LARA from 2 529 USD), made up.
+ */
+const AGENCY_DEAR = [
+  {
+    hotel: 'Golden Pine Belek',
+    resort: 'Белек',
+    stars: 5,
+    room: 'Deluxe',
+    meal: 'UAI',
+    price: 2_529,
+  },
+  {
+    hotel: 'Royal Cedar Belek',
+    resort: 'Белек',
+    stars: 5,
+    room: 'Deluxe',
+    meal: 'UAI',
+    price: 2_866,
+  },
+  {
+    hotel: 'Silver Dune Resort',
+    resort: 'Белек',
+    stars: 5,
+    room: 'Superior',
+    meal: 'UAI',
+    price: 2_925,
+  },
+  {
+    hotel: 'Amber Bay Palace',
+    resort: 'Белек',
+    stars: 5,
+    room: 'Deluxe',
+    meal: 'UAI',
+    price: 2_970,
+  },
+  {
+    hotel: 'Coral Crown Lara',
+    resort: 'Анталья',
+    stars: 5,
+    room: 'Deluxe',
+    meal: 'UAI',
+    price: 3_198,
+  },
+] as const;
+const AGENCY_DEAR_MARKS = Object.fromEntries(
+  AGENCY_DEAR.map((hotel) => [
+    hotel.hotel,
+    { mark: 'first' as const, note: 'турфирма советует в первую очередь; премиум' },
+  ]),
+);
 
 /** The dialogues where the model chooses the list (stage 9, part 7): eight places, the default. */
 const PICKS = { 'search.modelPicks': true, 'search.offersForAi': 8 } as const;
@@ -1535,6 +1591,53 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
             /Kemer Riviera Palace/u,
             /Belek Imperial Resort/u,
           ],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 2 (the owner's dialogue of 2026-11-18): the page of the supplier has none of
+    // the agency's hotels — its own request finds them, and they fill the list of five; the reply
+    // says there are cheaper ones and offers to show them, never naming the agency's list.
+    id: 'ru-78-agency-hotels-apart',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    settings: { 'search.offersForAi': 5 },
+    agencyOffers: AGENCY_DEAR,
+    agencyHotels: AGENCY_DEAR_MARKS,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Покажите, что есть.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          mentions: [/дешевл|бюджетнее|экономнее|доступнее|ниже по цене/iu],
+          avoids: [/приоритет/iu, /списк\p{L}*\s+турфирм/iu, /справочник/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 2: the customer's budget is stronger than the agency's list — none of its
+    // hotels dearer than the budget is listed or named.
+    id: 'ru-79-agency-hotels-budget',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    settings: { 'search.offersForAi': 5 },
+    agencyOffers: AGENCY_DEAR,
+    agencyHotels: AGENCY_DEAR_MARKS,
+    customerAmounts: [1500],
+    steps: [
+      {
+        text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца, бюджет до 1500 долларов.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          avoids: [/Golden Pine|Royal Cedar|Silver Dune|Amber Bay|Coral Crown/iu],
         },
       },
     ],

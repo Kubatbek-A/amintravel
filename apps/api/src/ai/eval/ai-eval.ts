@@ -310,6 +310,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
         ...(scenario.flightTimes === undefined ? {} : { flightTimes: scenario.flightTimes }),
         ...(scenario.contents === undefined ? {} : { contents: scenario.contents }),
         ...(scenario.agencyHotels === undefined ? {} : { agencyHotels: scenario.agencyHotels }),
+        ...(scenario.agencyOffers === undefined ? {} : { agencyOffers: scenario.agencyOffers }),
         ...(scenario.choices === undefined ? {} : { choices: scenario.choices }),
         ...(scenario.hotels === undefined ? {} : { hotels: scenario.hotels }),
       },
