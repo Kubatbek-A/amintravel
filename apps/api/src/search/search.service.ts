@@ -38,6 +38,7 @@ import {
   type Direction,
   mealRulesOf,
   type ResortRegion,
+  type Scope,
   type ScopeFacts,
 } from './ai-scope.js';
 import { resortKey, SearchCatalog, type SupplierPlan } from './search-catalog.js';
@@ -765,10 +766,32 @@ export class SearchService {
 
   /**
    * The first `limit` offers of a search by their rank, cheapest first (stage 10, part 13: the rooms
-   * of a company are put together from the searches of their parties).
+   * of a company are put together from the searches of their parties). With `scope` (the direction,
+   * the destination, the New Year the customer asked) the offers are those of the list of the AI
+   * (#scopeOf: the same direction, trips over the holiday, the meal of the agency's rule); a
+   * question of directions or a search gone — the offers as they are.
    */
-  async searchOffers(searchId: string, limit: number): Promise<StoredOffer[]> {
-    return this.store.page(searchId, 1, limit);
+  async searchOffers(
+    searchId: string,
+    limit: number,
+    scope?: Pick<SearchOptions, 'direction' | 'destination' | 'newYear'>,
+  ): Promise<StoredOffer[]> {
+    const offers = await this.store.page(searchId, 1, limit);
+    if (scope === undefined || offers.length === 0) return offers;
+    const search = await this.store.findSearch(searchId);
+    if (search === undefined) return offers;
+    const inSom = offers.some((offer) => offer.priceKgs !== null);
+    const { scope: scoped } = await this.#scopeOf(
+      search,
+      offers,
+      (stored) => ({
+        stored,
+        hotel: stored.hotelKey ?? `${stored.supplierId}:${stored.hotelExternalId}`,
+        price: inSom ? (stored.priceKgs ?? Number.MAX_SAFE_INTEGER) : stored.price,
+      }),
+      scope,
+    );
+    return scoped.kind === 'offers' ? scoped.offers : offers;
   }
 
   /**
@@ -1047,6 +1070,85 @@ export class SearchService {
   }
 
   /**
+   * What a list of the AI is made of (aiScope: the direction, the New Year, the meal of the agency's
+   * rule, the directions asked) over `offers` of the search — one reading for the list of a search
+   * (#aiPage) and for the rooms put together of the searches of their parties (`searchOffers`).
+   * `read` gives the stored offer, its hotel and the price the order compares.
+   */
+  async #scopeOf<T>(
+    search: Search,
+    offers: readonly T[],
+    read: (offer: T) => { stored: StoredOffer; hotel: string; price: number },
+    asked: SearchOptions,
+  ): Promise<{ scope: Scope<T>; mealRules: ReturnType<typeof mealRulesOf> }> {
+    const [defaultMeals, noDirection, directionsShown, names] = await Promise.all([
+      this.settings.get('search.defaultMeals'),
+      this.settings.get('search.noDirectionCountries'),
+      settingOf(this.settings, 'search.directionsShown'),
+      settingOf(this.settings, 'search.directionNames'),
+    ]);
+    const placeNames = parseDirectionNames(names.names).names;
+    // The meal of the agency's rule of the country when the customer named none (stage 10, part 4).
+    const mealRules =
+      search.query.meals.length > 0 ? [] : mealRulesOf(defaultMeals, search.query.country);
+    // The regions of their towns in the catalogs: the directions of the country (stage 10, part
+    // 3). Unread — no direction is asked, the list is that of before.
+    const regions = await this.catalog
+      .resortRegions(
+        offers
+          .map((one) => read(one).stored)
+          .map((offer) => ({
+            supplierId: offer.supplierId,
+            externalId: offer.resortExternalId,
+          })),
+      )
+      .catch((error: unknown) => {
+        this.logger.warn(
+          { err: error },
+          'the regions of the resorts were not read: no direction is asked',
+        );
+        return new Map<string, ResortRegion>();
+      });
+    // The class of the meal of each offer (stage 10, part 4): its meal group, else its meal; once.
+    const mealClasses = new Map<string, MealClass | null>();
+    const mealOf = (offer: StoredOffer): MealClass | null => {
+      if (!mealClasses.has(offer.id)) {
+        mealClasses.set(offer.id, mealClassOf(readOfferRaw(offer.raw).mealGroup, offer.meal));
+      }
+      return mealClasses.get(offer.id) ?? null;
+    };
+    // The region of the town of an offer, by the name of the setting for the customer (part 11).
+    const regionOf = (offer: StoredOffer): ResortRegion | null => {
+      const region = regions.get(resortKey(offer.supplierId, offer.resortExternalId));
+      return region === undefined ? null : customerRegion(placeNames, region);
+    };
+    // What the scope of the list reads of an offer (stage 10, part 3).
+    const factsOf = (one: T): ScopeFacts => {
+      const { stored, hotel, price } = read(one);
+      return {
+        hotel,
+        resort: customerPlaceName(placeNames, stored.resortName) ?? stored.resortName,
+        region: regionOf(stored),
+        checkIn: stored.checkIn,
+        nights: stored.nights,
+        price,
+        mealClass: mealOf(stored),
+      };
+    };
+    const scope = aiScope(offers, factsOf, {
+      newYear: asked.newYear === true && canSpanNewYear(search.query.checkIn, search.query.nights),
+      direction: asked.direction ?? null,
+      destination: asked.destination ?? null,
+      resortsNamed: search.query.resorts.length > 0,
+      // Stage 10, part 4: the meal of the agency's rule; the countries the owner asked no direction of.
+      meals: mealRules,
+      askDirection: asksDirection(noDirection, search.query.country),
+      directionsShown,
+    });
+    return { scope, mealRules };
+  }
+
+  /**
    * The AI's list (stage 9, part 3): picked by pickOffers from the cheapest offers of each hotel,
    * by price, with why each is in it. Stage 10, part 1: the hotels of the agency's list among them
    * (their cheapest offers too, however dear), with their marks, `search.priorityPlaces` places and
@@ -1081,7 +1183,7 @@ export class SearchService {
     const started = performance.now();
     const conversationId = asked.conversationId;
     const withCandidates = asked.candidates === true;
-    const [marks, priorityPlaces, studyHotels, defaultMeals, noDirection] = await Promise.all([
+    const [marks, priorityPlaces, studyHotels] = await Promise.all([
       this.store
         .hotelNames(search.id)
         .then((names) => this.priority.marksFor(search.query.country, names))
@@ -1095,27 +1197,18 @@ export class SearchService {
         }),
       this.settings.get('search.priorityPlaces'),
       this.settings.get('search.studyHotels'),
-      this.settings.get('search.defaultMeals'),
-      this.settings.get('search.noDirectionCountries'),
     ]);
     // The numbers of the choice of the list and the names of the places (stage 10, part 11).
-    const [score, minReviews, mealNear, familyFrom, directionsShown, beforeNewYear, names] =
-      await Promise.all([
-        settingOf(this.settings, 'search.preferredScore'),
-        settingOf(this.settings, 'search.minReviews'),
-        settingOf(this.settings, 'search.mealNearPercent'),
-        settingOf(this.settings, 'search.familyPartyFrom'),
-        settingOf(this.settings, 'search.directionsShown'),
-        settingOf(this.settings, 'search.beforeNewYearPercent'),
-        settingOf(this.settings, 'search.directionNames'),
-      ]);
-    const placeNames = parseDirectionNames(names.names).names;
+    const [score, minReviews, mealNear, familyFrom, beforeNewYear] = await Promise.all([
+      settingOf(this.settings, 'search.preferredScore'),
+      settingOf(this.settings, 'search.minReviews'),
+      settingOf(this.settings, 'search.mealNearPercent'),
+      settingOf(this.settings, 'search.familyPartyFrom'),
+      settingOf(this.settings, 'search.beforeNewYearPercent'),
+    ]);
     const beforeShare = (100 - beforeNewYear) / 100;
     // «Показать дешевле» (stage 10, part 4): the agency's hotels get no places of their own.
     const agencyPlaces = asked.cheaper === true ? 0 : priorityPlaces;
-    // The meal of the agency's rule of the country when the customer named none (stage 10, part 4).
-    const mealRules =
-      search.query.meals.length > 0 ? [] : mealRulesOf(defaultMeals, search.query.country);
     const candidates = await this.store.aiCandidates(search.id, {
       perHotel: AI_OFFERS_PER_HOTEL,
       max: AI_CANDIDATES_MAX,
@@ -1123,22 +1216,6 @@ export class SearchService {
       minReviews,
       alsoHotels: [...marks.keys()],
     });
-    // The regions of their towns in the catalogs: the directions of the country (stage 10, part
-    // 3). Unread — no direction is asked, the list is that of before.
-    const regions = await this.catalog
-      .resortRegions(
-        candidates.map((offer) => ({
-          supplierId: offer.supplierId,
-          externalId: offer.resortExternalId,
-        })),
-      )
-      .catch((error: unknown) => {
-        this.logger.warn(
-          { err: error },
-          'the regions of the resorts were not read: no direction is asked',
-        );
-        return new Map<string, ResortRegion>();
-      });
     const keyOf = (offer: StoredOffer) =>
       offer.hotelKey ?? `${offer.supplierId}:${offer.hotelExternalId}`;
     // Prices compare in som; an offer without a som price comes after those with one (as the
@@ -1158,29 +1235,6 @@ export class SearchService {
       beachLine: marks.get(keyOf(offer))?.beachLine ?? null,
       stored: offer,
     });
-    // The class of the meal of each offer (stage 10, part 4): its meal group, else its meal; once.
-    const mealClasses = new Map<string, MealClass | null>();
-    const mealOf = (offer: StoredOffer): MealClass | null => {
-      if (!mealClasses.has(offer.id)) {
-        mealClasses.set(offer.id, mealClassOf(readOfferRaw(offer.raw).mealGroup, offer.meal));
-      }
-      return mealClasses.get(offer.id) ?? null;
-    };
-    // The region of the town of an offer, by the name of the setting for the customer (part 11).
-    const regionOf = (offer: StoredOffer): ResortRegion | null => {
-      const region = regions.get(resortKey(offer.supplierId, offer.resortExternalId));
-      return region === undefined ? null : customerRegion(placeNames, region);
-    };
-    // What the scope of the list reads of a candidate (stage 10, part 3).
-    const factsOf = (one: AiCandidate): ScopeFacts => ({
-      hotel: one.hotel,
-      resort: customerPlaceName(placeNames, one.stored.resortName) ?? one.stored.resortName,
-      region: regionOf(one.stored),
-      checkIn: one.stored.checkIn,
-      nights: one.stored.nights,
-      price: one.price,
-      mealClass: mealOf(one.stored),
-    });
     const options: PickOptions = {
       limit,
       party: search.query.adults + search.query.childrenAges.length,
@@ -1194,16 +1248,12 @@ export class SearchService {
     const found = candidates.map((offer) => candidateOf(offer, offer.rated));
     // What the list is made of (stage 10, part 3): before the study and the model's candidates —
     // a direction nobody chose is neither studied nor offered.
-    const scope = aiScope(found, factsOf, {
-      newYear: asked.newYear === true && canSpanNewYear(search.query.checkIn, search.query.nights),
-      direction: asked.direction ?? null,
-      destination: asked.destination ?? null,
-      resortsNamed: search.query.resorts.length > 0,
-      // Stage 10, part 4: the meal of the agency's rule; the countries the owner asked no direction of.
-      meals: mealRules,
-      askDirection: asksDirection(noDirection, search.query.country),
-      directionsShown,
-    });
+    const { scope, mealRules } = await this.#scopeOf(
+      search,
+      found,
+      (one) => ({ stored: one.stored, hotel: one.hotel, price: one.price }),
+      asked,
+    );
     if (scope.kind === 'directions') {
       return {
         offers: [],

@@ -1111,6 +1111,9 @@ export const ROOMS_FAILED =
 export const ROOMS_NOT_MATCHED =
   'Ни в одном отеле на эти даты нет сразу всех номеров: скажи об этом и предложи другие даты, другое деление по номерам или один номер на всех.';
 
+export const ROOMS_VARIANTS =
+  'У этого варианта несколько номеров, и поставщик не знает вариантов «всех в одном номере». Другие номера и питание — новый search_tours с rooms (и meals); не получится — уточнит менеджер. Цену другого номера не называй.';
+
 /** The tool the model chooses the list of a search with (stage 9, part 7). */
 export const CHOOSE_OFFERS = 'choose_offers';
 /**
@@ -2325,7 +2328,14 @@ export class AiTools {
       await Promise.all(
         results.map(
           async (one, at) =>
-            [partyKey(parties[at]!), await searchOffers(one.searchId, ROOM_OFFERS_MAX)] as const,
+            [
+              partyKey(parties[at]!),
+              await searchOffers(one.searchId, ROOM_OFFERS_MAX, {
+                ...(input.new_year ? { newYear: true } : {}),
+                direction: input.direction,
+                destination: input.destination,
+              }),
+            ] as const,
         ),
       ),
     );
@@ -2800,6 +2810,15 @@ export class AiTools {
           return failed('unknown_offer', {
             message: 'Этому клиенту не показывали предложение с таким номером',
           });
+        }
+        // A variant of several rooms: the supplier knows only one room for the whole party.
+        if (roomsOf(offer.raw) !== undefined) {
+          return {
+            output: {
+              status: 'several_rooms',
+              message: ROOMS_VARIANTS,
+            },
+          };
         }
         const stopped = await this.#offerStopped(offer);
         if (stopped !== undefined) return stopped;

@@ -88,6 +88,7 @@ const SEARCH = {
 /** The tools over OFFERS; `failing` — the search of that many adults fails at every supplier. */
 function world(failing?: number) {
   const asked: SearchQuery[] = [];
+  const scopes: unknown[] = [];
   let listed: StoredOffer[] = [];
   let numbered: readonly string[] = [];
   const results = (query: SearchQuery): AiSearchResults => {
@@ -124,7 +125,10 @@ function world(failing?: number) {
         asked.push(query);
         return Promise.resolve(results(query));
       },
-      searchOffers: (searchId) => Promise.resolve(OFFERS[searchId] ?? []),
+      searchOffers: (searchId, _limit, scope) => {
+        scopes.push(scope);
+        return Promise.resolve(OFFERS[searchId] ?? []);
+      },
       aiList: (_searchId, offers) => {
         listed = offers.map((offer, at) => ({
           ...offer,
@@ -157,7 +161,7 @@ function world(failing?: number) {
     { create: unused },
     { active: unused },
   );
-  return { tools, asked, listed: () => listed };
+  return { tools, asked, scopes, listed: () => listed };
 }
 
 describe('search_tours of a company in several rooms (stage 10, part 13)', () => {
@@ -193,6 +197,27 @@ describe('search_tours of a company in several rooms (stage 10, part 13)', () =>
     expect(result.list?.text).toContain('👫 3 взрослых');
     expect(result.list?.text).not.toContain('Sun Hotel');
     expect(roomsOf(listed()[0]!.raw)?.map((part) => part.offerId)).toEqual(['a2', 'a1']);
+  });
+
+  it('reads the offers of each room by the direction, the destination and the New Year asked', async () => {
+    const { tools, scopes } = world();
+    await tools.call(
+      'search_tours',
+      JSON.stringify({
+        ...SEARCH,
+        direction: 'Анталья',
+        new_year: true,
+        rooms: [
+          { adults: 2, children_ages: [] },
+          { adults: 1, children_ages: [] },
+        ],
+      }),
+      context,
+    );
+    expect(scopes).toEqual([
+      { newYear: true, direction: 'Анталья', destination: null },
+      { newYear: true, direction: 'Анталья', destination: null },
+    ]);
   });
 
   it('searches a party of two rooms alike once, and lists by the sum', async () => {
