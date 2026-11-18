@@ -9,6 +9,7 @@ import {
   languageOfText,
   RUSSIAN_MIN_LETTERS,
 } from './ai-context.js';
+import { STYLE_ADDITION } from './prompt-additions.js';
 
 /** 12:00 + `minute` in Bishkek on 2026-10-15. */
 const at = (minute: number) => new Date(Date.UTC(2026, 9, 15, 6, minute));
@@ -156,10 +157,13 @@ describe('the language of the reply, picked by the model', () => {
     expect(english.language).toBeNull();
   });
 
-  it('tells the model it picks the language, any one the customer writes in', () => {
-    expect(AI_RULES).toContain(
-      '- Язык ответа выбираешь ты: отвечай на языке последнего содержательного сообщения клиента — русском, кыргызском, английском, казахском, узбекском или другом.',
+  it('tells the model it picks the language, any one the customer writes in (the prompt of the style, stage 10, part 12)', () => {
+    expect(STYLE_ADDITION).toContain(
+      '— Отвечай на языке последнего содержательного сообщения клиента: русском, кыргызском, английском, казахском, узбекском или другом.',
     );
-    expect(AI_RULES).toContain('Короткие «ок», «да», смайлик язык не меняют.');
+    expect(STYLE_ADDITION).toContain('Короткие «ок», «да», смайлик язык не меняют.');
+    expect(AI_RULES).toContain(
+      'Как писать и на каком языке отвечать — по тексту «Стиль ответа» выше',
+    );
   });
 });

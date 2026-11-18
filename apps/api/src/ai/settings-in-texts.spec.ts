@@ -72,7 +72,8 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
     expect(AI_RULES).toContain(MEALS_NOW);
     expect(
       createHash('sha256').update(AI_RULES.replace(MEALS_NOW, MEALS_BEFORE)).digest('hex'),
-    ).toBe('44fe45f149cde5870746648d7bf891c2790501214d82bff5b1481ed744e4449e');
+      // Stage 10, part 12: the manner and the tactics moved to the prompts.
+    ).toBe('dd75bae96fd1d3a45bf7f2811398d93d37821f364de0a602af44174f1710341c');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {
@@ -120,7 +121,9 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
     expect(changed).not.toContain('Бишкек');
     expect(starsFrom(4)).toEqual([4, 5]);
     expect(starsFrom(5)).toEqual([5]);
-    expect(starsFrom(1)).toEqual([1, 2, 3, 4, 5]);
+    // Stage 10, part 12: «от 1» is any stars — the hotels of none too.
+    expect(starsFrom(1)).toEqual([]);
+    expect(starsFrom(2)).toEqual([2, 3, 4, 5]);
     expect([starsWords(4), starsWords(3), starsWords(5)]).toEqual(['4–5★', '3–5★', '5★']);
   });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { AI_RULES } from './ai-context.js';
 import { AiTools } from './ai-tools.js';
+import { HANDOFF_PROMPT } from './prompt-additions.js';
 
 const unused = () => Promise.reject(new Error('not used by this test'));
 const tools = new AiTools(
@@ -30,11 +30,10 @@ describe('the questions of payment and booking', () => {
     expect(handoff).toContain('ни в правилах турфирмы, ни в get_hotel_info, ни в базе знаний');
   });
 
-  it('are answered by the rules of the agency and the knowledge base, the rules of the code say', () => {
-    expect(AI_RULES).toContain(
-      '- На вопросы, как оплатить или забронировать тур, где офис и когда он работает, отвечай по правилам агентства и статьям базы знаний (search_knowledge_base).',
+  it('are answered by the rules of the agency and the knowledge base, the prompt of the handoff says (stage 10, part 12)', () => {
+    expect(HANDOFF_PROMPT).toContain(
+      '— На вопросы, как оплатить или забронировать тур, где офис и когда он работает, отвечай по правилам агентства и статьям базы знаний (search_knowledge_base); менеджеру передавай, только если ответа там нет.',
     );
-    expect(AI_RULES).toContain('Передавай такой вопрос менеджеру, только если ответа там нет');
     expect(definitionOf('get_offer_details')).toContain(
       'как оплатить — в правилах турфирмы и базе знаний',
     );

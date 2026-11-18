@@ -10,7 +10,8 @@ import * as z from 'zod';
 
 /**
  * The parts of the prompt, in the order the «AI» section lists them: `system.*` go into every
- * request (`system.role`, `system.sales`, `system.style`, the conversation's channel's of
+ * request (`system.role`, `system.sales`, `system.handoff` — when a manager answers, stage 10,
+ * part 12 —, `system.style`, the conversation's channel's of
  * `system.channel.whatsapp` and `system.channel.instagram`, then `system.agency` — the
  * agency's own rules, a free text of its owner, first in the list so the owner finds it; stage 5,
  * part 1); `service.greeting` into the first turn of a conversation; `service.handoff` is what the
@@ -21,6 +22,7 @@ export const PROMPT_KEYS = [
   'system.agency',
   'system.role',
   'system.sales',
+  'system.handoff',
   'system.style',
   'system.channel.whatsapp',
   'system.channel.instagram',

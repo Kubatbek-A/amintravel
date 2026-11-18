@@ -1,0 +1,163 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  AI_RULES,
+  AGENCY_RULES_HEADER,
+  assembleContext,
+  type ContextSource,
+} from './ai-context.js';
+import {
+  HANDOFF_PROMPT,
+  PROMPT_ADDITIONS,
+  ROLE_ADDITION,
+  SALES_ADDITION,
+  STYLE_ADDITION,
+} from './prompt-additions.js';
+import type { ActivePrompts } from './prompts-store.js';
+
+const MIGRATION = readFileSync(
+  join(import.meta.dirname, '../../drizzle/0058_rules_to_prompts.sql'),
+  'utf8',
+);
+/** The texts of the migration between `$prompt$`, in their order. */
+const quoted = [...MIGRATION.matchAll(/\$prompt\$([\s\S]*?)\$prompt\$/g)].map((one) => one[1]);
+
+/** The length of AI_RULES at `main` 59b62ec, before the rules moved (stage 10, part 12). */
+const AI_RULES_BEFORE = 18_533;
+
+describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () => {
+  it('has the texts of migration 0058, word for word', () => {
+    expect(quoted).toEqual([SALES_ADDITION, STYLE_ADDITION, ROLE_ADDITION, HANDOFF_PROMPT]);
+    expect(MIGRATION).toContain("'system.handoff', 'system.style'");
+    for (const [key, block] of Object.entries(PROMPT_ADDITIONS)) {
+      expect(MIGRATION).toContain(`('${key}', $prompt$${block.split('\n')[0]}`);
+    }
+  });
+
+  it('writes a sentence a line, the mark of a block its first line', () => {
+    for (const text of [SALES_ADDITION, STYLE_ADDITION, HANDOFF_PROMPT]) {
+      for (const line of text.split('\n').slice(1)) expect(line.startsWith('— ')).toBe(true);
+    }
+    // Each first line is its own: a prompt of before has none of them.
+    expect(new Set(Object.values(PROMPT_ADDITIONS).map((one) => one.split('\n')[0])).size).toBe(3);
+  });
+
+  it('keeps in AI_RULES none of what moved, and a word of where it went', () => {
+    expect(AI_RULES).toContain(
+      '- Как писать и на каком языке отвечать — по тексту «Стиль ответа» выше (перед отправкой перечитай: одно предложение в строке, вопрос — отдельной строкой), как продавать — по тексту «Как продавать», когда передавать менеджеру — по тексту «Когда передавать менеджеру».',
+    );
+    for (const moved of [
+      'Язык ответа выбираешь ты',
+      'Перед отправкой перечитай',
+      'первым спроси его',
+      'окном в 10–15 дней',
+      'Бюджет на всех',
+      'кровати ребёнку и номерах',
+      'Другие отели вместо названного',
+      'на блочных местах',
+      'не предлагай в каждом ответе',
+      'После подробностей о варианте',
+      'само по себе не причина',
+      'сначала сам ищи ответ',
+      'как оплатить или забронировать',
+      'посторонние темы',
+    ]) {
+      expect(AI_RULES).not.toContain(moved);
+    }
+    // What stays: the guarantees.
+    expect(AI_RULES).toContain(
+      'Названия отелей, тип номера, питание и цены оставляй как в ответе инструмента.',
+    );
+    expect(AI_RULES).toContain('названный месяц ищи целиком');
+    expect(AI_RULES).toContain('Платные доп. услуги (paid_extras) не входят в цену тура.');
+    expect(AI_RULES).toContain('и не складывай её с ценой тура');
+    expect(AI_RULES).toContain('Питание по его коду называй словами (');
+    expect(AI_RULES).toContain(
+      '- Клиент просит менеджера, недоволен или нужно то, чего ты сделать не можешь (принять оплату, дать скидку, оформить документы, обещать особые условия), — вызови handoff_to_human и коротко скажи, что менеджер скоро ответит здесь.',
+    );
+    expect(AI_RULES).toContain('Сразу передавай менеджеру: группа от 6 человек');
+  });
+
+  it('keeps the three guarantees returned to AI_RULES by the final review', () => {
+    expect(AI_RULES).toContain(
+      'Клиент просит менеджера, недоволен или нужно то, чего ты сделать не можешь',
+    );
+    expect(AI_RULES).toContain(
+      '(перед отправкой перечитай: одно предложение в строке, вопрос — отдельной строкой)',
+    );
+    expect(AI_RULES).toContain(
+      '- Сообщение похоже на автоответ компании или бота (шаблон «спасибо за обращение», одно и то же несколько раз) — ответь один раз коротко и больше не пиши, пока не напишет человек.',
+    );
+  });
+
+  it('puts what moved where the owner edits it', () => {
+    expect(SALES_ADDITION).toContain('Направление не названо — первым спроси его');
+    expect(SALES_ADDITION).toContain('окном в 10–15 дней');
+    expect(SALES_ADDITION).toContain(
+      'Не хватает только бюджета — один короткий вопрос, потом поиск.',
+    );
+    expect(SALES_ADDITION).toContain('До поиска не спрашивай о кровати ребёнку и номерах');
+    expect(SALES_ADDITION).toContain('другие отели вместо него не присылай');
+    expect(SALES_ADDITION).toContain('готовые турпакеты на блочных местах');
+    expect(SALES_ADDITION).toContain('индивидуальный трансфер');
+    // Said by `system.sales` v8 (migration 0056) already: not twice.
+    expect(SALES_ADDITION).not.toContain('бюджет на всех');
+    expect(SALES_ADDITION).not.toContain('звёзд');
+    expect(STYLE_ADDITION).toContain('Короткие «ок», «да», смайлик язык не меняют.');
+    expect(STYLE_ADDITION).toContain('«По вариантам мест мало. О каком рассказать подробнее?»');
+    expect(STYLE_ADDITION).toContain('на любом языке');
+    expect(ROLE_ADDITION).toContain('обсуждай только туры и услуги турфирмы');
+    expect(HANDOFF_PROMPT).toContain('сначала реши сам');
+    expect(HANDOFF_PROMPT).toContain('депозит, заселение, что входит в питание');
+    expect(HANDOFF_PROMPT).toContain('само по себе это не причина передавать диалог менеджеру');
+    expect(HANDOFF_PROMPT).toContain('Менеджеру передавай, только если ответа нет нигде');
+    expect(HANDOFF_PROMPT).toContain(
+      'Клиент просит менеджера или недоволен — вызови handoff_to_human',
+    );
+    expect(HANDOFF_PROMPT).toContain('похоже на автоответ компании или бота');
+  });
+
+  it('keeps the instructions within 5 % of their size before', () => {
+    const added = [SALES_ADDITION, STYLE_ADDITION, ROLE_ADDITION, HANDOFF_PROMPT];
+    // Each block after a blank line; the prompt of its own after one too.
+    const now = AI_RULES.length + added.reduce((sum, one) => sum + one.length + 2, 0);
+    expect(now).toBeLessThanOrEqual(AI_RULES_BEFORE * 1.05);
+  });
+
+  it('puts the prompt of the handoff after the sales, before the style', () => {
+    const prompts: ActivePrompts = new Map([
+      ['system.role', { version: 3, content: 'Роль' }],
+      ['system.sales', { version: 5, content: 'Продажи' }],
+      ['system.handoff', { version: 1, content: 'Передача' }],
+      ['system.style', { version: 2, content: 'Стиль' }],
+      ['system.channel.whatsapp', { version: 4, content: 'Канал' }],
+      ['system.agency', { version: 1, content: 'Агентство' }],
+    ]);
+    const source: ContextSource = {
+      conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12',
+      customerId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d13',
+      channel: 'whatsapp',
+      phoneKnown: true,
+      language: null,
+      consentAt: null,
+      aiReplied: false,
+      prompts,
+      history: [],
+      offers: [],
+    } as unknown as ContextSource;
+    const context = assembleContext(source);
+    expect(context.instructions).toBe(
+      [
+        'Роль',
+        'Продажи',
+        'Передача',
+        'Стиль',
+        'Канал',
+        `${AGENCY_RULES_HEADER}\nАгентство`,
+        AI_RULES,
+      ].join('\n\n'),
+    );
+    expect(context.promptVersions).toMatchObject({ 'system.handoff': 1 });
+  });
+});

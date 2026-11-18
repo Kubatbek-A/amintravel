@@ -1594,6 +1594,7 @@ export const PROMPT_KEYS = [
   'system.agency',
   'system.role',
   'system.sales',
+  'system.handoff',
   'system.style',
   'system.channel.whatsapp',
   'system.channel.instagram',

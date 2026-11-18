@@ -452,13 +452,17 @@ describe('the tables of the AI and the leads', () => {
       rows.every(
         (row) =>
           row.version ===
+            // Migration 0058 (stage 10, part 12): the sales' fifth, the role's third, the style's
+            // second, the first of the handoff.
             (row.key === 'system.channel.whatsapp'
               ? 4
               : row.key === 'system.sales'
-                ? 4
-                : ['service.after_lead', 'service.greeting', 'system.role'].includes(row.key)
-                  ? 2
-                  : 1) && row.createdBy === null,
+                ? 5
+                : row.key === 'system.role'
+                  ? 3
+                  : ['service.after_lead', 'service.greeting', 'system.style'].includes(row.key)
+                    ? 2
+                    : 1) && row.createdBy === null,
       ),
     ).toBe(true);
     expect(

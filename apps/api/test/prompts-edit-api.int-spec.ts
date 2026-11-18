@@ -89,14 +89,15 @@ describe('an edit of a prompt that changes nothing or comes second', () => {
   });
 
   it('refuses an edit started from a version that is no longer the active one (409) and writes nothing', async () => {
-    const first = await edit('system.style', { content: 'Сначала спроси бюджет.', baseVersion: 1 });
+    // The style's second version is of migration 0058 (stage 10, part 12).
+    const first = await edit('system.style', { content: 'Сначала спроси бюджет.', baseVersion: 2 });
     expect(first.statusCode).toBe(201);
-    expect(PromptVersionSchema.parse(first.json())).toMatchObject({ version: 2, active: true });
+    expect(PromptVersionSchema.parse(first.json())).toMatchObject({ version: 3, active: true });
 
-    // The other administrator opened the text at version 1 too.
+    // The other administrator opened the text at version 2 too.
     const second = await edit(
       'system.style',
-      { content: 'Сначала спроси даты.', baseVersion: 1 },
+      { content: 'Сначала спроси даты.', baseVersion: 2 },
       other,
     );
 
@@ -104,7 +105,8 @@ describe('an edit of a prompt that changes nothing or comes second', () => {
     expect(ApiErrorSchema.parse(second.json()).code).toBe(PromptsErrorCode.changed);
     expect(await versionsOf('system.style')).toEqual([
       [1, false],
-      [2, true],
+      [2, false],
+      [3, true],
     ]);
     expect(await activeText('system.style')).toBe('Сначала спроси бюджет.');
     const refused = log
@@ -116,7 +118,7 @@ describe('an edit of a prompt that changes nothing or comes second', () => {
     expect(refused).toMatchObject({
       key: 'system.style',
       reason: 'PromptConflictError',
-      baseVersion: 1,
+      baseVersion: 2,
     });
     expect(JSON.stringify(log.entries())).not.toContain('спроси даты');
   });
