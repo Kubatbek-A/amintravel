@@ -1583,3 +1583,395 @@ git log --oneline -1 | cut -c1-7
 ```
 
 Настоящий вывод: ХЕШ_3.
+
+---
+### Task 4: `search_tours`: признак Нового года, направление, вопрос о направлении; правила модели
+
+**Files:**
+- Modify: `apps/api/src/ai/ai-tools.ts`, `apps/api/src/ai/ai-context.ts`, `apps/api/src/ai/ai-tools.spec.ts`, `apps/api/src/ai/ai-context.spec.ts`, `apps/api/src/ai/ai-model-picks.spec.ts`, `apps/api/src/ai/eval/ai-eval.spec.ts`, `apps/api/test/ai-tools.int-spec.ts`, `apps/api/test/ai-turn.int-spec.ts`, `apps/api/test/ai-turn-lead.int-spec.ts`, `apps/api/test/test-chat-runner.int-spec.ts`
+
+Новые поля строгой схемы обязательны (строгий режим OpenAI: `new_year` — `boolean`, `direction` — строка или `null`), поэтому аргументы `search_tours` во всех тестах получают `new_year: false, direction: null`. Вопрос о направлении — `status: choose_direction` без `offers` и без списка клиенту (`list` нет, `ConversationOffers.number` не вызывается: текущая подборка клиента не меняется).
+
+- [ ] **Step 1: Написать падающие тесты**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+# The arguments of search_tours in the tests: the two fields of the strict schema.
+for path, indent in [
+    ('apps/api/src/ai/ai-model-picks.spec.ts', '  '),
+    ('apps/api/src/ai/eval/ai-eval.spec.ts', '  '),
+    ('apps/api/test/ai-tools.int-spec.ts', '    '),
+    ('apps/api/test/ai-turn.int-spec.ts', '  '),
+    ('apps/api/test/ai-turn-lead.int-spec.ts', '  '),
+    ('apps/api/test/test-chat-runner.int-spec.ts', '  '),
+]:
+    edit(path, [(f'{indent}budget_currency: null,\n{indent}destination: null,\n',
+                 f'{indent}budget_currency: null,\n{indent}destination: null,\n{indent}new_year: false,\n{indent}direction: null,\n')])
+edit('apps/api/src/ai/ai-tools.spec.ts', [
+    ("  budget_currency: 'KGS',\n  destination: null,\n};\n",
+     "  budget_currency: 'KGS',\n  destination: null,\n  new_year: false,\n  direction: null,\n};\n"),
+    ("import type { AiSearchResults } from '../search/search.service.js';\n",
+     "import type { AiDirection, AiSearchResults } from '../search/search.service.js';\n"),
+])
+edit('apps/api/src/ai/ai-context.spec.ts', [
+    ("    expect(AI_RULES).toContain('предлагай только варианты с over_new_year');\n",
+     "    expect(AI_RULES).toContain('предлагай только варианты с over_new_year');\n"
+     "    // Stage 10, part 3: the code lists them when told — the model passes new_year.\n"
+     "    expect(AI_RULES).toContain('передай search_tours new_year: true');\n"
+     "    expect(AI_RULES).toContain('before_new_year');\n"),
+])
+spec = Path('apps/api/src/ai/ai-tools.spec.ts')
+spec.write_text(spec.read_text() + r'''
+describe('the New Year in the trip and the direction of the country (stage 10, part 3)', () => {
+  const context = { conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d13' };
+  const resultsOf = (
+    offers: OfferSummary[],
+    more: Partial<AiSearchResults> = {},
+  ): AiSearchResults => ({
+    kind: 'results',
+    searchId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f00',
+    partial: false,
+    cached: false,
+    searchedAt: '2026-10-14T05:00:00.000Z',
+    suppliers: [],
+    total: offers.length,
+    offers,
+    ...more,
+  });
+  /** The owner's dialogue of 2026-11-18: Turkey over the New Year, two adults and a child of 6. */
+  const owner = {
+    ...SEARCH,
+    country: 'Турция',
+    check_in_from: '2026-12-24',
+    check_in_to: '2026-12-31',
+    nights_from: 6,
+    nights_to: 8,
+    children_ages: [6],
+    budget_max: null,
+    budget_currency: null,
+    new_year: true,
+  };
+  const DIRECTIONS: AiDirection[] = [
+    {
+      name: 'Стамбул',
+      resorts: ['СУЛТАНАХМЕТ', 'Таксим'],
+      hotels: 126,
+      price: 1_435,
+      currency: 'EUR',
+      priceKgs: 145_000,
+      tours: ['TR: Стамбул из Бишкека (GDS)'],
+      departureTimes: [],
+    },
+    {
+      name: 'Анталия',
+      resorts: ['Кемер', 'Белек', 'Сиде', 'Аланья', 'Анталья'],
+      hotels: 66,
+      price: 1_620,
+      currency: 'EUR',
+      priceKgs: 164_000,
+      tours: ['TR: Анталия из Бишкека (BLOCK: Pegasus Airlines)'],
+      departureTimes: ['06:40'],
+    },
+  ];
+  /** Money as the model reads it, its spaces of digits plain. */
+  const plainSpaces = (value: unknown): unknown =>
+    JSON.parse(JSON.stringify(value).replace(/\s/gu, ' '));
+
+  it('passes the New Year, the direction and the destination to the search', async () => {
+    searched.length = 0;
+    await toolsFinding(resultsOf([OFFER])).call(
+      'search_tours',
+      JSON.stringify({ ...owner, direction: 'Анталия', destination: 'Турция' }),
+      context,
+    );
+    await toolsFinding(resultsOf([OFFER])).call(
+      'search_tours',
+      JSON.stringify({ ...owner, new_year: false }),
+      context,
+    );
+
+    expect(searched.map((one) => one.options)).toEqual([
+      {
+        conversationId: context.conversationId,
+        pageSize: 8,
+        forAi: true,
+        newYear: true,
+        direction: 'Анталия',
+        destination: 'Турция',
+      },
+      { conversationId: context.conversationId, pageSize: 8, forAi: true },
+    ]);
+  });
+
+  it('asks the direction instead of a list: the directions with their resorts and prices «от», no list to the customer', async () => {
+    const result = await toolsFinding(resultsOf([], { total: 192, directions: DIRECTIONS })).call(
+      'search_tours',
+      JSON.stringify(owner),
+      context,
+    );
+
+    expect(result.list).toBeUndefined();
+    expect(result.output).toMatchObject({ status: 'choose_direction', found: 192 });
+    expect(result.output).not.toHaveProperty('offers');
+    expect(result.output).not.toHaveProperty('customer_gets_list');
+    expect(plainSpaces(result.output['directions'])).toEqual([
+      {
+        direction: 'Стамбул',
+        resorts: ['Султанахмет', 'Таксим'],
+        hotels: 126,
+        price_from: '1 435 EUR',
+        price_from_kgs: '≈ 145 000 сом',
+        block_package: false,
+        airline: null,
+        departure_times: [],
+      },
+      {
+        direction: 'Анталия',
+        resorts: ['Кемер', 'Белек', 'Сиде', 'Аланья', 'Анталья'],
+        hotels: 66,
+        price_from: '1 620 EUR',
+        price_from_kgs: '≈ 164 000 сом',
+        block_package: true,
+        airline: 'Pegasus Airlines',
+        departure_times: ['06:40'],
+      },
+    ]);
+    expect(result.output['message']).toContain('Одним вопросом');
+
+    const unknown = await toolsFinding(
+      resultsOf([], { total: 192, directions: DIRECTIONS, directionUnknown: true }),
+    ).call('search_tours', JSON.stringify({ ...owner, direction: 'Каппадокия' }), context);
+    expect(unknown.output).toMatchObject({ status: 'choose_direction', direction_unknown: true });
+  });
+
+  it('tells the price before the holiday and the New Year missed, heads the list by the direction, and gives no dates of a window over the New Year', async () => {
+    const over = { ...OFFER, checkIn: '2026-12-26', nights: 6 };
+    const prices = [
+      { checkIn: '2026-12-24', price: 900, currency: 'USD' },
+      { checkIn: '2026-12-26', price: 1_100, currency: 'USD' },
+    ];
+    const before = {
+      price: 1_200,
+      currency: 'USD',
+      priceKgs: 105_000,
+      checkIn: '2026-12-24',
+      nights: 6,
+    };
+
+    const result = await toolsFinding(
+      resultsOf([over], { direction: 'Анталия', beforeNewYear: before }),
+      { datePrices: prices },
+    ).call('search_tours', JSON.stringify(owner), context);
+
+    expect(plainSpaces(result.output['before_new_year'])).toEqual({
+      price: '1 200 USD',
+      price_kgs: '≈ 105 000 сом',
+      check_in: '2026-12-24',
+      nights: 6,
+    });
+    expect(result.output).not.toHaveProperty('dates');
+    expect(result.output).not.toHaveProperty('new_year_missed');
+    expect(result.list!.text).toContain('Анталия');
+
+    const missed = await toolsFinding(resultsOf([OFFER], { newYearMissed: true })).call(
+      'search_tours',
+      JSON.stringify(owner),
+      context,
+    );
+    expect(missed.output).toMatchObject({ status: 'found', new_year_missed: true });
+    // Without the New Year a window of a week has its dates, as before.
+    const plain = await toolsFinding(resultsOf([OFFER]), { datePrices: prices }).call(
+      'search_tours',
+      JSON.stringify({ ...owner, new_year: false }),
+      context,
+    );
+    expect(plain.output).toHaveProperty('dates');
+  });
+
+  it('tells the model of them in the description, and takes the two fields last', () => {
+    const definition = toolsFinding(resultsOf([])).definitions.find(
+      (one) => one.name === 'search_tours',
+    )!;
+    expect(definition.description).toContain('status choose_direction');
+    expect(definition.description).toContain('new_year: true');
+    expect(definition.description).toContain('before_new_year');
+    expect(definition.description).toContain('new_year_missed');
+    expect(definition.description).not.toContain('10 ночей — с 22 по 31 декабря');
+    const properties = (definition.parameters as { properties: Record<string, unknown> })
+      .properties;
+    expect(Object.keys(properties).slice(-2)).toEqual(['new_year', 'direction']);
+  });
+});
+''')
+print('edited')
+PY
+pnpm vitest run apps/api/src/ai/ai-tools.spec.ts apps/api/src/ai/ai-context.spec.ts 2>&1 | grep -E "Tests |Test Files" | head -4
+```
+
+Expected: FAIL — новые тесты. Настоящий вывод: `Test Files  2 failed (2)`, `Tests  5 failed | 57 passed (62)` — четыре новых теста `ai-tools.spec.ts` и правило в `ai-context.spec.ts`. Лишние поля аргументов старые вызовы не ломают: zod без `strict` их отбрасывает; после шага 2 поля обязательны.
+
+- [ ] **Step 2: Инструмент и правила**
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+
+def edit(path, pairs):
+    file = Path(path)
+    text = file.read_text()
+    for old, new in pairs:
+        if text.count(old) != 1:
+            raise SystemExit(f'{path}: no single place for: {old[:60]}')
+        text = text.replace(old, new)
+    file.write_text(text)
+
+edit('apps/api/src/ai/ai-tools.ts', [
+    ("import {\n  type AiCandidates,\n  type AiSearchResponse,\n",
+     "import {\n  type AiCandidates,\n  type AiDirection,\n  type AiSearchResponse,\n"),
+    ("  type AiSearchResults,\n  type CandidateOffer,\n",
+     "  type AiSearchResults,\n  type BeforeNewYear,\n  type CandidateOffer,\n"),
+    (r'''      'Направление кириллицей, как его называет клиент (Хайнань, Фукуок, Пхукет) — для заголовка списка; null — не называл',
+    ),
+});
+''', r'''      'Направление кириллицей, как его называет клиент (Хайнань, Фукуок, Пхукет) — для заголовка списка; null — не называл',
+    ),
+  // Stage 10, part 3: last, the cache of the prompt resets once.
+  new_year: z
+    .boolean()
+    .describe('Клиент просил поездку на Новый год (новогодние каникулы, новогодний тур)'),
+  direction: z
+    .string()
+    .max(60)
+    .nullable()
+    .describe(
+      'Направление страны, которое выбрал клиент (из directions ответа search_tours, как там написано, или своими словами); null — не выбирал',
+    ),
+});
+'''),
+    (r'''/** What suits a family in a variant chosen for it (stage 9, part 6), in words for the model. */
+''', r'''/**
+ * A direction of the country the customer chooses from before the list (stage 10, part 3), as the
+ * model reads it: its name and resorts, its hotels, the price «от» in the currency and in som, a
+ * package on a block of seats, the airline and the times of the flights there.
+ */
+const directionView = (direction: AiDirection) => ({
+  direction: plain(direction.name, 60),
+  resorts: direction.resorts.map((resort) => supplierCase(plain(resort, 40))),
+  hotels: direction.hotels,
+  price_from: formatMoney(direction.price, direction.currency),
+  price_from_kgs: formatKgs(direction.priceKgs),
+  block_package: direction.tours.some(isBlockTour),
+  airline: direction.tours.map((tour) => airlineOf(tour)).find((one) => one !== undefined) ?? null,
+  departure_times: direction.departureTimes,
+});
+/** The cheapest trip back before the New Year beside a list over it (stage 10, part 3). */
+const beforeNewYearView = (before: BeforeNewYear) => ({
+  price: formatMoney(before.price, before.currency),
+  price_kgs: formatKgs(before.priceKgs),
+  check_in: before.checkIn,
+  nights: before.nights,
+});
+/** What the model is told when it asks the direction (stage 10, part 3). */
+const DIRECTION_ASK =
+  'Список клиенту не отправлен: найденное — в разных направлениях страны. Одним вопросом назови направления (direction) с курортами и ценой «от» (price_from) и спроси, куда смотрим; ответит — вызови search_tours с теми же условиями и direction.';
+const DIRECTION_UNKNOWN = 'Направления direction среди найденных нет — спроси, какое из этих.';
+/** What suits a family in a variant chosen for it (stage 9, part 6), in words for the model. */
+'''),
+    ("'Ищет пакетные туры у поставщиков. Вызывай сразу, как известны страна или курорт, месяц или даты, ночи и состав: даты — всё окно, которое подходит клиенту (названный месяц целиком: check_in_from — 1-е число, check_in_to — последнее; не больше 31 дня), а не одна дата; ночи — nights_from и nights_to одинаковые, если клиент назвал число («около недели» — 6–8); не назвал — ищи 6–8 ночей и не переспрашивай. «Новогодние каникулы», «на Новый год», «новогодний тур» — это уже даты, не переспрашивай их: Новый год должен попасть в поездку — check_in_from — 1 января минус nights_to, check_in_to — 31 декабря (6–8 ночей — с 24 по 31 декабря, 7 ночей — с 25 по 31 декабря, 10 ночей — с 22 по 31 декабря); over_new_year: true — в этом варианте Новый год внутри поездки; «начало января», «после Нового года» — с 1 по 10 января. destination — направление, как назвал клиент, кириллицей (Хайнань, Фукуок): им подписан список.",
+     "'Ищет пакетные туры у поставщиков. Вызывай сразу, как известны страна или курорт, месяц или даты, ночи и состав: даты — всё окно, которое подходит клиенту (названный месяц целиком: check_in_from — 1-е число, check_in_to — последнее; не больше 31 дня), а не одна дата; ночи — nights_from и nights_to одинаковые, если клиент назвал число («около недели» — 6–8); не назвал — ищи 6–8 ночей и не переспрашивай. «Новогодние каникулы», «на Новый год», «новогодний тур» — это уже даты, не переспрашивай их: check_in_from — 1 января минус nights_to, check_in_to — 31 декабря (6–8 ночей — с 24 по 31 декабря, 7 ночей — с 25 по 31 декабря) и new_year: true — в списке будут только варианты с Новым годом в поездке (over_new_year: true); new_year_missed: true — таких нет, показаны с возвращением до праздника; before_new_year — цена до праздника, заметно дешевле списка; «начало января», «после Нового года» — с 1 по 10 января. destination — направление, как назвал клиент, кириллицей (Хайнань, Фукуок): им подписан список. status choose_direction — клиент назвал только страну, а найденное — в разных направлениях (directions): список не отправлен; одним вопросом назови их с курортами (resorts) и ценой от (price_from) и спроси, куда смотрим; ответ клиента — search_tours с теми же условиями и direction."),
+    (" dates — самая низкая цена на каждую дату вылета окна (когда искали больше недели): по ним и по обычной погоде сезона в этом месте (общие знания о климате, без прогнозов) коротко посоветуй лучшие даты и предложи поискать на них.",
+     " dates — самая низкая цена каждой даты вылета окна: по ним и обычной погоде сезона (без прогнозов) посоветуй лучшие даты."),
+    (r'''            ...(candidates ? { candidates: true } : {}),
+          });
+''', r'''            ...(candidates ? { candidates: true } : {}),
+            // What the list is made of (stage 10, part 3).
+            ...(input.new_year ? { newYear: true } : {}),
+            ...(input.direction === null ? {} : { direction: input.direction }),
+            ...(input.destination === null ? {} : { destination: input.destination }),
+          });
+'''),
+    (r'''          ...(found.cheapestOther === undefined
+            ? {}
+            : { cheapest_other: cheapestOtherView(found.cheapestOther) }),
+''', r'''          ...(found.cheapestOther === undefined
+            ? {}
+            : { cheapest_other: cheapestOtherView(found.cheapestOther) }),
+          // The New Year asked (stage 10, part 3): none in the trip, or a much cheaper one before.
+          ...(found.newYearMissed === true ? { new_year_missed: true } : {}),
+          ...(found.beforeNewYear === undefined
+            ? {}
+            : { before_new_year: beforeNewYearView(found.beforeNewYear) }),
+'''),
+    (r'''        const setup: ListSetup = {
+          conversationId: context.conversationId,
+          ...(context.channel === undefined ? {} : { channel: context.channel }),
+          destination: input.destination,
+          query: query.data,
+          departure: moved?.city ?? query.data.departure,
+        };
+        const dates = await this.#dates(found.searchId, query.data.checkIn);
+''', r'''        // No list: the customer chooses the direction of the country first (stage 10, part 3).
+        if (found.directions !== undefined) {
+          return {
+            output: {
+              ...head,
+              status: 'choose_direction',
+              directions: found.directions.map(directionView),
+              ...(found.directionUnknown === true ? { direction_unknown: true } : {}),
+              message:
+                found.directionUnknown === true
+                  ? `${DIRECTION_UNKNOWN} ${DIRECTION_ASK}`
+                  : DIRECTION_ASK,
+            },
+          };
+        }
+        const setup: ListSetup = {
+          conversationId: context.conversationId,
+          ...(context.channel === undefined ? {} : { channel: context.channel }),
+          // The direction chosen heads the list (stage 10, part 3).
+          destination: found.direction ?? input.destination,
+          query: query.data,
+          departure: moved?.city ?? query.data.departure,
+        };
+        // Over the New Year the dates are the holiday's: no advice of the cheapest dates.
+        const dates = input.new_year ? {} : await this.#dates(found.searchId, query.data.checkIn);
+'''),
+])
+edit('apps/api/src/ai/ai-context.ts', [
+    ("- Клиент просил поездку на Новый год — предлагай только варианты с over_new_year. Если такие заметно дороже, одной строкой назови цену до праздника и скажи прямо, что тогда Новый год будет дома.\n",
+     "- Клиент просил поездку на Новый год — передай search_tours new_year: true и предлагай только варианты с over_new_year. Есть before_new_year — одной строкой назови эту цену до праздника и скажи прямо, что тогда Новый год будет дома; new_year_missed — так и скажи и предложи другие даты или число ночей.\n"),
+])
+print('edited')
+PY
+```
+
+Expected: `edited`. Настоящий вывод: `edited`.
+
+- [ ] **Step 3: Проверить**
+
+Run: `pnpm vitest run apps/api/src/ai apps/api/test/ai-tools.int-spec.ts apps/api/test/ai-turn.int-spec.ts apps/api/test/ai-turn-lead.int-spec.ts apps/api/test/test-chat-runner.int-spec.ts && pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && pnpm exec prettier --check apps/api/src/ai apps/api/test && pnpm exec eslint apps/api/src/ai`
+
+Expected: PASS. Настоящий вывод: `Test Files  37 passed (37)`, `Tests  414 passed (414)`; типы — код 0; Prettier чист; ESLint сначала остановил `no-irregular-whitespace` на `/[ ]/` (неразрывные пробелы в регулярном выражении теста) — в плане и коде `/\s/gu`, затем чисто. Размер текста для модели: описание `search_tours` 6 312 → 6 586 знаков (+274), `AI_RULES` 14 862 → 14 970 (+108), описания двух новых полей схемы — +190; всего ≈ +570 знаков.
+
+- [ ] **Step 4: Коммит**
+
+```bash
+git add apps/api docs/superpowers/plans/2026-11-17-stage-10/03-direction-new-year-meal.md
+git commit -q -m "feat(ai): search_tours asks the direction of the country, lists over the New Year when told
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git log --oneline -1 | cut -c1-7
+```
+
+Настоящий вывод: ХЕШ_4.

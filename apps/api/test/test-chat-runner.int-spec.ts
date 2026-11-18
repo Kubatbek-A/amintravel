@@ -64,6 +64,8 @@ const SEARCH = {
   budget_max: null,
   budget_currency: null,
   destination: null,
+  new_year: false,
+  direction: null,
 };
 
 const customer = (text: string, voice = false) => ({ author: 'customer' as const, text, voice });

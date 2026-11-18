@@ -55,6 +55,8 @@ const SEARCH = {
   budget_max: null,
   budget_currency: null,
   destination: null,
+  new_year: false,
+  direction: null,
 };
 
 /** The outputs of the functions in a request, parsed. */

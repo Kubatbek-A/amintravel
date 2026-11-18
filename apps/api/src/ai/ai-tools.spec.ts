@@ -9,7 +9,7 @@ import {
   settingDefinition,
 } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
-import type { AiSearchResults } from '../search/search.service.js';
+import type { AiDirection, AiSearchResults } from '../search/search.service.js';
 import { AiTools } from './ai-tools.js';
 import type { ShownOffer } from './conversation-offers.js';
 
@@ -170,6 +170,8 @@ const SEARCH = {
   budget_max: 100_000,
   budget_currency: 'KGS',
   destination: null,
+  new_year: false,
+  direction: null,
 };
 
 describe('the tool search_tours and a budget it could not apply (stage 4, part 7)', () => {
@@ -1110,5 +1112,186 @@ describe('a direction not sold from the customer’s city (stage 9, part 3)', ()
     }).call('search_tours', thailand, context);
 
     expect(result.output).toMatchObject({ status: 'unknown_name', field: 'country' });
+  });
+});
+
+describe('the New Year in the trip and the direction of the country (stage 10, part 3)', () => {
+  const context = { conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d13' };
+  const resultsOf = (
+    offers: OfferSummary[],
+    more: Partial<AiSearchResults> = {},
+  ): AiSearchResults => ({
+    kind: 'results',
+    searchId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f00',
+    partial: false,
+    cached: false,
+    searchedAt: '2026-10-14T05:00:00.000Z',
+    suppliers: [],
+    total: offers.length,
+    offers,
+    ...more,
+  });
+  /** The owner's dialogue of 2026-11-18: Turkey over the New Year, two adults and a child of 6. */
+  const owner = {
+    ...SEARCH,
+    country: 'Турция',
+    check_in_from: '2026-12-24',
+    check_in_to: '2026-12-31',
+    nights_from: 6,
+    nights_to: 8,
+    children_ages: [6],
+    budget_max: null,
+    budget_currency: null,
+    new_year: true,
+  };
+  const DIRECTIONS: AiDirection[] = [
+    {
+      name: 'Стамбул',
+      resorts: ['СУЛТАНАХМЕТ', 'Таксим'],
+      hotels: 126,
+      price: 1_435,
+      currency: 'EUR',
+      priceKgs: 145_000,
+      tours: ['TR: Стамбул из Бишкека (GDS)'],
+      departureTimes: [],
+    },
+    {
+      name: 'Анталия',
+      resorts: ['Кемер', 'Белек', 'Сиде', 'Аланья', 'Анталья'],
+      hotels: 66,
+      price: 1_620,
+      currency: 'EUR',
+      priceKgs: 164_000,
+      tours: ['TR: Анталия из Бишкека (BLOCK: Pegasus Airlines)'],
+      departureTimes: ['06:40'],
+    },
+  ];
+  /** Money as the model reads it, its spaces of digits plain. */
+  const plainSpaces = (value: unknown): unknown =>
+    JSON.parse(JSON.stringify(value).replace(/\s/gu, ' '));
+
+  it('passes the New Year, the direction and the destination to the search', async () => {
+    searched.length = 0;
+    await toolsFinding(resultsOf([OFFER])).call(
+      'search_tours',
+      JSON.stringify({ ...owner, direction: 'Анталия', destination: 'Турция' }),
+      context,
+    );
+    await toolsFinding(resultsOf([OFFER])).call(
+      'search_tours',
+      JSON.stringify({ ...owner, new_year: false }),
+      context,
+    );
+
+    expect(searched.map((one) => one.options)).toEqual([
+      {
+        conversationId: context.conversationId,
+        pageSize: 8,
+        forAi: true,
+        newYear: true,
+        direction: 'Анталия',
+        destination: 'Турция',
+      },
+      { conversationId: context.conversationId, pageSize: 8, forAi: true },
+    ]);
+  });
+
+  it('asks the direction instead of a list: the directions with their resorts and prices «от», no list to the customer', async () => {
+    const result = await toolsFinding(resultsOf([], { total: 192, directions: DIRECTIONS })).call(
+      'search_tours',
+      JSON.stringify(owner),
+      context,
+    );
+
+    expect(result.list).toBeUndefined();
+    expect(result.output).toMatchObject({ status: 'choose_direction', found: 192 });
+    expect(result.output).not.toHaveProperty('offers');
+    expect(result.output).not.toHaveProperty('customer_gets_list');
+    expect(plainSpaces(result.output['directions'])).toEqual([
+      {
+        direction: 'Стамбул',
+        resorts: ['Султанахмет', 'Таксим'],
+        hotels: 126,
+        price_from: '1 435 EUR',
+        price_from_kgs: '≈ 145 000 сом',
+        block_package: false,
+        airline: null,
+        departure_times: [],
+      },
+      {
+        direction: 'Анталия',
+        resorts: ['Кемер', 'Белек', 'Сиде', 'Аланья', 'Анталья'],
+        hotels: 66,
+        price_from: '1 620 EUR',
+        price_from_kgs: '≈ 164 000 сом',
+        block_package: true,
+        airline: 'Pegasus Airlines',
+        departure_times: ['06:40'],
+      },
+    ]);
+    expect(result.output['message']).toContain('Одним вопросом');
+
+    const unknown = await toolsFinding(
+      resultsOf([], { total: 192, directions: DIRECTIONS, directionUnknown: true }),
+    ).call('search_tours', JSON.stringify({ ...owner, direction: 'Каппадокия' }), context);
+    expect(unknown.output).toMatchObject({ status: 'choose_direction', direction_unknown: true });
+  });
+
+  it('tells the price before the holiday and the New Year missed, heads the list by the direction, and gives no dates of a window over the New Year', async () => {
+    const over = { ...OFFER, checkIn: '2026-12-26', nights: 6 };
+    const prices = [
+      { checkIn: '2026-12-24', price: 900, currency: 'USD' },
+      { checkIn: '2026-12-26', price: 1_100, currency: 'USD' },
+    ];
+    const before = {
+      price: 1_200,
+      currency: 'USD',
+      priceKgs: 105_000,
+      checkIn: '2026-12-24',
+      nights: 6,
+    };
+
+    const result = await toolsFinding(
+      resultsOf([over], { direction: 'Анталия', beforeNewYear: before }),
+      { datePrices: prices },
+    ).call('search_tours', JSON.stringify(owner), context);
+
+    expect(plainSpaces(result.output['before_new_year'])).toEqual({
+      price: '1 200 USD',
+      price_kgs: '≈ 105 000 сом',
+      check_in: '2026-12-24',
+      nights: 6,
+    });
+    expect(result.output).not.toHaveProperty('dates');
+    expect(result.output).not.toHaveProperty('new_year_missed');
+    expect(result.list!.text).toContain('Анталия');
+
+    const missed = await toolsFinding(resultsOf([OFFER], { newYearMissed: true })).call(
+      'search_tours',
+      JSON.stringify(owner),
+      context,
+    );
+    expect(missed.output).toMatchObject({ status: 'found', new_year_missed: true });
+    // Without the New Year a window of a week has its dates, as before.
+    const plain = await toolsFinding(resultsOf([OFFER]), { datePrices: prices }).call(
+      'search_tours',
+      JSON.stringify({ ...owner, new_year: false }),
+      context,
+    );
+    expect(plain.output).toHaveProperty('dates');
+  });
+
+  it('tells the model of them in the description, and takes the two fields last', () => {
+    const definition = toolsFinding(resultsOf([])).definitions.find(
+      (one) => one.name === 'search_tours',
+    )!;
+    expect(definition.description).toContain('status choose_direction');
+    expect(definition.description).toContain('new_year: true');
+    expect(definition.description).toContain('before_new_year');
+    expect(definition.description).toContain('new_year_missed');
+    expect(definition.description).not.toContain('10 ночей — с 22 по 31 декабря');
+    const properties = (definition.parameters as { properties: Record<string, unknown> })
+      .properties;
+    expect(Object.keys(properties).slice(-2)).toEqual(['new_year', 'direction']);
   });
 });
