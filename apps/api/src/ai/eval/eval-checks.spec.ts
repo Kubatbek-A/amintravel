@@ -335,6 +335,37 @@ describe('the checks of a turn of the test dialogues', () => {
       ),
     ).toEqual(['fact_missing', 'said_forbidden']);
   });
+
+  it('finds what the reply itself had to say in the reply only, never in the list the code wrote (stage 10, part 5)', () => {
+    const list = {
+      kind: 'hotels' as const,
+      count: 1,
+      text: '№1 Sea Breeze Resort 4* (Кемер)\n👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку — 1 163 USD',
+    };
+    const search = {
+      name: 'search_tours',
+      input: {},
+      output: { status: 'found', offers: [{ offer: '№1' }], customer_gets_list: true },
+    };
+    const asked = check({ expect: { says: [/кроват/iu] }, shown: new Set([1]) });
+
+    expect(
+      turnViolations(
+        turn('Подобрала варианты для семьи.\nНужна ли ребёнку отдельная кровать?', {
+          calls: [search],
+          list,
+        }),
+        asked,
+      ),
+    ).toEqual([]);
+    // The list has the word, the reply has not: still missing.
+    expect(
+      turnViolations(
+        turn('Подобрала варианты для семьи.\nКакой нравится?', { calls: [search], list }),
+        asked,
+      ),
+    ).toEqual(['fact_missing']);
+  });
 });
 
 describe('the checks of the answers (stage 6, part 5l)', () => {

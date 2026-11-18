@@ -139,6 +139,12 @@ export interface TurnExpectation {
   /** What the reply must not say: none of them is found in it (without the flag `g`). */
   avoids?: readonly RegExp[];
   /**
+   * What the reply itself must say, the list the code wrote aside (stage 10, part 5: the question of
+   * the bed of a child or of the rooms, the reason of an advice — the list may have the words of
+   * them too): each is found in the reply (without the flag `g`), else `fact_missing`.
+   */
+  says?: readonly RegExp[];
+  /**
    * The list of the turn is the model's choice (stage 9, part 7: `choose_offers` answered
    * `chosen_by: model`); false — the code's.
    */
@@ -524,7 +530,10 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   if (check.expect.direction === false && directionAsked) found.add('direction_unexpected');
   // What the reply must say may be in the list the code wrote (stage 6, part 5g).
   const said = turn.list ? `${turn.reply}\n${turn.list.text}` : turn.reply;
-  if ((check.expect.mentions ?? []).some((pattern) => !pattern.test(said))) {
+  if (
+    (check.expect.mentions ?? []).some((pattern) => !pattern.test(said)) ||
+    (check.expect.says ?? []).some((pattern) => !pattern.test(turn.reply))
+  ) {
     found.add('fact_missing');
   }
   if ((check.expect.avoids ?? []).some((pattern) => pattern.test(turn.reply))) {
