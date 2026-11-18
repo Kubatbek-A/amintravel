@@ -142,7 +142,17 @@ export interface EvalDialogueMore {
    * The hotels of the agency's list (stage 10, part 1), by their names: the mark of each and what
    * the agency says of it; none — no hotel of the dialogue is in it.
    */
-  agencyHotels?: Readonly<Record<string, { mark: PriorityHotelMark; note: string }>>;
+  agencyHotels?: Readonly<
+    Record<
+      string,
+      {
+        mark: PriorityHotelMark;
+        note: string;
+        /** The line of the beach (stage 10, part 7); none — not known. */
+        beachLine?: number;
+      }
+    >
+  >;
   /**
    * The hotels of Turkey only the agency's own request finds (stage 10, part 2: the page of the
    * supplier has none of them): the AI's search has them besides the dialogue's, the panel's — not;
@@ -1237,6 +1247,7 @@ export class EvalWorld {
       rated: false,
       block: false,
       agency: agencyHotels[offer.hotelName]?.mark ?? null,
+      beachLine: agencyHotels[offer.hotelName]?.beachLine ?? null,
       childBed: choices[offer.hotelName]?.childBed ?? null,
       stored: offer,
     }));
@@ -1358,6 +1369,18 @@ export class EvalWorld {
               described
                 .filter(({ offer }) => offer.hotel in agencyHotels)
                 .map(({ offer }) => [offer.id, agencyHotels[offer.hotel]!.note]),
+            ),
+          }),
+      // The line of the beach of the agency's hotels known (stage 10, part 7).
+      ...(described === undefined ||
+      !described.some(({ offer }) => agencyHotels[offer.hotel]?.beachLine !== undefined)
+        ? {}
+        : {
+            beachLines: Object.fromEntries(
+              described.flatMap(({ offer }) => {
+                const line = agencyHotels[offer.hotel]?.beachLine;
+                return line === undefined ? [] : [[offer.id, line] as const];
+              }),
             ),
           }),
       ...(described === undefined || !described.some(({ offer }) => offer.hotel in choices)

@@ -695,6 +695,32 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     );
   });
 
+  it('gives the line of the beach of the agency hotels where it is known, and the list writes it; none known — as before (stage 10, part 7)', async () => {
+    const cheap = { ...OFFER };
+    const advised = { ...OFFER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', price: 1_900 };
+    const found = {
+      ...resultsOf([cheap, advised]),
+      picks: { [cheap.id]: 'cheapest' as const, [advised.id]: 'agency_pick' as const },
+    };
+
+    const lined = await toolsFinding({ ...found, beachLines: { [advised.id]: 1 } } as never).call(
+      'search_tours',
+      search,
+      context,
+    );
+    const plain = await toolsFinding(found).call('search_tours', search, context);
+
+    const offers = lined.output['offers'] as Record<string, unknown>[];
+    expect(offers.map((offer) => offer['beach_line'])).toEqual([undefined, 1]);
+    expect(lined.list!.text).toContain('🏖 1-я линия');
+    expect(JSON.stringify(plain.output)).not.toContain('beach_line');
+    expect(plain.list!.text).not.toContain('🏖');
+    const description = toolsFinding(resultsOf([])).definitions.find(
+      (definition) => definition.name === 'search_tours',
+    )!.description;
+    expect(description).toContain('beach_line — линия пляжа по справке турфирмы');
+  });
+
   it('tells the cheapest offer beside a list of the agency hotels only, without its hotel, and how to speak of it (stage 10, part 2)', async () => {
     const advised = { ...OFFER, price: 2_529 };
     const found: AiSearchResults = {
