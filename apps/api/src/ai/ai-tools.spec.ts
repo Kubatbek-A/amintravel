@@ -1230,6 +1230,7 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
     ]);
     expect(result.output['message']).toContain('Одним сообщением');
     expect(result.output['message']).toContain('«На море», «побережье» — не направление');
+    expect(result.output['message']).toContain('первого из directions');
     expect(result.output).not.toHaveProperty('more_directions');
 
     const unknown = await toolsFinding(
@@ -1305,6 +1306,7 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
       (one) => one.name === 'search_tours',
     )!;
     expect(definition.description).toContain('status choose_direction');
+    expect(JSON.stringify(definition.parameters)).toContain('первое из directions');
     expect(definition.description).toContain('в разных городах и курортах');
     expect(definition.description).not.toContain('с курортами (resorts)');
     expect(definition.description).toContain('new_year: true');

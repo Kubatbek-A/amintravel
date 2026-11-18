@@ -339,15 +339,15 @@ export function matchDirection<T>(
   let tied = false;
   const hits = (spellings: readonly string[]): number => {
     const own = spellings.flatMap(wordsOf);
-    let found = asked.filter((word) => own.some((one) => sameWord(word, one))).length;
+    const found = asked.filter((word) => own.some((one) => sameWord(word, one))).length;
+    // A name of words shorter than four letters («Као Лак») is found whole, when no word is.
+    if (found > 0) return found;
     for (const spelling of spellings) {
       const keys = [squash(loose(spelling)), squash(latinKey(spelling))];
-      if (keys.some((key, at) => key.length >= WHOLE_NAME_MIN && whole[at]!.includes(key))) {
-        found += 1;
-        break;
-      }
+      if (keys.some((key, at) => key.length >= WHOLE_NAME_MIN && whole[at]!.includes(key)))
+        return 1;
     }
-    return found;
+    return 0;
   };
   for (const direction of directions) {
     // A name of the direction outweighs a resort of another («Кемер»: the direction Kemer, not the

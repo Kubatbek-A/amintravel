@@ -253,6 +253,21 @@ describe('a region of a supplier as a direction (stage 10, part 3: the owner’s
       expect([said, matchDirection(overlapping, said)?.name]).toEqual([said, direction]);
     }
   });
+
+  it('finds no direction when the customer names two, short names and long ones alike', () => {
+    const offers = [
+      offer({ hotel: 'd', resort: 'Сиде', region: region('Сиде', 'Side'), price: 1400 }),
+      offer({ hotel: 'b', resort: 'Аланья', region: region('Алания', 'Alanya'), price: 1200 }),
+      offer({ hotel: 'e', resort: 'Кемер', region: region('Кемер', 'Kemer'), price: 1300 }),
+      offer({ hotel: 'f', resort: 'Белек', region: region('Белек', 'Belek'), price: 1500 }),
+    ];
+    const directions = directionsOf(offers, facts);
+    for (const said of ['Сиде или Аланья', 'Кемер или Сиде', 'Сиде или Белек']) {
+      expect([said, matchDirection(directions, said)]).toEqual([said, undefined]);
+    }
+    expect(matchDirection(directions, 'Сиде')?.name).toBe('Сиде');
+    expect(matchDirection(directions, 'в Аланию')?.name).toBe('Алания');
+  });
 });
 
 describe('what the AI’s list is made of (stage 10, part 3)', () => {
