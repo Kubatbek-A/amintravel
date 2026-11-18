@@ -58,6 +58,14 @@ import {
   toOfferRecord,
 } from './search-results.js';
 import { isBlockTour } from '../destinations/destination-calendar.js';
+import {
+  EMPTY_LOOK_MS,
+  type EmptyLook,
+  type NearestDate,
+  nearestDates,
+  nearestWindow,
+  noSeatDates,
+} from './empty-look.js';
 import { readOfferRaw } from './offer-details.js';
 import {
   cheaperBesides,
@@ -362,6 +370,9 @@ export class SearchService {
     @Inject(OfferStudy) private readonly study: Pick<OfferStudy, 'study'>,
   ) {}
 
+  /** What empty searches were looked into (stage 10, part 9), by their request, for the cache. */
+  readonly #looks = new Map<string, { at: number; look: EmptyLook }>();
+
   /** The lowest price of each date of the departure of a search (part 5i). */
   datePrices(searchId: string): Promise<{ checkIn: string; price: number; currency: string }[]> {
     return this.store.datePrices(searchId);
@@ -584,6 +595,110 @@ export class SearchService {
     return this.#results(search, false, pageSize, options);
   }
 
+  /**
+   * Why the AI's search `query` found nothing, and the nearest departures with seats (stage 10, part
+   * 9: empty-look.ts). Asked only of the suppliers that answered the search without a failure
+   * (`searched` — its statuses), within what is left of its limit of requests, at once and for
+   * EMPTY_LOOK_MS at most: the same request with the tours whose flight is full (`withoutSeats`,
+   * SAMO `FREIGHT=0`) — the dates of those, with the stars and the budget of the search, whose
+   * flight has no seats; then the window of the nearest dates (nearestWindow) — the cheapest of each
+   * date that can be sold, the nearest three. A supplier first, its full flights before its window.
+   * A request failed, refused or not sent tells nothing. Kept for `search.cacheMinutes`, as a
+   * search is, unless a request failed.
+   */
+  async emptyLook(
+    query: SearchQuery,
+    searched: readonly SearchSupplierStatus[],
+  ): Promise<EmptyLook> {
+    const none: EmptyLook = { noSeats: [], nearest: [] };
+    const [limit, cacheMinutes, rates] = await Promise.all([
+      this.settings.get('search.maxRequestsPerSearch'),
+      this.settings.get('search.cacheMinutes'),
+      this.settings.get('business.kgsRates'),
+    ]);
+    const key = queryHash(query);
+    const now = Date.now();
+    for (const [old, kept] of this.#looks) {
+      if (now - kept.at >= cacheMinutes * 60_000) this.#looks.delete(old);
+    }
+    const kept = this.#looks.get(key);
+    if (kept !== undefined) return kept.look;
+    const answered = new Set(
+      searched.filter((one) => one.outcome === 'ok').map((one) => one.supplier),
+    );
+    let spare = limit - searched.reduce((sum, one) => sum + one.requests, 0);
+    if (answered.size === 0 || spare <= 0) return none;
+    const match = await this.catalog.match(query, await this.suppliers.searchable());
+    if (match.kind !== 'matched') return none;
+    const today = dateIn(SEARCH_TIME_ZONE, new Date());
+    const near = nearestWindow(query.checkIn, today, addDays(today, SEARCH_MAX_DAYS_AHEAD));
+    const deadline = AbortSignal.timeout(Math.min(this.deadlineMs, EMPTY_LOOK_MS));
+    const asks: Promise<{
+      plan: SupplierPlan;
+      full: boolean;
+      offers: SupplierOffer[];
+      failed: boolean;
+    }>[] = [];
+    const ask = (plan: SupplierPlan, range: RequestRange, full: boolean) => {
+      spare -= 1;
+      asks.push(
+        this.#request(plan, query, range, deadline, undefined, false, full).then((got) => ({
+          plan,
+          full,
+          offers: got.offers,
+          failed: got.error !== undefined,
+        })),
+      );
+    };
+    for (const plan of match.plans) {
+      if (plan.skipReason !== undefined || !answered.has(plan.supplier.code)) continue;
+      if (spare > 0) ask(plan, { checkIn: query.checkIn, nights: query.nights }, true);
+      if (near !== undefined && spare > 0)
+        ask(plan, { checkIn: near, nights: query.nights }, false);
+    }
+    const answers = await Promise.all(asks);
+    const full: SupplierOffer[] = [];
+    const sellable: OfferRecord[] = [];
+    for (const answer of answers) {
+      for (const offer of answer.offers) {
+        const record = toOfferRecord(offer, answer.plan.supplier.id, query, rates);
+        if (answer.full) {
+          // The stars and the budget of the search; the flight is what is looked at.
+          const seated = { ...offer, flightThere: 'yes', flightBack: 'yes' } as const;
+          if (keepsOffer(seated, record, query, rates)) full.push(offer);
+        } else if (keepsOffer(offer, record, query, rates)) {
+          sellable.push(record);
+        }
+      }
+    }
+    sellable.sort(compareOffers);
+    const rows: NearestDate[] = sellable.map((record) => ({
+      checkIn: record.checkIn,
+      nights: record.nights,
+      price: record.price,
+      currency: record.currency,
+      priceKgs: record.priceKgs ?? null,
+    }));
+    const look: EmptyLook = {
+      noSeats: noSeatDates(full),
+      nearest: nearestDates(rows, query.checkIn),
+    };
+    const failed = answers.filter((one) => one.failed).length;
+    this.logger.info(
+      {
+        requests: answers.length,
+        failed,
+        noSeats: look.noSeats,
+        nearest: look.nearest.map((one) => one.checkIn),
+      },
+      'empty search looked into',
+    );
+    if (cacheMinutes > 0 && failed === 0 && answers.length > 0) {
+      this.#looks.set(key, { at: now, look });
+    }
+    return look;
+  }
+
   /** Page `page` of a search's offers; undefined when there is no such search. */
   async offersPage(searchId: string, page: number): Promise<SearchOffersResponse | undefined> {
     const search = await this.store.findSearch(searchId);
@@ -756,6 +871,7 @@ export class SearchService {
     deadline: AbortSignal,
     hotelIds?: readonly string[],
     cheapestOfHotel = false,
+    withoutSeats = false,
   ): Promise<{ offers: SupplierOffer[]; error?: SupplierErrorKind; busy?: boolean }> {
     try {
       const listing = await plan.adapter.searchOffers(
@@ -771,6 +887,7 @@ export class SearchService {
           childrenAges: query.childrenAges,
           ...(hotelIds === undefined ? {} : { hotelIds }),
           ...(cheapestOfHotel ? { cheapestOfHotel: true } : {}),
+          ...(withoutSeats ? { withoutSeats: true } : {}),
         },
         1,
         { signal: deadline },
