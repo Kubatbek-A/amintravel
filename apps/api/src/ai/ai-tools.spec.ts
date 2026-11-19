@@ -1453,8 +1453,10 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
         newYear: true,
         direction: 'Анталия',
         destination: 'Турция',
+        // Stage 10, part 19: no budget — the list of three levels of price.
+        levels: true,
       },
-      { conversationId: context.conversationId, pageSize: 8, forAi: true },
+      { conversationId: context.conversationId, pageSize: 8, forAi: true, levels: true },
     ]);
   });
 
