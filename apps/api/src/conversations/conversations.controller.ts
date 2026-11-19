@@ -286,6 +286,11 @@ export class ConversationsController {
   }
 
   async #after(id: string, outcome: ModeOutcome): Promise<ConversationSummary> {
+    if (outcome === 'ai_off') {
+      throw new HttpException('The AI does not answer this customer', HttpStatus.CONFLICT, {
+        errorCode: ConversationsErrorCode.aiOff,
+      });
+    }
     const conversation = outcome === 'missing' ? undefined : await this.reader.get(id);
     if (conversation === undefined) throw missing();
     return conversation;

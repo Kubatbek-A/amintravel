@@ -115,6 +115,7 @@ export class CustomersReader {
         },
         source: customer.source,
         sourceNote: erased ? null : customer.sourceNote,
+        aiOff: customer.aiOff,
         tags: tags.map((row) => row.tag),
         notes: notes.map((note): DealNoteView => ({
           id: note.id,

@@ -5,8 +5,10 @@ import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { avatarKeyOf } from '../channels/whatsapp/whatsapp-profiles.js';
 import { inBackupWindow } from '../conversations/attachment-retention.js';
+import { handToManagers } from '../conversations/conversation-modes.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
 import { lockIdentitiesOfCustomers } from '../conversations/identity-locks.js';
+import { addModeNote } from '../conversations/system-notes.js';
 import { announce } from '../db/change-notifications.js';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
@@ -298,6 +300,19 @@ export class CustomerMerge {
       .update(customers)
       .set({ ...merged, updatedAt: sql`now()` })
       .where(eq(customers.id, survivorId));
+    if (merged.aiOff) {
+      // «AI не отвечает этому клиенту» of either record (stage 10, part 20): the conversations of
+      // the AI of the record that stays go to the managers; their rows are locked above.
+      const ofAi = await tx
+        .select({ id: conversations.id })
+        .from(conversations)
+        .where(and(eq(conversations.customerId, survivorId), eq(conversations.mode, 'ai')))
+        .orderBy(asc(conversations.id));
+      for (const { id } of ofAi) {
+        await handToManagers(tx, id, null);
+        await addModeNote(tx, id, { reason: 'ai_off', managerId: null });
+      }
+    }
 
     // The picture of the other is a file named after it, whether its row knew of it or not.
     const files = [

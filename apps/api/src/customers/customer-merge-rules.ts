@@ -65,6 +65,7 @@ export type MergeProfile = Pick<
   | 'profileCheckedAt'
   | 'source'
   | 'sourceNote'
+  | 'aiOff'
 >;
 
 /** What the record that stays is written with. The picture stays its own (the plan of part 9). */
@@ -92,6 +93,8 @@ export function mergedCustomerValues(survivor: MergeProfile, other: MergeProfile
       survivor.avatarKey === null && other.avatarKey !== null ? null : survivor.profileCheckedAt,
     source: survivor.source ?? other.source,
     sourceNote: sameSource ? (survivor.sourceNote ?? other.sourceNote) : survivor.sourceNote,
+    // «AI не отвечает этому клиенту» (stage 10, part 20): a regular customer of either record.
+    aiOff: survivor.aiOff || other.aiOff,
   };
 }
 

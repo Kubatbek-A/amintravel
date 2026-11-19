@@ -4,7 +4,9 @@ import { and, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { holdOf } from '../channels/channel-watch.js';
 import { ContactPolicy, ruleAddresses } from '../conversations/contact-policy.js';
+import { handToManagers } from '../conversations/conversation-modes.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
+import { addModeNote } from '../conversations/system-notes.js';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
 import {
@@ -55,12 +57,15 @@ export const AI_FAILURES_BEFORE_HANDOFF = SETTINGS['ai.failuresBeforeHandoff'].d
  * the contact is not on the allow-list; `no_message` — the customer wrote nothing to answer; `late`
  * — the customer's latest message is older than `whatsapp.maxReplyAgeMinutes`; `preexisting` — the
  * contact had a chat from before the connection; `no_key` — the worker has no key of the model;
- * `budget` — the AI spent its daily limit.
+ * `budget` — the AI spent its daily limit; `regular` — the AI does not answer the customer
+ * (`customers.ai_off`, stage 10, part 20: marked after the turn was set) — the conversation goes to
+ * the managers.
  */
 export type SkipReason =
   | 'missing'
   | 'not_ai'
   | 'closed'
+  | 'regular'
   | 'attention'
   | 'disabled'
   | 'not_listed'
@@ -281,6 +286,12 @@ export class AiTurns {
   ): Promise<Gate> {
     if (conversation.mode !== 'ai') return { kind: 'skip', reason: 'not_ai' };
     if (conversation.status === 'closed') return { kind: 'skip', reason: 'closed' };
+    // The AI does not answer the customer (stage 10, part 20), in any channel: marked meanwhile.
+    const [customer] = await tx
+      .select({ aiOff: customers.aiOff })
+      .from(customers)
+      .where(eq(customers.id, conversation.customerId));
+    if (customer?.aiOff === true) return { kind: 'skip', reason: 'regular' };
     // A mark of a message that came late is lifted by one the customer wrote in time after it
     // (stage 9, part 3): the turn reads both and answers once. Any other mark waits for a manager.
     const lifts = conversation.attention === 'late_message';
@@ -448,6 +459,10 @@ export class AiTurns {
       })
       .where(eq(conversations.id, conversationId));
     if (runningId !== undefined) await this.#close(tx, runningId, 'done');
+    // The customer the AI does not answer (stage 10, part 20): their conversation is the managers'.
+    if (reason === 'regular' && (await handToManagers(tx, conversationId, null))) {
+      await addModeNote(tx, conversationId, { reason: 'ai_off', managerId: null });
+    }
     return { kind: 'skipped', reason };
   }
 

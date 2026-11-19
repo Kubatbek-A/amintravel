@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  ConversationsErrorCode,
   CrmTagsResponseSchema,
   CUSTOMER_ERASE_WORD,
   CUSTOMER_TAG_MAX,
@@ -9,11 +10,18 @@ import {
   DealErrorCode,
   DealNoteViewSchema,
 } from '@amin/contracts';
-import { eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { CHANGES_CHANNEL } from '../src/db/change-notifications.js';
-import { conversations, customerNotes, customers, customerTags, deals } from '../src/db/schema.js';
+import {
+  conversations,
+  customerNotes,
+  customers,
+  customerTags,
+  deals,
+  messages,
+} from '../src/db/schema.js';
 import type { SignedInManager } from './support/auth.js';
 import { DealWorld, HOUR_AGO } from './support/deal-world.js';
 
@@ -157,6 +165,7 @@ describe('the card of a customer', () => {
         }),
       ]);
       expect(Object.keys(card).sort()).toEqual([
+        'aiOff',
         'conversations',
         'createdAt',
         'customer',
@@ -503,6 +512,66 @@ describe('the card of a customer', () => {
         await reply.query('COMMIT');
         reply.release();
       }
+    });
+  });
+
+  describe('«AI не отвечает этому клиенту» (stage 10, part 20)', () => {
+    const returnToAi = (id: string) => world.call('POST', `/conversations/${id}/return-to-ai`);
+    const conversationRow = async (id: string) =>
+      (await world.db.select().from(conversations).where(eq(conversations.id, id)))[0]!;
+    const notesOf = async (id: string) =>
+      (
+        await world.db
+          .select({ text: messages.text })
+          .from(messages)
+          .where(and(eq(messages.conversationId, id), eq(messages.author, 'system')))
+          .orderBy(asc(messages.occurredAt), asc(messages.id))
+      ).map((row) => row.text);
+
+    it('a manager marks it: the conversation of the AI is theirs, «Вернуть AI» is refused until it is cleared', async () => {
+      const deal = await world.deal('lead');
+      expect(await read(deal.customerId)).toMatchObject({ aiOff: false });
+
+      const marked = await patch(deal.customerId, { aiOff: true });
+
+      expect(marked.statusCode).toBe(200);
+      expect(CustomerCardSchema.parse(marked.json())).toMatchObject({
+        aiOff: true,
+        conversations: [{ id: deal.conversation.id, mode: 'human' }],
+      });
+      expect(await conversationRow(deal.conversation.id)).toMatchObject({
+        mode: 'human',
+        assignedManagerId: world.manager.manager.id,
+      });
+      const refused = await returnToAi(deal.conversation.id);
+      expect(refused.statusCode).toBe(409);
+      expect(world.codeOf(refused)).toBe(ConversationsErrorCode.aiOff);
+      expect((await conversationRow(deal.conversation.id)).mode).toBe('human');
+
+      const cleared = await patch(deal.customerId, { aiOff: false });
+
+      expect(cleared.statusCode).toBe(200);
+      expect(CustomerCardSchema.parse(cleared.json())).toMatchObject({ aiOff: false });
+      expect((await conversationRow(deal.conversation.id)).mode).toBe('human');
+      expect((await returnToAi(deal.conversation.id)).statusCode).toBe(200);
+      expect((await conversationRow(deal.conversation.id)).mode).toBe('ai');
+      expect(await notesOf(deal.conversation.id)).toEqual([
+        expect.stringContaining('отметил: AI не отвечает этому клиенту'),
+        expect.stringContaining('снял отметку «AI не отвечает этому клиенту»'),
+        expect.stringContaining('вернул диалог AI'),
+      ]);
+    });
+
+    it('an administrator marks it too; an erased customer is refused', async () => {
+      const deal = await world.deal('lead');
+      const asAdmin = await world.call('PATCH', url(deal.customerId), {
+        as: world.admin,
+        body: { aiOff: true },
+      });
+      expect(asAdmin.statusCode).toBe(200);
+
+      expect((await erase(deal.customerId)).statusCode).toBe(200);
+      expect((await patch(deal.customerId, { aiOff: false })).statusCode).toBe(409);
     });
   });
 

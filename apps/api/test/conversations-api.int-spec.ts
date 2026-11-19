@@ -214,6 +214,7 @@ describe('the conversations of the admin panel', () => {
       mode: 'ai',
       status: 'open',
       preexisting: false,
+      aiOff: false,
       assignedManager: null,
       unreadCount: 2,
       attention: null,

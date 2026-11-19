@@ -180,6 +180,23 @@ export class ContactPolicy {
     }
   }
 
+  /**
+   * Whether the contact is one of the agency's regular customers (stage 10, part 20): one of its
+   * numbers is in `whatsapp.regularNumbers` as stored now (`current`, as the rule). WhatsApp's
+   * only: Instagram names no number — a regular customer there is marked in the card.
+   */
+  async regular(
+    channel: Channel,
+    identities: readonly ContactIdentity[],
+    executor?: Db | Tx,
+  ): Promise<boolean> {
+    if (channel !== 'whatsapp') return false;
+    const numbers = await this.settings.current('whatsapp.regularNumbers', executor);
+    return identities.some(
+      (identity) => identity.kind === 'phone' && numbers.includes(identity.externalId),
+    );
+  }
+
   /** True when the channel may store, queue and answer anything of this contact. */
   async admits(
     channel: Channel,

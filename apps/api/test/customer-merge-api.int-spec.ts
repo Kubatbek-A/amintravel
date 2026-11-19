@@ -344,6 +344,27 @@ describe('the merge of two customers', () => {
       });
     });
 
+    it('keeps «AI не отвечает этому клиенту» of the other, and hands the conversations of the AI to the managers (stage 10, part 20)', async () => {
+      const instagram = await onInstagram(await bare());
+      const whatsapp = await onWhatsapp(await bare());
+      await world.db
+        .update(customers)
+        .set({ aiOff: true })
+        .where(eq(customers.id, whatsapp.customerId));
+
+      expect((await merge(instagram.customerId, whatsapp.customerId)).statusCode).toBe(200);
+
+      expect(await customerRow(instagram.customerId)).toMatchObject({ aiOff: true });
+      const rows = await world.db
+        .select({ mode: conversations.mode, assigned: conversations.assignedManagerId })
+        .from(conversations)
+        .where(eq(conversations.customerId, instagram.customerId));
+      expect(rows).toEqual([
+        { mode: 'human', assigned: null },
+        { mode: 'human', assigned: null },
+      ]);
+    });
+
     it('notes what did not move, in the name of the manager who merged', async () => {
       const { survivor, other } = await pair();
       await world.db

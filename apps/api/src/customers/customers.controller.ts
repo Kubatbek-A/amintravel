@@ -60,7 +60,7 @@ export class CustomersController {
     @Body(new ZodValidationPipe(CustomerUpdateSchema)) change: CustomerUpdate,
     @CurrentAuth() auth: AuthContext,
   ): Promise<CustomerCard> {
-    const outcome = await this.store.update(id, change);
+    const outcome = await this.store.update(id, change, auth.manager.id);
     if (outcome === 'missing') throw customerMissing();
     if (outcome === 'customer_erased') throw dealRefusal('customer_erased');
     this.logger.info(
@@ -71,6 +71,7 @@ export class CustomersController {
         tags: change.tags?.length,
         source: change.source !== undefined,
         sourceNote: change.sourceNote !== undefined,
+        aiOff: change.aiOff,
       },
       'customer changed',
     );

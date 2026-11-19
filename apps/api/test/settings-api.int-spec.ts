@@ -69,6 +69,8 @@ describe('the «Настройки» routes', () => {
       ['GET', '/settings/history'],
       ['PUT', '/settings/search.cacheMinutes', { value: 10 }],
       ['DELETE', '/settings/search.cacheMinutes'],
+      // Stage 10, part 20: the regular customers are a setting as the others — an administrator's.
+      ['PUT', '/settings/whatsapp.regularNumbers', { value: ['996555000004'] }],
     ];
 
     it.each(routes)('%s %s needs a session', async (method, url, payload) => {
