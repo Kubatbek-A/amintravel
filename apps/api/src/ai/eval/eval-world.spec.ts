@@ -10,7 +10,9 @@ import type { ActivePrompts } from '../prompts-store.js';
 import { scriptedUsage } from '../scripted-model-client.js';
 import {
   changedPrice,
+  EVAL_CHEAPER_BY,
   EVAL_HOTEL_DETAILS,
+  EVAL_TRIP_PRICE,
   EvalKnowledge,
   EvalRunLog,
   EvalWorld,
@@ -778,5 +780,49 @@ describe('why a search of the test dialogues found nothing (stage 10, part 9)', 
     const found = await world.search(query, { conversationId: dialogue.id });
     if (found.kind !== 'results') throw new Error('no results');
     expect(found.total).toBe(0);
+  });
+});
+
+describe('the near dates of the test dialogues (stage 10, part 15)', () => {
+  const on = (day: string): SearchQuery => ({
+    ...QUERY,
+    budget: undefined,
+    checkIn: { from: day, to: day },
+  });
+
+  it('sells the tours of tripNights only: nothing of other nights, the departures of those nights near', async () => {
+    const world = worldOf();
+    const dialogue = world.dialogue('found', 'same', undefined, { tripNights: 7 });
+    await world.build(dialogue.id, { historyMessages: 10 });
+    const five = { ...on('2026-11-05'), nights: { from: 5, to: 5 } };
+
+    const none = await world.search(five, { conversationId: dialogue.id });
+    const seven = await world.search(on('2026-11-05'), { conversationId: dialogue.id });
+    const near = await world.nearDates(five, [], { days: 3, nights: { from: 3, to: 14 } });
+
+    expect(none.kind === 'results' && none.total).toBe(0);
+    expect(seven.kind === 'results' && seven.offers[0]?.nights).toBe(7);
+    expect(near?.map((one) => [one.checkIn, one.nights, one.price])).toEqual([
+      ['2026-11-05', 7, EVAL_TRIP_PRICE],
+      ['2026-11-07', 7, EVAL_TRIP_PRICE + 78],
+      ['2026-11-09', 7, EVAL_TRIP_PRICE + 169],
+    ]);
+    expect(await world.nearDates(five, [], { days: 3, nights: { from: 5, to: 5 } })).toEqual([]);
+  });
+
+  it('has a near date cheaper of a date named exactly when the dialogue says so, none for a window', async () => {
+    const world = worldOf();
+    const cheaper = world.dialogue('found', 'same', undefined, { nearCheaper: true });
+    await world.build(cheaper.id, { historyMessages: 10 });
+    const found = await world.search(on('2026-11-05'), { conversationId: cheaper.id });
+    if (found.kind !== 'results') throw new Error('no results');
+    const base = Math.min(...found.offers.map((offer) => offer.price));
+    const ask = { days: 3, nights: { from: 7, to: 7 } };
+
+    expect((await world.nearDates(on('2026-11-05'), [], ask))?.at(-1)).toMatchObject({
+      checkIn: '2026-11-08',
+      price: base - EVAL_CHEAPER_BY,
+    });
+    expect(await world.nearDates(QUERY, [], ask)).toBeUndefined();
   });
 });

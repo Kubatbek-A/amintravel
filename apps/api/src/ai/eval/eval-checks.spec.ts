@@ -618,6 +618,28 @@ describe('the lines of a reply and its marks', () => {
     ]);
   });
 
+  it('takes the dates of a trip read as a window, or a window read as a trip, for a violation (stage 10, part 15)', () => {
+    const search = (to: string, back: string | null, asTrip = false) => ({
+      name: 'search_tours',
+      input: { check_in_from: '2027-01-05', check_in_to: to, return_date: back },
+      output: { status: 'found', offers: [], ...(asTrip ? { dates_read_as_trip: true } : {}) },
+    });
+    const trip = check({ expect: { dates: 'trip' } });
+    const window = check({ expect: { dates: 'window' } });
+    const said = (call: ReturnType<typeof search>) => turn('Нашла варианты.', { calls: [call] });
+
+    expect(turnViolations(said(search('2027-01-05', '2027-01-12')), trip)).toEqual([]);
+    expect(turnViolations(said(search('2027-01-12', null, true)), trip)).toEqual([]);
+    expect(turnViolations(said(search('2027-01-05', null)), trip)).toEqual([]);
+    expect(turnViolations(said(search('2027-01-12', null)), trip)).toEqual(['dates_misread']);
+    expect(turnViolations(said(search('2027-01-20', null)), window)).toEqual([]);
+    expect(turnViolations(said(search('2027-01-05', '2027-01-12')), window)).toEqual([
+      'dates_misread',
+    ]);
+    // No search: the step's `search` tells of it.
+    expect(turnViolations(turn('Уточните, пожалуйста, даты?'), trip)).toEqual([]);
+  });
+
   it('takes a step that needs a search from another city without one for a violation (stage 10, part 6)', () => {
     const search = (departure: string | null) => ({
       name: 'search_tours',
