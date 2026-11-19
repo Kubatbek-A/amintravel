@@ -76,7 +76,7 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     expect(AI_RULES).toContain(
       '- Клиент просит менеджера, недоволен или нужно то, чего ты сделать не можешь (принять оплату, дать скидку, оформить документы, обещать особые условия), — вызови handoff_to_human и коротко скажи, что менеджер скоро ответит здесь.',
     );
-    expect(AI_RULES).toContain('Сразу передавай менеджеру: группа от 6 человек');
+    expect(AI_RULES).toContain('Сразу передавай менеджеру: нужно больше пяти номеров');
   });
 
   it('keeps the three guarantees returned to AI_RULES by the final review', () => {
@@ -127,7 +127,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // Stage 10, part 16 (final review): holidays longer than a month, +141.
     // Stage 10, part 17: the arrival elsewhere and the hotel on request, +228.
     // Stage 10, part 17 (final review): the transfer by the package of the supplier, +52.
-    expect(now).toBeLessThanOrEqual(AI_RULES_BEFORE * 1.05 + 242 + 328 + 141 + 228 + 52);
+    // Stage 10, part 18: a group of six and more, rooms alike, «нужно больше пяти номеров», +469.
+    expect(now).toBeLessThanOrEqual(AI_RULES_BEFORE * 1.05 + 242 + 328 + 141 + 228 + 52 + 469);
   });
 
   it('puts the prompt of the handoff after the sales, before the style', () => {
