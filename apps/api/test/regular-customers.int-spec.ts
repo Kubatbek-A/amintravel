@@ -194,6 +194,37 @@ describe('a customer the AI does not answer', () => {
     expect(await jobsOf(first.conversationId)).toEqual([]);
   });
 
+  it('a customer known by the phone, writing from the LID alone: the number of the list still marks them', async () => {
+    const phone = numberOf();
+    const lid = String(Math.floor(Math.random() * 1e15)).padStart(15, '1');
+    const first = await record(storeOf(phone), {
+      ...fromNumber(phone),
+      identities: [
+        { kind: 'phone', externalId: phone },
+        { kind: 'lid', externalId: lid },
+      ],
+    });
+    await db.update(customers).set({ phone }).where(eq(customers.id, first.customerId));
+    expect(await conversationOf(first.conversationId)).toMatchObject({ mode: 'ai' });
+
+    // «Отвечать всем» is on: a LID alone is stored, and the list names the number.
+    const all = new ConversationsStore(
+      pool,
+      policyOf([
+        { key: 'whatsapp.answerAll', value: true },
+        { key: 'whatsapp.regularNumbers', value: [phone] },
+      ]),
+      new AiTurnSchedule(settingsStub({ 'ai.enabled': true }), queue, pool),
+    );
+    await record(all, {
+      ...fromNumber(phone),
+      identities: [{ kind: 'lid', externalId: lid }],
+    });
+
+    expect(await aiOffOf(first.customerId)).toBe(true);
+    expect(await conversationOf(first.conversationId)).toMatchObject({ mode: 'human' });
+  });
+
   it('a number added to the list later: the next message marks the customer and hands the conversation of the AI over', async () => {
     const phone = numberOf();
     const first = await record(storeOf(phone), fromNumber(phone));

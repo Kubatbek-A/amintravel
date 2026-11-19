@@ -170,7 +170,11 @@ export class ConversationsStore {
     return withoutCustomerData('store a message', () =>
       withTransaction(this.pool, async (tx) => {
         const { customerId, otherCustomers } = await this.#customerOf(tx, message);
-        const aiOff = await this.#aiOff(tx, customerId, regular);
+        const aiOff = await this.#aiOff(
+          tx,
+          customerId,
+          regular || (await this.#knownRegular(tx, message.channel, customerId)),
+        );
         const conversation = await this.#conversationOf(tx, message, customerId, from, aiOff);
         // The AI does not answer the customer (stage 10, part 20): a conversation of the AI goes to
         // the managers — marked by the list now, or meanwhile; no turn is set below.
@@ -405,6 +409,29 @@ export class ConversationsStore {
       ),
     ];
     return { customerId, otherCustomers };
+  }
+
+  /**
+   * Whether a number the customer is already known by (`customers.phone`, the identities of the
+   * kind `phone`) is in the list of the regular customers: a message that came with a LID alone
+   * names no number itself.
+   */
+  async #knownRegular(tx: Tx, channel: Channel, customerId: string): Promise<boolean> {
+    if (channel !== 'whatsapp') return false;
+    const known: ContactIdentity[] = (
+      await tx
+        .select({ externalId: customerIdentities.externalId })
+        .from(customerIdentities)
+        .where(
+          and(eq(customerIdentities.customerId, customerId), eq(customerIdentities.kind, 'phone')),
+        )
+    ).map((row) => ({ kind: 'phone', externalId: row.externalId }));
+    const [customer] = await tx
+      .select({ phone: customers.phone })
+      .from(customers)
+      .where(eq(customers.id, customerId));
+    if (customer?.phone != null) known.push({ kind: 'phone', externalId: customer.phone });
+    return known.length > 0 && (await this.policy.regular(channel, known, tx));
   }
 
   /**
