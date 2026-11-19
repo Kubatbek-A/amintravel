@@ -2519,14 +2519,15 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     ],
   },
   {
-    // Stage 10, part 15: two dates that may be two departures or a trip — one short question.
+    // Stage 10, part 15: two dates in a row, no word between them — a trip, two departures, a window:
+    // one short question.
     id: 'ru-107-dates-unclear',
     language: 'ru',
     supply: 'found',
     recheck: 'same',
     steps: [
       {
-        text: `Здравствуйте! Турция из Бишкека, двое взрослых, ${dayAhead(5)} или ${dayAhead(12)}. Бюджет любой.`,
+        text: `Здравствуйте! Турция из Бишкека, двое взрослых, ${dayAhead(5)} ${dayAhead(12)}. Бюджет любой.`,
         expect: { search: false, lead: false, handoff: false, mentions: [/\?/u] },
       },
     ],
