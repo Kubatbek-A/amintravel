@@ -731,7 +731,9 @@ export const SETTINGS = {
    * of these numbers is marked «AI не отвечает этому клиенту» (`customers.ai_off`) at the message —
    * the first, or the next one after the number is added — and their conversations are the
    * managers'. Their chats are stored and shown, unlike the exceptions'; a number that is an
-   * exception too is dropped (the exception decides). Read with either rule of the contacts.
+   * exception too is dropped (the exception decides). Read with either rule of the contacts; while
+   * «Отвечать всем» is off it holds only for the allowed numbers (the other chats are still not
+   * stored).
    */
   'whatsapp.regularNumbers': phoneListSetting('whatsapp', REGULAR_NUMBERS_MAX),
   /**

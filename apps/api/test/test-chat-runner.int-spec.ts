@@ -381,7 +381,7 @@ describe('the turn of the test chat', () => {
     expect(row.reply).toMatch(/^№2 Hotel 2 \(Кемер\)$/mu);
     expect(row.reply).toContain('AI    STD');
     expect(row.shown).toEqual(shownTwo());
-    expect(searchCalls).toEqual([{ pageSize: 8, forAi: true }]);
+    expect(searchCalls).toEqual([{ pageSize: 8, forAi: true, levels: true }]);
     expect(row.report?.steps).toBe(2);
     expect(row.report?.tools).toEqual([
       {
