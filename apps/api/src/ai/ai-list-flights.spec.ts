@@ -160,6 +160,7 @@ function toolsWith(
   results: SearchResults,
   flights: ListFlights | undefined,
   departuresTo?: string[],
+  shown: (offer: OfferSummary, at: number) => ShownOffer = shownOf,
 ) {
   const asked: { ids: string[]; waitMs: number; ask: boolean }[] = [];
   const searched: SearchQuery[] = [];
@@ -186,7 +187,7 @@ function toolsWith(
         return Promise.resolve(new Map(ids.map((id, index) => [id, index + 1])));
       },
       find: unused,
-      current: () => Promise.resolve(numbered ? OFFERS.map(shownOf) : []),
+      current: () => Promise.resolve(numbered ? OFFERS.map((one, at) => shown(one, at)) : []),
     },
     settings,
     { create: unused },
@@ -225,6 +226,70 @@ const HAINAN = JSON.stringify({
   return_date: null,
   must_include: null,
   occasion: null,
+});
+
+describe('the city of the arrival and the hotel on request (stage 10, part 17)', () => {
+  /**
+   * Hotels of Abu Dhabi: №1 on request, on a tour named for Abu Dhabi whose flights land in
+   * Sharjah; №2 on a tour to Sharjah of no flights known; №3 in Sharjah itself.
+   */
+  const emirates = (offer: OfferSummary, at: number): ShownOffer => {
+    const one = shownOf(offer, at);
+    return {
+      ...one,
+      resortName: at === 2 ? 'Sharjah' : 'Abu Dhabi',
+      hotelAvailability: at === 0 ? 'request' : 'yes',
+      raw: {
+        ...one.raw,
+        tour:
+          at === 0 ? 'AE: Абу-Даби из Бишкека (GDS: Etihad)' : 'AE: Шарджа из Бишкека (Air Arabia)',
+      },
+    };
+  };
+  const TO_SHARJAH: ListFlights = {
+    ...DAY,
+    offerIds: [OFFERS[0]!.id],
+    flights: {
+      there: [
+        {
+          ...leg('2026-12-31', '07:40', '14:30'),
+          arrival: { town: 'Шарджа', airport: null, code: 'SHJ', terminal: null, time: '14:30' },
+        },
+      ],
+      back: DAY.flights.back,
+    },
+  };
+  const ARRIVAL = 'прилёт в Шарджу — трансфер уточнит менеджер';
+
+  it('tells the model where a tour lands away from its hotel, by its flights, else by its tour, and the hotel on request', async () => {
+    const { tools, asked } = toolsWith(resultsOf(2), TO_SHARJAH, undefined, emirates);
+
+    const result = await tools.call('search_tours', HAINAN, CONTEXT);
+
+    // The one request of the flights of the list, as before.
+    expect(asked).toHaveLength(1);
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers.map((offer) => offer['arrival'] ?? null)).toEqual([ARRIVAL, ARRIVAL, null]);
+    expect(offers.map((offer) => offer['availability'])).toEqual([
+      'отель под запрос — менеджер подтвердит',
+      null,
+      null,
+    ]);
+    const text = result.list!.text;
+    expect(text.match(/✈️ прилёт в Шарджу — трансфер уточнит менеджер/gu)).toHaveLength(2);
+    expect(text.match(/🏨 отель под запрос — менеджер подтвердит/gu)).toHaveLength(1);
+    // №3 lands in its own city: the transfer of the head stays.
+    expect(text).toContain('🚗 групповой трансфер аэропорт–отель–аэропорт');
+  });
+
+  it('tells nothing of an arrival in the city of the hotel or out of the list', async () => {
+    const result = await toolsWith(resultsOf(2), DAY).tools.call('search_tours', HAINAN, CONTEXT);
+
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers.some((offer) => 'arrival' in offer)).toBe(false);
+    expect(result.list!.text).not.toContain('прилёт в');
+    expect(result.list!.text).not.toContain('🏨');
+  });
 });
 
 describe('the days of rest the flights of a list take (stage 10, part 6)', () => {

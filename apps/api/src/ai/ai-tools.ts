@@ -59,6 +59,7 @@ import { type HotelCandidate, HotelFinder, NO_HOTEL_FINDER } from '../search/hot
 import { HotelVariants, NO_HOTEL_VARIANTS } from '../search/hotel-variants.js';
 import {
   LIST_FLIGHTS_WAIT_MS,
+  type ListFlights,
   NO_OFFER_CONTENTS,
   OFFER_CONTENTS_AI_WAIT_MS,
   OfferContents,
@@ -116,6 +117,7 @@ import {
   paidExtrasForAi,
 } from './offer-contents-for-ai.js';
 import { type FlightLimits, lostDaysForAi } from './flight-days.js';
+import { arrivalCity, arrivalElsewhere, arrivalWords } from './arrival.js';
 import {
   airlineOf,
   fromCity,
@@ -1632,15 +1634,15 @@ export class AiTools {
   }
 
   /**
-   * The days of rest the flights of the tour most of a list has take (stage 10, part 6): their
-   * flights from OfferContents (one request, or none: known, or `setup.flights.ask` false) within
-   * LIST_FLIGHTS_WAIT_MS, the words for the model and the offers of that tour; undefined — not
-   * looked for, nothing lost, not known, or no answer in time.
+   * The flights of the tour most of a list has (stage 10, part 6): from OfferContents (one
+   * request, or none: known, or `setup.flights.ask` false) within LIST_FLIGHTS_WAIT_MS; undefined —
+   * not looked for, not known, or no answer in time. Both the days of rest (lostDays) and the city
+   * of the arrival (stage 10, part 17) read this one answer.
    */
-  async #lostDays(
+  async #listFlights(
     listed: readonly ShownOffer[],
     setup: ListSetup,
-  ): Promise<{ say: string; ids: ReadonlySet<string> } | undefined> {
+  ): Promise<ListFlights | undefined> {
     if (
       this.contents.listFlights === undefined ||
       setup.flights === undefined ||
@@ -1648,7 +1650,16 @@ export class AiTools {
     ) {
       return undefined;
     }
-    const got = await this.contents.listFlights(listed, LIST_FLIGHTS_WAIT_MS, setup.flights);
+    return this.contents.listFlights(listed, LIST_FLIGHTS_WAIT_MS, setup.flights);
+  }
+
+  /**
+   * The days of rest the flights of the list take (stage 10, part 6): the words for the model and
+   * the offers of that tour; undefined — not known, or nothing lost.
+   */
+  async #lostDays(
+    got: ListFlights | undefined,
+  ): Promise<{ say: string; ids: ReadonlySet<string> } | undefined> {
     if (got === undefined) return undefined;
     const say = lostDaysForAi(got.flights, got, await this.#flightLimits());
     return say === null ? undefined : { say, ids: new Set(got.offerIds) };
@@ -1980,10 +1991,11 @@ export class AiTools {
     const listed = offers.length === 0 ? [] : await this.shown.current(conversationId);
     const unchanged = listed.length > 0 && sameList(before, listed);
     // The ratings of the guests, and the days of rest the flights of its tour take (stage 10, part 6).
-    const [rated, lost] = await Promise.all([
+    const [rated, flights] = await Promise.all([
       this.links.ratingsFor?.(listed),
-      this.#lostDays(listed, setup),
+      this.#listFlights(listed, setup),
     ]);
+    const lost = await this.#lostDays(flights);
     const ratings = rated ?? new Map<string, HotelRating>();
     // What the search says of an offer, by the id it gave it (stage 9, part 7: a list the model
     // chose is stored as a search of its own, under new ids).
@@ -1999,6 +2011,22 @@ export class AiTools {
       const line = data.beachLines?.[source(offer)];
       if (line !== undefined) beachLines[offer.id] = line;
     }
+    // Where a tour lands away from the city of its hotel (stage 10, part 17: arrival.ts): by the
+    // flights of the list read above, else by the name of its tour — no request more; and the
+    // hotels on request.
+    const place = listPlace(setup.destination, query, listed);
+    const arrivals: Record<string, string> = {};
+    for (const offer of listed) {
+      const there = flights?.offerIds.includes(offer.id) === true ? flights.flights.there : null;
+      const city = arrivalElsewhere(
+        [offer.resortName, place],
+        arrivalCity(there, readOfferRaw(offer.raw).tour),
+      );
+      if (city !== undefined) arrivals[offer.id] = arrivalWords(city);
+    }
+    const onRequest = new Set(
+      listed.filter((offer) => offer.hotelAvailability === 'request').map((offer) => offer.id),
+    );
     const listInput = {
       kind: 'hotels' as const,
       offers: listed,
@@ -2007,7 +2035,9 @@ export class AiTools {
       // Why each variant suits a family, under its room (stage 9, part 6b).
       ...(Object.keys(choices).length === 0 ? {} : { choices }),
       ...(Object.keys(beachLines).length === 0 ? {} : { beachLines }),
-      place: listPlace(setup.destination, query, listed),
+      ...(Object.keys(arrivals).length === 0 ? {} : { arrivals }),
+      ...(onRequest.size === 0 ? {} : { onRequest }),
+      place,
       key: `hotels:${normalizeName(query.country)}|${[...query.resorts].map(normalizeName).sort().join('|')}`,
       departure: setup.departure,
       ...(setup.channel === undefined ? {} : { channel: setup.channel }),
@@ -2048,6 +2078,8 @@ export class AiTools {
           room_choice: choiceForAi(choices[offer.id], choiceLineOf(offer), offer),
           // The flights of its tour take days of rest: `lost_days` of the list (stage 10, part 6).
           ...(lost?.ids.has(offer.id) === true ? { lost_days: true } : {}),
+          // The tour lands away from the city of the hotel (stage 10, part 17).
+          ...(arrivals[offer.id] === undefined ? {} : { arrival: arrivals[offer.id] }),
         };
       }),
       tail: {
