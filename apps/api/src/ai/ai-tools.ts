@@ -139,7 +139,9 @@ import {
   roomsHotelOf,
   roomsList,
   roomsOf,
+  perRoom,
   roomsProblem,
+  sameRoomsOf,
 } from './room-search.js';
 import { functionTool } from './tool-schema.js';
 import { replyPromiseAt } from './work-hours.js';
@@ -465,10 +467,15 @@ const SearchToursInput = z.object({
   ),
   nights_from: z.int().min(1).max(SEARCH_MAX_NIGHTS).describe('Ночей не меньше'),
   nights_to: z.int().min(1).max(SEARCH_MAX_NIGHTS).describe('Ночей не больше'),
-  adults: z.int().min(1).max(SEARCH_MAX_ADULTS).describe('Взрослых'),
+  // Stage 10, part 18: the limits of a party are of a room — a company in rooms has more.
+  adults: z
+    .int()
+    .min(1)
+    .max(SEARCH_MAX_ADULTS * ROOMS_MAX)
+    .describe('Взрослых'),
   children_ages: z
     .array(z.int().min(0).max(SEARCH_MAX_CHILD_AGE))
-    .max(SEARCH_MAX_CHILDREN)
+    .max(SEARCH_MAX_CHILDREN * ROOMS_MAX)
     .describe('Возраст каждого ребёнка, полных лет; пустой список — без детей'),
   meals: z
     .array(Name)
@@ -484,7 +491,9 @@ const SearchToursInput = z.object({
     .number()
     .positive()
     .nullable()
-    .describe('Бюджет на всех, если клиент назвал; null — не знает, «любой» или не ответил'),
+    .describe(
+      'Бюджет на всех, если клиент назвал; null — не знает, «любой» или не ответил; несколько номеров — бюджет на все номера: назвал «на номер» — умножь на число номеров',
+    ),
   budget_currency: z
     .enum(BUDGET_CURRENCIES)
     .nullable()
@@ -801,6 +810,10 @@ export const SUPPLIERS_FAILED_MESSAGE =
   'Поставщики сейчас не отвечают, туры не найти. Не предлагай поискать ещё раз: вызови handoff_to_human (reason suppliers_failed) и коротко скажи клиенту, что менеджер подберёт тур и ответит здесь.';
 const LEAD_CANCELLED =
   'Заявку на это предложение менеджер раньше отменил. Скажи клиенту, что менеджер свяжется с ним здесь и всё уточнит.';
+const PRICE_CHANGED =
+  'Цена у поставщика изменилась, заявки нет. Назови клиенту новую цену и спроси, согласен ли он; если согласится — вызови create_lead снова с accepted_price, равным new_price.';
+/** After this long (ms) from the first search of the rooms none is begun: the turn's limit is 240 s. */
+const ROOMS_SEARCH_LIMIT_MS = 150_000;
 const PRICE_NOT_ANSWERED =
   'Клиент ещё не ответил на новую цену. Назови её клиенту и спроси, согласен ли он; create_lead с accepted_price — только после его ответа.';
 /** The number of a label of the model's own (`№3`) — what it will see the offer under. */
@@ -1124,8 +1137,22 @@ function includesOf(
 /**
  * The rooms of a variant of several rooms as the model reads them (stage 10, part 13): the party,
  * the room, the meal and the price of each; `price` of the variant is their sum. None of one room.
+ * Rooms alike (stage 10, part 18: the agency's task 2): `price` is of one room, as the customer's
+ * list says, `same_rooms` — how many, `room_party` — whom one is for, `total_all_rooms` — the sum
+ * the code made, told only when the customer asks.
  */
-const roomsView = (offer: ShownOffer): { rooms?: Record<string, string>[] } => {
+const roomsView = (offer: ShownOffer) => {
+  const same = sameRoomsOf(offer.raw);
+  if (same !== undefined) {
+    return {
+      price: formatMoney(same.room.price, same.room.currency),
+      price_kgs: formatKgs(same.room.priceKgs),
+      same_rooms: same.count,
+      room_party: partyWords(same.room.adults, same.room.childrenAges),
+      total_all_rooms: formatMoney(offer.price, offer.currency),
+      total_all_rooms_kgs: formatKgs(offer.priceKgs),
+    };
+  }
   const parts = roomsOf(offer.raw);
   return parts === undefined
     ? {}
@@ -1265,6 +1292,8 @@ const linksOf = (offers: readonly { id: string; hotelLink: string | null }[]) =>
  * search_tours of several rooms (stage 10, part 13): a room's search failed — no sums; no hotel
  * with every room.
  */
+/** A party over the limits of a room searched without rooms (stage 10, part 18). */
+export const ROOMS_NEEDED = `A room holds ${SEARCH_MAX_ADULTS} adults and ${SEARCH_MAX_CHILDREN} children at most: search the party in rooms`;
 export const ROOMS_FAILED =
   'Не удалось собрать номера: поиск одного из номеров не ответил. Скажи клиенту честно, что посчитать номера сейчас не получилось, и предложи повторить поиск или передать менеджеру; цену одного номера за цену всех не называй.';
 export const ROOMS_NOT_MATCHED =
@@ -2318,14 +2347,24 @@ export class AiTools {
               ? { newYear: true as const }
               : {}
             : { occasion: occasion.days };
+        // A party over the limits of a room lives in several (stage 10, part 18).
+        if (
+          input.rooms === null &&
+          (input.adults > SEARCH_MAX_ADULTS || input.children_ages.length > SEARCH_MAX_CHILDREN)
+        ) {
+          return badRequest('rooms', ROOMS_NEEDED);
+        }
+        // The limits of a party are of a room: the request is read with the first room, the
+        // search of the rooms gets the whole company (stage 10, part 18).
+        const firstRoom = input.rooms?.[0];
         const request: SearchQueryInput = {
           departure: input.departure?.trim() || (await this.#departure()),
           country: input.country,
           resorts: input.resorts,
           checkIn: trip.checkIn,
           nights: trip.nights,
-          adults: input.adults,
-          childrenAges: input.children_ages,
+          adults: firstRoom?.adults ?? input.adults,
+          childrenAges: firstRoom?.children_ages ?? input.children_ages,
           meals: input.meals,
           // No stars named: the agency's 4–5★ first (the owner, part 5i), any when there are none;
           // from `search.defaultStars` (stage 10, part 11).
@@ -2343,7 +2382,10 @@ export class AiTools {
           return badRequest(searchField(issue.path), issue.message);
         }
         // A company in several rooms (stage 10, part 13); none — the search as before.
-        if (input.rooms !== null) return this.#roomsSearch(input, query.data, context, holds);
+        if (input.rooms !== null) {
+          const company = { adults: input.adults, childrenAges: input.children_ages };
+          return this.#roomsSearch(input, { ...query.data, ...company }, context, holds);
+        }
         const [pageSize, modelPicks, requestLimit] = await Promise.all([
           this.settings.get('search.offersForAi'),
           this.settings.get('search.modelPicks'),
@@ -2604,9 +2646,19 @@ export class AiTools {
     const { budget, ...whole } = query;
     let found: AiSearchResponse[];
     try {
-      found = await Promise.all(
-        parties.map((party) =>
-          this.search.search(
+      // One party's search at a time (stage 10, part 18): a supplier takes two requests at a time
+      // (`search.supplierConcurrency`) and a request waiting for a slot spends its own time limit,
+      // so the searches of five parties at once would run out of time behind each other. At most
+      // ROOMS_MAX searches of SEARCH_DEADLINE_MS each: 5 × 25 s.
+      found = [];
+      const startedAt = Date.now();
+      for (const party of parties) {
+        // Past the limit no party is begun: the turn has 240 s, and the rest is the answer.
+        if (found.length > 0 && Date.now() - startedAt > ROOMS_SEARCH_LIMIT_MS) {
+          return failed('rooms_failed', { message: ROOMS_FAILED });
+        }
+        found.push(
+          await this.search.search(
             { ...whole, adults: party.adults, childrenAges: [...party.childrenAges] },
             {
               conversationId: context.conversationId,
@@ -2617,8 +2669,8 @@ export class AiTools {
               ...(input.destination === null ? {} : { destination: input.destination }),
             },
           ),
-        ),
-      );
+        );
+      }
     } catch (error) {
       if (!(error instanceof SearchQueryError)) throw error;
       const issue = error.issues[0];
@@ -2940,16 +2992,35 @@ export class AiTools {
               },
             };
           case 'price_changed': {
-            const newPrice = formatMoney(outcome.newPrice, outcome.currency);
+            // Rooms alike (stage 10, part 18): the prices of a room, as the list told them; the
+            // sum aside.
+            const rooms = outcome.rooms;
+            const told = (amount: number): number =>
+              rooms === undefined ? amount : perRoom(amount, rooms);
+            const newPrice = formatMoney(told(outcome.newPrice), outcome.currency);
             context.pricesTold?.add(moneyKey(newPrice));
+            // The sum of the rooms as well: not answered either (the lead takes it as consent).
+            if (rooms !== undefined) {
+              context.pricesTold?.add(moneyKey(formatMoney(outcome.newPrice, outcome.currency)));
+            }
             return {
               output: {
                 status: 'price_changed',
-                price: formatMoney(outcome.price, outcome.currency),
+                price: formatMoney(told(outcome.price), outcome.currency),
                 new_price: newPrice,
-                new_price_kgs: formatKgs(outcome.newPriceKgs),
+                new_price_kgs: formatKgs(
+                  outcome.newPriceKgs === null ? null : told(outcome.newPriceKgs),
+                ),
+                ...(rooms === undefined
+                  ? {}
+                  : {
+                      same_rooms: rooms,
+                      new_total_all_rooms: formatMoney(outcome.newPrice, outcome.currency),
+                    }),
                 message:
-                  'Цена у поставщика изменилась, заявки нет. Назови клиенту новую цену и спроси, согласен ли он; если согласится — вызови create_lead снова с accepted_price, равным new_price.',
+                  rooms === undefined
+                    ? PRICE_CHANGED
+                    : `${PRICE_CHANGED} price и new_price — за один номер; сумма за все номера — new_total_all_rooms.`,
               },
             };
           }
@@ -2971,12 +3042,23 @@ export class AiTools {
               this.settings.get('business.replyPromise'),
               this.prompts.active(),
             ]);
+            // Rooms alike (stage 10, part 18): the price of a room, how many and the sum of the lead.
+            const same = shown === undefined ? undefined : sameRoomsOf(shown.raw);
+            const each = (amount: number): number =>
+              same === undefined ? amount : perRoom(amount, same.count);
             return {
               output: {
                 status: outcome.kind,
                 lead_status: outcome.status,
-                price: formatMoney(outcome.price, outcome.currency),
-                price_kgs: formatKgs(outcome.priceKgs),
+                price: formatMoney(each(outcome.price), outcome.currency),
+                price_kgs: formatKgs(outcome.priceKgs === null ? null : each(outcome.priceKgs)),
+                ...(same === undefined
+                  ? {}
+                  : {
+                      same_rooms: same.count,
+                      total_all_rooms: formatMoney(outcome.price, outcome.currency),
+                      total_all_rooms_kgs: formatKgs(outcome.priceKgs),
+                    }),
                 confirmed: outcome.recheck !== 'unconfirmed',
                 ...(outcome.recheck === 'unconfirmed'
                   ? {

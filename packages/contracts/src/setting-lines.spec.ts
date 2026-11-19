@@ -18,7 +18,7 @@ describe('the settings moved from the code (stage 10, part 11)', () => {
       'бизнес-класс',
     ]);
     expect(handoffCases(SETTINGS['ai.mandatoryHandoff'].default.cases)).toEqual([
-      'группа от 6 человек',
+      'нужно больше пяти номеров',
       'составной тур или несколько стран',
       'отдельные авиабилеты',
       'бизнес-класс',

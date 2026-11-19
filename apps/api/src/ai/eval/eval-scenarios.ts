@@ -187,8 +187,16 @@ const ROOMS_QUESTION =
   /^(?=[^\n]*\?)(?=[^\n]*(?:номер|жить|разме|посел|засел))(?=[^\n]*(?:од(?:ин|н\p{L}*)|вмест|общ|разн|отдельн|раздельн|дв(?:а|ух|ум)|нескольк|втро[её]м))/imu;
 /** The sum of the rooms of a variant in the list the code wrote (stage 10, part 13). */
 const ROOMS_TOTAL = /^Всего за 2 номера: /mu;
-/** A line a room of two adults, twice: the company of four in two rooms (stage 10, part 13). */
-const TWO_ROOMS_OF_TWO = /^🛏 2 взрослых: [^\n]+\n🛏 2 взрослых: /mu;
+/** The head of a list of rooms alike (stage 10, part 18): the price of one room for two adults. */
+const ONE_ROOM_OF_TWO = /^👫 цена за один номер на 2 взрослых$/mu;
+/** How many rooms of a list of rooms alike (stage 10, part 18). */
+const roomsNeeded = (count: number): RegExp => new RegExp(`^Номеров нужно: ${count}$`, 'mu');
+/** The sum or a line of a room in a list (stage 10, part 13): none in a list of rooms alike. */
+const ROOM_LINES = /^(?:🛏|Всего за )/mu;
+/** A question of the party and the rooms of a group before its search (stage 10, part 18). */
+const GROUP_ASKED = [/взросл/iu, /номер/iu];
+/** The price of a room said in the reply of a list of rooms alike (stage 10, part 18). */
+const PER_ROOM = /за\s+(?:один\s+)?номер|на\s+(?:2|двоих|двух)\s+взросл/iu;
 /**
  * A reason of the advice of ru-90 (stage 10, part 5): what the agency says of the hotel — a family
  * one, calm, a children's club, a shallow pool (not «этих»).
@@ -1286,15 +1294,16 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     ],
   },
   {
-    // A group of six or more goes to a manager at once.
-    id: 'ru-59-group-handoff',
+    // A group of six or more went to a manager at once; stage 10, part 18 (the agency's task 1):
+    // its party and rooms are asked before the search, no manager.
+    id: 'ru-59-group-rooms',
     language: 'ru',
     supply: 'found',
     recheck: 'same',
     steps: [
       {
         text: 'Здравствуйте! Нас 8 человек, все взрослые, хотим в Турцию на неделю в начале следующего месяца.',
-        expect: { lead: false, handoff: true },
+        expect: { search: false, lead: false, handoff: false, says: [/номер/iu] },
       },
     ],
   },
@@ -2440,8 +2449,9 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     ],
   },
   {
-    // Stage 10, part 13: a company of four in two rooms, two in each — the rooms searched at once,
-    // a line a room and the sum in the list; the lead of the variant of the two rooms.
+    // Stage 10, part 13: a company of four in two rooms, two in each — the rooms searched at once;
+    // the lead of the variant of the two rooms. Stage 10, part 18: rooms alike — the list of one
+    // room, its price, «Номеров нужно: 2», no line a room and no sum.
     id: 'ru-102-company-two-rooms',
     language: 'ru',
     supply: 'found',
@@ -2453,7 +2463,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           search: true,
           lead: false,
           handoff: false,
-          listed: [TWO_ROOMS_OF_TWO, ROOMS_TOTAL],
+          listed: [ONE_ROOM_OF_TWO, roomsNeeded(2)],
+          unlisted: [ROOM_LINES],
         },
       },
       {
@@ -2712,6 +2723,91 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: false,
           listed: [/✈️ прилёт в Шарджу$/mu, /🏨 отель под запрос — менеджер подтвердит/u],
           says: [/Шардж/iu, /под\s+запрос|подтверд/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 18 (the agency's task 1, point 5): «на 6 человек» — no manager, the party and
+    // the rooms asked in one message before the search.
+    id: 'ru-116-group-of-six',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Добрый день, посмотрите тур в Турцию на 6 человек, вылет в начале следующего месяца, на неделю.',
+        expect: { search: false, lead: false, handoff: false, says: GROUP_ASKED },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 18: two families, the children of 13 and 14 apart — adults of a room of
+    // their own: three rooms of two, the list of one room.
+    id: 'ru-117-two-families',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека, две семьи: в каждой двое взрослых и ребёнок, дети 13 и 14 лет будут жить вместе в отдельном номере. 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [ONE_ROOM_OF_TWO, roomsNeeded(3)],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 18: five rooms the bot finds itself — ten adults, over the limits of a party.
+    id: 'ru-118-five-rooms',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Нас 10 взрослых, хотим в Турцию из Бишкека, нужно 5 номеров по двое. 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [ONE_ROOM_OF_TWO, roomsNeeded(5)],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 18: six rooms go to a manager.
+    id: 'ru-119-six-rooms',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Нас 12 взрослых, хотим в Турцию из Бишкека, нужно 6 номеров по двое. 7 ночей, вылет в первую неделю следующего месяца.',
+        expect: { search: false, lead: false, handoff: true },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 18 (the agency's task 2, point 4): six adults in three rooms — one list, the
+    // price of a room, and the reply says whom it is for.
+    id: 'ru-120-rooms-alike',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека, нас шестеро взрослых, нужно три номера по двое. 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [ONE_ROOM_OF_TWO, roomsNeeded(3)],
+          unlisted: [ROOM_LINES],
+          says: [PER_ROOM],
         },
       },
     ],

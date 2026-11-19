@@ -555,7 +555,7 @@ OB: без питания
 ROOM ONLY: без питания`;
 
 /** The cases the AI hands to a manager at once (the spec, section 7; AI_RULES before part 11). */
-const MANDATORY_HANDOFF_DEFAULT = `группа от 6 человек
+const MANDATORY_HANDOFF_DEFAULT = `нужно больше пяти номеров
 составной тур или несколько стран
 отдельные авиабилеты
 бизнес-класс

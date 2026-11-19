@@ -148,7 +148,7 @@ describe('the context of a turn, assembled', () => {
     // Stage 10, part 5: the same rule said once — the extra question of a hotel, the stay too.
     expect(AI_RULES).not.toContain('Вопрос о гала-ужине, доплатах, питании, заселении');
     expect(AI_RULES).toContain(
-      'Сразу передавай менеджеру: группа от 6 человек; составной тур или несколько стран; отдельные авиабилеты; бизнес-класс; отмена, перенос, возврат по уже купленному туру.',
+      'Сразу передавай менеджеру: нужно больше пяти номеров; составной тур или несколько стран; отдельные авиабилеты; бизнес-класс; отмена, перенос, возврат по уже купленному туру.',
     );
     expect(AI_RULES).toContain('Просьбы клиента о манере (короче, на «ты», другой язык) выполняй.');
     // The flights of a day to choose from (stage 9, part 5b): one of them, the manager confirms which.
@@ -534,10 +534,21 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
   it('asks the family of the bed and the party of the rooms after the list, advises with a reason from the data and keeps to the hotels shown (stage 10, part 5)', () => {
     // The agency's correction 4: one question, in the reply of the list, when the line offers it.
     expect(AI_RULES).toContain('нужна ли ребёнку отдельная кровать или подойдёт вариант без неё');
-    // Correction 5: three adults or more, five at most (six go to a manager at once).
+    // Correction 5: three adults or more, five at most; stage 10, part 18: six or more are asked
+    // their rooms before the search, more than five rooms go to a manager.
+    expect(AI_RULES).toContain('Взрослых трое или больше (дети не в счёт), а всех вместе до пяти');
     expect(AI_RULES).toContain(
-      'Взрослых трое или больше (дети не в счёт), а всех вместе не больше пяти',
+      'Всех шесть и больше — исключение из «до поиска не спрашивай о номерах»: до поиска одним сообщением спроси то, чего клиент не сказал: сколько взрослых, возраст детей, сколько номеров и кто с кем; всё сказал — сразу search_tours с rooms',
     );
+    expect(AI_RULES).toContain('номеров больше пяти — к менеджеру');
+    expect(AI_RULES).toContain(
+      'Ребёнок от 12 лет может жить в отдельном номере без родителей: тогда он взрослый — и в rooms, и в общем adults; живёт с родителями — ребёнок со своим возрастом',
+    );
+    expect(AI_RULES).toContain('нет семейного номера — предложи два номера');
+    expect(AI_RULES).toContain(
+      'сумму (total_all_rooms) — только по просьбе клиента, сам не умножай',
+    );
+    expect(AI_RULES).not.toContain('группа от 6 человек');
     expect(AI_RULES).toContain('жить всем в одном номере или в разных');
     // Stage 10, part 13: «в разных» — the search of the rooms, not the manager.
     expect(AI_RULES).toContain('Хотят в разных — снова search_tours с rooms');
