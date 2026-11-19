@@ -14,6 +14,7 @@ import { addDays } from '../search/search-plan.js';
 import { OWN_BED_FROM_AGE } from '../search/suitable-variant.js';
 import {
   formatMoney,
+  HOTEL_ON_REQUEST,
   hotelNameForAi,
   placementForAi,
   plain,
@@ -88,6 +89,15 @@ export interface OfferListInput {
    * id of the offer: «🏖 1-я линия» or «🏖 2-я линия» under its room (beachLineText); none — none.
    */
   beachLines?: Readonly<Record<string, number>>;
+  /**
+   * Where the tour of each offer lands, away from the city of its hotel (stage 10, part 17:
+   * arrival.ts), by the id of the offer: «прилёт в Шарджу — трансфер уточнит менеджер», a line
+   * under its room (arrivalLineText); none — none. Every offer of the list has one — the head
+   * promises no transfer.
+   */
+  arrivals?: Readonly<Record<string, string>>;
+  /** The ids of the offers whose hotel is on request (stage 10, part 17): ON_REQUEST_LINE. */
+  onRequest?: ReadonlySet<string>;
   /** What of the list the settings say (stage 10, part 11); none — their defaults. */
   texts?: ListTexts;
 }
@@ -374,7 +384,10 @@ export function offerListText(input: OfferListInput): string {
   lines.push(
     'В стоимость входит:',
     `✈️ авиаперелёт${flight === '' ? '' : ` (${flight})`}`,
-    ...texts.packageLines,
+    // Every tour lands away from the city of its hotel (stage 10, part 17): no transfer promised.
+    ...(landsElsewhere(input, offers)
+      ? texts.packageLines.filter((line) => !TRANSFER.test(line))
+      : texts.packageLines),
     oneMeal ? `🍽️ ${mealWords(first.meal, texts.meals)}` : MEALS_DIFFER,
   );
   if (oneStay) lines.push(`📆 ${nightsWords(stays[0]!.nights, stays[0]!.hotelNights)}`);
@@ -399,6 +412,10 @@ export function offerListText(input: OfferListInput): string {
       // The first or the second line of the beach (stage 10, part 7).
       const beach = beachLineText(input.beachLines?.[offer.id]);
       if (beach !== null) lines.push(beach);
+      // Where the tour lands, away from the city of the hotel, and the hotel on request (part 17).
+      const arrival = input.arrivals?.[offer.id];
+      if (arrival !== undefined) lines.push(arrivalLineText(arrival));
+      if (input.onRequest?.has(offer.id) === true) lines.push(ON_REQUEST_LINE);
     }
     if (!oneStay) {
       const stay = stays[at]!;
@@ -550,7 +567,15 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
   const airline = common(raws.map((raw) => airlineOf(raw.tour)));
   const flightClass = common(raws.map((raw) => flightClassWords(raw.flightClass)));
   const flight = [airline, flightClass].filter((part) => part !== undefined).join(', ');
-  const tail = `В стоимость входит: авиаперелёт${flight === '' ? '' : ` (${flight})`}, ${texts.packageShort}. ${texts.priceLine}`;
+  // Every tour lands away from the city of its hotel (stage 10, part 17): no transfer promised.
+  const includes = landsElsewhere(input, offers)
+    ? texts.packageShort
+        .split(/\s*,\s*/u)
+        .filter((part) => part !== '' && !TRANSFER.test(part))
+        .map((part) => `, ${part}`)
+        .join('')
+    : `, ${texts.packageShort}`;
+  const tail = `В стоимость входит: авиаперелёт${flight === '' ? '' : ` (${flight})`}${includes}. ${texts.priceLine}`;
   const blockOf = (offer: ListedOffer, withChoice: boolean): string => {
     const stars = offer.stars === null ? '' : ` ${offer.stars}★`;
     const resort = plain(offer.resortName);
@@ -560,6 +585,7 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
     const choice = withChoice ? input.choices?.[offer.id] : undefined;
     const told = choice === undefined ? null : choiceLine(offer, choice, texts.ownBedFrom);
     const beach = beachLineText(input.beachLines?.[offer.id]);
+    const arrival = input.arrivals?.[offer.id];
     // A variant of several rooms (stage 10, part 13): a short line a room, the meal in it when
     // the rooms differ in it, and the sum.
     const parts = roomsOf(offer.raw);
@@ -584,6 +610,9 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
       ...(parts === undefined ? [] : parts.map(partLine)),
       ...(told === null ? [] : [told]),
       ...(beach === null ? [] : [beach]),
+      // Where the tour lands and the hotel on request (stage 10, part 17).
+      ...(arrival === undefined ? [] : [arrivalLineText(arrival)]),
+      ...(input.onRequest?.has(offer.id) === true ? [ON_REQUEST_LINE] : []),
       [
         parts === undefined
           ? formatMoney(offer.price, offer.currency)
@@ -643,6 +672,22 @@ const BEACH_MARK = '🏖';
 export function beachLineText(line: number | undefined): string | null {
   return line === 1 || line === 2 ? `${BEACH_MARK} ${line}-я линия` : null;
 }
+
+/** The mark of the line of the city a tour lands in, away from its hotel (stage 10, part 17). */
+const ARRIVAL_MARK = '✈️';
+/** The line under an offer whose hotel is on request (stage 10, part 17): the code writes it. */
+export const ON_REQUEST_LINE = `🏨 ${HOTEL_ON_REQUEST}`;
+/** A transfer of the package (`ai.packageIncludes`): not promised when every tour lands elsewhere. */
+const TRANSFER = /трансфер/iu;
+
+/** «✈️ прилёт в Шарджу — трансфер уточнит менеджер» (arrivalWords) under an offer (part 17). */
+export const arrivalLineText = (words: string): string => `${ARRIVAL_MARK} ${words}`;
+
+/** Every offer of the list lands away from the city of its hotel (stage 10, part 17). */
+const landsElsewhere = (
+  input: Pick<OfferListInput, 'arrivals'>,
+  offers: readonly ListedOffer[],
+): boolean => offers.every((offer) => input.arrivals?.[offer.id] !== undefined);
 
 /** The mark of the line under an offer chosen for a family (stage 9, part 6b). */
 const CHOICE_MARK = '👪';

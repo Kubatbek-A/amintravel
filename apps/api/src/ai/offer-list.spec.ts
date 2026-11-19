@@ -810,6 +810,71 @@ describe('the line of the beach under a hotel of the agency (stage 10, part 7)',
   });
 });
 
+describe('the city of the arrival and the hotel on request under an offer (stage 10, part 17)', () => {
+  const ARRIVAL = 'прилёт в Шарджу — трансфер уточнит менеджер';
+  const before = {
+    kind: 'hotels' as const,
+    offers: [offer(), TIANZE],
+    links: LINKS,
+    place: 'хайнань',
+    departure: 'Алматы',
+  };
+
+  it('writes «✈️ прилёт в …» and «🏨 отель под запрос …» under the room, the transfer of the head kept while a tour lands in its city', () => {
+    const text = offerListText({
+      ...before,
+      beachLines: { ssaw: 1 },
+      arrivals: { ssaw: ARRIVAL },
+      onRequest: new Set(['ssaw']),
+    });
+
+    expect(text.split('\n').slice(11, 16)).toEqual([
+      '№1 SSAW Boutique Hotel 4* (Дадунхай)',
+      'BB    Deluxe Twin bed Room / DBL+EXB',
+      '🏖 1-я линия',
+      '✈️ прилёт в Шарджу — трансфер уточнит менеджер',
+      '🏨 отель под запрос — менеджер подтвердит',
+    ]);
+    expect(text.match(/✈️ прилёт/gu)).toHaveLength(1);
+    expect(text.match(/🏨/gu)).toHaveLength(1);
+    expect(text).toContain('🚗 групповой трансфер аэропорт–отель–аэропорт');
+  });
+
+  it('promises no transfer in the head when every tour lands away from its hotel', () => {
+    const text = offerListText({ ...before, arrivals: { ssaw: ARRIVAL, tianze: ARRIVAL } });
+
+    expect(text).not.toContain('групповой трансфер');
+    expect(text).toContain('➕ медицинская страховка');
+    expect(text.match(/трансфер уточнит менеджер/gu)).toHaveLength(2);
+  });
+
+  it('keeps the list of before, byte for byte, when no offer has them', () => {
+    expect(offerListText({ ...before, arrivals: {}, onRequest: new Set() })).toBe(
+      offerListText(before),
+    );
+    const instagram = { ...before, channel: 'instagram' as const };
+    expect(offerList({ ...instagram, arrivals: {}, onRequest: new Set() })).toEqual(
+      offerList(instagram),
+    );
+  });
+
+  it('writes them in the list of Instagram, and no transfer in its tail when every tour lands elsewhere', () => {
+    const list = offerList({
+      ...before,
+      channel: 'instagram',
+      arrivals: { ssaw: ARRIVAL, tianze: ARRIVAL },
+      onRequest: new Set(['tianze']),
+    });
+
+    expect(list!.text.match(/✈️ прилёт в Шарджу — трансфер уточнит менеджер/gu)).toHaveLength(2);
+    expect(list!.text.match(/🏨 отель под запрос — менеджер подтвердит/gu)).toHaveLength(1);
+    expect(list!.text).toContain(
+      'В стоимость входит: авиаперелёт (Air Astana, эконом), медицинская страховка.',
+    );
+    expect(list!.count).toBe(2);
+  });
+});
+
 describe('the list of the variants of several rooms (stage 10, part 13)', () => {
   const part = (adults: number, room: string, price: number) => ({
     offerId: `o-${adults}-${price}`,
