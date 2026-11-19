@@ -2068,6 +2068,58 @@ Run (по одному файлу): `for f in apps/api/test/regular-customers.in
 
 Expected: всё проходит, `types-ok`.
 
+- [ ] **Step 5: Поправки тестов по прогону шага 4**
+
+Прогон шага 4 нашёл две ошибки тестов (не кода): задание `ai.reply` первого сообщения остаётся в очереди (`created`) — `take` в тесте вызывается напрямую и задание не забирает, а новое не добавляется; и проверка ключей карточки в `customers-api` перечисляет их все.
+
+#### Правка `apps/api/test/regular-customers.int-spec.ts`
+
+Было:
+
+```ts
+    // The customer writes again: the conversation stays the managers', no turn is set.
+    await record(storeOf(phone), fromNumber(phone));
+    expect(await conversationOf(first.conversationId)).toMatchObject({
+      mode: 'human',
+      aiDueAt: null,
+    });
+    expect(await jobsOf(first.conversationId)).toEqual([]);
+```
+
+Стало:
+
+```ts
+    // The customer writes again: the conversation stays the managers', no turn is set — only the
+    // job of the first message waits (the test took the turn itself), none is added.
+    await record(storeOf(phone), fromNumber(phone));
+    expect(await conversationOf(first.conversationId)).toMatchObject({
+      mode: 'human',
+      aiDueAt: null,
+    });
+    expect(await jobsOf(first.conversationId)).toEqual([{ state: 'created' }]);
+```
+
+#### Правка `apps/api/test/customers-api.int-spec.ts`
+
+Было:
+
+```ts
+      expect(Object.keys(card).sort()).toEqual([
+        'conversations',
+```
+
+Стало:
+
+```ts
+      expect(Object.keys(card).sort()).toEqual([
+        'aiOff',
+        'conversations',
+```
+
+Run: `for f in apps/api/test/regular-customers.int-spec.ts apps/api/test/customers-api.int-spec.ts; do pnpm vitest run $f 2>&1 | grep -E "Test Files |Tests |FAIL" | head -4; done`
+
+Expected: проходят.
+
 ```bash
 git add apps/api/src apps/api/test
 git commit -m "feat(conversations): a customer the AI does not answer — their conversations the managers', no turn, «Вернуть AI» refused
@@ -2169,9 +2221,9 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
     await user.click(toggle);
 
     await waitFor(() => expect(toggle).toBeChecked());
-    expect(
-      api.calls().find((call) => call.route === `PATCH /api${customerRoute}`)?.body,
-    ).toEqual({ aiOff: true });
+    expect(api.calls().find((call) => call.route === `PATCH /api${customerRoute}`)?.body).toEqual({
+      aiOff: true,
+    });
   });
 
   it('breaks a long name instead of widening the page', async () => {
@@ -2472,6 +2524,29 @@ Run: `pnpm --filter @amin/admin exec vitest run src/pages/conversations-page.spe
 
 Expected: проходят, `types-ok`.
 
+- [ ] **Step 5: Поправка теста по прогону шага 4**
+
+Прогон шага 4: переключатель не найден по имени — Mantine оборачивает в `<label>` и подпись, и подсказку, имя переключателя — обе вместе.
+
+#### Правка `apps/admin/src/pages/customer-page.spec.tsx`
+
+Было:
+
+```ts
+    const toggle = await screen.findByRole('switch', { name: 'AI не отвечает этому клиенту' });
+```
+
+Стало:
+
+```ts
+    // Mantine's label holds the hint too: the name begins with the label.
+    const toggle = await screen.findByRole('switch', { name: /^AI не отвечает этому клиенту/ });
+```
+
+Run: `pnpm --filter @amin/admin exec vitest run src/pages/customer-page.spec.tsx 2>&1 | grep -E "Test Files |Tests |FAIL" | head -4`
+
+Expected: проходит.
+
 ```bash
 git add apps/admin/src
 git commit -m "feat(admin): «AI не отвечает этому клиенту» in the card, «Постоянный клиент» in the conversations, «Вернуть AI» off with its reason
@@ -2498,3 +2573,5 @@ pnpm build 2>&1 | tail -3
 Плюс затронутые файлы тестов `apps/api` по одному (как в задаче 3, шаг 4) и `ai-eval`/тестовый чат: `apps/api/src/ai/test-chat`, `apps/api/src/ai/eval` — по одному.
 
 Expected: всё зелёное.
+
+Настоящий вывод prettier: `[warn] apps/admin/src/pages/customer-page.spec.tsx` — одна проверка `toEqual` в новом тесте переносилась иначе; `prettier --write` поправил её отдельным коммитом (`style(admin): prettier …`), текст задачи 4 исправлен под него.
