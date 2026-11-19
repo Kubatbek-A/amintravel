@@ -253,7 +253,10 @@ export function occasionRange(
   if (from > any.to) return undefined;
   const margin = Math.max(
     0,
-    Math.min(OCCASION_MARGIN_DAYS, Math.floor((OCCASION_RANGE_DAYS - daysBetween(from, any.to)) / 2)),
+    Math.min(
+      OCCASION_MARGIN_DAYS,
+      Math.floor((OCCASION_RANGE_DAYS - daysBetween(from, any.to)) / 2),
+    ),
   );
   const before = addDays(from, -margin);
   return { from: before > today ? before : today, to: addDays(any.to, margin) };

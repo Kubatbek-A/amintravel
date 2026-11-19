@@ -160,7 +160,9 @@ describe('queryHash of an occasion (stage 10, part 16)', () => {
 
   it('a key of its own for each occasion', () => {
     expect(queryHash(QUERY, undefined, true, MAY)).not.toBe(queryHash(QUERY, undefined, true));
-    expect(queryHash(QUERY, undefined, true, MAY)).not.toBe(queryHash(QUERY, undefined, true, true));
+    expect(queryHash(QUERY, undefined, true, MAY)).not.toBe(
+      queryHash(QUERY, undefined, true, true),
+    );
     expect(queryHash(QUERY, undefined, true, MAY)).not.toBe(
       queryHash(QUERY, undefined, true, MARCH_8),
     );

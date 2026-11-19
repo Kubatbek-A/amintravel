@@ -6,7 +6,7 @@ import {
   parseMealRules,
   SETTINGS,
 } from '@amin/contracts';
-import { normalizeName, spansNewYear } from './search-plan.js';
+import { type DateWindow, holdsOccasion, normalizeName, spansNewYear } from './search-plan.js';
 
 /*
  * What of a search the AI's list is made of (stage 10, part 3; the owner's dialogue of 2026-11-18:
@@ -88,6 +88,11 @@ export interface Direction<T> {
 export interface ScopeOptions {
   /** «На Новый год» (`search_tours.new_year`). */
   newYear: boolean;
+  /**
+   * The days the trip must hold (`search_tours.must_include`, stage 10, part 16: holdsOccasion), in
+   * place of the New Year's; none — `newYear`.
+   */
+  occasion?: DateWindow | null;
   /** The direction the customer chose (`search_tours.direction`); null — none. */
   direction: string | null;
   /** The destination the model names the list by: a direction too, when it is one of them. */
@@ -108,7 +113,8 @@ export interface ScopeOptions {
 /**
  * The list's offers (`offers`): of the direction chosen (`direction`, none — every direction), the
  * trips over the New Year when asked, and the departures back before the holiday of that direction
- * (`beforeNewYear`: their cheapest may be told); `newYearMissed` — none holds the New Year, the
+ * (`beforeNewYear`: their cheapest may be told; stage 10, part 16 — of any `occasion` as well,
+ * and those after it); `newYearMissed` — none holds the New Year (the occasion), the
  * trips before it are listed; stage 10, part 4: `mealWidened` — a direction of the rule of the
  * meal had none of it, its offers of any meal are listed; `mealRuled` — the hotels listed by the
  * meal of the rule (a family's study takes their variants of it only), each with the meals of its
@@ -132,6 +138,11 @@ export type Scope<T> =
       mealWidened: boolean;
       mealRuled: ReadonlyMap<string, readonly MealClass[]>;
       mealTold: readonly MealClass[];
+      /**
+       * The occasion missed in the direction chosen (stage 10, part 16): the other directions whose
+       * trips hold it, cheapest first.
+       */
+      elsewhere: Direction<T>[];
     };
 
 /**
@@ -679,9 +690,13 @@ export function aiScope<T>(
   factsOf: (offer: T) => ScopeFacts,
   options: ScopeOptions,
 ): Scope<T> {
+  const days = options.occasion ?? null;
+  const occasion = days !== null || options.newYear;
   const spans = (offer: T): boolean => {
     const facts = factsOf(offer);
-    return spansNewYear(facts.checkIn, facts.nights);
+    return days === null
+      ? spansNewYear(facts.checkIn, facts.nights)
+      : holdsOccasion(facts.checkIn, facts.nights, days);
   };
   const keyOf = directionKeys(offers, factsOf);
   const known = regionsKnown(offers, factsOf, keyOf);
@@ -693,9 +708,9 @@ export function aiScope<T>(
     (options.destination === null ? undefined : matchDirection(every, options.destination));
   const key = chosen === undefined ? undefined : keyOf(chosen.cheapest);
   const scoped = offers.filter((offer) => key === undefined || keyOf(offer) === key);
-  const inTrip = options.newYear ? scoped.filter(spans) : [];
-  const newYearMissed = options.newYear && inTrip.length === 0;
-  const pool = options.newYear && !newYearMissed ? inTrip : scoped;
+  const inTrip = occasion ? scoped.filter(spans) : [];
+  const newYearMissed = occasion && inTrip.length === 0;
+  const pool = occasion && !newYearMissed ? inTrip : scoped;
   // The meal of the rule (stage 10, part 4), in the directions of the rule found among all.
   const byMeal = mealFilter(offers, factsOf, keyOf, options.meals ?? []);
   const meal = byMeal(pool);
@@ -719,12 +734,19 @@ export function aiScope<T>(
     direction: chosen === undefined ? undefined : directionsOf(meal.offers, factsOf, keyOf)[0],
     newYearMissed,
     beforeNewYear:
-      options.newYear && !newYearMissed
-        ? byMeal(scoped.filter((offer) => !spans(offer))).offers
-        : [],
+      occasion && !newYearMissed ? byMeal(scoped.filter((offer) => !spans(offer))).offers : [],
     mealWidened: meal.widened,
     mealRuled: meal.ruled,
     mealTold: meal.told,
+    // Stage 10, part 16: the directions where the trips hold the occasion the chosen one misses.
+    elsewhere:
+      newYearMissed && key !== undefined
+        ? directionsOf(
+            offers.filter((offer) => keyOf(offer) !== key && spans(offer)),
+            factsOf,
+            keyOf,
+          )
+        : [],
   };
 }
 

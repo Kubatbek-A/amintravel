@@ -713,3 +713,61 @@ describe('a place named as the country (stage 10, part 7)', () => {
     expect(namesPlaceStrictly('Хайнань', [])).toBe(false);
   });
 });
+
+describe('the days of an occasion (stage 10, part 16: search_tours.must_include)', () => {
+  // 8 March for 7 nights: the departures of the 2nd to the 8th hold it.
+  const MARCH = { from: '2027-03-08', to: '2027-03-08' };
+  const early = offer({
+    hotel: 'k:7',
+    region: BELEK,
+    checkIn: '2027-02-27',
+    nights: 7,
+    price: 900,
+  });
+  const late = offer({ hotel: 'k:8', region: BELEK, checkIn: '2027-03-10', nights: 7, price: 950 });
+  const kemerIn = offer({
+    hotel: 'k:4',
+    region: KEMER,
+    checkIn: '2027-03-03',
+    nights: 7,
+    price: 1_100,
+  });
+  const sideIn = offer({
+    hotel: 'k:5',
+    region: SIDE,
+    checkIn: '2027-03-05',
+    nights: 7,
+    price: 1_000,
+  });
+  const belekIn = offer({
+    hotel: 'k:9',
+    region: BELEK,
+    checkIn: '2027-03-02',
+    nights: 7,
+    price: 1_200,
+  });
+  const MARCH_OFFERS = [early, late, kemerIn, sideIn, belekIn];
+
+  it('lists the trips of the direction chosen that hold it, the others beside', () => {
+    const scope = aiScope(MARCH_OFFERS, facts, { ...OPTIONS, occasion: MARCH, direction: 'Белек' });
+    expect(scope.kind).toBe('offers');
+    if (scope.kind !== 'offers') return;
+    expect(ids(scope.offers)).toEqual([belekIn.id]);
+    expect(ids(scope.beforeNewYear)).toEqual([early.id, late.id]);
+    expect(scope.newYearMissed).toBe(false);
+    expect(scope.elsewhere).toEqual([]);
+  });
+
+  it('missed in the direction chosen: its nearest trips, and the directions where the trips hold it', () => {
+    const scope = aiScope(
+      MARCH_OFFERS.filter((one) => one !== belekIn),
+      facts,
+      { ...OPTIONS, occasion: MARCH, direction: 'Белек' },
+    );
+    expect(scope.kind).toBe('offers');
+    if (scope.kind !== 'offers') return;
+    expect(scope.newYearMissed).toBe(true);
+    expect(ids(scope.offers)).toEqual([early.id, late.id]);
+    expect(names(scope.elsewhere)).toEqual(['Сиде', 'Кемер']);
+  });
+});
