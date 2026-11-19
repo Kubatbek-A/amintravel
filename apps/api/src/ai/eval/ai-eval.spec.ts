@@ -47,6 +47,8 @@ const SEARCH = {
   cheaper: false,
   rooms: null,
   return_date: null,
+  must_include: null,
+  occasion: null,
 };
 
 /** What the last tool answered in the request (its output, parsed). */

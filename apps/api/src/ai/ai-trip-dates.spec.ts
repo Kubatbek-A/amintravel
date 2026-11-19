@@ -159,6 +159,8 @@ const INPUT = {
   cheaper: false,
   rooms: null,
   return_date: null,
+  must_include: null,
+  occasion: null,
 };
 const call = (tools: AiTools, more: Partial<typeof INPUT> | Record<string, unknown> = {}) =>
   tools.call('search_tours', JSON.stringify({ ...INPUT, ...more }), CONTEXT);
