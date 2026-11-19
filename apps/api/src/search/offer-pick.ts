@@ -70,6 +70,11 @@ export interface PickOptions {
   mealNear?: number;
   /** A party this large gets a family room (`search.familyPartyFrom`); none — FAMILY_PARTY. */
   familyFrom?: number;
+  /**
+   * The list of three levels of price (stage 10, part 19: the customer named no budget and did not
+   * ask for cheaper ones) — pickByLevels; none — the places of stage 9, part 3 and stage 10.
+   */
+  levels?: boolean;
 }
 
 /** A room without a window (also suitable-variant.ts, stage 9, part 6). */
@@ -105,9 +110,17 @@ export type RequiredReason = (typeof REQUIRED_REASONS)[number];
 /**
  * Why the model's choice of the list is not taken (stage 9, part 7): `unknown` — not a candidate;
  * `repeated` — a candidate twice; `count` — not as many as the places; `required` — a required one
- * left out; `put_back` — one put back chosen while one not put back is left out.
+ * left out; `put_back` — one put back chosen while one not put back is left out. Stage 10, part
+ * 19: `levels` — fewer of a level of price than the code's list has.
  */
-export const CHOICE_REFUSALS = ['unknown', 'repeated', 'count', 'required', 'put_back'] as const;
+export const CHOICE_REFUSALS = [
+  'unknown',
+  'repeated',
+  'count',
+  'required',
+  'put_back',
+  'levels',
+] as const;
 export type ChoiceRefusal = (typeof CHOICE_REFUSALS)[number];
 
 /** A candidate of the AI's list the model may choose (stage 9, part 7). */
@@ -119,6 +132,8 @@ export interface PickedCandidate<T> {
   required: RequiredReason | null;
   /** Why it goes to the end: taken only when nothing else is left; null — it does not. */
   putBack: PutBackReason | null;
+  /** The level of price of a list without a budget (stage 10, part 19); none — no levels. */
+  level?: PriceLevel;
 }
 
 /** The offers a list may have: none of a hotel for adults only when a child of the party is younger. */
@@ -148,6 +163,135 @@ const UNKNOWN_LINE = Number.MAX_SAFE_INTEGER;
 export function byBeachLine<T extends Pick<PickCandidate, 'beachLine'>>(offers: readonly T[]): T[] {
   const rank = (offer: T): number => offer.beachLine ?? UNKNOWN_LINE;
   return [...offers].sort((one, other) => rank(one) - rank(other));
+}
+
+/**
+ * The levels of price of a list without a budget (stage 10, part 19 — the agency: «в подборке…
+ * бюджетные, средний и выше среднего»; the owner, 2026-11-20: «1 бюджетный, 2 средних и 2 выше
+ * среднего… если про бюджет не сказано»).
+ */
+export const PRICE_LEVELS = ['budget', 'middle', 'upper'] as const;
+export type PriceLevel = (typeof PRICE_LEVELS)[number];
+
+/**
+ * The places of each level in a list of `limit` places (stage 10, part 19): one budget place a five
+ * places (one at least), the rest halved between the middle and the upper, the odd one to the middle
+ * — 5: 1, 2, 2; 3: 1, 1, 1; 4: 1, 2, 1; 8: 2, 3, 3; 10: 2, 4, 4.
+ */
+export function levelPlaces(limit: number): Record<PriceLevel, number> {
+  if (limit < 1) return { budget: 0, middle: 0, upper: 0 };
+  const budget = Math.max(1, Math.round(limit / 5));
+  const rest = limit - budget;
+  return { budget, middle: Math.ceil(rest / 2), upper: Math.floor(rest / 2) };
+}
+
+/**
+ * The level of each hotel of `hotels` (one offer a hotel; stage 10, part 19) by thirds of them by
+ * price: the cheapest third budget, the next middle, the dearest upper — the hotel at place `at` of
+ * `n` is PRICE_LEVELS[⌊3·at / n⌋]; the order given breaks ties. 30 hotels: 10, 10, 10; 6: 2, 2, 2;
+ * 8: 3, 3, 2; 4: 2, 1, 1; 2: 1, 1, 0.
+ */
+export function priceLevelsOf(
+  hotels: readonly Pick<PickCandidate, 'hotel' | 'price'>[],
+): Map<string, PriceLevel> {
+  const sorted = [...hotels].sort((one, other) => one.price - other.price);
+  return new Map<string, PriceLevel>(
+    sorted.map((one, at) => [one.hotel, PRICE_LEVELS[Math.floor((at * 3) / sorted.length)]!]),
+  );
+}
+
+/** How many of each level `levels` has (stage 10, part 19); undefined — none has a level. */
+export function levelCounts(
+  levels: readonly (PriceLevel | undefined)[],
+): Partial<Record<PriceLevel, number>> | undefined {
+  const counts: Partial<Record<PriceLevel, number>> = {};
+  for (const level of levels) if (level !== undefined) counts[level] = (counts[level] ?? 0) + 1;
+  return Object.keys(counts).length === 0 ? undefined : counts;
+}
+
+/**
+ * A list without a budget (stage 10, part 19; the agency's task 3; the owner's decisions of
+ * 2026-11-19, point 7, and of 2026-11-20): the places of each level by levelPlaces, the level of a
+ * hotel by priceLevelsOf over the hotels not put back — those of the agency's list (when
+ * `agencyPlaces`) among themselves, the others among themselves. In this order:
+ *
+ * 1. the agency's hotels — every one when they fit in `agencyPlaces` (stage 10, part 2: «если есть
+ *    из справочника 5 отелей то давай все 5»), else of each level as levelPlaces(`agencyPlaces`)
+ *    gives, a level short — the rest in their order; their order — advised first, then the closer
+ *    to the beach (stage 10, part 7), then by price;
+ * 2. the family room of a party of four or more (stage 9, part 3), in a place left;
+ * 3. of each level, as many as the list lacks of levelPlaces(`limit`), from the other hotels: of
+ *    the budget the cheapest, of the middle and the upper the rated first, then by price;
+ * 4. places left — the hotels not put back by price, then those put back.
+ *
+ * Each listed hotel goes with its level (`level`; a hotel put back has none); the list by price.
+ * Why: the agency's — agency_pick, the family room — family_room, a budget place — cheapest, a
+ * middle or upper one — top_rated when rated, block when a package on a block, else more.
+ */
+function pickByLevels<T extends PickCandidate>(
+  first: readonly T[],
+  last: readonly T[],
+  family: T | undefined,
+  options: PickOptions,
+): { offer: T; why: PickReason; level?: PriceLevel }[] {
+  const agencyShare = Math.min(Math.max(0, options.agencyPlaces ?? 0), options.limit);
+  const ofAgency = (offer: T): boolean =>
+    agencyShare > 0 && (offer.agency === 'first' || offer.agency === 'listed');
+  const agency = first.filter(ofAgency);
+  const others = first.filter((offer) => !ofAgency(offer));
+  const levels = new Map([...priceLevelsOf(agency), ...priceLevelsOf(others)]);
+  // The agency's order: advised first, then the closer to the beach; by price within (stable).
+  const mark = (offer: T): number => (offer.agency === 'first' ? 0 : 1);
+  const agencyOrder = [...agency].sort(
+    (one, other) =>
+      mark(one) - mark(other) ||
+      (one.beachLine ?? UNKNOWN_LINE) - (other.beachLine ?? UNKNOWN_LINE),
+  );
+  const picked = new Map<string, { offer: T; why: PickReason; level?: PriceLevel }>();
+  const put = (offer: T, why: PickReason): void => {
+    const level = levels.get(offer.hotel);
+    picked.set(offer.hotel, { offer, why, ...(level === undefined ? {} : { level }) });
+  };
+  const fill = (from: readonly T[], count: number, why: (offer: T) => PickReason): void => {
+    let left = count;
+    for (const offer of from) {
+      if (left <= 0 || picked.size >= options.limit) return;
+      if (picked.has(offer.hotel)) continue;
+      put(offer, why(offer));
+      left -= 1;
+    }
+  };
+  const ofLevel = (from: readonly T[], level: PriceLevel): T[] =>
+    from.filter((offer) => levels.get(offer.hotel) === level);
+  // 1. The agency's hotels.
+  if (agency.length <= agencyShare) {
+    fill(agencyOrder, agencyShare, () => 'agency_pick');
+  } else {
+    const share = levelPlaces(agencyShare);
+    for (const level of PRICE_LEVELS) {
+      fill(ofLevel(agencyOrder, level), share[level], () => 'agency_pick');
+    }
+    fill(agencyOrder, agencyShare - picked.size, () => 'agency_pick');
+  }
+  // 2. The family room of a large party.
+  if (family !== undefined) fill([family], 1, () => 'family_room');
+  // 3. The levels the list lacks, from the other hotels.
+  const target = levelPlaces(options.limit);
+  const has = (level: PriceLevel): number =>
+    [...picked.values()].filter((one) => one.level === level).length;
+  for (const level of PRICE_LEVELS) {
+    const inLevel = ofLevel(others, level);
+    const order =
+      level === 'budget'
+        ? inLevel
+        : [...inLevel.filter((offer) => offer.rated), ...inLevel.filter((offer) => !offer.rated)];
+    fill(order, target[level] - has(level), (offer) =>
+      level === 'budget' ? 'cheapest' : offer.rated ? 'top_rated' : offer.block ? 'block' : 'more',
+    );
+  }
+  // 4. The places left.
+  fill([...first, ...last], options.limit, () => 'more');
+  return [...picked.values()].sort((one, other) => one.offer.price - other.offer.price);
 }
 
 /**
@@ -201,7 +345,7 @@ export function putBackOf<T extends PickCandidate>(
 export function pickOffers<T extends PickCandidate>(
   offers: readonly T[],
   options: PickOptions,
-): { offer: T; why: PickReason }[] {
+): { offer: T; why: PickReason; level?: PriceLevel }[] {
   const allowed = allowedOf(offers, options.childrenAges);
   if (allowed.length === 0 || options.limit < 1) return [];
   const byPrice = allowed
@@ -225,6 +369,8 @@ export function pickOffers<T extends PickCandidate>(
     options.party >= (options.familyFrom ?? FAMILY_PARTY)
       ? byPrice.find((offer) => !putBack(offer) && FAMILY_ROOM.test(offer.room))
       : undefined;
+  // A list without a budget (stage 10, part 19): three levels of price.
+  if (options.levels === true) return pickByLevels(first, last, family, options);
   const agencyShare = Math.min(Math.max(0, options.agencyPlaces ?? 0), options.limit);
   const advised =
     agencyShare === 0
@@ -298,11 +444,14 @@ export function pickCandidates<T extends PickCandidate>(
   offers: readonly T[],
   options: PickOptions,
   size: number,
-): { list: { offer: T; why: PickReason }[]; candidates: PickedCandidate<T>[] } {
+): {
+  list: { offer: T; why: PickReason; level?: PriceLevel }[];
+  candidates: PickedCandidate<T>[];
+} {
   const list = pickOffers(offers, options);
   if (list.length === 0) return { list, candidates: [] };
   const wide = pickOffers(offers, { ...options, limit: Math.max(size, options.limit) });
-  const byHotel = new Map<string, { offer: T; why: PickReason }>();
+  const byHotel = new Map<string, { offer: T; why: PickReason; level?: PriceLevel }>();
   for (const one of wide) byHotel.set(one.offer.hotel, one);
   for (const one of list) byHotel.set(one.offer.hotel, one);
   const reasonOf = putBackOf(allowedOf(offers, options.childrenAges), options);
@@ -336,11 +485,13 @@ export function pickCandidates<T extends PickCandidate>(
   }
   return {
     list,
-    candidates: all.map(({ offer, why }) => ({
+    candidates: all.map(({ offer, why, level }) => ({
       offer,
       why,
       required: required.get(offer.id) ?? null,
       putBack: reasonOf(offer),
+      // The level of price of a list without a budget (stage 10, part 19).
+      ...(level === undefined ? {} : { level }),
     })),
   };
 }
@@ -426,12 +577,19 @@ export function listableDirection<T extends PickCandidate>(
 
 /**
  * Why the model's choice — the ids it chose (undefined: a label of no candidate) — cannot be the
- * list of `places` places (CHOICE_REFUSALS); null — it can.
+ * list of `places` places (CHOICE_REFUSALS); null — it can. Stage 10, part 19: `levels` — of each
+ * level of price as many as the code's list has (levelCounts); none — not checked.
  */
 export function refuseChoice(
   chosen: readonly (string | undefined)[],
-  candidates: readonly { offer: { id: string }; required: unknown; putBack: unknown }[],
+  candidates: readonly {
+    offer: { id: string };
+    required: unknown;
+    putBack: unknown;
+    level?: PriceLevel | null;
+  }[],
   places: number,
+  levels?: Readonly<Partial<Record<PriceLevel, number>>>,
 ): ChoiceRefusal | null {
   const ids = new Set(candidates.map((one) => one.offer.id));
   if (chosen.some((id) => id === undefined || !ids.has(id))) return 'unknown';
@@ -440,6 +598,14 @@ export function refuseChoice(
   const taken = new Set(chosen);
   if (candidates.some((one) => one.required !== null && !taken.has(one.offer.id))) {
     return 'required';
+  }
+  // A list without a budget (stage 10, part 19): of each level as many as the code's list has.
+  if (levels !== undefined) {
+    const levelOf = new Map(candidates.map((one) => [one.offer.id, one.level ?? null]));
+    for (const level of PRICE_LEVELS) {
+      const have = chosen.filter((id) => id !== undefined && levelOf.get(id) === level).length;
+      if (have < (levels[level] ?? 0)) return 'levels';
+    }
   }
   const leftOut = candidates.some((one) => one.putBack === null && !taken.has(one.offer.id));
   const putBackIn = candidates.some((one) => one.putBack !== null && taken.has(one.offer.id));
