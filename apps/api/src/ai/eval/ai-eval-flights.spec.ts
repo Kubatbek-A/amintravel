@@ -69,6 +69,7 @@ const HAINAN = {
   direction: null,
   cheaper: false,
   rooms: null,
+  return_date: null,
 };
 // What a live model makes of «вылет в первую неделю следующего месяца»: the week or the month, no
 // stars or 4–5★, the destination named or not, the city named or not.

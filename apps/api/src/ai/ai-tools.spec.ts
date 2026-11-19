@@ -195,6 +195,7 @@ const SEARCH = {
   direction: null,
   cheaper: false,
   rooms: null,
+  return_date: null,
 };
 
 describe('the tool search_tours and a budget it could not apply (stage 4, part 7)', () => {
@@ -1578,11 +1579,12 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
       .properties;
     expect(JSON.stringify(properties['direction'])).toContain('«побережье» — не направление');
     expect(JSON.stringify(properties['direction'])).toContain('also_named');
-    expect(Object.keys(properties).slice(-4)).toEqual([
+    expect(Object.keys(properties).slice(-5)).toEqual([
       'new_year',
       'direction',
       'cheaper',
       'rooms',
+      'return_date',
     ]);
   });
 });

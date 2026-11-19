@@ -53,6 +53,7 @@ export function searchWithoutConversation(search: TurnSearch): TurnSearch {
       search.aiList(searchId, offers, withoutConversation(options)),
     countriesOfPlace: (place) => search.countriesOfPlace(place),
     emptyLook: (query, searched, place) => search.emptyLook(query, searched, place),
+    nearDates: (query, searched, ask) => search.nearDates(query, searched, ask),
     searchOffers: (searchId, limit, scope) => search.searchOffers(searchId, limit, scope),
   };
 }

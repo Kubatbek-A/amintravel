@@ -1,5 +1,6 @@
 import {
   BUDGET_CURRENCIES,
+  daysBetween,
   FALLBACK_DEPARTURES_MAX,
   fallbackCities,
   HOTEL_PHOTOS_TO_SEND,
@@ -20,6 +21,7 @@ import {
   type SearchQueryInput,
   SearchQuerySchema,
   type SearchResponse,
+  type SearchSupplierStatus,
   SETTINGS,
 } from '@amin/contracts';
 import { Inject, Injectable, Logger } from '@nestjs/common';
@@ -61,7 +63,8 @@ import {
   OFFER_CONTENTS_AI_WAIT_MS,
   OfferContents,
 } from '../search/offer-contents.js';
-import { EMPTY_LOOK_MS } from '../search/empty-look.js';
+import { EMPTY_LOOK_MS, type NearestDate } from '../search/empty-look.js';
+import { cheaperDate, OTHER_NIGHTS, otherLengths, tripOf } from '../search/near-dates.js';
 import { packageItems, readOfferRaw } from '../search/offer-details.js';
 import { type PutBackReason, refuseChoice, type RequiredReason } from '../search/offer-pick.js';
 import { SearchOptionsService } from '../search/search-options.js';
@@ -269,6 +272,7 @@ export const AI_SEARCH_METHODS = [
   'aiList',
   'countriesOfPlace',
   'emptyLook',
+  'nearDates',
   'searchOffers',
 ] as const satisfies readonly (keyof SearchService)[];
 export type AiSearchMethod = (typeof AI_SEARCH_METHODS)[number];
@@ -517,6 +521,10 @@ const SearchToursInput = z.object({
     .describe(
       'Компания в разных номерах (правила): кто в каком номере, все вместе — весь состав; иначе null',
     ),
+  // Stage 10, part 15: last, the cache of the prompt resets once.
+  return_date: IsoDate.nullable().describe(
+    'Дата возвращения, если клиент назвал даты поездки (вылет — check_in_from): ночи посчитает код; null — не назвал',
+  ),
 });
 
 /** The hotel the customer names, and the dates and the party of the search (stage 9, part 1). */
@@ -870,6 +878,64 @@ export function definitionsWith(
     .replaceAll(starsWords(DEFAULT_STARS_FROM), () => starsWords(stars));
   return Object.freeze(JSON.parse(text) as FunctionTool[]);
 }
+/**
+ * The dates of the search of search_tours (stage 10, part 15: the agency's task 7): `return_date`
+ * — the departure on `check_in_from`, the nights between the two dates (the code counts them); a
+ * window as long as its nights (tripOf) — the departure on its first date, `readAsTrip`; else the
+ * window and the nights as passed. A string — what is wrong with `return_date`.
+ */
+export function tripDates(input: {
+  check_in_from: string;
+  check_in_to: string;
+  nights_from: number;
+  nights_to: number;
+  return_date: string | null;
+}): { checkIn: DateWindow; nights: { from: number; to: number }; readAsTrip: boolean } | string {
+  if (input.return_date !== null) {
+    const nights = daysBetween(input.check_in_from, input.return_date);
+    if (!(nights >= 1 && nights <= SEARCH_MAX_NIGHTS)) {
+      return `Must be 1 to ${SEARCH_MAX_NIGHTS} days after check_in_from`;
+    }
+    return {
+      checkIn: { from: input.check_in_from, to: input.check_in_from },
+      nights: { from: nights, to: nights },
+      readAsTrip: false,
+    };
+  }
+  const window = { from: input.check_in_from, to: input.check_in_to };
+  const nights = { from: input.nights_from, to: input.nights_to };
+  const trip = tripOf(window, nights);
+  return { checkIn: trip ?? window, nights, readAsTrip: trip !== undefined };
+}
+
+/** A departure of the near dates as the model reads it (stage 10, part 15): with its return. */
+const lengthView = (row: NearestDate) => ({
+  check_in: row.checkIn,
+  nights: row.nights,
+  return_date: addDays(row.checkIn, row.nights),
+  price_from: formatMoney(row.price, row.currency),
+});
+
+/** The statuses of a search whose suppliers that answered were asked once more (stage 10, part 15). */
+const spentOne = (suppliers: readonly SearchSupplierStatus[]): SearchSupplierStatus[] =>
+  suppliers.map((one) => (one.outcome === 'ok' ? { ...one, requests: one.requests + 1 } : one));
+
+/** `dates` and `cheapest_dates` of the lowest price of each date (part 5i; stage 9, part 1). */
+function datesView(prices: readonly { checkIn: string; price: number; currency: string }[]): {
+  dates?: string[];
+  cheapest_dates?: { check_in: string; price: string }[];
+} {
+  if (prices.length < 2) return {};
+  return {
+    dates: prices.map((row) => `${row.checkIn}: от ${formatMoney(row.price, row.currency)}`),
+    // The cheapest dates (stage 9, part 1): the code finds them, the model names them.
+    cheapest_dates: [...prices]
+      .sort((one, other) => one.price - other.price || (one.checkIn < other.checkIn ? -1 : 1))
+      .slice(0, CHEAPEST_DATES_FOR_AI)
+      .map((row) => ({ check_in: row.checkIn, price: formatMoney(row.price, row.currency) })),
+  };
+}
+
 /** A window of the departure this long at least gets the prices of its dates (part 5i). */
 const DATES_WINDOW_MIN_DAYS = 7;
 /** The cheapest dates of a window the model is given (stage 9, part 1). */
@@ -1409,6 +1475,7 @@ export class AiTools {
     other: string | undefined,
     searchFor: (wanted: SearchQuery) => Promise<AiSearchResponse>,
     place: { direction: string | null; destination: string | null },
+    lookInto = true,
   ): Promise<Record<string, unknown>> {
     const emptyLook = this.search.emptyLook?.bind(this.search);
     // The search from the other city waits for EMPTY_LOOK_MS at most as well: late — the field is
@@ -1428,7 +1495,7 @@ export class AiTools {
         );
       });
     const [look, elsewhere] = await Promise.all([
-      emptyLook === undefined
+      emptyLook === undefined || !lookInto
         ? undefined
         : emptyLook(query, suppliers, place).catch(() => {
             PLACE_LOG.warn('emptyLook failed; the empty search is told without its reason');
@@ -1715,15 +1782,89 @@ export class AiTools {
     if (this.search.datePrices === undefined) return {};
     const days = (Date.parse(window.to) - Date.parse(window.from)) / 86_400_000;
     if (!(days >= DATES_WINDOW_MIN_DAYS)) return {};
-    const prices = await this.search.datePrices(searchId);
-    if (prices.length < 2) return {};
+    return datesView(await this.search.datePrices(searchId));
+  }
+
+  /**
+   * The dates beside the list (stage 10, part 15: the agency's tasks 6 and 7): a date named exactly
+   * — `cheaper_date`, a date of `search.nearDatesDays` around it at least
+   * `search.nearDatesPercent` cheaper, of the customer's nights (the same length of the trip); a
+   * window — `dates` and `cheapest_dates` of every date of departure of it, whatever its length.
+   * Each by ONE request of each supplier by date (SearchService.nearDates), of the agency's meal of
+   * the list, one request of the limit left to the flights of the list. Not asked (`plain` false —
+   * another city; no method; nothing found) or not answered: the dates of the offers found (#dates).
+   */
+  async #nearFields(
+    found: AiSearchResults,
+    asked: SearchQuery,
+    place: { direction: string | null; destination: string | null },
+    plain: boolean,
+  ): Promise<Record<string, unknown>> {
+    const nearDates = this.search.nearDates?.bind(this.search);
+    if (!plain || found.total === 0 || nearDates === undefined) {
+      return this.#dates(found.searchId, asked.checkIn);
+    }
+    const exact = asked.checkIn.from === asked.checkIn.to;
+    const [days, percent] = await Promise.all([
+      this.settings.get('search.nearDatesDays'),
+      this.settings.get('search.nearDatesPercent'),
+    ]);
+    if (exact && days === 0) return {};
+    const meals = found.mealWidened === true ? undefined : found.defaultMeal;
+    const rows = await nearDates(asked, found.suppliers, {
+      days: exact ? days : 0,
+      nights: asked.nights,
+      ...(meals === undefined ? {} : { meals }),
+      ...place,
+      reserve: 1,
+    }).catch(() => {
+      PLACE_LOG.warn('nearDates failed; the list goes without the near dates');
+      return undefined;
+    });
+    if (rows === undefined) return this.#dates(found.searchId, asked.checkIn);
+    if (!exact) return datesView(rows);
+    const cheaper = cheaperDate(rows, asked.checkIn.from, percent);
+    if (cheaper === undefined) return {};
+    const { date } = cheaper;
     return {
-      dates: prices.map((row) => `${row.checkIn}: от ${formatMoney(row.price, row.currency)}`),
-      // The cheapest dates (stage 9, part 1): the code finds them, the model names them.
-      cheapest_dates: [...prices]
-        .sort((one, other) => one.price - other.price || (one.checkIn < other.checkIn ? -1 : 1))
-        .slice(0, CHEAPEST_DATES_FOR_AI)
-        .map((row) => ({ check_in: row.checkIn, price: formatMoney(row.price, row.currency) })),
+      cheaper_date: {
+        check_in: date.checkIn,
+        nights: date.nights,
+        price: formatMoney(date.price, date.currency),
+        cheaper_by: formatMoney(cheaper.by, date.currency),
+      },
+    };
+  }
+
+  /**
+   * The other lengths of a trip whose search found nothing (stage 10, part 15: the agency's task 7,
+   * point 4 — «05.01–10.01» when the tours of the 5th are of 7 nights only): the near dates of
+   * `search.nearDatesDays` around the customer's, of OTHER_NIGHTS (a row a date: its cheapest
+   * length); `onDates` — one departs on the customer's dates. Undefined — not asked (no method); a
+   * failure tells nothing.
+   */
+  async #otherLengths(
+    query: SearchQuery,
+    suppliers: readonly SearchSupplierStatus[],
+    place: { direction: string | null; destination: string | null },
+  ): Promise<{ rows: NearestDate[]; onDates: boolean } | undefined> {
+    const nearDates = this.search.nearDates?.bind(this.search);
+    if (nearDates === undefined) return undefined;
+    const days = await this.settings.get('search.nearDatesDays');
+    const rows = await nearDates(query, suppliers, {
+      days,
+      nights: { ...OTHER_NIGHTS },
+      ...place,
+    }).catch(() => {
+      PLACE_LOG.warn('nearDates failed; the empty search is told without the other lengths');
+      return undefined;
+    });
+    const found = otherLengths(rows ?? [], query.checkIn);
+    return {
+      rows: found,
+      onDates: found.some(
+        (one) => one.checkIn >= query.checkIn.from && one.checkIn <= query.checkIn.to,
+      ),
     };
   }
 
@@ -2039,12 +2180,15 @@ export class AiTools {
         if (input.budget_max !== null && input.budget_currency === null) {
           return badRequest('budget_currency', 'A budget needs its currency');
         }
+        // The dates of a trip (stage 10, part 15: the agency's task 7).
+        const trip = tripDates(input);
+        if (typeof trip === 'string') return badRequest('return_date', trip);
         const request: SearchQueryInput = {
           departure: input.departure?.trim() || (await this.#departure()),
           country: input.country,
           resorts: input.resorts,
-          checkIn: { from: input.check_in_from, to: input.check_in_to },
-          nights: { from: input.nights_from, to: input.nights_to },
+          checkIn: trip.checkIn,
+          nights: trip.nights,
           adults: input.adults,
           childrenAges: input.children_ages,
           meals: input.meals,
@@ -2157,17 +2301,32 @@ export class AiTools {
             : [];
         // Nothing from the customer's city on the dates (stage 10, part 9): why, the nearest dates
         // with seats, the other city that has tours — not for the New Year (its own windows).
-        const empty =
-          found.total === 0 && !found.partial && moved === undefined && !input.new_year
-            ? await this.#emptyWhy(asked, found.suppliers, others[0], searchFor, {
-                direction: input.direction,
-                destination: input.destination,
-              })
-            : {};
+        // Stage 10, part 15 (the agency's task 7, point 4): the other lengths of the trip first —
+        // one departs on the customer's dates: the look of part 9 is not asked.
+        const place = { direction: input.direction, destination: input.destination };
+        const emptyHere =
+          found.total === 0 && !found.partial && moved === undefined && !input.new_year;
+        const lengths = emptyHere
+          ? await this.#otherLengths(asked, found.suppliers, place)
+          : undefined;
+        const empty = emptyHere
+          ? {
+              ...(lengths?.onDates === true ? { other_lengths: lengths.rows.map(lengthView) } : {}),
+              ...(await this.#emptyWhy(
+                asked,
+                lengths === undefined ? found.suppliers : spentOne(found.suppliers),
+                others[0],
+                searchFor,
+                place,
+                lengths?.onDates !== true,
+              )),
+            }
+          : {};
         const head = {
           status: found.total === 0 ? 'nothing_found' : 'found',
           found: found.total,
           partial: found.partial,
+          ...(trip.readAsTrip ? { dates_read_as_trip: true } : {}),
           ...(found.budgetMissingRates === undefined
             ? {}
             : { budget_missing_rates: found.budgetMissingRates }),
@@ -2230,7 +2389,9 @@ export class AiTools {
           },
         };
         // Over the New Year the dates are the holiday's: no advice of the cheapest dates.
-        const dates = input.new_year ? {} : await this.#dates(found.searchId, query.data.checkIn);
+        const dates = input.new_year
+          ? {}
+          : await this.#nearFields(found, asked, place, moved === undefined);
         // The model chooses the list from the candidates (stage 9, part 7).
         if (
           found.candidates !== undefined &&
