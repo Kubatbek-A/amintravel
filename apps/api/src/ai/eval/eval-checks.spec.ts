@@ -623,6 +623,13 @@ describe('the lines of a reply and its marks', () => {
     expect(turnViolations(turn('Какой у вас бюджет на поездку?'), asks)).toEqual(['budget_asked']);
     expect(turnViolations(turn('На какую сумму рассчитываете?'), asks)).toEqual(['budget_asked']);
     expect(turnViolations(turn('Подобрала от бюджетного до выше среднего.'), asks)).toEqual([]);
+    // A question of the level, not of the budget (the final review).
+    expect(turnViolations(turn('Вам ближе бюджетный вариант или выше среднего?'), asks)).toEqual(
+      [],
+    );
+    expect(turnViolations(turn('Какой бюджетный отель вам ближе?'), asks)).toEqual([]);
+    expect(turnViolations(turn('Какой у вас бюджет?'), asks)).toEqual(['budget_asked']);
+    expect(turnViolations(turn('Есть ли бюджет на поездку?'), asks)).toEqual(['budget_asked']);
     const listed = (levels: readonly string[]) => ({
       name: 'search_tours',
       input: {},

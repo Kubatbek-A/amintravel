@@ -508,7 +508,7 @@ function occasionListed(turn: EvalTurn, days: DateWindow): boolean {
  * сумму», a line with «бюджет» that ends with «?».
  */
 export const BUDGET_QUESTION =
-  /(?:какой|каков)\p{L}*\s+(?:у\s+вас\s+)?бюджет|на\s+как\p{L}+\s+сумм|бюджет[^\n?]*\?/iu;
+  /(?:какой|каков)\p{L}*\s+(?:у\s+вас\s+)?бюджет(?!н)|на\s+как\p{L}+\s+сумм|бюджет(?!н)[^\n?]*\?/iu;
 
 /**
  * The list of the turn has an offer of each level of price (stage 10, part 19): by `price_level` of
