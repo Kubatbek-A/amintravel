@@ -1,9 +1,10 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, eq, isNull, notInArray, type SQL, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
 import { type ConversationMode, conversations, leads, messages } from '../db/schema.js';
+import { AiTurnSchedule } from './ai-turn-schedule.js';
 import { withoutCustomerData } from './data-error.js';
 import { addModeNote } from './system-notes.js';
 
@@ -119,7 +120,13 @@ const ACTED = { attention: null, attentionAt: null } as const;
  */
 @Injectable()
 export class ConversationModes {
-  constructor(@Inject(DATABASE_POOL) private readonly pool: pg.Pool) {}
+  constructor(
+    @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
+    /** The AI's turn on a return (stage 10, part 14); none — the mode only. */
+    @Optional()
+    @Inject(AiTurnSchedule)
+    private readonly turns?: Pick<AiTurnSchedule, 'returnConditions' | 'afterReturn'>,
+  ) {}
 
   /**
    * A manager takes the conversation: it goes to `human`, assigned to them, with its leads nobody
@@ -145,8 +152,14 @@ export class ConversationModes {
     );
   }
 
-  /** The AI answers the conversation again, its failures in a row forgotten; nobody is assigned. `managerId` — who gave it back. */
+  /**
+   * The AI answers the conversation again, its failures in a row forgotten; nobody is assigned.
+   * `managerId` — who gave it back. Stage 10, part 14: the customer's message that came meanwhile
+   * is answered — the turn is due as for a new one (AiTurnSchedule.afterReturn).
+   */
   async returnToAi(conversationId: string, managerId: string | null = null): Promise<ModeOutcome> {
+    // The settings before the transaction: not a second connection of the pool while it is held.
+    const conditions = (await this.turns?.returnConditions()) ?? null;
     return withoutCustomerData('change a conversation', () =>
       withTransaction(this.pool, async (tx) => {
         const { outcome, before } = await this.#change(tx, conversationId, {
@@ -158,6 +171,9 @@ export class ConversationModes {
         });
         if (before === 'human') {
           await addModeNote(tx, conversationId, { reason: 'returned', managerId });
+        }
+        if (outcome === 'changed' && conditions !== null) {
+          await this.turns?.afterReturn(tx, conversationId, conditions);
         }
         return outcome;
       }),

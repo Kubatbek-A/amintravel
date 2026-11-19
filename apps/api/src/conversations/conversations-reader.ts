@@ -9,7 +9,7 @@ import {
   PREVIEW_MAX_LENGTH,
   type UnreadConversations,
 } from '@amin/contracts';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, asc, desc, eq, inArray, isNotNull, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Db } from '../db/client.js';
@@ -24,6 +24,7 @@ import {
   messages,
 } from '../db/schema.js';
 import { microsOf, olderThan, readTimeCursor, writeTimeCursor } from '../db/time-cursor.js';
+import { AiTurnSchedule, answersOnReturn, SAID } from './ai-turn-schedule.js';
 import { ContactPolicy, type ContactIdentity } from './contact-policy.js';
 import { contains, searchOf } from '../customers/customer-search.js';
 import { withoutCustomerData } from './data-error.js';
@@ -108,6 +109,10 @@ export class ConversationsReader {
   constructor(
     @InjectDb() private readonly db: Db,
     private readonly policy: ContactPolicy,
+    /** Whether the AI answers a return at once (stage 10, part 14); none — never. */
+    @Optional()
+    @Inject(AiTurnSchedule)
+    private readonly turns?: Pick<AiTurnSchedule, 'returnConditions'>,
   ) {}
 
   /**
@@ -294,37 +299,53 @@ export class ConversationsReader {
   async #views(rows: readonly SummaryRow[]): Promise<ConversationSummary[]> {
     if (rows.length === 0) return [];
     const ids = rows.map((row) => row.id);
-    const [latest, identities] = await withoutCustomerData('read the conversations', () =>
-      Promise.all([
-        this.db
-          .selectDistinctOn([messages.conversationId], {
-            conversationId: messages.conversationId,
-            author: messages.author,
-            type: messages.type,
-            text: sql<string | null>`left(${messages.text}, ${PREVIEW_MAX_LENGTH})`,
-            deletedAt: messages.deletedAt,
-          })
-          .from(messages)
-          .where(inArray(messages.conversationId, ids))
-          .orderBy(messages.conversationId, desc(messages.occurredAt), desc(messages.id)),
-        this.db
-          .select({
-            customerId: customerIdentities.customerId,
-            channel: customerIdentities.channel,
-            kind: customerIdentities.kind,
-            externalId: customerIdentities.externalId,
-          })
-          .from(customerIdentities)
-          .where(
-            and(
-              inArray(
-                customerIdentities.customerId,
-                rows.map((row) => row.customerId),
+    // Whether a return answers at once (stage 10, part 14): of the conversations a manager holds.
+    const held = rows.filter((row) => row.mode === 'human').map((row) => row.id);
+    const [latest, identities, said, conditions] = await withoutCustomerData(
+      'read the conversations',
+      () =>
+        Promise.all([
+          this.db
+            .selectDistinctOn([messages.conversationId], {
+              conversationId: messages.conversationId,
+              author: messages.author,
+              type: messages.type,
+              text: sql<string | null>`left(${messages.text}, ${PREVIEW_MAX_LENGTH})`,
+              deletedAt: messages.deletedAt,
+            })
+            .from(messages)
+            .where(inArray(messages.conversationId, ids))
+            .orderBy(messages.conversationId, desc(messages.occurredAt), desc(messages.id)),
+          this.db
+            .select({
+              customerId: customerIdentities.customerId,
+              channel: customerIdentities.channel,
+              kind: customerIdentities.kind,
+              externalId: customerIdentities.externalId,
+            })
+            .from(customerIdentities)
+            .where(
+              and(
+                inArray(
+                  customerIdentities.customerId,
+                  rows.map((row) => row.customerId),
+                ),
+                inArray(customerIdentities.channel, [...new Set(rows.map((row) => row.channel))]),
               ),
-              inArray(customerIdentities.channel, [...new Set(rows.map((row) => row.channel))]),
             ),
-          ),
-      ]),
+          held.length === 0
+            ? Promise.resolve([])
+            : this.db
+                .selectDistinctOn([messages.conversationId], {
+                  conversationId: messages.conversationId,
+                  author: messages.author,
+                  occurredAt: messages.occurredAt,
+                })
+                .from(messages)
+                .where(and(inArray(messages.conversationId, held), SAID))
+                .orderBy(messages.conversationId, desc(messages.occurredAt), desc(messages.id)),
+          this.turns?.returnConditions() ?? Promise.resolve(null),
+        ]),
     );
     // The contacts of each channel, by the rule of their channel (a customer is named per channel).
     const contacts = new Map<Channel, Map<string, ContactIdentity[]>>();
@@ -339,8 +360,10 @@ export class ConversationsReader {
         listed.add(`${channel}:${customerId}`);
       }
     }
+    const now = new Date();
     return rows.map((row) => {
       const message = latest.find((entry) => entry.conversationId === row.id);
+      const listedNow = listed.has(`${row.channel}:${row.customerId}`);
       return {
         id: row.id,
         channel: row.channel,
@@ -374,7 +397,16 @@ export class ConversationsReader {
                 text: message.text,
                 deleted: message.deletedAt !== null,
               },
-        listed: listed.has(`${row.channel}:${row.customerId}`),
+        listed: listedNow,
+        aiAnswersOnReturn:
+          row.mode === 'human' &&
+          listedNow &&
+          answersOnReturn(
+            said.find((entry) => entry.conversationId === row.id),
+            row.channel,
+            conditions,
+            now,
+          ),
       };
     });
   }

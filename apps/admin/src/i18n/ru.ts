@@ -1415,6 +1415,11 @@ export const ru = {
         close: 'Закрыть диалог',
         read: 'Отметить прочитанным',
       },
+      // Under «Вернуть AI» (stage 10, part 14): ConversationSummary.aiAnswersOnReturn.
+      returnHint: {
+        now: 'Если вернуть AI, он сразу ответит на последние сообщения клиента.',
+        later: 'Если вернуть AI, сразу он не ответит — только на следующее сообщение клиента.',
+      },
     },
     reply: {
       label: 'Ответ клиенту',

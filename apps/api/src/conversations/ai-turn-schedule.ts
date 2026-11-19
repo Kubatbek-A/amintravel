@@ -1,9 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, isNull, notInArray, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, ne, notInArray, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
-import { conversations, messages } from '../db/schema.js';
+import {
+  aiTurns,
+  type Channel,
+  conversations,
+  type MessageAuthor,
+  messages,
+} from '../db/schema.js';
 import { QueueService } from '../queue/queue.module.js';
 import { aiReplyQueue } from '../queue/queues.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -14,6 +20,44 @@ export interface TurnPace {
   silenceSeconds: number;
   /** The longest wait from the first message of the series. */
   seriesMaxSeconds: number;
+}
+
+/** What a return of a conversation to the AI needs (stage 10, part 14), read before its transaction. */
+export interface ReturnConditions {
+  pace: TurnPace;
+  /** `whatsapp.maxReplyAgeMinutes`. */
+  maxReplyAgeMinutes: number;
+  /** `instagram.maxReplyAgeMinutes`. */
+  instagramMaxReplyAgeMinutes: number;
+}
+
+/**
+ * The messages of a conversation that count as said in it: no note of the system, nothing deleted,
+ * nothing that never went (cancelled or failed).
+ */
+export const SAID = and(
+  ne(messages.author, 'system'),
+  isNull(messages.deletedAt),
+  notInArray(messages.status, ['cancelled', 'failed']),
+);
+
+/**
+ * Whether the AI answers at once when the conversation is given back to it (stage 10, part 14):
+ * the AI is on, the last message said in it (SAID) is the customer's and not older than the AI
+ * still answers in its channel — as the turn's own check (AiTurns: `late`).
+ */
+export function answersOnReturn(
+  last: { author: MessageAuthor; occurredAt: Date } | undefined,
+  channel: Channel,
+  conditions: ReturnConditions | null,
+  now: Date,
+): boolean {
+  if (conditions === null || last?.author !== 'customer') return false;
+  const maxAge =
+    channel === 'instagram'
+      ? conditions.instagramMaxReplyAgeMinutes
+      : conditions.maxReplyAgeMinutes;
+  return now.getTime() <= last.occurredAt.getTime() + maxAge * 60_000;
 }
 
 /**
@@ -29,6 +73,8 @@ export interface TurnPace {
  *
  * An edit of a message the AI already answered (spec, section 8) sets it the same way, in a short
  * transaction of its own after the edit; an edit before the answer is read by the turn that comes.
+ * So does a manager's return of the conversation to the AI with the customer's message unanswered
+ * (stage 10, part 14: afterReturn).
  */
 @Injectable()
 export class AiTurnSchedule {
@@ -46,6 +92,56 @@ export class AiTurnSchedule {
       this.settings.get('pace.seriesMaxSeconds'),
     ]);
     return enabled ? { silenceSeconds, seriesMaxSeconds } : null;
+  }
+
+  /** What a return to the AI needs, as the settings give it now; null while the AI is off. */
+  async returnConditions(): Promise<ReturnConditions | null> {
+    const [pace, maxReplyAgeMinutes, instagramMaxReplyAgeMinutes] = await Promise.all([
+      this.pace(),
+      this.settings.get('whatsapp.maxReplyAgeMinutes'),
+      this.settings.get('instagram.maxReplyAgeMinutes'),
+    ]);
+    return pace === null ? null : { pace, maxReplyAgeMinutes, instagramMaxReplyAgeMinutes };
+  }
+
+  /**
+   * A manager gave the conversation back to the AI (stage 10, part 14: returnToAi), in the caller's
+   * transaction after its row is locked: the turn is due as for the customer's new message
+   * (schedule) when the AI answers at once (answersOnReturn) — unless a turn is due already or
+   * runs. The job checks the rest as for any turn (AiTurns: the allow-list, the budget, the key).
+   * The due time, or null.
+   */
+  async afterReturn(
+    tx: Tx,
+    conversationId: string,
+    conditions: ReturnConditions,
+    now = new Date(),
+  ): Promise<Date | null> {
+    const [conversation] = await tx
+      .select({ channel: conversations.channel, dueAt: conversations.aiDueAt })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId));
+    if (conversation === undefined || conversation.dueAt !== null) return null;
+    const [running] = await tx
+      .select({ id: aiTurns.id })
+      .from(aiTurns)
+      .where(
+        and(
+          eq(aiTurns.conversationId, conversationId),
+          eq(aiTurns.status, 'running'),
+          sql`${aiTurns.leaseUntil} > now()`,
+        ),
+      )
+      .limit(1);
+    if (running !== undefined) return null;
+    const [last] = await tx
+      .select({ author: messages.author, occurredAt: messages.occurredAt })
+      .from(messages)
+      .where(and(eq(messages.conversationId, conversationId), SAID))
+      .orderBy(desc(messages.occurredAt), desc(messages.id))
+      .limit(1);
+    if (!answersOnReturn(last, conversation.channel, conditions, now)) return null;
+    return this.schedule(tx, conversationId, conditions.pace);
   }
 
   /**

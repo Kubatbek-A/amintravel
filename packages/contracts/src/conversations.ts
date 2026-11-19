@@ -164,6 +164,12 @@ export const ConversationSummarySchema = z.object({
    * off the list keeps its stored conversation, and gets nothing more).
    */
   listed: z.boolean(),
+  /**
+   * Given back to the AI now, it answers at once (stage 10, part 14): the AI is on, the contact
+   * listed, the last message said is the customer's and not older than the AI answers. Read for a
+   * conversation a manager holds; false for the AI's own.
+   */
+  aiAnswersOnReturn: z.boolean(),
 });
 export type ConversationSummary = z.infer<typeof ConversationSummarySchema>;
 

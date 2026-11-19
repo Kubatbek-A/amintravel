@@ -13,6 +13,6 @@ import { MessageChanges } from './message-changes.js';
  */
 @Module({
   providers: [ContactPolicy, AiTurnSchedule, ConversationsStore, MessageChanges, ConversationModes],
-  exports: [ContactPolicy, ConversationsStore, MessageChanges, ConversationModes],
+  exports: [ContactPolicy, AiTurnSchedule, ConversationsStore, MessageChanges, ConversationModes],
 })
 export class ConversationsModule {}

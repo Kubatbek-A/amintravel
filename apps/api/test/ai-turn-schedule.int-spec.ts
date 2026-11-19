@@ -10,6 +10,7 @@ import {
   type InboundMessage,
 } from '../src/conversations/conversations-store.js';
 import { MessageChanges } from '../src/conversations/message-changes.js';
+import { ConversationModes } from '../src/conversations/conversation-modes.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
 import { conversations, customers, messages } from '../src/db/schema.js';
 import { createBoss } from '../src/queue/pg-boss.js';
@@ -276,6 +277,80 @@ describe('the due time of the AI turn', () => {
 
       expect((await conversationOf(first.conversationId)).aiDueAt).toBeNull();
       expect(await jobsOf(first.conversationId)).toEqual([]);
+    });
+  });
+  /**
+   * «Вернуть AI» (stage 10, part 14): the conversation a manager held goes back to the AI with the
+   * customer's messages of that time unanswered — the turn is due as for a new message.
+   */
+  describe('a conversation given back to the AI', () => {
+    /** The customer's message, then a manager takes the conversation: nothing due, no job. */
+    const held = async (phone: string, text = 'а на фукуок после 4 января') => {
+      const { conversationId } = await record(storeFor(phone), fromNumber(phone, { text }));
+      await turnTaken(conversationId);
+      await db
+        .update(conversations)
+        .set({ mode: 'human' })
+        .where(eq(conversations.id, conversationId));
+      return conversationId;
+    };
+    const giveBack = (conversationId: string, values: TestSettings = ON) =>
+      new ConversationModes(pool, scheduleWith(values)).returnToAi(conversationId);
+
+    it('makes the turn due for the customer’s message that came while a manager held it, once', async () => {
+      const conversationId = await held(numberOf());
+
+      expect(await giveBack(conversationId)).toBe('changed');
+
+      const conversation = await conversationOf(conversationId);
+      expect(conversation.mode).toBe('ai');
+      expect(conversation.aiDueAt).not.toBeNull();
+      expect(await jobsOf(conversationId)).toHaveLength(1);
+      // Due already: a second return (the mode as it is) moves nothing.
+      await db
+        .update(conversations)
+        .set({ mode: 'human' })
+        .where(eq(conversations.id, conversationId));
+      expect(await giveBack(conversationId)).toBe('changed');
+      expect((await conversationOf(conversationId)).aiDueAt).toEqual(conversation.aiDueAt);
+      expect(await jobsOf(conversationId)).toHaveLength(1);
+    });
+
+    it('makes no turn when the manager answered last', async () => {
+      const conversationId = await held(numberOf());
+      await db.insert(messages).values({
+        conversationId,
+        channel: 'whatsapp',
+        direction: 'out',
+        author: 'manager',
+        type: 'text',
+        text: 'Сейчас посмотрю',
+        status: 'sent',
+        externalId: `test-turn-schedule-${randomUUID()}`,
+        occurredAt: new Date(Date.now() + 1_000),
+      });
+
+      expect(await giveBack(conversationId)).toBe('changed');
+
+      expect((await conversationOf(conversationId)).aiDueAt).toBeNull();
+      expect(await jobsOf(conversationId)).toEqual([]);
+    });
+
+    it('makes no turn for a message older than the AI answers, nor while the AI is off', async () => {
+      const old = await held(numberOf());
+      await db
+        .update(messages)
+        .set({ occurredAt: new Date(Date.now() - 31 * 60_000) })
+        .where(eq(messages.conversationId, old));
+      const off = await held(numberOf());
+
+      expect(await giveBack(old, { ...ON, 'whatsapp.maxReplyAgeMinutes': 30 })).toBe('changed');
+      expect(await giveBack(off, { 'ai.enabled': false })).toBe('changed');
+
+      for (const id of [old, off]) {
+        expect((await conversationOf(id)).aiDueAt).toBeNull();
+        expect(await jobsOf(id)).toEqual([]);
+      }
     });
   });
 });
