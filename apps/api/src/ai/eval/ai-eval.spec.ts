@@ -1232,7 +1232,9 @@ describe('the test dialogues of the AI (ai-eval)', () => {
         ] as const) {
           const report = await runWith(only(id), [
             modelCall('search_tours', { ...args, adults: count * 2, rooms: rooms(count) }),
-            modelText('Подобрала отели, цена за номер на 2 взрослых.\nСоветую №1.\nКакой вам ближе?'),
+            modelText(
+              'Подобрала отели, цена за номер на 2 взрослых.\nСоветую №1.\nКакой вам ближе?',
+            ),
           ]);
           expect([id, args, report.scenarios[0]!.violations]).toEqual([id, args, []]);
         }
