@@ -97,6 +97,7 @@ import {
   type ShownOffer,
 } from '../conversation-offers.js';
 import type { ActivePrompts } from '../prompts-store.js';
+import { perRoom, sameRoomsOf } from '../room-search.js';
 
 /*
  * The world of the test dialogues of `ai-eval` (stage 4, part 6): the conversations — voice
@@ -1806,9 +1807,12 @@ export class EvalWorld {
     let price = offer.price;
     if (dialogue.recheck === 'changed') {
       price = changedPrice(offer.price);
+      // Rooms alike (stage 10, part 18): the new price of a room is agreed to, as AiLeads takes it.
+      const same = sameRoomsOf(offer.raw);
+      const told = same === undefined ? price : perRoom(price, same.count);
       const agreed =
         request.acceptedPrice !== null &&
-        moneyKey(request.acceptedPrice) === moneyKey(formatMoney(price, offer.currency));
+        moneyKey(request.acceptedPrice) === moneyKey(formatMoney(told, offer.currency));
       if (!agreed) {
         return Promise.resolve({
           kind: 'price_changed',
@@ -1816,6 +1820,7 @@ export class EvalWorld {
           currency: offer.currency,
           newPrice: price,
           newPriceKgs: this.#kgs(price),
+          ...(same === undefined ? {} : { rooms: same.count }),
         });
       }
     }

@@ -139,6 +139,7 @@ import {
   roomsHotelOf,
   roomsList,
   roomsOf,
+  perRoom,
   roomsProblem,
   sameRoomsOf,
 } from './room-search.js';
@@ -807,6 +808,8 @@ export const SUPPLIERS_FAILED_MESSAGE =
   'Поставщики сейчас не отвечают, туры не найти. Не предлагай поискать ещё раз: вызови handoff_to_human (reason suppliers_failed) и коротко скажи клиенту, что менеджер подберёт тур и ответит здесь.';
 const LEAD_CANCELLED =
   'Заявку на это предложение менеджер раньше отменил. Скажи клиенту, что менеджер свяжется с ним здесь и всё уточнит.';
+const PRICE_CHANGED =
+  'Цена у поставщика изменилась, заявки нет. Назови клиенту новую цену и спроси, согласен ли он; если согласится — вызови create_lead снова с accepted_price, равным new_price.';
 const PRICE_NOT_ANSWERED =
   'Клиент ещё не ответил на новую цену. Назови её клиенту и спроси, согласен ли он; create_lead с accepted_price — только после его ответа.';
 /** The number of a label of the model's own (`№3`) — what it will see the offer under. */
@@ -2980,16 +2983,31 @@ export class AiTools {
               },
             };
           case 'price_changed': {
-            const newPrice = formatMoney(outcome.newPrice, outcome.currency);
+            // Rooms alike (stage 10, part 18): the prices of a room, as the list told them; the
+            // sum aside.
+            const rooms = outcome.rooms;
+            const told = (amount: number): number =>
+              rooms === undefined ? amount : perRoom(amount, rooms);
+            const newPrice = formatMoney(told(outcome.newPrice), outcome.currency);
             context.pricesTold?.add(moneyKey(newPrice));
             return {
               output: {
                 status: 'price_changed',
-                price: formatMoney(outcome.price, outcome.currency),
+                price: formatMoney(told(outcome.price), outcome.currency),
                 new_price: newPrice,
-                new_price_kgs: formatKgs(outcome.newPriceKgs),
+                new_price_kgs: formatKgs(
+                  outcome.newPriceKgs === null ? null : told(outcome.newPriceKgs),
+                ),
+                ...(rooms === undefined
+                  ? {}
+                  : {
+                      same_rooms: rooms,
+                      new_total_all_rooms: formatMoney(outcome.newPrice, outcome.currency),
+                    }),
                 message:
-                  'Цена у поставщика изменилась, заявки нет. Назови клиенту новую цену и спроси, согласен ли он; если согласится — вызови create_lead снова с accepted_price, равным new_price.',
+                  rooms === undefined
+                    ? PRICE_CHANGED
+                    : `${PRICE_CHANGED} price и new_price — за один номер; сумма за все номера — new_total_all_rooms.`,
               },
             };
           }
@@ -3011,12 +3029,23 @@ export class AiTools {
               this.settings.get('business.replyPromise'),
               this.prompts.active(),
             ]);
+            // Rooms alike (stage 10, part 18): the price of a room, how many and the sum of the lead.
+            const same = shown === undefined ? undefined : sameRoomsOf(shown.raw);
+            const each = (amount: number): number =>
+              same === undefined ? amount : perRoom(amount, same.count);
             return {
               output: {
                 status: outcome.kind,
                 lead_status: outcome.status,
-                price: formatMoney(outcome.price, outcome.currency),
-                price_kgs: formatKgs(outcome.priceKgs),
+                price: formatMoney(each(outcome.price), outcome.currency),
+                price_kgs: formatKgs(outcome.priceKgs === null ? null : each(outcome.priceKgs)),
+                ...(same === undefined
+                  ? {}
+                  : {
+                      same_rooms: same.count,
+                      total_all_rooms: formatMoney(outcome.price, outcome.currency),
+                      total_all_rooms_kgs: formatKgs(outcome.priceKgs),
+                    }),
                 confirmed: outcome.recheck !== 'unconfirmed',
                 ...(outcome.recheck === 'unconfirmed'
                   ? {

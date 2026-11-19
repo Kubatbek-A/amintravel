@@ -19,7 +19,7 @@ import { OfferRecheck } from '../search/offer-recheck.service.js';
 import { formatMoney } from './ai-format.js';
 import { ConversationOffers, type ShownOffer } from './conversation-offers.js';
 import { partyWords } from './offer-list.js';
-import { type RoomPart, roomsOf, roomsRecheck } from './room-search.js';
+import { perRoom, type RoomPart, roomsOf, roomsRecheck, sameRoomsOf } from './room-search.js';
 
 /** The longest name a lead keeps (`leads_customer_name_check`). */
 export const LEAD_NAME_MAX = 200;
@@ -66,6 +66,11 @@ export type AiLeadOutcome =
       currency: string;
       newPrice: number;
       newPriceKgs: number | null;
+      /**
+       * Rooms alike (stage 10, part 18): how many — the prices are of all of them, the customer is
+       * told and agrees to the price of one (perRoom); none — the prices are the ones told.
+       */
+      rooms?: number;
     }
   | { kind: 'unavailable' }
   | { kind: 'other_currency' }
@@ -232,9 +237,12 @@ export class AiLeads {
         }
         // Another currency: the customer cannot agree to it here — a manager tells the price.
         if (answer.newCurrency !== offer.currency) return 'other_currency';
+        // Rooms alike (stage 10, part 18): the customer is told the new price of a room.
+        const same = sameRoomsOf(offer.raw);
+        const told = same === undefined ? answer.newPrice : perRoom(answer.newPrice, same.count);
         const agreed =
           request.acceptedPrice !== null &&
-          sameMoney(request.acceptedPrice, formatMoney(answer.newPrice, offer.currency));
+          sameMoney(request.acceptedPrice, formatMoney(told, offer.currency));
         if (agreed) {
           return {
             recheck: 'changed',
@@ -248,6 +256,7 @@ export class AiLeads {
           currency: offer.currency,
           newPrice: answer.newPrice,
           newPriceKgs: answer.newPriceKgs,
+          ...(same === undefined ? {} : { rooms: same.count }),
         };
       }
     }

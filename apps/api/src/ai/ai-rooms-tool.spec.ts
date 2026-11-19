@@ -400,4 +400,47 @@ describe('search_tours of a group in up to five rooms (stage 10, part 18)', () =
     expect(asked).toHaveLength(2);
     expect(most()).toBe(1);
   });
+
+  it('tells the price of a room of rooms alike in create_lead — the new one and the one of the lead — the sum aside', async () => {
+    const alike = { ...SEARCH, adults: 6, rooms: [TWO_ROOM, TWO_ROOM, TWO_ROOM] };
+    const take = JSON.stringify({
+      offer: '№1',
+      list: null,
+      customer_name: 'Айгуль Садыкова',
+      accepted_price: null,
+    });
+    const changed = world(undefined, {
+      kind: 'price_changed',
+      price: 2_700,
+      currency: 'USD',
+      newPrice: 3_300,
+      newPriceKgs: 288_750,
+      rooms: 3,
+    });
+    await changed.tools.call('search_tours', JSON.stringify(alike), context);
+    expect((await changed.tools.call('create_lead', take, context)).output).toMatchObject({
+      status: 'price_changed',
+      price: formatMoney(900, 'USD'),
+      new_price: formatMoney(1_100, 'USD'),
+      new_price_kgs: formatKgs(96_250),
+      same_rooms: 3,
+      new_total_all_rooms: formatMoney(3_300, 'USD'),
+    });
+    const made = world(undefined, {
+      kind: 'created',
+      leadId: 'lead',
+      status: 'new',
+      recheck: 'same',
+      price: 2_700,
+      currency: 'USD',
+      priceKgs: null,
+    });
+    await made.tools.call('search_tours', JSON.stringify(alike), context);
+    expect((await made.tools.call('create_lead', take, context)).output).toMatchObject({
+      status: 'created',
+      price: formatMoney(900, 'USD'),
+      same_rooms: 3,
+      total_all_rooms: formatMoney(2_700, 'USD'),
+    });
+  });
 });
