@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { StoredOffer } from '../search/search-store.js';
 import { toOfferSummary } from '../search/search-store.js';
 import type { AiSearchResults } from '../search/search.service.js';
-import { formatMoney } from './ai-format.js';
+import { formatKgs, formatMoney } from './ai-format.js';
+import type { AiLeadOutcome } from './ai-leads.js';
 import { AiTools } from './ai-tools.js';
 import type { ShownOffer } from './conversation-offers.js';
 import { roomsOf } from './room-search.js';
@@ -88,10 +89,16 @@ const SEARCH = {
   occasion: null,
 };
 
-/** The tools over OFFERS; `failing` — the search of that many adults fails at every supplier. */
-function world(failing?: number) {
+/**
+ * The tools over OFFERS; `failing` — the search of that many adults fails at every supplier;
+ * `lead` — what AiLeads answers (stage 10, part 18).
+ */
+function world(failing?: number, lead?: AiLeadOutcome) {
   const asked: SearchQuery[] = [];
   const scopes: unknown[] = [];
+  // The searches running at once, and the most of them (stage 10, part 18: one at a time).
+  let running = 0;
+  let most = 0;
   let listed: StoredOffer[] = [];
   let numbered: readonly string[] = [];
   const results = (query: SearchQuery): AiSearchResults => {
@@ -124,9 +131,13 @@ function world(failing?: number) {
   };
   const tools = new AiTools(
     {
-      search: (query) => {
+      search: async (query) => {
         asked.push(query);
-        return Promise.resolve(results(query));
+        running += 1;
+        most = Math.max(most, running);
+        await new Promise((done) => setTimeout(done, 1));
+        running -= 1;
+        return results(query);
       },
       searchOffers: (searchId, _limit, scope) => {
         scopes.push(scope);
@@ -148,7 +159,16 @@ function world(failing?: number) {
         numbered = ids;
         return Promise.resolve(new Map(ids.map((id, at) => [id, at + 1])));
       },
-      find: unused,
+      // An offer of the list by its number (stage 10, part 18: create_lead).
+      find: (_conversationId, label) => {
+        const at = Number(/\d+/u.exec(label)?.[0] ?? 0);
+        const offer = listed[at - 1];
+        return Promise.resolve(
+          offer === undefined
+            ? undefined
+            : { ...offer, number: at, list: 1, index: at, current: true },
+        );
+      },
       // The offers numbered last, as ConversationOffers places them.
       current: () =>
         Promise.resolve(
@@ -161,10 +181,10 @@ function world(failing?: number) {
         ),
     },
     settings,
-    { create: unused },
-    { active: unused },
+    { create: () => (lead === undefined ? unused() : Promise.resolve(lead)) },
+    { active: () => Promise.resolve(new Map()) },
   );
-  return { tools, asked, scopes, listed: () => listed };
+  return { tools, asked, scopes, listed: () => listed, most: () => most };
 }
 
 describe('search_tours of a company in several rooms (stage 10, part 13)', () => {
@@ -238,15 +258,23 @@ describe('search_tours of a company in several rooms (stage 10, part 13)', () =>
       context,
     );
     expect(asked.map((query) => query.adults)).toEqual([2]);
+    // Stage 10, part 18: rooms alike — the price of a room, as the list has it; the sum aside.
     expect(
       (result.output['offers'] as Record<string, unknown>[]).map((one) => [
         one['hotel'],
         one['price'],
+        one['same_rooms'],
+        one['room_party'],
+        one['total_all_rooms'],
+        one['rooms'],
       ]),
     ).toEqual([
-      ['Sun Hotel', formatMoney(1800, 'USD')],
-      ['Sea Hotel', formatMoney(2000, 'USD')],
+      ['Sun Hotel', formatMoney(900, 'USD'), 2, '2 взрослых', formatMoney(1800, 'USD'), undefined],
+      ['Sea Hotel', formatMoney(1000, 'USD'), 2, '2 взрослых', formatMoney(2000, 'USD'), undefined],
     ]);
+    expect(result.list?.text).toContain('👫 цена за один номер на 2 взрослых\nНомеров нужно: 2\n');
+    expect(result.list?.text).not.toContain('🛏');
+    expect(result.list?.text).not.toContain('Всего за');
   });
 
   it('gives no sums when the search of a room failed', async () => {
@@ -294,5 +322,82 @@ describe('search_tours of a company in several rooms (stage 10, part 13)', () =>
     expect(asked.map((query) => query.adults)).toEqual([2]);
     expect(result.output).not.toHaveProperty('rooms');
     expect(result.list?.text).not.toContain('🛏');
+  });
+});
+
+describe('search_tours of a group in up to five rooms (stage 10, part 18)', () => {
+  const TWO_ROOM = { adults: 2, children_ages: [] };
+
+  it('searches five rooms of ten adults — over the limits of a party — once, the list of one room', async () => {
+    const { tools, asked } = world();
+    const result = await tools.call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, adults: 10, rooms: Array.from({ length: 5 }, () => TWO_ROOM) }),
+      context,
+    );
+    expect(asked.map((query) => query.adults)).toEqual([2]);
+    expect(result.output).toMatchObject({ status: 'found', rooms: 5 });
+    expect(result.list?.text).toContain('Номеров нужно: 5');
+    expect((result.output['offers'] as Record<string, unknown>[])[0]).toMatchObject({
+      price: formatMoney(900, 'USD'),
+      same_rooms: 5,
+      total_all_rooms: formatMoney(4500, 'USD'),
+    });
+  });
+
+  it('takes four children of two families, three at most in a room, and six rooms not at all', async () => {
+    const { tools, asked } = world();
+    const families = await tools.call(
+      'search_tours',
+      JSON.stringify({
+        ...SEARCH,
+        adults: 4,
+        children_ages: [5, 7, 4, 6],
+        rooms: [
+          { adults: 2, children_ages: [5, 7] },
+          { adults: 2, children_ages: [4, 6] },
+        ],
+      }),
+      context,
+    );
+    expect(families.output).toMatchObject({ status: 'found', rooms: 2 });
+    expect(asked.map((query) => query.childrenAges)).toEqual([
+      [5, 7],
+      [4, 6],
+    ]);
+    const six = await tools.call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, adults: 12, rooms: Array.from({ length: 6 }, () => TWO_ROOM) }),
+      context,
+    );
+    expect(six.output).toMatchObject({ error: 'bad_request' });
+    expect(asked).toHaveLength(2);
+  });
+
+  it('refuses a party over the limits of a room without rooms', async () => {
+    const { tools, asked } = world();
+    for (const party of [
+      { adults: 10, children_ages: [] },
+      { adults: 4, children_ages: [3, 5, 7, 9] },
+    ]) {
+      const result = await tools.call(
+        'search_tours',
+        JSON.stringify({ ...SEARCH, ...party }),
+        context,
+      );
+      expect(result.output).toMatchObject({ error: 'bad_request', field: 'rooms' });
+    }
+    expect(asked).toEqual([]);
+  });
+
+  it('searches the parties one at a time', async () => {
+    const { tools, asked, most } = world();
+    await tools.call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, rooms: [TWO_ROOM, { adults: 1, children_ages: [] }] }),
+      context,
+    );
+    expect(asked).toHaveLength(2);
+    expect(most()).toBe(1);
   });
 });

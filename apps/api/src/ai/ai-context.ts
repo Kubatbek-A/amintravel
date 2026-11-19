@@ -22,9 +22,10 @@ import { toOfferSummary } from '../search/search-store.js';
 import { readOfferRaw } from '../search/offer-details.js';
 import { settingOf } from '../settings/setting-value.js';
 import { SettingsService } from '../settings/settings.service.js';
-import { offerLine } from './ai-format.js';
+import { formatMoney, offerLine } from './ai-format.js';
 import { ConversationOffers, type ShownOffer } from './conversation-offers.js';
 import { type ActivePrompts, PromptsStore } from './prompts-store.js';
+import { sameRoomsOf } from './room-search.js';
 
 /** What the rules of the code take from the settings (stage 10, part 11). */
 export interface RuleValues {
@@ -854,7 +855,14 @@ function offerLines(offers: readonly ShownOffer[]): string[] {
       );
     }
     const placement = readOfferRaw(offer.raw).placement ?? null;
-    lines.push(`  ${offerLine(toOfferSummary(offer), offer.index, placement)}`);
+    // Rooms alike (stage 10, part 18): the price of a room, as the customer's list has it, the sum.
+    const same = sameRoomsOf(offer.raw);
+    const summary = toOfferSummary(offer);
+    lines.push(
+      same === undefined
+        ? `  ${offerLine(summary, offer.index, placement)}`
+        : `  ${offerLine({ ...summary, price: same.room.price, priceKgs: same.room.priceKgs }, offer.index, placement)} за номер; номеров ${same.count}, всего ${formatMoney(offer.price, offer.currency)}`,
+    );
   }
   return lines;
 }
