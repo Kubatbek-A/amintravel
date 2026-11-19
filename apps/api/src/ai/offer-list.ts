@@ -22,7 +22,7 @@ import {
   supplierCase,
 } from './ai-format.js';
 import { offerLabel, type ShownOffer } from './conversation-offers.js';
-import { type RoomPart, roomsOf } from './room-search.js';
+import { partyKey, type RoomPart, roomsOf, sameRoomsOf } from './room-search.js';
 import { splitText } from '../channels/instagram/instagram-text.js';
 
 /*
@@ -310,6 +310,61 @@ function roomsTotal(count: number, offer: Pick<ListedOffer, 'price' | 'currency'
   return `Всего за ${count} ${plural(count, 'номер', 'номера', 'номеров')}: ${formatMoney(offer.price, offer.currency)}`;
 }
 
+/** «2 взрослых и ребёнка 7 лет»: whom the price of one room of a list of rooms alike is for. */
+export function roomForWords(adults: number, childrenAges: readonly number[]): string {
+  const grown = `${adults} ${adults === 1 ? 'взрослого' : 'взрослых'}`;
+  if (childrenAges.length === 0) return grown;
+  const ages = childrenAges.map((age) => (age === 0 ? 'до 1' : String(age)));
+  const last = childrenAges.at(-1)!;
+  const said = ages.length === 1 ? ages[0]! : `${ages.slice(0, -1).join(', ')} и ${ages.at(-1)!}`;
+  const unit = last === 0 ? 'года' : plural(last, 'года', 'лет', 'лет');
+  const kids =
+    childrenAges.length === 1
+      ? `ребёнка ${said} ${unit}`
+      : `${childrenAges.length} детей (${said} ${unit})`;
+  return `${grown} и ${kids}`;
+}
+
+/** The rooms alike of every offer of a list: how many, and the room of the first. */
+interface AlikeRooms {
+  count: number;
+  room: RoomPart;
+}
+
+/**
+ * A list of rooms alike (stage 10, part 18: the agency's task 2): every offer of the same rooms
+ * alike, so the list is of one room — the head says whom its price is for and how many rooms, each
+ * offer has the price of a room; undefined — any other list (it is as before).
+ */
+function alikeRooms(offers: readonly ListedOffer[]): AlikeRooms | undefined {
+  const all = offers.map((offer) => sameRoomsOf(offer.raw));
+  const first = all[0];
+  if (first === undefined) return undefined;
+  return all.every(
+    (one) =>
+      one !== undefined &&
+      one.count === first.count &&
+      partyKey(one.room) === partyKey(first.room),
+  )
+    ? first
+    : undefined;
+}
+
+/** «цена за один номер на 2 взрослых»: the head of a list of rooms alike. */
+const alikeWords = (alike: AlikeRooms): string =>
+  `цена за один номер на ${roomForWords(alike.room.adults, alike.room.childrenAges)}`;
+
+/** «Номеров нужно: 3»: the rooms of a list of rooms alike. */
+const roomsNeeded = (alike: AlikeRooms): string => `Номеров нужно: ${alike.count}`;
+
+/** The price under an offer: of one room in a list of rooms alike, else the offer's. */
+function listPrice(offer: ListedOffer, alike: AlikeRooms | undefined): string {
+  const same = alike === undefined ? undefined : sameRoomsOf(offer.raw);
+  return same === undefined
+    ? formatMoney(offer.price, offer.currency)
+    : formatMoney(same.room.price, same.room.currency);
+}
+
 /** The dates and nights of an offer: the departure, the return, the nights of the tour and the hotel. */
 interface Stay {
   from: string;
@@ -360,6 +415,8 @@ export function offerListText(input: OfferListInput): string {
         .map((meal) => supplierCase(plain(meal, 40))),
     ).size === 1;
   const departure = input.departure?.trim() ? fromCity(input.departure) : null;
+  // Rooms alike (stage 10, part 18): the list of one room.
+  const alike = input.kind === 'hotels' ? alikeRooms(offers) : undefined;
 
   const lines: string[] = [];
   if (oneStay) {
@@ -390,15 +447,21 @@ export function offerListText(input: OfferListInput): string {
     oneMeal ? `🍽️ ${mealWords(first.meal, texts.meals)}` : MEALS_DIFFER,
   );
   if (oneStay) lines.push(`📆 ${nightsWords(stays[0]!.nights, stays[0]!.hotelNights)}`);
-  lines.push(`👫 ${partyWords(first.adults, first.childrenAges)}`, texts.priceLine);
+  lines.push(
+    ...(alike === undefined
+      ? [`👫 ${partyWords(first.adults, first.childrenAges)}`]
+      : [`👫 ${alikeWords(alike)}`, roomsNeeded(alike)]),
+    texts.priceLine,
+  );
   // Every hotel of the list on request (stage 10, part 17): one line here, none under the offers.
   const allOnRequest = allHotelsOnRequest(input, offers);
   if (allOnRequest) lines.push(ON_REQUEST_ALL_LINE);
 
   for (const [at, offer] of offers.entries()) {
     const room = roomLine(offer, raws[at]!.placement);
-    // The rooms of a variant of several rooms (stage 10, part 13): a line each, and their sum.
-    const parts = input.kind === 'hotels' ? roomsOf(offer.raw) : undefined;
+    // The rooms of a variant of several rooms (stage 10, part 13): a line each, and their sum;
+    // rooms alike — the room of one, as a list of one room (part 18).
+    const parts = input.kind === 'hotels' && alike === undefined ? roomsOf(offer.raw) : undefined;
     lines.push('');
     if (input.kind === 'variants') {
       lines.push(`${offerLabel(offer.index)} ${room}`);
@@ -429,11 +492,7 @@ export function offerListText(input: OfferListInput): string {
     // The airline of each tour when they differ (part 5i — the owner: «сразу указывал перелёты»).
     const ownAirline = airline === undefined ? airlineOf(raws[at]!.tour) : undefined;
     if (ownAirline !== undefined) lines.push(`✈️ ${ownAirline}`);
-    lines.push(
-      parts === undefined
-        ? formatMoney(offer.price, offer.currency)
-        : roomsTotal(parts.length, offer),
-    );
+    lines.push(parts === undefined ? listPrice(offer, alike) : roomsTotal(parts.length, offer));
     const rating = input.kind === 'hotels' ? input.ratings?.get(offer.id) : undefined;
     if (rating !== undefined) lines.push(ratingLine(rating));
     if (input.kind === 'hotels') {
@@ -563,7 +622,13 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
   const where = [input.place?.trim() ? capitalize(plain(input.place, 60)) : null, departure ?? null]
     .filter((part) => part !== null)
     .join(' ');
-  const head = [where, partyWords(first.adults, first.childrenAges)]
+  // Rooms alike (stage 10, part 18): the list of one room.
+  const alike = alikeRooms(offers);
+  const party =
+    alike === undefined
+      ? partyWords(first.adults, first.childrenAges)
+      : `${alikeWords(alike)}, ${roomsNeeded(alike).toLowerCase()}`;
+  const head = [where, party]
     .filter((part) => part !== '')
     .join(', ');
   const airline = common(raws.map((raw) => airlineOf(raw.tour)));
@@ -584,7 +649,7 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
     const arrival = input.arrivals?.[offer.id];
     // A variant of several rooms (stage 10, part 13): a short line a room, the meal in it when
     // the rooms differ in it, and the sum.
-    const parts = roomsOf(offer.raw);
+    const parts = alike === undefined ? roomsOf(offer.raw) : undefined;
     const oneMeal = parts === undefined || new Set(parts.map((part) => part.meal)).size === 1;
     const partLine = (part: RoomPart): string => {
       const stay = [
@@ -610,9 +675,7 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
       ...(arrival === undefined ? [] : [arrivalLineText(arrival)]),
       ...(!allOnRequest && input.onRequest?.has(offer.id) === true ? [ON_REQUEST_LINE] : []),
       [
-        parts === undefined
-          ? formatMoney(offer.price, offer.currency)
-          : roomsTotal(parts.length, offer),
+        parts === undefined ? listPrice(offer, alike) : roomsTotal(parts.length, offer),
         ...(rating === undefined ? [] : [`⭐ ${rating.score.toFixed(1).replace('.', ',')}/10`]),
         ...(link === null ? [] : [link]),
       ].join(' · '),

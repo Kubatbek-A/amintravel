@@ -17,6 +17,7 @@ import {
   partyWords,
   ratingLine,
   PRICE_LINE,
+  roomForWords,
 } from './offer-list.js';
 import { ROOMS_RAW_KEY } from './room-search.js';
 
@@ -904,6 +905,113 @@ describe('the city of the arrival and the hotel on request under an offer (stage
     const part = offerList({ ...instagram, onRequest: new Set(['tianze']) });
     expect(part!.text).not.toContain(ALL);
     expect(part!.text.match(/🏨 отель под запрос — менеджер подтвердит/gu)).toHaveLength(1);
+  });
+});
+
+describe('the list of rooms alike (stage 10, part 18)', () => {
+  const room = (offerId: string, price: number, childrenAges: number[] = []) => ({
+    offerId,
+    adults: 2,
+    childrenAges,
+    room: 'Standard Room',
+    meal: 'BB',
+    price,
+    currency: 'USD',
+    priceKgs: null,
+  });
+  const alike = (
+    extra: Partial<ListedOffer>,
+    parts: ReturnType<typeof room>[],
+  ): ListedOffer =>
+    offer({
+      adults: parts.reduce((sum, part) => sum + part.adults, 0),
+      childrenAges: parts.flatMap((part) => part.childrenAges),
+      room: 'Standard Room',
+      price: parts.reduce((sum, part) => sum + part.price, 0),
+      raw: { ...offer().raw, [ROOMS_RAW_KEY]: parts },
+      ...extra,
+    });
+  const three = [
+    alike({}, [room('a', 1_000), room('a', 1_000), room('a', 1_000)]),
+    alike(
+      { id: 'tianze', index: 2, hotelName: 'TIANZE BEACH RESORT*', resortName: 'Санья бэй' },
+      [room('b', 1_200), room('b', 1_200), room('b', 1_200)],
+    ),
+  ];
+
+  it('says whom the price of one room is for', () => {
+    expect(roomForWords(2, [])).toBe('2 взрослых');
+    expect(roomForWords(1, [])).toBe('1 взрослого');
+    expect(roomForWords(2, [7])).toBe('2 взрослых и ребёнка 7 лет');
+    expect(roomForWords(2, [0])).toBe('2 взрослых и ребёнка до 1 года');
+    expect(roomForWords(1, [1])).toBe('1 взрослого и ребёнка 1 года');
+    expect(roomForWords(2, [5, 7])).toBe('2 взрослых и 2 детей (5 и 7 лет)');
+  });
+
+  it('writes the list of one room: whom its price is for and how many rooms in the head, the price of a room under each', () => {
+    const text = offerListText({
+      kind: 'hotels',
+      offers: three,
+      links: new Map(),
+      place: 'хайнань',
+      departure: 'Алматы',
+    });
+    expect(text).toBe(
+      [
+        '28.12.2026-05.01.2027',
+        'Хайнань из Алматы',
+        'В стоимость входит:',
+        '✈️ авиаперелёт (Air Astana, эконом)',
+        '🚗 групповой трансфер аэропорт–отель–аэропорт',
+        '➕ медицинская страховка',
+        '🍽️ питание на базе завтрака',
+        '📆 9 дней / 8 ночей',
+        '👫 цена за один номер на 2 взрослых',
+        'Номеров нужно: 3',
+        PRICE_LINE,
+        '',
+        '№1 SSAW Boutique Hotel 4* (Дадунхай)',
+        'BB    Standard Room / DBL+EXB',
+        '1 000 USD',
+        '',
+        '№2 Tianze Beach Resort 4* (Санья бэй)',
+        'BB    Standard Room / DBL+EXB',
+        '1 200 USD',
+      ].join('\n'),
+    );
+  });
+
+  it('says the child of the room in the head', () => {
+    const text = offerListText({
+      kind: 'hotels',
+      offers: [alike({}, [room('c', 1_500, [7]), room('c', 1_500, [7])])],
+      links: new Map(),
+      place: 'хайнань',
+      departure: 'Алматы',
+    });
+    expect(text).toContain('👫 цена за один номер на 2 взрослых и ребёнка 7 лет\nНомеров нужно: 2\n');
+    expect(text).toContain('\n1 500 USD');
+    expect(text).not.toContain('🛏');
+    expect(text).not.toContain('Всего за');
+  });
+
+  it('writes it in Instagram: the head of one room, the price of a room in each block', () => {
+    const list = offerList({
+      kind: 'hotels',
+      offers: three,
+      links: new Map(),
+      place: 'хайнань',
+      departure: 'Алматы',
+      channel: 'instagram',
+    });
+    expect(list?.text).toContain(
+      'Хайнань из Алматы, цена за один номер на 2 взрослых, номеров нужно: 3',
+    );
+    expect(list?.text).toContain(
+      '№1 SSAW Boutique Hotel 4★ — Дадунхай\n28.12, 8 ночей, питание на базе завтрака, Standard Room\n1 000 USD',
+    );
+    expect(list?.text).not.toContain('🛏');
+    expect(list?.text).not.toContain('Всего за');
   });
 });
 
