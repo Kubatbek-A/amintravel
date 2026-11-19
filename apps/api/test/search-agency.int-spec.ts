@@ -125,6 +125,7 @@ describe('the agency hotels asked apart', () => {
     stars: [],
     ...more,
   });
+  const samoOf = (day: string) => day.replaceAll('-', '');
   const search = async (
     query: SearchQuery,
     options: SearchOptions = { forAi: true, pageSize: 5 },
@@ -440,6 +441,105 @@ describe('the agency hotels asked apart', () => {
     await cached.emptyLook(query, found.suppliers);
     expect(first).toBe(4);
     expect(asked()).toBe(first);
+  });
+
+  it('asks the near dates by date once per supplier: the window, the nights, the cheapest of each date with seats (stage 10, part 15)', async () => {
+    const query = queryOn(160, {
+      checkIn: { from: daysFromToday(160), to: daysFromToday(160) },
+      nights: { from: 7, to: 7 },
+    });
+    const samo = (day: string) => day.replaceAll('-', '');
+    const at = (days: number, price: number, more: Record<string, unknown> = {}) => ({
+      hotelKey: '1009',
+      hotel: 'Kompas Cheap',
+      price,
+      fields: { checkIn: samo(daysFromToday(days)), nights: '7', ...more },
+    });
+    kompasFake.reply('SearchTour_PRICES', (params) =>
+      params['PARTITION_PRICE'] === '128'
+        ? pricesAnswer(params, [
+            at(157, 900),
+            at(160, 1_200),
+            at(161, 700, { freights: { econom: { in: 'N', out: 'N' } } }),
+            at(162, 1_100),
+          ])
+        : pricesAnswer(params, PAGE),
+    );
+    const found = await search(query);
+    const before = priceRequests(kompasFake).length + priceRequests(crystalFake).length;
+
+    const rows = await serviceWith().nearDates(query, found.suppliers, {
+      days: 3,
+      nights: { from: 7, to: 7 },
+    });
+
+    // The flight of the 161st day has no seats: not a date to be told.
+    expect(rows?.map((one) => [one.checkIn, one.nights, one.price])).toEqual([
+      [daysFromToday(157), 7, 900],
+      [daysFromToday(160), 7, 1_200],
+      [daysFromToday(162), 7, 1_100],
+    ]);
+    // One request of each supplier that answered.
+    expect(priceRequests(kompasFake).length + priceRequests(crystalFake).length - before).toBe(2);
+    const kompas = priceRequests(kompasFake).at(-1)!.params;
+    expect(kompas).toMatchObject({
+      CHECKIN_BEG: samo(daysFromToday(157)),
+      CHECKIN_END: samo(daysFromToday(163)),
+      NIGHTS_FROM: '7',
+      NIGHTS_TILL: '7',
+      PARTITION_PRICE: '128',
+      FREIGHT: '1',
+    });
+  });
+
+  it('asks the near dates of the meal of the agency’s rule, within the limit of requests, once for the cache (stage 10, part 15)', async () => {
+    const query = queryOn(170);
+    kompasFake.reply('SearchTour_PRICES', (params) => pricesAnswer(params, PAGE));
+    const found = await search(query);
+    const count = () => priceRequests(kompasFake).length + priceRequests(crystalFake).length;
+    const before = count();
+
+    const rows = await serviceWith().nearDates(query, found.suppliers, {
+      days: 0,
+      nights: query.nights,
+      meals: ['all_inclusive'],
+    });
+    const asked = [priceRequests(kompasFake).at(-1)!, priceRequests(crystalFake).at(-1)!];
+
+    expect(rows?.[0]).toMatchObject({ checkIn: query.checkIn.from, price: 300 });
+    expect(count() - before).toBe(2);
+    // AI only: not UAI of Kompas, the AI of Crystal Bay.
+    expect(asked.map((request) => request.params['MEALS']).sort()).toEqual(['1', '126']);
+    expect(
+      asked.every((request) => request.params['CHECKIN_END'] === samoOf(query.checkIn.to)),
+    ).toBe(true);
+
+    // The search spent its requests but the one of the flights of its list: nothing is asked.
+    expect(
+      await serviceWith({ 'search.maxRequestsPerSearch': 3 }).nearDates(query, found.suppliers, {
+        days: 0,
+        nights: query.nights,
+        reserve: 1,
+      }),
+    ).toBeUndefined();
+    expect(count() - before).toBe(2);
+
+    const cached = serviceWith({ 'search.cacheMinutes': 5 });
+    await cached.nearDates(query, found.suppliers, { days: 0, nights: query.nights });
+    const once = count();
+    await cached.nearDates(query, found.suppliers, { days: 0, nights: query.nights });
+    expect(count()).toBe(once);
+  });
+
+  it('tells no near dates when every request fails (stage 10, part 15)', async () => {
+    const query = queryOn(180);
+    const found = await search(query);
+    kompasFake.reply('SearchTour_PRICES', { status: 503, raw: 'Service Unavailable' });
+    crystalFake.reply('SearchTour_PRICES', { status: 503, raw: 'Service Unavailable' });
+
+    expect(
+      await serviceWith().nearDates(query, found.suppliers, { days: 0, nights: query.nights }),
+    ).toBeUndefined();
   });
 
   it('asks nothing apart when the page of the window has every agency hotel already', async () => {

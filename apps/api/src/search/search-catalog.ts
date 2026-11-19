@@ -1,4 +1,6 @@
 import {
+  type MealClass,
+  mealClassOf,
   type SearchQuery,
   type SearchSkipReason,
   type SearchUnavailable,
@@ -391,6 +393,43 @@ export class SearchCatalog {
     return this.#assign(query.resorts, rows, plans, 'resorts', (plan, ids) => {
       plan.resortIds = ids;
     });
+  }
+
+  /**
+   * The meal groups of each supplier of `plans` whose class is one of `classes` (stage 10, part 15:
+   * the near dates of a list of the agency's meal rule), by the supplier's id; a supplier with none
+   * of them is not in it.
+   */
+  async mealIdsOfClasses(
+    classes: readonly MealClass[],
+    plans: readonly SupplierPlan[],
+  ): Promise<Map<string, string[]>> {
+    const ids = new Map<string, string[]>();
+    if (plans.length === 0 || classes.length === 0) return ids;
+    const rows = await this.db
+      .select({
+        supplierId: supplierMeals.supplierId,
+        externalId: supplierMeals.externalId,
+        name: supplierMeals.name,
+        latinName: supplierMeals.latinName,
+      })
+      .from(supplierMeals)
+      .where(
+        and(
+          inArray(
+            supplierMeals.supplierId,
+            plans.map((plan) => plan.supplier.id),
+          ),
+          sql`${supplierMeals.active}`,
+        ),
+      );
+    for (const row of rows) {
+      const kind = mealClassOf(row.name, row.latinName);
+      if (kind === null || !classes.includes(kind)) continue;
+      ids.set(row.supplierId, [...(ids.get(row.supplierId) ?? []), row.externalId]);
+    }
+    for (const [supplier, list] of ids) ids.set(supplier, [...new Set(list)].sort(compareIds));
+    return ids;
   }
 
   /** The meal groups asked for as each supplier's ids; an unknown one is the answer. */
