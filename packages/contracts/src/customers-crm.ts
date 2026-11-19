@@ -60,13 +60,15 @@ const TagListSchema = z
 
 /**
  * Body of `PATCH /api/customers/:id`: the whole list of tags, the source, the note about it; null
- * takes the source or the note away. The name is `PUT /customers/:id/name`. At least one field.
+ * takes the source or the note away; «AI не отвечает этому клиенту» on or off (stage 10, part 20).
+ * The name is `PUT /customers/:id/name`. At least one field.
  */
 export const CustomerUpdateSchema = z
   .strictObject({
     tags: TagListSchema.optional(),
     source: z.enum(CUSTOMER_SOURCES).nullable().optional(),
     sourceNote: SourceNoteSchema.nullable().optional(),
+    aiOff: z.boolean().optional(),
   })
   .refine((update) => Object.values(update).some((value) => value !== undefined), {
     message: 'Nothing to change',
@@ -108,6 +110,11 @@ export const CustomerCardSchema = z.object({
   customer: DealCustomerSchema,
   source: z.enum(CUSTOMER_SOURCES).nullable(),
   sourceNote: z.string().nullable(),
+  /**
+   * «AI не отвечает этому клиенту» (stage 10, part 20): every conversation of the customer is the
+   * managers'.
+   */
+  aiOff: z.boolean(),
   tags: z.array(z.string()),
   /** The latest DEAL_NOTES_MAX notes, newest first. */
   notes: z.array(DealNoteViewSchema),
