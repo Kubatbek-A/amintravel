@@ -8,8 +8,10 @@ import {
   ROOMS_RAW_KEY,
   roomsList,
   roomsOf,
+  perRoom,
   roomsProblem,
   roomsRecheck,
+  sameRoomsOf,
 } from './room-search.js';
 
 /** An offer of a room's search: Kemer, the 5th, 7 nights, AI, in USD, unless changed. */
@@ -51,12 +53,60 @@ const TWO = { adults: 2, childrenAges: [] };
 const ONE = { adults: 1, childrenAges: [] };
 const THREE = { adults: 3, childrenAges: [] };
 
+describe('a group in up to five rooms, rooms alike (stage 10, part 18)', () => {
+  const room = (offerId: string) => ({
+    offerId,
+    adults: 2,
+    childrenAges: [],
+    room: 'Standard',
+    meal: 'AI',
+    price: 1000,
+    currency: 'USD',
+    priceKgs: 87_450,
+  });
+
+  it('takes five rooms, not six, the limits of a party of each room — not of the company', () => {
+    expect(roomsProblem([TWO, TWO, TWO, TWO, TWO], 10, [])).toBeNull();
+    expect(roomsProblem([TWO, TWO, TWO, TWO, TWO, TWO], 12, [])).toBe('From 2 to 5 rooms');
+    const family = (ages: number[]) => ({ adults: 2, childrenAges: ages });
+    expect(roomsProblem([family([3, 5]), family([4, 6])], 4, [3, 4, 5, 6])).toBeNull();
+  });
+
+  it('reads rooms alike — the same offer in each — and none of rooms that differ or of one room', () => {
+    expect(sameRoomsOf({ [ROOMS_RAW_KEY]: [room('a'), room('a'), room('a')] })).toEqual({
+      count: 3,
+      room: room('a'),
+    });
+    expect(sameRoomsOf({ [ROOMS_RAW_KEY]: [room('a'), room('b')] })).toBeUndefined();
+    expect(sameRoomsOf({ tour: 'T' })).toBeUndefined();
+  });
+
+  it('gives the amount of one room of rooms alike, to the cent', () => {
+    expect(perRoom(3000, 3)).toBe(1000);
+    expect(perRoom(3300.03, 3)).toBe(1100.01);
+  });
+
+  it('puts three rooms of one party together of its one offer, the sum of three', () => {
+    const offers = new Map([[partyKey(TWO), [stored({ id: 'a', price: 1000 })]]]);
+    const [combo] = combineRooms(
+      [TWO, TWO, TWO],
+      offers,
+      { adults: 6, childrenAges: [] },
+      undefined,
+      {},
+    );
+    expect(combo?.price).toBe(3000);
+    expect(combo?.adults).toBe(6);
+    expect(sameRoomsOf(combo?.raw)?.count).toBe(3);
+  });
+});
+
 describe('the rooms of a company (stage 10, part 13)', () => {
   it('takes 2 or 3 rooms that hold the party, an adult in each', () => {
     expect(roomsProblem([TWO, TWO], 4, [])).toBeNull();
     expect(roomsProblem([{ adults: 1, childrenAges: [5] }, TWO], 3, [5])).toBeNull();
     expect(roomsProblem([TWO], 2, [])).toMatch(/rooms/);
-    expect(roomsProblem([TWO, TWO, TWO, TWO], 8, [])).toMatch(/rooms/);
+    expect(roomsProblem([TWO, TWO, TWO, TWO, TWO, TWO], 12, [])).toMatch(/rooms/);
     expect(roomsProblem([TWO, { adults: 0, childrenAges: [5] }], 2, [5])).toMatch(/adult/);
     expect(roomsProblem([TWO, ONE], 4, [])).toMatch(/adults/);
     expect(roomsProblem([TWO, ONE], 3, [5])).toMatch(/children/);

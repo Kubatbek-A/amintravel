@@ -18,9 +18,13 @@ export interface RoomParty {
   childrenAges: readonly number[];
 }
 
-/** The rooms search_tours takes: two or three (a search of each party at most three). */
+/**
+ * The rooms search_tours takes: two to five (the owner, 2026-11-19: «подними до 5 номеров»; more
+ * go to a manager). The limits of a party (SEARCH_MAX_ADULTS, SEARCH_MAX_CHILDREN) are of a room:
+ * the company has as many as its rooms hold (stage 10, part 18).
+ */
 export const ROOMS_MIN = 2;
-export const ROOMS_MAX = 3;
+export const ROOMS_MAX = 5;
 /** The offers of each room's search read to put the rooms together, by price. */
 export const ROOM_OFFERS_MAX = 500;
 /** Where an offer of several rooms keeps them, in its `raw` (no supplier writes this key). */
@@ -85,6 +89,25 @@ export function distinctParties(rooms: readonly RoomParty[]): RoomParty[] {
 const cents = (amount: number): number => Math.round(amount * 100);
 const sumOf = (amounts: readonly number[]): number =>
   amounts.reduce((sum, amount) => sum + cents(amount), 0) / 100;
+
+/** An amount of rooms alike, of one of them, to the cent (stage 10, part 18). */
+export const perRoom = (amount: number, count: number): number =>
+  Math.round(cents(amount) / count) / 100;
+
+/**
+ * The rooms of an offer of several rooms all alike (stage 10, part 18: the agency's task 2 — «одну
+ * подборку … цена на двоих взрослых»): the same offer of one party's search in each, as
+ * combineRooms puts the rooms of one party together — how many, and the room; undefined — an offer
+ * of one room, or of rooms that differ.
+ */
+export function sameRoomsOf(raw: unknown): { count: number; room: RoomPart } | undefined {
+  const parts = roomsOf(raw);
+  const first = parts?.[0];
+  if (parts === undefined || first === undefined) return undefined;
+  return parts.every((part) => part.offerId === first.offerId)
+    ? { count: parts.length, room: first }
+    : undefined;
+}
 const hotelOf = (offer: StoredOffer): string =>
   offer.hotelKey ?? `${offer.supplierId}:${offer.hotelExternalId}`;
 /** By the som price when both have one, else by the price; then by the rank of the search. */
