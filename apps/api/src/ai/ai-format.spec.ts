@@ -61,7 +61,7 @@ describe('the words of the places and the rooms (stage 6, part 5d)', () => {
     expect(availabilityNote({ ...OFFER, hotelAvailability: 'no' })).toBe(
       'мест нет — этот вариант не предлагай',
     );
-    for (const flag of ['yes', 'request', 'unknown'] as const) {
+    for (const flag of ['yes', 'unknown'] as const) {
       expect(
         availabilityNote({
           ...OFFER,
@@ -71,6 +71,20 @@ describe('the words of the places and the rooms (stage 6, part 5d)', () => {
         }),
       ).toBeNull();
     }
+    // Stage 10, part 17: the hotel on request is said apart from the seats of the flights.
+    const onRequest = { ...OFFER, hotelAvailability: 'request' as const };
+    expect(availabilityNote({ ...onRequest, flightThere: 'yes', flightBack: 'yes' })).toBe(
+      'отель под запрос — менеджер подтвердит',
+    );
+    expect(availabilityNote({ ...onRequest, flightThere: 'request', flightBack: 'request' })).toBe(
+      'отель под запрос — менеджер подтвердит',
+    );
+    expect(availabilityNote({ ...onRequest, flightThere: 'few', flightBack: 'yes' })).toBe(
+      'мест мало — если вариант нравится, стоит бронировать быстрее; отель под запрос — менеджер подтвердит',
+    );
+    expect(availabilityNote({ ...onRequest, flightThere: 'no', flightBack: 'yes' })).toBe(
+      'мест нет — этот вариант не предлагай',
+    );
   });
 
   it('writes a room of capitals word by word in normal case, keeps the codes, and leaves the rest alone (stage 6, part 5g)', () => {

@@ -27,16 +27,25 @@ export function formatKgs(priceKgs: number | null): string | null {
   return priceKgs === null ? null : `≈ ${groupDigits(Math.round(priceKgs))} сом`;
 }
 
+/** The hotel of an offer is on request (stage 10, part 17): what the model and the list say. */
+export const HOTEL_ON_REQUEST = 'отель под запрос — менеджер подтвердит';
+
 /**
  * What the model may tell of the places of an offer, in words (stage 6, part 5d): the supplier's
  * flags («наличие по запросу») are not for a customer. `few` of the hotel or a flight — few places;
- * `no` — none; `yes`, `request` and `unknown` — nothing to say (a manager checks at the booking).
+ * `no` — none; `yes`, `unknown` and a flight on request — nothing to say (a manager checks at the
+ * booking). The hotel on request (stage 10, part 17: the agency's task 8) — said apart from the
+ * seats of the flights: HOTEL_ON_REQUEST.
  */
 export function availabilityNote(offer: OfferSummary): string | null {
   const flags = [offer.hotelAvailability, offer.flightThere, offer.flightBack];
   if (flags.includes('no')) return 'мест нет — этот вариант не предлагай';
-  if (flags.includes('few')) return 'мест мало — если вариант нравится, стоит бронировать быстрее';
-  return null;
+  const said: string[] = [];
+  if (flags.includes('few')) {
+    said.push('мест мало — если вариант нравится, стоит бронировать быстрее');
+  }
+  if (offer.hotelAvailability === 'request') said.push(HOTEL_ON_REQUEST);
+  return said.length === 0 ? null : said.join('; ');
 }
 
 /**
