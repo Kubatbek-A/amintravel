@@ -85,9 +85,9 @@ describe('the card of a customer', () => {
     await user.click(toggle);
 
     await waitFor(() => expect(toggle).toBeChecked());
-    expect(
-      api.calls().find((call) => call.route === `PATCH /api${customerRoute}`)?.body,
-    ).toEqual({ aiOff: true });
+    expect(api.calls().find((call) => call.route === `PATCH /api${customerRoute}`)?.body).toEqual({
+      aiOff: true,
+    });
   });
 
   it('breaks a long name instead of widening the page', async () => {
