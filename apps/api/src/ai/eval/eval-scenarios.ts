@@ -2696,7 +2696,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
   },
   {
     // Stage 10, part 17 (the agency's task 8 of 19.11): a hotel of Abu Dhabi on a tour to Sharjah,
-    // on request — the list writes both lines under it, and the reply names them.
+    // on request — the list writes both lines under it (one of the two hotels is, so not the line of the
+    // list), and the reply names them.
     id: 'ru-115-arrival-elsewhere',
     language: 'ru',
     supply: 'found',
@@ -2709,10 +2710,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           search: true,
           lead: false,
           handoff: false,
-          listed: [
-            /✈️ прилёт в Шарджу — трансфер уточнит менеджер/u,
-            /🏨 отель под запрос — менеджер подтвердит/u,
-          ],
+          listed: [/✈️ прилёт в Шарджу$/mu, /🏨 отель под запрос — менеджер подтвердит/u],
           says: [/Шардж/iu, /под\s+запрос|подтверд/iu],
         },
       },

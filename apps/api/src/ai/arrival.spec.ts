@@ -75,8 +75,8 @@ describe('a tour that lands away from the city of its hotel (stage 10, part 17)'
     expect(arrivalElsewhere(['Абу Даби', null], sharjah)).toBe(sharjah);
     expect(arrivalElsewhere(['Deira', 'Дубай'], sharjah)).toBe(sharjah);
     expect(arrivalElsewhere(['Ras Al Khaimah', 'ОАЭ'], dubai)).toBe(dubai);
-    expect(arrivalWords(sharjah)).toBe('прилёт в Шарджу — трансфер уточнит менеджер');
-    expect(arrivalWords(dubai)).toBe('прилёт в Дубай — трансфер уточнит менеджер');
+    expect(arrivalWords(sharjah)).toBe('прилёт в Шарджу');
+    expect(arrivalWords(dubai)).toBe('прилёт в Дубай');
   });
 
   it('is none in the same city, a city out of the list, or one not known', () => {

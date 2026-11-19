@@ -126,7 +126,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // Stage 10, part 16: the rule of the New Year made the rule of any occasion, +328.
     // Stage 10, part 16 (final review): holidays longer than a month, +141.
     // Stage 10, part 17: the arrival elsewhere and the hotel on request, +228.
-    expect(now).toBeLessThanOrEqual(AI_RULES_BEFORE * 1.05 + 242 + 328 + 141 + 228);
+    // Stage 10, part 17 (final review): the transfer by the package of the supplier, +52.
+    expect(now).toBeLessThanOrEqual(AI_RULES_BEFORE * 1.05 + 242 + 328 + 141 + 228 + 52);
   });
 
   it('puts the prompt of the handoff after the sales, before the style', () => {

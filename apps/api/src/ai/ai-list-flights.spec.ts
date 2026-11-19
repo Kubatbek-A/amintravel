@@ -259,7 +259,7 @@ describe('the city of the arrival and the hotel on request (stage 10, part 17)',
       back: DAY.flights.back,
     },
   };
-  const ARRIVAL = 'прилёт в Шарджу — трансфер уточнит менеджер';
+  const ARRIVAL = 'прилёт в Шарджу';
 
   it('tells the model where a tour lands away from its hotel, by its flights, else by its tour, and the hotel on request', async () => {
     const { tools, asked } = toolsWith(resultsOf(2), TO_SHARJAH, undefined, emirates);
@@ -276,7 +276,7 @@ describe('the city of the arrival and the hotel on request (stage 10, part 17)',
       null,
     ]);
     const text = result.list!.text;
-    expect(text.match(/✈️ прилёт в Шарджу — трансфер уточнит менеджер/gu)).toHaveLength(2);
+    expect(text.match(/✈️ прилёт в Шарджу/gu)).toHaveLength(2);
     expect(text.match(/🏨 отель под запрос — менеджер подтвердит/gu)).toHaveLength(1);
     // №3 lands in its own city: the transfer of the head stays.
     expect(text).toContain('🚗 групповой трансфер аэропорт–отель–аэропорт');

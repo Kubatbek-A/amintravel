@@ -87,6 +87,5 @@ export function arrivalElsewhere(
   return hotel === undefined || hotel === arrival ? undefined : arrival;
 }
 
-/** What the list and the model say of it: «прилёт в Шарджу — трансфер уточнит менеджер». */
-export const arrivalWords = (city: AirportCity): string =>
-  `прилёт ${city.to} — трансфер уточнит менеджер`;
+/** What the list and the model say of it: the fact only, «прилёт в Шарджу». */
+export const arrivalWords = (city: AirportCity): string => `прилёт ${city.to}`;
