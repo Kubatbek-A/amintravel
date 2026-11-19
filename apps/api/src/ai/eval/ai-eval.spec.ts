@@ -599,7 +599,13 @@ describe('the test dialogues of the AI (ai-eval)', () => {
         return modelCall('choose_offers', { labels: chosen });
       },
       modelText('Подобрала варианты с дневными вылетами.\nКакой вам ближе?'),
-      modelCall('search_tours', { ...SEARCH, stars: [] }),
+      // ru-77: the budget the customer named (stage 10, part 19: without it — the levels of price).
+      modelCall('search_tours', {
+        ...SEARCH,
+        stars: [],
+        budget_max: 2000,
+        budget_currency: 'USD',
+      }),
       modelText('Подобрала варианты.\nКакой вам ближе?'),
     ]);
 
@@ -730,20 +736,20 @@ describe('the test dialogues of the AI (ai-eval)', () => {
     });
 
     const fallbackArgs = windows.flatMap(([from, to]) =>
-      [[], [4, 5]].flatMap((stars) =>
-        [null, 2000].map((budget) => ({
-          ...SEARCH,
-          departure: 'Бишкек',
-          check_in_from: from,
-          check_in_to: to,
-          stars,
-          budget_max: budget,
-          budget_currency: budget === null ? null : 'USD',
-        })),
-      ),
+      [[], [4, 5]].map((stars) => ({
+        ...SEARCH,
+        departure: 'Бишкек',
+        check_in_from: from,
+        check_in_to: to,
+        stars,
+        // The budget the customer named: a search without it has the list of the three levels of
+        // price, not the code's list of the eight cheapest (stage 10, part 19).
+        budget_max: 2000,
+        budget_currency: 'USD',
+      })),
     );
 
-    it('ru-77: no request left, the code’s list goes — with the budget of 2000 or without, whatever the places of the server', async () => {
+    it('ru-77: no request left, the code’s list goes — with the budget of 2000 the customer named, whatever the places of the server', async () => {
       for (const inForce of [settings, server]) {
         for (const args of fallbackArgs) {
           const report = await runWith(
@@ -1449,7 +1455,7 @@ describe('the test dialogues of the AI as written', () => {
       expect.arrayContaining([
         'ru-97-no-seats',
         'ru-98-empty-almaty',
-        'ru-99-budget-asked',
+        'ru-99-budget-not-asked',
         'ru-100-budget-named',
         'ru-101-budget-unknown',
         'ru-102-company-two-rooms',

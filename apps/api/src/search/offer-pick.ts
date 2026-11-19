@@ -111,7 +111,7 @@ export type RequiredReason = (typeof REQUIRED_REASONS)[number];
  * Why the model's choice of the list is not taken (stage 9, part 7): `unknown` — not a candidate;
  * `repeated` — a candidate twice; `count` — not as many as the places; `required` — a required one
  * left out; `put_back` — one put back chosen while one not put back is left out. Stage 10, part
- * 19: `levels` — fewer of a level of price than the code's list has.
+ * 19: `levels` — a level of price of the code's list missing.
  */
 export const CHOICE_REFUSALS = [
   'unknown',
@@ -577,8 +577,8 @@ export function listableDirection<T extends PickCandidate>(
 
 /**
  * Why the model's choice — the ids it chose (undefined: a label of no candidate) — cannot be the
- * list of `places` places (CHOICE_REFUSALS); null — it can. Stage 10, part 19: `levels` — of each
- * level of price as many as the code's list has (levelCounts); none — not checked.
+ * list of `places` places (CHOICE_REFUSALS); null — it can. Stage 10, part 19: `levels` — a level of
+ * price of the code's list (levelCounts) that none of the chosen has; none — not checked.
  */
 export function refuseChoice(
   chosen: readonly (string | undefined)[],
@@ -599,12 +599,14 @@ export function refuseChoice(
   if (candidates.some((one) => one.required !== null && !taken.has(one.offer.id))) {
     return 'required';
   }
-  // A list without a budget (stage 10, part 19): of each level as many as the code's list has.
+  // A list without a budget (stage 10, part 19): each level of the code's list is in the choice —
+  // how many of each, the customer's words decide (night flights, the beach).
   if (levels !== undefined) {
-    const levelOf = new Map(candidates.map((one) => [one.offer.id, one.level ?? null]));
-    for (const level of PRICE_LEVELS) {
-      const have = chosen.filter((id) => id !== undefined && levelOf.get(id) === level).length;
-      if (have < (levels[level] ?? 0)) return 'levels';
+    const chosenLevels = new Set(
+      candidates.filter((one) => taken.has(one.offer.id)).map((one) => one.level ?? null),
+    );
+    if (PRICE_LEVELS.some((level) => (levels[level] ?? 0) > 0 && !chosenLevels.has(level))) {
+      return 'levels';
     }
   }
   const leftOut = candidates.some((one) => one.putBack === null && !taken.has(one.offer.id));

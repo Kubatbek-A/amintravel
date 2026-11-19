@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { type SettingKey, settingDefinition } from '@amin/contracts';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { PriceLevel } from '../search/offer-pick.js';
 import type { StoredOffer } from '../search/search-store.js';
 import { toOfferSummary } from '../search/search-store.js';
 import type { AiSearchResults, CandidateOffer, SearchOptions } from '../search/search.service.js';
@@ -437,10 +436,9 @@ describe('the levels of price of a list without a budget (stage 10, part 19)', (
   const LEVELLED: AiSearchResults = {
     ...resultsWith(OFFERS, [id(1), id(4), id(5), id(7)]),
     priceLevels: Object.fromEntries(
-      OFFERS.map((offer, at) => [
-        offer.id,
-        (at < 3 ? 'budget' : at < 6 ? 'middle' : 'upper') as PriceLevel,
-      ]),
+      OFFERS.map(
+        (offer, at) => [offer.id, at < 3 ? 'budget' : at < 6 ? 'middle' : 'upper'] as const,
+      ),
     ),
   };
   const levelsOf = (output: Record<string, unknown>) =>

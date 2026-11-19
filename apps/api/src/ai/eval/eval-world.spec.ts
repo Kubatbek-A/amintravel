@@ -916,4 +916,27 @@ describe('the near dates of the test dialogues (stage 10, part 15)', () => {
     });
     expect(await world.nearDates(QUERY, [], ask)).toBeUndefined();
   });
+
+  it('lists the three levels of price without a budget, as the real search (stage 10, part 19)', async () => {
+    const world = worldOf();
+    const dialogue = world.dialogue('found', 'same', undefined, { hotels: 'many' });
+    const query = { ...QUERY, budget: undefined, stars: [] };
+    const options = { conversationId: dialogue.id, pageSize: 5, forAi: true };
+
+    const levelled = await world.search(query, { ...options, levels: true });
+    const before = await world.search(query, options);
+    const budgeted = await world.search(
+      { ...query, budget: { max: 5_000, currency: 'USD' } },
+      { ...options, levels: true },
+    );
+
+    if (levelled.kind !== 'results' || before.kind !== 'results' || budgeted.kind !== 'results') {
+      throw new Error('no results');
+    }
+    const levels = levelled.offers.map((offer) => levelled.priceLevels?.[offer.id]);
+    expect(levels).toHaveLength(5);
+    expect(new Set(levels)).toEqual(new Set(['budget', 'middle', 'upper']));
+    expect(before.priceLevels).toBeUndefined();
+    expect(budgeted.priceLevels).toBeUndefined();
+  });
 });

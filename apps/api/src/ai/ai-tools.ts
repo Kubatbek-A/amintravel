@@ -374,7 +374,7 @@ export interface PendingChoice {
     level?: PriceLevel;
   }[];
   places: number;
-  /** Of each level of price, as many as the code's list has (stage 10, part 19); none — any. */
+  /** The levels of price of the code's list, by count (stage 10, part 19): each to be chosen. */
   levels?: Partial<Record<PriceLevel, number>>;
   /** The code's list, by id: the list when the model's choice is not taken. */
   fallback: readonly string[];
@@ -1465,7 +1465,7 @@ const NOTHING_TO_CHOOSE =
   'Выбирать нечего: список последнего поиска уже составлен. Советуй по номерам №1, №2, … из ответа search_tours или choose_offers.';
 /** What the model reads of `choose_offers` (stage 9, part 7). */
 const CHOOSE_OFFERS_DESCRIPTION =
-  'Выбирает список клиента из кандидатов последнего search_tours (status choose) по их меткам: labels — метки A, C, F, … — все required и всего ровно places. Выбирай по словам клиента в диалоге (бюджет, дети, курорт, питание, звёзды, оценка гостей, время вылета, готовый пакет, линия пляжа), бюджета нет — по price_levels; put_back — только если других не хватает. Ответ — список с номерами №1, №2, …, как у search_tours (offers, customer_gets_list, list_unchanged): chosen_by model — список по твоему выбору; code — выбор не принят (choice_refused: unknown — нет такой метки, repeated — метка дважды, count — не столько, сколько places, required — нет обязательного, put_back — взят put_back, когда есть другие, levels — не по price_levels), список составлен по правилам турфирмы: советуй из его номеров и клиенту об этом не говори. Метки клиенту не называй.';
+  'Выбирает список клиента из кандидатов последнего search_tours (status choose) по их меткам: labels — метки A, C, F, … — все required и всего ровно places. Выбирай по словам клиента в диалоге (бюджет, дети, курорт, питание, звёзды, оценка гостей, время вылета, готовый пакет, линия пляжа), бюджета нет — по price_levels; put_back — только если других не хватает. Ответ — список с номерами №1, №2, …, как у search_tours (offers, customer_gets_list, list_unchanged): chosen_by model — список по твоему выбору; code — выбор не принят (choice_refused: unknown — нет такой метки, repeated — метка дважды, count — не столько, сколько places, required — нет обязательного, put_back — взят put_back, когда есть другие, levels — нет уровня из price_levels), список составлен по правилам турфирмы: советуй из его номеров и клиенту об этом не говори. Метки клиенту не называй.';
 /** The labels the model chose (stage 9, part 7). */
 const ChooseOffersInput = z.object({
   labels: z
@@ -2195,8 +2195,8 @@ export class AiTools {
         setup,
       );
     };
-    // The levels of price of a list without a budget (stage 10, part 19): the choice has of each as
-    // many as the code's list.
+    // The levels of price of a list without a budget (stage 10, part 19): the choice keeps each level
+    // of the code's list.
     const levelOf = (id: string): PriceLevel | undefined => found.priceLevels?.[id];
     const levels = levelCounts(pool.list.map(levelOf));
     const candidates = pool.offers.map((offer) => {

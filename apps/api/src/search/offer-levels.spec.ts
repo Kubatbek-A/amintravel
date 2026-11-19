@@ -159,7 +159,7 @@ describe('the levels of price of a list without a budget (stage 10, part 19)', (
     expect(picked.at(-1)!.offer.id).toBe('id-E-family');
   });
 
-  it('gives the model candidates of every level, each with its level, and refuses a choice with fewer of a level than the code’s list', () => {
+  it('gives the model candidates of every level, each with its level, and refuses a choice without a level of the code’s list', () => {
     const hotels = 'ABCDEFGHIJKL'.split('').map((name, at) => offer(name, 100 + at * 10));
 
     const { list, candidates } = pickCandidates(hotels, LEVELS, 8);
@@ -184,9 +184,11 @@ describe('the levels of price of a list without a budget (stage 10, part 19)', (
     const needed = levelCounts(list.map((one) => one.level));
     expect(needed).toEqual({ budget: 1, middle: 2, upper: 2 });
     const ids = (names: string) => names.split('').map((name) => `id-${name}`);
-    expect(refuseChoice(ids('ABEIJ'), candidates, 5, needed)).toBe('levels');
+    expect(refuseChoice(ids('ABEFG'), candidates, 5, needed)).toBe('levels');
+    // How many of each, the customer's words decide: each level once is enough.
+    expect(refuseChoice(ids('ABEIJ'), candidates, 5, needed)).toBeNull();
     expect(refuseChoice(ids('AEGIK'), candidates, 5, needed)).toBeNull();
     // Without the levels of the list — not checked.
-    expect(refuseChoice(ids('ABEIJ'), candidates, 5)).toBeNull();
+    expect(refuseChoice(ids('ABEFG'), candidates, 5)).toBeNull();
   });
 });

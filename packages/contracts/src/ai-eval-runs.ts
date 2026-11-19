@@ -73,6 +73,8 @@ export const EVAL_VIOLATION_CODES = [
   'departure_missing',
   'budget_missing',
   'budget_unexpected',
+  'budget_asked',
+  'levels_missing',
   'dates_misread',
   'occasion_misread',
   'occasion_not_told',
