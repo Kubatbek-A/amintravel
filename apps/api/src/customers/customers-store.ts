@@ -80,7 +80,8 @@ export class CustomersStore {
         }
         return {
           outcome: rowChanged || tagsChanged ? 'changed' : 'unchanged',
-          aiOff: values.aiOff ?? null,
+          // A mark pressed again repairs a half-done one: the conversations follow it again.
+          aiOff: values.aiOff ?? (change.aiOff === true ? true : null),
         };
       });
       if (saved.aiOff !== null) await this.#afterAiOff(id, saved.aiOff, managerId);
@@ -109,7 +110,8 @@ export class CustomersStore {
           .update(conversations)
           .set({ updatedAt: sql`now()` })
           .where(eq(conversations.id, id));
-        if (aiOff) await handToManagers(tx, id, managerId);
+        // Set: the note only when a conversation of the AI was really handed over.
+        if (aiOff && !(await handToManagers(tx, id, managerId))) return;
         await addModeNote(tx, id, { reason: aiOff ? 'ai_off' : 'ai_on', managerId });
       });
     }

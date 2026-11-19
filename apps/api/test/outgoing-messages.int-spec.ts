@@ -131,6 +131,26 @@ describe('putting replies in the queue', () => {
     expect(await sendJobs(messageId)).toEqual([{ data: { messageId } }]);
   });
 
+  it('queues no reply of the AI to a customer the AI does not answer, even when the conversation is still of the AI', async () => {
+    const phone = numberOf();
+    const conversationId = await conversationWith(phone);
+    const [row] = await db
+      .select({ customerId: conversations.customerId })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId));
+    await db.update(customers).set({ aiOff: true }).where(eq(customers.id, row!.customerId));
+
+    expect(
+      await outgoing([phone]).queueReply({ conversationId, author: 'ai', text: REPLY }),
+    ).toEqual({ outcome: 'not-ai' });
+    expect(
+      await db
+        .select()
+        .from(messages)
+        .where(and(eq(messages.conversationId, conversationId), eq(messages.author, 'ai'))),
+    ).toEqual([]);
+  });
+
   it("queues nothing for a contact the allow-list does not have, a conversation that is not, or the AI in a manager's conversation", async () => {
     const phone = numberOf();
     const conversationId = await conversationWith(phone);

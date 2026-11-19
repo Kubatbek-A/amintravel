@@ -21,6 +21,7 @@ import {
   type Channel,
   conversations,
   customerIdentities,
+  customers,
   messages,
 } from '../db/schema.js';
 import { QueueService } from '../queue/queue.module.js';
@@ -125,6 +126,14 @@ export class OutgoingMessages {
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'current'>,
   ) {}
 
+  async #aiOff(tx: Tx, customerId: string): Promise<boolean> {
+    const [row] = await tx
+      .select({ aiOff: customers.aiOff })
+      .from(customers)
+      .where(eq(customers.id, customerId));
+    return row?.aiOff === true;
+  }
+
   async queueReply(reply: OutgoingReply, options: QueueOptions = {}): Promise<QueueOutcome> {
     return withoutCustomerData('queue a message', () =>
       withTransaction(this.pool, async (tx) => {
@@ -153,6 +162,15 @@ export class OutgoingMessages {
           return { outcome: 'refused' };
         }
         if (reply.author === 'ai' && conversation.mode === 'human') return { outcome: 'not-ai' };
+        // The AI does not answer this customer (stage 10, part 20): the mark may be set while the
+        // conversation is still the AI's (the second step of setting it failed). Its farewell goes.
+        if (
+          reply.author === 'ai' &&
+          reply.handoff === undefined &&
+          (await this.#aiOff(tx, conversation.customerId))
+        ) {
+          return { outcome: 'not-ai' };
+        }
         if (reply.author === 'ai' && conversation.attention !== null) return { outcome: 'late' };
         if (reply.author === 'ai' && conversation.status === 'closed') return { outcome: 'closed' };
         // The AI was switched off while the turn ran: its reply does not go (its handoff does).

@@ -283,6 +283,27 @@ describe('a customer the AI does not answer', () => {
     expect(await jobsOf(first.conversationId)).toEqual([{ state: 'created' }]);
   });
 
+  it('a mark pressed again repairs a half-done one: the conversation of the AI goes to the managers, one note', async () => {
+    const phone = numberOf();
+    const first = await record(storeOf(phone), fromNumber(phone));
+    const manager = await newManager();
+    // The first transaction was done, the second one failed: marked, the conversation still the AI's.
+    await db.update(customers).set({ aiOff: true }).where(eq(customers.id, first.customerId));
+    expect(await conversationOf(first.conversationId)).toMatchObject({ mode: 'ai' });
+    const store = new CustomersStore(pool);
+
+    expect(await store.update(first.customerId, { aiOff: true }, manager)).toBe('unchanged');
+
+    expect(await conversationOf(first.conversationId)).toMatchObject({
+      mode: 'human',
+      assignedManagerId: manager,
+    });
+    expect(await notesOf(first.conversationId)).toEqual([MARKED]);
+    // Once more: nothing left to hand over, no second note.
+    await store.update(first.customerId, { aiOff: true }, manager);
+    expect(await notesOf(first.conversationId)).toEqual([MARKED]);
+  });
+
   it('refuses «Вернуть AI» while the mark stands; cleared, the conversation stays the managers’ and goes back on request', async () => {
     const phone = numberOf();
     const first = await record(storeOf(phone), fromNumber(phone));
