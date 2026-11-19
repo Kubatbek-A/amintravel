@@ -74,8 +74,8 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       createHash('sha256').update(AI_RULES.replace(MEALS_NOW, MEALS_BEFORE)).digest('hex'),
       // Stage 10, part 15: the dates of a window, other_lengths, cheaper_date; part 16: the occasions, the long ones;
       // part 17: the arrival elsewhere and the hotel on request; its final review: the transfer by the package;
-      // part 18: a group of six and more, rooms alike.
-    ).toBe('c5c4cc9dd5f10290d8db1f488f192508fae08a2e38b715a35f73c19d47ae5791');
+      // part 18: a group of six and more, rooms alike; its final review: the exception to the questions, a child of 12 alone.
+    ).toBe('f91f1e42a6225baf5e0386bc3e322f008bf2928408648bc533dfe21c79b47f03');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {

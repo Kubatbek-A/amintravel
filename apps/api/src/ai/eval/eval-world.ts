@@ -1810,9 +1810,12 @@ export class EvalWorld {
       // Rooms alike (stage 10, part 18): the new price of a room is agreed to, as AiLeads takes it.
       const same = sameRoomsOf(offer.raw);
       const told = same === undefined ? price : perRoom(price, same.count);
+      // The sum of all the rooms agrees as well (as AiLeads takes it).
       const agreed =
         request.acceptedPrice !== null &&
-        moneyKey(request.acceptedPrice) === moneyKey(formatMoney(told, offer.currency));
+        (moneyKey(request.acceptedPrice) === moneyKey(formatMoney(told, offer.currency)) ||
+          (same !== undefined &&
+            moneyKey(request.acceptedPrice) === moneyKey(formatMoney(price, offer.currency))));
       if (!agreed) {
         return Promise.resolve({
           kind: 'price_changed',

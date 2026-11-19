@@ -1,5 +1,5 @@
 import { type SearchQuery, type SettingKey, settingDefinition } from '@amin/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { StoredOffer } from '../search/search-store.js';
 import { toOfferSummary } from '../search/search-store.js';
 import type { AiSearchResults } from '../search/search.service.js';
@@ -390,6 +390,22 @@ describe('search_tours of a group in up to five rooms (stage 10, part 18)', () =
     expect(asked).toEqual([]);
   });
 
+  it('begins no search of a party after 150 seconds: rooms_failed, no sums', async () => {
+    const { tools, asked } = world();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => (asked.length >= 1 ? 151_000 : 0));
+    try {
+      const result = await tools.call(
+        'search_tours',
+        JSON.stringify({ ...SEARCH, rooms: [TWO_ROOM, { adults: 1, children_ages: [] }] }),
+        context,
+      );
+      expect(result.error).toBe('rooms_failed');
+      expect(asked).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('searches the parties one at a time', async () => {
     const { tools, asked, most } = world();
     await tools.call(
@@ -417,8 +433,9 @@ describe('search_tours of a group in up to five rooms (stage 10, part 18)', () =
       newPriceKgs: 288_750,
       rooms: 3,
     });
-    await changed.tools.call('search_tours', JSON.stringify(alike), context);
-    expect((await changed.tools.call('create_lead', take, context)).output).toMatchObject({
+    const told = { ...context, pricesTold: new Set<string>() };
+    await changed.tools.call('search_tours', JSON.stringify(alike), told);
+    expect((await changed.tools.call('create_lead', take, told)).output).toMatchObject({
       status: 'price_changed',
       price: formatMoney(900, 'USD'),
       new_price: formatMoney(1_100, 'USD'),
@@ -426,6 +443,18 @@ describe('search_tours of a group in up to five rooms (stage 10, part 18)', () =
       same_rooms: 3,
       new_total_all_rooms: formatMoney(3_300, 'USD'),
     });
+    // Both the price of a room and the sum are told, not yet answered.
+    for (const price of [1_100, 3_300]) {
+      const again = JSON.stringify({
+        offer: '№1',
+        list: null,
+        customer_name: 'Айгуль Садыкова',
+        accepted_price: formatMoney(price, 'USD'),
+      });
+      expect((await changed.tools.call('create_lead', again, told)).output).toMatchObject({
+        error: 'price_not_answered',
+      });
+    }
     const made = world(undefined, {
       kind: 'created',
       leadId: 'lead',

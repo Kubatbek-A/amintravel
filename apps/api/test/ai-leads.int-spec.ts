@@ -178,48 +178,54 @@ describe('the leads of the AI', () => {
     expect(await take(gone.conversation.id)).toEqual({ kind: 'unavailable' });
   });
 
-  it('asks the new price of a room of rooms alike, and takes the consent to it only (stage 10, part 18)', async () => {
-    recheck = new FakeRecheck();
-    recheck.status = 'changed';
-    recheck.newPrice = 1_100;
-    const shown = await shownOffers(2);
-    const room = {
-      offerId: shown.offerIds[1]!,
-      adults: 2,
-      childrenAges: [],
-      room: 'Standard',
-      meal: 'AI',
-      price: 1_000,
-      currency: 'USD',
-      priceKgs: null,
-    };
-    await db
-      .update(offers)
-      .set({ price: 2_000, adults: 4, raw: { [ROOMS_RAW_KEY]: [room, room] } })
-      .where(eq(offers.id, shown.offerIds[0]!));
-    const id = shown.conversation.id;
+  it.each([
+    ['the price of a room', 1_100],
+    ['the sum of the rooms', 2_200],
+  ])(
+    'asks the new price of a room of rooms alike, and takes the consent to %s, not to the old one (stage 10, part 18)',
+    async (_name, agreed) => {
+      recheck = new FakeRecheck();
+      recheck.status = 'changed';
+      recheck.newPrice = 1_100;
+      const shown = await shownOffers(2);
+      const room = {
+        offerId: shown.offerIds[1]!,
+        adults: 2,
+        childrenAges: [],
+        room: 'Standard',
+        meal: 'AI',
+        price: 1_000,
+        currency: 'USD',
+        priceKgs: null,
+      };
+      await db
+        .update(offers)
+        .set({ price: 2_000, adults: 4, raw: { [ROOMS_RAW_KEY]: [room, room] } })
+        .where(eq(offers.id, shown.offerIds[0]!));
+      const id = shown.conversation.id;
 
-    expect(await take(id)).toEqual({
-      kind: 'price_changed',
-      price: 2_000,
-      currency: 'USD',
-      newPrice: 2_200,
-      newPriceKgs: 192_500,
-      rooms: 2,
-    });
-    expect(recheck.asked).toEqual([shown.offerIds[1]]);
-    // The sum is not what the customer was told: no consent.
-    expect(await take(id, '№1', formatMoney(2_200, 'USD'))).toMatchObject({
-      kind: 'price_changed',
-    });
-    expect(await take(id, '№1', formatMoney(1_100, 'USD'))).toMatchObject({
-      kind: 'created',
-      recheck: 'changed',
-      price: 2_200,
-    });
-    const [lead] = await leadsOf(id);
-    expect(lead!.note).toContain(`Номера (2), всего ${formatMoney(2_200, 'USD')}`);
-  });
+      expect(await take(id)).toEqual({
+        kind: 'price_changed',
+        price: 2_000,
+        currency: 'USD',
+        newPrice: 2_200,
+        newPriceKgs: 192_500,
+        rooms: 2,
+      });
+      expect(recheck.asked).toEqual([shown.offerIds[1]]);
+      // The old price of a room is no consent.
+      expect(await take(id, '№1', formatMoney(1_000, 'USD'))).toMatchObject({
+        kind: 'price_changed',
+      });
+      expect(await take(id, '№1', formatMoney(agreed, 'USD'))).toMatchObject({
+        kind: 'created',
+        recheck: 'changed',
+        price: 2_200,
+      });
+      const [lead] = await leadsOf(id);
+      expect(lead!.note).toContain(`Номера (2), всего ${formatMoney(2_200, 'USD')}`);
+    },
+  );
 
   it('makes a lead of an offer at the same price, with the phone of the channel and its first event', async () => {
     recheck = new FakeRecheck();

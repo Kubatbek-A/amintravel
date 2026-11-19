@@ -491,7 +491,9 @@ const SearchToursInput = z.object({
     .number()
     .positive()
     .nullable()
-    .describe('Бюджет на всех, если клиент назвал; null — не знает, «любой» или не ответил'),
+    .describe(
+      'Бюджет на всех, если клиент назвал; null — не знает, «любой» или не ответил; несколько номеров — бюджет на все номера: назвал «на номер» — умножь на число номеров',
+    ),
   budget_currency: z
     .enum(BUDGET_CURRENCIES)
     .nullable()
@@ -810,6 +812,8 @@ const LEAD_CANCELLED =
   'Заявку на это предложение менеджер раньше отменил. Скажи клиенту, что менеджер свяжется с ним здесь и всё уточнит.';
 const PRICE_CHANGED =
   'Цена у поставщика изменилась, заявки нет. Назови клиенту новую цену и спроси, согласен ли он; если согласится — вызови create_lead снова с accepted_price, равным new_price.';
+/** After this long (ms) from the first search of the rooms none is begun: the turn's limit is 240 s. */
+const ROOMS_SEARCH_LIMIT_MS = 150_000;
 const PRICE_NOT_ANSWERED =
   'Клиент ещё не ответил на новую цену. Назови её клиенту и спроси, согласен ли он; create_lead с accepted_price — только после его ответа.';
 /** The number of a label of the model's own (`№3`) — what it will see the offer under. */
@@ -2647,7 +2651,12 @@ export class AiTools {
       // so the searches of five parties at once would run out of time behind each other. At most
       // ROOMS_MAX searches of SEARCH_DEADLINE_MS each: 5 × 25 s.
       found = [];
+      const startedAt = Date.now();
       for (const party of parties) {
+        // Past the limit no party is begun: the turn has 240 s, and the rest is the answer.
+        if (found.length > 0 && Date.now() - startedAt > ROOMS_SEARCH_LIMIT_MS) {
+          return failed('rooms_failed', { message: ROOMS_FAILED });
+        }
         found.push(
           await this.search.search(
             { ...whole, adults: party.adults, childrenAges: [...party.childrenAges] },
@@ -2990,6 +2999,10 @@ export class AiTools {
               rooms === undefined ? amount : perRoom(amount, rooms);
             const newPrice = formatMoney(told(outcome.newPrice), outcome.currency);
             context.pricesTold?.add(moneyKey(newPrice));
+            // The sum of the rooms as well: not answered either (the lead takes it as consent).
+            if (rooms !== undefined) {
+              context.pricesTold?.add(moneyKey(formatMoney(outcome.newPrice, outcome.currency)));
+            }
             return {
               output: {
                 status: 'price_changed',

@@ -240,9 +240,12 @@ export class AiLeads {
         // Rooms alike (stage 10, part 18): the customer is told the new price of a room.
         const same = sameRoomsOf(offer.raw);
         const told = same === undefined ? answer.newPrice : perRoom(answer.newPrice, same.count);
+        // The sum of all the rooms agrees as well: it is the price of a room times their number.
         const agreed =
           request.acceptedPrice !== null &&
-          sameMoney(request.acceptedPrice, formatMoney(told, offer.currency));
+          (sameMoney(request.acceptedPrice, formatMoney(told, offer.currency)) ||
+            (same !== undefined &&
+              sameMoney(request.acceptedPrice, formatMoney(answer.newPrice, offer.currency))));
         if (agreed) {
           return {
             recheck: 'changed',

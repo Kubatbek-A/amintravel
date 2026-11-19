@@ -7,6 +7,7 @@ import { addDays } from '../../search/search-plan.js';
 import { SearchQueryError } from '../../search/search.service.js';
 import { formatMoney } from '../ai-format.js';
 import type { ActivePrompts } from '../prompts-store.js';
+import { ROOMS_RAW_KEY } from '../room-search.js';
 import { scriptedUsage } from '../scripted-model-client.js';
 import {
   changedPrice,
@@ -401,6 +402,47 @@ describe('the world of the test dialogues', () => {
       leadId: (created as { leadId: string }).leadId,
     });
     expect(await (await shownTo('unavailable'))('№1', null)).toEqual({ kind: 'unavailable' });
+  });
+
+  it('takes the consent to the price of a room or to the sum of rooms alike, not to the old price', async () => {
+    const world = worldOf();
+    const room = {
+      offerId: 'x',
+      adults: 2,
+      childrenAges: [],
+      room: 'S',
+      meal: 'AI',
+      price: 1,
+      currency: 'USD',
+      priceKgs: null,
+    };
+    const run = async (accepted: (sum: number, one: number) => number) => {
+      const dialogue = world.dialogue('found', 'changed');
+      const found = await world.search(QUERY, { conversationId: dialogue.id });
+      if (found.kind !== 'results') throw new Error('no results');
+      // The raw of a stored offer is shared by its copies: the rooms alike are put into it.
+      const stored = (await world.searchOffers(found.searchId, 1))[0];
+      if (stored === undefined) throw new Error('no offer');
+      Object.assign(stored.raw as object, { [ROOMS_RAW_KEY]: [room, room] });
+      await world.number(
+        dialogue.id,
+        found.offers.map((one) => one.id),
+      );
+      const offer = dialogue.find('№1');
+      if (offer === undefined) throw new Error('no offer');
+      const sum = changedPrice(offer.price);
+      const ask = (price: number) =>
+        world.create({
+          conversationId: dialogue.id,
+          offer: '№1',
+          customerName: 'Асель',
+          acceptedPrice: formatMoney(price, 'USD'),
+        });
+      expect(await ask(offer.price / 2)).toMatchObject({ kind: 'price_changed', rooms: 2 });
+      return ask(accepted(sum, sum / 2));
+    };
+    expect(await run((_sum, one) => one)).toMatchObject({ kind: 'created' });
+    expect(await run((sum) => sum)).toMatchObject({ kind: 'created' });
   });
 
   it('keeps the passes in memory and counts what they cost', async () => {
