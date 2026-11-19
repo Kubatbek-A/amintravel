@@ -2575,3 +2575,12 @@ pnpm build 2>&1 | tail -3
 Expected: всё зелёное.
 
 Настоящий вывод prettier: `[warn] apps/admin/src/pages/customer-page.spec.tsx` — одна проверка `toEqual` в новом тесте переносилась иначе; `prettier --write` поправил её отдельным коммитом (`style(admin): prettier …`), текст задачи 4 исправлен под него.
+
+## Настоящие выводы применения
+
+- Задача 1: до миграции — 7 падений `migrate.int-spec.ts` (счётчики и новый тест); drizzle-kit: `[✓] Your SQL migration file ➜ drizzle/0060_regular_customers.sql 🚀`, SQL `ALTER TABLE "customers" ADD COLUMN "ai_off" boolean DEFAULT false NOT NULL;`; `_journal.json` drizzle-kit записал без перевода строки в конце — дописан (`printf '\n'`). После: migrate 15/15, deals-transfer 22/22, hotel-tables 7/7, schema 12/12; `drizzle-kit check` — «Everything's fine 🐶🔥»; повторная генерация — «No schema changes, nothing to migrate 😴».
+- Задача 2: до кода — 4 падения из 144; после — 145/145, `types-ok`.
+- Задача 3: до кода — `regular-customers` 6 падений (отметка не действует), merge-rules 1 падение из 18; после кода — 2 ошибки тестов (шаг 5), затем: regular-customers 7/7, merge-rules 18/18, customer-merge-api 55/55, customers-api 34/34, conversations-api 15/15, settings-api 35/35, customer-erase-api 14/14, conversation-modes 11/11, conversations-store 13/13, ai-turns 25/25, ai-turn-schedule 12/12; `types-ok`.
+- Задача 4: до кода — 2 падения из 33; после — 1 (шаг 5, имя переключателя), затем 19/19 и `src/settings` с conversations-page — 134/134; все тесты админки: `Test Files 88 passed (88)`, `Tests 702 passed (702)`.
+- Задача 5: `pnpm -r exec tsc --noEmit` — код 0; eslint по изменённым файлам — без замечаний; prettier — одно замечание (см. выше), после правки «All matched files use Prettier code style!»; `pnpm build` — admin «✓ built», «check-no-eval: 46 chunks load without new Function()», api «Done». Тестовый чат и `ai-eval`: `src/ai/test-chat` 10/10, `src/ai/eval` 140/140, `test-chat-api` 5/5, `eval-run-runner` 6/6; `test-chat-runner` 11/12 — падение и на `main` `1bf3dd65` (`levels: true`, часть 19), не связано с этой частью. Каналы: channel-pipeline 3/3, ai-turns-answer-all 3/3, answer-all-reading 11/11.
+- Новых тестов: 18 (regular-customers 7, merge-rules 1, customer-merge-api 1, customers-api 2, settings-api 2 — маршрут в двух проверках доступа, migrate 1, contracts 2, admin 2).
