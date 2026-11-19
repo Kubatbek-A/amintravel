@@ -948,7 +948,8 @@ export function occasionDates(
     input.check_in_to === days.to
   ) {
     const range = occasionRange(days, trip.nights, today);
-    if (range === undefined) return 'No departure after today holds these days for these nights';
+    if (range === undefined)
+      return 'No departure after today holds these days for these nights: take the next occasion or tell the customer';
     return { days, checkIn: range, readAsTrip: false };
   }
   return canHoldOccasion(trip.checkIn, trip.nights, days)

@@ -137,8 +137,8 @@ describe('the days of an occasion (the agency’s task 10)', () => {
     const result = await call(tools);
 
     expect(searched).toHaveLength(1);
-    // 7 nights inside 1–9 May: departures of the 1st to the 3rd; a week before and after.
-    expect(searched[0]!.query.checkIn).toEqual({ from: `${Y}-04-24`, to: `${Y}-05-10` });
+    // 7 nights inside 1–9 May: departures of the 30th of April to the 3rd; a week before and after.
+    expect(searched[0]!.query.checkIn).toEqual({ from: `${Y}-04-23`, to: `${Y}-05-10` });
     expect(searched[0]!.options).toMatchObject({ occasion: MAY, direction: 'Анталия' });
     expect(searched[0]!.options).not.toHaveProperty('newYear');
     expect(result.output).toMatchObject({
@@ -222,6 +222,54 @@ describe('the days of an occasion (the agency’s task 10)', () => {
       occasion_elsewhere: [{ direction: 'Кемер' }],
     });
     expect(result.output).not.toHaveProperty('new_year_missed');
+  });
+
+  it('says what to do when no departure after today holds the days', async () => {
+    const { tools, searched } = toolsWith(resultsOf([OFFER_MAY]));
+    const day = (shift: number): string =>
+      new Date(Date.now() + shift * 86_400_000).toISOString().slice(0, 10);
+    const result = await call(tools, {
+      must_include: { from: day(-7), to: day(1) },
+      check_in_from: day(-7),
+      check_in_to: day(1),
+    });
+    expect(result.output['field']).toBe('must_include');
+    expect(JSON.stringify(result.output)).toContain(
+      'No departure after today holds these days for these nights: take the next occasion or tell the customer',
+    );
+    expect(searched).toHaveLength(0);
+  });
+
+  it('new_year_missed: the answer is as before, with the directions that have it beside', async () => {
+    const elsewhere = [
+      {
+        name: 'Кемер',
+        otherNames: [],
+        hotels: 2,
+        price: 1_100,
+        currency: 'USD',
+        priceKgs: null,
+        tours: [],
+        departureTimes: [],
+      },
+    ];
+    const asked = {
+      must_include: null,
+      occasion: null,
+      new_year: true,
+      check_in_from: `${Y - 1}-12-24`,
+      check_in_to: `${Y - 1}-12-31`,
+    };
+    const without = await call(toolsWith(resultsOf([OFFER], { newYearMissed: true })).tools, asked);
+    const withElsewhere = await call(
+      toolsWith(resultsOf([OFFER], { newYearMissed: true, occasionElsewhere: elsewhere })).tools,
+      asked,
+    );
+    expect(without.output).toMatchObject({ new_year_missed: true });
+    expect(without.output).not.toHaveProperty('occasion_elsewhere');
+    const { occasion_elsewhere: other, ...rest } = withElsewhere.output;
+    expect(other).toMatchObject([{ direction: 'Кемер' }]);
+    expect(rest).toEqual(without.output);
   });
 
   it('new_year: true without must_include — the New Year of before', async () => {
