@@ -372,6 +372,8 @@ export interface PendingChoice {
     putBack: PutBackReason | null;
     /** The level of price of a list without a budget (stage 10, part 19). */
     level?: PriceLevel;
+    /** The flight there is in the deep of the night (stage 10, part 19: excuses a level left out). */
+    nightFlight?: boolean;
   }[];
   places: number;
   /** The levels of price of the code's list, by count (stage 10, part 19): each to be chosen. */
@@ -2220,15 +2222,20 @@ export class AiTools {
     }
     const ratings = (await this.links.ratingsFor?.(pool.offers)) ?? new Map<string, HotelRating>();
     const labels = new Map(candidates.map((one, at) => [CANDIDATE_LABELS[at]!, one.offer.id]));
+    const nightUntil = (await settingOf(this.settings, 'search.nightFlightUntil')).time;
     context.choice = {
       labels,
-      candidates,
+      // A night flight excuses a level the choice leaves out (stage 10, part 19, the final review).
+      candidates: candidates.map((one) =>
+        nightFlight(readOfferRaw(one.offer.raw).departureTimes, nightUntil)
+          ? { ...one, nightFlight: true }
+          : one,
+      ),
       places,
       fallback: pool.list,
       show,
       ...(levels === undefined ? {} : { levels }),
     };
-    const nightUntil = (await settingOf(this.settings, 'search.nightFlightUntil')).time;
     return {
       output: {
         ...head,
@@ -2272,6 +2279,15 @@ export class AiTools {
         context.choice = undefined;
         const ids = input.labels.map((label) => pending.labels.get(labelKey(label)));
         const refused = refuseChoice(ids, pending.candidates, pending.places, pending.levels);
+        if (refused === 'levels') {
+          // How often the model leaves a level out (stage 10, part 19, the final review).
+          const counts = (of: readonly { level?: PriceLevel }[]) =>
+            JSON.stringify(levelCounts(of.map((one) => one.level)) ?? {});
+          const taken = pending.candidates.filter((one) => ids.includes(one.offer.id));
+          PLACE_LOG.log(
+            `choice refused: levels; needed ${JSON.stringify(pending.levels)}, candidates ${counts(pending.candidates)}, chosen ${counts(taken)}`,
+          );
+        }
         // By price, as the candidates are: the list goes from the cheapest.
         const chosen =
           refused === null

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type SettingKey, settingDefinition } from '@amin/contracts';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { Logger } from '@nestjs/common';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoredOffer } from '../search/search-store.js';
 import { toOfferSummary } from '../search/search-store.js';
 import type { AiSearchResults, CandidateOffer, SearchOptions } from '../search/search.service.js';
@@ -476,6 +477,7 @@ describe('the levels of price of a list without a budget (stage 10, part 19)', (
   });
 
   it('refuses a choice short of a level: the code’s list goes, each offer with its level', async () => {
+    const logged = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     const shown = new Shown();
     const context: ToolContext = { conversationId: CONVERSATION };
     const tools = toolsWith(LEVELLED, shown);
@@ -488,6 +490,10 @@ describe('the levels of price of a list without a budget (stage 10, part 19)', (
     );
 
     expect(result.output).toMatchObject({ chosen_by: 'code', choice_refused: 'levels' });
+    // Logged with the candidates of each level: how often, seen on the server (the final review).
+    expect(logged).toHaveBeenCalledWith(
+      'choice refused: levels; needed {"budget":1,"middle":2,"upper":1}, candidates {"budget":3,"middle":3,"upper":4}, chosen {"budget":3,"middle":1}',
+    );
     expect(levelsOf(result.output)).toEqual([
       ['Hotel 1', 'budget'],
       ['Hotel 4', 'middle'],
@@ -516,6 +522,36 @@ describe('the levels of price of a list without a budget (stage 10, part 19)', (
       ['Hotel 8', 'upper'],
     ]);
     expect(result.list!.text).not.toMatch(/budget|middle|upper|бюджетн|средн/iu);
+  });
+
+  it('takes a choice without a level whose every candidate flies in the deep of the night (the final review)', async () => {
+    const shown = new Shown();
+    const context: ToolContext = { conversationId: CONVERSATION };
+    // Hotel 6 (a flight at 02:30) the one upper; the code's list — 1, 4, 5, 6.
+    const nightUpper: AiSearchResults = {
+      ...resultsWith(OFFERS, [id(1), id(4), id(5), id(6)]),
+      priceLevels: Object.fromEntries(
+        OFFERS.map(
+          (offer, at) => [offer.id, at < 3 ? 'budget' : at === 5 ? 'upper' : 'middle'] as const,
+        ),
+      ),
+    };
+    const tools = toolsWith(nightUpper, shown);
+    await tools.call('search_tours', SEARCH, context);
+
+    const result = await tools.call(
+      'choose_offers',
+      JSON.stringify({ labels: ['A', 'D', 'E', 'G'] }),
+      context,
+    );
+
+    expect(result.output).toMatchObject({ chosen_by: 'model' });
+    expect(levelsOf(result.output).map(([, level]) => level)).toEqual([
+      'budget',
+      'middle',
+      'middle',
+      'middle',
+    ]);
   });
 
   it('asks no levels with a budget named', async () => {
