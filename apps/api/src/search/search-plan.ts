@@ -140,20 +140,34 @@ export function newYearDays(from: string): DateWindow {
   return { from: eve, to: eve };
 }
 
+/** The occasions of this many days or more are holidays (the May ones, the autumn ones): a trip need not hold every day. */
+export const LONG_OCCASION_DAYS = 5;
+
 /**
  * Whether a trip that departs on `checkIn` for `nights` nights holds the days of an occasion
- * (`search_tours.must_include`, stage 10, part 16): as many of its days are nights of the trip as a
- * trip of these nights can hold — every one, when the occasion is no longer than the trip; when it
- * is longer, every night of the trip is one of its days. A day is in the trip when its night is
- * (the New Year: the 31st falls in [the departure, the return); a return on the day is the day at
- * home), so `newYearDays` gives spansNewYear.
+ * (`search_tours.must_include`, stage 10, part 16). An occasion shorter than LONG_OCCASION_DAYS: as
+ * many of its days are nights of the trip as a trip of these nights can hold — every one, when the
+ * occasion is no longer than the trip; when it is longer, every night of the trip is one of its
+ * days. A day is in the trip when its night is (the New Year: the 31st falls in [the departure, the
+ * return); a return on the day is the day at home), so `newYearDays` gives spansNewYear. A longer
+ * one (the coordinator's decision of 2026-11-20; the owner may change it): the days of the trip are
+ * counted from the departure to the return inclusive, and the trip holds it when as many of them
+ * are the occasion's as `min(nights + 1, its length) - 1`.
  */
 export function holdsOccasion(checkIn: string, nights: number, days: DateWindow): boolean {
+  const length = daysBetween(days.from, days.to) + 1;
+  if (length >= LONG_OCCASION_DAYS) {
+    const last = addDays(checkIn, nights);
+    const from = checkIn > days.from ? checkIn : days.from;
+    const to = last < days.to ? last : days.to;
+    const held = from > to ? 0 : daysBetween(from, to) + 1;
+    return held >= Math.min(nights + 1, length) - 1;
+  }
   const last = addDays(checkIn, nights - 1);
   const from = checkIn > days.from ? checkIn : days.from;
   const to = last < days.to ? last : days.to;
   const held = from > to ? 0 : daysBetween(from, to) + 1;
-  return held === Math.min(nights, daysBetween(days.from, days.to) + 1);
+  return held === Math.min(nights, length);
 }
 
 /**
@@ -165,6 +179,18 @@ export function occasionDepartures(
   nights: { from: number; to: number },
 ): { any: DateWindow; every: DateWindow } {
   const length = daysBetween(days.from, days.to) + 1;
+  if (length >= LONG_OCCASION_DAYS) {
+    // Of `n` nights: from the last day less 1 less `n` (a trip no shorter than the occasion less a
+    // day) or the day before the first, to the day after the first or the last day plus 1 less `n`.
+    const first = (count: number): string =>
+      count + 1 >= length ? addDays(days.to, -1 - count) : addDays(days.from, -1);
+    const last = (count: number): string =>
+      count + 1 >= length ? addDays(days.from, 1) : addDays(days.to, 1 - count);
+    return {
+      any: { from: first(nights.to), to: last(nights.from) },
+      every: { from: first(nights.from), to: last(nights.to) },
+    };
+  }
   // A trip no shorter than the occasion departs from its last day less the nights to its first day;
   // a shorter one — from its first day to its last day less the nights.
   const lastFor = (count: number): string => addDays(days.to, 1 - count);
@@ -205,23 +231,36 @@ export function occasionWindows(
   nights: { from: number; to: number },
   days: DateWindow,
   count: number,
-): { windows: DateWindow[]; inTrip: DateWindow } | undefined {
+): { windows: DateWindow[]; inTrip: DateWindow; held: DateWindow } | undefined {
   const clip = (window: DateWindow): DateWindow | undefined => {
     const from = range.from > window.from ? range.from : window.from;
     const to = range.to < window.to ? range.to : window.to;
     return from > to ? undefined : { from, to };
   };
   const departures = occasionDepartures(days, nights);
-  const inTrip = clip(departures.every) ?? clip(departures.any);
-  if (inTrip === undefined) return undefined;
-  const windows = [inTrip];
-  if (count >= 2 && range.from < inTrip.from) {
-    windows.unshift({ from: range.from, to: addDays(inTrip.from, -1) });
-  }
-  if (count >= 3 && range.to > inTrip.to) {
-    windows.push({ from: addDays(inTrip.to, 1), to: range.to });
-  }
-  return { windows, inTrip };
+  const every = clip(departures.every);
+  const held = clip(departures.any);
+  const inTrip = every ?? held;
+  if (inTrip === undefined || held === undefined) return undefined;
+  // By the order of importance: those that hold it for every number of nights, the rest of those
+  // that hold it for some (after them, before them), the days before them, the days after them.
+  const candidates: (DateWindow | undefined)[] = [
+    inTrip,
+    every === undefined
+      ? undefined
+      : clip({ from: addDays(departures.every.to, 1), to: departures.any.to }),
+    every === undefined
+      ? undefined
+      : clip({ from: departures.any.from, to: addDays(departures.every.from, -1) }),
+    range.from < held.from ? { from: range.from, to: addDays(held.from, -1) } : undefined,
+    // The days after are the third window at the earliest, as in the New Year's (part 3).
+    count >= 3 && range.to > held.to ? { from: addDays(held.to, 1), to: range.to } : undefined,
+  ];
+  const windows = candidates
+    .filter((window): window is DateWindow => window !== undefined)
+    .slice(0, Math.max(1, count))
+    .sort((one, other) => (one.from < other.from ? -1 : one.from > other.from ? 1 : 0));
+  return { windows, inTrip, held };
 }
 
 /**

@@ -667,6 +667,12 @@ describe('the lines of a reply and its marks', () => {
     expect(said('На майские нашлись варианты.', search(MAY, '2027-05-02'))).toEqual([
       'occasion_not_told',
     ]);
+    // The holidays of 5 days or more: 30.04–03.05 for 7 nights hold them (the coordinator's decision).
+    expect(said('На майские, 1–9 мая, нашлись варианты.', search(MAY, '2027-04-30'))).toEqual([]);
+    expect(said('На майские, 1–9 мая, нашлись варианты.', search(MAY, '2027-05-03'))).toEqual([]);
+    expect(said('На майские, 1–9 мая, нашлись варианты.', search(MAY, '2027-05-04'))).toEqual([
+      'occasion_misread',
+    ]);
     // A trip that leaves the holidays before their end.
     expect(said('На майские, 1–9 мая, нашлись варианты.', search(MAY, '2027-04-28'))).toEqual([
       'occasion_misread',
