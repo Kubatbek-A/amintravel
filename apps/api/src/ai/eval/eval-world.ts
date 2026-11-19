@@ -71,6 +71,7 @@ import {
   type AiSearchResponse,
   beforeNewYearOf,
   type NearDatesAsk,
+  type NearDatesResult,
   type SearchOptions,
   SearchQueryError,
 } from '../../search/search.service.js';
@@ -1089,7 +1090,16 @@ export class EvalWorld {
    * less by EVAL_CHEAPER_BY (`nearCheaper`); a window — not to be had (the dates of the offers
    * found, as before); nothing from a city of `emptyFrom` or a dialogue that finds nothing.
    */
-  nearDates(
+  async nearDates(
+    query: SearchQuery,
+    searched: readonly SearchSupplierStatus[],
+    ask: NearDatesAsk,
+  ): Promise<NearDatesResult | undefined> {
+    const rows = await this.#nearRows(query, searched, ask);
+    return rows === undefined ? undefined : { rows, requests: 0 };
+  }
+
+  #nearRows(
     query: SearchQuery,
     _searched: readonly SearchSupplierStatus[],
     ask: NearDatesAsk,

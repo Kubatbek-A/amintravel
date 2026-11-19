@@ -350,6 +350,12 @@ export function beforeNewYearOf(offer: StoredOffer): BeforeNewYear {
 /** What a search answers: the AI's results may have the candidates of its list (stage 9, part 7). */
 export type AiSearchResponse = Exclude<SearchResponse, { kind: 'results' }> | AiSearchResults;
 
+/** What SearchService.nearDates answers: a row a date, and the requests really made (none — the cache). */
+export interface NearDatesResult {
+  rows: NearestDate[];
+  requests: number;
+}
+
 /** What SearchService.nearDates asks (stage 10, part 15). */
 export interface NearDatesAsk {
   /** The days before and after the customer's dates (nearWindow); 0 — the customer's own. */
@@ -775,14 +781,14 @@ export class SearchService {
    * `ask.meals`, the towns of the direction (#townsOf); within what is left of the limit of
    * requests but `ask.reserve`, at once and for NEAR_DATES_MS at most. A flight without seats is
    * not asked for (`FREIGHT=1`), what cannot be sold is dropped; a row a date — its cheapest, the
-   * dates in order. Undefined — nothing was asked, or every request failed. Kept for
+   * dates in order, with the requests made (none from the cache). Undefined — nothing was asked, or every request failed. Kept for
    * `search.cacheMinutes`, unless a request failed.
    */
   async nearDates(
     query: SearchQuery,
     searched: readonly SearchSupplierStatus[],
     ask: NearDatesAsk,
-  ): Promise<NearestDate[] | undefined> {
+  ): Promise<NearDatesResult | undefined> {
     const [limit, cacheMinutes, rates] = await Promise.all([
       this.settings.get('search.maxRequestsPerSearch'),
       this.settings.get('search.cacheMinutes'),
@@ -809,7 +815,7 @@ export class SearchService {
       if (now - kept.at >= cacheMinutes * 60_000) this.#nears.delete(old);
     }
     const kept = this.#nears.get(key);
-    if (kept !== undefined) return kept.rows;
+    if (kept !== undefined) return { rows: kept.rows, requests: 0 };
     const answered = new Set(
       searched.filter((one) => one.outcome === 'ok').map((one) => one.supplier),
     );
@@ -877,7 +883,7 @@ export class SearchService {
     );
     if (failed === answers.length) return undefined;
     if (cacheMinutes > 0 && failed === 0) this.#nears.set(key, { at: now, rows });
-    return rows;
+    return { rows, requests: answers.length };
   }
 
   /** Page `page` of a search's offers; undefined when there is no such search. */

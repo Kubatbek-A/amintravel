@@ -474,7 +474,7 @@ describe('the agency hotels asked apart', () => {
     });
 
     // The flight of the 161st day has no seats: not a date to be told.
-    expect(rows?.map((one) => [one.checkIn, one.nights, one.price])).toEqual([
+    expect(rows?.rows.map((one) => [one.checkIn, one.nights, one.price])).toEqual([
       [daysFromToday(157), 7, 900],
       [daysFromToday(160), 7, 1_200],
       [daysFromToday(162), 7, 1_100],
@@ -506,7 +506,7 @@ describe('the agency hotels asked apart', () => {
     });
     const asked = [priceRequests(kompasFake).at(-1)!, priceRequests(crystalFake).at(-1)!];
 
-    expect(rows?.[0]).toMatchObject({ checkIn: query.checkIn.from, price: 300 });
+    expect(rows?.rows[0]).toMatchObject({ checkIn: query.checkIn.from, price: 300 });
     expect(count() - before).toBe(2);
     // AI only: not UAI of Kompas, the AI of Crystal Bay.
     expect(asked.map((request) => request.params['MEALS']).sort()).toEqual(['1', '126']);

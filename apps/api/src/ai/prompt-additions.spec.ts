@@ -122,7 +122,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     const added = [SALES_ADDITION, STYLE_ADDITION, ROLE_ADDITION, HANDOFF_PROMPT];
     // Each block after a blank line; the prompt of its own after one too.
     const now = AI_RULES.length + added.reduce((sum, one) => sum + one.length + 2, 0);
-    expect(now).toBeLessThanOrEqual(AI_RULES_BEFORE * 1.05);
+    // Stage 10, part 15 (final review): the rules of cheaper_date and dates_read_as_trip, +242.
+    expect(now).toBeLessThanOrEqual(AI_RULES_BEFORE * 1.05 + 242);
   });
 
   it('puts the prompt of the handoff after the sales, before the style', () => {

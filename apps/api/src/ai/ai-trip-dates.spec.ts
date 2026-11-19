@@ -83,10 +83,19 @@ function toolsWith(
   found: SearchResults,
   near: NearestDate[] | undefined | 'none',
   look: EmptyLook = { noSeats: [], nearest: [] },
+  requests = 2,
+  gate = false,
 ) {
+  // `gate`: the near dates answer only when the list has been numbered — asked one after the other
+  // the call waits for ever.
+  let numbered: () => void = () => undefined;
+  const listed = new Promise<void>((resolve) => {
+    numbered = resolve;
+  });
   const searched: SearchQuery[] = [];
   const asks: { query: SearchQuery; ask: NearDatesAsk }[] = [];
   const looked: SearchQuery[] = [];
+  const requestsBefore: number[] = [];
   const tools = new AiTools(
     {
       search: (query) => {
@@ -99,8 +108,9 @@ function toolsWith(
           { checkIn: '2027-01-07', price: 2_540, currency: 'USD' },
           { checkIn: '2027-01-12', price: 2_260, currency: 'USD' },
         ]),
-      emptyLook: (query) => {
+      emptyLook: (query, searchedBefore: readonly SearchSupplierStatus[]) => {
         looked.push(query);
+        requestsBefore.push(searchedBefore.reduce((sum, one) => sum + one.requests, 0));
         return Promise.resolve(look);
       },
       ...(near === 'none'
@@ -108,13 +118,17 @@ function toolsWith(
         : {
             nearDates: (query: SearchQuery, _searched: unknown, ask: NearDatesAsk) => {
               asks.push({ query, ask });
-              return Promise.resolve(near);
+              const answer = near === undefined ? undefined : { rows: near, requests };
+              return gate ? listed.then(() => answer) : Promise.resolve(answer);
             },
           }),
     },
     { options: unused },
     {
-      number: (_id, ids) => Promise.resolve(new Map(ids.map((id, index) => [id, index + 1]))),
+      number: (_id, ids) => {
+        numbered();
+        return Promise.resolve(new Map(ids.map((id, index) => [id, index + 1])));
+      },
       find: unused,
       current: () => Promise.resolve([]),
     },
@@ -122,7 +136,7 @@ function toolsWith(
     { create: unused },
     { active: unused },
   );
-  return { tools, searched, asks, looked };
+  return { tools, searched, asks, looked, requestsBefore };
 }
 
 const INPUT = {
@@ -279,6 +293,54 @@ describe('the dates of a window (the agency’s task 7, point 6)', () => {
   });
 });
 
+describe('the near dates beside the list (the final review)', () => {
+  it('asks the near dates at once with the list, not before it', async () => {
+    const { tools } = toolsWith(resultsOf([OFFER]), [row('2027-01-05', 3_089)], undefined, 1, true);
+
+    const result = await call(tools);
+
+    expect(result.output['status']).toBe('found');
+  }, 2_000);
+
+  it('asks the dates of a window of 7 days or more, an own window shorter keeps the dates of the offers', async () => {
+    const wide = toolsWith(resultsOf([OFFER]), [row('2027-01-05', 3_089)]);
+    const narrow = toolsWith(resultsOf([OFFER]), [row('2027-01-05', 3_089)]);
+
+    await call(wide.tools, { check_in_to: '2027-01-12', nights_from: 6, nights_to: 8 });
+    const result = await call(narrow.tools, {
+      check_in_to: '2027-01-10',
+      nights_from: 6,
+      nights_to: 8,
+    });
+
+    expect(wide.asks).toHaveLength(1);
+    expect(narrow.asks).toHaveLength(0);
+    expect(result.output).not.toHaveProperty('cheapest_dates');
+  });
+
+  it('counts to the limit the requests the near dates made, none for a cache', async () => {
+    const asked = toolsWith(
+      resultsOf([]),
+      [row('2027-01-07', 2_540)],
+      { noSeats: ['x'], nearest: [] },
+      2,
+    );
+    const cached = toolsWith(
+      resultsOf([]),
+      [row('2027-01-07', 2_540)],
+      { noSeats: ['x'], nearest: [] },
+      0,
+    );
+
+    await call(asked.tools);
+    await call(cached.tools);
+
+    // The search made 1 request: with the near dates' 2 — 3; a cache — 1.
+    expect(asked.requestsBefore).toEqual([3]);
+    expect(cached.requestsBefore).toEqual([1]);
+  });
+});
+
 describe('the other lengths of a trip (the agency’s task 7, point 4)', () => {
   it('tells the departures on the customer’s dates of other nights, and the look of part 9 is not asked', async () => {
     const { tools, asks, looked } = toolsWith(resultsOf([]), [
@@ -339,6 +401,8 @@ describe('the words of the model of the dates (stage 10, part 15)', () => {
     }
     expect(AI_RULES).toContain('other_lengths — первой строкой: на эти ночи туров нет');
     expect(AI_RULES).toContain('cheaper_date — одной строкой после совета');
+    expect(AI_RULES).toContain('dates_read_as_trip — первой строкой назови, как понял даты');
+    expect(description).toContain('на cheaper_by дешевле самого дешёвого тура на дату клиента');
     expect(AI_RULES).toContain('первой строкой скажи, на какую дату он');
   });
 });

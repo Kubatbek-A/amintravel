@@ -802,12 +802,15 @@ describe('the near dates of the test dialogues (stage 10, part 15)', () => {
 
     expect(none.kind === 'results' && none.total).toBe(0);
     expect(seven.kind === 'results' && seven.offers[0]?.nights).toBe(7);
-    expect(near?.map((one) => [one.checkIn, one.nights, one.price])).toEqual([
+    expect(near?.rows.map((one) => [one.checkIn, one.nights, one.price])).toEqual([
       ['2026-11-05', 7, EVAL_TRIP_PRICE],
       ['2026-11-07', 7, EVAL_TRIP_PRICE + 78],
       ['2026-11-09', 7, EVAL_TRIP_PRICE + 169],
     ]);
-    expect(await world.nearDates(five, [], { days: 3, nights: { from: 5, to: 5 } })).toEqual([]);
+    expect(await world.nearDates(five, [], { days: 3, nights: { from: 5, to: 5 } })).toEqual({
+      rows: [],
+      requests: 0,
+    });
   });
 
   it('has a near date cheaper of a date named exactly when the dialogue says so, none for a window', async () => {
@@ -819,7 +822,7 @@ describe('the near dates of the test dialogues (stage 10, part 15)', () => {
     const base = Math.min(...found.offers.map((offer) => offer.price));
     const ask = { days: 3, nights: { from: 7, to: 7 } };
 
-    expect((await world.nearDates(on('2026-11-05'), [], ask))?.at(-1)).toMatchObject({
+    expect((await world.nearDates(on('2026-11-05'), [], ask))?.rows.at(-1)).toMatchObject({
       checkIn: '2026-11-08',
       price: base - EVAL_CHEAPER_BY,
     });
