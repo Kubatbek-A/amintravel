@@ -9,6 +9,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import type { EmptyLook, NearestDate } from '../search/empty-look.js';
 import type { AiSearchResults, NearDatesAsk } from '../search/search.service.js';
+import { AI_RULES } from './ai-context.js';
 import { formatMoney } from './ai-format.js';
 import { AiTools } from './ai-tools.js';
 
@@ -323,5 +324,21 @@ describe('the other lengths of a trip (the agency’s task 7, point 4)', () => {
     expect(result.output).not.toHaveProperty('other_lengths');
     expect(result.output['no_flight_seats']).toEqual(['2027-01-05']);
     expect(looked).toHaveLength(1);
+  });
+});
+
+describe('the words of the model of the dates (stage 10, part 15)', () => {
+  it('reads two dates without nights as a trip, a window only as the customer named it, and tells the fields', () => {
+    const { tools } = toolsWith(resultsOf([]), 'none');
+    const description = tools.definitions.find((one) => one.name === 'search_tours')!.description;
+    expect(description).not.toContain('а не одна дата');
+    expect(description).toContain('две даты без ночей («05.01–12.01»');
+    expect(description).toContain('неясно — один вопрос («5-го вылет, 12-го обратно — верно?»)');
+    for (const field of ['other_lengths', 'cheaper_date', 'dates_read_as_trip']) {
+      expect(description).toContain(field);
+    }
+    expect(AI_RULES).toContain('other_lengths — первой строкой: на эти ночи туров нет');
+    expect(AI_RULES).toContain('cheaper_date — одной строкой после совета');
+    expect(AI_RULES).toContain('первой строкой скажи, на какую дату он');
   });
 });
