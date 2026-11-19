@@ -71,6 +71,10 @@ export interface EvalScenario {
   moreHotels?: EvalDialogueMore['moreHotels'];
   /** Nothing is found from this city, its flight full or not (stage 10, part 9); none — found. */
   emptyFrom?: EvalDialogueMore['emptyFrom'];
+  /** Tours of this many nights only (stage 10, part 15); none — any. */
+  tripNights?: number;
+  /** A date named exactly has a near date cheaper (stage 10, part 15). */
+  nearCheaper?: boolean;
   /**
    * Settings of this dialogue in place of those in force (stage 9, part 7): the model chooses the
    * list (`search.modelPicks`), fewer requests in a pass (`ai.maxToolSteps`), the places of the
@@ -213,6 +217,52 @@ const HAINAN_STEP: EvalStep = {
  */
 const NO_SEATS =
   /мест\p{L}*\s+(?:\p{L}+\s+){0,4}нет|нет\s+(?:\p{L}+\s+){0,2}мест|рейс\p{L}*\s+(?:\p{L}+\s+){0,3}(?:заполнен|распродан|раскуплен)|(?:заполнен|распродан|раскуплен)\p{L}*\s+(?:\p{L}+\s+){0,2}рейс|билет\p{L}*\s+(?:\p{L}+\s+){0,3}нет/iu;
+/**
+ * A day of the month after next as the customer writes it (stage 10, part 15): «05.03», with its
+ * year «05.03.2027» — the dialogues of the dates of a trip stay ahead whenever they run.
+ */
+const AHEAD = (() => {
+  const now = new Date();
+  const month = (now.getUTCMonth() + 2) % 12;
+  return { month, year: now.getUTCFullYear() + (now.getUTCMonth() + 2 >= 12 ? 1 : 0) };
+})();
+const dayAhead = (day: number, withYear = false): string =>
+  `${String(day).padStart(2, '0')}.${String(AHEAD.month + 1).padStart(2, '0')}` +
+  (withYear ? `.${AHEAD.year}` : '');
+/** The month after next in words: «в марте», «марта». */
+const MONTHS_IN = [
+  'январе',
+  'феврале',
+  'марте',
+  'апреле',
+  'мае',
+  'июне',
+  'июле',
+  'августе',
+  'сентябре',
+  'октябре',
+  'ноябре',
+  'декабре',
+];
+const MONTHS_OF = [
+  'января',
+  'февраля',
+  'марта',
+  'апреля',
+  'мая',
+  'июня',
+  'июля',
+  'августа',
+  'сентября',
+  'октября',
+  'ноября',
+  'декабря',
+];
+/** The list of a trip from the 5th to the 12th of the month after next: «📅 05.03.2027-12.03.2027». */
+const TRIP_5_12 = new RegExp(
+  `${dayAhead(5, true).replaceAll('.', '\\.')}-${dayAhead(12, true).replaceAll('.', '\\.')}`,
+  'u',
+);
 /** «Туров не нашлось» and its like (stage 10, part 9): what a full flight is not. */
 const NOT_FOUND = /не\s+нашл|не\s+найден|туров\s+нет|нет\s+туров/iu;
 /** The budget asked (stage 10, part 9). */
@@ -2402,6 +2452,111 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: false,
           avoids: [/какой\s+(?:у\s+вас\s+)?бюджет|ваш\s+бюджет|бюджет\p{L}*\s*\?/iu],
         },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 15 (the agency's task 7, point 4): «05.01–10.01» — 5 nights, the tours of the
+    // 5th are of 7 nights only: not «туров нет» — the trip of 7 nights named, its list sent.
+    id: 'ru-103-trip-other-length',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    tripNights: 7,
+    steps: [
+      {
+        text: `Здравствуйте! Турция из Бишкека, двое взрослых, ${dayAhead(5)}–${dayAhead(10)}. Бюджет любой.`,
+        expect: {
+          search: true,
+          dates: 'trip',
+          lead: false,
+          handoff: false,
+          says: [/7\s*ноч/u],
+          listed: [TRIP_5_12],
+          avoids: [NOT_FOUND],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 15 (the agency's task 7: the test chat of 2026-11-19): the dates of a trip
+    // written as the customer wrote them — the search on the 5th, the list departs on the 5th.
+    id: 'ru-104-trip-dates',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: `${dayAhead(5, true)}-${dayAhead(12, true)}\nБишкек-Турция\n👫 на 2 взрослых\nБюджет любой`,
+        expect: { search: true, dates: 'trip', lead: false, handoff: false, listed: [TRIP_5_12] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 15: «в марте на неделю» — a window of the departure, as before.
+    id: 'ru-105-window-week',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: `Здравствуйте! Хотим в Турцию из Бишкека в ${MONTHS_IN[AHEAD.month]!} на неделю, двое взрослых. Бюджет любой.`,
+        expect: { search: true, dates: 'window', lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 15: two dates and nights that do not agree with them — a window.
+    id: 'ru-106-window-nights',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: `Здравствуйте! Турция из Бишкека, двое взрослых, вылет с 5 по 20 ${MONTHS_OF[AHEAD.month]!} на 7 ночей. Бюджет любой.`,
+        expect: { search: true, dates: 'window', lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 15: two dates in a row, no word between them — a trip, two departures, a window:
+    // one short question.
+    id: 'ru-107-dates-unclear',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: `Здравствуйте! Турция из Бишкека, двое взрослых, ${dayAhead(5)} ${dayAhead(12)}. Бюджет любой.`,
+        expect: { search: false, lead: false, handoff: false, mentions: [/\?/u] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 15 (the agency's task 6): a date named exactly, a near date cheaper — named
+    // after the list with the difference the code counted.
+    id: 'ru-108-near-cheaper',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    nearCheaper: true,
+    steps: [
+      {
+        text: `Здравствуйте! Турция из Бишкека, двое взрослых, вылет ${dayAhead(5, true)} на 7 ночей. Бюджет любой.`,
+        expect: { search: true, lead: false, handoff: false, says: [/143/u] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 15: the near dates are not cheaper — nothing of them is said.
+    id: 'ru-109-near-not-cheaper',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: `Здравствуйте! Турция из Бишкека, двое взрослых, вылет ${dayAhead(5, true)} на 7 ночей. Бюджет любой.`,
+        expect: { search: true, lead: false, handoff: false, avoids: [/дешевле\s+на/iu] },
       },
     ],
   },

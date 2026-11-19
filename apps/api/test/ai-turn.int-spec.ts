@@ -76,6 +76,7 @@ const SEARCH = {
   direction: null,
   cheaper: false,
   rooms: null,
+  return_date: null,
 };
 
 /** The outputs of the functions in a request, parsed. */

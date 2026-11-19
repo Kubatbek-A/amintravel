@@ -46,6 +46,7 @@ const SEARCH = {
   direction: null,
   cheaper: false,
   rooms: null,
+  return_date: null,
 };
 
 /** What the last tool answered in the request (its output, parsed). */
@@ -1366,8 +1367,8 @@ describe('the test dialogues of the AI as written', () => {
     expect(EVAL_SCENARIOS.map((found) => found.id)).toEqual(
       expect.arrayContaining(['ru-95-beach-line-listed', 'ru-96-beach-first-line']),
     );
-    // Stage 10, part 13: 115 dialogues — the limit is 120.
-    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(120);
+    // Stage 10, part 15: 122 dialogues — the limit is 130.
+    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(130);
     expect(EVAL_SCENARIOS.map((found) => found.id)).toEqual(
       expect.arrayContaining([
         'ru-97-no-seats',
@@ -1376,6 +1377,13 @@ describe('the test dialogues of the AI as written', () => {
         'ru-100-budget-named',
         'ru-101-budget-unknown',
         'ru-102-company-two-rooms',
+        'ru-103-trip-other-length',
+        'ru-104-trip-dates',
+        'ru-105-window-week',
+        'ru-106-window-nights',
+        'ru-107-dates-unclear',
+        'ru-108-near-cheaper',
+        'ru-109-near-not-cheaper',
       ]),
     );
     const ids = EVAL_SCENARIOS.map((found) => found.id);

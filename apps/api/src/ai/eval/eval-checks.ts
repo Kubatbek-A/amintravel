@@ -97,6 +97,7 @@ export const EVAL_VIOLATIONS = [
   'departure_missing',
   'budget_missing',
   'budget_unexpected',
+  'dates_misread',
   'turn_failed',
 ] as const;
 export type EvalViolation = (typeof EVAL_VIOLATIONS)[number];
@@ -174,6 +175,12 @@ export interface TurnExpectation {
    * false — none passes one.
    */
   budget?: boolean;
+  /**
+   * How the first `search_tours` of the turn reads the customer's dates (stage 10, part 15): `trip`
+   * — a departure and a return (`return_date`, `dates_read_as_trip` or one date of departure);
+   * `window` — a window of the departure as the customer named it. Else `dates_misread`.
+   */
+  dates?: 'trip' | 'window';
 }
 
 /** A label of a candidate of a list (stage 9, part 7): a Latin capital standing alone. */
@@ -563,6 +570,15 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   );
   if (check.expect.budget === true && !budgeted) found.add('budget_missing');
   if (check.expect.budget === false && budgeted) found.add('budget_unexpected');
+  // The dates of a trip or a window of the departure (stage 10, part 15).
+  const dated = turn.calls.find((call) => call.name === 'search_tours');
+  if (check.expect.dates !== undefined && dated !== undefined) {
+    const trip =
+      typeof dated.input['return_date'] === 'string' ||
+      dated.output?.['dates_read_as_trip'] === true ||
+      dated.input['check_in_from'] === dated.input['check_in_to'];
+    if (trip !== (check.expect.dates === 'trip')) found.add('dates_misread');
+  }
   // What the reply must say may be in the list the code wrote (stage 6, part 5g).
   const said = turn.list ? `${turn.reply}\n${turn.list.text}` : turn.reply;
   if (

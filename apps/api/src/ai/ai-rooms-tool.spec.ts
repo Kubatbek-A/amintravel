@@ -83,6 +83,7 @@ const SEARCH = {
   direction: null,
   cheaper: false,
   rooms: null,
+  return_date: null,
 };
 
 /** The tools over OFFERS; `failing` — the search of that many adults fails at every supplier. */

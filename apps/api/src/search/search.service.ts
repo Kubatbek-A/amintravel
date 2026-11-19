@@ -74,6 +74,7 @@ import {
   noSeatDates,
   windowChunks,
 } from './empty-look.js';
+import { NEAR_DATES_MS, nearWindow } from './near-dates.js';
 import { readOfferRaw } from './offer-details.js';
 import {
   cheaperBesides,
@@ -349,6 +350,25 @@ export function beforeNewYearOf(offer: StoredOffer): BeforeNewYear {
 /** What a search answers: the AI's results may have the candidates of its list (stage 9, part 7). */
 export type AiSearchResponse = Exclude<SearchResponse, { kind: 'results' }> | AiSearchResults;
 
+/** What SearchService.nearDates answers: a row a date, and the requests really made (none — the cache). */
+export interface NearDatesResult {
+  rows: NearestDate[];
+  requests: number;
+}
+
+/** What SearchService.nearDates asks (stage 10, part 15). */
+export interface NearDatesAsk {
+  /** The days before and after the customer's dates (nearWindow); 0 — the customer's own. */
+  days: number;
+  nights: { from: number; to: number };
+  /** The classes of the meal of the agency's rule of the list (the customer named none). */
+  meals?: readonly MealClass[];
+  direction?: string | null;
+  destination?: string | null;
+  /** The requests of the limit left to the search: the flights of its list (stage 10, part 6). */
+  reserve?: number;
+}
+
 /**
  * The `query_hash` of the AI's list of a family stored as a search (stage 9, part 6): of the search
  * it is picked from, under a mark of its own — no request of a customer has it, so the cache of
@@ -380,6 +400,9 @@ export class SearchService {
 
   /** What empty searches were looked into (stage 10, part 9), by their request, for the cache. */
   readonly #looks = new Map<string, { at: number; look: EmptyLook }>();
+
+  /** What the near dates found (stage 10, part 15), by their request, for the cache. */
+  readonly #nears = new Map<string, { at: number; rows: NearestDate[] }>();
 
   /** The lowest price of each date of the departure of a search (part 5i). */
   datePrices(searchId: string): Promise<{ checkIn: string; price: number; currency: string }[]> {
@@ -637,9 +660,7 @@ export class SearchService {
       this.settings.get('search.cacheMinutes'),
       this.settings.get('business.kgsRates'),
     ]);
-    const direction = place.direction?.trim() ?? '';
-    const destination = place.destination?.trim() ?? '';
-    const placeKey = direction !== '' ? direction : destination;
+    const placeKey = placeKeyOf(place);
     const key = queryHash(query) + (placeKey === '' ? '' : `|${placeKey}`);
     const now = Date.now();
     for (const [old, kept] of this.#looks) {
@@ -654,17 +675,8 @@ export class SearchService {
     if (answered.size === 0 || spare <= 0) return none;
     const match = await this.catalog.match(query, await this.suppliers.searchable());
     if (match.kind !== 'matched') return none;
-    // The direction chosen (a filter after the search): the requests are of its towns only. A
-    // direction whose towns are not known — nothing is looked into; a destination only narrows
-    // when its towns are known.
-    let towns: Map<string, string[]> | undefined;
-    if (placeKey !== '' && query.resorts.length === 0) {
-      towns = await this.catalog.resortsOfPlace(await this.#placesSaid(placeKey), match.plans);
-      if (towns.size === 0) {
-        if (direction !== '') return none;
-        towns = undefined;
-      }
-    }
+    const towns = await this.#townsOf(query, place, match.plans);
+    if (towns === null) return none;
     const today = dateIn(SEARCH_TIME_ZONE, new Date());
     const near = nearestWindow(query.checkIn, today, addDays(today, SEARCH_MAX_DAYS_AHEAD));
     const chunks = near === undefined ? [] : windowChunks(near);
@@ -741,6 +753,137 @@ export class SearchService {
       this.#looks.set(key, { at: now, look });
     }
     return look;
+  }
+
+  /**
+   * The towns of the direction chosen (a filter after the search): the requests are of its towns
+   * only (stage 10, part 9). Null — a direction whose towns are not known: nothing is looked into;
+   * a destination only narrows when its towns are known; undefined — any town.
+   */
+  async #townsOf(
+    query: SearchQuery,
+    place: { direction?: string | null; destination?: string | null },
+    plans: readonly SupplierPlan[],
+  ): Promise<Map<string, string[]> | null | undefined> {
+    const placeKey = placeKeyOf(place);
+    if (placeKey === '' || query.resorts.length > 0) return undefined;
+    const towns = await this.catalog.resortsOfPlace(await this.#placesSaid(placeKey), [...plans]);
+    if (towns.size > 0) return towns;
+    return (place.direction?.trim() ?? '') !== '' ? null : undefined;
+  }
+
+  /**
+   * The cheapest price of each date of departure near the AI's search `query` (stage 10, part 15:
+   * near-dates.ts): ONE request of each supplier that answered the search without a failure
+   * (`searched` — its statuses), by date (SAMO `PARTITION_PRICE=128`), over the window of
+   * nearWindow (`ask.days` around the customer's dates), the nights `ask.nights`, the stars, the
+   * budget and the party of the search, the meals named or else the supplier's meal groups of
+   * `ask.meals`, the towns of the direction (#townsOf); within what is left of the limit of
+   * requests but `ask.reserve`, at once and for NEAR_DATES_MS at most. A flight without seats is
+   * not asked for (`FREIGHT=1`), what cannot be sold is dropped; a row a date — its cheapest, the
+   * dates in order, with the requests made (none from the cache). Undefined — nothing was asked, or every request failed. Kept for
+   * `search.cacheMinutes`, unless a request failed.
+   */
+  async nearDates(
+    query: SearchQuery,
+    searched: readonly SearchSupplierStatus[],
+    ask: NearDatesAsk,
+  ): Promise<NearDatesResult | undefined> {
+    const [limit, cacheMinutes, rates] = await Promise.all([
+      this.settings.get('search.maxRequestsPerSearch'),
+      this.settings.get('search.cacheMinutes'),
+      this.settings.get('business.kgsRates'),
+    ]);
+    const today = dateIn(SEARCH_TIME_ZONE, new Date());
+    const window = nearWindow(
+      query.checkIn,
+      ask.days,
+      today,
+      addDays(today, SEARCH_MAX_DAYS_AHEAD),
+    );
+    if (window.from > window.to) return undefined;
+    const range: RequestRange = { checkIn: window, nights: ask.nights };
+    const meals = query.meals.length === 0 ? [...(ask.meals ?? [])].sort() : [];
+    const key = [
+      queryHash({ ...query, checkIn: window, nights: ask.nights }),
+      'near',
+      meals.join(','),
+      placeKeyOf(ask),
+    ].join('|');
+    const now = Date.now();
+    for (const [old, kept] of this.#nears) {
+      if (now - kept.at >= cacheMinutes * 60_000) this.#nears.delete(old);
+    }
+    const kept = this.#nears.get(key);
+    if (kept !== undefined) return { rows: kept.rows, requests: 0 };
+    const answered = new Set(
+      searched.filter((one) => one.outcome === 'ok').map((one) => one.supplier),
+    );
+    let spare = limit - searched.reduce((sum, one) => sum + one.requests, 0) - (ask.reserve ?? 0);
+    if (answered.size === 0 || spare <= 0) return undefined;
+    const match = await this.catalog.match(query, await this.suppliers.searchable());
+    if (match.kind !== 'matched') return undefined;
+    const towns = await this.#townsOf(query, ask, match.plans);
+    if (towns === null) return undefined;
+    const mealIds =
+      meals.length === 0 ? undefined : await this.catalog.mealIdsOfClasses(meals, match.plans);
+    const deadline = AbortSignal.timeout(Math.min(this.deadlineMs, NEAR_DATES_MS));
+    const asks: Promise<{ plan: SupplierPlan; offers: SupplierOffer[]; failed: boolean }>[] = [];
+    for (const found of match.plans) {
+      if (found.skipReason !== undefined || !answered.has(found.supplier.code)) continue;
+      if (spare <= 0) break;
+      let plan = found;
+      if (towns !== undefined) {
+        const ids = towns.get(found.supplier.id);
+        if (ids === undefined) continue;
+        plan = { ...plan, resortIds: ids };
+      }
+      if (mealIds !== undefined) {
+        // A supplier without the meal of the rule: its dates would be of another meal.
+        const ids = mealIds.get(found.supplier.id);
+        if (ids === undefined || ids.length === 0) continue;
+        plan = { ...plan, mealIds: ids };
+      }
+      spare -= 1;
+      asks.push(
+        this.#request(plan, query, range, deadline, undefined, false, false, true).then((got) => ({
+          plan,
+          offers: got.offers,
+          failed: got.error !== undefined,
+        })),
+      );
+    }
+    if (asks.length === 0) return undefined;
+    const answers = await Promise.all(asks);
+    const failed = answers.filter((one) => one.failed).length;
+    const sellable: OfferRecord[] = [];
+    for (const answer of answers) {
+      for (const offer of answer.offers) {
+        const record = toOfferRecord(offer, answer.plan.supplier.id, query, rates);
+        if (keepsOffer(offer, record, query, rates)) sellable.push(record);
+      }
+    }
+    sellable.sort(compareOffers);
+    const best = new Map<string, NearestDate>();
+    for (const record of sellable) {
+      if (record.checkIn < window.from || record.checkIn > window.to) continue;
+      if (best.has(record.checkIn)) continue;
+      best.set(record.checkIn, {
+        checkIn: record.checkIn,
+        nights: record.nights,
+        price: record.price,
+        currency: record.currency,
+        priceKgs: record.priceKgs ?? null,
+      });
+    }
+    const rows = [...best.values()].sort((one, other) => (one.checkIn < other.checkIn ? -1 : 1));
+    this.logger.info(
+      { requests: answers.length, failed, window, nights: ask.nights, dates: rows.length },
+      'near dates looked into',
+    );
+    if (failed === answers.length) return undefined;
+    if (cacheMinutes > 0 && failed === 0) this.#nears.set(key, { at: now, rows });
+    return { rows, requests: answers.length };
   }
 
   /** Page `page` of a search's offers; undefined when there is no such search. */
@@ -1540,4 +1683,10 @@ function statusOf(
     busy: failed.length > 0 && own.length === 0,
     skipReason: null,
   };
+}
+
+/** The place of a look (stage 10, parts 9 and 15): the direction chosen, else the destination. */
+function placeKeyOf(place: { direction?: string | null; destination?: string | null }): string {
+  const direction = place.direction?.trim() ?? '';
+  return direction !== '' ? direction : (place.destination?.trim() ?? '');
 }

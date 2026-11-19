@@ -69,6 +69,7 @@ const SEARCH = {
   direction: null,
   cheaper: false,
   rooms: null,
+  return_date: null,
 };
 
 const customer = (text: string, voice = false) => ({ author: 'customer' as const, text, voice });
@@ -132,6 +133,7 @@ describe('the turn of the test chat', () => {
     aiList: (_searchId, listed) => Promise.resolve([...listed]),
     countriesOfPlace: () => Promise.resolve([]),
     emptyLook: () => Promise.resolve({ noSeats: [], nearest: [] }),
+    nearDates: () => Promise.resolve(undefined),
     searchOffers: () => Promise.resolve([]),
   };
   const fakeOptions: Pick<SearchOptionsService, 'options'> = {

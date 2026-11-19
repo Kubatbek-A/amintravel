@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { EmptyLook } from '../../search/empty-look.js';
+import type { EmptyLook, NearestDate } from '../../search/empty-look.js';
 import {
   type AiModel,
   aiCostUsd,
@@ -70,6 +70,8 @@ import {
   aiDirectionOf,
   type AiSearchResponse,
   beforeNewYearOf,
+  type NearDatesAsk,
+  type NearDatesResult,
   type SearchOptions,
   SearchQueryError,
 } from '../../search/search.service.js';
@@ -185,7 +187,20 @@ export interface EvalDialogueMore {
    * seats and a week after them it has (`emptyLook`); else no reason is known.
    */
   emptyFrom?: { city: string; full: boolean };
+  /**
+   * Tours of this many nights only (stage 10, part 15: Kompas from Bishkek to Phu Quoc on the 5th of
+   * January sells 7 nights only): a search of other nights finds nothing; the near dates have the
+   * departures of the customer's first date and of two and four days after, of these nights.
+   */
+  tripNights?: number;
+  /** A date named exactly has a near date cheaper, three days after (stage 10, part 15). */
+  nearCheaper?: boolean;
 }
+
+/** What the near date of `nearCheaper` is cheaper by (stage 10, part 15): nobody could guess it. */
+export const EVAL_CHEAPER_BY = 143;
+/** The price of the first date of `tripNights` (stage 10, part 15): nobody could guess it. */
+export const EVAL_TRIP_PRICE = 1_233;
 
 /** The price of the nearest date with seats of a full flight (stage 10, part 9): nobody could guess it. */
 export const EVAL_NEAREST_PRICE = 1_187;
@@ -1068,6 +1083,66 @@ export class EvalWorld {
   }
 
   /**
+   * The cheapest price of each date near a search of the test dialogues (SearchService's
+   * `nearDates`, stage 10, part 15): of `tripNights` — the first date of the customer's and two and
+   * four days after, at EVAL_TRIP_PRICE and more, when the nights asked hold them; a date named
+   * exactly — two days before and three after it at the price of its cheapest offer and more, or
+   * less by EVAL_CHEAPER_BY (`nearCheaper`); a window — not to be had (the dates of the offers
+   * found, as before); nothing from a city of `emptyFrom` or a dialogue that finds nothing.
+   */
+  async nearDates(
+    query: SearchQuery,
+    searched: readonly SearchSupplierStatus[],
+    ask: NearDatesAsk,
+  ): Promise<NearDatesResult | undefined> {
+    const rows = await this.#nearRows(query, searched, ask);
+    return rows === undefined ? undefined : { rows, requests: 0 };
+  }
+
+  #nearRows(
+    query: SearchQuery,
+    _searched: readonly SearchSupplierStatus[],
+    ask: NearDatesAsk,
+  ): Promise<NearestDate[] | undefined> {
+    const dialogue = this.#active;
+    const more = dialogue?.more ?? {};
+    const day = query.checkIn.from;
+    const at = (days: number, price: number, nights: number): NearestDate => ({
+      checkIn: addDays(day, days),
+      nights,
+      price,
+      currency: 'USD',
+      priceKgs: null,
+    });
+    if (
+      dialogue?.supply !== 'found' ||
+      (more.emptyFrom !== undefined && sameLoosely(more.emptyFrom.city, query.departure))
+    ) {
+      return Promise.resolve([]);
+    }
+    const trip = more.tripNights;
+    if (trip !== undefined) {
+      if (ask.nights.from > trip || ask.nights.to < trip) return Promise.resolve([]);
+      return Promise.resolve([
+        at(0, EVAL_TRIP_PRICE, trip),
+        at(2, EVAL_TRIP_PRICE + 78, trip),
+        at(4, EVAL_TRIP_PRICE + 169, trip),
+      ]);
+    }
+    if (query.checkIn.from !== query.checkIn.to) return Promise.resolve(undefined);
+    const prices = [...this.#offers.values()]
+      .filter((offer) => offer.checkIn === day)
+      .map((offer) => offer.price);
+    const base = prices.length === 0 ? EVAL_TRIP_PRICE : Math.min(...prices);
+    const nights = ask.nights.from;
+    return Promise.resolve([
+      at(-2, base + 67, nights),
+      at(0, base, nights),
+      at(3, more.nearCheaper === true ? base - EVAL_CHEAPER_BY : base + 41, nights),
+    ]);
+  }
+
+  /**
    * The countries a place is in (SearchService's `countriesOfPlace`, stage 10, part 7): Hainan and
    * the resorts of the hotels of the world, by their countries; none of a country's own name.
    */
@@ -1247,7 +1322,11 @@ export class EvalWorld {
     const hotels: readonly EvalHotel[] =
       dialogue.supply !== 'found' ||
       emptyHere ||
-      (!sameName(query.country, EVAL_COUNTRY) && !elsewhere)
+      (!sameName(query.country, EVAL_COUNTRY) && !elsewhere) ||
+      // Tours of `tripNights` only (stage 10, part 15).
+      (dialogue.more.tripNights !== undefined &&
+        (query.nights.from > dialogue.more.tripNights ||
+          query.nights.to < dialogue.more.tripNights))
         ? []
         : [...sold, ...agencyOnly]
             .filter(
@@ -1267,7 +1346,13 @@ export class EvalWorld {
       const sold = this.#soldOn(dialogue, query, newYear);
       const made = this.#offer(
         { ...hotel, price: hotel.price + sold.extra },
-        { ...query, checkIn: { from: sold.date, to: sold.date } },
+        {
+          ...query,
+          checkIn: { from: sold.date, to: sold.date },
+          ...(dialogue.more.tripNights === undefined
+            ? {}
+            : { nights: { from: dialogue.more.tripNights, to: dialogue.more.tripNights } }),
+        },
         searchId,
         index + 1,
         now,

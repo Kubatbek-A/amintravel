@@ -90,6 +90,7 @@ const NEW_YEAR = {
   direction: 'Abu Dhabi',
   cheaper: true,
   rooms: null,
+  return_date: null,
 };
 
 /** The six directions of the UAE the search found (the answer of 19:30 and 19:38). */
@@ -142,6 +143,7 @@ function recording(answer: (query: SearchQuery, options: SearchOptions) => AiSea
     aiList: (_searchId, offers) => Promise.resolve([...offers]),
     countriesOfPlace: () => Promise.resolve([]),
     emptyLook: () => Promise.resolve({ noSeats: [], nearest: [] }),
+    nearDates: () => Promise.resolve(undefined),
     searchOffers: () => Promise.resolve([]),
   };
   return { search, asked };

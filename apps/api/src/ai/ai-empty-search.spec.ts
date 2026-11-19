@@ -140,6 +140,7 @@ const HAINAN = JSON.stringify({
   new_year: false,
   cheaper: false,
   rooms: null,
+  return_date: null,
 });
 
 describe('an empty search from the customer’s city (stage 10, part 9)', () => {
