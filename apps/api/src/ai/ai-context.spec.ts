@@ -140,6 +140,7 @@ describe('the context of a turn, assembled', () => {
     expect(AI_RULES).toContain('совсем не можешь — один вопрос');
     expect(AI_RULES).toContain('before_new_year');
     expect(AI_RULES).toContain('occasion_elsewhere');
+    expect(AI_RULES).toContain('Каникулы длиннее месяца (летние) — не must_include');
     // Stage 10, part 4: what is not on the customer's terms is said first.
     // Stage 10, part 9: said once — in the description of search_tours (stars_widened, meal_widened).
     expect(AI_RULES).not.toContain('stars_widened или meal_widened');
