@@ -105,7 +105,7 @@ describe('the levels of price of a list without a budget (stage 10, part 19)', (
     ]);
   });
 
-  it('takes every hotel of the agency that fits, the levels they lack from the others (the owner, 2026-11-19, point 7)', () => {
+  it('takes every hotel of the agency that fits, the levels they lack from the others, each level of the whole search (the owner, 2026-11-19, point 7; the final review)', () => {
     const hotels = [
       ...Array.from({ length: 9 }, (_, at) => offer(`O${at + 1}`, 1_000 + at * 100)),
       offer('X1', 1_500, { agency: 'listed' }),
@@ -113,32 +113,92 @@ describe('the levels of price of a list without a budget (stage 10, part 19)', (
       offer('X3', 2_600, { agency: 'listed' }),
     ];
 
+    // Twelve hotels by thirds: O1–O4 budget; O5, O6, X1, O7 middle; O8, O9, X2, X3 upper.
     expect(listOf(pickOffers(hotels, { ...LEVELS, agencyPlaces: 20 }))).toEqual([
-      ['O4', 'middle', 'more'],
-      ['X1', 'budget', 'agency_pick'],
-      ['O7', 'upper', 'more'],
-      ['X2', 'middle', 'agency_pick'],
+      ['O1', 'budget', 'cheapest'],
+      ['O5', 'middle', 'more'],
+      ['X1', 'middle', 'agency_pick'],
+      ['X2', 'upper', 'agency_pick'],
       ['X3', 'upper', 'agency_pick'],
     ]);
   });
 
-  it('takes of eight hotels of the agency one budget, two middle and two upper, the advised and the closer to the beach first', () => {
-    const hotels = Array.from({ length: 8 }, (_, at) =>
-      offer(`A${at + 1}`, 1_000 + at * 100, {
-        agency: at === 5 ? 'first' : 'listed',
-        beachLine: at === 1 ? 1 : null,
-      }),
-    );
+  it('keeps the cheapest of the search when two dear hotels of the agency fit: their level of the whole search, not among themselves (the final review)', () => {
+    const hotels = [
+      ...Array.from({ length: 30 }, (_, at) => offer(`o${at}`, 1_000 + at * 100)),
+      offer('A1', 3_500, { agency: 'listed' }),
+      offer('A2', 4_200, { agency: 'listed' }),
+    ];
 
-    const picked = pickOffers([offer('Cheap', 500), ...hotels], { ...LEVELS, agencyPlaces: 20 });
-
-    expect(listOf(picked)).toEqual([
-      ['A2', 'budget', 'agency_pick'],
-      ['A4', 'middle', 'agency_pick'],
-      ['A6', 'middle', 'agency_pick'],
-      ['A7', 'upper', 'agency_pick'],
-      ['A8', 'upper', 'agency_pick'],
+    // 32 hotels: o0–o10 budget, o11–o21 middle, the rest (A1, A2 too) upper.
+    expect(listOf(pickOffers(hotels, { ...LEVELS, agencyPlaces: 20 }))).toEqual([
+      ['o0', 'budget', 'cheapest'],
+      ['o11', 'middle', 'more'],
+      ['o12', 'middle', 'more'],
+      ['A1', 'upper', 'agency_pick'],
+      ['A2', 'upper', 'agency_pick'],
     ]);
+  });
+
+  it('takes five cheap hotels of the agency every one, each budget of the whole search (the owner: «давай все 5»)', () => {
+    const hotels = [
+      ...Array.from({ length: 10 }, (_, at) => offer(`O${at + 1}`, 1_000 + at * 100)),
+      ...Array.from({ length: 5 }, (_, at) =>
+        offer(`A${at + 1}`, 500 + at * 10, { agency: 'listed' }),
+      ),
+    ];
+
+    expect(listOf(pickOffers(hotels, { ...LEVELS, agencyPlaces: 20 }))).toEqual([
+      ['A1', 'budget', 'agency_pick'],
+      ['A2', 'budget', 'agency_pick'],
+      ['A3', 'budget', 'agency_pick'],
+      ['A4', 'budget', 'agency_pick'],
+      ['A5', 'budget', 'agency_pick'],
+    ]);
+  });
+
+  it('gives the free places of a level the agency overfills to the levels short, the budget first', () => {
+    const hotels = [
+      ...Array.from({ length: 9 }, (_, at) => offer(`O${at + 1}`, 1_000 + at * 100)),
+      ...Array.from({ length: 3 }, (_, at) =>
+        offer(`A${at + 1}`, 5_000 + at * 100, { agency: 'listed' }),
+      ),
+    ];
+
+    // Three upper hotels of the agency in two upper places: one budget, one middle.
+    expect(listOf(pickOffers(hotels, { ...LEVELS, agencyPlaces: 20 }))).toEqual([
+      ['O1', 'budget', 'cheapest'],
+      ['O5', 'middle', 'more'],
+      ['A1', 'upper', 'agency_pick'],
+      ['A2', 'upper', 'agency_pick'],
+      ['A3', 'upper', 'agency_pick'],
+    ]);
+  });
+
+  it('requires as cheapest the cheapest of the search, never a middle hotel (the final review)', () => {
+    const dear = [
+      ...Array.from({ length: 30 }, (_, at) => offer(`o${at}`, 1_000 + at * 100)),
+      offer('A1', 3_500, { agency: 'listed' }),
+      offer('A2', 4_200, { agency: 'listed' }),
+    ];
+    const required = (offers: PickCandidate[]) =>
+      Object.fromEntries(
+        pickCandidates(offers, { ...LEVELS, agencyPlaces: 20 }, 8)
+          .candidates.filter((one) => one.required !== null)
+          .map((one) => [one.offer.hotel, [one.required, one.level]]),
+      );
+
+    expect(required(dear)).toEqual({
+      o0: ['cheapest', 'budget'],
+      A1: ['agency_pick', 'upper'],
+      A2: ['agency_pick', 'upper'],
+    });
+    // The budget place is the agency's: no hotel of another level is required as the cheapest.
+    const cheapAgency = dear.map((one) => (one.hotel === 'A1' ? { ...one, price: 1_050 } : one));
+    expect(required(cheapAgency)).toEqual({
+      A1: ['agency_pick', 'budget'],
+      A2: ['agency_pick', 'upper'],
+    });
   });
 
   it('keeps the place of the family room of a party of four, in the level of its hotel', () => {
@@ -190,5 +250,21 @@ describe('the levels of price of a list without a budget (stage 10, part 19)', (
     expect(refuseChoice(ids('AEGIK'), candidates, 5, needed)).toBeNull();
     // Without the levels of the list — not checked.
     expect(refuseChoice(ids('ABEFG'), candidates, 5)).toBeNull();
+    // A level the customer's words leave out (the final review): every candidate of it put back or
+    // flying in the deep of the night — the choice is taken.
+    const excused = candidates.map((one) =>
+      one.level === 'upper'
+        ? {
+            ...one,
+            ...(one.offer.hotel === 'I' ? { putBack: 'no_window' as const } : {}),
+            nightFlight: one.offer.hotel !== 'I',
+          }
+        : one,
+    );
+    expect(refuseChoice(ids('ABEFG'), excused, 5, needed)).toBeNull();
+    const oneDay = excused.map((one) =>
+      one.offer.hotel === 'K' ? { ...one, nightFlight: false } : one,
+    );
+    expect(refuseChoice(ids('ABEFG'), oneDay, 5, needed)).toBe('levels');
   });
 });

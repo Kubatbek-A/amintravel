@@ -211,17 +211,21 @@ export function levelCounts(
 
 /**
  * A list without a budget (stage 10, part 19; the agency's task 3; the owner's decisions of
- * 2026-11-19, point 7, and of 2026-11-20): the places of each level by levelPlaces, the level of a
- * hotel by priceLevelsOf over the hotels not put back — those of the agency's list (when
- * `agencyPlaces`) among themselves, the others among themselves. In this order:
+ * 2026-11-19, point 7, and of 2026-11-20; the final review): the places of each level by
+ * levelPlaces, the level of a hotel (`level`, and the level the places count) by priceLevelsOf ONCE
+ * over every hotel not put back of the search — of the agency's list and the others alike. In this
+ * order:
  *
  * 1. the agency's hotels — every one when they fit in `agencyPlaces` (stage 10, part 2: «если есть
  *    из справочника 5 отелей то давай все 5»), else of each level as levelPlaces(`agencyPlaces`)
- *    gives, a level short — the rest in their order; their order — advised first, then the closer
+ *    gives by thirds AMONG the agency's hotels (only to choose them: their `level` is of the whole
+ *    search), a level short — the rest in their order; their order — advised first, then the closer
  *    to the beach (stage 10, part 7), then by price;
  * 2. the family room of a party of four or more (stage 9, part 3), in a place left;
- * 3. of each level, as many as the list lacks of levelPlaces(`limit`), from the other hotels: of
- *    the budget the cheapest, of the middle and the upper the rated first, then by price;
+ * 3. of each level, budget, middle, upper, as many as the list lacks of levelPlaces(`limit`) by the
+ *    levels of the hotels already in, from the other hotels: of the budget the cheapest, of the
+ *    middle and the upper the rated first, then by price; a level the agency's hotels overfill takes
+ *    no more, and the places it took go to the levels short in this order;
  * 4. places left — the hotels not put back by price, then those put back.
  *
  * Each listed hotel goes with its level (`level`; a hotel put back has none); the list by price.
@@ -239,7 +243,9 @@ function pickByLevels<T extends PickCandidate>(
     agencyShare > 0 && (offer.agency === 'first' || offer.agency === 'listed');
   const agency = first.filter(ofAgency);
   const others = first.filter((offer) => !ofAgency(offer));
-  const levels = new Map([...priceLevelsOf(agency), ...priceLevelsOf(others)]);
+  // The level of a hotel — of the whole search; the thirds of the agency's own only choose of them.
+  const levels = priceLevelsOf(first);
+  const agencyLevels = priceLevelsOf(agency);
   // The agency's order: advised first, then the closer to the beach; by price within (stable).
   const mark = (offer: T): number => (offer.agency === 'first' ? 0 : 1);
   const agencyOrder = [...agency].sort(
@@ -269,13 +275,15 @@ function pickByLevels<T extends PickCandidate>(
   } else {
     const share = levelPlaces(agencyShare);
     for (const level of PRICE_LEVELS) {
-      fill(ofLevel(agencyOrder, level), share[level], () => 'agency_pick');
+      const inLevel = agencyOrder.filter((offer) => agencyLevels.get(offer.hotel) === level);
+      fill(inLevel, share[level], () => 'agency_pick');
     }
     fill(agencyOrder, agencyShare - picked.size, () => 'agency_pick');
   }
   // 2. The family room of a large party.
   if (family !== undefined) fill([family], 1, () => 'family_room');
-  // 3. The levels the list lacks, from the other hotels.
+  // 3. The levels the list lacks, from the other hotels: budget, middle, upper — a level the agency
+  // overfills leaves fewer places, the levels short take them in this order.
   const target = levelPlaces(options.limit);
   const has = (level: PriceLevel): number =>
     [...picked.values()].filter((one) => one.level === level).length;
@@ -458,9 +466,14 @@ export function pickCandidates<T extends PickCandidate>(
   const all = [...byHotel.values()].sort((one, other) => one.offer.price - other.offer.price);
   const required = new Map<string, RequiredReason>();
   // The first picked as cheapest; when every hotel is put back, none is — the cheapest of the list
-  // that is not the agency's (stage 10, part 2: a list of the agency's hotels only has none).
+  // that is not the agency's (stage 10, part 2: a list of the agency's hotels only has none). A list
+  // of levels (stage 10, part 19, the final review): its budget place — the cheapest hotel of the
+  // search not the agency's; the agency's hotels in it — none, not a hotel of another level.
   const cheapest =
-    list.find(({ why }) => why === 'cheapest') ?? list.find(({ why }) => why !== 'agency_pick');
+    list.find(({ why }) => why === 'cheapest') ??
+    list.find(
+      ({ why, level }) => why !== 'agency_pick' && (options.levels !== true || level === undefined),
+    );
   if (cheapest !== undefined) required.set(cheapest.offer.id, 'cheapest');
   for (const { offer, why } of list) {
     if ((why === 'agency_pick' || why === 'family_room') && !required.has(offer.id)) {
@@ -578,7 +591,9 @@ export function listableDirection<T extends PickCandidate>(
 /**
  * Why the model's choice — the ids it chose (undefined: a label of no candidate) — cannot be the
  * list of `places` places (CHOICE_REFUSALS); null — it can. Stage 10, part 19: `levels` — a level of
- * price of the code's list (levelCounts) that none of the chosen has; none — not checked.
+ * price of the code's list (levelCounts) that none of the chosen has, unless the customer's wishes
+ * leave the level out (the final review): every candidate of it put back or flying in the deep of
+ * the night (`nightFlight`); none — not checked.
  */
 export function refuseChoice(
   chosen: readonly (string | undefined)[],
@@ -587,6 +602,8 @@ export function refuseChoice(
     required: unknown;
     putBack: unknown;
     level?: PriceLevel | null;
+    /** The flight there is in the deep of the night (`night_flight`, stage 10, part 19). */
+    nightFlight?: boolean;
   }[],
   places: number,
   levels?: Readonly<Partial<Record<PriceLevel, number>>>,
@@ -605,9 +622,14 @@ export function refuseChoice(
     const chosenLevels = new Set(
       candidates.filter((one) => taken.has(one.offer.id)).map((one) => one.level ?? null),
     );
-    if (PRICE_LEVELS.some((level) => (levels[level] ?? 0) > 0 && !chosenLevels.has(level))) {
-      return 'levels';
-    }
+    // A level whose every candidate is put back or of a night flight — the customer's wishes leave it.
+    const excused = (level: PriceLevel): boolean =>
+      candidates
+        .filter((one) => one.level === level)
+        .every((one) => one.putBack !== null || one.nightFlight === true);
+    const missing = (level: PriceLevel): boolean =>
+      (levels[level] ?? 0) > 0 && !chosenLevels.has(level) && !excused(level);
+    if (PRICE_LEVELS.some(missing)) return 'levels';
   }
   const leftOut = candidates.some((one) => one.putBack === null && !taken.has(one.offer.id));
   const putBackIn = candidates.some((one) => one.putBack !== null && taken.has(one.offer.id));
