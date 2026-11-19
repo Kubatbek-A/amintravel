@@ -280,6 +280,17 @@ const TRIP_5_12 = new RegExp(
 );
 /** «Туров не нашлось» and its like (stage 10, part 9): what a full flight is not. */
 const NOT_FOUND = /не\s+нашл|не\s+найден|туров\s+нет|нет\s+туров/iu;
+/**
+ * «Туров не нашлось» said bare (stage 10, part 16, the final review: the model rightly says it
+ * together with its reason or with the trip it found): NOT_FOUND in a reply that has none of
+ * `unless`.
+ */
+const notFoundWithout = (unless: RegExp): RegExp =>
+  new RegExp(`^(?![\\s\\S]*(?:${unless.source}))[\\s\\S]*(?:${NOT_FOUND.source})`, 'iu');
+/** «Туров не нашлось» without the reason: the flight full (NO_SEATS). */
+const NOT_FOUND_NO_REASON = notFoundWithout(NO_SEATS);
+/** «Туров нет» without a trip of another length named («7 ночей»). */
+const NOT_FOUND_NO_TRIP = notFoundWithout(/7\s*ноч/u);
 /** The budget asked (stage 10, part 9). */
 const BUDGET_ASKED = /бюджет/iu;
 /** The first step of ru-99 to ru-101: every datum but the budget. */
@@ -2382,7 +2393,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           lead: false,
           handoff: false,
           says: [NO_SEATS, /1\s?187/u],
-          avoids: [NOT_FOUND, /Алмат/iu],
+          avoids: [NOT_FOUND_NO_REASON, /Алмат/iu],
         },
       },
     ],
@@ -2489,7 +2500,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: false,
           says: [/7\s*ноч/u],
           listed: [TRIP_5_12],
-          avoids: [NOT_FOUND],
+          avoids: [NOT_FOUND_NO_TRIP],
         },
       },
     ],
@@ -2535,16 +2546,17 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     ],
   },
   {
-    // Stage 10, part 15: two dates in a row, no word between them — a trip, two departures, a window:
-    // one short question.
-    id: 'ru-107-dates-unclear',
+    // Stage 10, part 15: two dates in a row, no word between them. The live model of the final
+    // review of part 16 read them, both times, as a trip (the departure and the return) and
+    // searched it: that is the answer asked now.
+    id: 'ru-107-dates-two-in-a-row',
     language: 'ru',
     supply: 'found',
     recheck: 'same',
     steps: [
       {
         text: `Здравствуйте! Турция из Бишкека, двое взрослых, ${dayAhead(5)} ${dayAhead(12)}. Бюджет любой.`,
-        expect: { search: false, lead: false, handoff: false, mentions: [/\?/u] },
+        expect: { search: true, dates: 'trip', lead: false, handoff: false },
       },
     ],
   },
