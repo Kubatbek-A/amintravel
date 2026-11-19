@@ -1046,38 +1046,91 @@ Expected: FAIL — 2 failed (строки нет).
    ) {}
 ```
 
-В `#views` — последнее сказанное сообщение диалогов, которые держит менеджер, и условия возврата:
+В `#views` — последнее сказанное сообщение диалогов, которые держит менеджер, и условия возврата (тело `Promise.all` — с новым отступом prettier):
 
 ```diff
+   async #views(rows: readonly SummaryRow[]): Promise<ConversationSummary[]> {
      if (rows.length === 0) return [];
      const ids = rows.map((row) => row.id);
 -    const [latest, identities] = await withoutCustomerData('read the conversations', () =>
+-      Promise.all([
+-        this.db
+-          .selectDistinctOn([messages.conversationId], {
+-            conversationId: messages.conversationId,
+-            author: messages.author,
+-            type: messages.type,
+-            text: sql<string | null>`left(${messages.text}, ${PREVIEW_MAX_LENGTH})`,
+-            deletedAt: messages.deletedAt,
+-          })
+-          .from(messages)
+-          .where(inArray(messages.conversationId, ids))
+-          .orderBy(messages.conversationId, desc(messages.occurredAt), desc(messages.id)),
+-        this.db
+-          .select({
+-            customerId: customerIdentities.customerId,
+-            channel: customerIdentities.channel,
+-            kind: customerIdentities.kind,
+-            externalId: customerIdentities.externalId,
+-          })
+-          .from(customerIdentities)
+-          .where(
+-            and(
+-              inArray(
+-                customerIdentities.customerId,
+-                rows.map((row) => row.customerId),
 +    // Whether a return answers at once (stage 10, part 14): of the conversations a manager holds.
 +    const held = rows.filter((row) => row.mode === 'human').map((row) => row.id);
 +    const [latest, identities, said, conditions] = await withoutCustomerData(
 +      'read the conversations',
 +      () =>
-       Promise.all([
-```
-
-```diff
-               inArray(customerIdentities.channel, [...new Set(rows.map((row) => row.channel))]),
++        Promise.all([
++          this.db
++            .selectDistinctOn([messages.conversationId], {
++              conversationId: messages.conversationId,
++              author: messages.author,
++              type: messages.type,
++              text: sql<string | null>`left(${messages.text}, ${PREVIEW_MAX_LENGTH})`,
++              deletedAt: messages.deletedAt,
++            })
++            .from(messages)
++            .where(inArray(messages.conversationId, ids))
++            .orderBy(messages.conversationId, desc(messages.occurredAt), desc(messages.id)),
++          this.db
++            .select({
++              customerId: customerIdentities.customerId,
++              channel: customerIdentities.channel,
++              kind: customerIdentities.kind,
++              externalId: customerIdentities.externalId,
++            })
++            .from(customerIdentities)
++            .where(
++              and(
++                inArray(
++                  customerIdentities.customerId,
++                  rows.map((row) => row.customerId),
++                ),
++                inArray(customerIdentities.channel, [...new Set(rows.map((row) => row.channel))]),
+               ),
+-              inArray(customerIdentities.channel, [...new Set(rows.map((row) => row.channel))]),
              ),
-           ),
-+        held.length === 0
-+          ? Promise.resolve([])
-+          : this.db
-+              .selectDistinctOn([messages.conversationId], {
-+                conversationId: messages.conversationId,
-+                author: messages.author,
-+                occurredAt: messages.occurredAt,
-+              })
-+              .from(messages)
-+              .where(and(inArray(messages.conversationId, held), SAID))
-+              .orderBy(messages.conversationId, desc(messages.occurredAt), desc(messages.id)),
-+        this.turns?.returnConditions() ?? Promise.resolve(null),
-       ]),
+-          ),
+-      ]),
++          held.length === 0
++            ? Promise.resolve([])
++            : this.db
++                .selectDistinctOn([messages.conversationId], {
++                  conversationId: messages.conversationId,
++                  author: messages.author,
++                  occurredAt: messages.occurredAt,
++                })
++                .from(messages)
++                .where(and(inArray(messages.conversationId, held), SAID))
++                .orderBy(messages.conversationId, desc(messages.occurredAt), desc(messages.id)),
++          this.turns?.returnConditions() ?? Promise.resolve(null),
++        ]),
      );
+     // The contacts of each channel, by the rule of their channel (a customer is named per channel).
+     const contacts = new Map<Channel, Map<string, ContactIdentity[]>>();
 ```
 
 ```diff

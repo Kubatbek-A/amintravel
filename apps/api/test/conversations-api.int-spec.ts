@@ -198,6 +198,7 @@ describe('the conversations of the admin panel', () => {
     const entries = (await list()).conversations;
 
     expect(entries.find((entry) => entry.id === listed.id)).toEqual({
+      aiAnswersOnReturn: false,
       id: listed.id,
       channel: 'whatsapp',
       customer: {

@@ -44,6 +44,7 @@ export const conversation = (
   lastMessageAt: AT,
   lastMessage: { author: 'customer', type: 'text', text: 'Хочу в Турцию', deleted: false },
   listed: true,
+  aiAnswersOnReturn: false,
   ...overrides,
 });
 

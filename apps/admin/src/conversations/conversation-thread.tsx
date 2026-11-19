@@ -379,6 +379,15 @@ export function ConversationThread({
         </Group>
       </Group>
       <Box pt={6} style={{ flex: '0 0 auto' }}>
+        {actions.includes('return-to-ai') && (
+          <Text size="xs" c="dimmed" ta="right" mb={6}>
+            {t(
+              current.aiAnswersOnReturn
+                ? 'conversations.conversation.returnHint.now'
+                : 'conversations.conversation.returnHint.later',
+            )}
+          </Text>
+        )}
         {action.error && action.variables !== 'read' && (
           <Notice color="red" role="alert" onDismiss={() => action.reset()}>
             {conversationsErrorMessage(action.error, t)}

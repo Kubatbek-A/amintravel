@@ -321,6 +321,30 @@ describe('the «Диалоги» section', () => {
     expect(screen.queryByRole('menuitem', { name: 'Закрыть диалог' })).not.toBeInTheDocument();
   });
 
+  it('says under «Вернуть AI» whether the AI answers at once (stage 10, part 14)', async () => {
+    const api = signedIn();
+    const held = { mode: 'human' as const, assignedManager: { id: STAFF.id, name: 'Анна' } };
+    withConversation(api, conversation({ ...held, aiAnswersOnReturn: true }), [message()]);
+    renderApp(`/conversations/${ID}`);
+
+    expect(
+      await screen.findByText('Если вернуть AI, он сразу ответит на последние сообщения клиента.'),
+    ).toBeInTheDocument();
+  });
+
+  it('says the AI waits for the customer’s next message when it would not answer at once', async () => {
+    const api = signedIn();
+    const held = { mode: 'human' as const, assignedManager: { id: STAFF.id, name: 'Анна' } };
+    withConversation(api, conversation(held), [message()]);
+    renderApp(`/conversations/${ID}`);
+
+    expect(
+      await screen.findByText(
+        'Если вернуть AI, сразу он не ответит — только на следующее сообщение клиента.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('says a conversation is not there', async () => {
     const api = signedIn();
     api.on('GET', `/conversations/${ID}`, {
