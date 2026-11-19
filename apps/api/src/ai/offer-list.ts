@@ -342,9 +342,7 @@ function alikeRooms(offers: readonly ListedOffer[]): AlikeRooms | undefined {
   if (first === undefined) return undefined;
   return all.every(
     (one) =>
-      one !== undefined &&
-      one.count === first.count &&
-      partyKey(one.room) === partyKey(first.room),
+      one !== undefined && one.count === first.count && partyKey(one.room) === partyKey(first.room),
   )
     ? first
     : undefined;
@@ -628,9 +626,7 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
     alike === undefined
       ? partyWords(first.adults, first.childrenAges)
       : `${alikeWords(alike)}, ${roomsNeeded(alike).toLowerCase()}`;
-  const head = [where, party]
-    .filter((part) => part !== '')
-    .join(', ');
+  const head = [where, party].filter((part) => part !== '').join(', ');
   const airline = common(raws.map((raw) => airlineOf(raw.tour)));
   const flightClass = common(raws.map((raw) => flightClassWords(raw.flightClass)));
   const flight = [airline, flightClass].filter((part) => part !== undefined).join(', ');

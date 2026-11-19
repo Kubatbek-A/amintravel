@@ -919,10 +919,7 @@ describe('the list of rooms alike (stage 10, part 18)', () => {
     currency: 'USD',
     priceKgs: null,
   });
-  const alike = (
-    extra: Partial<ListedOffer>,
-    parts: ReturnType<typeof room>[],
-  ): ListedOffer =>
+  const alike = (extra: Partial<ListedOffer>, parts: ReturnType<typeof room>[]): ListedOffer =>
     offer({
       adults: parts.reduce((sum, part) => sum + part.adults, 0),
       childrenAges: parts.flatMap((part) => part.childrenAges),
@@ -933,10 +930,11 @@ describe('the list of rooms alike (stage 10, part 18)', () => {
     });
   const three = [
     alike({}, [room('a', 1_000), room('a', 1_000), room('a', 1_000)]),
-    alike(
-      { id: 'tianze', index: 2, hotelName: 'TIANZE BEACH RESORT*', resortName: 'Санья бэй' },
-      [room('b', 1_200), room('b', 1_200), room('b', 1_200)],
-    ),
+    alike({ id: 'tianze', index: 2, hotelName: 'TIANZE BEACH RESORT*', resortName: 'Санья бэй' }, [
+      room('b', 1_200),
+      room('b', 1_200),
+      room('b', 1_200),
+    ]),
   ];
 
   it('says whom the price of one room is for', () => {
@@ -989,7 +987,9 @@ describe('the list of rooms alike (stage 10, part 18)', () => {
       place: 'хайнань',
       departure: 'Алматы',
     });
-    expect(text).toContain('👫 цена за один номер на 2 взрослых и ребёнка 7 лет\nНомеров нужно: 2\n');
+    expect(text).toContain(
+      '👫 цена за один номер на 2 взрослых и ребёнка 7 лет\nНомеров нужно: 2\n',
+    );
     expect(text).toContain('\n1 500 USD');
     expect(text).not.toContain('🛏');
     expect(text).not.toContain('Всего за');
