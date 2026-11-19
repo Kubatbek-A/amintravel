@@ -63,14 +63,16 @@ export function queryHash(
   query: SearchQuery,
   hotel?: { key: string; windows?: readonly DateWindow[] },
   agency = false,
-  newYear = false,
+  newYear: boolean | DateWindow = false,
 ): string {
   const normalized = normalizeQuery(query);
   const canonical = JSON.stringify([
     // The AI's search that asks for the hotels of the agency's list apart (stage 10, part 2).
     ...(agency ? ['agency'] : []),
     // The AI's search «на Новый год»: its windows are not those of the same request (part 3).
-    ...(newYear ? ['new_year'] : []),
+    // Stage 10, part 16: the days of an occasion (`search_tours.must_include`).
+    ...(newYear === true ? ['new_year'] : []),
+    ...(typeof newYear === 'object' ? ['occasion', newYear.from, newYear.to] : []),
     // The search of one hotel (stage 9, part 1) is a search of its own: never the cache of another.
     ...(hotel === undefined
       ? []
@@ -132,31 +134,137 @@ export function canSpanNewYear(range: DateWindow, nights: { to: number }): boole
   return range.from <= eve && range.to >= addDays(eve, 1 - nights.to);
 }
 
+/** The days a trip «на Новый год» holds (`search_tours.new_year`): the 31st of December of `from`'s year. */
+export function newYearDays(from: string): DateWindow {
+  const eve = `${from.slice(0, 4)}-12-31`;
+  return { from: eve, to: eve };
+}
+
 /**
- * The windows of the dates of the AI's search «на Новый год» (stage 10, part 3; the owner's dialogue
- * of 2026-11-18: 24–31.12 for 6–8 nights listed the cheapest offer of each hotel — the departures of
- * the 24th and the 25th for 6 nights, back before the holiday). A page holds the cheapest offer of
- * each hotel of a window, so the departures whose every stay of the nights asked holds the night of
- * the 31st — from the 1st of January less `nights.from` to the 31st — are a window of their own;
- * the days before them are another when `count` allows two (their cheapest is the price «до
- * праздника»). Departures after the 31st never hold the New Year: not asked. Undefined — the range
- * has no such departure: it is searched as it is.
+ * Whether a trip that departs on `checkIn` for `nights` nights holds the days of an occasion
+ * (`search_tours.must_include`, stage 10, part 16): as many of its days are nights of the trip as a
+ * trip of these nights can hold — every one, when the occasion is no longer than the trip; when it
+ * is longer, every night of the trip is one of its days. A day is in the trip when its night is
+ * (the New Year: the 31st falls in [the departure, the return); a return on the day is the day at
+ * home), so `newYearDays` gives spansNewYear.
+ */
+export function holdsOccasion(checkIn: string, nights: number, days: DateWindow): boolean {
+  const last = addDays(checkIn, nights - 1);
+  const from = checkIn > days.from ? checkIn : days.from;
+  const to = last < days.to ? last : days.to;
+  const held = from > to ? 0 : daysBetween(from, to) + 1;
+  return held === Math.min(nights, daysBetween(days.from, days.to) + 1);
+}
+
+/**
+ * The departures that hold `days` (holdsOccasion) for some of `nights` (`any`) and for each of them
+ * (`every`: never empty — the first day of the occasion at least).
+ */
+export function occasionDepartures(
+  days: DateWindow,
+  nights: { from: number; to: number },
+): { any: DateWindow; every: DateWindow } {
+  const length = daysBetween(days.from, days.to) + 1;
+  // A trip no shorter than the occasion departs from its last day less the nights to its first day;
+  // a shorter one — from its first day to its last day less the nights.
+  const lastFor = (count: number): string => addDays(days.to, 1 - count);
+  return {
+    any: {
+      from: nights.to >= length ? lastFor(nights.to) : days.from,
+      to: nights.from < length ? lastFor(nights.from) : days.from,
+    },
+    every: {
+      from: nights.from >= length ? lastFor(nights.from) : days.from,
+      to: nights.to < length ? lastFor(nights.to) : days.from,
+    },
+  };
+}
+
+/** Whether a departure of `range` for some of `nights` holds `days` (stage 10, part 16). */
+export function canHoldOccasion(
+  range: DateWindow,
+  nights: { from: number; to: number },
+  days: DateWindow,
+): boolean {
+  const { any } = occasionDepartures(days, nights);
+  return range.from <= any.to && range.to >= any.from;
+}
+
+/**
+ * The windows of the dates of the AI's search of an occasion (stage 10, part 3 — the New Year; part
+ * 16 — any days, `search_tours.must_include`), in date order. A page holds the cheapest offer of each
+ * hotel of a window (the owner's dialogue of 2026-11-18: 24–31.12 for 6–8 nights listed the
+ * departures of the 24th and the 25th for 6 nights, back before the holiday), so the departures that
+ * hold the occasion for every number of nights asked are a window of their own (`inTrip`; none of
+ * them in the range — those that hold it for some); the days before them are another when `count`
+ * allows two, the days after them — when it allows three (their cheapest is the price «без
+ * события»). Undefined — the range has no departure that holds it: it is searched as it is.
+ */
+export function occasionWindows(
+  range: DateWindow,
+  nights: { from: number; to: number },
+  days: DateWindow,
+  count: number,
+): { windows: DateWindow[]; inTrip: DateWindow } | undefined {
+  const clip = (window: DateWindow): DateWindow | undefined => {
+    const from = range.from > window.from ? range.from : window.from;
+    const to = range.to < window.to ? range.to : window.to;
+    return from > to ? undefined : { from, to };
+  };
+  const departures = occasionDepartures(days, nights);
+  const inTrip = clip(departures.every) ?? clip(departures.any);
+  if (inTrip === undefined) return undefined;
+  const windows = [inTrip];
+  if (count >= 2 && range.from < inTrip.from) {
+    windows.unshift({ from: range.from, to: addDays(inTrip.from, -1) });
+  }
+  if (count >= 3 && range.to > inTrip.to) {
+    windows.push({ from: addDays(inTrip.to, 1), to: range.to });
+  }
+  return { windows, inTrip };
+}
+
+/**
+ * The windows of the dates of the AI's search «на Новый год» (stage 10, part 3): occasionWindows of
+ * the 31st of December, every stay of `nights.from` nights or more, before it at most.
  */
 export function newYearWindows(
   range: DateWindow,
   nights: { from: number },
   count: number,
 ): DateWindow[] | undefined {
-  const eve = `${range.from.slice(0, 4)}-12-31`;
-  const first = addDays(eve, 1 - nights.from);
-  const from = range.from > first ? range.from : first;
-  const to = range.to < eve ? range.to : eve;
-  if (from > to) return undefined;
-  const inTrip = { from, to };
-  return count >= 2 && range.from < from
-    ? [{ from: range.from, to: addDays(from, -1) }, inTrip]
-    : [inTrip];
+  const at = { from: nights.from, to: nights.from };
+  return occasionWindows(range, at, newYearDays(range.from), Math.min(count, 2))?.windows;
 }
+
+/**
+ * The departure dates searched for an occasion when the customer named no dates of the trip (stage
+ * 10, part 16): those that hold it (occasionDepartures `any`) and up to MARGIN_DAYS before and after
+ * them — the nearest departures without it, when none holds it — within SEARCH_RANGE_DAYS, never
+ * before `today`. Undefined — no departure that holds it is after `today`.
+ */
+export function occasionRange(
+  days: DateWindow,
+  nights: { from: number; to: number },
+  today: string,
+): DateWindow | undefined {
+  const { any } = occasionDepartures(days, nights);
+  const from = any.from > today ? any.from : today;
+  if (from > any.to) return undefined;
+  const margin = Math.max(
+    0,
+    Math.min(OCCASION_MARGIN_DAYS, Math.floor((OCCASION_RANGE_DAYS - daysBetween(from, any.to)) / 2)),
+  );
+  const before = addDays(from, -margin);
+  return { from: before > today ? before : today, to: addDays(any.to, margin) };
+}
+
+/** The days before and after the departures of an occasion its search looks at (occasionRange). */
+export const OCCASION_MARGIN_DAYS = 7;
+/** The days between the first and the last departure of a search (`check_in_to` — 30 at most). */
+export const OCCASION_RANGE_DAYS = 30;
+/** The days an occasion of `search_tours.must_include` has at most. */
+export const OCCASION_MAX_DAYS = 31;
 
 /** Departure dates, both ends included. */
 export interface DateWindow {
