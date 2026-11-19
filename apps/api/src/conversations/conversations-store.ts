@@ -14,7 +14,12 @@ import {
 } from '../db/schema.js';
 import { AiTurnSchedule, type TurnPace } from './ai-turn-schedule.js';
 import { ContactPolicy, type ContactIdentity } from './contact-policy.js';
-import { cancelHandoffReplies, cancelQueuedAiReplies, modeBefore } from './conversation-modes.js';
+import {
+  cancelHandoffReplies,
+  cancelQueuedAiReplies,
+  handToManagers,
+  modeBefore,
+} from './conversation-modes.js';
 import { withoutCustomerData } from './data-error.js';
 import { lockIdentities } from './identity-locks.js';
 import { addModeNote } from './system-notes.js';
@@ -160,10 +165,22 @@ export class ConversationsStore {
     const late = 'late' in message && message.late === true;
     const pace: TurnPace | null =
       from === 'customer' && !late && this.turns !== undefined ? await this.turns.pace() : null;
+    // The list of the regular customers (stage 10, part 20): read before the transaction too.
+    const regular = await this.policy.regular(message.channel, message.identities);
     return withoutCustomerData('store a message', () =>
       withTransaction(this.pool, async (tx) => {
         const { customerId, otherCustomers } = await this.#customerOf(tx, message);
-        const conversation = await this.#conversationOf(tx, message, customerId, from);
+        const aiOff = await this.#aiOff(
+          tx,
+          customerId,
+          regular || (await this.#knownRegular(tx, message.channel, customerId)),
+        );
+        const conversation = await this.#conversationOf(tx, message, customerId, from, aiOff);
+        // The AI does not answer the customer (stage 10, part 20): a conversation of the AI goes to
+        // the managers — marked by the list now, or meanwhile; no turn is set below.
+        if (aiOff && (await handToManagers(tx, conversation, null))) {
+          await addModeNote(tx, conversation, { reason: 'ai_off', managerId: null });
+        }
         const replyToId =
           message.replyTo === undefined
             ? null
@@ -395,14 +412,59 @@ export class ConversationsStore {
   }
 
   /**
+   * Whether a number the customer is already known by (`customers.phone`, the identities of the
+   * kind `phone`) is in the list of the regular customers: a message that came with a LID alone
+   * names no number itself.
+   */
+  async #knownRegular(tx: Tx, channel: Channel, customerId: string): Promise<boolean> {
+    if (channel !== 'whatsapp') return false;
+    const known: ContactIdentity[] = (
+      await tx
+        .select({ externalId: customerIdentities.externalId })
+        .from(customerIdentities)
+        .where(
+          and(eq(customerIdentities.customerId, customerId), eq(customerIdentities.kind, 'phone')),
+        )
+    ).map((row) => ({ kind: 'phone', externalId: row.externalId }));
+    const [customer] = await tx
+      .select({ phone: customers.phone })
+      .from(customers)
+      .where(eq(customers.id, customerId));
+    if (customer?.phone != null) known.push({ kind: 'phone', externalId: customer.phone });
+    return known.length > 0 && (await this.policy.regular(channel, known, tx));
+  }
+
+  /**
+   * Whether the AI does not answer the customer (`customers.ai_off`, stage 10, part 20). A number
+   * of `whatsapp.regularNumbers` (`listed`) marks the customer first — at the first message, or at
+   * the next one after the number was added; the mark a manager cleared comes back so while the
+   * number stays listed.
+   */
+  async #aiOff(tx: Tx, customerId: string, listed: boolean): Promise<boolean> {
+    if (listed) {
+      await tx
+        .update(customers)
+        .set({ aiOff: true, updatedAt: sql`now()` })
+        .where(and(eq(customers.id, customerId), eq(customers.aiOff, false)));
+    }
+    const [row] = await tx
+      .select({ aiOff: customers.aiOff })
+      .from(customers)
+      .where(eq(customers.id, customerId));
+    return row?.aiOff === true;
+  }
+
+  /**
    * The conversation with the customer in the channel, or a new one — the AI's, unless the contact
-   * is preexisting or a manager starts it from the phone; locked until the commit.
+   * is preexisting, the AI does not answer the customer (`aiOff`, stage 10, part 20) or a manager
+   * starts it from the phone; locked until the commit.
    */
   async #conversationOf(
     tx: Tx,
     message: InboundMessage | PhoneMessage,
     customerId: string,
     from: 'customer' | 'phone',
+    aiOff: boolean,
   ): Promise<string> {
     const preexisting = 'preexisting' in message && message.preexisting === true;
     await tx
@@ -410,7 +472,7 @@ export class ConversationsStore {
       .values({
         customerId,
         channel: message.channel,
-        mode: preexisting || from === 'phone' ? 'human' : 'ai',
+        mode: preexisting || aiOff || from === 'phone' ? 'human' : 'ai',
         preexisting,
       })
       .onConflictDoNothing({ target: [conversations.customerId, conversations.channel] });

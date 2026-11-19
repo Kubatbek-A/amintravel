@@ -27,11 +27,16 @@ export type AiHandoff =
 /**
  * A change of who answers a conversation, as its note tells it: the AI handing it over, a manager
  * taking it (`taken`), giving it back to the AI (`returned`) or answering in the panel
- * (`manager_reply`), a message from the phone (`phone`).
+ * (`manager_reply`), a message from the phone (`phone`); «AI не отвечает этому клиенту» set
+ * (`ai_off`: by a manager, or — `managerId` null — by the list of the regular customers, a merge, a
+ * turn that found it) or cleared (`ai_on`) — stage 10, part 20.
  */
 export type ModeChange =
   | AiHandoff
-  | { reason: 'taken' | 'returned' | 'manager_reply'; managerId: string | null }
+  | {
+      reason: 'taken' | 'returned' | 'manager_reply' | 'ai_off' | 'ai_on';
+      managerId: string | null;
+    }
   | { reason: 'phone' };
 
 const TOPICS: Record<HandoffTopic, string> = {
@@ -64,6 +69,12 @@ export function noteText(change: ModeChange, managerName: string | null): string
       return `${manager} ответил клиенту — диалог передан менеджеру.`;
     case 'phone':
       return 'Ответ с телефона — диалог передан менеджеру.';
+    case 'ai_off':
+      return managerName === null
+        ? 'AI не отвечает этому клиенту — диалог передан менеджерам.'
+        : `${manager} отметил: AI не отвечает этому клиенту — диалог ведут менеджеры.`;
+    case 'ai_on':
+      return `${manager} снял отметку «AI не отвечает этому клиенту»: диалог остаётся у менеджеров, «Вернуть AI» снова доступна.`;
   }
 }
 

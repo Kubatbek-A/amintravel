@@ -25,6 +25,7 @@ export const customerCard = (overrides: Partial<CustomerCard> = {}): CustomerCar
   customer: conversation().customer,
   source: null,
   sourceNote: null,
+  aiOff: false,
   tags: [],
   notes: [],
   conversations: [

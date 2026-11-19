@@ -70,6 +70,26 @@ describe('the card of a customer', () => {
     expect(screen.getByText('Перезвонить завтра')).toBeInTheDocument();
   });
 
+  it('lets a manager mark that the AI does not answer the customer, and clear it (stage 10, part 20)', async () => {
+    const api = signedIn(STAFF);
+    withCustomer(api);
+    api.on('PATCH', customerRoute, { status: 200, body: customerCard({ aiOff: true }) });
+    const { user } = renderAt(page);
+
+    // Mantine's label holds the hint too: the name begins with the label.
+    const toggle = await screen.findByRole('switch', { name: /^AI не отвечает этому клиенту/ });
+    expect(toggle).not.toBeChecked();
+    expect(
+      screen.getByText(/Если снять отметку, диалоги останутся у менеджеров/),
+    ).toBeInTheDocument();
+    await user.click(toggle);
+
+    await waitFor(() => expect(toggle).toBeChecked());
+    expect(api.calls().find((call) => call.route === `PATCH /api${customerRoute}`)?.body).toEqual({
+      aiOff: true,
+    });
+  });
+
   it('breaks a long name instead of widening the page', async () => {
     const api = signedIn(STAFF);
     withCustomer(api);

@@ -23,6 +23,7 @@ const CARD = {
   },
   source: 'ad',
   sourceNote: 'Реклама в Instagram',
+  aiOff: false,
   tags: ['vip'],
   notes: [
     { id: ID, dealId: null, manager: { id: ID, name: 'Анна' }, text: 'Заметка', createdAt: AT },
@@ -110,6 +111,13 @@ describe('a change of a customer', () => {
     expect(CustomerUpdateSchema.safeParse({ source: 'elsewhere' }).success).toBe(false);
     expect(CustomerUpdateSchema.safeParse({ sourceNote: '' }).success).toBe(false);
     expect(CustomerUpdateSchema.safeParse({ sourceNote: 'a'.repeat(201) }).success).toBe(false);
+  });
+
+  it('takes «AI не отвечает этому клиенту» alone, on or off (stage 10, part 20)', () => {
+    expect(CustomerUpdateSchema.parse({ aiOff: true })).toEqual({ aiOff: true });
+    expect(CustomerUpdateSchema.parse({ aiOff: false })).toEqual({ aiOff: false });
+    expect(CustomerUpdateSchema.safeParse({ aiOff: 'yes' }).success).toBe(false);
+    expect(CustomerCardSchema.safeParse({ ...CARD, aiOff: undefined }).success).toBe(false);
   });
 });
 

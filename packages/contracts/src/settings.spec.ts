@@ -6,6 +6,7 @@ import {
   isSettingKey,
   KGS_RATE_CURRENCIES,
   PRIVACY_OPERATOR_MAX,
+  REGULAR_NUMBERS_MAX,
   SEASON_NOTES_MAX,
   SETTING_GROUPS,
   SETTING_KEYS,
@@ -112,6 +113,7 @@ describe('the settings registry', () => {
       'whatsapp.allowedNumbers': [],
       'whatsapp.answerAll': false,
       'whatsapp.excludedNumbers': [],
+      'whatsapp.regularNumbers': [],
       'whatsapp.maxReplyAgeMinutes': 30,
       'whatsapp.sendsPerMinute': 6,
       'whatsapp.sendsPerContactHour': 20,
@@ -246,6 +248,7 @@ describe('the settings registry', () => {
       'whatsapp.allowedNumbers': { kind: 'phones', maxItems: 20 },
       'whatsapp.answerAll': { kind: 'switch' },
       'whatsapp.excludedNumbers': { kind: 'phones', maxItems: 200 },
+      'whatsapp.regularNumbers': { kind: 'phones', maxItems: 200 },
       'whatsapp.maxReplyAgeMinutes': { kind: 'integer', min: 1, max: 1440, unit: 'minutes' },
       'whatsapp.sendsPerMinute': { kind: 'integer', min: 1, max: 30, unit: 'count' },
       'whatsapp.sendsPerContactHour': { kind: 'integer', min: 1, max: 120, unit: 'count' },
@@ -415,6 +418,21 @@ describe('the settings registry', () => {
     expect(schema.safeParse(['996555123456', '996555123456']).success).toBe(false);
     expect(Object.isFrozen(SETTINGS['whatsapp.excludedNumbers'].default)).toBe(true);
     expect(SETTINGS['whatsapp.answerAll'].schema.safeParse('on').success).toBe(false);
+  });
+
+  it('takes the regular customers in the same form, up to two hundred (stage 10, part 20)', () => {
+    const { schema, input, group } = SETTINGS['whatsapp.regularNumbers'];
+    const numbers = (count: number) =>
+      Array.from({ length: count }, (_, i) => `99655501${String(i).padStart(4, '0')}`);
+
+    expect(group).toBe('whatsapp');
+    expect(input).toEqual({ kind: 'phones', maxItems: REGULAR_NUMBERS_MAX });
+    expect(REGULAR_NUMBERS_MAX).toBe(200);
+    expect(schema.safeParse(numbers(REGULAR_NUMBERS_MAX)).success).toBe(true);
+    expect(schema.safeParse(numbers(REGULAR_NUMBERS_MAX + 1)).success).toBe(false);
+    expect(schema.safeParse(['+996555123456']).success).toBe(false);
+    expect(schema.safeParse(['996555123456', '996555123456']).success).toBe(false);
+    expect(Object.isFrozen(SETTINGS['whatsapp.regularNumbers'].default)).toBe(true);
   });
 
   it.each([

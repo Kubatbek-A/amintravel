@@ -61,6 +61,7 @@ const SUMMARY = {
   avatarKey: customers.avatarKey,
   profileCheckedAt: customers.profileCheckedAt,
   erasedAt: customers.erasedAt,
+  aiOff: customers.aiOff,
   mode: conversations.mode,
   status: conversations.status,
   preexisting: conversations.preexisting,
@@ -380,6 +381,7 @@ export class ConversationsReader {
         mode: row.mode,
         status: row.status,
         preexisting: row.preexisting,
+        aiOff: row.aiOff,
         assignedManager:
           row.assignedId === null || row.assignedName === null
             ? null
@@ -400,6 +402,7 @@ export class ConversationsReader {
         listed: listedNow,
         aiAnswersOnReturn:
           row.mode === 'human' &&
+          !row.aiOff &&
           listedNow &&
           answersOnReturn(
             said.find((entry) => entry.conversationId === row.id),

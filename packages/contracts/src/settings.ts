@@ -75,6 +75,11 @@ export const ALLOWED_NUMBERS_MAX = 20;
  * partners and family — not an address book.
  */
 export const EXCLUDED_NUMBERS_MAX = 200;
+/**
+ * The most numbers of the regular customers the AI does not answer (stage 10, part 20; the
+ * agency's task 5): as many as the exceptions.
+ */
+export const REGULAR_NUMBERS_MAX = 200;
 
 /** Days of the week as ISO numbers: 1 — Monday, …, 7 — Sunday. */
 export const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as const;
@@ -721,6 +726,16 @@ export const SETTINGS = {
    * answered. Read only while «Отвечать всем» is on.
    */
   'whatsapp.excludedNumbers': phoneListSetting('whatsapp', EXCLUDED_NUMBERS_MAX),
+  /**
+   * The agency's regular customers (stage 10, part 20; its task 5): a customer who writes from one
+   * of these numbers is marked «AI не отвечает этому клиенту» (`customers.ai_off`) at the message —
+   * the first, or the next one after the number is added — and their conversations are the
+   * managers'. Their chats are stored and shown, unlike the exceptions'; a number that is an
+   * exception too is dropped (the exception decides). Read with either rule of the contacts; while
+   * «Отвечать всем» is off it holds only for the allowed numbers (the other chats are still not
+   * stored).
+   */
+  'whatsapp.regularNumbers': phoneListSetting('whatsapp', REGULAR_NUMBERS_MAX),
   /**
    * A message of the customer older than this when it is stored — the reconcile found it after an
    * outage, or WAHA delivered it late — is not the AI's to answer: the conversation is marked for a

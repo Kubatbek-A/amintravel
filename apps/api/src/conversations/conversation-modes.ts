@@ -3,13 +3,16 @@ import { and, eq, isNull, notInArray, type SQL, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
-import { type ConversationMode, conversations, leads, messages } from '../db/schema.js';
+import { type ConversationMode, conversations, customers, leads, messages } from '../db/schema.js';
 import { AiTurnSchedule } from './ai-turn-schedule.js';
 import { withoutCustomerData } from './data-error.js';
 import { addModeNote } from './system-notes.js';
 
-/** What an action did: `missing` — no such conversation. */
-export type ModeOutcome = 'changed' | 'unchanged' | 'missing';
+/**
+ * What an action did: `missing` — no such conversation; `ai_off` — refused: the AI does not answer
+ * the customer (`customers.ai_off`, stage 10, part 20).
+ */
+export type ModeOutcome = 'changed' | 'unchanged' | 'missing' | 'ai_off';
 
 /**
  * The mode a conversation had before an update that returns it: PostgreSQL 18 reads `old` in
@@ -109,6 +112,45 @@ type ModeValues = Partial<
 const ACTED = { attention: null, attentionAt: null } as const;
 
 /**
+ * A conversation of the AI of a customer the AI does not answer (`customers.ai_off`, stage 10,
+ * part 20) goes to the managers as a manager takes one (ConversationModes.takeOver): `human`, its
+ * time of the mode, the AI's replies not sent yet cancelled; a turn due finds it not the AI's and
+ * does not start (AiTurns: `not_ai`). `managerId` — the manager who set the mark: the conversation
+ * and its leads nobody holds are theirs, and its mark for a manager goes; null (the list of the
+ * regular customers, a merge, a turn) — nobody's, its mark stays. In the caller's transaction; the
+ * update locks the row. True when it was the AI's.
+ */
+export async function handToManagers(
+  tx: Tx,
+  conversationId: string,
+  managerId: string | null,
+): Promise<boolean> {
+  const handed = await tx
+    .update(conversations)
+    .set({
+      mode: 'human',
+      modeChangedAt: sql`now()`,
+      ...(managerId === null ? {} : { assignedManagerId: managerId, ...ACTED }),
+    })
+    .where(and(eq(conversations.id, conversationId), eq(conversations.mode, 'ai')))
+    .returning({ id: conversations.id });
+  if (handed.length === 0) return false;
+  if (managerId !== null) await assignLeads(tx, conversationId, managerId);
+  await cancelQueuedAiReplies(tx, conversationId);
+  return true;
+}
+
+/** Whether the AI does not answer the customer of the conversation (`customers.ai_off`). */
+async function aiOffOf(tx: Tx, conversationId: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ aiOff: customers.aiOff })
+    .from(conversations)
+    .innerJoin(customers, eq(customers.id, conversations.customerId))
+    .where(eq(conversations.id, conversationId));
+  return row?.aiOff === true;
+}
+
+/**
  * Who answers a conversation, and the manager's marks on it (spec, section 9: «взять», «вернуть
  * AI», закрыть): each change is one short transaction that locks the conversation's row with its
  * update, so two managers acting at once are applied one after the other, and repeating an action
@@ -155,13 +197,15 @@ export class ConversationModes {
   /**
    * The AI answers the conversation again, its failures in a row forgotten; nobody is assigned.
    * `managerId` — who gave it back. Stage 10, part 14: the customer's message that came meanwhile
-   * is answered — the turn is due as for a new one (AiTurnSchedule.afterReturn).
+   * is answered — the turn is due as for a new one (AiTurnSchedule.afterReturn). Stage 10, part 20:
+   * refused (`ai_off`) while the AI does not answer the customer — a manager clears the mark first.
    */
   async returnToAi(conversationId: string, managerId: string | null = null): Promise<ModeOutcome> {
     // The settings before the transaction: not a second connection of the pool while it is held.
     const conditions = (await this.turns?.returnConditions()) ?? null;
     return withoutCustomerData('change a conversation', () =>
-      withTransaction(this.pool, async (tx) => {
+      withTransaction(this.pool, async (tx): Promise<ModeOutcome> => {
+        if (await aiOffOf(tx, conversationId)) return 'ai_off';
         const { outcome, before } = await this.#change(tx, conversationId, {
           mode: 'ai',
           assignedManagerId: null,

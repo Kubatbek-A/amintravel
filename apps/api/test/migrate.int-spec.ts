@@ -59,7 +59,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 60 });
+    expect(result).toEqual({ applied: 61 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -201,7 +201,7 @@ describe('runMigrations', () => {
       // Migration 0058: the active text and the language of a reply.
       { key: 'system.style', version: 2, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '60' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '61' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -346,7 +346,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '60' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '61' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -377,8 +377,8 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 60 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '60' }]);
+    expect(results).toEqual([{ applied: 61 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '61' }]);
   });
 
   it('brings a catalog of 0053 to the regions of its towns, empty until the next sync (stage 10, part 3)', async () => {
@@ -396,8 +396,8 @@ describe('runMigrations', () => {
 
     // 0054, the line of the beach of part 7 (0055), the sales' budget of part 9 (0056) and the runs
     // of the check of part 10 (0057), the rules in the prompts of part 12 (0058), the budget not
-    // asked of part 19 (0059).
-    expect(await runMigrations(url)).toEqual({ applied: 6 });
+    // asked of part 19 (0059), the regular customers of part 20 (0060).
+    expect(await runMigrations(url)).toEqual({ applied: 7 });
 
     expect(
       await query(
@@ -419,8 +419,9 @@ describe('runMigrations', () => {
     }
 
     // 0055, the sales' budget of part 9 (0056), the runs of the check of part 10 (0057), the rules
-    // in the prompts of part 12 (0058) and the budget not asked of part 19 (0059).
-    expect(await runMigrations(url)).toEqual({ applied: 5 });
+    // in the prompts of part 12 (0058), the budget not asked of part 19 (0059) and the regular
+    // customers of part 20 (0060).
+    expect(await runMigrations(url)).toEqual({ applied: 6 });
 
     expect(
       await query(
@@ -428,6 +429,30 @@ describe('runMigrations', () => {
         'SELECT count(*)::int AS rows, count(beach_line)::int AS lines FROM priority_hotels',
       ),
     ).toEqual([{ rows: 366, lines: 0 }]);
+  });
+
+  it('gives every customer «AI не отвечает этому клиенту» off, and 0060 runs again unchanged (stage 10, part 20)', async () => {
+    const url = await freshDatabase();
+    const before = await migrationsUpTo('0059_sales_no_budget');
+    try {
+      await runMigrations(url, { migrationsFolder: before.folder });
+    } finally {
+      await before.remove();
+    }
+    await query(url, "INSERT INTO customers (name) VALUES ('Айгуль')");
+
+    expect(await runMigrations(url)).toEqual({ applied: 1 });
+    expect(await query(url, 'SELECT name, ai_off FROM customers')).toEqual([
+      { name: 'Айгуль', ai_off: false },
+    ]);
+
+    const sql = await readFile(join(MIGRATIONS_FOLDER, '0060_regular_customers.sql'), 'utf8');
+    await query(url, sql.replaceAll('--> statement-breakpoint', ''));
+    await query(url, "UPDATE customers SET ai_off = true WHERE name = 'Айгуль'");
+    await query(url, sql.replaceAll('--> statement-breakpoint', ''));
+    expect(await query(url, 'SELECT name, ai_off FROM customers')).toEqual([
+      { name: 'Айгуль', ai_off: true },
+    ]);
   });
 
   it('dates the migrations in their order: drizzle skips one dated before the newest applied', async () => {
@@ -476,8 +501,8 @@ describe('runMigrations', () => {
     // 0051, 0052, the table of stage 10, part 1 (0053), the regions of part 3 (0054) and the line
     // of the beach of part 7 (0055), the sales' budget of part 9 (0056), the runs of the check of
     // part 10 (0057), the rules in the prompts of part 12 (0058), the budget not asked of part 19
-    // (0059).
-    expect(await runMigrations(url)).toEqual({ applied: 9 });
+    // (0059), the regular customers of part 20 (0060).
+    expect(await runMigrations(url)).toEqual({ applied: 10 });
 
     const sales = await query<{ version: number; active: boolean; content: string }>(
       url,
@@ -523,7 +548,7 @@ describe('runMigrations', () => {
       await query(url, "SELECT kind FROM system_alerts WHERE kind = 'dead_letter'"),
     ).toHaveLength(1);
     await query(url, "INSERT INTO system_alerts (kind, value) VALUES ('model_rate_limited', 3)");
-    expect(await appliedRows(url)).toEqual([{ count: '60' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '61' }]);
   });
 
   it('adds the moved rules once: 0058 run again keeps the versions, an owner’s text is kept (stage 10, part 12)', async () => {

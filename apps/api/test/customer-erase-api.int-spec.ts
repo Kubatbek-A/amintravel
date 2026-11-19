@@ -631,6 +631,7 @@ describe('the erasure of a customer', () => {
     });
     const store = new ConversationsStore(pool, {
       admits: () => Promise.resolve(true),
+      regular: () => Promise.resolve(false),
     } as unknown as ContactPolicy);
     const text = `Паспорт AN${randomUUID().slice(0, 6)}`;
     let created: string | undefined;

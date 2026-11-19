@@ -24,6 +24,7 @@ import { useCurrentManager } from '../auth/session.js';
 import { errorMessage } from '../api/error-message.js';
 import { customerTitle } from '../conversations/conversation-text.js';
 import { CustomerNameEditor } from '../conversations/customer-name.js';
+import { CustomerAiOffSwitch } from '../customers/customer-ai-off.js';
 import { CustomerProfileForm } from '../customers/customer-profile-form.js';
 import {
   CustomerConversations,
@@ -162,6 +163,11 @@ export function CustomerPage() {
   const profile = (
     <Stack gap="md">
       {erased && <Alert color="gray">{t('customer.erased')}</Alert>}
+      {!erased && (
+        <Paper withBorder p="md">
+          <CustomerAiOffSwitch card={card} />
+        </Paper>
+      )}
       {!erased && (
         <Paper withBorder p="md">
           <CustomerProfileForm card={card} />

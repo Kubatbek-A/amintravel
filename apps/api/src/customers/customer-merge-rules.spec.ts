@@ -31,6 +31,7 @@ const profile = (overrides: Partial<MergeProfile> = {}): MergeProfile => ({
   profileCheckedAt: null,
   source: null,
   sourceNote: null,
+  aiOff: false,
   ...overrides,
 });
 
@@ -189,6 +190,12 @@ describe('the record that stays', () => {
         profile({ avatarKey: 'whatsapp/avatars/b' }),
       ),
     ).toMatchObject({ profileCheckedAt: checked });
+  });
+
+  it('keeps «AI не отвечает этому клиенту» when either record had it (stage 10, part 20)', () => {
+    expect(mergedCustomerValues(profile(), profile({ aiOff: true })).aiOff).toBe(true);
+    expect(mergedCustomerValues(profile({ aiOff: true }), profile()).aiOff).toBe(true);
+    expect(mergedCustomerValues(profile(), profile()).aiOff).toBe(false);
   });
 });
 

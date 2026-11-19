@@ -144,6 +144,11 @@ export const ConversationSummarySchema = z.object({
   status: z.enum(CONVERSATION_STATUSES),
   /** The contact existed in WhatsApp before the number was connected. */
   preexisting: z.boolean(),
+  /**
+   * The AI does not answer the customer (stage 10, part 20: «AI не отвечает этому клиенту», a
+   * regular customer of the agency): «Вернуть AI» is refused until a manager clears the mark.
+   */
+  aiOff: z.boolean(),
   assignedManager: z.object({ id: z.uuid(), name: z.string() }).nullable(),
   /** The customer's messages since a manager last read the conversation. */
   unreadCount: z.int().min(0),
@@ -346,4 +351,9 @@ export const ConversationsErrorCode = {
    * gone out yet, failed, cancelled).
    */
   replyTarget: 'REPLY_TARGET_NOT_FOUND',
+  /**
+   * 409: the AI does not answer the customer (stage 10, part 20: «AI не отвечает этому клиенту»):
+   * the conversation is not given back to it.
+   */
+  aiOff: 'CONVERSATION_AI_OFF',
 } as const;
