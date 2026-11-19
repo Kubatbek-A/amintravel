@@ -21,8 +21,7 @@ const landing = (code: string | null, town: string | null): FlightLeg => ({
   baggageKg: null,
   handBaggageKg: null,
 });
-const city = (name: string) =>
-  OWN_AIRPORT_CITIES.find((one) => one.names.includes(name)) ?? null;
+const city = (name: string) => OWN_AIRPORT_CITIES.find((one) => one.names.includes(name)) ?? null;
 
 describe('the city of a tour of SAMO by its name (stage 10, part 17)', () => {
   it('reads «<code>: <city> из <city>», with no code too', () => {
@@ -59,7 +58,9 @@ describe('the city a tour lands in (stage 10, part 17)', () => {
 
   it('knows no city out of the list: an airport of a resort nearby is not one', () => {
     expect(arrivalCity([landing('AYT', 'Анталья')], undefined)).toBeUndefined();
-    expect(arrivalCity(undefined, 'TR: Анталья из Бишкека (GDS: Pegasus Airlines)')).toBeUndefined();
+    expect(
+      arrivalCity(undefined, 'TR: Анталья из Бишкека (GDS: Pegasus Airlines)'),
+    ).toBeUndefined();
     expect(arrivalCity(undefined, 'HN: Санья из Алматы (BLOCK: Air Astana)')).toBeUndefined();
     expect(arrivalCity(undefined, undefined)).toBeUndefined();
   });
