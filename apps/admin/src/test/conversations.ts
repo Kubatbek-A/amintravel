@@ -37,6 +37,7 @@ export const conversation = (
   mode: 'ai',
   status: 'open',
   preexisting: false,
+  aiOff: false,
   assignedManager: null,
   unreadCount: 0,
   attention: null,

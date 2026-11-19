@@ -42,6 +42,11 @@ export function ConversationBadges({
           {t('conversations.notListed')}
         </Badge>
       )}
+      {conversation.aiOff && (
+        <Badge variant="outline" color="teal">
+          {t('conversations.regular')}
+        </Badge>
+      )}
     </Group>
   );
 }

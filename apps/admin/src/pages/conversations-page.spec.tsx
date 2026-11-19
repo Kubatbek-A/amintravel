@@ -332,6 +332,21 @@ describe('the «Диалоги» section', () => {
     ).toBeInTheDocument();
   });
 
+  it('marks a regular customer and keeps «Вернуть AI» off with the reason (stage 10, part 20)', async () => {
+    const api = signedIn();
+    const held = { mode: 'human' as const, assignedManager: { id: STAFF.id, name: 'Анна' } };
+    withConversation(api, conversation({ ...held, aiOff: true, aiAnswersOnReturn: false }), [
+      message(),
+    ]);
+    renderApp(`/conversations/${ID}`);
+
+    expect(
+      await screen.findByText('AI не отвечает этому клиенту: снимите отметку в карточке клиента'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Вернуть AI' })).toBeDisabled();
+    expect(screen.getAllByText('Постоянный клиент').length).toBeGreaterThan(0);
+  });
+
   it('says the AI waits for the customer’s next message when it would not answer at once', async () => {
     const api = signedIn();
     const held = { mode: 'human' as const, assignedManager: { id: STAFF.id, name: 'Анна' } };

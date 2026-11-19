@@ -66,6 +66,15 @@ function actionsOf(conversation: ConversationSummary, managerId: string | undefi
 }
 
 /**
+ * What the line under «Вернуть AI» says: the AI does not answer the customer (stage 10, part 20),
+ * or whether it answers at once (part 14).
+ */
+function returnHintOf(conversation: ConversationSummary): 'aiOff' | 'now' | 'later' {
+  if (conversation.aiOff) return 'aiOff';
+  return conversation.aiAnswersOnReturn ? 'now' : 'later';
+}
+
+/**
  * The messages, oldest at the top, read as in a messenger (MessageList); `onReply` — «Ответить» on
  * a message, while the contact takes replies.
  */
@@ -370,6 +379,7 @@ export function ConversationThread({
                 key={name}
                 variant={name === 'takeover' ? 'filled' : 'default'}
                 loading={action.isPending && action.variables === name}
+                disabled={name === 'return-to-ai' && current.aiOff}
                 onClick={() => action.mutate(name)}
               >
                 {t(`conversations.conversation.actions.${name}`)}
@@ -381,11 +391,7 @@ export function ConversationThread({
       <Box pt={6} style={{ flex: '0 0 auto' }}>
         {actions.includes('return-to-ai') && (
           <Text size="xs" c="dimmed" ta="right" mb={6}>
-            {t(
-              current.aiAnswersOnReturn
-                ? 'conversations.conversation.returnHint.now'
-                : 'conversations.conversation.returnHint.later',
-            )}
+            {t(`conversations.conversation.returnHint.${returnHintOf(current)}`)}
           </Text>
         )}
         {action.error && action.variables !== 'read' && (
