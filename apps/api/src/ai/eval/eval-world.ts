@@ -454,6 +454,33 @@ export const EVAL_HAINAN_HOTELS: readonly EvalHotel[] = [
     price: 1_738,
   },
 ];
+/** The country of the Emirates in the world of the dialogues (stage 10, part 17). */
+export const EVAL_EMIRATES = 'ОАЭ';
+/**
+ * The hotels of Abu Dhabi of a dialogue of routes of the Emirates (stage 10, part 17: the agency's
+ * task 8 — a hotel of Abu Dhabi on Kompas's tour to Sharjah, on request): made up.
+ */
+export const EVAL_EMIRATES_HOTELS: readonly EvalHotel[] = [
+  {
+    hotel: 'Corniche Garden Hotel',
+    resort: 'Абу-Даби',
+    stars: 4,
+    room: 'Deluxe',
+    meal: 'BB',
+    price: 2_387,
+    tour: 'AE: Шарджа из Бишкека (Air Arabia)',
+    onRequest: true,
+  },
+  {
+    hotel: 'Saadiyat Pearl Resort',
+    resort: 'Абу-Даби',
+    stars: 5,
+    room: 'Superior',
+    meal: 'BB',
+    price: 2_734,
+    tour: 'AE: Абу-Даби из Бишкека (GDS: Etihad Airways)',
+  },
+];
 /**
  * The hotels of Turkey of a dialogue of `hotels: 'many'` (stage 9, part 7): twelve, more than a list
  * holds, each with the time of its flight there — five of them in the deep of the night, the
@@ -579,6 +606,10 @@ export interface EvalHotel {
   price: number;
   /** The time of the flight there of its tours (stage 9, part 7); none — the dialogue's. */
   time?: string;
+  /** The supplier's name of its tour (`raw.tour`, stage 10, part 17); none — none. */
+  tour?: string;
+  /** Its hotel is on request (stage 10, part 17); none — there are places. */
+  onRequest?: boolean;
 }
 /** Names as spelled loosely, as the catalog reads them (looseName). */
 const sameLoosely = (one: string, other: string): boolean => looseName(one) === looseName(other);
@@ -1159,6 +1190,7 @@ export class EvalWorld {
       ...EVAL_HOTELS.map((hotel) => [hotel.resort, EVAL_COUNTRY] as const),
       ...EVAL_THAILAND_HOTELS.map((hotel) => [hotel.resort, 'Таиланд'] as const),
       ...EVAL_SRI_LANKA_HOTELS.map((hotel) => [hotel.resort, EVAL_SRI_LANKA] as const),
+      ...EVAL_EMIRATES_HOTELS.map((hotel) => [hotel.resort, EVAL_EMIRATES] as const),
     ];
     const countries = places
       .filter(([name]) => namesPlace(place, [name]))
@@ -1286,7 +1318,9 @@ export class EvalWorld {
       : routed !== undefined && !sameLoosely(routed[0], EVAL_COUNTRY)
         ? sameLoosely(routed[0], EVAL_CHINA)
           ? EVAL_HAINAN_HOTELS
-          : EVAL_THAILAND_HOTELS
+          : sameLoosely(routed[0], EVAL_EMIRATES)
+            ? EVAL_EMIRATES_HOTELS
+            : EVAL_THAILAND_HOTELS
         : [
             ...(dialogue.more.hotels === 'many' ? EVAL_MANY_HOTELS : EVAL_HOTELS),
             // Istanbul besides the resorts of the coast (stage 10, part 3).
@@ -1298,7 +1332,8 @@ export class EvalWorld {
     const elsewhere =
       sold === EVAL_THAILAND_HOTELS ||
       sold === EVAL_SRI_LANKA_HOTELS ||
-      sold === EVAL_HAINAN_HOTELS;
+      sold === EVAL_HAINAN_HOTELS ||
+      sold === EVAL_EMIRATES_HOTELS;
     const resorts = [...new Set(sold.map((hotel) => hotel.resort))].sort();
     const strangeResorts = query.resorts.filter((resort) => !known(resort, resorts));
     if (strangeResorts.length > 0) return unknown('resorts', strangeResorts, resorts);
@@ -1371,7 +1406,7 @@ export class EvalWorld {
       // The time of the flight there: the hotel's own (stage 9, part 7), or the dialogue's.
       const time =
         hotel.time ?? (dialogue.more.flightTimes === true ? EVAL_DEPARTURE_TIME : undefined);
-      const offer =
+      const timed =
         time === undefined
           ? made
           : {
@@ -1380,6 +1415,15 @@ export class EvalWorld {
                 departureTimes: [time],
                 checkOut: addDays(made.checkIn, made.nights),
               },
+            };
+      // The supplier's name of the tour and the hotel on request (stage 10, part 17).
+      const offer: StoredOffer =
+        hotel.tour === undefined && hotel.onRequest !== true
+          ? timed
+          : {
+              ...timed,
+              ...(hotel.onRequest === true ? { hotelAvailability: 'request' as const } : {}),
+              raw: { ...timed.raw, ...(hotel.tour === undefined ? {} : { tour: hotel.tour }) },
             };
       this.#offers.set(offer.id, offer);
       return offer;

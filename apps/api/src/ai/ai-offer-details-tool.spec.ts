@@ -25,7 +25,7 @@ const OFFER: ShownOffer = {
   hotelExternalId: '33820',
   hotelName: 'Red Castle Hotel',
   resortExternalId: '9',
-  resortName: 'Шарджа',
+  resortName: 'Дубай',
   stars: 4,
   category: '4*',
   room: 'DELUXE SUITE',
@@ -862,5 +862,50 @@ describe('the tool get_offer_details: the days of rest the flights take (stage 1
     )!.description;
 
     expect(description).toContain('lost_days — время рейсов съедает дни отдыха');
+  });
+});
+
+describe('the tool get_offer_details: a tour that lands in another city (stage 10, part 17)', () => {
+  /** The hotel of Abu Dhabi on the tour of Sharjah (the agency's task 8 of 19.11). */
+  const ABU_DHABI: ShownOffer = {
+    ...OFFER,
+    resortName: 'Абу-Даби',
+    raw: { ...OFFER.raw, tour: 'AE: Шарджа из Бишкека (Air Arabia)' },
+  };
+  const TRANSFER_LINE = /трансфер/iu;
+
+  it('adds arrival, and the transfer only when the package of the supplier has a service of it', async () => {
+    const withTransfer = await details(
+      toolsWith({ status: 'none' }, ABU_DHABI, undefined, BLOCK).tools,
+    );
+    expect(withTransfer.output['arrival']).toBe('прилёт в Шарджу');
+    expect(withTransfer.output['includes']).toContain('групповой трансфер');
+
+    const noTransfer: OfferContentsResponse = {
+      ...BLOCK,
+      items: BLOCK.items!.filter((item) => item.kind !== 'transfer'),
+    };
+    const without = await details(
+      toolsWith({ status: 'none' }, ABU_DHABI, undefined, noTransfer).tools,
+    );
+    expect(without.output['arrival']).toBe('прилёт в Шарджу');
+    expect(without.output['includes']).not.toMatch(TRANSFER_LINE);
+    expect((without.output['package_items'] as string[]).join(' ')).not.toMatch(TRANSFER_LINE);
+  });
+
+  it('writes no word of a transfer in includes while the package of the supplier is not read', async () => {
+    const result = await details(toolsWith({ status: 'none' }, ABU_DHABI).tools);
+
+    expect(result.output['arrival']).toBe('прилёт в Шарджу');
+    expect(result.output['includes']).not.toMatch(TRANSFER_LINE);
+    expect((result.output['package_items'] as string[]).join(' ')).not.toMatch(TRANSFER_LINE);
+    expect(result.output['package_items']).toContain('проживание');
+  });
+
+  it('has no arrival, and the answer of before, when the tour lands in the city of its hotel', async () => {
+    const result = await details(toolsWith({ status: 'none' }).tools);
+
+    expect('arrival' in result.output).toBe(false);
+    expect(result.output['includes']).toContain('трансфер аэропорт – отель – аэропорт');
   });
 });

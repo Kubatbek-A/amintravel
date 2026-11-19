@@ -810,6 +810,103 @@ describe('the line of the beach under a hotel of the agency (stage 10, part 7)',
   });
 });
 
+describe('the city of the arrival and the hotel on request under an offer (stage 10, part 17)', () => {
+  const ARRIVAL = 'прилёт в Шарджу';
+  const ALL = '🏨 отели под запрос — наличие подтвердит менеджер';
+  const before = {
+    kind: 'hotels' as const,
+    offers: [offer(), TIANZE],
+    links: LINKS,
+    place: 'хайнань',
+    departure: 'Алматы',
+  };
+
+  it('writes «✈️ прилёт в …» and «🏨 отель под запрос …» under the room, the transfer of the head kept while a tour lands in its city', () => {
+    const text = offerListText({
+      ...before,
+      beachLines: { ssaw: 1 },
+      arrivals: { ssaw: ARRIVAL },
+      onRequest: new Set(['ssaw']),
+    });
+
+    expect(text.split('\n').slice(11, 16)).toEqual([
+      '№1 SSAW Boutique Hotel 4* (Дадунхай)',
+      'BB    Deluxe Twin bed Room / DBL+EXB',
+      '🏖 1-я линия',
+      '✈️ прилёт в Шарджу',
+      '🏨 отель под запрос — менеджер подтвердит',
+    ]);
+    expect(text.match(/✈️ прилёт/gu)).toHaveLength(1);
+    expect(text.match(/🏨/gu)).toHaveLength(1);
+    expect(text).toContain('🚗 групповой трансфер аэропорт–отель–аэропорт');
+  });
+
+  it('never changes the head for an arrival, even when every tour lands away from its hotel', () => {
+    const text = offerListText({ ...before, arrivals: { ssaw: ARRIVAL, tianze: ARRIVAL } });
+
+    expect(text).toContain('🚗 групповой трансфер аэропорт–отель–аэропорт');
+    expect(text.match(/✈️ прилёт в Шарджу$/gmu)).toHaveLength(2);
+    expect(text).not.toContain('трансфер уточнит');
+  });
+
+  it('writes one line of the list when every hotel is on request, and none under the offers', () => {
+    const text = offerListText({ ...before, onRequest: new Set(['ssaw', 'tianze']) });
+
+    const lines = text.split('\n');
+    expect(lines.filter((line) => line === ALL)).toHaveLength(1);
+    expect(lines[lines.indexOf(ALL) - 1]).toBe(PRICE_LINE);
+    expect(text).not.toContain('менеджер подтвердит');
+  });
+
+  it('writes the line under the offers on request when only a part is, or the list is of one', () => {
+    const part = offerListText({ ...before, onRequest: new Set(['tianze']) });
+    expect(part).not.toContain(ALL);
+    expect(part.match(/🏨 отель под запрос — менеджер подтвердит/gu)).toHaveLength(1);
+
+    const one = offerListText({ ...before, offers: [offer()], onRequest: new Set(['ssaw']) });
+    expect(one).not.toContain(ALL);
+    expect(one.match(/🏨 отель под запрос — менеджер подтвердит/gu)).toHaveLength(1);
+  });
+
+  it('keeps the list of before, byte for byte, when no offer has them', () => {
+    expect(offerListText({ ...before, arrivals: {}, onRequest: new Set() })).toBe(
+      offerListText(before),
+    );
+    const instagram = { ...before, channel: 'instagram' as const };
+    expect(offerList({ ...instagram, arrivals: {}, onRequest: new Set() })).toEqual(
+      offerList(instagram),
+    );
+  });
+
+  it('writes them in the list of Instagram, its tail never changed by an arrival', () => {
+    const list = offerList({
+      ...before,
+      channel: 'instagram',
+      arrivals: { ssaw: ARRIVAL, tianze: ARRIVAL },
+      onRequest: new Set(['tianze']),
+    });
+
+    expect(list!.text.match(/✈️ прилёт в Шарджу/gu)).toHaveLength(2);
+    expect(list!.text.match(/🏨 отель под запрос — менеджер подтвердит/gu)).toHaveLength(1);
+    expect(list!.text).toContain(
+      'В стоимость входит: авиаперелёт (Air Astana, эконом), трансфер, медицинская страховка.',
+    );
+    expect(list!.count).toBe(2);
+  });
+
+  it('writes one line after the prices in the list of Instagram when every hotel is on request', () => {
+    const instagram = { ...before, channel: 'instagram' as const };
+    const all = offerList({ ...instagram, onRequest: new Set(['ssaw', 'tianze']) });
+    expect(all!.text.match(/🏨 отели под запрос — наличие подтвердит менеджер/gu)).toHaveLength(1);
+    expect(all!.text).toContain(`${PRICE_LINE}\n${ALL}`);
+    expect(all!.text).not.toContain('менеджер подтвердит');
+
+    const part = offerList({ ...instagram, onRequest: new Set(['tianze']) });
+    expect(part!.text).not.toContain(ALL);
+    expect(part!.text.match(/🏨 отель под запрос — менеджер подтвердит/gu)).toHaveLength(1);
+  });
+});
+
 describe('the list of the variants of several rooms (stage 10, part 13)', () => {
   const part = (adults: number, room: string, price: number) => ({
     offerId: `o-${adults}-${price}`,

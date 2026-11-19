@@ -14,6 +14,7 @@ import { addDays } from '../search/search-plan.js';
 import { OWN_BED_FROM_AGE } from '../search/suitable-variant.js';
 import {
   formatMoney,
+  HOTEL_ON_REQUEST,
   hotelNameForAi,
   placementForAi,
   plain,
@@ -88,6 +89,17 @@ export interface OfferListInput {
    * id of the offer: «🏖 1-я линия» or «🏖 2-я линия» under its room (beachLineText); none — none.
    */
   beachLines?: Readonly<Record<string, number>>;
+  /**
+   * Where the tour of each offer lands, away from the city of its hotel (stage 10, part 17:
+   * arrival.ts), by the id of the offer: «прилёт в Шарджу», a line under its room
+   * (arrivalLineText); none — none. The head never changes for it.
+   */
+  arrivals?: Readonly<Record<string, string>>;
+  /**
+   * The ids of the offers whose hotel is on request (stage 10, part 17): ON_REQUEST_LINE under
+   * them; when all of a list of several are, ON_REQUEST_ALL_LINE once after the prices.
+   */
+  onRequest?: ReadonlySet<string>;
   /** What of the list the settings say (stage 10, part 11); none — their defaults. */
   texts?: ListTexts;
 }
@@ -379,6 +391,9 @@ export function offerListText(input: OfferListInput): string {
   );
   if (oneStay) lines.push(`📆 ${nightsWords(stays[0]!.nights, stays[0]!.hotelNights)}`);
   lines.push(`👫 ${partyWords(first.adults, first.childrenAges)}`, texts.priceLine);
+  // Every hotel of the list on request (stage 10, part 17): one line here, none under the offers.
+  const allOnRequest = allHotelsOnRequest(input, offers);
+  if (allOnRequest) lines.push(ON_REQUEST_ALL_LINE);
 
   for (const [at, offer] of offers.entries()) {
     const room = roomLine(offer, raws[at]!.placement);
@@ -399,6 +414,10 @@ export function offerListText(input: OfferListInput): string {
       // The first or the second line of the beach (stage 10, part 7).
       const beach = beachLineText(input.beachLines?.[offer.id]);
       if (beach !== null) lines.push(beach);
+      // Where the tour lands, away from the city of the hotel, and the hotel on request (part 17).
+      const arrival = input.arrivals?.[offer.id];
+      if (arrival !== undefined) lines.push(arrivalLineText(arrival));
+      if (!allOnRequest && input.onRequest?.has(offer.id) === true) lines.push(ON_REQUEST_LINE);
     }
     if (!oneStay) {
       const stay = stays[at]!;
@@ -550,7 +569,9 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
   const airline = common(raws.map((raw) => airlineOf(raw.tour)));
   const flightClass = common(raws.map((raw) => flightClassWords(raw.flightClass)));
   const flight = [airline, flightClass].filter((part) => part !== undefined).join(', ');
-  const tail = `В стоимость входит: авиаперелёт${flight === '' ? '' : ` (${flight})`}, ${texts.packageShort}. ${texts.priceLine}`;
+  // Every hotel of the list on request (stage 10, part 17): one line after the prices.
+  const allOnRequest = allHotelsOnRequest(input, offers);
+  const tail = `В стоимость входит: авиаперелёт${flight === '' ? '' : ` (${flight})`}, ${texts.packageShort}. ${texts.priceLine}${allOnRequest ? `\n${ON_REQUEST_ALL_LINE}` : ''}`;
   const blockOf = (offer: ListedOffer, withChoice: boolean): string => {
     const stars = offer.stars === null ? '' : ` ${offer.stars}★`;
     const resort = plain(offer.resortName);
@@ -560,6 +581,7 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
     const choice = withChoice ? input.choices?.[offer.id] : undefined;
     const told = choice === undefined ? null : choiceLine(offer, choice, texts.ownBedFrom);
     const beach = beachLineText(input.beachLines?.[offer.id]);
+    const arrival = input.arrivals?.[offer.id];
     // A variant of several rooms (stage 10, part 13): a short line a room, the meal in it when
     // the rooms differ in it, and the sum.
     const parts = roomsOf(offer.raw);
@@ -584,6 +606,9 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
       ...(parts === undefined ? [] : parts.map(partLine)),
       ...(told === null ? [] : [told]),
       ...(beach === null ? [] : [beach]),
+      // Where the tour lands and the hotel on request (stage 10, part 17).
+      ...(arrival === undefined ? [] : [arrivalLineText(arrival)]),
+      ...(!allOnRequest && input.onRequest?.has(offer.id) === true ? [ON_REQUEST_LINE] : []),
       [
         parts === undefined
           ? formatMoney(offer.price, offer.currency)
@@ -643,6 +668,22 @@ const BEACH_MARK = '🏖';
 export function beachLineText(line: number | undefined): string | null {
   return line === 1 || line === 2 ? `${BEACH_MARK} ${line}-я линия` : null;
 }
+
+/** The mark of the line of the city a tour lands in, away from its hotel (stage 10, part 17). */
+const ARRIVAL_MARK = '✈️';
+/** The line under an offer whose hotel is on request (stage 10, part 17): the code writes it. */
+export const ON_REQUEST_LINE = `🏨 ${HOTEL_ON_REQUEST}`;
+/** The line of the list whose hotels are all on request (stage 10, part 17). */
+export const ON_REQUEST_ALL_LINE = '🏨 отели под запрос — наличие подтвердит менеджер';
+
+/** «✈️ прилёт в Шарджу» (arrivalWords) under an offer (part 17). */
+export const arrivalLineText = (words: string): string => `${ARRIVAL_MARK} ${words}`;
+
+/** Every offer of a list of several is on request (stage 10, part 17): one line for the list. */
+const allHotelsOnRequest = (
+  input: Pick<OfferListInput, 'onRequest'>,
+  offers: readonly ListedOffer[],
+): boolean => offers.length > 1 && offers.every((offer) => input.onRequest?.has(offer.id) === true);
 
 /** The mark of the line under an offer chosen for a family (stage 9, part 6b). */
 const CHOICE_MARK = '👪';
