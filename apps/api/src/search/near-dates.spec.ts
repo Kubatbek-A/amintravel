@@ -31,6 +31,11 @@ describe('the dates of a trip (stage 10, part 15: the agency’s task 7)', () =>
     expect(tripOf({ from: '2027-01-05', to: '2027-01-12' }, { from: 6, to: 8 })).toBeUndefined();
     expect(tripOf({ from: '2027-01-05', to: '2027-01-05' }, { from: 0, to: 0 })).toBeUndefined();
     expect(tripOf({ from: '2027-01-05', to: '2027-01-07' }, { from: 2, to: 2 })).toBeUndefined();
+    // «В начале января на 9 ночей» (1–10) and «в конце января на 7 ночей» (24–31): a part of a
+    // month is a window, not a trip.
+    expect(tripOf({ from: '2027-01-01', to: '2027-01-10' }, { from: 9, to: 9 })).toBeUndefined();
+    expect(tripOf({ from: '2027-01-24', to: '2027-01-31' }, { from: 7, to: 7 })).toBeUndefined();
+    expect(tripOf({ from: '2027-02-21', to: '2027-02-28' }, { from: 7, to: 7 })).toBeUndefined();
     expect(TRIP_DAYS_MIN).toBe(3);
     expect(TRIP_DAYS_MAX).toBe(21);
   });

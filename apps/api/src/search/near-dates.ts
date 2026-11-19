@@ -21,6 +21,9 @@ export const OTHER_LENGTHS_MAX = 3;
 /** How long the request of the near dates waits at most, every supplier at once. */
 export const NEAR_DATES_MS = 6_000;
 
+/** The last day of its month. */
+const isMonthEnd = (day: string): boolean => addDays(day, 1).endsWith('-01');
+
 /**
  * The dates of a trip read from a window of the departure (the guard of the agency's task 7): as
  * many days between its dates as the nights asked (one number, 3–21) — the window is a departure on
@@ -33,6 +36,9 @@ export function tripOf(
   const days = daysBetween(dates.from, dates.to);
   if (nights.from !== nights.to || nights.from !== days) return undefined;
   if (days < TRIP_DAYS_MIN || days > TRIP_DAYS_MAX) return undefined;
+  // The part of a month of the tool's description is a window: «в начале января» starts on the 1st,
+  // «в конце» ends on the last day of the month.
+  if (dates.from.endsWith('-01') || isMonthEnd(dates.to)) return undefined;
   return { from: dates.from, to: dates.from };
 }
 
