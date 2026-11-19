@@ -18,6 +18,7 @@ import {
 } from '../src/ai/scripted-model-client.js';
 import { removeOldTestChatTurns } from '../src/ai/test-chat/test-chat-retention.js';
 import { TestChatRunner } from '../src/ai/test-chat/test-chat-runner.js';
+import type { TurnSearch } from '../src/ai/test-chat/test-chat-tools.js';
 import { hashPassword } from '../src/auth/password.js';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
@@ -36,7 +37,7 @@ import { NO_HOTEL_LINKS } from '../src/hotels/hotel-links.js';
 import { NO_HOTEL_DETAILS } from '../src/search/hotel-details.js';
 import type { SearchOptionsService } from '../src/search/search-options.js';
 import { type StoredOffer, toOfferSummary } from '../src/search/search-store.js';
-import type { SearchOptions, SearchService } from '../src/search/search.service.js';
+import type { SearchOptions } from '../src/search/search.service.js';
 import type { SettingsService } from '../src/settings/settings.service.js';
 import { LeadFixtures } from './support/lead-fixtures.js';
 import {
@@ -99,7 +100,7 @@ describe('the turn of the test chat', () => {
   let shownOffers: StoredOffer[];
   const extraRunIds: string[] = [];
 
-  const fakeSearch: Pick<SearchService, 'search'> = {
+  const fakeSearch: TurnSearch = {
     search: (_query, options = {}) => {
       searchCalls.push(options);
       return Promise.resolve({
@@ -125,6 +126,13 @@ describe('the turn of the test chat', () => {
         offers: shownOffers.map((offer) => toOfferSummary(offer)),
       });
     },
+    // The rest of what the tools ask (stage 10, part 14): nothing of them in these tests.
+    datePrices: () => Promise.resolve([]),
+    departuresTo: () => Promise.resolve([]),
+    aiList: (_searchId, listed) => Promise.resolve([...listed]),
+    countriesOfPlace: () => Promise.resolve([]),
+    emptyLook: () => Promise.resolve({ noSeats: [], nearest: [] }),
+    searchOffers: () => Promise.resolve([]),
   };
   const fakeOptions: Pick<SearchOptionsService, 'options'> = {
     options: () =>

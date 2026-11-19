@@ -258,6 +258,22 @@ const TOOL_NAME_MAX = 64;
 const TOOL_ERROR_MAX = 200;
 
 /**
+ * The methods of the search the tools ask (stage 10, part 14): a customer's turn gets SearchService
+ * with each of them; the test chat passes each on without the conversation
+ * (searchWithoutConversation), and its test holds this list to what the tools ask.
+ */
+export const AI_SEARCH_METHODS = [
+  'search',
+  'datePrices',
+  'departuresTo',
+  'aiList',
+  'countriesOfPlace',
+  'emptyLook',
+  'searchOffers',
+] as const satisfies readonly (keyof SearchService)[];
+export type AiSearchMethod = (typeof AI_SEARCH_METHODS)[number];
+
+/**
  * What a tool call is about: the conversation of the turn; `language` — the customer's, as the turn
  * read it (the knowledge base gives articles in it first); `pricesTold` — the new prices
  * `create_lead` told the model in this pass (the customer agrees to one in a message of their own,
@@ -1306,17 +1322,7 @@ export class AiTools {
   constructor(
     @Inject(SearchService)
     private readonly search: Pick<SearchService, 'search'> &
-      Partial<
-        Pick<
-          SearchService,
-          | 'datePrices'
-          | 'departuresTo'
-          | 'aiList'
-          | 'countriesOfPlace'
-          | 'emptyLook'
-          | 'searchOffers'
-        >
-      >,
+      Partial<Pick<SearchService, Exclude<AiSearchMethod, 'search'>>>,
     @Inject(SearchOptionsService) private readonly options: Pick<SearchOptionsService, 'options'>,
     @Inject(ConversationOffers)
     private readonly shown: Pick<ConversationOffers, 'number' | 'find' | 'current'>,
