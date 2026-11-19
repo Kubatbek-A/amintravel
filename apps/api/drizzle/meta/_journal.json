@@ -421,6 +421,13 @@
       "when": 1795117800000,
       "tag": "0059_sales_no_budget",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1795121814499,
+      "tag": "0060_regular_customers",
+      "breakpoints": true
     }
   ]
 }

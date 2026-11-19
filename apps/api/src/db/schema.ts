@@ -962,6 +962,15 @@ export const customers = pgTable(
     source: text('source', { enum: CUSTOMER_SOURCES }),
     /** A manager's words about the source (which advert): goes with an erasure. */
     sourceNote: text('source_note'),
+    /**
+     * «AI не отвечает этому клиенту» (stage 10, part 20; the agency's task 5: its regular
+     * customers): every conversation of the customer, in any channel, is a manager's — a new one
+     * begins so, one of the AI goes to the managers, no turn of the AI starts and «Вернуть AI» is
+     * refused. Any manager sets and clears it in the card; a number of `whatsapp.regularNumbers`
+     * sets it at the customer's message. Who did it and when — the notes of the system in the
+     * conversations. Stays after an erasure; a merge keeps it when either record had it.
+     */
+    aiOff: boolean('ai_off').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
