@@ -88,6 +88,7 @@ import {
   pickCandidates,
   type PickOptions,
   pickOffers,
+  type PriceLevel,
   type PutBackReason,
   type RequiredReason,
 } from './offer-pick.js';
@@ -173,6 +174,11 @@ export interface SearchOptions {
    * hotels no places of their own — the list by the rules of stage 9, from the cheapest.
    */
   cheaper?: boolean;
+  /**
+   * The AI's list of three levels of price (stage 10, part 19: `search_tours` without a budget and
+   * not «дешевле»; pickByLevels); kept off by a budget of the request and by `cheaper`.
+   */
+  levels?: boolean;
 }
 
 /** What one request to a supplier ended with. */
@@ -326,6 +332,11 @@ export type AiSearchResults = SearchResults &
      * offer's id, of `offers` and the candidates; only those known — absent when none is.
      */
     beachLines?: Record<string, number>;
+    /**
+     * The level of price of an offer of a list without a budget (stage 10, part 19), by the offer's
+     * id, of `offers` and the candidates; absent when the list has no levels.
+     */
+    priceLevels?: Record<string, PriceLevel>;
     candidates?: AiCandidates;
     cheapestOther?: CheapestOther;
   };
@@ -1195,6 +1206,7 @@ export class SearchService {
               picks: undefined,
               agencyNotes: undefined,
               beachLines: undefined,
+              priceLevels: undefined,
               choices: undefined,
               candidates: undefined,
               cheapestOther: undefined,
@@ -1202,8 +1214,17 @@ export class SearchService {
             })),
       this.#missingRates(search),
     ]);
-    const { offers, picks, agencyNotes, beachLines, choices, candidates, cheapestOther, told } =
-      page;
+    const {
+      offers,
+      picks,
+      agencyNotes,
+      beachLines,
+      priceLevels,
+      choices,
+      candidates,
+      cheapestOther,
+      told,
+    } = page;
     // The candidates have the offers of the list among them (stage 9, part 7).
     const links = await this.links.linksFor(candidates?.offers ?? offers, {
       ensure: options.forAi === true,
@@ -1232,6 +1253,10 @@ export class SearchService {
         : { agencyNotes }),
       // The lines of the beach known (stage 10, part 7): none known — no field, as before.
       ...(beachLines === undefined || Object.keys(beachLines).length === 0 ? {} : { beachLines }),
+      // The levels of price of a list without a budget (stage 10, part 19).
+      ...(priceLevels === undefined || Object.keys(priceLevels).length === 0
+        ? {}
+        : { priceLevels }),
       ...(choices === undefined || Object.keys(choices).length === 0 ? {} : { choices }),
       ...(candidates === undefined
         ? {}
@@ -1367,6 +1392,7 @@ export class SearchService {
     picks: Record<string, OfferPickReason>;
     agencyNotes: Record<string, string>;
     beachLines: Record<string, number>;
+    priceLevels: Record<string, PriceLevel>;
     choices: Record<string, OfferChoice>;
     candidates?: Omit<AiCandidates, 'offers'> & { offers: StoredOffer[] };
     /** The cheapest offer beside a list of the agency's hotels only (stage 10, part 2). */
@@ -1438,6 +1464,8 @@ export class SearchService {
       childrenAges: search.query.childrenAges,
       mealNear: (100 + mealNear) / 100,
       familyFrom,
+      // Three levels of price (stage 10, part 19): no budget named, not «дешевле».
+      levels: asked.levels === true && search.query.budget === undefined && asked.cheaper !== true,
     };
     const found = candidates.map((offer) => candidateOf(offer, offer.rated));
     // What the list is made of (stage 10, part 3): before the study and the model's candidates —
@@ -1454,6 +1482,7 @@ export class SearchService {
         picks: {},
         agencyNotes: {},
         beachLines: {},
+        priceLevels: {},
         choices: {},
         told: {
           // The price «от» is that of the offers a list could have: the order (and the eight shown)
@@ -1514,6 +1543,7 @@ export class SearchService {
       const picks: Record<string, OfferPickReason> = {};
       const agencyNotes: Record<string, string> = {};
       const beachLines: Record<string, number> = {};
+      const priceLevels: Record<string, PriceLevel> = {};
       const choices: Record<string, OfferChoice> = {};
       const required: Record<string, RequiredReason> = {};
       const putBack: Record<string, PutBackReason> = {};
@@ -1524,6 +1554,7 @@ export class SearchService {
         if (hit !== undefined) agencyNotes[id] = hit.note;
         if (hit !== undefined && hit.beachLine !== null) beachLines[id] = hit.beachLine;
         if (one.offer.choice !== undefined) choices[id] = one.offer.choice;
+        if (one.level !== undefined) priceLevels[id] = one.level;
         if (one.required !== null) required[id] = one.required;
         if (one.putBack !== null) putBack[id] = one.putBack;
       }
@@ -1533,6 +1564,7 @@ export class SearchService {
         picks,
         agencyNotes,
         beachLines,
+        priceLevels,
         choices,
         ...(cheaper === undefined ? {} : { cheapestOther: cheaper.stored }),
         told: toldOf(),
@@ -1558,10 +1590,12 @@ export class SearchService {
     const picks: Record<string, OfferPickReason> = {};
     const agencyNotes: Record<string, string> = {};
     const beachLines: Record<string, number> = {};
+    const priceLevels: Record<string, PriceLevel> = {};
     const choices: Record<string, OfferChoice> = {};
-    picked.forEach(({ offer, why }, at) => {
+    picked.forEach(({ offer, why, level }, at) => {
       const id = offers[at]!.id;
       picks[id] = why;
+      if (level !== undefined) priceLevels[id] = level;
       const hit = marks.get(keyOf(offer.stored));
       if (hit !== undefined) agencyNotes[id] = hit.note;
       if (hit !== undefined && hit.beachLine !== null) beachLines[id] = hit.beachLine;
@@ -1573,6 +1607,7 @@ export class SearchService {
       picks,
       agencyNotes,
       beachLines,
+      priceLevels,
       choices,
       ...(cheaper === undefined ? {} : { cheapestOther: cheaper.stored }),
       told: toldOf(),

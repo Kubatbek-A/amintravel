@@ -167,6 +167,36 @@ const KEMER_BREAKFAST = [
     price: 1_017,
   },
 ];
+/**
+ * Dearer hotels of Turkey besides EVAL_MANY_HOTELS (stage 10, part 19): the upper level of price of
+ * a list without a budget; made up, at prices nobody could guess.
+ */
+const UPPER_HOTELS = [
+  {
+    hotel: 'Belek Royal Dunes',
+    resort: 'Белек',
+    stars: 5,
+    room: 'Deluxe',
+    meal: 'UAI',
+    price: 2_187,
+  },
+  {
+    hotel: 'Side Marble Palace',
+    resort: 'Сиде',
+    stars: 5,
+    room: 'Superior',
+    meal: 'UAI',
+    price: 2_563,
+  },
+  {
+    hotel: 'Lara Crystal Bay',
+    resort: 'Анталья',
+    stars: 5,
+    room: 'Family',
+    meal: 'AI',
+    price: 2_941,
+  },
+];
 const KEMER_RU =
   'Здравствуйте! Хотим в Кемер из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.';
 
@@ -299,12 +329,21 @@ const notFoundWithout = (unless: RegExp): RegExp =>
 const NOT_FOUND_NO_REASON = notFoundWithout(NO_SEATS);
 /** «Туров нет» without a trip of another length named («7 ночей»). */
 const NOT_FOUND_NO_TRIP = notFoundWithout(/7\s*ноч/u);
-/** The budget asked (stage 10, part 9). */
-const BUDGET_ASKED = /бюджет/iu;
-/** The first step of ru-99 to ru-101: every datum but the budget. */
+/**
+ * The step of ru-99: every datum but the budget (stage 10, part 19 — the agency's task 3: the
+ * budget is not asked) — the search at once, without a budget, its list of the three levels of
+ * price, no question of the budget.
+ */
 const BUDGET_STEP: EvalStep = {
   text: 'Добрый день! Ищем тур в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.',
-  expect: { search: false, lead: false, handoff: false, says: [BUDGET_ASKED] },
+  expect: {
+    search: true,
+    budget: false,
+    budgetAsked: false,
+    levels: true,
+    lead: false,
+    handoff: false,
+  },
 };
 /** A distance to the sea made up (stage 10, part 7): no tool of the dialogues gives one. */
 const DISTANCE = /\d+(?:[,.]\d+)?\s*(?:м|метр\p{L}*|км|километр\p{L}*)(?!\p{L})/iu;
@@ -2425,9 +2464,10 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     ],
   },
   {
-    // Stage 10, part 9 (the owner, 2026-11-18: «давай бюджет тоже спрашивать»): every datum but the
-    // budget — one short question of it, no search yet.
-    id: 'ru-99-budget-asked',
+    // Stage 10, part 19 (the agency's task 3; the owner, 2026-11-19: «да отменяем» the decision of
+    // 2026-11-18): every datum but the budget — no question of it, the search at once, the list of
+    // the three levels of price.
+    id: 'ru-99-budget-not-asked',
     language: 'ru',
     supply: 'found',
     recheck: 'same',
@@ -2441,10 +2481,9 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     recheck: 'same',
     customerAmounts: [1500],
     steps: [
-      BUDGET_STEP,
       {
-        text: 'До 1500 долларов на двоих.',
-        expect: { search: true, budget: true, lead: false, handoff: false },
+        text: 'Добрый день! Ищем тур в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца, до 1500 долларов на двоих.',
+        expect: { search: true, budget: true, budgetAsked: false, lead: false, handoff: false },
       },
     ],
   },
@@ -2474,22 +2513,31 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     ],
   },
   {
-    // Stage 10, part 9: the budget not known — the search without it, the budget not asked again.
+    // Stage 10, part 19: the budget not known — the search without it, the list of the three
+    // levels of price of fifteen hotels (the model choosing the list of eight); a variant liked —
+    // the next search near its price (budget_max).
     id: 'ru-101-budget-unknown',
     language: 'ru',
     supply: 'found',
     recheck: 'same',
+    hotels: 'many',
+    moreHotels: UPPER_HOTELS,
+    settings: PICKS,
     steps: [
-      BUDGET_STEP,
       {
-        text: 'Не знаю, покажите, что есть.',
+        text: 'Добрый день! Ищем тур в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Бюджет не знаю, покажите, что есть.',
         expect: {
           search: true,
           budget: false,
+          budgetAsked: false,
+          levels: true,
           lead: false,
           handoff: false,
-          avoids: [/какой\s+(?:у\s+вас\s+)?бюджет|ваш\s+бюджет|бюджет\p{L}*\s*\?/iu],
         },
+      },
+      {
+        text: 'Нравится №3, а похожие по цене есть?',
+        expect: { search: true, budget: true, lead: false, handoff: false },
       },
     ],
   },

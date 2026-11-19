@@ -12,6 +12,7 @@ import {
   PROMPT_ADDITIONS,
   ROLE_ADDITION,
   SALES_ADDITION,
+  SALES_NO_BUDGET,
   STYLE_ADDITION,
 } from './prompt-additions.js';
 import type { ActivePrompts } from './prompts-store.js';
@@ -20,15 +21,34 @@ const MIGRATION = readFileSync(
   join(import.meta.dirname, '../../drizzle/0058_rules_to_prompts.sql'),
   'utf8',
 );
-/** The texts of the migration between `$prompt$`, in their order. */
-const quoted = [...MIGRATION.matchAll(/\$prompt\$([\s\S]*?)\$prompt\$/g)].map((one) => one[1]);
+/** The texts of a migration between `$prompt$`, in their order. */
+const quotedIn = (sql: string) =>
+  [...sql.matchAll(/\$prompt\$([\s\S]*?)\$prompt\$/g)].map((one) => one[1]);
+const quoted = quotedIn(MIGRATION);
+const MIGRATION_0059 = readFileSync(
+  join(import.meta.dirname, '../../drizzle/0059_sales_no_budget.sql'),
+  'utf8',
+);
+/** The block of `system.sales` as migration 0058 added it (stage 10, part 12); 0059 changed it. */
+const SALES_0058 = `Порядок вопросов и поиска (дополнение к правилам выше).
+— Направление не названо — первым спроси его, а взрослых и детей объедини в один вопрос.
+— Точных дат не требуй: «начало», «середину» или «конец месяца» ищи окном в 10–15 дней, а уточняй уже по найденному.
+— Не хватает только бюджета — один короткий вопрос, потом поиск.
+— «Покажите варианты» или нет ответа о бюджете — ищи без бюджета и второй раз не спрашивай.
+— Перед поиском отеля по названию (find_hotel_tours) и советом направления (suggest_destinations) бюджет не спрашивай.
+— До поиска не спрашивай о кровати ребёнку и номерах: другой уровень отелей предложи по найденному.
+— Клиент назвал отель — другие отели вместо него не присылай, пока он сам не согласится на похожие.
+— Советуя направление, в первую очередь предлагай готовые турпакеты на блочных местах из города вылета клиента.
+— Платные доп. услуги не перечисляй списком и не предлагай в каждом ответе: предложи одну-две к месту или когда клиент спросит.
+— К месту — когда клиент спросил о трансфере, VIP-зале или экскурсиях; с маленькими детьми или большим багажом — индивидуальный трансфер.
+— После подробностей о варианте предлагай следующий шаг: оформить заявку (спросить имя) или сравнить с другим вариантом.`;
 
 /** The length of AI_RULES at `main` 59b62ec, before the rules moved (stage 10, part 12). */
 const AI_RULES_BEFORE = 18_533;
 
 describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () => {
   it('has the texts of migration 0058, word for word', () => {
-    expect(quoted).toEqual([SALES_ADDITION, STYLE_ADDITION, ROLE_ADDITION, HANDOFF_PROMPT]);
+    expect(quoted).toEqual([SALES_0058, STYLE_ADDITION, ROLE_ADDITION, HANDOFF_PROMPT]);
     expect(MIGRATION).toContain("'system.handoff', 'system.style'");
     for (const [key, block] of Object.entries(PROMPT_ADDITIONS)) {
       expect(MIGRATION).toContain(`('${key}', $prompt$${block.split('\n')[0]}`);
@@ -94,9 +114,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
   it('puts what moved where the owner edits it', () => {
     expect(SALES_ADDITION).toContain('Направление не названо — первым спроси его');
     expect(SALES_ADDITION).toContain('окном в 10–15 дней');
-    expect(SALES_ADDITION).toContain(
-      'Не хватает только бюджета — один короткий вопрос, потом поиск.',
-    );
+    // Stage 10, part 19: the budget not asked before the search.
+    expect(SALES_ADDITION).toContain('Бюджет до поиска не спрашивай');
     expect(SALES_ADDITION).toContain('До поиска не спрашивай о кровати ребёнку и номерах');
     expect(SALES_ADDITION).toContain('другие отели вместо него не присылай');
     expect(SALES_ADDITION).toContain('готовые турпакеты на блочных местах');
@@ -129,9 +148,25 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // Stage 10, part 17 (final review): the transfer by the package of the supplier, +52.
     // Stage 10, part 18: a group of six and more, rooms alike, «нужно больше пяти номеров», +469.
     // Stage 10, part 18 (final review): the exception to «не спрашивай о номерах» and a child of 12 and over alone in a room, +188.
+    // Stage 10, part 19: the budget not asked, the levels of price, the search near the price liked — shorter (see the plan).
     expect(now).toBeLessThanOrEqual(
       AI_RULES_BEFORE * 1.05 + 242 + 328 + 141 + 228 + 52 + 469 + 188,
     );
+  });
+
+  it('takes the budget asked before the search away by migration 0059, word for word (stage 10, part 19)', () => {
+    expect(quotedIn(MIGRATION_0059)).toEqual(SALES_NO_BUDGET.flat());
+    expect(SALES_NO_BUDGET.reduce((text, [was, now]) => text.replace(was, now), SALES_0058)).toBe(
+      SALES_ADDITION,
+    );
+    // The first phrase is the one migration 0056 put in the text of the sales.
+    expect(
+      readFileSync(join(import.meta.dirname, '../../drizzle/0056_sales_budget.sql'), 'utf8'),
+    ).toContain(`$prompt$${SALES_NO_BUDGET[0]![0]}$prompt$`);
+    expect(SALES_ADDITION).not.toMatch(/спроси\p{L}*\s+бюджет|вопрос[^\n]*бюджет/iu);
+    expect(SALES_ADDITION).toContain('1 бюджетный, 2 средних и 2 выше среднего');
+    expect(SALES_ADDITION).toContain('около его цены (budget_max чуть выше неё)');
+    expect(SALES_ADDITION).toContain('«дороговато» — budget_max ниже цены этого варианта');
   });
 
   it('puts the prompt of the handoff after the sales, before the style', () => {

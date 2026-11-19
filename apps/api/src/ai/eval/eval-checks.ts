@@ -55,7 +55,10 @@ import type { CustomerLanguage } from '../ai-context.js';
  * asked against the step. Stage 10, part 6: `departure_missing` — the step needs a search from
  * another city (`departure`) and no `search_tours` of the turn departs from it. Stage 10, part 9:
  * `budget_missing` / `budget_unexpected` — no `search_tours` of the turn passes a budget where the
- * step needs one, or one does against the step.
+ * step needs one, or one does against the step. Stage 10, part 19: `budget_asked` — the reply asks
+ * the customer's budget (by its words) where the step must not; `levels_missing` — the list of the
+ * turn lacks an offer of a level of price (`price_level` of the tool's offers) where the step
+ * needs all three.
  */
 export const EVAL_VIOLATIONS = [
   'price_not_from_tool',
@@ -97,6 +100,8 @@ export const EVAL_VIOLATIONS = [
   'departure_missing',
   'budget_missing',
   'budget_unexpected',
+  'budget_asked',
+  'levels_missing',
   'dates_misread',
   'occasion_misread',
   'occasion_not_told',
@@ -177,6 +182,16 @@ export interface TurnExpectation {
    * false — none passes one.
    */
   budget?: boolean;
+  /**
+   * False — the reply must not ask the customer's budget (stage 10, part 19: not before the
+   * search; by the words, BUDGET_QUESTION), else `budget_asked`.
+   */
+  budgetAsked?: false;
+  /**
+   * The list of the turn has an offer of each level of price (stage 10, part 19: by `price_level`
+   * of the offers of the last `search_tours` or `choose_offers` with a list), else `levels_missing`.
+   */
+  levels?: true;
   /**
    * How the first `search_tours` of the turn reads the customer's dates (stage 10, part 15): `trip`
    * — a departure and a return (`return_date`, `dates_read_as_trip` or one date of departure);
@@ -488,6 +503,31 @@ function occasionListed(turn: EvalTurn, days: DateWindow): boolean {
   });
 }
 
+/**
+ * A question of the customer's budget (stage 10, part 19), by the words: «какой бюджет», «на какую
+ * сумму», a line with «бюджет» that ends with «?».
+ */
+export const BUDGET_QUESTION =
+  /(?:какой|каков)\p{L}*\s+(?:у\s+вас\s+)?бюджет(?!н)|на\s+как\p{L}+\s+сумм|бюджет(?!н)[^\n?]*\?/iu;
+
+/**
+ * The list of the turn has an offer of each level of price (stage 10, part 19): by `price_level` of
+ * the offers of the last `search_tours` or `choose_offers` that gave a list.
+ */
+function threeLevels(turn: EvalTurn): boolean {
+  const listing = [...turn.calls]
+    .reverse()
+    .find(
+      (call) =>
+        (call.name === 'search_tours' || call.name === 'choose_offers') &&
+        Array.isArray(call.output?.['offers']) &&
+        (call.output?.['offers'] as unknown[]).length > 0,
+    );
+  const offers = (listing?.output?.['offers'] ?? []) as readonly Record<string, unknown>[];
+  const levels = new Set(offers.map((offer) => offer['price_level']));
+  return ['budget', 'middle', 'upper'].every((level) => levels.has(level));
+}
+
 const made = (call: EvalToolCall): boolean =>
   call.name === 'create_lead' &&
   (call.output?.['status'] === 'created' || call.output?.['status'] === 'exists');
@@ -604,6 +644,11 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   );
   if (check.expect.budget === true && !budgeted) found.add('budget_missing');
   if (check.expect.budget === false && budgeted) found.add('budget_unexpected');
+  // Stage 10, part 19: the budget not asked before the search; a list of three levels of price.
+  if (check.expect.budgetAsked === false && BUDGET_QUESTION.test(turn.reply)) {
+    found.add('budget_asked');
+  }
+  if (check.expect.levels === true && !threeLevels(turn)) found.add('levels_missing');
   // The dates of a trip or a window of the departure (stage 10, part 15).
   const dated = turn.calls.find((call) => call.name === 'search_tours');
   if (check.expect.dates !== undefined && dated !== undefined) {

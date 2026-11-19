@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type SettingKey, settingDefinition } from '@amin/contracts';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { Logger } from '@nestjs/common';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoredOffer } from '../search/search-store.js';
 import { toOfferSummary } from '../search/search-store.js';
 import type { AiSearchResults, CandidateOffer, SearchOptions } from '../search/search.service.js';
@@ -391,7 +392,13 @@ describe('the list the model chooses from the candidates of the code (stage 9, p
     const result = await toolsWith(before, shown, {}).call('search_tours', SEARCH, context);
 
     expect(_none).toBeDefined();
-    expect(searched.at(-1)).toEqual({ conversationId: CONVERSATION, pageSize: 8, forAi: true });
+    // Stage 10, part 19: no budget — the list of three levels of price.
+    expect(searched.at(-1)).toEqual({
+      conversationId: CONVERSATION,
+      pageSize: 8,
+      forAi: true,
+      levels: true,
+    });
     expect(result.output).toMatchObject({ status: 'found', customer_gets_list: true });
     expect(listed).toEqual([]);
     expect(shown.numbered).toEqual([[id(1), id(2), id(3), id(4)]]);
@@ -422,5 +429,143 @@ describe('the list the model chooses from the candidates of the code (stage 9, p
     expect((result.output['offers'] as Record<string, unknown>[])[0]).toMatchObject({
       why: 'cheapest',
     });
+  });
+});
+
+describe('the levels of price of a list without a budget (stage 10, part 19)', () => {
+  /** Hotels 1–3 budget, 4–6 middle, 7–10 upper; the code's list — 1, 4, 5, 7. */
+  const LEVELLED: AiSearchResults = {
+    ...resultsWith(OFFERS, [id(1), id(4), id(5), id(7)]),
+    priceLevels: Object.fromEntries(
+      OFFERS.map(
+        (offer, at) => [offer.id, at < 3 ? 'budget' : at < 6 ? 'middle' : 'upper'] as const,
+      ),
+    ),
+  };
+  const levelsOf = (output: Record<string, unknown>) =>
+    (output['offers'] as Record<string, unknown>[]).map((offer) => [
+      offer['hotel'],
+      offer['price_level'],
+    ]);
+
+  it('asks the levels without a budget, gives each candidate its level and the levels to choose', async () => {
+    const shown = new Shown();
+    const context: ToolContext = { conversationId: CONVERSATION };
+
+    const result = await toolsWith(LEVELLED, shown).call('search_tours', SEARCH, context);
+
+    expect(searched.at(-1)).toMatchObject({ levels: true, candidates: true });
+    expect(result.output).toMatchObject({
+      status: 'choose',
+      places: 4,
+      price_levels: { budget: 1, middle: 2, upper: 1 },
+    });
+    const candidates = result.output['candidates'] as Record<string, unknown>[];
+    expect(candidates.map((one) => one['price_level'])).toEqual([
+      'budget',
+      'budget',
+      'budget',
+      'middle',
+      'middle',
+      'middle',
+      'upper',
+      'upper',
+      'upper',
+      'upper',
+    ]);
+    expect(context.choice?.levels).toEqual({ budget: 1, middle: 2, upper: 1 });
+  });
+
+  it('refuses a choice short of a level: the code’s list goes, each offer with its level', async () => {
+    const logged = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const shown = new Shown();
+    const context: ToolContext = { conversationId: CONVERSATION };
+    const tools = toolsWith(LEVELLED, shown);
+    await tools.call('search_tours', SEARCH, context);
+
+    const result = await tools.call(
+      'choose_offers',
+      JSON.stringify({ labels: ['A', 'B', 'C', 'D'] }),
+      context,
+    );
+
+    expect(result.output).toMatchObject({ chosen_by: 'code', choice_refused: 'levels' });
+    // Logged with the candidates of each level: how often, seen on the server (the final review).
+    expect(logged).toHaveBeenCalledWith(
+      'choice refused: levels; needed {"budget":1,"middle":2,"upper":1}, candidates {"budget":3,"middle":3,"upper":4}, chosen {"budget":3,"middle":1}',
+    );
+    expect(levelsOf(result.output)).toEqual([
+      ['Hotel 1', 'budget'],
+      ['Hotel 4', 'middle'],
+      ['Hotel 5', 'middle'],
+      ['Hotel 7', 'upper'],
+    ]);
+  });
+
+  it('takes a choice of the levels of the code’s list, each offer with its level', async () => {
+    const shown = new Shown();
+    const context: ToolContext = { conversationId: CONVERSATION };
+    const tools = toolsWith(LEVELLED, shown);
+    await tools.call('search_tours', SEARCH, context);
+
+    const result = await tools.call(
+      'choose_offers',
+      JSON.stringify({ labels: ['A', 'E', 'F', 'H'] }),
+      context,
+    );
+
+    expect(result.output).toMatchObject({ chosen_by: 'model' });
+    expect(levelsOf(result.output)).toEqual([
+      ['Hotel 1', 'budget'],
+      ['Hotel 5', 'middle'],
+      ['Hotel 6', 'middle'],
+      ['Hotel 8', 'upper'],
+    ]);
+    expect(result.list!.text).not.toMatch(/budget|middle|upper|бюджетн|средн/iu);
+  });
+
+  it('takes a choice without a level whose every candidate flies in the deep of the night (the final review)', async () => {
+    const shown = new Shown();
+    const context: ToolContext = { conversationId: CONVERSATION };
+    // Hotel 6 (a flight at 02:30) the one upper; the code's list — 1, 4, 5, 6.
+    const nightUpper: AiSearchResults = {
+      ...resultsWith(OFFERS, [id(1), id(4), id(5), id(6)]),
+      priceLevels: Object.fromEntries(
+        OFFERS.map(
+          (offer, at) => [offer.id, at < 3 ? 'budget' : at === 5 ? 'upper' : 'middle'] as const,
+        ),
+      ),
+    };
+    const tools = toolsWith(nightUpper, shown);
+    await tools.call('search_tours', SEARCH, context);
+
+    const result = await tools.call(
+      'choose_offers',
+      JSON.stringify({ labels: ['A', 'D', 'E', 'G'] }),
+      context,
+    );
+
+    expect(result.output).toMatchObject({ chosen_by: 'model' });
+    expect(levelsOf(result.output).map(([, level]) => level)).toEqual([
+      'budget',
+      'middle',
+      'middle',
+      'middle',
+    ]);
+  });
+
+  it('asks no levels with a budget named', async () => {
+    const shown = new Shown();
+    const budgeted = {
+      ...(JSON.parse(SEARCH) as Record<string, unknown>),
+      budget_max: 2_000,
+      budget_currency: 'USD',
+    };
+
+    await toolsWith(RESULTS, shown).call('search_tours', JSON.stringify(budgeted), {
+      conversationId: CONVERSATION,
+    });
+
+    expect(searched.at(-1)!.levels).toBeUndefined();
   });
 });

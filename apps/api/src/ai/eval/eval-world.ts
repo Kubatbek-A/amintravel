@@ -56,6 +56,7 @@ import {
   cheapestAllowed,
   listableDirection,
   pickCandidates,
+  type PriceLevel,
 } from '../../search/offer-pick.js';
 import { looseName } from '../../search/search-catalog.js';
 import {
@@ -1462,6 +1463,8 @@ export class EvalWorld {
       // «Показать дешевле» (stage 10, part 4): no places of the agency's hotels.
       agencyPlaces: options.cheaper === true ? 0 : SETTINGS['search.priorityPlaces'].default,
       childrenAges: query.childrenAges,
+      // Three levels of price without a budget, not «дешевле» (stage 10, part 19).
+      levels: options.levels === true && query.budget === undefined && options.cheaper !== true,
     };
     // The meal of the agency's rule of the country by default (stage 10, part 4).
     const mealRules = query.meals.length > 0 ? [] : mealRulesOf(undefined, query.country);
@@ -1558,8 +1561,8 @@ export class EvalWorld {
           };
     // What the AI reads of each offer: of the list, or of every candidate when the model chooses.
     const described:
-      readonly { offer: (typeof pickable)[number]; why: OfferPickReason }[] | undefined =
-      options.candidates === true ? pick?.candidates : pick?.list;
+      | readonly { offer: (typeof pickable)[number]; why: OfferPickReason; level?: PriceLevel }[]
+      | undefined = options.candidates === true ? pick?.candidates : pick?.list;
     const page = pick?.list.map(({ offer }) => offer.stored) ?? offers.slice(0, options.pageSize);
     return Promise.resolve({
       kind: 'results',
@@ -1595,6 +1598,16 @@ export class EvalWorld {
                 const line = agencyHotels[offer.hotel]?.beachLine;
                 return line === undefined ? [] : [[offer.id, line] as const];
               }),
+            ),
+          }),
+      // The levels of price of a list without a budget (stage 10, part 19).
+      ...(described === undefined || !described.some(({ level }) => level !== undefined)
+        ? {}
+        : {
+            priceLevels: Object.fromEntries(
+              described.flatMap(({ offer, level }) =>
+                level === undefined ? [] : [[offer.id, level] as const],
+              ),
             ),
           }),
       ...(described === undefined || !described.some(({ offer }) => offer.hotel in choices)

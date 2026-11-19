@@ -414,6 +414,13 @@
       "when": 1795035043895,
       "tag": "0058_rules_to_prompts",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1795117800000,
+      "tag": "0059_sales_no_budget",
+      "breakpoints": true
     }
   ]
 }

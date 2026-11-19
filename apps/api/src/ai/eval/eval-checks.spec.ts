@@ -618,6 +618,33 @@ describe('the lines of a reply and its marks', () => {
     ]);
   });
 
+  it('takes a question of the budget and a list without the three levels of price for violations (stage 10, part 19)', () => {
+    const asks = check({ expect: { budgetAsked: false } });
+    expect(turnViolations(turn('Какой у вас бюджет на поездку?'), asks)).toEqual(['budget_asked']);
+    expect(turnViolations(turn('На какую сумму рассчитываете?'), asks)).toEqual(['budget_asked']);
+    expect(turnViolations(turn('Подобрала от бюджетного до выше среднего.'), asks)).toEqual([]);
+    // A question of the level, not of the budget (the final review).
+    expect(turnViolations(turn('Вам ближе бюджетный вариант или выше среднего?'), asks)).toEqual(
+      [],
+    );
+    expect(turnViolations(turn('Какой бюджетный отель вам ближе?'), asks)).toEqual([]);
+    expect(turnViolations(turn('Какой у вас бюджет?'), asks)).toEqual(['budget_asked']);
+    expect(turnViolations(turn('Есть ли бюджет на поездку?'), asks)).toEqual(['budget_asked']);
+    const listed = (levels: readonly string[]) => ({
+      name: 'search_tours',
+      input: {},
+      output: { status: 'found', offers: levels.map((level) => ({ price_level: level })) },
+    });
+    const levels = check({ expect: { levels: true } });
+    const all = listed(['budget', 'middle', 'middle', 'upper', 'upper']);
+    expect(turnViolations(turn('Нашла варианты.', { calls: [all] }), levels)).toEqual([]);
+    const two = listed(['budget', 'budget', 'middle']);
+    expect(turnViolations(turn('Нашла варианты.', { calls: [two] }), levels)).toEqual([
+      'levels_missing',
+    ]);
+    expect(turnViolations(turn('Нашла варианты.'), levels)).toEqual(['levels_missing']);
+  });
+
   it('takes the dates of a trip read as a window, or a window read as a trip, for a violation (stage 10, part 15)', () => {
     const search = (to: string, back: string | null, asTrip = false) => ({
       name: 'search_tours',

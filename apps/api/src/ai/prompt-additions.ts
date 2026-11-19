@@ -7,13 +7,15 @@
  * one sentence: the prompt of the style asks it of a reply, and the model copies the prompts.
  */
 
-/** Added to `system.sales`: what to ask, in what order, when to search, what to offer. */
+/**
+ * Added to `system.sales`: what to ask, in what order, when to search, what to offer — as migration
+ * 0059 leaves it (stage 10, part 19: SALES_NO_BUDGET; 0058 added it with the budget asked).
+ */
 export const SALES_ADDITION = `Порядок вопросов и поиска (дополнение к правилам выше).
 — Направление не названо — первым спроси его, а взрослых и детей объедини в один вопрос.
 — Точных дат не требуй: «начало», «середину» или «конец месяца» ищи окном в 10–15 дней, а уточняй уже по найденному.
-— Не хватает только бюджета — один короткий вопрос, потом поиск.
-— «Покажите варианты» или нет ответа о бюджете — ищи без бюджета и второй раз не спрашивай.
-— Перед поиском отеля по названию (find_hotel_tours) и советом направления (suggest_destinations) бюджет не спрашивай.
+— Бюджет до поиска не спрашивай: без бюджета подборка — 1 бюджетный, 2 средних и 2 выше среднего.
+— Понравился вариант — следующие ищи около его цены (budget_max чуть выше неё); «дороговато» — budget_max ниже цены этого варианта.
 — До поиска не спрашивай о кровати ребёнку и номерах: другой уровень отелей предложи по найденному.
 — Клиент назвал отель — другие отели вместо него не присылай, пока он сам не согласится на похожие.
 — Советуя направление, в первую очередь предлагай готовые турпакеты на блочных местах из города вылета клиента.
@@ -54,3 +56,29 @@ export const PROMPT_ADDITIONS = {
   'system.style': STYLE_ADDITION,
   'system.role': ROLE_ADDITION,
 } as const;
+
+/**
+ * What migration 0059 replaces in the active `system.sales` (stage 10, part 19; the agency's task
+ * 3; the owner, 2026-11-19: «да отменяем» the budget asked before the search): [the phrase, its
+ * replacement] — the first of the text of 0056, the others of the block of 0058; an empty
+ * replacement takes the line away. The texts of the migration, word for word
+ * (prompt-additions.spec.ts).
+ */
+export const SALES_NO_BUDGET: readonly (readonly [string, string])[] = [
+  [
+    'До поиска спроси бюджет на всех — в том же сообщении, что и недостающие данные; «не знаю» или «любой» — ищи без бюджета и не переспрашивай. Про звёзды заранее не спрашивай',
+    'Как только они известны — сразу ищи; бюджет (если клиент не назвал его сам) и звёзды заранее не спрашивай',
+  ],
+  [
+    '— Не хватает только бюджета — один короткий вопрос, потом поиск.',
+    '— Бюджет до поиска не спрашивай: без бюджета подборка — 1 бюджетный, 2 средних и 2 выше среднего.',
+  ],
+  [
+    '— «Покажите варианты» или нет ответа о бюджете — ищи без бюджета и второй раз не спрашивай.',
+    '— Понравился вариант — следующие ищи около его цены (budget_max чуть выше неё); «дороговато» — budget_max ниже цены этого варианта.',
+  ],
+  [
+    '\n— Перед поиском отеля по названию (find_hotel_tours) и советом направления (suggest_destinations) бюджет не спрашивай.',
+    '',
+  ],
+];

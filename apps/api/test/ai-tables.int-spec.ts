@@ -453,11 +453,11 @@ describe('the tables of the AI and the leads', () => {
         (row) =>
           row.version ===
             // Migration 0058 (stage 10, part 12): the sales' fifth, the role's third, the style's
-            // second, the first of the handoff.
+            // second, the first of the handoff; 0059 (stage 10, part 19): the sales' sixth.
             (row.key === 'system.channel.whatsapp'
               ? 4
               : row.key === 'system.sales'
-                ? 5
+                ? 6
                 : row.key === 'system.role'
                   ? 3
                   : ['service.after_lead', 'service.greeting', 'system.style'].includes(row.key)
