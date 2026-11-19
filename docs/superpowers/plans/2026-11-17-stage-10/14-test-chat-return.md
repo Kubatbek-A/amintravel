@@ -689,7 +689,10 @@ Expected: без ошибок; все прошли (числа — в итога
     const held = async (phone: string, text = 'а на фукуок после 4 января') => {
       const { conversationId } = await record(storeFor(phone), fromNumber(phone, { text }));
       await turnTaken(conversationId);
-      await db.update(conversations).set({ mode: 'human' }).where(eq(conversations.id, conversationId));
+      await db
+        .update(conversations)
+        .set({ mode: 'human' })
+        .where(eq(conversations.id, conversationId));
       return conversationId;
     };
     const giveBack = (conversationId: string, values: TestSettings = ON) =>
@@ -705,7 +708,10 @@ Expected: без ошибок; все прошли (числа — в итога
       expect(conversation.aiDueAt).not.toBeNull();
       expect(await jobsOf(conversationId)).toHaveLength(1);
       // Due already: a second return (the mode as it is) moves nothing.
-      await db.update(conversations).set({ mode: 'human' }).where(eq(conversations.id, conversationId));
+      await db
+        .update(conversations)
+        .set({ mode: 'human' })
+        .where(eq(conversations.id, conversationId));
       expect(await giveBack(conversationId)).toBe('changed');
       expect((await conversationOf(conversationId)).aiDueAt).toEqual(conversation.aiDueAt);
       expect(await jobsOf(conversationId)).toHaveLength(1);
@@ -765,7 +771,13 @@ Expected: FAIL — ход не назначен (`aiDueAt` — null, задан�
  import { type Tx, withTransaction } from '../db/client.js';
  import { DATABASE_POOL } from '../db/database.module.js';
 -import { conversations, messages } from '../db/schema.js';
-+import { aiTurns, type Channel, conversations, type MessageAuthor, messages } from '../db/schema.js';
++import {
++  aiTurns,
++  type Channel,
++  conversations,
++  type MessageAuthor,
++  messages,
++} from '../db/schema.js';
 ```
 
 ```diff
