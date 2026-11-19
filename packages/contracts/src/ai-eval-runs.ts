@@ -74,6 +74,8 @@ export const EVAL_VIOLATION_CODES = [
   'budget_missing',
   'budget_unexpected',
   'dates_misread',
+  'occasion_misread',
+  'occasion_not_told',
   'turn_failed',
 ] as const;
 export type EvalViolationCode = (typeof EVAL_VIOLATION_CODES)[number];

@@ -640,6 +640,56 @@ describe('the lines of a reply and its marks', () => {
     expect(turnViolations(turn('Уточните, пожалуйста, даты?'), trip)).toEqual([]);
   });
 
+  it('takes the days of an occasion not passed, out of the tolerance, out of the list or not named for a violation (stage 10, part 16)', () => {
+    const search = (
+      days: { from: string; to: string } | null,
+      checkIn: string,
+      missed = false,
+    ) => ({
+      name: 'search_tours',
+      input: { must_include: days },
+      output: {
+        status: 'found',
+        customer_gets_list: true,
+        offers: [{ offer: '№1', check_in: checkIn, nights: 7 }],
+        ...(missed ? { occasion_missed: true } : {}),
+      },
+    });
+    const may = check({
+      expect: { occasion: { within: { from: '2027-05-01', to: '2027-05-10' } } },
+    });
+    const said = (reply: string, call: ReturnType<typeof search>) =>
+      // The list itself is not of this check.
+      turnViolations(turn(reply, { calls: [call] }), may).filter((one) => one !== 'list_missing');
+    const MAY = { from: '2027-05-01', to: '2027-05-09' };
+
+    expect(said('На майские, 1–9 мая, нашлись варианты.', search(MAY, '2027-05-02'))).toEqual([]);
+    expect(said('На майские нашлись варианты.', search(MAY, '2027-05-02'))).toEqual([
+      'occasion_not_told',
+    ]);
+    // The holidays of 5 days or more: 30.04–03.05 for 7 nights hold them (the coordinator's decision).
+    expect(said('На майские, 1–9 мая, нашлись варианты.', search(MAY, '2027-04-30'))).toEqual([]);
+    expect(said('На майские, 1–9 мая, нашлись варианты.', search(MAY, '2027-05-03'))).toEqual([]);
+    expect(said('На майские, 1–9 мая, нашлись варианты.', search(MAY, '2027-05-04'))).toEqual([
+      'occasion_misread',
+    ]);
+    // A trip that leaves the holidays before their end.
+    expect(said('На майские, 1–9 мая, нашлись варианты.', search(MAY, '2027-04-28'))).toEqual([
+      'occasion_misread',
+    ]);
+    // None holds them, and the reply says so: the nearest are listed.
+    expect(said('На 1–9 мая туров нет, ближайшие ниже.', search(MAY, '2027-04-28', true))).toEqual(
+      [],
+    );
+    expect(
+      said(
+        'С 1 по 20 мая нашлись.',
+        search({ from: '2027-05-01', to: '2027-05-20' }, '2027-05-02'),
+      ),
+    ).toEqual(['occasion_misread']);
+    expect(said('Нашлись варианты.', search(null, '2027-05-02'))).toEqual(['occasion_misread']);
+  });
+
   it('takes a step that needs a search from another city without one for a violation (stage 10, part 6)', () => {
     const search = (departure: string | null) => ({
       name: 'search_tours',

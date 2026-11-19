@@ -72,8 +72,8 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
     expect(AI_RULES).toContain(MEALS_NOW);
     expect(
       createHash('sha256').update(AI_RULES.replace(MEALS_NOW, MEALS_BEFORE)).digest('hex'),
-      // Stage 10, part 15: the dates of a window, other_lengths, cheaper_date.
-    ).toBe('220d9615b9c6515ed088139a473d415a64c7ced7e745faa11a29c66f494a0eda');
+      // Stage 10, part 15: the dates of a window, other_lengths, cheaper_date; part 16: the occasions, the long ones.
+    ).toBe('dec0b642f83cb3c4072e394ddfc5c204c9b2ef4ff3f71b03195e89cd69d9cd96');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {

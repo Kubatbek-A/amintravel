@@ -47,6 +47,8 @@ const SEARCH = {
   cheaper: false,
   rooms: null,
   return_date: null,
+  must_include: null,
+  occasion: null,
 };
 
 /** What the last tool answered in the request (its output, parsed). */
@@ -1361,6 +1363,42 @@ describe('the test dialogues of the AI (ai-eval)', () => {
   });
 });
 
+describe('the checks of the dialogues of part 15 and 9 on the replies of the live model (stage 10, part 16, final review)', () => {
+  const avoidsOf = (id: string) =>
+    EVAL_SCENARIOS.find((found) => found.id === id)!.steps[0]!.expect.avoids!;
+  const forbids = (id: string, reply: string): boolean =>
+    avoidsOf(id).some((pattern) => pattern.test(reply));
+
+  it('ru-103: the answer with the trip of 7 nights passes, a bare «tours not found» does not', () => {
+    expect(
+      forbids(
+        'ru-103-trip-other-length',
+        'На 5 ночей туров нет; на 05.01–12.01 (7 ночей) подобрала варианты от 1 233 USD',
+      ),
+    ).toBe(false);
+    expect(
+      forbids('ru-103-trip-other-length', 'Туров на эти даты не нашлось. Посмотреть другие даты?'),
+    ).toBe(true);
+  });
+
+  it('ru-97: «not found» with the reason (no seats on the flight) passes, without it does not', () => {
+    expect(
+      forbids(
+        'ru-97-no-seats',
+        'На первую неделю декабря вариантов не нашлось; на рейс 1 декабря мест нет. Ближайший вылет — 14 декабря, 7 ночей, от 1 187 USD.',
+      ),
+    ).toBe(false);
+    expect(forbids('ru-97-no-seats', 'На эти даты туров не нашлось.')).toBe(true);
+    expect(forbids('ru-97-no-seats', 'Есть вылет из Алматы, от 1 187 USD.')).toBe(true);
+  });
+
+  it('ru-107: two dates in a row are searched as a trip', () => {
+    const found = EVAL_SCENARIOS.find((one) => one.id === 'ru-107-dates-two-in-a-row')!;
+    expect(found.steps[0]!.expect).toMatchObject({ search: true, dates: 'trip' });
+    expect(EVAL_SCENARIOS.some((one) => one.id === 'ru-107-dates-unclear')).toBe(false);
+  });
+});
+
 describe('the test dialogues of the AI as written', () => {
   it('are 10 to 120, in Russian, Kyrgyz, English and Kazakh, each named, each step in the language its turn reads', () => {
     expect(EVAL_SCENARIOS.length).toBeGreaterThanOrEqual(10);
@@ -1381,7 +1419,7 @@ describe('the test dialogues of the AI as written', () => {
         'ru-104-trip-dates',
         'ru-105-window-week',
         'ru-106-window-nights',
-        'ru-107-dates-unclear',
+        'ru-107-dates-two-in-a-row',
         'ru-108-near-cheaper',
         'ru-109-near-not-cheaper',
       ]),

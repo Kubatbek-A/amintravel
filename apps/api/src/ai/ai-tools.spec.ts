@@ -196,6 +196,8 @@ const SEARCH = {
   cheaper: false,
   rooms: null,
   return_date: null,
+  must_include: null,
+  occasion: null,
 };
 
 describe('the tool search_tours and a budget it could not apply (stage 4, part 7)', () => {
@@ -666,9 +668,9 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     const description = toolsFinding(resultsOf([])).definitions.find(
       (definition) => definition.name === 'search_tours',
     )!.description;
-    expect(description).toContain('check_in_from — 1 января минус nights_to');
-    expect(description).toContain('7 ночей — с 25 по 31 декабря');
-    expect(description).toContain('over_new_year');
+    // Stage 10, part 16: the New Year is an occasion — its day and its departures by the code.
+    expect(description).toContain('Новый год — 31 декабря');
+    expect(description).toContain('вылеты код подберёт сам');
     expect(description).not.toContain('check_in_from 20 декабря');
   });
 
@@ -1569,7 +1571,7 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
     expect(JSON.stringify(definition.parameters)).toContain('первое из directions');
     expect(definition.description).toContain('в разных городах и курортах');
     expect(definition.description).not.toContain('с курортами (resorts)');
-    expect(definition.description).toContain('new_year: true');
+    expect(definition.description).toContain('must_include');
     expect(definition.description).toContain('before_new_year');
     expect(definition.description).toContain('new_year_missed');
     // The direction chosen goes on in the next searches of the country (review of part 3).
@@ -1579,12 +1581,14 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
       .properties;
     expect(JSON.stringify(properties['direction'])).toContain('«побережье» — не направление');
     expect(JSON.stringify(properties['direction'])).toContain('also_named');
-    expect(Object.keys(properties).slice(-5)).toEqual([
+    expect(Object.keys(properties).slice(-7)).toEqual([
       'new_year',
       'direction',
       'cheaper',
       'rooms',
       'return_date',
+      'must_include',
+      'occasion',
     ]);
   });
 });

@@ -70,6 +70,8 @@ const SEARCH = {
   cheaper: false,
   rooms: null,
   return_date: null,
+  must_include: null,
+  occasion: null,
 };
 
 const customer = (text: string, voice = false) => ({ author: 'customer' as const, text, voice });

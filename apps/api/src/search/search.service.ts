@@ -44,11 +44,13 @@ import {
 import { resortKey, SearchCatalog, type SupplierPlan } from './search-catalog.js';
 import {
   addDays,
+  canHoldOccasion,
   canSpanNewYear,
   dateIn,
   type DateWindow,
   narrowRange,
-  newYearWindows,
+  newYearDays,
+  occasionWindows,
   normalizeName,
   planRequests,
   queryHash,
@@ -157,6 +159,11 @@ export interface SearchOptions {
    * in the windows of the New Year (newYearWindows), the list has the trips that hold its night.
    */
   newYear?: boolean;
+  /**
+   * The days the trip must hold (stage 10, part 16: `search_tours.must_include`), in place of the
+   * New Year's: asked in their windows (occasionWindows), the list has the trips that hold them.
+   */
+  occasion?: DateWindow;
   /** The direction of the country the customer chose (stage 10, part 3: `search_tours.direction`). */
   direction?: string | null;
   /** The destination the AI names the list by (`search_tours.destination`): a direction too. */
@@ -288,6 +295,14 @@ interface ScopeTold {
   direction?: string;
   newYearMissed?: true;
   beforeNewYear?: BeforeNewYear;
+  /**
+   * Stage 10, part 16 (`SearchOptions.occasion`): no trip holds it, the nearest are listed; the
+   * cheapest trip without it, a tenth cheaper than the list at least; the other directions whose
+   * trips hold it (the occasion missed in the one chosen).
+   */
+  occasionMissed?: true;
+  outsideOccasion?: BeforeNewYear;
+  occasionElsewhere?: AiDirection[];
   /** A direction of the rule of the meal had none of it: its offers of any meal (stage 10, part 4). */
   mealWidened?: true;
   /** The classes of meal of the rule the list is made by (stage 10, part 4). */
@@ -336,6 +351,13 @@ export function aiDirectionOf<T extends { stored: StoredOffer }>(
     departureTimes: [...new Set(times)].sort().slice(0, 3),
   };
 }
+
+/** The other directions told where the trips hold an occasion missed (stage 10, part 16). */
+export const OCCASION_ELSEWHERE = 3;
+
+/** No trip holds what was asked: the New Year (stage 10, part 3) or an occasion (part 16). */
+const missedOf = (asked: Pick<SearchOptions, 'occasion'>): ScopeTold =>
+  asked.occasion === undefined ? { newYearMissed: true } : { occasionMissed: true };
 
 /** The cheapest trip back before the New Year as the results give it (stage 10, part 3). */
 export function beforeNewYearOf(offer: StoredOffer): BeforeNewYear {
@@ -462,6 +484,13 @@ export class SearchService {
     // The AI's list «на Новый год» (stage 10, part 3): its windows, a key of its own.
     const newYear =
       agencyAsked && options.newYear === true && canSpanNewYear(query.checkIn, query.nights);
+    // Any days the trip must hold (stage 10, part 16): their windows, a key of their own.
+    const occasion =
+      agencyAsked &&
+      options.occasion !== undefined &&
+      canHoldOccasion(query.checkIn, query.nights, options.occasion)
+        ? options.occasion
+        : undefined;
     const hash = queryHash(
       query,
       options.hotel === undefined
@@ -471,7 +500,7 @@ export class SearchService {
             ...(options.hotel.windows === undefined ? {} : { windows: options.hotel.windows }),
           },
       agencyAsked,
-      newYear,
+      occasion ?? newYear,
     );
     const cacheMinutes = await this.settings.get('search.cacheMinutes');
     if (cacheMinutes > 0) {
@@ -502,13 +531,27 @@ export class SearchService {
           });
     const asked = plans.filter((plan) => plan.skipReason === undefined);
     const share = planRequests(query.checkIn, asked.length, limit, concurrency);
-    const given =
-      options.hotel?.windows ??
-      (newYear ? newYearWindows(query.checkIn, query.nights, share.windows) : undefined);
+    // The windows of an occasion (stage 10, part 16; the New Year's — as in part 3: every stay of
+    // the fewest nights, before it at most).
+    const planned =
+      options.hotel !== undefined
+        ? undefined
+        : occasion !== undefined
+          ? occasionWindows(query.checkIn, query.nights, occasion, share.windows)
+          : newYear
+            ? occasionWindows(
+                query.checkIn,
+                { from: query.nights.from, to: query.nights.from },
+                newYearDays(query.checkIn.from),
+                Math.min(share.windows, 2),
+              )
+            : undefined;
+    const given = options.hotel?.windows ?? planned?.windows;
     const windows = given === undefined ? splitDates(query.checkIn, share.windows) : [...given];
-    // Over the New Year the agency's hotels are asked in the window of the holiday only (stage 10,
-    // part 3): the spare requests are not spent on the departures back before it.
-    const agencyFrom = newYear && given !== undefined ? given[given.length - 1]!.from : undefined;
+    // Over the occasion the agency's hotels are asked from the window of its departures only (stage
+    // 10, part 3): the spare requests are not spent on the departures back before it.
+    // Nor from the window after the departures that hold it: no trip of it holds the occasion.
+    const agencyDates = planned === undefined ? undefined : planned.held;
     const spare = {
       left: given === undefined ? share.spare : Math.max(0, limit - given.length * asked.length),
     };
@@ -526,7 +569,7 @@ export class SearchService {
           deadline,
           hotelIds.get(one),
           agencyIds?.then((found) => found.get(one.supplier.id)),
-          agencyFrom,
+          agencyDates,
         ),
       ),
     );
@@ -917,7 +960,7 @@ export class SearchService {
   async searchOffers(
     searchId: string,
     limit: number,
-    scope?: Pick<SearchOptions, 'direction' | 'destination' | 'newYear'>,
+    scope?: Pick<SearchOptions, 'direction' | 'destination' | 'newYear' | 'occasion'>,
   ): Promise<StoredOffer[]> {
     const offers = await this.store.page(searchId, 1, limit);
     if (scope === undefined || offers.length === 0) return offers;
@@ -968,14 +1011,16 @@ export class SearchService {
     deadline: AbortSignal,
     hotelIds?: readonly string[],
     agencyIds?: Promise<readonly string[] | undefined>,
-    agencyFrom?: string,
+    agencyDates?: DateWindow,
   ): Promise<SupplierOutcome> {
     const asked = await Promise.all(
       windows.map(async (checkIn) => {
         const range = { checkIn, nights: query.nights };
         const window = await this.#ask(plan, query, range, spare, deadline, hotelIds);
         const agency =
-          agencyIds === undefined || (agencyFrom !== undefined && checkIn.to < agencyFrom)
+          agencyIds === undefined ||
+          (agencyDates !== undefined &&
+            (checkIn.to < agencyDates.from || checkIn.from > agencyDates.to))
             ? undefined
             : await this.#askAgency(plan, query, range, window, spare, deadline, agencyIds);
         return { window, agency };
@@ -1280,6 +1325,12 @@ export class SearchService {
     };
     const scope = aiScope(offers, factsOf, {
       newYear: asked.newYear === true && canSpanNewYear(search.query.checkIn, search.query.nights),
+      // Stage 10, part 16: any days the trip must hold.
+      occasion:
+        asked.occasion !== undefined &&
+        canHoldOccasion(search.query.checkIn, search.query.nights, asked.occasion)
+          ? asked.occasion
+          : null,
       direction: asked.direction ?? null,
       destination: asked.destination ?? null,
       resortsNamed: search.query.resorts.length > 0,
@@ -1412,7 +1463,7 @@ export class SearchService {
             .sort((one, other) => one.cheapest.price - other.cheapest.price)
             .map(aiDirectionOf),
           ...(scope.directionUnknown ? { directionUnknown: true as const } : {}),
-          ...(scope.newYearMissed ? { newYearMissed: true as const } : {}),
+          ...(scope.newYearMissed ? missedOf(asked) : {}),
         },
       };
     }
@@ -1422,13 +1473,23 @@ export class SearchService {
       const before = cheapestAllowed(scope.beforeNewYear, options);
       // The holiday's dearness: the cheapest trip over it the list could have, not the list's.
       const over = scope.newYearMissed ? undefined : cheapestAllowed(all, options);
-      return {
-        ...(scope.direction === undefined ? {} : { direction: scope.direction.name }),
-        ...(scope.newYearMissed ? { newYearMissed: true as const } : {}),
-        ...(before !== undefined &&
+      const cheaper =
+        before !== undefined &&
         over !== undefined &&
         cheaperBefore(before.price, [over.price], beforeShare)
-          ? { beforeNewYear: beforeNewYearOf(before.stored) }
+          ? beforeNewYearOf(before.stored)
+          : undefined;
+      return {
+        ...(scope.direction === undefined ? {} : { direction: scope.direction.name }),
+        ...(scope.newYearMissed ? missedOf(asked) : {}),
+        // Stage 10, part 16: the occasion's own fields; the New Year's — as before.
+        ...(cheaper === undefined
+          ? {}
+          : asked.occasion === undefined
+            ? { beforeNewYear: cheaper }
+            : { outsideOccasion: cheaper }),
+        ...(scope.elsewhere.length > 0
+          ? { occasionElsewhere: scope.elsewhere.slice(0, OCCASION_ELSEWHERE).map(aiDirectionOf) }
           : {}),
         // The meal of the agency's rule (stage 10, part 4): the list is of it, or a direction lacks it.
         ...(scope.mealWidened ? { mealWidened: true as const } : {}),

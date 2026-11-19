@@ -97,6 +97,33 @@ describe('the world of the test dialogues', () => {
     expect(eve.offers[0]!.price).toBeGreaterThan(wide.offers[0]!.price);
   });
 
+  it('sells a search of an occasion on its first departure that holds it, none when it is missed (stage 10, part 16)', async () => {
+    const world = worldOf();
+    const march = {
+      ...QUERY,
+      budget: undefined,
+      checkIn: { from: '2027-02-23', to: '2027-03-15' },
+    };
+    const occasion = { from: '2027-03-08', to: '2027-03-08' };
+
+    const held = await world.search(march, {
+      conversationId: world.dialogue('found', 'same').id,
+      forAi: true,
+      occasion,
+    });
+    const missed = await world.search(march, {
+      conversationId: world.dialogue('found', 'same', undefined, { dates: 'occasion_missed' }).id,
+      forAi: true,
+      occasion,
+    });
+
+    if (held.kind !== 'results' || missed.kind !== 'results') throw new Error('no results');
+    expect(new Set(held.offers.map((offer) => offer.checkIn))).toEqual(new Set(['2027-03-02']));
+    expect(held).not.toHaveProperty('occasionMissed');
+    expect(missed).toMatchObject({ occasionMissed: true });
+    expect(missed).not.toHaveProperty('newYearMissed');
+  });
+
   it('picks the AI’s list as the real search does, and says why each offer is in it (stage 9, part 3)', async () => {
     const world = worldOf();
     const dialogue = world.dialogue('found', 'same');

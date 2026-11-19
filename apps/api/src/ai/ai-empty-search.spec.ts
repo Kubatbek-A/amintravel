@@ -141,6 +141,8 @@ const HAINAN = JSON.stringify({
   cheaper: false,
   rooms: null,
   return_date: null,
+  must_include: null,
+  occasion: null,
 });
 
 describe('an empty search from the customer’s city (stage 10, part 9)', () => {

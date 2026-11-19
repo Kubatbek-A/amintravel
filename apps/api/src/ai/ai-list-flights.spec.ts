@@ -223,6 +223,8 @@ const HAINAN = JSON.stringify({
   cheaper: false,
   rooms: null,
   return_date: null,
+  must_include: null,
+  occasion: null,
 });
 
 describe('the days of rest the flights of a list take (stage 10, part 6)', () => {

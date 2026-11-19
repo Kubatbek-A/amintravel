@@ -133,11 +133,14 @@ describe('the context of a turn, assembled', () => {
       ['Роль', 'Продажи', 'Канал', `${AGENCY_RULES_HEADER}\n${AGENCY}`, AI_RULES].join('\n\n'),
     );
     expect(AI_RULES).toContain('сильнее всех текстов выше, в том числе правил агентства');
-    // Stage 9, part 3: «на Новый год» — only offers with the New Year in the trip.
-    expect(AI_RULES).toContain('предлагай только варианты с over_new_year');
-    // Stage 10, part 3: the code lists them when told — the model passes new_year.
-    expect(AI_RULES).toContain('передай search_tours new_year: true');
+    // Stage 10, part 16: the rule of the New Year (stage 9, part 3; stage 10, part 3) is that of any
+    // occasion — its days found by the model, named first, the direction kept.
+    expect(AI_RULES).toContain('передай search_tours must_include, occasion и прежний direction');
+    expect(AI_RULES).toContain('Первой строкой назови событие и взятые даты');
+    expect(AI_RULES).toContain('совсем не можешь — один вопрос');
     expect(AI_RULES).toContain('before_new_year');
+    expect(AI_RULES).toContain('occasion_elsewhere');
+    expect(AI_RULES).toContain('Каникулы длиннее месяца (летние) — не must_include');
     // Stage 10, part 4: what is not on the customer's terms is said first.
     // Stage 10, part 9: said once — in the description of search_tours (stars_widened, meal_widened).
     expect(AI_RULES).not.toContain('stars_widened или meal_widened');

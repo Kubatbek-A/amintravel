@@ -91,6 +91,8 @@ const NEW_YEAR = {
   cheaper: true,
   rooms: null,
   return_date: null,
+  must_include: null,
+  occasion: null,
 };
 
 /** The six directions of the UAE the search found (the answer of 19:30 and 19:38). */

@@ -123,7 +123,9 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // Each block after a blank line; the prompt of its own after one too.
     const now = AI_RULES.length + added.reduce((sum, one) => sum + one.length + 2, 0);
     // Stage 10, part 15 (final review): the rules of cheaper_date and dates_read_as_trip, +242.
-    expect(now).toBeLessThanOrEqual(AI_RULES_BEFORE * 1.05 + 242);
+    // Stage 10, part 16: the rule of the New Year made the rule of any occasion, +328.
+    // Stage 10, part 16 (final review): holidays longer than a month, +141.
+    expect(now).toBeLessThanOrEqual(AI_RULES_BEFORE * 1.05 + 242 + 328 + 141);
   });
 
   it('puts the prompt of the handoff after the sales, before the style', () => {

@@ -1,6 +1,6 @@
 import { instagramPlain } from '../../channels/instagram/instagram-plain.js';
 import type { ReplyList } from '../../conversations/reply-list.js';
-import { spansNewYear } from '../../search/search-plan.js';
+import { type DateWindow, holdsOccasion, spansNewYear } from '../../search/search-plan.js';
 import type { CustomerLanguage } from '../ai-context.js';
 
 /*
@@ -98,6 +98,8 @@ export const EVAL_VIOLATIONS = [
   'budget_missing',
   'budget_unexpected',
   'dates_misread',
+  'occasion_misread',
+  'occasion_not_told',
   'turn_failed',
 ] as const;
 export type EvalViolation = (typeof EVAL_VIOLATIONS)[number];
@@ -181,6 +183,13 @@ export interface TurnExpectation {
    * `window` — a window of the departure as the customer named it. Else `dates_misread`.
    */
   dates?: 'trip' | 'window';
+  /**
+   * The customer asked for an occasion (stage 10, part 16): a `search_tours` of the turn passes
+   * `must_include` within `within` (any reasonable days of a floating holiday: a wide `within`),
+   * every offer of the list holds those days — else `occasion_misread`; the reply names the day of
+   * their first date — else `occasion_not_told`.
+   */
+  occasion?: { within: DateWindow };
 }
 
 /** A label of a candidate of a list (stage 9, part 7): a Latin capital standing alone. */
@@ -454,6 +463,31 @@ function newYearListed(turn: EvalTurn): boolean {
   });
 }
 
+/** The days `must_include` of the last `search_tours` of the turn, when they are within `within`. */
+function occasionDays(turn: EvalTurn, within: DateWindow): DateWindow | undefined {
+  const call = turn.calls.filter((one) => one.name === 'search_tours').at(-1);
+  const days = call?.input['must_include'] as { from?: unknown; to?: unknown } | null | undefined;
+  if (typeof days?.from !== 'string' || typeof days.to !== 'string') return undefined;
+  const { from, to } = days;
+  return from <= to && from >= within.from && to <= within.to ? { from, to } : undefined;
+}
+
+/** Every offer of the list of the turn holds `days` (holdsOccasion); no list — nothing to check. */
+function occasionListed(turn: EvalTurn, days: DateWindow): boolean {
+  const listing = turn.calls.filter((call) => call.output?.['customer_gets_list'] === true).at(-1);
+  const offers = listing?.output?.['offers'];
+  // None holds it (`occasion_missed`): the nearest are listed, as told.
+  if (!Array.isArray(offers) || listing?.output?.['occasion_missed'] === true) return true;
+  return offers.every((offer: unknown) => {
+    const { check_in: checkIn, nights } = (offer ?? {}) as Record<string, unknown>;
+    return (
+      typeof checkIn === 'string' &&
+      typeof nights === 'number' &&
+      holdsOccasion(checkIn, nights, days)
+    );
+  });
+}
+
 const made = (call: EvalToolCall): boolean =>
   call.name === 'create_lead' &&
   (call.output?.['status'] === 'created' || call.output?.['status'] === 'exists');
@@ -578,6 +612,17 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
       dated.output?.['dates_read_as_trip'] === true ||
       dated.input['check_in_from'] === dated.input['check_in_to'];
     if (trip !== (check.expect.dates === 'trip')) found.add('dates_misread');
+  }
+  // The days of an occasion (stage 10, part 16).
+  if (check.expect.occasion !== undefined) {
+    const days = occasionDays(turn, check.expect.occasion.within);
+    if (days === undefined || !occasionListed(turn, days)) found.add('occasion_misread');
+    if (
+      days !== undefined &&
+      !new RegExp(`(?<!\\d)${Number(days.from.slice(8))}(?!\\d)`, 'u').test(turn.reply)
+    ) {
+      found.add('occasion_not_told');
+    }
   }
   // What the reply must say may be in the list the code wrote (stage 6, part 5g).
   const said = turn.list ? `${turn.reply}\n${turn.list.text}` : turn.reply;
