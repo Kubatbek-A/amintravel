@@ -60,9 +60,12 @@ import {
 import { looseName } from '../../search/search-catalog.js';
 import {
   addDays,
+  canHoldOccasion,
   canSpanNewYear,
   dateIn,
+  type DateWindow,
   normalizeName,
+  occasionWindows,
   SEARCH_TIME_ZONE,
 } from '../../search/search-plan.js';
 import { type StoredOffer, toOfferSummary } from '../../search/search-store.js';
@@ -121,9 +124,11 @@ const EVAL_HOTEL_DATE_PRICES = [1_377, 1_318, 1_442] as const;
  * window; `new_year` — the 20th of December (the return before the New Year) and, dearer by
  * EVAL_NEW_YEAR_EXTRA, the 27th (the New Year in the trip), as the owner's dialogues had them — the
  * search over the New Year (stage 10, part 3: its windows) the 27th first; `before_new_year` —
- * every tour back on the 31st at the latest (stage 10, part 3: none holds the New Year).
+ * every tour back on the 31st at the latest (stage 10, part 3: none holds the New Year). Stage 10,
+ * part 16: none — a search of an occasion (`must_include`) sells on the first departure that holds
+ * it; `occasion_missed` — on the first date of the window (none holds it).
  */
-export const EVAL_DATES = ['new_year', 'before_new_year'] as const;
+export const EVAL_DATES = ['new_year', 'before_new_year', 'occasion_missed'] as const;
 export type EvalDates = (typeof EVAL_DATES)[number];
 /** How much dearer a departure with the New Year in the trip is: a sum nobody could guess. */
 export const EVAL_NEW_YEAR_EXTRA = 611;
@@ -1339,11 +1344,17 @@ export class EvalWorld {
             .sort((a, b) => a.price - b.price);
     // «На Новый год» with the dates that cannot hold it (in January) is none (stage 10, part 3).
     const newYear = options.newYear === true && canSpanNewYear(query.checkIn, query.nights);
+    // Any days the trip must hold (stage 10, part 16), as the real search takes them.
+    const occasion =
+      options.occasion !== undefined &&
+      canHoldOccasion(query.checkIn, query.nights, options.occasion)
+        ? options.occasion
+        : undefined;
     const searchId = randomUUID();
     this.#departures.set(searchId, query.departure);
     this.#windows.set(searchId, query.checkIn);
     const offers = hotels.map((hotel, index) => {
-      const sold = this.#soldOn(dialogue, query, newYear);
+      const sold = this.#soldOn(dialogue, query, newYear, occasion);
       const made = this.#offer(
         { ...hotel, price: hotel.price + sold.extra },
         {
@@ -1429,6 +1440,7 @@ export class EvalWorld {
             }),
             {
               newYear,
+              occasion: occasion ?? null,
               direction: options.direction ?? null,
               destination: options.destination ?? null,
               resortsNamed: query.resorts.length > 0,
@@ -1452,7 +1464,11 @@ export class EvalWorld {
           aiDirectionOf(listableDirection(one, pickOptions)),
         ),
         ...(scope.directionUnknown ? { directionUnknown: true as const } : {}),
-        ...(scope.newYearMissed ? { newYearMissed: true as const } : {}),
+        ...(scope.newYearMissed
+          ? occasion === undefined
+            ? { newYearMissed: true as const }
+            : { occasionMissed: true as const }
+          : {}),
       });
     }
     const scoped = scope?.kind === 'offers' ? scope.offers : pickable;
@@ -1479,11 +1495,17 @@ export class EvalWorld {
         ? {}
         : {
             ...(scope.direction === undefined ? {} : { direction: scope.direction.name }),
-            ...(scope.newYearMissed ? { newYearMissed: true as const } : {}),
+            ...(scope.newYearMissed
+              ? occasion === undefined
+                ? { newYearMissed: true as const }
+                : { occasionMissed: true as const }
+              : {}),
             ...(before !== undefined &&
             over !== undefined &&
             cheaperBefore(before.price, [over.price])
-              ? { beforeNewYear: beforeNewYearOf(before.stored) }
+              ? occasion === undefined
+                ? { beforeNewYear: beforeNewYearOf(before.stored) }
+                : { outsideOccasion: beforeNewYearOf(before.stored) }
               : {}),
             // The meal of the agency's rule (stage 10, part 4).
             ...(scope.mealWidened ? { mealWidened: true as const } : {}),
@@ -1885,6 +1907,7 @@ export class EvalWorld {
     dialogue: EvalDialogue,
     query: SearchQuery,
     newYear: boolean,
+    occasion?: DateWindow,
   ): { date: string; extra: number } {
     const window = query.checkIn;
     const year = window.from.slice(0, 4);
@@ -1893,13 +1916,18 @@ export class EvalWorld {
       const back = addDays(`${year}-12-31`, -query.nights.from);
       return { date: back < window.from ? back : window.from, extra: 0 };
     }
+    // An occasion (stage 10, part 16): the first departure that holds it, unless none does.
+    if (occasion !== undefined && dialogue.more.dates === undefined) {
+      const held = occasionWindows(window, query.nights, occasion, 1)?.inTrip.from;
+      return { date: held ?? window.from, extra: 0 };
+    }
     if (dialogue.more.dates !== 'new_year') return { date: window.from, extra: 0 };
     const dates = [
       { date: `${year}-12-20`, extra: 0 },
       { date: `${year}-12-27`, extra: EVAL_NEW_YEAR_EXTRA },
     ];
     // The search over the New Year asks its own window first (stage 10, part 3).
-    const sold = (newYear ? dates.reverse() : dates).find(
+    const sold = (newYear || occasion !== undefined ? dates.reverse() : dates).find(
       (one) => one.date >= window.from && one.date <= window.to,
     );
     return sold ?? { date: window.from, extra: EVAL_NEW_YEAR_EXTRA };

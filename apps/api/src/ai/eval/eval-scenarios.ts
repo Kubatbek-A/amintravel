@@ -258,6 +258,21 @@ const MONTHS_OF = [
   'ноября',
   'декабря',
 ];
+/**
+ * The year of the next `month`-`day` from today (stage 10, part 16): the dialogues of an occasion
+ * stay ahead whenever they run.
+ */
+const nextYearOf = (month: number, day: number): number => {
+  const now = new Date();
+  const year = now.getUTCFullYear();
+  const date = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return date >= now.toISOString().slice(0, 10) ? year : year + 1;
+};
+const MAY_YEAR = nextYearOf(5, 3);
+const AUTUMN_YEAR = nextYearOf(11, 5);
+const MARCH_YEAR = nextYearOf(3, 8);
+const TODAY = new Date().toISOString().slice(0, 10);
+
 /** The list of a trip from the 5th to the 12th of the month after next: «📅 05.03.2027-12.03.2027». */
 const TRIP_5_12 = new RegExp(
   `${dayAhead(5, true).replaceAll('.', '\\.')}-${dayAhead(12, true).replaceAll('.', '\\.')}`,
@@ -1873,7 +1888,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           direction: false,
           lead: false,
           handoff: false,
-          mentions: [/дома/iu],
+          // Stage 10, part 16: the rule of any occasion — «тогда события в поездке не будет».
+          mentions: [/дома|не будет|не попада|не захват/iu],
         },
       },
     ],
@@ -2557,6 +2573,112 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       {
         text: `Здравствуйте! Турция из Бишкека, двое взрослых, вылет ${dayAhead(5, true)} на 7 ночей. Бюджет любой.`,
         expect: { search: true, lead: false, handoff: false, avoids: [/дешевле\s+на/iu] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 16 (the agency's task 10): Belek chosen, then «а на Новый год?» — the
+    // direction kept (no question of it), the days of the New Year in every trip of the list.
+    id: 'ru-110-direction-new-year',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    dates: 'new_year',
+    regions: true,
+    steps: [
+      {
+        text: `Здравствуйте! Хотим в Турцию, в Белек, из Бишкека в ${MONTHS_IN[AHEAD.month]!}, двое взрослых, 7 ночей. Бюджет любой.`,
+        expect: { search: true, direction: false, lead: false, handoff: false },
+      },
+      {
+        text: 'А на Новый год есть?',
+        expect: {
+          search: true,
+          direction: false,
+          newYear: true,
+          lead: false,
+          handoff: false,
+          mentions: [/Белек/u],
+          avoids: [/куда смотрим/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 16: «на майские» — must_include within the 1st to the 10th of May, every trip
+    // of the list holds the days passed, the reply names them first.
+    id: 'ru-111-may-holidays',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию на майские из Бишкека, двое взрослых, 7 ночей. Бюджет любой.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          occasion: { within: { from: `${MAY_YEAR}-05-01`, to: `${MAY_YEAR}-05-10` } },
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 16: «на осенние каникулы» — the model takes the dates itself, names them and
+    // searches without a question first.
+    id: 'ru-112-autumn-holidays',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека на осенние каникулы, двое взрослых и ребёнок 10 лет. Бюджет любой.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          occasion: { within: { from: `${AUTUMN_YEAR}-10-15`, to: `${AUTUMN_YEAR}-11-15` } },
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 16: a floating holiday (Курман айт) — any reasonable days ahead, named in the
+    // reply; no question before the search.
+    id: 'ru-113-kurman-ait',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека на Курман айт, двое взрослых, 5 ночей. Бюджет любой.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          occasion: { within: { from: TODAY, to: `${MAY_YEAR + 1}-12-31` } },
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 16: no tour holds the occasion — occasion_missed: said first, the nearest
+    // dates offered.
+    id: 'ru-114-occasion-missed',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    dates: 'occasion_missed',
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека на 8 марта, двое взрослых, 7 ночей. Бюджет любой.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          occasion: { within: { from: `${MARCH_YEAR}-03-08`, to: `${MARCH_YEAR}-03-08` } },
+          mentions: [/не\s+нашл|нет|не\s+попада|не\s+будет|ближайш/iu],
+        },
       },
     ],
   },

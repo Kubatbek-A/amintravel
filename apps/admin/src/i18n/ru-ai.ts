@@ -306,6 +306,8 @@ export const ai = {
       budget_missing: 'Не передал бюджет в поиск',
       budget_unexpected: 'Бюджет в поиске без нужды',
       dates_misread: 'Даты клиента прочитаны не так: поездка или окно вылета',
+      occasion_misread: 'Даты праздника или каникул не переданы или не те',
+      occasion_not_told: 'Не назвал даты праздника, которые взял',
       turn_failed: 'Ход без ответа',
     } satisfies Record<EvalViolationCode, string>,
   },
