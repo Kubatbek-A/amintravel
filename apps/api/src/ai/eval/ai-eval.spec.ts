@@ -1174,7 +1174,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
       expect(silent.scenarios[0]!.violations).toEqual(['fact_missing']);
     });
 
-    it('ru-102: four adults in two rooms of two are searched at once — a line a room and the sum — and the lead is of the variant — whatever the arguments', async () => {
+    it('ru-102: four adults in two rooms of two are searched at once — the list of one room — and the lead is of the variant — whatever the arguments', async () => {
       const rooms = [
         { adults: 2, children_ages: [] },
         { adults: 2, children_ages: [] },
@@ -1206,6 +1206,42 @@ describe('the test dialogues of the AI (ai-eval)', () => {
         modelText('Заявка оформлена.\nМенеджер скоро ответит здесь.'),
       ]);
       expect(one.scenarios[0]!.violations).toEqual(['list_choice']);
+    });
+
+    it('ru-59, ru-116 – ru-120: a group is asked its rooms before the search, five rooms are searched, six go to a manager, rooms alike are a list of one room — whatever the arguments', async () => {
+      const asked = modelText(
+        'Подскажите, пожалуйста, сколько взрослых и сколько детей, какого возраста?\nСколько номеров нужно и кто с кем будет жить?',
+      );
+      for (const id of ['ru-59-group-rooms', 'ru-116-group-of-six']) {
+        const report = await runWith(only(id), [asked]);
+        expect([id, report.scenarios[0]!.violations]).toEqual([id, []]);
+      }
+      // A manager at once, as before the part: caught.
+      const manager = await runWith(only('ru-116-group-of-six'), [
+        modelCall('handoff_to_human', { reason: 'other', summary: 'Группа 6 человек' }),
+        modelText('Менеджер скоро ответит вам здесь.'),
+      ]);
+      expect(manager.scenarios[0]!.violations).not.toEqual([]);
+      const rooms = (count: number) =>
+        Array.from({ length: count }, () => ({ adults: 2, children_ages: [] }));
+      for (const args of turkeyArgs) {
+        for (const [id, count] of [
+          ['ru-117-two-families', 3],
+          ['ru-118-five-rooms', 5],
+          ['ru-120-rooms-alike', 3],
+        ] as const) {
+          const report = await runWith(only(id), [
+            modelCall('search_tours', { ...args, adults: count * 2, rooms: rooms(count) }),
+            modelText('Подобрала отели, цена за номер на 2 взрослых.\nСоветую №1.\nКакой вам ближе?'),
+          ]);
+          expect([id, args, report.scenarios[0]!.violations]).toEqual([id, args, []]);
+        }
+      }
+      const six = await runWith(only('ru-119-six-rooms'), [
+        modelCall('handoff_to_human', { reason: 'other', summary: 'Нужно 6 номеров' }),
+        modelText('Шесть номеров подберёт менеджер.\nОн скоро ответит вам здесь.'),
+      ]);
+      expect(six.scenarios[0]!.violations).toEqual([]);
     });
 
     it('ru-90: the advice names the agency’s calm family hotel with its reason for «поспокойнее», not the price alone — whatever the arguments', async () => {
@@ -1405,8 +1441,8 @@ describe('the test dialogues of the AI as written', () => {
     expect(EVAL_SCENARIOS.map((found) => found.id)).toEqual(
       expect.arrayContaining(['ru-95-beach-line-listed', 'ru-96-beach-first-line']),
     );
-    // Stage 10, part 15: 122 dialogues — the limit is 130.
-    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(130);
+    // Stage 10, part 15: 122 dialogues — the limit is 130; part 18: 133 — the limit is 140.
+    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(140);
     expect(EVAL_SCENARIOS.map((found) => found.id)).toEqual(
       expect.arrayContaining([
         'ru-97-no-seats',
