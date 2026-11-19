@@ -286,6 +286,25 @@ describe('the world of the test dialogues', () => {
     expect(await world.departuresTo('Турция')).toEqual(['Алматы', 'Бишкек', 'Ош']);
   });
 
+  it('sells the hotels of Abu Dhabi in a dialogue of routes of the Emirates, one on request (stage 10, part 17)', async () => {
+    const world = worldOf();
+    const dialogue = world.dialogue('found', 'same', undefined, {
+      routes: { ОАЭ: ['Бишкек'] },
+    });
+    await world.build(dialogue.id, { historyMessages: 10 });
+
+    const found = await world.search(
+      { ...QUERY, country: 'ОАЭ', resorts: ['Абу-Даби'], budget: undefined },
+      { conversationId: dialogue.id },
+    );
+    if (found.kind !== 'results') throw new Error('no results');
+    expect(found.offers.map((offer) => [offer.resort, offer.hotelAvailability])).toEqual([
+      ['Абу-Даби', 'request'],
+      ['Абу-Даби', 'yes'],
+    ]);
+    expect(await world.countriesOfPlace('Абу-Даби')).toEqual(['ОАЭ']);
+  });
+
   it('gives the other rooms of a hotel shown as a list of their own, dearer by the sums of the script (stage 6, part 5e)', async () => {
     const world = worldOf();
     const dialogue = world.dialogue('found', 'same');

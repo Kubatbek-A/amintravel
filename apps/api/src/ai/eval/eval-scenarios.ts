@@ -2694,4 +2694,28 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       },
     ],
   },
+  {
+    // Stage 10, part 17 (the agency's task 8 of 19.11): a hotel of Abu Dhabi on a tour to Sharjah,
+    // on request — the list writes both lines under it, and the reply names them.
+    id: 'ru-115-arrival-elsewhere',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { ОАЭ: ['Бишкек'] },
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Абу-Даби из Бишкека: один взрослый и двое детей 6 и 8 лет, вылет в середине следующего месяца, 6 ночей. Бюджет до 3000 долларов. Что посоветуете подешевле?',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [
+            /✈️ прилёт в Шарджу — трансфер уточнит менеджер/u,
+            /🏨 отель под запрос — менеджер подтвердит/u,
+          ],
+          says: [/Шардж/iu, /под\s+запрос|подтверд/iu],
+        },
+      },
+    ],
+  },
 ];
