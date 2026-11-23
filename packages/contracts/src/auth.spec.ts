@@ -39,6 +39,18 @@ describe('LoginRequestSchema', () => {
 });
 
 describe('ChangePasswordRequestSchema', () => {
+  it('asks a new password of 6 characters at least (the owner, 2026-11-23)', () => {
+    expect(PASSWORD_MIN_LENGTH).toBe(6);
+    expect(
+      ChangePasswordRequestSchema.safeParse({ currentPassword: 'old', newPassword: 'abcdef' })
+        .success,
+    ).toBe(true);
+    expect(
+      ChangePasswordRequestSchema.safeParse({ currentPassword: 'old', newPassword: 'abcde' })
+        .success,
+    ).toBe(false);
+  });
+
   it('requires a new password of at least the minimum length', () => {
     const tooShort = 'x'.repeat(PASSWORD_MIN_LENGTH - 1);
     const longEnough = 'x'.repeat(PASSWORD_MIN_LENGTH);

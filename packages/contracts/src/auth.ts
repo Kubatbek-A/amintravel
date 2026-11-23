@@ -9,9 +9,12 @@ export const EMAIL_MAX_LENGTH = 254;
 /**
  * Length is the only password rule (NIST SP 800-63B: no composition rules, no periodic
  * change). The cap bounds the work of hashing: scrypt on a megabyte of input is a cheap
- * way to keep a CPU busy.
+ * way to keep a CPU busy. The minimum is 6 — решение владельца 2026-11-23 («слишком длинные
+ * пароли нужны для менеджеров. давай минимум 6»); the passwords set before stay as they are, the
+ * rule holds at the next change. Against guessing the limit of the attempts holds
+ * (LoginAttemptsService: 5 failures an address of mail, 20 an IP, in 15 minutes).
  */
-export const PASSWORD_MIN_LENGTH = 12;
+export const PASSWORD_MIN_LENGTH = 6;
 export const PASSWORD_MAX_LENGTH = 128;
 
 /** An email address as the API accepts it: trimmed, at most EMAIL_MAX_LENGTH, well-formed. */
