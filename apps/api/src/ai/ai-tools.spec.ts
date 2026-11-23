@@ -1118,6 +1118,7 @@ describe('the directions not sold now (stage 6, part 5l)', () => {
       list: null,
       customer_name: 'Алия',
       accepted_price: null,
+      children_ages_assumed: null,
     });
     const variants = JSON.stringify({ offer: '№2', list: null });
 
@@ -1160,7 +1161,13 @@ describe('the directions not sold now (stage 6, part 5l)', () => {
 
         const created = await tools.call(
           'create_lead',
-          JSON.stringify({ offer: '№2', list: null, customer_name: name, accepted_price: null }),
+          JSON.stringify({
+            offer: '№2',
+            list: null,
+            customer_name: name,
+            accepted_price: null,
+            children_ages_assumed: null,
+          }),
           context,
         );
 

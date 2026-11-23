@@ -121,6 +121,7 @@ describe('the tools of the AI', () => {
         list: null,
         customer_name: 'Айгуль Асанова',
         accepted_price: acceptedPrice,
+        children_ages_assumed: null,
       }),
       { conversationId },
     );
@@ -572,6 +573,7 @@ describe('the tools of the AI', () => {
         list: null,
         customer_name: 'Айгуль Асанова',
         accepted_price: null,
+        children_ages_assumed: null,
       }),
       { conversationId },
     );
@@ -592,7 +594,13 @@ describe('the tools of the AI', () => {
 
     const noName = await toolsWith().call(
       'create_lead',
-      JSON.stringify({ offer: '№1', list: null, customer_name: '  ', accepted_price: null }),
+      JSON.stringify({
+        offer: '№1',
+        list: null,
+        customer_name: '  ',
+        accepted_price: null,
+        children_ages_assumed: null,
+      }),
       { conversationId: mine },
     );
     const foreign = await createLead(other);

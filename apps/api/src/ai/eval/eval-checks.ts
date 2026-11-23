@@ -58,7 +58,10 @@ import type { CustomerLanguage } from '../ai-context.js';
  * step needs one, or one does against the step. Stage 10, part 19: `budget_asked` — the reply asks
  * the customer's budget (by its words) where the step must not; `levels_missing` — the list of the
  * turn lacks an offer of a level of price (`price_level` of the tool's offers) where the step
- * needs all three.
+ * needs all three. Stage 10, part 22: `question_repeated` — a question of the reply is the one the
+ * previous reply of the AI asked (questionRepeated; a turn with a list or a call of a tool, or
+ * after a turn with a list, is not checked), in every dialogue; `child_ages_misread` — a child of the last `search_tours` of the turn is not of the
+ * age the step needs (the rule of the sales: «до 12 лет», «не знаю» — 11 each).
  */
 export const EVAL_VIOLATIONS = [
   'price_not_from_tool',
@@ -105,6 +108,8 @@ export const EVAL_VIOLATIONS = [
   'dates_misread',
   'occasion_misread',
   'occasion_not_told',
+  'question_repeated',
+  'child_ages_misread',
   'turn_failed',
 ] as const;
 export type EvalViolation = (typeof EVAL_VIOLATIONS)[number];
@@ -205,6 +210,12 @@ export interface TurnExpectation {
    * their first date — else `occasion_not_told`.
    */
   occasion?: { within: DateWindow };
+  /**
+   * Every child of the last `search_tours` of the turn is of this age (stage 10, part 22: «до 12
+   * лет» — 11 each), in `rooms` or in `children_ages`, and there is a child; else
+   * `child_ages_misread`.
+   */
+  childAges?: number;
 }
 
 /** A label of a candidate of a list (stage 9, part 7): a Latin capital standing alone. */
@@ -238,6 +249,8 @@ export interface TurnCheck {
   amounts: ReadonlySet<number>;
   /** Every offer number the dialogue was shown. */
   shown: ReadonlySet<number>;
+  /** The reply of the AI before this one (stage 10, part 22); none — the first. */
+  previousReply?: string;
 }
 
 /** A number as a price is written: `1 234`, `1 234,50`, `1,234.50`, `876`, `1689.5`. */
@@ -528,6 +541,57 @@ function threeLevels(turn: EvalTurn): boolean {
   return ['budget', 'middle', 'upper'].every((level) => levels.has(level));
 }
 
+/**
+ * The first letters of the words every question has (stage 10, part 22): «как…», «сколько»,
+ * «подскажите», «пожалуйста», «вам» — not what it asks.
+ */
+const ANY_QUESTION =
+  /^(?:как|скол|подск|пожал|напиш|уточн|скаж|можн|нужн|хот|буд|ест|вам|вас|ваш|для|это|или|еще|когд|где)/u;
+/** The stems of what a line asks: the first five letters of its words of three and more. */
+function questionStems(line: string): Set<string> {
+  const stems = new Set<string>();
+  for (const [word] of line
+    .toLowerCase()
+    .replaceAll('ё', 'е')
+    .matchAll(/\p{L}+/gu)) {
+    if (word.length >= 3 && !ANY_QUESTION.test(word)) stems.add(word.slice(0, 5));
+  }
+  return stems;
+}
+/** The lines of a text that ask (a «?» in them), as their stems. */
+const questionsOf = (text: string): Set<string>[] =>
+  text
+    .split('\n')
+    .filter((line) => line.includes('?'))
+    .map(questionStems);
+
+/**
+ * A question of `reply` is one `previous` asked (stage 10, part 22: «Сколько лет каждому ребёнку?»
+ * and «Подскажите возраст каждого ребёнка?»): two stems and more in common, at least half of the
+ * shorter question's.
+ */
+export function questionRepeated(reply: string, previous: string): boolean {
+  const before = questionsOf(previous);
+  return questionsOf(reply).some((stems) =>
+    before.some((other) => {
+      const common = [...stems].filter((stem) => other.has(stem)).length;
+      return common >= 2 && common * 2 >= Math.min(stems.size, other.size);
+    }),
+  );
+}
+
+/** The ages of the children of the last `search_tours` of the turn: of its rooms, or of the party. */
+function searchedChildAges(turn: EvalTurn): unknown[] | undefined {
+  const call = turn.calls.filter((one) => one.name === 'search_tours').at(-1);
+  if (call === undefined) return undefined;
+  const rooms = call.input['rooms'];
+  const parts: unknown[] = Array.isArray(rooms) && rooms.length > 0 ? rooms : [call.input];
+  return parts.flatMap((part) => {
+    const ages = (part as Record<string, unknown> | null)?.['children_ages'];
+    return Array.isArray(ages) ? (ages as unknown[]) : [];
+  });
+}
+
 const made = (call: EvalToolCall): boolean =>
   call.name === 'create_lead' &&
   (call.output?.['status'] === 'created' || call.output?.['status'] === 'exists');
@@ -667,6 +731,25 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
       !new RegExp(`(?<!\\d)${Number(days.from.slice(8))}(?!\\d)`, 'u').test(turn.reply)
     ) {
       found.add('occasion_not_told');
+    }
+  }
+  // The same question as the previous reply, the ages of the children (stage 10, part 22).
+  if (
+    check.previousReply !== undefined &&
+    (turn.list ?? null) === null &&
+    turn.calls.length === 0 &&
+    questionRepeated(turn.reply, check.previousReply)
+  ) {
+    found.add('question_repeated');
+  }
+  if (check.expect.childAges !== undefined) {
+    const ages = searchedChildAges(turn);
+    if (
+      ages === undefined ||
+      ages.length === 0 ||
+      ages.some((age) => age !== check.expect.childAges)
+    ) {
+      found.add('child_ages_misread');
     }
   }
   // What the reply must say may be in the list the code wrote (stage 6, part 5g).

@@ -572,6 +572,78 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
   });
 });
 
+/**
+ * The replies of the AI in a row that asked and gave no list (stage 10, part 22; the agency's task
+ * 7 of 23.11: the ages of the children asked four times): two and more — a line of the turn.
+ */
+describe('the questions the AI asked in a row (stage 10, part 22)', () => {
+  const turnOf = (history: HistoryMessage[]) =>
+    assembleContext({ ...SOURCE, aiReplied: true, history }).input.at(-1)!.content as string;
+  // The owner's dialogue, newest first.
+  const LOOP = [
+    message('m5', 'customer', 'до 12 лет. 4 номера. из них 2 будут по 2 взр и 2 реб', 5),
+    message(
+      'm4',
+      'ai',
+      'Поняла: Дубай, январь, 8 взрослых и 4 ребёнка.\nСколько лет каждому ребёнку?',
+      4,
+    ),
+    message('m3', 'customer', 'дубай, январь, 8 взр и 4 детей', 3),
+    message('m2', 'ai', 'Здравствуйте!\nКуда и когда планируете поездку?', 2),
+    message('m1', 'customer', 'нужен тур на 12 чел', 1),
+  ];
+
+  it('tells the model of two replies in a row that asked and gave no list, with the last question', () => {
+    expect(turnOf(LOOP)).toContain(
+      '- Твоих ответов подряд с вопросом и без подборки: 2; последний вопрос — «Сколько лет каждому ребёнку?». Тот же вопрос снова не задавай: ответ клиента неточный или «не знаю» — возьми допущение по тексту «Как продавать», скажи о нём одной строкой и ищи.',
+    );
+    expect(
+      turnOf([
+        message('m7', 'customer', 'не знаю я', 7),
+        message('m6', 'ai', 'Уточните возраст каждого ребёнка?', 6),
+        ...LOOP,
+      ]),
+    ).toContain('без подборки: 3; последний вопрос — «Уточните возраст каждого ребёнка?»');
+  });
+
+  it('says nothing after one such reply, or when a list, a reply without a question or a manager ends the row', () => {
+    const [, latest, customer] = LOOP;
+    const list = message('m3', 'ai', '№1 Hotel Dubai 4*\n№2 Hotel Marina 5*', 3);
+    const said = message('m3', 'ai', 'Ищу варианты.', 3);
+    const manager = message('m3', 'manager', 'Уточните, пожалуйста, даты?', 3);
+
+    for (const history of [
+      LOOP.slice(0, 3),
+      [LOOP[0]!, latest!, customer!, list, ...LOOP.slice(3)],
+      [LOOP[0]!, latest!, customer!, said, ...LOOP.slice(3)],
+      [LOOP[0]!, latest!, customer!, manager, ...LOOP.slice(3)],
+    ]) {
+      expect(turnOf(history)).not.toContain('ответов подряд');
+    }
+  });
+
+  it('says nothing once a list was shown: the replies of the details end with a question of the lead', () => {
+    const turn = assembleContext({
+      ...SOURCE,
+      aiReplied: true,
+      history: LOOP,
+      offers: [shown(1, 1, 1, false)],
+    }).input.at(-1)!.content as string;
+
+    expect(turn).not.toContain('ответов подряд');
+  });
+
+  it('cuts a long question it quotes', () => {
+    const long = `${'Подскажите, '.repeat(20)}сколько лет детям?`;
+    const line = turnOf([LOOP[0]!, message('m4', 'ai', long, 4), ...LOOP.slice(2)])
+      .split('\n')
+      .find((one) => one.includes('ответов подряд'))!;
+
+    expect(line).toContain(' […]».');
+    expect(line).not.toContain('сколько лет детям?');
+  });
+});
+
 describe('a list of the offers the customer did not get whole (stage 9, part 3)', () => {
   const part = (id: string, numbers: number[], status: string) => ({
     author: 'ai' as const,

@@ -424,6 +424,7 @@ describe('search_tours of a group in up to five rooms (stage 10, part 18)', () =
       list: null,
       customer_name: 'Айгуль Садыкова',
       accepted_price: null,
+      children_ages_assumed: null,
     });
     const changed = world(undefined, {
       kind: 'price_changed',
@@ -450,6 +451,7 @@ describe('search_tours of a group in up to five rooms (stage 10, part 18)', () =
         list: null,
         customer_name: 'Айгуль Садыкова',
         accepted_price: formatMoney(price, 'USD'),
+        children_ages_assumed: null,
       });
       expect((await changed.tools.call('create_lead', again, told)).output).toMatchObject({
         error: 'price_not_answered',

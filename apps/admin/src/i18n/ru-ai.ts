@@ -310,6 +310,8 @@ export const ai = {
       dates_misread: 'Даты клиента прочитаны не так: поездка или окно вылета',
       occasion_misread: 'Даты праздника или каникул не переданы или не те',
       occasion_not_told: 'Не назвал даты праздника, которые взял',
+      question_repeated: 'Тот же вопрос, что в прошлом ответе',
+      child_ages_misread: 'Возраст детей в поиске не по правилу допущения',
       turn_failed: 'Ход без ответа',
     } satisfies Record<EvalViolationCode, string>,
   },

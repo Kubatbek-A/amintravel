@@ -490,7 +490,9 @@ const SearchToursInput = z.object({
   children_ages: z
     .array(z.int().min(0).max(SEARCH_MAX_CHILD_AGE))
     .max(SEARCH_MAX_CHILDREN * ROOMS_MAX)
-    .describe('Возраст каждого ребёнка, полных лет; пустой список — без детей'),
+    .describe(
+      'Возраст каждого ребёнка, полных лет; пустой список — без детей; неточный возраст — бери допущение по правилу продаж',
+    ),
   meals: z
     .array(Name)
     .max(SEARCH_MAX_MEALS)
@@ -767,6 +769,14 @@ const CreateLeadInput = z.object({
     .nullable()
     .describe(
       'Новая цена, с которой клиент согласился, ровно как её дал create_lead в new_price; null — цена не менялась или клиент ещё не согласился',
+    ),
+  // Stage 10, part 22: last, the cache of the prompt resets once.
+  children_ages_assumed: z
+    .array(z.int().min(0).max(SEARCH_MAX_CHILD_AGE))
+    .max(SEARCH_MAX_CHILDREN * ROOMS_MAX)
+    .nullable()
+    .describe(
+      'Возраст детей, который ты взял допущением (клиент точный не назвал), как в поиске; null — клиент назвал возраст или детей нет',
     ),
 });
 
@@ -3017,6 +3027,7 @@ export class AiTools {
           list: input.list,
           customerName,
           acceptedPrice,
+          assumedChildrenAges: input.children_ages_assumed,
         });
         switch (outcome.kind) {
           case 'unknown_offer':

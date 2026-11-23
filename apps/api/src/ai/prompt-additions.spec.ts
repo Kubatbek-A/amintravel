@@ -12,6 +12,7 @@ import {
   PROMPT_ADDITIONS,
   ROLE_ADDITION,
   SALES_ADDITION,
+  SALES_FLEXIBILITY,
   SALES_NO_BUDGET,
   STYLE_ADDITION,
 } from './prompt-additions.js';
@@ -27,6 +28,10 @@ const quotedIn = (sql: string) =>
 const quoted = quotedIn(MIGRATION);
 const MIGRATION_0059 = readFileSync(
   join(import.meta.dirname, '../../drizzle/0059_sales_no_budget.sql'),
+  'utf8',
+);
+const MIGRATION_0061 = readFileSync(
+  join(import.meta.dirname, '../../drizzle/0061_sales_one_question.sql'),
   'utf8',
 );
 /** The block of `system.sales` as migration 0058 added it (stage 10, part 12); 0059 changed it. */
@@ -149,8 +154,9 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // Stage 10, part 18: a group of six and more, rooms alike, «нужно больше пяти номеров», +469.
     // Stage 10, part 18 (final review): the exception to «не спрашивай о номерах» and a child of 12 and over alone in a room, +188.
     // Stage 10, part 19: the budget not asked, the levels of price, the search near the price liked — shorter (see the plan).
+    // Stage 10, part 22: where the rule of the ages taken by assumption is, +104.
     expect(now).toBeLessThanOrEqual(
-      AI_RULES_BEFORE * 1.05 + 242 + 328 + 141 + 228 + 52 + 469 + 188,
+      AI_RULES_BEFORE * 1.05 + 242 + 328 + 141 + 228 + 52 + 469 + 188 + 104,
     );
   });
 
@@ -167,6 +173,31 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     expect(SALES_ADDITION).toContain('1 бюджетный, 2 средних и 2 выше среднего');
     expect(SALES_ADDITION).toContain('около его цены (budget_max чуть выше неё)');
     expect(SALES_ADDITION).toContain('«дороговато» — budget_max ниже цены этого варианта');
+  });
+
+  it('adds «Один вопрос — один раз» to the sales by migration 0061, word for word (stage 10, part 22)', () => {
+    const [first] = SALES_FLEXIBILITY.split('\n');
+    expect(quotedIn(MIGRATION_0061)).toEqual([SALES_FLEXIBILITY, first]);
+    for (const line of SALES_FLEXIBILITY.split('\n').slice(1)) {
+      expect(line.startsWith('— ')).toBe(true);
+    }
+    // A block of its own: no block before has its first line.
+    for (const block of [SALES_ADDITION, STYLE_ADDITION, ROLE_ADDITION, HANDOFF_PROMPT]) {
+      expect(block).not.toContain(first);
+    }
+    expect(SALES_FLEXIBILITY).toContain('— Один и тот же вопрос задавай клиенту один раз.');
+    expect(SALES_FLEXIBILITY).toContain('«До 12 лет», «школьники», «не знаю» — 11 лет каждому');
+    expect(SALES_FLEXIBILITY).toContain('«Маленькие», «дошкольники» — 5 лет');
+    expect(SALES_FLEXIBILITY).toContain('«младенец», «до 2 лет» — 1 год');
+    expect(SALES_FLEXIBILITY).toContain(
+      '«Посчитала для детей 11 лет.» и «Напишите точный возраст — пересчитаю, цена может быть ниже.»',
+    );
+    expect(SALES_FLEXIBILITY).toContain('create_lead в children_ages_assumed');
+    // AI_RULES only points to it (the owner, 2026-11-23: the manner — by the prompts).
+    expect(AI_RULES).toContain(
+      'состав (взрослые и возраст детей; возраст назван неточно или клиент его не знает — допущение по тексту «Как продавать», не переспрашивай)',
+    );
+    expect(AI_RULES).not.toContain('11 лет');
   });
 
   it('puts the prompt of the handoff after the sales, before the style', () => {
