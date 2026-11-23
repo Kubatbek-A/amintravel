@@ -179,6 +179,16 @@ describe('the photos of a room (stage 6, part 5l; the owner: «фотограф�
     expect(result.output['message']).toContain('другие фото вместо них не отправляй');
   });
 
+  it('tells the model of a room without photos of a hotel without photos: hotel_photos false (stage 10, part 25)', async () => {
+    const result = await send(toolsWith({ ...WITH_ROOMS, photos: [] }), '№1', 'Family Suite');
+
+    expect(result.photos).toBeUndefined();
+    expect(result.output).toMatchObject({ status: 'no_room_photos', hotel_photos: false });
+    expect(String(result.output['message'])).not.toContain('предложи фото отеля');
+    const withPhotos = await send(toolsWith(WITH_ROOMS), '№1', 'Family Suite');
+    expect(withPhotos.output).toMatchObject({ hotel_photos: true });
+  });
+
   it('tells the model of a room of a hotel nothing is known of: no photos of the room, none of the hotel (stage 10, part 25)', async () => {
     const result = await send(toolsWith({ status: 'none' }), '№1', 'Superior room (TWIN) / DBL');
 

@@ -242,14 +242,10 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
   it('makes the dashes short and adds the tone to the style and the sales by migration 0064, word for word (stage 10, part 25)', () => {
     const [style] = STYLE_TONE.split('\n');
     const [sales] = SALES_TONE.split('\n');
-    expect(quotedIn(MIGRATION_0064)).toEqual([
-      STYLE_EMOJI_LINE,
-      '',
-      style,
-      STYLE_TONE,
-      sales,
-      SALES_TONE,
-    ]);
+    expect(quotedIn(MIGRATION_0064)).toEqual([style, STYLE_TONE, sales, SALES_TONE]);
+    expect(MIGRATION_0064).toContain(
+      'regexp_replace("content", E\'\\\\nЭмодзи [—–-] не больше одного',
+    );
     expect(MIGRATION_0064).toContain(`'—', '-'), '–', '-') AS "content"`);
     expect(STYLE_EMOJI_LINE).toBe('\nЭмодзи — не больше одного на сообщение, можно без них.');
     for (const block of [STYLE_TONE, SALES_TONE]) {

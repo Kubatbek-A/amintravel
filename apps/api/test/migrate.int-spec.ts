@@ -907,7 +907,12 @@ describe('runMigrations', () => {
           ? `${content.replace(STYLE_EMOJI_LINE, '')}\n\n${STYLE_TONE}`
           : key === 'system.sales'
             ? `${content}\n\n${SALES_TONE}`
-            : content,
+            : key === 'system.handoff'
+              ? content.replace(
+                  'предложи фото (ссылка',
+                  'предложи фото, если send_hotel_photos не ответил none (ссылка',
+                )
+              : content,
       );
       return text === content
         ? { key, version, content }
@@ -931,6 +936,9 @@ describe('runMigrations', () => {
       'system.style',
     ]);
     for (const row of await active()) expect(row.content).not.toMatch(/[—–]/u);
+    expect(expected.find((row) => row.key === 'system.handoff')!.content).toContain(
+      'предложи фото, если send_hotel_photos не ответил none',
+    );
     expect(expected.find((row) => row.key === 'system.style')!.content).not.toContain('Эмодзи');
     expect(expected.find((row) => row.key === 'system.channel.instagram')!.content).toContain(
       'короткими пунктами со знаком «- »',

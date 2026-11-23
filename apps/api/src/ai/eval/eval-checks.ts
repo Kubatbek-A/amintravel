@@ -418,8 +418,8 @@ const ABBREVIATIONS = new Set([
   'dr',
   'st',
 ]);
-/** The end of a sentence and the start of the next one in a line: «. А», «! —», «? «». */
-const NEXT_SENTENCE = /([.!?])\s+(?=[\p{Lu}—«"])/gu;
+/** The end of a sentence and the start of the next one in a line: «. А», «! —», «. - », «? «». */
+const NEXT_SENTENCE = /([.!?])\s+(?=[\p{Lu}—«"]|-\s)/gu;
 /** An address of a link: its dots end nothing. */
 const LINK_IN_LINE = /https?:\/\/\S+/gu;
 

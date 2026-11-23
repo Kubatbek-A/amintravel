@@ -539,7 +539,7 @@ function packageIncludesSetting(group: SettingGroup): SettingDefinition<PackageI
     default: Object.freeze({
       list: '🚗 групповой трансфер аэропорт-отель-аэропорт\n➕ медицинская страховка',
       short: 'трансфер, медицинская страховка',
-      model: 'трансфер аэропорт – отель – аэропорт, медицинская страховка',
+      model: 'трансфер аэропорт - отель - аэропорт, медицинская страховка',
     }),
     input: {
       kind: 'texts',
