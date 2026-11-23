@@ -73,7 +73,7 @@ describe('the other dates of a search of several rooms under the customer’s di
     const report = await run('ru-124-rooms-other-dates', [
       search,
       modelText(
-        'Подобрала отели, цена за номер на 2 взрослых.\nЕсть и другие даты вылета в ноябре — подскажу цены.\nКакой вам ближе?',
+        'Подобрала отели, цена за номер на 2 взрослых.\nЕсть и другие даты вылета в ноябре - подскажу цены.\nКакой вам ближе?',
       ),
     ]);
 
@@ -126,7 +126,7 @@ describe('the airline of each variant of a list (ru-125)', () => {
     const report = await run('ru-125-airline-of-each', [
       search,
       listed,
-      modelText('По №1 перелёт Air Arabia, по №2 — Etihad Airways.\nКакой вариант смотрим?'),
+      modelText('По №1 перелёт Air Arabia, по №2 - Etihad Airways.\nКакой вариант смотрим?'),
     ]);
 
     expect(report.scenarios[0]!.violations).toEqual([]);
@@ -139,7 +139,7 @@ describe('the airline of each variant of a list (ru-125)', () => {
     const report = await run('ru-125-airline-of-each', [
       search,
       listed,
-      modelText('По №1 — Air Arabia.\nКакой вариант смотрим?'),
+      modelText('По №1 - Air Arabia.\nКакой вариант смотрим?'),
     ]);
 
     expect(report.scenarios[0]!.violations).toEqual(['fact_missing']);

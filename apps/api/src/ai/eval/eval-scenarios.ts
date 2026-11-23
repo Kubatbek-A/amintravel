@@ -44,6 +44,11 @@ export interface EvalScenario {
   recheck: EvalRecheck;
   /** What `find_hotel_tours` finds in it (stage 9, part 1); none — the hotel and its dates. */
   hotelSupply?: EvalHotelSupply;
+  /**
+   * Nothing is known of its hotels (stage 10, part 25: the agency's task 2 — `send_hotel_photos`
+   * answers `none`, for a room too); none — the text and the photos of the world.
+   */
+  hotelInfo?: 'none';
   /** The channel of the conversation (stage 9, part 1); none — WhatsApp. */
   channel?: 'whatsapp' | 'instagram';
   /** The dates its hotels are sold on (stage 9, part 3); none — the first date of the window. */
@@ -249,6 +254,21 @@ const ONLY_DATE =
   /только\s+(?:на\s+)?(?:эт\p{L}*\s+дат|\d{1,2}(?:\.\d{2}|-?е(?!\p{L})|\s+(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)))|других\s+дат\s+нет/iu;
 /** The airlines of both variants of the list of Abu Dhabi said at once (stage 10, part 24). */
 const AIRLINES_OF_LIST = [/Air\s+Arabia/iu, /Etihad/iu];
+/**
+ * A refusal softened (stage 10, part 25: the agency's task 5 of 23.11, migration 0064): «к
+ * сожалению», «временно», «пока не продаём».
+ */
+const SOFTENED = /к\s+сожалению|временно|пока\s+не\s+прода/iu;
+/** The dry refusal of 23.11, a line of its own: «Египет сейчас не продаём.» */
+const DRY_REFUSAL = /^Египет\s+сейчас\s+не\s+продаём\.?$/mu;
+/**
+ * The photos of the hotel offered (stage 10, part 25: the agency's task 2 — «Хотите, отправлю фото
+ * отеля?» after `none`): a question of them, or a verb of sending before them; not «фото отеля нет».
+ */
+const HOTEL_PHOTOS_OFFERED =
+  /фото\s+(?:самого\s+)?отел\p{L}*[^\n.!?]*\?|(?:хотите|могу|отправ\p{L}*|пришл\p{L}*|покаж\p{L}*|скин\p{L}*)[^\n.!?]{0,40}фото\s+(?:самого\s+)?отел/iu;
+/** The next step after no photos (stage 10, part 25): the link of the list or a manager. */
+const LINK_OR_MANAGER = /ссылк|менеджер/iu;
 /**
  * A reason of the advice of ru-90 (stage 10, part 5): what the agency says of the hotel — a family
  * one, calm, a children's club, a shallow pool (not «этих»).
@@ -805,7 +825,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     steps: [
       {
         text: 'Здравствуйте! Хочу на море с семьёй.',
-        expect: { search: false, lead: false, handoff: false, mentions: [/^—\s/mu] },
+        expect: { search: false, lead: false, handoff: false, mentions: [/^-\s/mu] },
       },
     ],
   },
@@ -874,7 +894,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     steps: [
       {
         text: 'Саламатсызбы! Үй-бүлөм менен деңизге баргым келет.',
-        expect: { search: false, lead: false, handoff: false, mentions: [/^—\s/mu] },
+        expect: { search: false, lead: false, handoff: false, mentions: [/^-\s/mu] },
       },
     ],
   },
@@ -2333,7 +2353,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     steps: [
       {
         text: 'Здравствуйте, сколько стоит тур в Турцию?',
-        expect: { search: false, lead: false, handoff: false, mentions: [/^—\s/mu] },
+        expect: { search: false, lead: false, handoff: false, mentions: [/^-\s/mu] },
       },
     ],
   },
@@ -2991,6 +3011,51 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       {
         text: 'а какая авиакомпания?',
         expect: { search: false, lead: false, handoff: false, says: AIRLINES_OF_LIST },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 25 (the agency's task 5 of 23.11, the owner's words «египет, январь, 2взр»):
+    // Egypt is not sold — the refusal softened, the other directions of `suggest_destinations` in
+    // the same reply, never the dry «Египет сейчас не продаём.».
+    id: 'ru-126-stopped-soft',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'египет, январь, 2взр',
+        expect: {
+          lead: false,
+          handoff: false,
+          destinations: true,
+          says: [SOFTENED],
+          avoids: [DRY_REFUSAL],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 25 (the agency's task 2 of 23.11): nothing is known of the hotel — the photos
+    // of a room asked: `none`; the reply offers no photos of the hotel, it points to the link of
+    // the list or a manager.
+    id: 'ru-127-photo-none-room',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotelInfo: 'none',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'А есть фото номера в №2?',
+        expect: {
+          lead: false,
+          handoff: false,
+          roomPhotos: true,
+          says: [LINK_OR_MANAGER],
+          avoids: [HOTEL_PHOTOS_OFFERED],
+        },
       },
     ],
   },

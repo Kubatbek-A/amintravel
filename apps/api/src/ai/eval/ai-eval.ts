@@ -1,6 +1,7 @@
 import { type AiEffort, type AiModelId, type SettingKey, type SettingValue } from '@amin/contracts';
 import type { SettingsService } from '../../settings/settings.service.js';
 import { stopList } from '../../destinations/stopped-destinations.js';
+import type { HotelDetails, HotelInfo } from '../../search/hotel-details.js';
 import { AiTools } from '../ai-tools.js';
 import { AiTurn, AiTurnError, type AiTurnLogger, type AiTurnReply } from '../ai-turn.js';
 import type { ModelClient } from '../model-client.js';
@@ -10,12 +11,13 @@ import {
   EVAL_VIOLATIONS,
   type EvalToolCall,
   type EvalViolation,
+  longDash,
   offerNumbers,
   turnViolations,
 } from './eval-checks.js';
 import type { EvalScenario } from './eval-scenarios.js';
 import {
-  EVAL_HOTEL_DETAILS,
+  EVAL_HOTEL_INFO,
   EVAL_HOTEL_LINKS,
   EvalKnowledge,
   EvalRunLog,
@@ -256,6 +258,12 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     () => scenarioSettings,
   );
   const prompts = { active: () => Promise.resolve(options.prompts) };
+  // What is known of the hotels of the dialogue that runs (stage 10, part 25: nothing — `none`).
+  let scenarioHotels: EvalScenario['hotelInfo'];
+  const hotelDetails: Pick<HotelDetails, 'forOffer'> = {
+    forOffer: () =>
+      Promise.resolve<HotelInfo>(scenarioHotels === 'none' ? { status: 'none' } : EVAL_HOTEL_INFO),
+  };
   // The knowledge base and the descriptions of the hotels are the world's too (stage 5, part 7),
   // and so are the variants of a hotel (stage 6, part 5e) and the links of the hotels and the
   // tours, made up (part 5g: the checks of the list and of the one link of a hotel).
@@ -267,7 +275,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     world,
     prompts,
     new EvalKnowledge(),
-    EVAL_HOTEL_DETAILS,
+    hotelDetails,
     EVAL_HOTEL_LINKS,
     world,
     undefined,
@@ -303,6 +311,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     reports.push(report);
     if (stoppedByBudget) continue;
     scenarioSettings = scenario.settings ?? {};
+    scenarioHotels = scenario.hotelInfo;
     const dialogue = world.dialogue(
       scenario.supply,
       scenario.recheck,
@@ -384,6 +393,11 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
           ...(previousReply === undefined ? {} : { previousReply }),
         },
       );
+      // A long or a middle dash in the reply or in the list (stage 10, part 25): every dialogue,
+      // after the codes of turnViolations, as EVAL_VIOLATIONS orders them.
+      if (longDash({ reply: reply.text, calls, handoff: false, list: reply.list ?? null })) {
+        found.push('long_dash');
+      }
       report.violations.push(...found);
       // The texts of the turn when asked (stage 9, part 6b): what to read where a check failed.
       if (options.replies === 'all' || (options.replies === 'violations' && found.length > 0)) {

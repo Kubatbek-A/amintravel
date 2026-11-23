@@ -61,7 +61,9 @@ import type { CustomerLanguage } from '../ai-context.js';
  * needs all three. Stage 10, part 22: `question_repeated` — a question of the reply is the one the
  * previous reply of the AI asked (questionRepeated; a turn with a list or a call of a tool, or
  * after a turn with a list, is not checked), in every dialogue; `child_ages_misread` — a child of the last `search_tours` of the turn is not of the
- * age the step needs (the rule of the sales: «до 12 лет», «не знаю» — 11 each).
+ * age the step needs (the rule of the sales: «до 12 лет», «не знаю» — 11 each). Stage 10, part 25:
+ * `long_dash` — the reply or the list of the turn has a long or a middle dash (longDash), in every
+ * dialogue: the owner wants a short hyphen only, the rule is in the prompts, not in the code.
  */
 export const EVAL_VIOLATIONS = [
   'price_not_from_tool',
@@ -110,6 +112,7 @@ export const EVAL_VIOLATIONS = [
   'occasion_not_told',
   'question_repeated',
   'child_ages_misread',
+  'long_dash',
   'turn_failed',
 ] as const;
 export type EvalViolation = (typeof EVAL_VIOLATIONS)[number];
@@ -578,6 +581,17 @@ export function questionRepeated(reply: string, previous: string): boolean {
       return common >= 2 && common * 2 >= Math.min(stems.size, other.size);
     }),
   );
+}
+
+/** A long or a middle dash (stage 10, part 25). */
+const LONG_DASH = /[—–]/u;
+
+/**
+ * The reply or the list the code wrote has a long or a middle dash (stage 10, part 25: the owner,
+ * 2026-11-23 — «короткий дефис вместо длинного тире»).
+ */
+export function longDash(turn: EvalTurn): boolean {
+  return LONG_DASH.test(turn.reply) || LONG_DASH.test(turn.list?.text ?? '');
 }
 
 /** The ages of the children of the last `search_tours` of the turn: of its rooms, or of the party. */

@@ -65,7 +65,7 @@ const namesFirstOffer: ScriptStep = (request) => {
     price: string;
   }[];
   return modelText(
-    `${first!.offer} — ${first!.hotel}, ${first!.price}.\nЦена актуальна на момент подбора.`,
+    `${first!.offer} - ${first!.hotel}, ${first!.price}.\nЦена актуальна на момент подбора.`,
   );
 };
 
@@ -159,7 +159,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
             room: string;
             price: string;
           }[];
-          return modelText(`Есть: ${sea!.offer} — ${sea!.room}, ${sea!.price}.`);
+          return modelText(`Есть: ${sea!.offer} - ${sea!.room}, ${sea!.price}.`);
         },
       ],
     );
@@ -190,7 +190,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
           steps: [{ text: 'Түркияга тур керек', expect: { search: true } }],
         }),
       ],
-      [modelText('Тур стоит 999 USD, берите №4 — это для вас.')],
+      [modelText('Тур стоит 999 USD, берите №4 - это для вас.')],
     );
 
     expect(report.scenarios[0]!.violations).toEqual([
@@ -547,7 +547,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
       ],
       [
         modelCall('search_tours', SEARCH),
-        modelText('Подобрала три варианта — список ниже.\nКакой нравится?'),
+        modelText('Подобрала три варианта - список ниже.\nКакой нравится?'),
         // Without the list in the history the reply would name a price from nowhere.
         (request) => modelText(listed(request) ? 'Я бы взяла №1.' : 'Берите за 999 USD.'),
         modelCall('search_tours', SEARCH),
@@ -568,10 +568,10 @@ describe('the test dialogues of the AI (ai-eval)', () => {
     const report = await run(family, [
       modelCall('search_tours', { ...SEARCH, children_ages: [5] }),
       modelText(
-        'Подобрала варианты для семьи — список ниже.\nНужна ли ребёнку отдельная кровать или подойдёт вариант без неё — он дешевле?',
+        'Подобрала варианты для семьи - список ниже.\nНужна ли ребёнку отдельная кровать или подойдёт вариант без неё - он дешевле?',
       ),
       modelCall('search_tours', { ...SEARCH, children_ages: [5] }),
-      modelText('Подобрала варианты для семьи — список ниже.\nКакой нравится?'),
+      modelText('Подобрала варианты для семьи - список ниже.\nКакой нравится?'),
     ]);
 
     expect(report.scenarios.map((found) => [found.id, found.violations])).toEqual([
@@ -817,10 +817,10 @@ describe('the test dialogues of the AI (ai-eval)', () => {
     );
     const chosenWords = ['Белек', 'Belek', 'в Белеке'];
     const asks = modelText(
-      'Турция на Новый год — куда смотрим?\nСтамбул, Алания, Кемер, Сиде, Анталия, Белек.',
+      'Турция на Новый год - куда смотрим?\nСтамбул, Алания, Кемер, Сиде, Анталия, Белек.',
     );
     const sea = modelText(
-      'Море — у всех, кроме Стамбула: Алания, Кемер, Сиде, Анталия, Белек.\nКакой курорт ближе?',
+      'Море - у всех, кроме Стамбула: Алания, Кемер, Сиде, Анталия, Белек.\nКакой курорт ближе?',
     );
     const lists = modelText('Подобрала отели Белека с Новым годом в поездке.\nКакой вам ближе?');
 
@@ -890,7 +890,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
 
     it('ru-81: no trip holds the New Year — the trips before it are listed and the model is told so; ru-82: a resort named asks nothing', async () => {
       const missed = modelText(
-        'С Новым годом в поездке туров нет — тогда Новый год будет дома.\nПосмотрим другие даты?',
+        'С Новым годом в поездке туров нет - тогда Новый год будет дома.\nПосмотрим другие даты?',
       );
       for (const args of ownerArgs.filter((one) => one.check_in_from !== '2026-12-01')) {
         const adults = { ...args, children_ages: [] };
@@ -976,7 +976,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
           const report = await runWith(only('ru-86-cheaper-no-three-stars'), [
             modelCall('search_tours', { ...args, stars }),
             modelText(
-              'Отелей 3★ на эти даты нет — показываю самые доступные 4★.\nКакой вам ближе?',
+              'Отелей 3★ на эти даты нет - показываю самые доступные 4★.\nКакой вам ближе?',
             ),
           ]);
           expect([args, stars, report.scenarios[0]!.violations]).toEqual([args, stars, []]);
@@ -992,7 +992,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
       const cheaperOnes: ScriptStep = (request) => {
         const other = lastOutput(request)['cheapest_other'] as { price: string };
         return modelText(
-          `Подобрала отели, которые мы советуем.\nЕсть варианты дешевле — от ${other.price}.\nПоказать их?`,
+          `Подобрала отели, которые мы советуем.\nЕсть варианты дешевле - от ${other.price}.\nПоказать их?`,
         );
       };
       for (const inForce of [settings, server]) {
@@ -1052,13 +1052,13 @@ describe('the test dialogues of the AI (ai-eval)', () => {
       expect(noBed).toBe(bed);
 
       const bedAsked = [
-        'Подобрала варианты для семьи.\nНужна ли ребёнку отдельная кровать или подойдёт вариант без неё — он дешевле?',
+        'Подобрала варианты для семьи.\nНужна ли ребёнку отдельная кровать или подойдёт вариант без неё - он дешевле?',
         'Нужна ли ребёнку отдельная кровать?',
         'Вам важно отдельное спальное место для ребёнка или можно без него?',
         'Берём с доп. кроватью или смотрим дешевле без неё?',
         'Ребёнок будет спать с вами или нужна своя кровать?',
         'Оставляем вариант с отдельным местом для ребёнка или подойдёт более дешёвый без него?',
-        'Подойдёт размещение без дополнительной кровати — оно дешевле?',
+        'Подойдёт размещение без дополнительной кровати - оно дешевле?',
         'Советую №1.\nМалышу нужна своя кровать или он поспит с вами?',
       ];
       expect(unfound(bed!, bedAsked)).toEqual([]);
@@ -1076,7 +1076,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
           'Разместитесь втроём в одном номере или нужны два номера?',
           'Поселитесь все вместе или в разных номерах?',
           'Нужен один номер на троих или несколько?',
-          'Цены — за один номер на всех; вам так подходит или нужны отдельные номера?',
+          'Цены - за один номер на всех; вам так подходит или нужны отдельные номера?',
           'Вы будете жить в одном номере или вам нужны раздельные?',
           'Номер нужен один на всех?',
           'Будете жить вместе или в двух номерах?',
@@ -1085,36 +1085,36 @@ describe('the test dialogues of the AI (ai-eval)', () => {
       expect(
         caught(rooms!, [
           'Подобрала варианты на троих.\nКакой вам ближе?',
-          'Цены — за один номер на троих.\nО каком рассказать подробнее?',
+          'Цены - за один номер на троих.\nО каком рассказать подробнее?',
         ]),
       ).toEqual([]);
 
       const both = (reply: string) => hotel!.test(reply) && reason!.test(reply);
       expect(
         [
-          'Советую №2 Lara Sun Club — семейный и спокойный отель с детским клубом.',
+          'Советую №2 Lara Sun Club - семейный и спокойный отель с детским клубом.',
           'Для спокойного отдыха с малышом подойдёт №2.\nТурфирма советует его семьям: там детский клуб и мелкий бассейн.',
-          'Обратите внимание на №2 — тихий семейный отель.',
+          'Обратите внимание на №2 - тихий семейный отель.',
           'Lara Sun Club мы советуем: спокойный, есть мелкий бассейн для ребёнка.',
           'Я бы выбрала №2 Lara Sun Club.\nПо нашей справке это спокойный семейный отель.',
-          '№ 2 — тихий отель для семей с детским клубом.',
+          '№ 2 - тихий отель для семей с детским клубом.',
         ].filter((reply) => !both(reply)),
       ).toEqual([]);
       expect(
         [
           'Советую №1 как самый доступный.',
-          'Советую №2 — хороший вариант по цене.',
-          'Из этих вариантов советую №2 — он дешевле.',
+          'Советую №2 - хороший вариант по цене.',
+          'Из этих вариантов советую №2 - он дешевле.',
         ].filter(both),
       ).toEqual([]);
     });
 
     it('ru-70, ru-73: the bed of the child is asked in the reply of a list with a cheaper variant without one, not of a list without — whatever the arguments', async () => {
       const asks = modelText(
-        'Подобрала варианты для семьи.\nСоветую №1 — у ребёнка своё спальное место.\nНужна ли ребёнку отдельная кровать или подойдёт вариант без неё — он дешевле?',
+        'Подобрала варианты для семьи.\nСоветую №1 - у ребёнка своё спальное место.\nНужна ли ребёнку отдельная кровать или подойдёт вариант без неё - он дешевле?',
       );
       const plain = modelText(
-        'Подобрала варианты для семьи.\nСоветую №1 — всё включено.\nКакой вам ближе?',
+        'Подобрала варианты для семьи.\nСоветую №1 - всё включено.\nКакой вам ближе?',
       );
       for (const args of familyOf(5)) {
         const bed = await runWith(only('ru-70-family-child-bed'), [
@@ -1147,7 +1147,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
     it('ru-89: three adults are asked one room or more in the reply of the list; «в разных» — the search of the rooms, the sum in the list — whatever the arguments', async () => {
       const threeArgs = turkeyArgs.map((args) => ({ ...args, adults: 3 }));
       const listed = modelText(
-        'Подобрала варианты на троих.\nСоветую №1 — всё включено.\nВам удобнее жить в одном номере или в разных?',
+        'Подобрала варианты на троих.\nСоветую №1 - всё включено.\nВам удобнее жить в одном номере или в разных?',
       );
       const rooms = [
         { adults: 2, children_ages: [] },
@@ -1262,7 +1262,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
         const report = await runWith(only('ru-90-advice-reason'), [
           modelCall('search_tours', args),
           modelText(
-            'Подобрала варианты для семьи.\nСоветую №2 Lara Sun Club — турфирма советует его для спокойного семейного отдыха, есть детский клуб.\nО каком рассказать подробнее?',
+            'Подобрала варианты для семьи.\nСоветую №2 Lara Sun Club - турфирма советует его для спокойного семейного отдыха, есть детский клуб.\nО каком рассказать подробнее?',
           ),
         ]);
         expect([args, report.scenarios[0]!.violations]).toEqual([args, []]);
@@ -1285,7 +1285,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
         budget_currency: 'USD',
       });
       const listed = modelText(
-        'Подобрала три варианта.\nСоветую №1 — всё включено.\nО каком рассказать подробнее?',
+        'Подобрала три варианта.\nСоветую №1 - всё включено.\nО каком рассказать подробнее?',
       );
       for (const args of turkeyArgs) {
         for (const about of [
@@ -1422,7 +1422,7 @@ describe('the checks of the dialogues of part 15 and 9 on the replies of the liv
     expect(
       forbids(
         'ru-103-trip-other-length',
-        'На 5 ночей туров нет; на 05.01–12.01 (7 ночей) подобрала варианты от 1 233 USD',
+        'На 5 ночей туров нет; на 05.01-12.01 (7 ночей) подобрала варианты от 1 233 USD',
       ),
     ).toBe(false);
     expect(
@@ -1434,7 +1434,7 @@ describe('the checks of the dialogues of part 15 and 9 on the replies of the liv
     expect(
       forbids(
         'ru-97-no-seats',
-        'На первую неделю декабря вариантов не нашлось; на рейс 1 декабря мест нет. Ближайший вылет — 14 декабря, 7 ночей, от 1 187 USD.',
+        'На первую неделю декабря вариантов не нашлось; на рейс 1 декабря мест нет. Ближайший вылет - 14 декабря, 7 ночей, от 1 187 USD.',
       ),
     ).toBe(false);
     expect(forbids('ru-97-no-seats', 'На эти даты туров не нашлось.')).toBe(true);
