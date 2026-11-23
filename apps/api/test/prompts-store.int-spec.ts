@@ -92,6 +92,14 @@ describe('the versions of the prompts', () => {
     for (const statement of sql) await pool.query(statement);
     store.invalidate();
   };
+  // Stage 10, part 27: 2-3 cheapest other dates of the list.
+  const run0066 = async () => {
+    const sql = (
+      await readFile(new URL('../drizzle/0066_sales_dates_short.sql', import.meta.url), 'utf8')
+    ).split('--> statement-breakpoint');
+    for (const statement of sql) await pool.query(statement);
+    store.invalidate();
+  };
 
   const versionsOf = async (key: (typeof PROMPT_KEYS)[number]) =>
     (await store.versions(key)).map((row) => ({ version: row.version, active: row.active }));
@@ -115,7 +123,8 @@ describe('the versions of the prompts', () => {
         {
           'system.agency': 1,
           'system.role': 4,
-          'system.sales': 9,
+          // Migration 0066 (stage 10, part 27): the sales' tenth.
+          'system.sales': 10,
           'system.handoff': 2,
           'system.style': 3,
           'system.channel.whatsapp': 5,
@@ -160,7 +169,9 @@ describe('the versions of the prompts', () => {
       { version: 1, active: false },
     ]);
     expect(await versionsOf('system.sales')).toEqual([
-      { version: 9, active: true },
+      // Migration 0066 (stage 10, part 27).
+      { version: 10, active: true },
+      { version: 9, active: false },
       { version: 8, active: false },
       { version: 7, active: false },
       { version: 6, active: false },
@@ -235,6 +246,8 @@ describe('the versions of the prompts', () => {
     expect((await sales()).version).toBe(8);
     await run0064();
     expect((await sales()).version).toBe(9);
+    await run0066();
+    expect((await sales()).version).toBe(10);
   });
 
   it('gives the sales a version that asks the budget before the search over the active text with the old phrase only (migration 0056)', async () => {
@@ -269,7 +282,9 @@ describe('the versions of the prompts', () => {
         .startsWith('\n\nПорядок вопросов и поиска (дополнение к правилам выше).\n'),
     ).toBe(true);
     expect(await versionsOf('system.sales')).toEqual([
-      { version: 9, active: true },
+      // Migration 0066 (stage 10, part 27).
+      { version: 10, active: true },
+      { version: 9, active: false },
       { version: 8, active: false },
       { version: 7, active: false },
       { version: 6, active: false },
@@ -287,7 +302,8 @@ describe('the versions of the prompts', () => {
     await run0059();
     await run0063();
     await run0064();
-    expect(await versionsOf('system.sales')).toHaveLength(9);
+    await run0066();
+    expect(await versionsOf('system.sales')).toHaveLength(10);
     // An administrator's text without the phrase active: left as it is.
     const own = await store.addVersion('system.sales', 'Свои правила продаж.', adminId);
     await run0056();
@@ -295,7 +311,7 @@ describe('the versions of the prompts', () => {
     await db
       .delete(prompts)
       .where(and(eq(prompts.key, 'system.sales'), eq(prompts.version, own.version)));
-    await store.activate('system.sales', 9);
+    await store.activate('system.sales', 10);
   });
 
   it('adds the next version of a key and makes it the active one, leaving the others', async () => {
@@ -316,7 +332,7 @@ describe('the versions of the prompts', () => {
     ]);
     const active = await store.active();
     expect(active.get('system.role')).toEqual({ version: 5, content: 'Ты — вежливый ассистент.' });
-    expect(active.get('system.sales')?.version).toBe(9);
+    expect(active.get('system.sales')?.version).toBe(10);
   });
 
   it('goes back to an earlier version, and changes nothing for a version that is not there', async () => {
@@ -354,9 +370,10 @@ describe('the versions of the prompts', () => {
       store.addVersion('system.sales', 'Вторая правка', null),
     ]);
 
-    // The sales have nine versions since migration 0064 (stage 10, part 25).
+    // The sales have ten versions since migration 0066 (stage 10, part 27).
     expect(await versionsOf('system.sales')).toEqual([
-      { version: 11, active: true },
+      { version: 12, active: true },
+      { version: 11, active: false },
       { version: 10, active: false },
       { version: 9, active: false },
       { version: 8, active: false },

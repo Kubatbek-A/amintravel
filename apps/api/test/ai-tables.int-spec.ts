@@ -459,7 +459,8 @@ describe('the tables of the AI and the leads', () => {
             {
               'system.agency': 1,
               'system.role': 4,
-              'system.sales': 9,
+              // 0066 (stage 10, part 27): the sales' tenth.
+              'system.sales': 10,
               'system.handoff': 2,
               'system.style': 3,
               'system.channel.whatsapp': 5,
