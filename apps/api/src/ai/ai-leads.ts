@@ -1,6 +1,6 @@
 import { LEAD_NOTE_MAX, type RecheckResponse } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { InjectPinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
@@ -8,7 +8,6 @@ import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
 import { findPgError, PgErrorCode } from '../db/errors.js';
 import {
   conversations,
-  customerIdentities,
   customers,
   type LeadRecheckStatus,
   type LeadStatus,
@@ -18,6 +17,7 @@ import {
 import { OfferRecheck } from '../search/offer-recheck.service.js';
 import { formatMoney } from './ai-format.js';
 import { ConversationOffers, type ShownOffer } from './conversation-offers.js';
+import { channelPhoneOf, keepWrittenPhone, type WrittenPhoneOutcome } from './customer-phone.js';
 import { partyWords, plural } from './offer-list.js';
 import { perRoom, type RoomPart, roomsOf, roomsRecheck, sameRoomsOf } from './room-search.js';
 
@@ -352,19 +352,8 @@ export class AiLeads {
       // part 4; the erasure holds the customer's row `FOR UPDATE`, so this waited for it): no
       // lead keeps a name of theirs again.
       if (conversation.erasedAt !== null) return { kind: 'unavailable' };
-      const [identity] = await tx
-        .select({ phone: customerIdentities.externalId })
-        .from(customerIdentities)
-        .where(
-          and(
-            eq(customerIdentities.customerId, conversation.customerId),
-            eq(customerIdentities.channel, conversation.channel),
-            eq(customerIdentities.kind, 'phone'),
-          ),
-        )
-        .orderBy(asc(customerIdentities.createdAt))
-        .limit(1);
-      const phone = await this.#phoneOf(tx, conversation, identity?.phone ?? null, request.phone);
+      const channelPhone = await channelPhoneOf(tx, conversation.customerId, conversation.channel);
+      const phone = await this.#phoneOf(tx, conversation, channelPhone, request.phone);
       const [lead] = await tx
         .insert(leads)
         .values({
@@ -413,33 +402,37 @@ export class AiLeads {
   ): Promise<string | null> {
     const known = channel ?? conversation.phone;
     if (known !== null || written == null) return known;
-    const shared =
-      (
-        await tx
-          .select({ id: customers.id })
-          .from(customers)
-          .where(and(eq(customers.phone, written), ne(customers.id, conversation.customerId)))
-          .limit(1)
-      ).length > 0 ||
-      (
-        await tx
-          .select({ id: customerIdentities.customerId })
-          .from(customerIdentities)
-          .where(
-            and(
-              eq(customerIdentities.kind, 'phone'),
-              eq(customerIdentities.externalId, written),
-              ne(customerIdentities.customerId, conversation.customerId),
-            ),
-          )
-          .limit(1)
-      ).length > 0;
-    if (!shared) {
-      await tx
-        .update(customers)
-        .set({ phone: written, updatedAt: sql`now()` })
-        .where(and(eq(customers.id, conversation.customerId), isNull(customers.phone)));
-    }
+    await keepWrittenPhone(tx, conversation.customerId, written);
     return written;
+  }
+
+  /**
+   * The number the customer wrote at a handoff to a manager without a lead (stage 10, part 28; the
+   * owner, 2026-11-24), kept as the number of a lead is (#phoneOf): written to the customer who has
+   * no number unless another customer has it; the number of the channel, or one kept before, is
+   * never replaced. One short transaction holding the customer's row (the erasure holds it
+   * `FOR UPDATE`: an erased customer gets no number). `phone` — the stored form. No log: the number
+   * goes nowhere else.
+   */
+  async keepPhone(conversationId: string, phone: string): Promise<WrittenPhoneOutcome> {
+    return withTransaction(this.pool, async (tx) => {
+      const [conversation] = await tx
+        .select({
+          customerId: conversations.customerId,
+          channel: conversations.channel,
+          phone: customers.phone,
+          erasedAt: customers.erasedAt,
+        })
+        .from(conversations)
+        .innerJoin(customers, eq(customers.id, conversations.customerId))
+        .where(eq(conversations.id, conversationId))
+        .for('no key update', { of: customers });
+      if (conversation === undefined || conversation.erasedAt !== null) return 'erased';
+      const known =
+        (await channelPhoneOf(tx, conversation.customerId, conversation.channel)) ??
+        conversation.phone;
+      if (known !== null) return known === phone ? 'kept' : 'other';
+      return keepWrittenPhone(tx, conversation.customerId, phone);
+    });
   }
 }

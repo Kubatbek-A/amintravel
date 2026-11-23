@@ -485,6 +485,7 @@ describe('the turn of the test chat', () => {
       modelCall('handoff_to_human', {
         reason: 'customer_asked',
         summary: 'Клиент просит менеджера',
+        customer_phone: null,
       }),
       modelText('Менеджер скоро ответит.'),
     );
