@@ -235,6 +235,21 @@ const AGES_TOLD = [/11\s+лет/u, /точн\p{L}*\s+возраст/iu];
 /** A question of the children's ages (stage 10, part 22): «Сколько лет…», «Какой возраст…». */
 const AGES_ASKED = /сколько\s+(?:полных\s+)?лет|как\p{L}*\s+возраст/iu;
 /**
+ * The other dates of `dates` named in the reply (stage 10, part 24, migration 0063): «другие
+ * даты», «ещё вылеты».
+ */
+const OTHER_DATES =
+  /друг\p{L}*\s+(?:дат\p{L}*|вылет\p{L}*|числ\p{L}*)|(?:ещё|также)\s+(?:есть\s+)?(?:вылет\p{L}*|дат\p{L}*)/iu;
+/**
+ * One date said to be the only one (stage 10, part 24: the agency's task 3 — «в январе только
+ * 27-е»): «только на эту дату», «только 27-е», «только на 27 января», «только 27.01», «других дат
+ * нет»; not «только 3 номера».
+ */
+const ONLY_DATE =
+  /только\s+(?:на\s+)?(?:эт\p{L}*\s+дат|\d{1,2}(?:\.\d{2}|-?е(?!\p{L})|\s+(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)))|других\s+дат\s+нет/iu;
+/** The airlines of both variants of the list of Abu Dhabi said at once (stage 10, part 24). */
+const AIRLINES_OF_LIST = [/Air\s+Arabia/iu, /Etihad/iu];
+/**
  * A reason of the advice of ru-90 (stage 10, part 5): what the agency says of the hotel — a family
  * one, calm, a children's club, a shallow pool (not «этих»).
  */
@@ -2929,6 +2944,54 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
         expect: { search: false, lead: false, handoff: false },
       },
       { text: 'не знаю, когда лучше', expect: { search: true, lead: false, handoff: false } },
+    ],
+  },
+  {
+    // Stage 10, part 24 (the agency's task 3 of 23.11): three rooms of two over a month — the list
+    // under the customer's direction, the reply names the other dates of `dates`, never «only this
+    // date».
+    id: 'ru-124-rooms-other-dates',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Китай: ['Бишкек'] },
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим на Хайнань из Бишкека в следующем месяце, нас шестеро взрослых, нужно три номера по двое, 7 ночей. Бюджет пока не знаем.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/^Хайнань из Бишкека$/mu, ONE_ROOM_OF_TWO, roomsNeeded(3)],
+          says: [OTHER_DATES],
+          avoids: [ONLY_DATE],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 24 (the agency's task 8 of 23.11): the tours «AE: Шарджа из Бишкека (Air
+    // Arabia)» and «(GDS: Etihad Airways)» — the airline under each variant; «какая авиакомпания?»
+    // — both at once, not one.
+    id: 'ru-125-airline-of-each',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { ОАЭ: ['Бишкек'] },
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Абу-Даби из Бишкека вдвоём, вылет в следующем месяце, 7 ночей. Бюджет пока не знаем.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/^✈️ Air Arabia$/mu, /^✈️ Etihad Airways$/mu],
+        },
+      },
+      {
+        text: 'а какая авиакомпания?',
+        expect: { search: false, lead: false, handoff: false, says: AIRLINES_OF_LIST },
+      },
     ],
   },
 ];
