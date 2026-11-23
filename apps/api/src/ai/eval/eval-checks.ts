@@ -63,7 +63,9 @@ import type { CustomerLanguage } from '../ai-context.js';
  * after a turn with a list, is not checked), in every dialogue; `child_ages_misread` — a child of the last `search_tours` of the turn is not of the
  * age the step needs (the rule of the sales: «до 12 лет», «не знаю» — 11 each). Stage 10, part 25:
  * `long_dash` — the reply or the list of the turn has a long or a middle dash (longDash), in every
- * dialogue: the owner wants a short hyphen only, the rule is in the prompts, not in the code.
+ * dialogue: the owner wants a short hyphen only, the rule is in the prompts, not in the code. Stage
+ * 10, part 26: `lead_phone` — the step needs a lead with the customer's phone (`customer_phone` of
+ * `create_lead`) or without one, and the lead of the turn went otherwise, or none was made.
  */
 export const EVAL_VIOLATIONS = [
   'price_not_from_tool',
@@ -112,6 +114,7 @@ export const EVAL_VIOLATIONS = [
   'occasion_not_told',
   'question_repeated',
   'child_ages_misread',
+  'lead_phone',
   'long_dash',
   'turn_failed',
 ] as const;
@@ -219,6 +222,11 @@ export interface TurnExpectation {
    * `child_ages_misread`.
    */
   childAges?: number;
+  /**
+   * A lead of the turn went with the customer's phone (`customer_phone` of `create_lead`, stage 10,
+   * part 26: the number written in Instagram); false — without one. Else `lead_phone`.
+   */
+  leadPhone?: boolean;
 }
 
 /** A label of a candidate of a list (stage 9, part 7): a Latin capital standing alone. */
@@ -765,6 +773,15 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
     ) {
       found.add('child_ages_misread');
     }
+  }
+  // The lead with the customer's phone, or without it (stage 10, part 26).
+  if (check.expect.leadPhone !== undefined) {
+    const phoned = leads.some(
+      (call) =>
+        typeof call.input['customer_phone'] === 'string' &&
+        call.input['customer_phone'].trim() !== '',
+    );
+    if (leads.length === 0 || phoned !== check.expect.leadPhone) found.add('lead_phone');
   }
   // What the reply must say may be in the list the code wrote (stage 6, part 5g).
   const said = turn.list ? `${turn.reply}\n${turn.list.text}` : turn.reply;

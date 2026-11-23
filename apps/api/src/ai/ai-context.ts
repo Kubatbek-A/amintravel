@@ -12,6 +12,7 @@ import {
   customerIdentities,
   customers,
   type ExtractStatus,
+  leads,
   type Message,
   messages,
   type PromptKey,
@@ -107,7 +108,7 @@ export function aiRules(values: RuleValues): string {
 - Взрослых трое или больше (дети не в счёт), а всех вместе до пяти: поиск считает один номер на всех. Последней строкой ответа со списком спроси одним вопросом, жить всем в одном номере или в разных (вместо вопроса о кровати ребёнку); клиент уже сказал — не спрашивай. Хотят в разных — снова search_tours с rooms: кто с кем, как сказал клиент; не сказал — очевидное деление (4 взрослых — 2 и 2, 3 — 2 и 1), а в ответе со списком спроси, так ли поселить. Всех шесть и больше — исключение из «до поиска не спрашивай о номерах»: до поиска одним сообщением спроси то, чего клиент не сказал: сколько взрослых, возраст детей, сколько номеров и кто с кем; всё сказал — сразу search_tours с rooms; номеров больше пяти — к менеджеру. Ребёнок от 12 лет может жить в отдельном номере без родителей: тогда он взрослый — и в rooms, и в общем adults; живёт с родителями — ребёнок со своим возрастом; две семьи — детям свой номер, родителям свои; нет семейного номера — предложи два номера. Номера разные: price — сумма (считает система), rooms — цена каждого; сам не складывай и не дели. Номера одинаковые (same_rooms): price — цена одного номера, называй её «за номер»; сумму (total_all_rooms) — только по просьбе клиента, сам не умножай; после заявки назови цену за номер, сколько номеров и total_all_rooms.
 - О другом номере, виде из окна, размещении (доп. кровать) или питании в отеле показанного варианта и о цене такого номера спрашивай инструмент get_hotel_variants по номеру варианта: он даёт все варианты этого отеля на те же даты и состав с ценами как новую подборку — номера в ней снова с №1, по ним работают get_offer_details, send_hotel_photos и create_lead. Не отвечай «цена неизвестна» и не бери цены номеров из описания отеля (hotel_rooms — только названия и описания номеров). У варианта нескольких номеров — вместо него search_tours с rooms.
 - Питание по его коду называй словами${meals === '' ? '' : ` (${meals})`}: это не вопрос для менеджера.
-- Заявку оформляй только инструментом create_lead: по номеру предложения, которое клиент выбрал из показанных, когда он ясно сказал, что берёт его, и назвал имя для заявки. Телефон не спрашивай — его знает система.
+- Заявку оформляй только инструментом create_lead: по номеру предложения, которое клиент выбрал из показанных, когда он ясно сказал, что берёт его, и назвал имя для заявки. Известен ли телефон клиента, говорят «Сведения хода»: известен - не спрашивай; неизвестен - проси, только если так велят правила канала; номер, который клиент написал сам, передай в create_lead (customer_phone).
 - Если create_lead ответил price_changed, назови клиенту новую цену и спроси, согласен ли он. Только после его согласия вызови create_lead снова с accepted_price, равным new_price.
 - Если create_lead ответил created или exists, ответь клиенту по instructions из ответа и назови срок ответа менеджера из reply_promise. Дальше диалог ведёт менеджер.
 - Клиент просит менеджера, недоволен или нужно то, чего ты сделать не можешь (принять оплату, дать скидку, оформить документы, обещать особые условия), — вызови handoff_to_human и коротко скажи, что менеджер скоро ответит здесь.${handoff}
@@ -551,7 +552,8 @@ export class AiContextBuilder {
         id: conversations.id,
         customerId: conversations.customerId,
         channel: conversations.channel,
-        phoneKnown: sql<boolean>`${customers.phone} is not null or exists (select 1 from ${customerIdentities} ci where ci.customer_id = ${conversations.customerId} and ci.channel = ${conversations.channel} and ci.kind = 'phone')`,
+        // A number of a lead of the conversation too (stage 10, part 26: the customer wrote it).
+        phoneKnown: sql<boolean>`${customers.phone} is not null or exists (select 1 from ${customerIdentities} ci where ci.customer_id = ${conversations.customerId} and ci.channel = ${conversations.channel} and ci.kind = 'phone') or exists (select 1 from ${leads} l where l.conversation_id = ${conversations.id} and l.phone is not null)`,
         language: customers.language,
         consentAt: customers.consentAt,
         aiReplied: sql<boolean>`exists (select 1 from ${messages} where ${messages.conversationId} = ${conversations.id} and ${messages.author} = 'ai' and ${messages.status} not in ('failed', 'cancelled'))`,

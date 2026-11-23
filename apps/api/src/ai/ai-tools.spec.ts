@@ -1152,6 +1152,7 @@ describe('the directions not sold now (stage 6, part 5l)', () => {
       customer_name: 'Алия',
       accepted_price: null,
       children_ages_assumed: null,
+      customer_phone: null,
     });
     const variants = JSON.stringify({ offer: '№2', list: null });
 
@@ -1200,6 +1201,7 @@ describe('the directions not sold now (stage 6, part 5l)', () => {
             customer_name: name,
             accepted_price: null,
             children_ages_assumed: null,
+            customer_phone: null,
           }),
           context,
         );

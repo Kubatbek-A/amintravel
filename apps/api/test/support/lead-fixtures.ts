@@ -41,7 +41,13 @@ export class LeadFixtures {
 
   /** A customer and their conversation of WhatsApp, in `mode`. */
   async conversation(
-    values: { phone?: string; name?: string; mode?: 'ai' | 'human' } = {},
+    values: {
+      phone?: string;
+      name?: string;
+      mode?: 'ai' | 'human';
+      /** The channel of the conversation (stage 10, part 26); none — WhatsApp. */
+      channel?: 'whatsapp' | 'instagram';
+    } = {},
   ): Promise<{ id: string; customerId: string }> {
     const [customer] = await this.db
       .insert(customers)
@@ -50,7 +56,11 @@ export class LeadFixtures {
     this.customerIds.push(customer!.id);
     const [conversation] = await this.db
       .insert(conversations)
-      .values({ customerId: customer!.id, channel: 'whatsapp', mode: values.mode ?? 'ai' })
+      .values({
+        customerId: customer!.id,
+        channel: values.channel ?? 'whatsapp',
+        mode: values.mode ?? 'ai',
+      })
       .returning({ id: conversations.id, customerId: conversations.customerId });
     return conversation!;
   }

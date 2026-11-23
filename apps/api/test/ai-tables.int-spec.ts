@@ -455,7 +455,7 @@ describe('the tables of the AI and the leads', () => {
             // Migration 0058 (stage 10, part 12): the sales' fifth, the role's third, the style's
             // second, the first of the handoff; 0059 (stage 10, part 19): the sales' sixth; 0061
             // (part 22): the seventh; 0063 (part 24): the eighth; 0064 (part 25): a version of
-            // every prompt with a long dash in it.
+            // every prompt with a long dash in it; 0065 (part 26): the channel of Instagram's third.
             {
               'system.agency': 1,
               'system.role': 4,
@@ -463,7 +463,7 @@ describe('the tables of the AI and the leads', () => {
               'system.handoff': 2,
               'system.style': 3,
               'system.channel.whatsapp': 5,
-              'system.channel.instagram': 2,
+              'system.channel.instagram': 3,
               'service.greeting': 3,
               'service.handoff': 2,
               'service.after_lead': 2,

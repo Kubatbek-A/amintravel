@@ -234,7 +234,7 @@ describe('admin panel pages', () => {
       await user.type(screen.getByLabelText('Новый пароль ещё раз', { exact: false }), 'other');
       await user.click(screen.getByRole('button', { name: 'Сменить пароль' }));
 
-      expect(await screen.findByText('Не короче 12 символов')).toBeInTheDocument();
+      expect(await screen.findByText('Не короче 6 символов')).toBeInTheDocument();
       expect(screen.getByText('Пароли не совпадают')).toBeInTheDocument();
       expect(api.calls().some((call) => call.route === 'POST /api/auth/password')).toBe(false);
     });

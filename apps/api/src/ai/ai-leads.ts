@@ -1,6 +1,6 @@
 import { LEAD_NOTE_MAX, type RecheckResponse } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
 import { InjectPinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
@@ -42,6 +42,11 @@ export interface AiLeadRequest {
    * part 22: «до 12 лет» — 11 each); null or none — named, or no children. The lead's note says so.
    */
   assumedChildrenAges?: readonly number[] | null;
+  /**
+   * The number the customer wrote in the dialogue (stage 10, part 26: Instagram), in the stored form
+   * (normalizePhoneNumber); null or none — none. Taken only when the channel names no number.
+   */
+  phone?: string | null;
 }
 
 /**
@@ -138,8 +143,11 @@ const sameMoney = (a: string, b: string): boolean =>
  * One lead per conversation and offer (`leads_conversation_id_offer_id_key`): a lead made before is
  * given back without asking the supplier, and two calls at once make one lead (`ON CONFLICT DO
  * NOTHING`, then the one that won is read) — the customer's «беру» said twice, a job repeated. The
- * phone is the channel's (the customer's WhatsApp number), never the model's; the model is never
- * given it either. The log has ids and codes only: no name, no phone.
+ * phone is the channel's (the customer's WhatsApp number); without one (Instagram, a LID) — the
+ * number the customer wrote, as the model passed it (stage 10, part 26): the lead keeps it, and the
+ * customer too unless another customer has it already — no merge, an administrator merges (spec,
+ * section 4). The model is never given a number of the channel. The log has ids and codes only: no
+ * name, no phone.
  */
 @Injectable()
 export class AiLeads {
@@ -337,7 +345,8 @@ export class AiLeads {
         .from(conversations)
         .innerJoin(customers, eq(customers.id, conversations.customerId))
         .where(eq(conversations.id, request.conversationId))
-        .for('share', { of: customers });
+        // A number to write to the customer (stage 10, part 26): the row is written, so locked so.
+        .for(request.phone == null ? 'share' : 'no key update', { of: customers });
       if (conversation === undefined) throw new Error('the conversation of a shown offer is gone');
       // An administrator erased the customer's data while the offer was rechecked (stage 6,
       // part 4; the erasure holds the customer's row `FOR UPDATE`, so this waited for it): no
@@ -355,6 +364,7 @@ export class AiLeads {
         )
         .orderBy(asc(customerIdentities.createdAt))
         .limit(1);
+      const phone = await this.#phoneOf(tx, conversation, identity?.phone ?? null, request.phone);
       const [lead] = await tx
         .insert(leads)
         .values({
@@ -367,7 +377,7 @@ export class AiLeads {
           recheckStatus: checked.recheck,
           currency: offer.currency,
           customerName: request.customerName.trim().slice(0, LEAD_NAME_MAX),
-          phone: identity?.phone ?? conversation.phone,
+          phone,
           ...(note === undefined ? {} : { note }),
         })
         .onConflictDoNothing({ target: [leads.conversationId, leads.offerId] })
@@ -386,5 +396,50 @@ export class AiLeads {
         priceKgs: checked.priceKgs,
       };
     });
+  }
+
+  /**
+   * The phone of the lead: the channel's; without one — the number the customer wrote (stage 10,
+   * part 26), kept by the customer too unless another customer has it already (their number, or a
+   * WhatsApp number of theirs): then the lead alone keeps it, and an administrator merges the two if
+   * they are one person (spec, section 4: never merged by the code). A number the customer has is
+   * never replaced.
+   */
+  async #phoneOf(
+    tx: Tx,
+    conversation: { customerId: string; phone: string | null },
+    channel: string | null,
+    written: string | null | undefined,
+  ): Promise<string | null> {
+    const known = channel ?? conversation.phone;
+    if (known !== null || written == null) return known;
+    const shared =
+      (
+        await tx
+          .select({ id: customers.id })
+          .from(customers)
+          .where(and(eq(customers.phone, written), ne(customers.id, conversation.customerId)))
+          .limit(1)
+      ).length > 0 ||
+      (
+        await tx
+          .select({ id: customerIdentities.customerId })
+          .from(customerIdentities)
+          .where(
+            and(
+              eq(customerIdentities.kind, 'phone'),
+              eq(customerIdentities.externalId, written),
+              ne(customerIdentities.customerId, conversation.customerId),
+            ),
+          )
+          .limit(1)
+      ).length > 0;
+    if (!shared) {
+      await tx
+        .update(customers)
+        .set({ phone: written, updatedAt: sql`now()` })
+        .where(and(eq(customers.id, conversation.customerId), isNull(customers.phone)));
+    }
+    return written;
   }
 }

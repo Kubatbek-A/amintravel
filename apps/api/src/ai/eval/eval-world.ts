@@ -881,6 +881,8 @@ export class EvalDialogue {
   #clock: number;
   /** The showings: the latest marks its offers' list the current one (stage 6, part 5g). */
   #showings = 0;
+  /** A lead took a phone the customer wrote (stage 10, part 26): the turns know it then. */
+  phoneGiven = false;
 
   constructor(
     readonly supply: EvalSupply,
@@ -1842,6 +1844,7 @@ export class EvalWorld {
     }
     const lead: EvalLead = { leadId: randomUUID(), price, currency: offer.currency };
     dialogue.addLead(offer.id, lead);
+    if (request.phone != null) dialogue.phoneGiven = true;
     return Promise.resolve({
       kind: 'created',
       status: 'new',
@@ -1864,7 +1867,8 @@ export class EvalWorld {
         conversationId,
         customerId: dialogue.customerId,
         channel: dialogue.channel,
-        phoneKnown: true,
+        // WhatsApp knows the number; Instagram once a lead took one written (stage 10, part 26).
+        phoneKnown: dialogue.channel === 'whatsapp' || dialogue.phoneGiven,
         language: null,
         consentAt: null,
         aiReplied: dialogue.aiReplied,

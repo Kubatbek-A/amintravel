@@ -122,6 +122,7 @@ describe('the tools of the AI', () => {
         customer_name: 'Айгуль Асанова',
         accepted_price: acceptedPrice,
         children_ages_assumed: null,
+        customer_phone: null,
       }),
       { conversationId },
     );
@@ -574,6 +575,7 @@ describe('the tools of the AI', () => {
         customer_name: 'Айгуль Асанова',
         accepted_price: null,
         children_ages_assumed: null,
+        customer_phone: null,
       }),
       { conversationId },
     );
@@ -600,6 +602,7 @@ describe('the tools of the AI', () => {
         customer_name: '  ',
         accepted_price: null,
         children_ages_assumed: null,
+        customer_phone: null,
       }),
       { conversationId: mine },
     );
