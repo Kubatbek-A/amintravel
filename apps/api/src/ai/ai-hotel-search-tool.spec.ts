@@ -298,7 +298,7 @@ describe('the tool find_hotel_tours (stage 9, part 1)', () => {
     expect(result.output).toMatchObject({ status: 'found_other_dates', customer_gets_list: true });
     expect(String(result.output['message'])).toContain('search_tours не вызывай');
     expect(String(result.output['message'])).toContain(
-      '«На ваши даты мест нет, ближайшие даты — …»',
+      '«На ваши даты мест нет, ближайшие даты - …»',
     );
     expect(result.list).toMatchObject({ kind: 'hotel_dates', count: 2 });
     expect(result.list!.text.match(/^№\d/gmu)).toHaveLength(2);

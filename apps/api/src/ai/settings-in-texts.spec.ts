@@ -75,8 +75,9 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // Stage 10, part 15: the dates of a window, other_lengths, cheaper_date; part 16: the occasions, the long ones;
       // part 17: the arrival elsewhere and the hotel on request; its final review: the transfer by the package;
       // part 18: a group of six and more, rooms alike; its final review: the exception to the questions, a child of 12 alone;
-      // part 19: the levels of price to choose without a budget; part 22: the ages taken by assumption — by the sales.
-    ).toBe('c15deec1552b59b944d10412a1ab454eeb989b3cc2f090eeefd2e96db047eeee');
+      // part 19: the levels of price to choose without a budget; part 22: the ages taken by assumption — by the sales;
+      // part 25: the samples with a short hyphen, none of the photos — of the hotel and the room.
+    ).toBe('3ce9227457b6d8d21ff7e46ca0bc78d20587c2e3c4b56dbd8cbd274756e51e89');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {

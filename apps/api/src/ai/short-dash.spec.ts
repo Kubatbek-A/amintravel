@@ -1,5 +1,6 @@
 import { SETTINGS } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
+import { AI_RULES } from './ai-context.js';
 import { HOTEL_ON_REQUEST } from './ai-format.js';
 import { HANDOFF_FALLBACK_TEXT } from './ai-replies.js';
 import { nightsWords, ON_REQUEST_ALL_LINE, ON_REQUEST_LINE, PACKAGE_LINES } from './offer-list.js';
@@ -27,5 +28,23 @@ describe('the texts the code writes to the customer (stage 10, part 25)', () => 
     expect(HANDOFF_FALLBACK_TEXT).toBe(
       'Извините, сейчас я не могу ответить. Ваш вопрос передан менеджеру - он скоро напишет вам здесь.',
     );
+  });
+
+  it('gives the model the samples of phrases it repeats with a short hyphen', () => {
+    expect(AI_RULES).toContain('(«05.01-12.01, 7 ночей»)');
+    expect(AI_RULES).toContain(
+      '«<дата> (<nights> ночей) туры от <price> - на <cheaper_by> дешевле, чем на вашу дату»',
+    );
+    expect(AI_RULES).toContain('(«На майские, 1-9 мая, нашлись варианты…»)');
+  });
+
+  it('tells of the lost days of Hainan when the customer chose it, not in the list of the directions', () => {
+    const notes = SETTINGS['ai.seasonNotes'].default.notes;
+
+    expect(LONG_DASH.test(notes)).toBe(false);
+    expect(notes).toContain(
+      'Говори об этом, когда клиент выбрал Хайнань и получает список или подробности варианта; в перечне направлений не говори.',
+    );
+    expect(notes).not.toContain('предупреждай');
   });
 });

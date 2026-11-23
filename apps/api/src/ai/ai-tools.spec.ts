@@ -1076,7 +1076,10 @@ describe('the directions not sold now (stage 6, part 5l)', () => {
       country: 'египет',
       reason: reason.reason,
     });
-    expect(result.output['message']).toContain('сейчас его не продаём');
+    // Facts only: how to say it is the prompt's (stage 10, part 25; the owner, 2026-11-23).
+    expect(result.output['message']).toContain('сейчас временно не продаётся');
+    expect(result.output['message']).toContain('suggest_destinations');
+    expect(result.output['message']).not.toContain('одной короткой строкой');
     expect(searched).toHaveLength(0);
   });
 
