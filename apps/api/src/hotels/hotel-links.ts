@@ -209,6 +209,7 @@ export class HotelLinks {
       bookingStatus: links?.row?.bookingStatus ?? null,
       page: links?.page ?? null,
       tour: links?.tour ?? null,
+      pageRejected: links?.row?.pageRejectedName ?? null,
     };
   }
 

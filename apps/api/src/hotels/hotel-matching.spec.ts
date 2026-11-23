@@ -499,4 +499,22 @@ describe('pageIsOfHotel', () => {
       ),
     ).toBe(false);
   });
+
+  it('takes the same words in another order, «Hotel» and «Resort» aside, when the stars agree (stage 10, part 23)', () => {
+    const harman = { name: 'Harman Hotel Sanya', latinName: null, stars: '4*' };
+
+    expect(pageIsOfHotel(harman, { name: 'Sanya Harman Resort', stars: 4 })).toBe(true);
+    expect(pageIsOfHotel(harman, { name: 'Sanya Harman Resort & Spa', stars: null })).toBe(true);
+    expect(
+      pageIsOfHotel(
+        { name: 'Отель Harman Sanya', latinName: null, stars: null },
+        { name: 'Sanya Harman Resort', stars: 4 },
+      ),
+    ).toBe(true);
+    // Other stars, another word, a word fewer: not the hotel.
+    expect(pageIsOfHotel(harman, { name: 'Sanya Harman Resort', stars: 5 })).toBe(false);
+    expect(pageIsOfHotel(harman, { name: 'Sanya Harman Bay Resort', stars: 4 })).toBe(false);
+    expect(pageIsOfHotel(harman, { name: 'Sanya Resort', stars: 4 })).toBe(false);
+    expect(pageIsOfHotel(harman, { name: 'Sunny Bay Resort', stars: 4 })).toBe(false);
+  });
 });

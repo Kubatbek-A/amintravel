@@ -83,8 +83,23 @@ describe('the links of the hotel of an offer', () => {
       bookingStatus: 'pending',
       page: 'https://kompastour.com/kg/rus/country/uae/sharjah/red_castle_hotel/',
       tour: null,
+      pageRejected: null,
     });
     expect(body.rooms).toEqual([]);
+
+    // A page of the site map refused by the name (stage 10, part 23): the card says which.
+    await db
+      .update(hotelLinks)
+      .set({
+        pageRejectedUrl: 'https://kompastour.com/kg/rus/country/uae/sharjah/red_castle/',
+        pageRejectedName: 'Red Castle Resort Ajman',
+        pageRejectedAt: new Date(),
+      })
+      .where(eq(hotelLinks.externalId, '16531'));
+    const refused = OfferHotelResponseSchema.parse(
+      (await request('GET', `/offers/${id}/hotel`)).json(),
+    );
+    expect(refused.links.pageRejected).toBe('Red Castle Resort Ajman');
     expect(body.notes).toBeNull();
     expect(body.source).toBeNull();
   });

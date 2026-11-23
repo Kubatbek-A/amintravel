@@ -184,9 +184,12 @@ export function hotelNameKeys(
 
 /**
  * Whether the page of a hotel at Kompas (its heading's name and stars) is of the hotel of the
- * catalog: a key of the names the same, or one loose key the other's beginning — the site adds
- * the town to the name («Milana Beach Resort & Spa Phu Quoc» for «Milana Beach Resort & Spa»,
- * live on 2026-10-28) — when the stars do not differ (unknown on either side agrees).
+ * catalog: a key of the names the same; or, when the stars do not differ (unknown on either side
+ * agrees), the same words that tell hotels apart in any order — the core key, «hotel», «resort»,
+ * «spa» aside («Sanya Harman Resort» for «Harman Hotel Sanya», live on 2026-11-23: stage 10, part
+ * 23) — or one loose key the other's beginning — the site adds the town to the name («Milana
+ * Beach Resort & Spa Phu Quoc» for «Milana Beach Resort & Spa», live on 2026-10-28). Only a page
+ * of the site map is asked: a page a price of Kompas named is the hotel's (KompasPages).
  */
 export function pageIsOfHotel(
   ours: { name: string; latinName: string | null; stars: string | null },
@@ -199,6 +202,7 @@ export function pageIsOfHotel(
   const ourStars = /[1-5]/.exec(ours.stars ?? '')?.[0];
   if (ourStars !== undefined && page.stars !== null && Number(ourStars) !== page.stars)
     return false;
+  if ([...theirs.core].some((key) => mine.core.has(key))) return true;
   return [...theirs.loose].some((key) =>
     [...mine.loose].some((other) => key.startsWith(other) || other.startsWith(key)),
   );

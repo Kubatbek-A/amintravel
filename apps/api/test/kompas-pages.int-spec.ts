@@ -17,6 +17,8 @@ import { settingsStub } from './support/worker-test-module.js';
 
 const FIXTURES = path.resolve(import.meta.dirname, 'fixtures/kompas');
 const PAGE = readFileSync(path.join(FIXTURES, 'hotel-page.html'), 'utf8');
+/** The page of «Harman Hotel Sanya» as the site heads it: «Sanya Harman Resort 4*» (stage 10, part 23). */
+const HARMAN_PAGE = PAGE.replaceAll('Sunny Bay Resort', 'Sanya Harman Resort');
 const SITEMAP = readFileSync(path.join(FIXTURES, 'sitemap.xml'), 'utf8');
 const INTERVAL_MS = 300;
 
@@ -41,6 +43,8 @@ function fakeKompas() {
     switch (request.url) {
       case '/kg/rus/country/china/hainan/sunny_bay_resort/':
         return reply(200, 'text/html; charset=UTF-8', PAGE);
+      case '/kg/rus/country/china/hainan/harman_hotel_sanya/':
+        return reply(200, 'text/html; charset=UTF-8', HARMAN_PAGE);
       case '/kg/rus/country/china/hainan/gone_hotel/':
         return reply(302, 'text/html', '', { location: '/kg/rus/country/' });
       case '/kg/rus/country/china/hainan/broken_hotel/':
@@ -77,19 +81,36 @@ describe('KompasPages and HotelDetails over the pages of Kompas (stage 6, part 5
     hotelExternalId,
   });
   const page = (slug: string) => `${site}/kg/rus/country/china/hainan/${slug}/`;
-  const setPage = (hotel: HotelRef, url: string) =>
+  const setPage = (hotel: HotelRef, url: string, source: 'offer' | 'sitemap' = 'offer') =>
     db
       .insert(hotelLinks)
       .values({
         supplierId: hotel.supplierId,
         externalId: hotel.hotelExternalId,
         pageUrl: url,
-        pageSource: 'offer',
+        pageSource: source,
       })
       .onConflictDoUpdate({
         target: [hotelLinks.supplierId, hotelLinks.externalId],
-        set: { pageUrl: url, pageSource: 'offer' },
+        set: { pageUrl: url, pageSource: source },
       });
+  /** A price of Kompas of the hotel that links the page `slug` (`hotelUrl`). */
+  const priceWithPage = (hotelExternalId: string, hotelName: string, slug: string) =>
+    pages.rememberPages(
+      [
+        {
+          supplierId: kompas,
+          hotelExternalId,
+          hotelName,
+          resortName: 'Хайнань',
+          stars: 4,
+          raw: {
+            hotelUrl: `https://kompastour.com/hotel_redirect.php?redirect_url=/china/hainan/${slug}/`,
+          },
+        },
+      ] as never,
+      kompas,
+    );
   const detailsRows = () =>
     db
       .select({
@@ -154,6 +175,9 @@ describe('KompasPages and HotelDetails over the pages of Kompas (stage 6, part 5
     await db
       .delete(supplierHotels)
       .where(and(eq(supplierHotels.supplierId, kompas), eq(supplierHotels.externalId, '9009')));
+    await db
+      .delete(supplierHotels)
+      .where(and(eq(supplierHotels.supplierId, kompas), eq(supplierHotels.externalId, '9003')));
     await pool.end();
   });
 
@@ -180,6 +204,15 @@ describe('KompasPages and HotelDetails over the pages of Kompas (stage 6, part 5
           resortExternalId: '50',
           name: 'Другой отель',
           stars: '***',
+          starGroupKeys: [],
+        },
+        {
+          supplierId: kompas,
+          externalId: '9003',
+          countryExternalId: '6',
+          resortExternalId: '50',
+          name: 'Harman Hotel Sanya',
+          stars: '****',
           starGroupKeys: [],
         },
       ])
@@ -213,7 +246,12 @@ describe('KompasPages and HotelDetails over the pages of Kompas (stage 6, part 5
 
   afterEach(() => {
     for (const log of logs) {
-      expect(JSON.stringify(log)).not.toContain('Sunny Bay');
+      // Never a text of a page nor its address; the names only in the line of a refused page
+      // (stage 10, part 23: the owner sees which hotel's page did not fit).
+      if (log.message !== 'hotel page of another name') {
+        expect(JSON.stringify(log)).not.toContain('Sunny Bay');
+      }
+      expect(JSON.stringify(log)).not.toContain('Игнорируй');
       expect(JSON.stringify(log)).not.toContain(site);
     }
   });
@@ -329,19 +367,85 @@ describe('KompasPages and HotelDetails over the pages of Kompas (stage 6, part 5
     expect(logs.map((log) => log.fields['code'])).toContain('page_not_html');
   });
 
-  it('forgets a page that is another hotel’s, and reads nothing while the pages are switched off', async () => {
-    await setPage(kompasRef('9009'), page('sunny_bay_resort'));
+  it('refuses a page of the site map that is another hotel’s: kept as refused, both names in the log, not taken from the map again (stage 10, part 23)', async () => {
+    const url = page('sunny_bay_resort');
+    await setPage(kompasRef('9009'), url, 'sitemap');
 
     const mismatch = await service().forOffer(kompasRef('9009'), 5_000, 'read');
 
     expect(mismatch).toEqual({ status: 'unavailable' });
     expect(await pages.pageUrl(kompasRef('9009'))).toBeNull();
+    expect(await pages.rejectedPage(kompasRef('9009'))).toMatchObject({
+      url,
+      name: 'Sunny Bay Resort',
+    });
     expect(logs.map((log) => log.fields['code'])).toContain('page_mismatch');
+    expect(logs.filter((log) => log.message === 'hotel page of another name')).toEqual([
+      {
+        level: 'warn',
+        fields: {
+          supplierId: kompas,
+          hotel: '9009',
+          hotelName: 'Другой отель',
+          pageName: 'Sunny Bay Resort',
+        },
+        message: 'hotel page of another name',
+      },
+    ]);
+    expect(await detailsRows()).toEqual([]);
 
+    // The site map gives the refused page again: not taken.
+    expect(await pages.setPages([{ hotel: kompasRef('9009'), url }])).toBe(1);
+    expect(await pages.pageUrl(kompasRef('9009'))).toBeNull();
+    // A price of Kompas names it: taken, and read without a look at the name; the refusal is gone.
+    await priceWithPage('9009', 'Другой отель', 'sunny_bay_resort');
+    expect(await pages.pageUrl(kompasRef('9009'))).toBe(url);
+    expect(await service().forOffer(kompasRef('9009'), 5_000, 'read')).toMatchObject({
+      status: 'found',
+      source: 'page',
+    });
+    expect(await pages.rejectedPage(kompasRef('9009'))).toBeNull();
+  });
+
+  it('reads the page a price of Kompas named whatever its heading: «Sanya Harman Resort» of «Harman Hotel Sanya», the description and the photos kept (stage 10, part 23)', async () => {
+    await priceWithPage('9003', 'Harman Hotel Sanya', 'harman_hotel_sanya');
+
+    const harman = await service().forOffer(kompasRef('9003'), 5_000, 'read');
+
+    expect(harman).toMatchObject({
+      status: 'found',
+      source: 'page',
+      address: '12, Coast Road, Sanya Bay',
+      photos: [
+        { url: 'https://kompastour.com/useruploads/hotels/hotel_aaa111.jpg' },
+        { url: 'https://kompastour.com/useruploads/hotels/hotel_bbb222.jpg' },
+      ],
+    });
+    expect((harman as { description: string | null }).description).toContain('Sanya Harman Resort');
+    expect(await detailsRows()).toEqual([
+      { supplierId: kompas, externalId: '9003', status: 'found', source: 'page' },
+    ]);
+    expect(await pages.rejectedPage(kompasRef('9003'))).toBeNull();
+    expect(logs.filter((log) => log.level === 'warn')).toEqual([]);
+  });
+
+  it('takes a page of the site map whose heading has the same words in another order (stage 10, part 23)', async () => {
+    await setPage(kompasRef('9003'), page('harman_hotel_sanya'), 'sitemap');
+
+    expect(await service().forOffer(kompasRef('9003'), 5_000, 'read')).toMatchObject({
+      status: 'found',
+      source: 'page',
+    });
+    expect(await pages.pageUrl(kompasRef('9003'))).toBe(page('harman_hotel_sanya'));
+    expect(logs.filter((log) => log.level === 'warn')).toEqual([]);
+  });
+
+  it('reads nothing while the pages are switched off', async () => {
     settings = { 'hotels.kompasPages': false };
     await setPage(kompasRef('9001'), page('sunny_bay_resort'));
+
     expect(await service().forOffer(kompasRef('9001'), 5_000, 'read')).toEqual({ status: 'off' });
-    expect(fake.requests).toHaveLength(1);
+    expect(fake.requests).toEqual([]);
   });
 
   it('remembers the pages of the offers of Kompas and of the site map, the first known one staying', async () => {

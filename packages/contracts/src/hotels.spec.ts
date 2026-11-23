@@ -40,6 +40,7 @@ describe('the contracts of the hotels', () => {
       bookingStatus: null,
       page: null,
       tour: null,
+      pageRejected: null,
     });
     const links = {
       customer: 'https://www.booking.com/hotel/cn/sunny-bay-resort.html',
@@ -47,8 +48,13 @@ describe('the contracts of the hotels', () => {
       bookingStatus: 'found',
       page: 'https://kompastour.com/kg/rus/country/china/hainan/sunny_bay_resort/',
       tour: 'https://kompastour.com/kg/rus/tours/china/sunny_bay_resort/?tours_from_id=1',
+      // The name on a page of the site map refused (stage 10, part 23).
+      pageRejected: 'Sunny Bay Hotel & Villas',
     };
     expect(OfferHotelLinksSchema.parse(links)).toEqual(links);
+    expect(OfferHotelLinksSchema.safeParse({ ...links, pageRejected: undefined }).success).toBe(
+      false,
+    );
     expect(OfferHotelLinksSchema.safeParse({ ...links, page: 'http://x.example/' }).success).toBe(
       false,
     );

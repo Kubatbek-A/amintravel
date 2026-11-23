@@ -104,7 +104,14 @@ const HOTEL: OfferHotelResponse = {
   source: 'supplier',
   rooms: [],
   notes: null,
-  links: { customer: null, booking: null, bookingStatus: null, page: null, tour: null },
+  links: {
+    customer: null,
+    booking: null,
+    bookingStatus: null,
+    page: null,
+    tour: null,
+    pageRejected: null,
+  },
 };
 
 const NO_HOTEL: OfferHotelResponse = {
@@ -119,7 +126,14 @@ const NO_HOTEL: OfferHotelResponse = {
   source: null,
   rooms: [],
   notes: null,
-  links: { customer: null, booking: null, bookingStatus: null, page: null, tour: null },
+  links: {
+    customer: null,
+    booking: null,
+    bookingStatus: null,
+    page: null,
+    tour: null,
+    pageRejected: null,
+  },
 };
 
 const RESULTS: SearchResults = {
@@ -365,6 +379,7 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
         bookingStatus: 'pending',
         page: 'https://kompastour.com/kg/rus/country/uae/sharjah/red_castle_hotel/',
         tour: 'https://kompastour.com/kg/rus/tours/uae/red_castle_hotel/?tours_from_id=1',
+        pageRejected: 'Red Castle Resort Ajman',
       },
     };
     const { api, user, dialog } = await openFromConversation((api) => {
@@ -391,6 +406,10 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
       WITH_PAGE.links.tour,
     );
     expect(dialog.getByText('Booking.com: ещё не искали')).toBeInTheDocument();
+    // A page of the site map refused by the name (stage 10, part 23).
+    expect(
+      dialog.getByText('Страница Kompas не подошла по названию: на ней «Red Castle Resort Ajman»'),
+    ).toBeInTheDocument();
     expect(
       dialog.getByText(
         'Pool View Garden Room — 45 м², вид на бассейн (в номере: Кондиционер, Мини-бар (платно))',

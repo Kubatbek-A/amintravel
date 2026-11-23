@@ -115,6 +115,12 @@ describe('the tables of the hotels', () => {
         ),
       ),
     ).toBe('hotel_links_page_url_check');
+    // A refused page of the site map (stage 10, part 23): its address, its name, when — all or none.
+    expect(
+      await brokenConstraint(
+        insert('1002', ', page_rejected_url', ", 'https://kompastour.com/kg/rus/country/a/b/c/'"),
+      ),
+    ).toBe('hotel_links_page_rejected_check');
     expect(await brokenConstraint(insert('1003', ', booking_status', ", 'found'"))).toBe(
       'hotel_links_booking_check',
     );
@@ -228,14 +234,14 @@ describe('the tables of the hotels', () => {
 
   it('runs again over a migrated database without changing it', async () => {
     const reopened = await reopenMigrationsFrom(client, '0040_hotels');
-    // 0040 to 0060 (stage 10, part 7: the line of the beach; part 9: the sales’ budget; part 10:
+    // 0040 to 0062 (stage 10, part 7: the line of the beach; part 9: the sales’ budget; part 10:
     // the runs of the check; part 12: the rules in the prompts; part 19: the budget not asked;
-    // part 20: the regular customers).
-    expect(reopened).toBe(21);
+    // part 20: the regular customers; part 22: one question once; part 23: the refused pages).
+    expect(reopened).toBe(23);
 
     const again = await runMigrations(url);
 
-    expect(again).toEqual({ applied: 21 });
+    expect(again).toEqual({ applied: 23 });
     const { rows } = await client.query<{ count: string }>(
       'SELECT count(*) FROM hotel_links WHERE booking_status = $1',
       ['manual'],
