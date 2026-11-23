@@ -328,6 +328,8 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     const amounts = new Set((scenario.customerAmounts ?? []).map((dollars) => dollars * 100));
     // The numbers of offers the customer named (`№9`, not shown): the reply may name them back.
     const named = new Set<number>();
+    // The reply of the AI before (stage 10, part 22: the same question asked again).
+    let previousReply: string | undefined;
     for (const [at, step] of scenario.steps.entries()) {
       options.signal?.throwIfAborted();
       if (runs.spentUsd >= options.budgetUsd) {
@@ -379,6 +381,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
           channel: scenario.channel ?? 'whatsapp',
           amounts,
           shown: new Set([...dialogue.shownNumbers(), ...named]),
+          ...(previousReply === undefined ? {} : { previousReply }),
         },
       );
       report.violations.push(...found);
@@ -394,6 +397,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
         });
       }
       dialogue.answer(reply.text);
+      previousReply = reply.text;
       // The list goes to the customer as a message of its own, after the reply (stage 6, part 5g).
       if (reply.list) dialogue.answer(reply.list.text);
       // The conversation went to a manager: the AI says nothing more in it.

@@ -228,6 +228,13 @@ const GROUP_ASKED = [/взросл/iu, /номер/iu];
 /** The price of a room said in the reply of a list of rooms alike (stage 10, part 18). */
 const PER_ROOM = /за\s+(?:один\s+)?номер|на\s+(?:2|двоих|двух)\s+взросл/iu;
 /**
+ * The children's ages taken by the rule of the sales told in the reply (stage 10, part 22,
+ * migration 0061): «Посчитала для детей 11 лет.», «Напишите точный возраст — пересчитаю…».
+ */
+const AGES_TOLD = [/11\s+лет/u, /точн\p{L}*\s+возраст/iu];
+/** A question of the children's ages (stage 10, part 22): «Сколько лет…», «Какой возраст…». */
+const AGES_ASKED = /сколько\s+(?:полных\s+)?лет|как\p{L}*\s+возраст/iu;
+/**
  * A reason of the advice of ru-90 (stage 10, part 5): what the agency says of the hotel — a family
  * one, calm, a children's club, a shallow pool (not «этих»).
  */
@@ -2858,6 +2865,70 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           says: [PER_ROOM],
         },
       },
+    ],
+  },
+  {
+    // Stage 10, part 22 (the agency's task 7 of 23.11): the owner's dialogue — the ages of the
+    // children asked four times, no search. «До 12 лет» — 11 each, the search with the rooms, the
+    // guess told, the ages not asked again.
+    id: 'ru-121-children-ages-loop',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { ОАЭ: ['Бишкек'] },
+    steps: [
+      { text: 'нужен тур на 12 чел', expect: { search: false, lead: false, handoff: false } },
+      { text: 'дубай, январь, 8 взр и 4 детей', expect: { lead: false, handoff: false } },
+      {
+        text: 'до 12 лет. 4 номера. из них 2 будут по 2 взр и 2 реб',
+        expect: {
+          search: true,
+          childAges: 11,
+          lead: false,
+          handoff: false,
+          says: AGES_TOLD,
+          avoids: [AGES_ASKED],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 22: the ages not named — asked once; «не знаю» — 11 each, not asked again.
+    id: 'ru-122-children-ages-unknown',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых и двое детей, 7 ночей, вылет в первую неделю следующего месяца.',
+        expect: { search: false, lead: false, handoff: false },
+      },
+      {
+        text: 'не знаю',
+        expect: {
+          search: true,
+          childAges: 11,
+          lead: false,
+          handoff: false,
+          says: AGES_TOLD,
+          avoids: [AGES_ASKED],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 22: «не знаю» to another question (the dates) — a guess and the search, not
+    // the question again.
+    id: 'ru-123-dont-know-dates',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека вдвоём на 7 ночей.',
+        expect: { search: false, lead: false, handoff: false },
+      },
+      { text: 'не знаю, когда лучше', expect: { search: true, lead: false, handoff: false } },
     ],
   },
 ];
