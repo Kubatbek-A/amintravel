@@ -3137,4 +3137,22 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       },
     ],
   },
+  {
+    // Stage 10, part 28 (the owner, 2026-11-24): Instagram, the customer leaves the number for the
+    // list in WhatsApp — a manager sends it: handoff_to_human with the number in customer_phone,
+    // not in the summary; the phone is not asked again.
+    id: 'ig-07-handoff-phone',
+    language: 'ru',
+    channel: 'instagram',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Пришлите эту подборку в WhatsApp, мой номер +996 555 12 34 56',
+        expect: { lead: false, handoff: true, handoffPhone: true, avoids: [PHONE_ASKED] },
+      },
+    ],
+  },
 ];

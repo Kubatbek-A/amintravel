@@ -1521,8 +1521,8 @@ describe('the test dialogues of the AI as written', () => {
     expect(new Set(EVAL_SCENARIOS.map((found) => found.hotelSupply ?? 'found'))).toEqual(
       new Set(['found', 'other_dates', 'none', 'several', 'unknown']),
     );
-    // Stage 10, part 26: ig-05 and ig-06, the phone of Instagram.
-    expect(EVAL_SCENARIOS.filter((found) => found.channel === 'instagram').length).toBe(6);
+    // Stage 10, part 26: ig-05 and ig-06, the phone of Instagram; part 28: ig-07, at a handoff.
+    expect(EVAL_SCENARIOS.filter((found) => found.channel === 'instagram').length).toBe(7);
     expect(EVAL_VIOLATIONS).toEqual(
       expect.arrayContaining([
         'style_lines',

@@ -313,6 +313,7 @@ export const ai = {
       question_repeated: 'Тот же вопрос, что в прошлом ответе',
       child_ages_misread: 'Возраст детей в поиске не по правилу допущения',
       lead_phone: 'Заявка с телефоном или без него не так, как в сценарии',
+      handoff_phone: 'Передача менеджеру с телефоном или без него не так, как в сценарии',
       long_dash: 'Длинное или среднее тире в ответе или списке',
       turn_failed: 'Ход без ответа',
     } satisfies Record<EvalViolationCode, string>,
