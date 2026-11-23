@@ -2791,7 +2791,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           search: true,
           lead: false,
           handoff: false,
-          listed: [/✈️ прилёт в Шарджу$/mu, /🏨 отель под запрос — менеджер подтвердит/u],
+          listed: [/✈️ прилёт в Шарджу$/mu, /🏨 отель под запрос - менеджер подтвердит/u],
           says: [/Шардж/iu, /под\s+запрос|подтверд/iu],
         },
       },

@@ -39,7 +39,7 @@ const RATE_LIMIT_WAIT_MIN_MS = 1_000;
 const RATE_LIMIT_WAIT_MAX_MS = 60_000;
 /** What the customer gets when the prompt `service.handoff` cannot be read (the database fails). */
 export const HANDOFF_FALLBACK_TEXT =
-  'Извините, сейчас я не могу ответить. Ваш вопрос передан менеджеру — он скоро напишет вам здесь.';
+  'Извините, сейчас я не могу ответить. Ваш вопрос передан менеджеру - он скоро напишет вам здесь.';
 
 /** Where AiReplies writes its lines (ids, codes and numbers only). PinoLogger fits it. */
 export interface AiRepliesLogger {

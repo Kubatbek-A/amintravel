@@ -142,7 +142,7 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
   it('writes the list of the customer with the line of the prices, the package, the meal words and the names of the settings', () => {
     expect(PRICE_LINE).toBe('💰 цены актуальны на момент просчёта');
     expect(PACKAGE_LINES).toEqual([
-      '🚗 групповой трансфер аэропорт–отель–аэропорт',
+      '🚗 групповой трансфер аэропорт-отель-аэропорт',
       '➕ медицинская страховка',
     ]);
     const input = {
@@ -173,7 +173,7 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       ].join('\n'),
     );
     const instagram = offerList({ ...input, channel: 'instagram' })!.text;
-    expect(instagram).toContain('№1 Sea Star 4★ — Аланья');
+    expect(instagram).toContain('№1 Sea Star 4★ - Аланья');
     expect(instagram).toContain('20.12, 7 ночей, завтраки, Standard Room');
     expect(instagram).toContain(
       'В стоимость входит: авиаперелёт, трансфер, подарок. 💵 цены на сегодня',

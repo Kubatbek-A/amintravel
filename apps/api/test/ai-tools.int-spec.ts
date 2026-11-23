@@ -810,7 +810,7 @@ describe('the tools of the AI', () => {
         cheaper:
           'STD Room / 2+1(0-9,99)No E-Bed, UAI — 700 USD (≈ 61 250 сом): ребёнок без отдельной кровати',
         list_line:
-          '👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку — 700 USD',
+          '👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку - 700 USD',
       },
       {
         suits: ['у каждого ребёнка своё спальное место'],
@@ -821,7 +821,7 @@ describe('the tools of the AI', () => {
     ]);
     // The customer's list says it under the rooms (stage 9, part 6b).
     expect(found.list?.text).toContain(
-      '👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку — 700 USD',
+      '👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку - 700 USD',
     );
     // One list: №1 is the variant listed, and its hotel's variants come from the cache.
     const details = await call('get_offer_details', { offer: '№1', list: null });

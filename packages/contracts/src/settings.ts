@@ -535,7 +535,7 @@ function packageIncludesSetting(group: SettingGroup): SettingDefinition<PackageI
     // The owner, 2026-10-27 and 2026-10-28: «Состав пакета» of the site — a group transfer, the
     // medical insurance.
     default: Object.freeze({
-      list: '🚗 групповой трансфер аэропорт–отель–аэропорт\n➕ медицинская страховка',
+      list: '🚗 групповой трансфер аэропорт-отель-аэропорт\n➕ медицинская страховка',
       short: 'трансфер, медицинская страховка',
       model: 'трансфер аэропорт – отель – аэропорт, медицинская страховка',
     }),

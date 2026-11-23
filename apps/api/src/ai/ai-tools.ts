@@ -3270,7 +3270,7 @@ export class AiTools {
           };
         }
         const caption = plain(
-          `${hotelNameForAi(offer.hotelName)}${offer.stars === null ? '' : ` ${offer.stars}*`}${room === undefined ? '' : ` — ${room.name}`}`,
+          `${hotelNameForAi(offer.hotelName)}${offer.stars === null ? '' : ` ${offer.stars}*`}${room === undefined ? '' : ` - ${room.name}`}`,
           120,
         );
         return {

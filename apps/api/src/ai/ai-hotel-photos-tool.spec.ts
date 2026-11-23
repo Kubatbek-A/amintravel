@@ -161,7 +161,7 @@ describe('the photos of a room (stage 6, part 5l; the owner: «фотограф�
 
     expect(result.output).toMatchObject({ status: 'queued', photos: 3 });
     expect(result.photos).toEqual({
-      caption: 'Sunny Bay Resort 4* — Deluxe Room',
+      caption: 'Sunny Bay Resort 4* - Deluxe Room',
       urls: [1, 2, 3].map((n) => `https://kompastour.com/useruploads/hotels_room/r${n}.jpg`),
     });
   });
