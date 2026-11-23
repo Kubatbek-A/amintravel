@@ -84,6 +84,14 @@ describe('the versions of the prompts', () => {
     for (const statement of sql) await pool.query(statement);
     store.invalidate();
   };
+  // Stage 10, part 25: the tone, the short dashes of every prompt.
+  const run0064 = async () => {
+    const sql = (
+      await readFile(new URL('../drizzle/0064_tone_short_dash.sql', import.meta.url), 'utf8')
+    ).split('--> statement-breakpoint');
+    for (const statement of sql) await pool.query(statement);
+    store.invalidate();
+  };
 
   const versionsOf = async (key: (typeof PROMPT_KEYS)[number]) =>
     (await store.versions(key)).map((row) => ({ version: row.version, active: row.active }));
@@ -100,18 +108,22 @@ describe('the versions of the prompts', () => {
       // Migration 0051 (stage 9, part 3): the sales' third; 0056 (stage 10, part 9): the fourth.
       // Migration 0058 (stage 10, part 12): the sales' fifth, the role's third, the style's second.
       // Migration 0059 (stage 10, part 19): the sales' sixth; 0061 (part 22): the seventh; 0063
-      // (part 24): the eighth.
-      expect(prompt.version).toBe(
-        key === 'system.channel.whatsapp' || key === 'system.sales'
-          ? key === 'system.sales'
-            ? 8
-            : 4
-          : key === 'system.role'
-            ? 3
-            : ['service.after_lead', 'service.greeting', 'system.style'].includes(key)
-              ? 2
-              : 1,
-      );
+      // (part 24): the eighth. Migration 0064 (part 25): a version of every prompt with a long dash.
+      expect([key, prompt.version]).toEqual([
+        key,
+        {
+          'system.agency': 1,
+          'system.role': 4,
+          'system.sales': 9,
+          'system.handoff': 2,
+          'system.style': 3,
+          'system.channel.whatsapp': 5,
+          'system.channel.instagram': 2,
+          'service.greeting': 3,
+          'service.handoff': 2,
+          'service.after_lead': 2,
+        }[key],
+      ]);
     }
     expect(active.get('service.after_lead')?.content).toContain('reply_promise');
     expect(active.get('service.after_lead')?.content).not.toContain('из сообщения хода');
@@ -127,8 +139,9 @@ describe('the versions of the prompts', () => {
     expect(active.get('system.sales')?.content.startsWith('Как продавать.')).toBe(true);
     expect(active.get('system.role')?.content).toContain('довести клиента до заявки');
     expect(active.get('system.style')?.content.startsWith('Стиль ответа.')).toBe(true);
+    // Migration 0064 (stage 10, part 25): short dashes.
     expect(active.get('system.style')?.content).toContain(
-      'Каждое предложение — с новой строки: два предложения в одну строку не пиши.',
+      'Каждое предложение - с новой строки: два предложения в одну строку не пиши.',
     );
     expect(active.get('system.channel.instagram')?.content).toContain('Никакой разметки');
     expect(active.get('system.channel.whatsapp')?.content).toContain(
@@ -140,12 +153,14 @@ describe('the versions of the prompts', () => {
       }
     }
     expect(await versionsOf('system.role')).toEqual([
-      { version: 3, active: true },
+      { version: 4, active: true },
+      { version: 3, active: false },
       { version: 2, active: false },
       { version: 1, active: false },
     ]);
     expect(await versionsOf('system.sales')).toEqual([
-      { version: 8, active: true },
+      { version: 9, active: true },
+      { version: 8, active: false },
       { version: 7, active: false },
       { version: 6, active: false },
       { version: 5, active: false },
@@ -155,7 +170,8 @@ describe('the versions of the prompts', () => {
       { version: 1, active: false },
     ]);
     expect(await versionsOf('system.channel.whatsapp')).toEqual([
-      { version: 4, active: true },
+      { version: 5, active: true },
+      { version: 4, active: false },
       { version: 3, active: false },
       { version: 2, active: false },
       { version: 1, active: false },
@@ -216,6 +232,8 @@ describe('the versions of the prompts', () => {
     expect((await sales()).version).toBe(7);
     await run0063();
     expect((await sales()).version).toBe(8);
+    await run0064();
+    expect((await sales()).version).toBe(9);
   });
 
   it('gives the sales a version that asks the budget before the search over the active text with the old phrase only (migration 0056)', async () => {
@@ -250,7 +268,8 @@ describe('the versions of the prompts', () => {
         .startsWith('\n\nПорядок вопросов и поиска (дополнение к правилам выше).\n'),
     ).toBe(true);
     expect(await versionsOf('system.sales')).toEqual([
-      { version: 8, active: true },
+      { version: 9, active: true },
+      { version: 8, active: false },
       { version: 7, active: false },
       { version: 6, active: false },
       { version: 5, active: false },
@@ -260,13 +279,14 @@ describe('the versions of the prompts', () => {
       { version: 1, active: false },
     ]);
 
-    // Run again: nothing new.
+    // Run again: nothing new. Not 0061 over 0064: the first line of its block had a long dash,
+    // 0064 made it short (stage 10, part 25), and migrations never run again in production.
     await run0056();
     await run0058();
     await run0059();
-    await run0061();
     await run0063();
-    expect(await versionsOf('system.sales')).toHaveLength(8);
+    await run0064();
+    expect(await versionsOf('system.sales')).toHaveLength(9);
     // An administrator's text without the phrase active: left as it is.
     const own = await store.addVersion('system.sales', 'Свои правила продаж.', adminId);
     await run0056();
@@ -274,7 +294,7 @@ describe('the versions of the prompts', () => {
     await db
       .delete(prompts)
       .where(and(eq(prompts.key, 'system.sales'), eq(prompts.version, own.version)));
-    await store.activate('system.sales', 8);
+    await store.activate('system.sales', 9);
   });
 
   it('adds the next version of a key and makes it the active one, leaving the others', async () => {
@@ -282,19 +302,20 @@ describe('the versions of the prompts', () => {
 
     expect(added).toMatchObject({
       key: 'system.role',
-      version: 4,
+      version: 5,
       active: true,
       createdBy: adminId,
     });
     expect(await versionsOf('system.role')).toEqual([
-      { version: 4, active: true },
+      { version: 5, active: true },
+      { version: 4, active: false },
       { version: 3, active: false },
       { version: 2, active: false },
       { version: 1, active: false },
     ]);
     const active = await store.active();
-    expect(active.get('system.role')).toEqual({ version: 4, content: 'Ты — вежливый ассистент.' });
-    expect(active.get('system.sales')?.version).toBe(8);
+    expect(active.get('system.role')).toEqual({ version: 5, content: 'Ты — вежливый ассистент.' });
+    expect(active.get('system.sales')?.version).toBe(9);
   });
 
   it('goes back to an earlier version, and changes nothing for a version that is not there', async () => {
@@ -302,6 +323,7 @@ describe('the versions of the prompts', () => {
     expect(await store.activate('system.role', 99)).toBeUndefined();
 
     expect(await versionsOf('system.role')).toEqual([
+      { version: 5, active: false },
       { version: 4, active: false },
       { version: 3, active: false },
       { version: 2, active: false },
@@ -319,7 +341,10 @@ describe('the versions of the prompts', () => {
       PromptContentError,
     );
 
-    expect(await versionsOf('service.handoff')).toEqual([{ version: 1, active: true }]);
+    expect(await versionsOf('service.handoff')).toEqual([
+      { version: 2, active: true },
+      { version: 1, active: false },
+    ]);
   });
 
   it('gives two edits of a key at once versions one after the other, one of them active', async () => {
@@ -328,9 +353,10 @@ describe('the versions of the prompts', () => {
       store.addVersion('system.sales', 'Вторая правка', null),
     ]);
 
-    // The sales have eight versions since migration 0063 (stage 10, part 24).
+    // The sales have nine versions since migration 0064 (stage 10, part 25).
     expect(await versionsOf('system.sales')).toEqual([
-      { version: 10, active: true },
+      { version: 11, active: true },
+      { version: 10, active: false },
       { version: 9, active: false },
       { version: 8, active: false },
       { version: 7, active: false },

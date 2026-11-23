@@ -312,6 +312,7 @@ export const ai = {
       occasion_not_told: 'Не назвал даты праздника, которые взял',
       question_repeated: 'Тот же вопрос, что в прошлом ответе',
       child_ages_misread: 'Возраст детей в поиске не по правилу допущения',
+      long_dash: 'Длинное или среднее тире в ответе или списке',
       turn_failed: 'Ход без ответа',
     } satisfies Record<EvalViolationCode, string>,
   },

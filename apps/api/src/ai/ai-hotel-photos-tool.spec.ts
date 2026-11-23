@@ -1,6 +1,7 @@
 import { type SettingKey, settingDefinition } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import type { HotelDetails, HotelInfo } from '../search/hotel-details.js';
+import { AI_RULES } from './ai-context.js';
 import { AiTools } from './ai-tools.js';
 import type { ShownOffer } from './conversation-offers.js';
 
@@ -161,7 +162,7 @@ describe('the photos of a room (stage 6, part 5l; the owner: «фотограф�
 
     expect(result.output).toMatchObject({ status: 'queued', photos: 3 });
     expect(result.photos).toEqual({
-      caption: 'Sunny Bay Resort 4* — Deluxe Room',
+      caption: 'Sunny Bay Resort 4* - Deluxe Room',
       urls: [1, 2, 3].map((n) => `https://kompastour.com/useruploads/hotels_room/r${n}.jpg`),
     });
   });
@@ -176,6 +177,36 @@ describe('the photos of a room (stage 6, part 5l; the owner: «фотограф�
       rooms_with_photos: ['Deluxe Room'],
     });
     expect(result.output['message']).toContain('другие фото вместо них не отправляй');
+  });
+
+  it('tells the model of a room without photos of a hotel without photos: hotel_photos false (stage 10, part 25)', async () => {
+    const result = await send(toolsWith({ ...WITH_ROOMS, photos: [] }), '№1', 'Family Suite');
+
+    expect(result.photos).toBeUndefined();
+    expect(result.output).toMatchObject({ status: 'no_room_photos', hotel_photos: false });
+    expect(String(result.output['message'])).not.toContain('предложи фото отеля');
+    const withPhotos = await send(toolsWith(WITH_ROOMS), '№1', 'Family Suite');
+    expect(withPhotos.output).toMatchObject({ hotel_photos: true });
+  });
+
+  it('tells the model of a room of a hotel nothing is known of: no photos of the room, none of the hotel (stage 10, part 25)', async () => {
+    const result = await send(toolsWith({ status: 'none' }), '№1', 'Superior room (TWIN) / DBL');
+
+    expect(result.photos).toBeUndefined();
+    expect(result.output).toMatchObject({ status: 'none', room: 'Superior room (TWIN) / DBL' });
+    expect(String(result.output['message'])).toContain('Фото нет ни этого номера, ни отеля');
+    expect(String(result.output['message'])).toContain(
+      'Ссылка на отель, если она есть, уже стоит в списке клиента',
+    );
+    // Facts only: how to say it is the prompt's (the owner, 2026-11-23).
+    expect(String(result.output['message'])).not.toContain('скажи');
+    const hotel = await send(toolsWith({ status: 'none' }));
+    expect(hotel.output).not.toHaveProperty('room');
+    const description = toolsWith(FOUND).definitions.find(
+      (one) => one.name === 'send_hotel_photos',
+    )!.description;
+    expect(description).toContain('none — фото нет ни отеля, ни номера');
+    expect(AI_RULES).toContain('none — фото нет ни отеля, ни номера: скажи об этом одной строкой');
   });
 
   it('sends nothing for a room the page does not name either', async () => {

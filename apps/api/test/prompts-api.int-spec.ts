@@ -97,8 +97,9 @@ describe('the prompts of the «AI» section', () => {
     expect(agency.active!.content).toContain('ещё не заполнены');
     expect(agency.active!.createdBy).toBeNull();
     const role = list.prompts.find((prompt) => prompt.key === 'system.role')!;
-    // Migration 0050 (stage 9, part 1): the role's second version; 0058 (stage 10, part 12): the third.
-    expect(role).toMatchObject({ versions: 3, active: { key: 'system.role', version: 3 } });
+    // Migration 0050 (stage 9, part 1): the role's second version; 0058 (stage 10, part 12): the
+    // third; 0064 (part 25): the fourth.
+    expect(role).toMatchObject({ versions: 4, active: { key: 'system.role', version: 4 } });
     expect(role.active!.content).toContain('довести клиента до заявки');
     expect(role.active!.length).toBe(role.active!.content.length);
     expect(role.active!.createdBy).toBeNull();
@@ -113,14 +114,15 @@ describe('the prompts of the «AI» section', () => {
     });
 
     expect(added.statusCode).toBe(201);
+    // The second version is of migration 0064 (stage 10, part 25).
     expect(PromptVersionSchema.parse(added.json())).toMatchObject({
       key: 'service.handoff',
-      version: 2,
+      version: 3,
       active: true,
       content: 'Передаю ваш вопрос менеджеру.',
       createdBy: admin.manager.name,
     });
-    expect((await app.get(PromptsStore).active()).get('service.handoff')?.version).toBe(2);
+    expect((await app.get(PromptsStore).active()).get('service.handoff')?.version).toBe(3);
 
     const back = await call('POST', '/prompts/service.handoff/activate', { body: { version: 1 } });
 
@@ -128,12 +130,12 @@ describe('the prompts of the «AI» section', () => {
     expect(PromptVersionSchema.parse(back.json())).toMatchObject({ version: 1, active: true });
     expect((await app.get(PromptsStore).active()).get('service.handoff')?.version).toBe(1);
     const second = PromptVersionSchema.parse(
-      (await call('GET', '/prompts/service.handoff/versions/2')).json(),
+      (await call('GET', '/prompts/service.handoff/versions/3')).json(),
     );
     expect(second).toMatchObject({ active: false, content: 'Передаю ваш вопрос менеджеру.' });
     const lines = log.entries().filter((entry) => String(entry['msg']).startsWith('prompt '));
     expect(lines.map((entry) => [entry['msg'], entry['key'], entry['version']])).toEqual([
-      ['prompt version added', 'service.handoff', 2],
+      ['prompt version added', 'service.handoff', 3],
       ['prompt version activated', 'service.handoff', 1],
     ]);
     expect(JSON.stringify(lines)).not.toContain('Передаю');
@@ -153,16 +155,18 @@ describe('the prompts of the «AI» section', () => {
     );
 
     expect(first.versions.map((version) => version.version)).toEqual(
-      Array.from({ length: PROMPT_VERSIONS_PAGE_SIZE }, (_, index) => 28 - index),
+      Array.from({ length: PROMPT_VERSIONS_PAGE_SIZE }, (_, index) => 29 - index),
     );
     expect(first.versions[0]).toMatchObject({ active: true, length: 'Версия 21'.length });
     expect(first.versions[0]!.createdBy).toBe(admin.manager.name);
-    expect(first.nextBefore).toBe(9);
+    expect(first.nextBefore).toBe(10);
     // The first version, the second of migration 0050 (stage 9, part 1), the third of 0051 (part 3),
     // the fourth of 0056 (stage 10, part 9), the fifth of 0058 (stage 10, part 12), the sixth of
-    // 0059 (stage 10, part 19), the seventh of 0061 (part 22), the eighth of 0063 (part 24).
+    // 0059 (stage 10, part 19), the seventh of 0061 (part 22), the eighth of 0063 (part 24), the
+    // ninth of 0064 (part 25).
     expect(second).toEqual({
       versions: [
+        expect.objectContaining({ version: 9, active: false }),
         expect.objectContaining({ version: 8, active: false }),
         expect.objectContaining({ version: 7, active: false }),
         expect.objectContaining({ version: 6, active: false }),
@@ -200,7 +204,8 @@ describe('the prompts of the «AI» section', () => {
       .select({ version: prompts.version })
       .from(prompts)
       .where(and(eq(prompts.key, 'system.role'), eq(prompts.active, true)));
-    expect(role?.version).toBe(3);
+    // The role's fourth version is of migration 0064 (stage 10, part 25).
+    expect(role?.version).toBe(4);
   });
 
   it('refuses an administrator who lost the role on the way', async () => {

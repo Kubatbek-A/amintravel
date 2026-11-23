@@ -15,7 +15,10 @@ import {
   SALES_DATES_AIRLINE,
   SALES_FLEXIBILITY,
   SALES_NO_BUDGET,
+  SALES_TONE,
   STYLE_ADDITION,
+  STYLE_EMOJI_LINE,
+  STYLE_TONE,
 } from './prompt-additions.js';
 import type { ActivePrompts } from './prompts-store.js';
 
@@ -37,6 +40,10 @@ const MIGRATION_0061 = readFileSync(
 );
 const MIGRATION_0063 = readFileSync(
   join(import.meta.dirname, '../../drizzle/0063_sales_dates_airline.sql'),
+  'utf8',
+);
+const MIGRATION_0064 = readFileSync(
+  join(import.meta.dirname, '../../drizzle/0064_tone_short_dash.sql'),
   'utf8',
 );
 /** The block of `system.sales` as migration 0058 added it (stage 10, part 12); 0059 changed it. */
@@ -230,6 +237,53 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // AI_RULES keeps the facts of the fields only (the owner, 2026-11-23: the manner — by the prompts).
     expect(AI_RULES).not.toContain('только на эту дату');
     expect(AI_RULES).not.toContain('dates_room');
+  });
+
+  it('makes the dashes short and adds the tone to the style and the sales by migration 0064, word for word (stage 10, part 25)', () => {
+    const [style] = STYLE_TONE.split('\n');
+    const [sales] = SALES_TONE.split('\n');
+    expect(quotedIn(MIGRATION_0064)).toEqual([style, STYLE_TONE, sales, SALES_TONE]);
+    expect(MIGRATION_0064).toContain(
+      'regexp_replace("content", E\'\\\\nЭмодзи [—–-] не больше одного',
+    );
+    expect(MIGRATION_0064).toContain(`'—', '-'), '–', '-') AS "content"`);
+    expect(STYLE_EMOJI_LINE).toBe('\nЭмодзи — не больше одного на сообщение, можно без них.');
+    for (const block of [STYLE_TONE, SALES_TONE]) {
+      // The migration would make them short too: none in the blocks, the rule names them by words.
+      expect(block).not.toMatch(/[—–]/u);
+      for (const line of block.split('\n').slice(1)) {
+        // The lines of the sample «Так нужно» are a reply, not items.
+        expect([line, line.startsWith('- ') || /^(?:К сожалению|Зато)/u.test(line)]).toEqual([
+          line,
+          true,
+        ]);
+      }
+      // A block of its own: no block before has its first line.
+      for (const before of [
+        SALES_ADDITION,
+        STYLE_ADDITION,
+        ROLE_ADDITION,
+        HANDOFF_PROMPT,
+        SALES_FLEXIBILITY,
+        SALES_DATES_AIRLINE,
+      ]) {
+        expect(before).not.toContain(block.split('\n')[0]);
+      }
+    }
+    expect(STYLE_TONE).toContain('приветливо и мягко, как доброжелательный менеджер, но конкретно');
+    expect(STYLE_TONE).toContain('Смайлики ставь к месту, 1-3 на сообщение');
+    expect(STYLE_TONE).toContain('Длинное и среднее тире не пиши нигде');
+    expect(STYLE_TONE).toContain(
+      'Так нужно:\nК сожалению, туры в Египет сейчас временно не продаём 🙏\nЗато на январь есть отличные варианты:',
+    );
+    expect(SALES_TONE).toContain(
+      'в том же ответе предложи другие направления: вызови suggest_destinations',
+    );
+    expect(SALES_TONE).toContain('в перечне направлений не называй');
+    expect(SALES_TONE).toContain('фото отеля не предлагай');
+    // AI_RULES keeps the facts (the owner, 2026-11-23: the manner — by the prompts).
+    expect(AI_RULES).not.toContain('фото отеля не предлагай');
+    expect(AI_RULES).not.toContain('Смайлики');
   });
 
   it('puts the prompt of the handoff after the sales, before the style', () => {

@@ -63,7 +63,7 @@ export function packageItemsForAi(items: readonly PackageItem[]): string[] {
     const both =
       transfers.length > 1 ||
       transfers.some((item) => item.dateFrom !== null && item.dateFrom !== item.dateTo);
-    lines.push(`${kind}${both ? ' аэропорт – отель – аэропорт' : ''}${stopOf(transfers)}`);
+    lines.push(`${kind}${both ? ' аэропорт - отель - аэропорт' : ''}${stopOf(transfers)}`);
   }
   const hotels = of('hotel');
   if (hotels.length > 0) lines.push(`проживание${stopOf(hotels)}`);

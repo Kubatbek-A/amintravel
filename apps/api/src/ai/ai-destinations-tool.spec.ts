@@ -255,6 +255,11 @@ describe('the agency’s seasons and the months of a direction (stage 9, part 1)
       tools.definitions.find((one) => one.name === 'suggest_destinations'),
     );
     expect(definition).toContain('season_notes — справка турфирмы о сезонах и рейсах');
+    // The drawbacks of a direction not in the list of the directions (stage 10, part 25): when to
+    // name them — the notes and the sales' prompt.
+    expect(definition).not.toContain('называй клиенту сразу');
+    expect(definition).toContain('когда называть клиенту неудобства из неё');
+    expect(definition).toContain('когда говорить о неудобствах — в правилах продаж');
     expect(definition).toContain('months — сколько дней с вылетами в каждом месяце');
     expect(AI_RULES).toContain('Сезоны и рейсы — по season_notes его ответа.');
     expect(AI_RULES).toContain('назови одну-две лучшие даты по cheapest_dates');

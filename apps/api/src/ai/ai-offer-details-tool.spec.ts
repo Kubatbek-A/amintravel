@@ -188,7 +188,7 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
       nights_difference:
         'ночей в отеле 6 при 7 ночах тура: перелёт ночной, одна ночь проходит в дороге — объясни так, если клиент спросит',
       includes:
-        'авиаперелёт, трансфер аэропорт – отель – аэропорт, медицинская страховка, проживание, питание Room Only',
+        'авиаперелёт, трансфер аэропорт - отель - аэропорт, медицинская страховка, проживание, питание Room Only',
       flight: null,
       hotel_features: ['Family', '2-я береговая линия'],
       hotel_description: null,
@@ -249,7 +249,7 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
       departure_times: ['01:40'],
       package_items: [
         'авиаперелёт туда и обратно',
-        'групповой трансфер аэропорт – отель – аэропорт',
+        'групповой трансфер аэропорт - отель - аэропорт',
         'проживание',
         'медицинская страховка',
       ],
@@ -615,13 +615,13 @@ describe('the tool get_offer_details: the package, the flights and the paid extr
     expect(result.output).toMatchObject({
       package_items: [
         'авиаперелёт туда и обратно, эконом-класс',
-        'групповой трансфер аэропорт – отель – аэропорт',
+        'групповой трансфер аэропорт - отель - аэропорт',
         'проживание',
         'медицинская страховка: UAE (15000 USD) Сакбол',
         'экскурсия (входит в тур): Group Exc Sharjah City Tour (free, 4 ч)',
       ],
       includes:
-        'авиаперелёт туда и обратно, эконом-класс, групповой трансфер аэропорт – отель – аэропорт, проживание, медицинская страховка: UAE (15000 USD) Сакбол, экскурсия (входит в тур): Group Exc Sharjah City Tour (free, 4 ч), питание Room Only',
+        'авиаперелёт туда и обратно, эконом-класс, групповой трансфер аэропорт - отель - аэропорт, проживание, медицинская страховка: UAE (15000 USD) Сакбол, экскурсия (входит в тур): Group Exc Sharjah City Tour (free, 4 ч), питание Room Only',
       departure_times: ['04:15'],
       flight_there: [
         {
@@ -673,12 +673,12 @@ describe('the tool get_offer_details: the package, the flights and the paid extr
       expect(result.output).toMatchObject({
         package_items: [
           'авиаперелёт туда и обратно',
-          'групповой трансфер аэропорт – отель – аэропорт',
+          'групповой трансфер аэропорт - отель - аэропорт',
           'проживание',
           'медицинская страховка',
         ],
         includes:
-          'авиаперелёт, трансфер аэропорт – отель – аэропорт, медицинская страховка, проживание, питание Room Only',
+          'авиаперелёт, трансфер аэропорт - отель - аэропорт, медицинская страховка, проживание, питание Room Only',
         departure_times: ['01:40'],
         flight_there: null,
         flight_back: null,
@@ -735,7 +735,7 @@ describe('the tool get_offer_details: the package, the flights and the paid extr
     expect(result.output).toMatchObject({
       package_items: [
         'авиаперелёт туда и обратно, эконом-класс',
-        'трансфер аэропорт – отель – аэропорт',
+        'трансфер аэропорт - отель - аэропорт',
         'проживание',
       ],
       departure_times: null,
@@ -906,6 +906,6 @@ describe('the tool get_offer_details: a tour that lands in another city (stage 1
     const result = await details(toolsWith({ status: 'none' }).tools);
 
     expect('arrival' in result.output).toBe(false);
-    expect(result.output['includes']).toContain('трансфер аэропорт – отель – аэропорт');
+    expect(result.output['includes']).toContain('трансфер аэропорт - отель - аэропорт');
   });
 });

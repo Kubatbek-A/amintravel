@@ -28,7 +28,7 @@ export function formatKgs(priceKgs: number | null): string | null {
 }
 
 /** The hotel of an offer is on request (stage 10, part 17): what the model and the list say. */
-export const HOTEL_ON_REQUEST = 'отель под запрос — менеджер подтвердит';
+export const HOTEL_ON_REQUEST = 'отель под запрос - менеджер подтвердит';
 
 /**
  * What the model may tell of the places of an offer, in words (stage 6, part 5d): the supplier's

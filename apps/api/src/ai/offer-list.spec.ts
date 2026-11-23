@@ -74,7 +74,7 @@ describe('the list of the offers a customer gets (stage 6, part 5g)', () => {
         'Хайнань из Алматы',
         'В стоимость входит:',
         '✈️ авиаперелёт (Air Astana, эконом)',
-        '🚗 групповой трансфер аэропорт–отель–аэропорт',
+        '🚗 групповой трансфер аэропорт-отель-аэропорт',
         '➕ медицинская страховка',
         '🍽️ питание на базе завтрака',
         '📆 9 дней / 8 ночей',
@@ -135,10 +135,10 @@ describe('the list of the offers a customer gets (stage 6, part 5g)', () => {
     const lines = text.split('\n');
     expect(lines.slice(0, 2)).toEqual(['Вылет с 15.11.2026 по 20.11.2026', 'Турция из Бишкека']);
     expect(lines).toContain('✈️ авиаперелёт');
-    expect(lines).toContain('🍽️ питание — у каждого варианта своё, указано в его строке');
+    expect(lines).toContain('🍽️ питание - у каждого варианта своё, указано в его строке');
     expect(text).not.toContain('📆');
     expect(lines).toContain(
-      '📅 15.11.2026-21.11.2026, 7 дней / 6 ночей (в отеле 5 ночей — перелёт ночной)',
+      '📅 15.11.2026-21.11.2026, 7 дней / 6 ночей (в отеле 5 ночей - перелёт ночной)',
     );
     expect(lines).toContain('📅 20.11.2026-27.11.2026, 8 дней / 7 ночей');
     expect(lines).toContain('AI    Deluxe Twin bed Room');
@@ -185,9 +185,9 @@ describe('the list of the offers a customer gets (stage 6, part 5g)', () => {
         link,
         'В стоимость входит:',
         '✈️ авиаперелёт (Vietjet Air)',
-        '🚗 групповой трансфер аэропорт–отель–аэропорт',
+        '🚗 групповой трансфер аэропорт-отель-аэропорт',
         '➕ медицинская страховка',
-        '🍽️ питание — у каждого варианта своё, указано в его строке',
+        '🍽️ питание - у каждого варианта своё, указано в его строке',
         '📆 8 дней / 7 ночей',
         '👫 2 взрослых, 1 ребёнок (4 года)',
         PRICE_LINE,
@@ -234,7 +234,7 @@ describe('the list of the offers a customer gets (stage 6, part 5g)', () => {
     expect(partyWords(1, [0, 4])).toBe('1 взрослый, 2 ребёнка (до 1 и 4 года)');
     expect(partyWords(2, [3, 5, 11])).toBe('2 взрослых, 3 ребёнка (3, 5 и 11 лет)');
     expect(nightsWords(1)).toBe('2 дня / 1 ночь');
-    expect(nightsWords(21, 20)).toBe('22 дня / 21 ночь (в отеле 20 ночей — перелёт ночной)');
+    expect(nightsWords(21, 20)).toBe('22 дня / 21 ночь (в отеле 20 ночей - перелёт ночной)');
     expect(fromCity('Бишкек')).toBe('из Бишкека');
     expect(fromCity('ош')).toBe('из Оша');
     expect(fromCity('Алматы')).toBe('из Алматы');
@@ -339,16 +339,16 @@ describe('the list of the dates of one hotel (stage 9, part 1)', () => {
         'https://www.booking.com/hotel/ae/wyndham-dubai-marina.html',
         'В стоимость входит:',
         '✈️ авиаперелёт (Flydubai)',
-        '🚗 групповой трансфер аэропорт–отель–аэропорт',
+        '🚗 групповой трансфер аэропорт-отель-аэропорт',
         '➕ медицинская страховка',
         '🍽️ питание на базе завтрака',
         '🛏️ Standard Room / DBL',
         '👫 2 взрослых',
         PRICE_LINE,
         '',
-        '№1 12.01 — 7 ночей — 1 250 USD',
-        '№2 14.01 — 7 ночей — 1 190 USD',
-        '№3 19.01 — 7 ночей — 1 320 USD',
+        '№1 12.01 - 7 ночей - 1 250 USD',
+        '№2 14.01 - 7 ночей - 1 190 USD',
+        '№3 19.01 - 7 ночей - 1 320 USD',
       ].join('\n'),
     );
     expect(text.match(/https:\/\//g)).toHaveLength(1);
@@ -367,10 +367,10 @@ describe('the list of the dates of one hotel (stage 9, part 1)', () => {
     });
 
     expect(text.split('\n').slice(-2)).toEqual([
-      '№1 12.01 — 7 ночей, BB, Standard Room / DBL — 1 250 USD',
-      '№2 14.01 — 7 ночей, HB, Deluxe Room / DBL — 1 390 USD',
+      '№1 12.01 - 7 ночей, BB, Standard Room / DBL - 1 250 USD',
+      '№2 14.01 - 7 ночей, HB, Deluxe Room / DBL - 1 390 USD',
     ]);
-    expect(text).toContain('🍽️ питание — у каждого варианта своё');
+    expect(text).toContain('🍽️ питание - у каждого варианта своё');
     expect(text).not.toContain('🛏️');
   });
 
@@ -390,8 +390,8 @@ describe('the list of the dates of one hotel (stage 9, part 1)', () => {
 
     expect(text.split('\n')).toContain('✈️ авиаперелёт');
     expect(text.split('\n').slice(-2)).toEqual([
-      '№1 12.01, ✈️ Flydubai — 7 ночей — 950 USD',
-      '№2 14.01, ✈️ Air Arabia — 7 ночей — 990 USD',
+      '№1 12.01, ✈️ Flydubai - 7 ночей - 950 USD',
+      '№2 14.01, ✈️ Air Arabia - 7 ночей - 990 USD',
     ]);
   });
 });
@@ -426,12 +426,12 @@ describe('the list of the offers in Instagram, whole (stage 9, part 3)', () => {
     expect(list.text.split('\n\n')).toEqual([
       'Хайнань из Алматы, 2 взрослых, 1 ребёнок (7 лет)',
       [
-        `№1 Ж${'ж'.repeat(56)} 1 4★ — Санья бэй`,
+        `№1 Ж${'ж'.repeat(56)} 1 4★ - Санья бэй`,
         '28.12, 8 ночей, питание на базе завтрака, Deluxe Twin bed Room',
         '4 000 USD · https://www.booking.com/hotel/cn/hotel-h1.html',
       ].join('\n'),
       [
-        `№2 Ж${'ж'.repeat(56)} 2 4★ — Санья бэй`,
+        `№2 Ж${'ж'.repeat(56)} 2 4★ - Санья бэй`,
         '28.12, 8 ночей, питание на базе завтрака, Deluxe Twin bed Room',
         '4 100 USD · https://www.booking.com/hotel/cn/hotel-h2.html',
       ].join('\n'),
@@ -529,7 +529,7 @@ describe('the time of the flight there in the list (stage 9, part 3)', () => {
       place: null,
       departure: 'Алматы',
     });
-    expect(dates).toContain('№1 28.12, вылет 01:40 — 8 ночей');
+    expect(dates).toContain('№1 28.12, вылет 01:40 - 8 ночей');
   });
 });
 
@@ -565,7 +565,7 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
     expect(text.split('\n').slice(11, 16)).toEqual([
       '№1 SSAW Boutique Hotel 4* (Дадунхай)',
       'BB    Deluxe Twin bed Room / DBL+EXB',
-      '👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку — 4 051 USD',
+      '👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку - 4 051 USD',
       '4 212 USD',
       'https://www.booking.com/hotel/cn/ssaw-boutique-sanya.html',
     ]);
@@ -578,7 +578,7 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
       'two children with a bed each in a family room, the cheapest a standard room without beds',
       TWO_CHILDREN,
       { ...BED, why: ['child_bed', 'family_room'], familyRoom: true },
-      '👪 семейный номер, у каждого ребёнка своё спальное место · дешевле без отдельной кровати ребёнку, в обычном номере — 4 051 USD',
+      '👪 семейный номер, у каждого ребёнка своё спальное место · дешевле без отдельной кровати ребёнку, в обычном номере - 4 051 USD',
     ],
     [
       'a family room whose beds the supplier does not tell: a bed neither promised nor said to be missing',
@@ -590,13 +590,13 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
         familyRoom: true,
         minuses: ['child_bed_unknown'],
       },
-      '👪 семейный номер · дешевле в обычном номере — 4 051 USD',
+      '👪 семейный номер · дешевле в обычном номере - 4 051 USD',
     ],
     [
       'the cheapest without a bed while the bed of the chosen is not told: no bed named',
       offer(),
       { ...BED, childBed: 'unknown', minuses: ['child_bed_unknown'] },
-      '👪 дешевле другой вариант этого отеля — 4 051 USD',
+      '👪 дешевле другой вариант этого отеля - 4 051 USD',
     ],
     [
       'a suite for two children: «люкс», not a family room',
@@ -608,7 +608,7 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
         familyRoom: true,
         minuses: ['child_bed_unknown'],
       },
-      '👪 люкс · дешевле в обычном номере — 4 051 USD',
+      '👪 люкс · дешевле в обычном номере - 4 051 USD',
     ],
     [
       'a junior suite is not called «люкс»: only the cheaper variant is written',
@@ -620,7 +620,7 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
         familyRoom: true,
         minuses: ['child_bed_unknown'],
       },
-      '👪 дешевле в обычном номере — 4 051 USD',
+      '👪 дешевле в обычном номере - 4 051 USD',
     ],
     [
       'a villa with a cheaper variant of the hotel',
@@ -632,13 +632,13 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
         familyRoom: true,
         minuses: ['child_bed_unknown'],
       },
-      '👪 вилла · дешевле в обычном номере — 4 051 USD',
+      '👪 вилла · дешевле в обычном номере - 4 051 USD',
     ],
     [
       'one adult and a child in a room for two: no bed of its own is written, the meal is',
       offer({ adults: 1, childrenAges: [4], room: 'DELUXE (DOUBLE BED)' }),
       { ...BED, why: ['meal'], cheaper: { ...BED.cheaper!, meal: 'RO' } },
-      '👪 дешевле без питания — 4 051 USD',
+      '👪 дешевле без питания - 4 051 USD',
     ],
     [
       'two bedrooms: the name of the room in the line tells it, nothing more is said',
@@ -650,7 +650,7 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
         familyRoom: true,
         minuses: ['child_bed_unknown'],
       },
-      '👪 дешевле в обычном номере — 4 051 USD',
+      '👪 дешевле в обычном номере - 4 051 USD',
     ],
     [
       'a meal the cheapest has not',
@@ -662,7 +662,7 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
         minuses: ['child_bed_unknown'],
         cheaper: { ...BED.cheaper!, meal: 'RO' },
       },
-      '👪 дешевле без питания — 4 051 USD',
+      '👪 дешевле без питания - 4 051 USD',
     ],
     [
       'the chosen is the cheapest, and its child has a bed',
@@ -744,9 +744,9 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
 
     expect(list.text.split('\n\n')[1]).toBe(
       [
-        `№1 Ж${'ж'.repeat(56)} 1 4★ — Санья бэй`,
+        `№1 Ж${'ж'.repeat(56)} 1 4★ - Санья бэй`,
         '28.12, 8 ночей, питание на базе завтрака, Deluxe Twin bed Room',
-        '👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку — 3 850 USD',
+        '👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку - 3 850 USD',
         '4 000 USD · https://www.booking.com/hotel/cn/hotel-f1.html',
       ].join('\n'),
     );
@@ -777,7 +777,7 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
       .map((one) => listedChoiceLine(list, one, chosen[one.id]!));
     expect(told.map((line) => line !== null)).toEqual(marked);
     expect(told[0]).toBe(
-      '👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку — 3 850 USD',
+      '👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку - 3 850 USD',
     );
   });
 });
@@ -834,7 +834,7 @@ describe('the line of the beach under a hotel of the agency (stage 10, part 7)',
 
 describe('the city of the arrival and the hotel on request under an offer (stage 10, part 17)', () => {
   const ARRIVAL = 'прилёт в Шарджу';
-  const ALL = '🏨 отели под запрос — наличие подтвердит менеджер';
+  const ALL = '🏨 отели под запрос - наличие подтвердит менеджер';
   const before = {
     kind: 'hotels' as const,
     offers: [offer(), TIANZE],
@@ -856,17 +856,17 @@ describe('the city of the arrival and the hotel on request under an offer (stage
       'BB    Deluxe Twin bed Room / DBL+EXB',
       '🏖 1-я линия',
       '✈️ прилёт в Шарджу',
-      '🏨 отель под запрос — менеджер подтвердит',
+      '🏨 отель под запрос - менеджер подтвердит',
     ]);
     expect(text.match(/✈️ прилёт/gu)).toHaveLength(1);
     expect(text.match(/🏨/gu)).toHaveLength(1);
-    expect(text).toContain('🚗 групповой трансфер аэропорт–отель–аэропорт');
+    expect(text).toContain('🚗 групповой трансфер аэропорт-отель-аэропорт');
   });
 
   it('never changes the head for an arrival, even when every tour lands away from its hotel', () => {
     const text = offerListText({ ...before, arrivals: { ssaw: ARRIVAL, tianze: ARRIVAL } });
 
-    expect(text).toContain('🚗 групповой трансфер аэропорт–отель–аэропорт');
+    expect(text).toContain('🚗 групповой трансфер аэропорт-отель-аэропорт');
     expect(text.match(/✈️ прилёт в Шарджу$/gmu)).toHaveLength(2);
     expect(text).not.toContain('трансфер уточнит');
   });
@@ -883,11 +883,11 @@ describe('the city of the arrival and the hotel on request under an offer (stage
   it('writes the line under the offers on request when only a part is, or the list is of one', () => {
     const part = offerListText({ ...before, onRequest: new Set(['tianze']) });
     expect(part).not.toContain(ALL);
-    expect(part.match(/🏨 отель под запрос — менеджер подтвердит/gu)).toHaveLength(1);
+    expect(part.match(/🏨 отель под запрос - менеджер подтвердит/gu)).toHaveLength(1);
 
     const one = offerListText({ ...before, offers: [offer()], onRequest: new Set(['ssaw']) });
     expect(one).not.toContain(ALL);
-    expect(one.match(/🏨 отель под запрос — менеджер подтвердит/gu)).toHaveLength(1);
+    expect(one.match(/🏨 отель под запрос - менеджер подтвердит/gu)).toHaveLength(1);
   });
 
   it('keeps the list of before, byte for byte, when no offer has them', () => {
@@ -909,7 +909,7 @@ describe('the city of the arrival and the hotel on request under an offer (stage
     });
 
     expect(list!.text.match(/✈️ прилёт в Шарджу/gu)).toHaveLength(2);
-    expect(list!.text.match(/🏨 отель под запрос — менеджер подтвердит/gu)).toHaveLength(1);
+    expect(list!.text.match(/🏨 отель под запрос - менеджер подтвердит/gu)).toHaveLength(1);
     expect(list!.text).toContain(
       'В стоимость входит: авиаперелёт (Air Astana, эконом), трансфер, медицинская страховка.',
     );
@@ -919,13 +919,13 @@ describe('the city of the arrival and the hotel on request under an offer (stage
   it('writes one line after the prices in the list of Instagram when every hotel is on request', () => {
     const instagram = { ...before, channel: 'instagram' as const };
     const all = offerList({ ...instagram, onRequest: new Set(['ssaw', 'tianze']) });
-    expect(all!.text.match(/🏨 отели под запрос — наличие подтвердит менеджер/gu)).toHaveLength(1);
+    expect(all!.text.match(/🏨 отели под запрос - наличие подтвердит менеджер/gu)).toHaveLength(1);
     expect(all!.text).toContain(`${PRICE_LINE}\n${ALL}`);
     expect(all!.text).not.toContain('менеджер подтвердит');
 
     const part = offerList({ ...instagram, onRequest: new Set(['tianze']) });
     expect(part!.text).not.toContain(ALL);
-    expect(part!.text.match(/🏨 отель под запрос — менеджер подтвердит/gu)).toHaveLength(1);
+    expect(part!.text.match(/🏨 отель под запрос - менеджер подтвердит/gu)).toHaveLength(1);
   });
 });
 
@@ -981,7 +981,7 @@ describe('the list of rooms alike (stage 10, part 18)', () => {
         'Хайнань из Алматы',
         'В стоимость входит:',
         '✈️ авиаперелёт (Air Astana, эконом)',
-        '🚗 групповой трансфер аэропорт–отель–аэропорт',
+        '🚗 групповой трансфер аэропорт-отель-аэропорт',
         '➕ медицинская страховка',
         '🍽️ питание на базе завтрака',
         '📆 9 дней / 8 ночей',
@@ -1029,7 +1029,7 @@ describe('the list of rooms alike (stage 10, part 18)', () => {
       'Хайнань из Алматы, цена за один номер на 2 взрослых, номеров нужно: 3',
     );
     expect(list?.text).toContain(
-      '№1 SSAW Boutique Hotel 4★ — Дадунхай\n28.12, 8 ночей, питание на базе завтрака, Standard Room\n1 000 USD',
+      '№1 SSAW Boutique Hotel 4★ - Дадунхай\n28.12, 8 ночей, питание на базе завтрака, Standard Room\n1 000 USD',
     );
     expect(list?.text).not.toContain('🛏');
     expect(list?.text).not.toContain('Всего за');
@@ -1069,8 +1069,8 @@ describe('the list of the variants of several rooms (stage 10, part 13)', () => 
     expect(text).toContain(
       [
         '№1 SSAW Boutique Hotel 4* (Дадунхай)',
-        '🛏 2 взрослых: Standard Room, BB — 1 000 USD',
-        '🛏 2 взрослых: Superior Room, BB — 1 100 USD',
+        '🛏 2 взрослых: Standard Room, BB - 1 000 USD',
+        '🛏 2 взрослых: Superior Room, BB - 1 100 USD',
         'Всего за 2 номера: 2 100 USD',
       ].join('\n'),
     );
@@ -1089,10 +1089,10 @@ describe('the list of the variants of several rooms (stage 10, part 13)', () => 
     });
     expect(list?.text).toContain(
       [
-        '№1 SSAW Boutique Hotel 4★ — Дадунхай',
+        '№1 SSAW Boutique Hotel 4★ - Дадунхай',
         '28.12, 8 ночей, питание на базе завтрака',
-        '🛏 2 взр.: Standard Room — 1 000 USD',
-        '🛏 2 взр.: Superior Room — 1 100 USD',
+        '🛏 2 взр.: Standard Room - 1 000 USD',
+        '🛏 2 взр.: Superior Room - 1 100 USD',
         `Всего за 2 номера: 2 100 USD · ⭐ 9,1/10 · ${customerLink(LINKS.get('ssaw'))!}`,
       ].join('\n'),
     );

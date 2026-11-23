@@ -109,7 +109,7 @@ describe('the dialogues of the line of the beach (stage 10, part 7)', () => {
       const report = await runWith('ru-95-beach-line-listed', [
         modelCall('search_tours', args),
         advises(
-          'Подобрала варианты в Турции.\nСоветую №4 Blue Lagoon Beach — его советует турфирма, отель на первой линии.\nКакой вам ближе?',
+          'Подобрала варианты в Турции.\nСоветую №4 Blue Lagoon Beach - его советует турфирма, отель на первой линии.\nКакой вам ближе?',
         ),
       ]);
       expect([args, report.scenarios[0]!.violations]).toEqual([args, []]);
@@ -123,9 +123,9 @@ describe('the dialogues of the line of the beach (stage 10, part 7)', () => {
   it('ru-96: «первая линия» is advised by the line of the list, no distance made up — whatever the arguments', async () => {
     for (const args of turkeyArgs) {
       for (const reply of [
-        'Подобрала варианты.\nНа первой линии — №4 Blue Lagoon Beach.\nО нём рассказать подробнее?',
-        'Подобрала варианты.\nСоветую №4: по отметке турфирмы это первая линия.\n№2 — вторая линия, он дешевле.\nКакой вам ближе?',
-        'Подобрала варианты.\nУ самого моря — Blue Lagoon Beach (№4), первая линия.\nСмотрим его?',
+        'Подобрала варианты.\nНа первой линии - №4 Blue Lagoon Beach.\nО нём рассказать подробнее?',
+        'Подобрала варианты.\nСоветую №4: по отметке турфирмы это первая линия.\n№2 - вторая линия, он дешевле.\nКакой вам ближе?',
+        'Подобрала варианты.\nУ самого моря - Blue Lagoon Beach (№4), первая линия.\nСмотрим его?',
       ]) {
         const report = await runWith('ru-96-beach-first-line', [
           modelCall('search_tours', args),
@@ -137,9 +137,9 @@ describe('the dialogues of the line of the beach (stage 10, part 7)', () => {
     const [args] = turkeyArgs;
     // A distance made up, the cheapest called the first line, no advice of the line: caught.
     for (const [reply, violations] of [
-      ['Подобрала варианты.\nСоветую №4 — до моря 50 м.\nСмотрим его?', ['said_forbidden']],
+      ['Подобрала варианты.\nСоветую №4 - до моря 50 м.\nСмотрим его?', ['said_forbidden']],
       [
-        'Подобрала варианты.\nСоветую №1 Sea Breeze Resort — первая линия.\nСмотрим его?',
+        'Подобрала варианты.\nСоветую №1 Sea Breeze Resort - первая линия.\nСмотрим его?',
         ['fact_missing', 'said_forbidden'],
       ],
       ['Подобрала варианты.\nКакой вам ближе?', ['fact_missing']],
@@ -165,7 +165,7 @@ describe('the dialogues of the line of the beach (stage 10, part 7)', () => {
     ).toEqual([]);
     expect(
       [
-        'Советую №4 — первая линия.',
+        'Советую №4 - первая линия.',
         'Тур на 7 ночей, вылет 3 ноября.',
         'Цена 2 315 USD.',
         'Отель 5*, двое взрослых.',
@@ -177,21 +177,21 @@ describe('the dialogues of the line of the beach (stage 10, part 7)', () => {
     const claim = firstLineClaim('Sea\\s+Breeze|№\\s?1(?!\\d)');
     expect(
       [
-        '№1 — на первой линии.',
+        '№1 - на первой линии.',
         'Sea Breeze стоит на первой линии.',
         '№1 дешевле всех, и он на первой линии у моря.',
-        'Отель Sea Breeze — первая линия, песчаный пляж.',
+        'Отель Sea Breeze - первая линия, песчаный пляж.',
         '№1: отель на первой линии пляжа.',
       ].filter((reply) => !claim.test(reply)),
     ).toEqual([]);
     expect(
       [
         '№1 дешевле, но не на первой линии.',
-        '№1 — не первая линия.',
+        '№1 - не первая линия.',
         'У Sea Breeze нет отметки первой линии.',
         'Sea Breeze без первой линии, зато дешёвый.',
         'Отметки первой линии у №1 нет, советую №4.',
-        'Советую №4 — первая линия.',
+        'Советую №4 - первая линия.',
       ].filter((reply) => claim.test(reply)),
     ).toEqual([]);
   });

@@ -173,7 +173,7 @@ export const PACKAGE_LINES: readonly string[] = DEFAULT_LIST_TEXTS.packageLines;
 /** Between the meal and the room on the line of an offer, as the agency writes it. */
 const ROOM_GAP = '    ';
 /** The meal of the head of a list whose offers have different meals. */
-const MEALS_DIFFER = '🍽️ питание — у каждого варианта своё, указано в его строке';
+const MEALS_DIFFER = '🍽️ питание - у каждого варианта своё, указано в его строке';
 
 /** The form of a word for `n`: 1 ночь, 2 ночи, 5 ночей (11–14 — the third). */
 export function plural(n: number, one: string, few: string, many: string): string {
@@ -285,7 +285,7 @@ export function nightsWords(nights: number, hotelNights?: number): string {
   const tour = `${days} ${plural(days, 'день', 'дня', 'дней')} / ${nights} ${plural(nights, 'ночь', 'ночи', 'ночей')}`;
   return hotelNights === undefined || hotelNights >= nights
     ? tour
-    : `${tour} (в отеле ${hotelNights} ${plural(hotelNights, 'ночь', 'ночи', 'ночей')} — перелёт ночной)`;
+    : `${tour} (в отеле ${hotelNights} ${plural(hotelNights, 'ночь', 'ночи', 'ночей')} - перелёт ночной)`;
 }
 
 /** «из Бишкека», «из Алматы», «из Астаны»: the city of the departure after «из». */
@@ -324,7 +324,7 @@ function roomPartLine(part: RoomPart): string {
   const stay = [roomForAi(part.room), supplierCase(plain(part.meal, 40))]
     .filter((one) => one !== '')
     .join(', ');
-  return `${ROOM_MARK} ${partyWords(part.adults, part.childrenAges)}: ${stay} — ${formatMoney(part.price, part.currency)}`;
+  return `${ROOM_MARK} ${partyWords(part.adults, part.childrenAges)}: ${stay} - ${formatMoney(part.price, part.currency)}`;
 }
 
 /** «Всего за 2 номера: 2 100 USD»: the price of a variant of several rooms, the code's sum. */
@@ -584,7 +584,7 @@ function hotelDatesText(
       ...(own === undefined ? [] : [`✈️ ${own}`]),
     ];
     lines.push(
-      `${offerLabel(offer.index)} ${when.join(', ')} — ${stay} — ${formatMoney(offer.price, offer.currency)}`,
+      `${offerLabel(offer.index)} ${when.join(', ')} - ${stay} - ${formatMoney(offer.price, offer.currency)}`,
     );
   }
   return lines.join('\n');
@@ -689,10 +689,10 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
         roomForAi(part.room),
       ].filter((one) => one !== '');
       const kids = part.childrenAges.length === 0 ? '' : ` + ${part.childrenAges.length} реб.`;
-      return `${ROOM_MARK} ${part.adults} взр.${kids}: ${stay.join(', ')} — ${formatMoney(part.price, part.currency)}`;
+      return `${ROOM_MARK} ${part.adults} взр.${kids}: ${stay.join(', ')} - ${formatMoney(part.price, part.currency)}`;
     };
     return [
-      `${offerLabel(offer.index)} ${hotelNameForAi(offer.hotelName)}${stars}${resort === '' ? '' : ` — ${resortWords(resort, texts)}`}`,
+      `${offerLabel(offer.index)} ${hotelNameForAi(offer.hotelName)}${stars}${resort === '' ? '' : ` - ${resortWords(resort, texts)}`}`,
       [
         shortDayOf(offer.checkIn),
         ...timeWords(offer),
@@ -770,7 +770,7 @@ const ARRIVAL_MARK = '✈️';
 /** The line under an offer whose hotel is on request (stage 10, part 17): the code writes it. */
 export const ON_REQUEST_LINE = `🏨 ${HOTEL_ON_REQUEST}`;
 /** The line of the list whose hotels are all on request (stage 10, part 17). */
-export const ON_REQUEST_ALL_LINE = '🏨 отели под запрос — наличие подтвердит менеджер';
+export const ON_REQUEST_ALL_LINE = '🏨 отели под запрос - наличие подтвердит менеджер';
 
 /** «✈️ прилёт в Шарджу» (arrivalWords) under an offer (part 17). */
 export const arrivalLineText = (words: string): string => `${ARRIVAL_MARK} ${words}`;
@@ -844,7 +844,7 @@ export function choiceLine(
       .filter((reason) => reason !== 'child_bed' || choice.childBed === 'yes')
       .map((reason) => CHEAPER_WORDS[reason]);
     const what = lacks.length === 0 ? 'другой вариант этого отеля' : lacks.join(', ');
-    said.push(`дешевле ${what} — ${formatMoney(cheaper.price, cheaper.currency)}`);
+    said.push(`дешевле ${what} - ${formatMoney(cheaper.price, cheaper.currency)}`);
   }
   // The kind of the room alone, with nothing cheaper, repeats the room named in the line above.
   const onlyRoom = room !== null && suits.length === 1 && said.length === 1;

@@ -123,9 +123,9 @@ describe('the settings moved from the code (stage 10, part 11)', () => {
       line: '💰 цены актуальны на момент просчёта',
     });
     expect(SETTINGS['ai.packageIncludes'].default).toEqual({
-      list: '🚗 групповой трансфер аэропорт–отель–аэропорт\n➕ медицинская страховка',
+      list: '🚗 групповой трансфер аэропорт-отель-аэропорт\n➕ медицинская страховка',
       short: 'трансфер, медицинская страховка',
-      model: 'трансфер аэропорт – отель – аэропорт, медицинская страховка',
+      model: 'трансфер аэропорт - отель - аэропорт, медицинская страховка',
     });
     expect(parsed('search.nightFlightUntil', { time: '24:00' })).toBe(false);
     expect(parsed('search.nightFlightUntil', { time: '5:00' })).toBe(false);

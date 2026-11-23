@@ -75,8 +75,9 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // Stage 10, part 15: the dates of a window, other_lengths, cheaper_date; part 16: the occasions, the long ones;
       // part 17: the arrival elsewhere and the hotel on request; its final review: the transfer by the package;
       // part 18: a group of six and more, rooms alike; its final review: the exception to the questions, a child of 12 alone;
-      // part 19: the levels of price to choose without a budget; part 22: the ages taken by assumption — by the sales.
-    ).toBe('c15deec1552b59b944d10412a1ab454eeb989b3cc2f090eeefd2e96db047eeee');
+      // part 19: the levels of price to choose without a budget; part 22: the ages taken by assumption — by the sales;
+      // part 25 (and its final review): the samples with a short hyphen, none of the photos — of the hotel and the room.
+    ).toBe('766dda75e98cdc6f1b4573cd048a4d7351b7155e5ca811374e201a0f3f9cd938');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {
@@ -132,7 +133,7 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
 
   it('tells the model what the package includes by the setting', () => {
     expect(PACKAGE_INCLUDES).toBe(
-      'авиаперелёт, трансфер аэропорт – отель – аэропорт, медицинская страховка, проживание',
+      'авиаперелёт, трансфер аэропорт - отель - аэропорт, медицинская страховка, проживание',
     );
     expect(packageIncludesForAi({ list: 'a', short: 'b', model: 'трансфер, экскурсия' })).toBe(
       'авиаперелёт, трансфер, экскурсия, проживание',
@@ -142,7 +143,7 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
   it('writes the list of the customer with the line of the prices, the package, the meal words and the names of the settings', () => {
     expect(PRICE_LINE).toBe('💰 цены актуальны на момент просчёта');
     expect(PACKAGE_LINES).toEqual([
-      '🚗 групповой трансфер аэропорт–отель–аэропорт',
+      '🚗 групповой трансфер аэропорт-отель-аэропорт',
       '➕ медицинская страховка',
     ]);
     const input = {
@@ -173,7 +174,7 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       ].join('\n'),
     );
     const instagram = offerList({ ...input, channel: 'instagram' })!.text;
-    expect(instagram).toContain('№1 Sea Star 4★ — Аланья');
+    expect(instagram).toContain('№1 Sea Star 4★ - Аланья');
     expect(instagram).toContain('20.12, 7 ночей, завтраки, Standard Room');
     expect(instagram).toContain(
       'В стоимость входит: авиаперелёт, трансфер, подарок. 💵 цены на сегодня',

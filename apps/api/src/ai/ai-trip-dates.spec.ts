@@ -396,8 +396,8 @@ describe('the words of the model of the dates (stage 10, part 15)', () => {
     const { tools } = toolsWith(resultsOf([]), 'none');
     const description = tools.definitions.find((one) => one.name === 'search_tours')!.description;
     expect(description).not.toContain('а не одна дата');
-    expect(description).toContain('две даты без ночей («05.01–12.01»');
-    expect(description).toContain('неясно — один вопрос («5-го вылет, 12-го обратно — верно?»)');
+    expect(description).toContain('две даты без ночей («05.01-12.01»');
+    expect(description).toContain('неясно — один вопрос («5-го вылет, 12-го обратно - верно?»)');
     for (const field of ['other_lengths', 'cheaper_date', 'dates_read_as_trip']) {
       expect(description).toContain(field);
     }

@@ -172,12 +172,13 @@ describe('the tables of the transcripts', () => {
     );
 
     // The third version is the one of photos (migration 0032, stage 5, part 5), the fourth that
-    // of migration 0050 (stage 9, part 1).
+    // of migration 0050 (stage 9, part 1), the fifth of 0064 (stage 10, part 25).
     expect(rows.map((row) => [row.version, row.active])).toEqual([
       [1, false],
       [2, false],
       [3, false],
-      [4, true],
+      [4, false],
+      [5, true],
     ]);
     expect(rows[1]!.content).toContain('Голосовые сообщения клиента приходят тебе расшифровкой');
     expect(rows[1]!.content).not.toContain('Голосовые сообщения, фото и файлы ты пока не видишь');
@@ -221,11 +222,11 @@ describe('the tables of the transcripts', () => {
 
   it('leaves the prompt of WhatsApp as an administrator wrote it when it runs again', async () => {
     await client.query(
-      "INSERT INTO prompts (key, version, content) VALUES ('system.channel.whatsapp', 5, 'Свой текст')",
+      "INSERT INTO prompts (key, version, content) VALUES ('system.channel.whatsapp', 6, 'Свой текст')",
     );
     await client.query("UPDATE prompts SET active = false WHERE key = 'system.channel.whatsapp'");
     await client.query(
-      "UPDATE prompts SET active = true WHERE key = 'system.channel.whatsapp' AND version = 5",
+      "UPDATE prompts SET active = true WHERE key = 'system.channel.whatsapp' AND version = 6",
     );
 
     const reopened = await reopenMigrationsFrom(client, '0031_voice_transcripts');
@@ -239,7 +240,8 @@ describe('the tables of the transcripts', () => {
       [2, false],
       [3, false],
       [4, false],
-      [5, true],
+      [5, false],
+      [6, true],
     ]);
   });
 });

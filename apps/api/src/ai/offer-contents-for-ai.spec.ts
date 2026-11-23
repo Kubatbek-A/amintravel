@@ -53,7 +53,7 @@ describe('what an offer is made of, as the model reads it (stage 9, part 5)', ()
   it('names the lines of the package in words: the flight, the transfer, the stay, the insurance by its name, the excursion, the tour code', () => {
     expect(packageItemsForAi(contentsOf('kompas.block-almaty-phuket').items!)).toEqual([
       'авиаперелёт туда и обратно, эконом-класс',
-      'групповой трансфер аэропорт – отель – аэропорт',
+      'групповой трансфер аэропорт - отель - аэропорт',
       'проживание',
       'медицинская страховка: Thailand Халык - OCT',
       'экскурсия (входит в тур): Group Exc Discovery Tour Phuket: Храм Ват Чалонг+змеиная ферма+королевская аптека+ювелирный и латексный центр (free, 5 ч)',
@@ -61,7 +61,7 @@ describe('what an offer is made of, as the model reads it (stage 9, part 5)', ()
     ]);
     expect(packageItemsForAi(contentsOf('crystalbay.almaty-phuquoc').items!)).toEqual([
       'авиаперелёт туда и обратно, эконом-класс',
-      'групповой трансфер аэропорт – отель – аэропорт',
+      'групповой трансфер аэропорт - отель - аэропорт',
       'проживание — стоп-продажа, уточнит менеджер',
       'медицинская страховка: Стандартная Медицинская',
       'медицинская страховка: Добровольное страхование на случай болезни МСТ ULTRA',
@@ -96,7 +96,7 @@ describe('what an offer is made of, as the model reads it (stage 9, part 5)', ()
       expect(read, tour).not.toMatch(/GDS|TUDA|OBRATNO|Регулярн/iu);
     }
     expect(packageItemsForAi(contentsOf('kompas.gds-bishkek-antalya').items!)).toContain(
-      'трансфер аэропорт – отель – аэропорт',
+      'трансфер аэропорт - отель - аэропорт',
     );
   });
 
@@ -218,7 +218,7 @@ describe('what an offer is made of, as the model reads it (stage 9, part 5)', ()
     const items = contentsOf('kompas.gds-bishkek-antalya').items!;
 
     expect(includesOfItems(items, 'ROOM ONLY')).toBe(
-      'авиаперелёт туда и обратно, эконом-класс, трансфер аэропорт – отель – аэропорт, проживание, медицинская страховка: Turkey (15000 EUR) Сакбол, питание Room Only',
+      'авиаперелёт туда и обратно, эконом-класс, трансфер аэропорт - отель - аэропорт, проживание, медицинская страховка: Turkey (15000 EUR) Сакбол, питание Room Only',
     );
     expect(
       includesOfItems(

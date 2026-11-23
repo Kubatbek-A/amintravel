@@ -272,15 +272,15 @@ describe('the city of the arrival and the hotel on request (stage 10, part 17)',
     const offers = result.output['offers'] as Record<string, unknown>[];
     expect(offers.map((offer) => offer['arrival'] ?? null)).toEqual([ARRIVAL, ARRIVAL, null]);
     expect(offers.map((offer) => offer['availability'])).toEqual([
-      'отель под запрос — менеджер подтвердит',
+      'отель под запрос - менеджер подтвердит',
       null,
       null,
     ]);
     const text = result.list!.text;
     expect(text.match(/✈️ прилёт в Шарджу/gu)).toHaveLength(2);
-    expect(text.match(/🏨 отель под запрос — менеджер подтвердит/gu)).toHaveLength(1);
+    expect(text.match(/🏨 отель под запрос - менеджер подтвердит/gu)).toHaveLength(1);
     // №3 lands in its own city: the transfer of the head stays.
-    expect(text).toContain('🚗 групповой трансфер аэропорт–отель–аэропорт');
+    expect(text).toContain('🚗 групповой трансфер аэропорт-отель-аэропорт');
   });
 
   it('tells nothing of an arrival in the city of the hotel or out of the list', async () => {

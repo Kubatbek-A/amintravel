@@ -74,13 +74,13 @@ describe('the words of the places and the rooms (stage 6, part 5d)', () => {
     // Stage 10, part 17: the hotel on request is said apart from the seats of the flights.
     const onRequest = { ...OFFER, hotelAvailability: 'request' as const };
     expect(availabilityNote({ ...onRequest, flightThere: 'yes', flightBack: 'yes' })).toBe(
-      'отель под запрос — менеджер подтвердит',
+      'отель под запрос - менеджер подтвердит',
     );
     expect(availabilityNote({ ...onRequest, flightThere: 'request', flightBack: 'request' })).toBe(
-      'отель под запрос — менеджер подтвердит',
+      'отель под запрос - менеджер подтвердит',
     );
     expect(availabilityNote({ ...onRequest, flightThere: 'few', flightBack: 'yes' })).toBe(
-      'мест мало — если вариант нравится, стоит бронировать быстрее; отель под запрос — менеджер подтвердит',
+      'мест мало — если вариант нравится, стоит бронировать быстрее; отель под запрос - менеджер подтвердит',
     );
     expect(availabilityNote({ ...onRequest, flightThere: 'no', flightBack: 'yes' })).toBe(
       'мест нет — этот вариант не предлагай',

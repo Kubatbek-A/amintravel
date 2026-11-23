@@ -454,16 +454,20 @@ describe('the tables of the AI and the leads', () => {
           row.version ===
             // Migration 0058 (stage 10, part 12): the sales' fifth, the role's third, the style's
             // second, the first of the handoff; 0059 (stage 10, part 19): the sales' sixth; 0061
-            // (part 22): the seventh; 0063 (part 24): the eighth.
-            (row.key === 'system.channel.whatsapp'
-              ? 4
-              : row.key === 'system.sales'
-                ? 8
-                : row.key === 'system.role'
-                  ? 3
-                  : ['service.after_lead', 'service.greeting', 'system.style'].includes(row.key)
-                    ? 2
-                    : 1) && row.createdBy === null,
+            // (part 22): the seventh; 0063 (part 24): the eighth; 0064 (part 25): a version of
+            // every prompt with a long dash in it.
+            {
+              'system.agency': 1,
+              'system.role': 4,
+              'system.sales': 9,
+              'system.handoff': 2,
+              'system.style': 3,
+              'system.channel.whatsapp': 5,
+              'system.channel.instagram': 2,
+              'service.greeting': 3,
+              'service.handoff': 2,
+              'service.after_lead': 2,
+            }[row.key] && row.createdBy === null,
       ),
     ).toBe(true);
     expect(

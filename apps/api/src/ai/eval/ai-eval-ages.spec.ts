@@ -50,7 +50,7 @@ const search = (input: Record<string, unknown>) => ({
 });
 /** What the reply says of the ages taken (the rule of the sales, migration 0061). */
 const TOLD =
-  'Подобрала варианты на 4 номера.\nПосчитала для детей 11 лет.\nНапишите точный возраст — пересчитаю, цена может быть ниже.';
+  'Подобрала варианты на 4 номера.\nПосчитала для детей 11 лет.\nНапишите точный возраст - пересчитаю, цена может быть ниже.';
 
 /**
  * The checks of stage 10, part 22 (the agency's task 7 of 23.11: the ages of the children asked
