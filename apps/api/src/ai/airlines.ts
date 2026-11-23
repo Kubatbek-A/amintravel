@@ -83,6 +83,27 @@ export const KNOWN_AIRLINES: readonly string[] = [
   'Singapore Airlines',
 ];
 
+/**
+ * The short names of KNOWN_AIRLINES (shortOf) that are places — «(Hainan)», «(Bangkok)» in the
+ * brackets of a tour are a resort or a region, not Hainan Airlines or Bangkok Airways.
+ */
+const PLACE_WORDS: ReadonlySet<string> = new Set([
+  'hainan',
+  'sichuan',
+  'xiamen',
+  'shenzhen',
+  'vietnam',
+  'thai',
+  'bangkok',
+  'malaysia',
+  'singapore',
+  'kuwait',
+  'qatar',
+  'uzbekistan',
+  'ural',
+  'asman',
+]);
+
 /** The names of the flights remembered at most; the oldest is forgotten first. */
 const REMEMBERED_MAX = 300;
 /** A name of brackets shorter than this (its letters) is not compared with those remembered. */
@@ -110,12 +131,17 @@ export function knownAirline(said: string): string | undefined {
   if (words === '') return undefined;
   const known = KNOWN_AIRLINES.find((one) => {
     const own = wordsOf(one);
-    return [own, shortOf(own)].some((key) => squashed(key) === squashed(words));
+    const short = shortOf(own);
+    const keys = short === own || PLACE_WORDS.has(short) ? [own] : [own, short];
+    return keys.some((key) => squashed(key) === squashed(words));
   });
   if (known !== undefined) return known;
   if (squashed(words).length < REMEMBERED_MIN_LETTERS) return undefined;
   for (const one of remembered) {
-    if (one === words || one.startsWith(`${words} `)) return ownName(name);
+    // One word only by the whole name: «(Almaty)» is not ALMATY AVIA.
+    if (one === words || (words.includes(' ') && one.startsWith(`${words} `))) {
+      return ownName(name);
+    }
   }
   return undefined;
 }

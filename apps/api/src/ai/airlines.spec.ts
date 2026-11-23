@@ -67,4 +67,14 @@ describe('the airlines of the tours (stage 10, part 24)', () => {
     expect(flightsAirline({ there: [leg(null)] })).toBeUndefined();
     expect(flightsAirline({ there: null })).toBeUndefined();
   });
+
+  it('takes no place in brackets for an airline — a short known name, a word of a remembered one', () => {
+    rememberAirlines({ there: [leg('ALMATY AVIA'), leg('HAINAN AIRLINES')], back: null });
+
+    expect(airlineOf('HN: Санья из Бишкека (Hainan)')).toBeUndefined();
+    expect(airlineOf('TH: Пхукет из Алматы (Bangkok)')).toBeUndefined();
+    expect(airlineOf('VN: Нячанг из Бишкека (Vietnam)')).toBeUndefined();
+    expect(airlineOf('KZ: Тур из Бишкека (Almaty)')).toBeUndefined();
+    expect(airlineOf('HN: Санья из Бишкека (Hainan Airlines)')).toBe('Hainan Airlines');
+  });
 });

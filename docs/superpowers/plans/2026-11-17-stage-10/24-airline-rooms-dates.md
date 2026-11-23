@@ -127,6 +127,16 @@ describe('the airlines of the tours (stage 10, part 24)', () => {
     expect(flightsAirline({ there: [leg(null)] })).toBeUndefined();
     expect(flightsAirline({ there: null })).toBeUndefined();
   });
+
+  it('takes no place in brackets for an airline — a short known name, a word of a remembered one', () => {
+    rememberAirlines({ there: [leg('ALMATY AVIA'), leg('HAINAN AIRLINES')], back: null });
+
+    expect(airlineOf('HN: Санья из Бишкека (Hainan)')).toBeUndefined();
+    expect(airlineOf('TH: Пхукет из Алматы (Bangkok)')).toBeUndefined();
+    expect(airlineOf('VN: Нячанг из Бишкека (Vietnam)')).toBeUndefined();
+    expect(airlineOf('KZ: Тур из Бишкека (Almaty)')).toBeUndefined();
+    expect(airlineOf('HN: Санья из Бишкека (Hainan Airlines)')).toBe('Hainan Airlines');
+  });
 });
 ```
 
@@ -350,6 +360,27 @@ export const KNOWN_AIRLINES: readonly string[] = [
   'Singapore Airlines',
 ];
 
+/**
+ * The short names of KNOWN_AIRLINES (shortOf) that are places — «(Hainan)», «(Bangkok)» in the
+ * brackets of a tour are a resort or a region, not Hainan Airlines or Bangkok Airways.
+ */
+const PLACE_WORDS: ReadonlySet<string> = new Set([
+  'hainan',
+  'sichuan',
+  'xiamen',
+  'shenzhen',
+  'vietnam',
+  'thai',
+  'bangkok',
+  'malaysia',
+  'singapore',
+  'kuwait',
+  'qatar',
+  'uzbekistan',
+  'ural',
+  'asman',
+]);
+
 /** The names of the flights remembered at most; the oldest is forgotten first. */
 const REMEMBERED_MAX = 300;
 /** A name of brackets shorter than this (its letters) is not compared with those remembered. */
@@ -377,12 +408,17 @@ export function knownAirline(said: string): string | undefined {
   if (words === '') return undefined;
   const known = KNOWN_AIRLINES.find((one) => {
     const own = wordsOf(one);
-    return [own, shortOf(own)].some((key) => squashed(key) === squashed(words));
+    const short = shortOf(own);
+    const keys = short === own || PLACE_WORDS.has(short) ? [own] : [own, short];
+    return keys.some((key) => squashed(key) === squashed(words));
   });
   if (known !== undefined) return known;
   if (squashed(words).length < REMEMBERED_MIN_LETTERS) return undefined;
   for (const one of remembered) {
-    if (one === words || one.startsWith(`${words} `)) return ownName(name);
+    // One word only by the whole name: «(Almaty)» is not ALMATY AVIA.
+    if (one === words || (words.includes(' ') && one.startsWith(`${words} `))) {
+      return ownName(name);
+    }
   }
   return undefined;
 }
@@ -948,6 +984,17 @@ describe('the dates, the flights and the head of a search of several rooms (stag
       dates_room: '2 взрослых',
     });
     expect(asked).toEqual([true]);
+  });
+
+  it('lists the rooms when the request of the dates fails', async () => {
+    const { tools } = world(undefined, undefined, {
+      nearDates: () => Promise.reject(new Error('down')),
+    });
+
+    const result = await tools.call('search_tours', JSON.stringify(SIX), context);
+
+    expect(result.output).toMatchObject({ status: 'found', rooms: 3 });
+    expect(result.list?.text).toContain('Бишкека');
   });
 
   it('gives no dates over the New Year', async () => {

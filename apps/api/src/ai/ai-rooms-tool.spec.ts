@@ -549,6 +549,17 @@ describe('the dates, the flights and the head of a search of several rooms (stag
     expect(asked).toEqual([true]);
   });
 
+  it('lists the rooms when the request of the dates fails', async () => {
+    const { tools } = world(undefined, undefined, {
+      nearDates: () => Promise.reject(new Error('down')),
+    });
+
+    const result = await tools.call('search_tours', JSON.stringify(SIX), context);
+
+    expect(result.output).toMatchObject({ status: 'found', rooms: 3 });
+    expect(result.list?.text).toContain('Бишкека');
+  });
+
   it('gives no dates over the New Year', async () => {
     const near: number[] = [];
     const { tools } = world(undefined, undefined, {
