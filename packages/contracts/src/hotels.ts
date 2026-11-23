@@ -54,7 +54,9 @@ const httpsUrl = z.url({ protocol: /^https$/ });
 /**
  * The links of the hotel of an offer: `customer` — what the customer gets (Booking.com, else the
  * page at Kompas, else none); `booking` and its status; `page` — the page at Kompas; `tour` — the
- * tour at Kompas with the search filled in (the owner's addition of 2026-10-28).
+ * tour at Kompas with the search filled in (the owner's addition of 2026-10-28); `pageRejected` —
+ * the name on a page of the site map of Kompas refused as another hotel's (stage 10, part 23: the
+ * card shows «страница не подошла по названию»), null — none.
  */
 export const OfferHotelLinksSchema = z.object({
   customer: httpsUrl.nullable(),
@@ -62,6 +64,7 @@ export const OfferHotelLinksSchema = z.object({
   bookingStatus: z.enum(BOOKING_LINK_STATUSES).nullable(),
   page: httpsUrl.nullable(),
   tour: httpsUrl.nullable(),
+  pageRejected: z.string().nullable(),
 });
 export type OfferHotelLinks = z.infer<typeof OfferHotelLinksSchema>;
 
@@ -72,6 +75,7 @@ export const EMPTY_HOTEL_LINKS: OfferHotelLinks = Object.freeze({
   bookingStatus: null,
   page: null,
   tour: null,
+  pageRejected: null,
 });
 
 /** Body of `PUT /api/offers/:id/booking-link`: the manager's link at Booking.com, or none. */

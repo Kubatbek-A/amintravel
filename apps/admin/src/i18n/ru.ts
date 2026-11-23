@@ -970,6 +970,8 @@ export const ru = {
           customerBooking: 'Отель: Booking.com',
           customerPage: 'Отель: страница Kompas',
           tour: 'Тур на сайте Kompas с параметрами',
+          // A page of the site map refused by the name (stage 10, part 23).
+          pageRejected: 'Страница Kompas не подошла по названию: на ней «{{name}}»',
           booking: {
             pending: 'Booking.com: ещё не искали',
             found: 'Booking.com: найдена автоматически',

@@ -524,6 +524,7 @@ describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
       bookingStatus: 'manual',
       page: null,
       tour: null,
+      pageRejected: null,
     });
     expect((await row('9001'))?.status).toBe('manual');
     queued = [];

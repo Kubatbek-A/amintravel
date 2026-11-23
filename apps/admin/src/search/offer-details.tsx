@@ -172,6 +172,11 @@ function HotelLinksBlock({
       {links.tour !== null && (
         <SupplierLink href={links.tour}>{t('search.card.hotelInfo.links.tour')}</SupplierLink>
       )}
+      {links.pageRejected !== null && (
+        <Text size="sm" c="orange">
+          {t('search.card.hotelInfo.links.pageRejected', { name: links.pageRejected })}
+        </Text>
+      )}
       <Text size="sm" c="dimmed">
         {t(`search.card.hotelInfo.links.booking.${status}`)}
       </Text>
