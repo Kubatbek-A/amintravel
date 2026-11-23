@@ -60,7 +60,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 62 });
+    expect(result).toEqual({ applied: 63 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -204,7 +204,7 @@ describe('runMigrations', () => {
       // Migration 0058: the active text and the language of a reply.
       { key: 'system.style', version: 2, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '62' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '63' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -349,7 +349,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '62' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '63' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -380,8 +380,8 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 62 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '62' }]);
+    expect(results).toEqual([{ applied: 63 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '63' }]);
   });
 
   it('brings a catalog of 0053 to the regions of its towns, empty until the next sync (stage 10, part 3)', async () => {
@@ -400,8 +400,8 @@ describe('runMigrations', () => {
     // 0054, the line of the beach of part 7 (0055), the sales' budget of part 9 (0056) and the runs
     // of the check of part 10 (0057), the rules in the prompts of part 12 (0058), the budget not
     // asked of part 19 (0059), the regular customers of part 20 (0060), one question once of part
-    // 22 (0061).
-    expect(await runMigrations(url)).toEqual({ applied: 8 });
+    // 22 (0061), the refused pages of part 23 (0062).
+    expect(await runMigrations(url)).toEqual({ applied: 9 });
 
     expect(
       await query(
@@ -424,8 +424,9 @@ describe('runMigrations', () => {
 
     // 0055, the sales' budget of part 9 (0056), the runs of the check of part 10 (0057), the rules
     // in the prompts of part 12 (0058), the budget not asked of part 19 (0059) and the regular
-    // customers of part 20 (0060), one question once of part 22 (0061).
-    expect(await runMigrations(url)).toEqual({ applied: 7 });
+    // customers of part 20 (0060), one question once of part 22 (0061), the refused pages of part
+    // 23 (0062).
+    expect(await runMigrations(url)).toEqual({ applied: 8 });
 
     expect(
       await query(
@@ -445,8 +446,8 @@ describe('runMigrations', () => {
     }
     await query(url, "INSERT INTO customers (name) VALUES ('Айгуль')");
 
-    // 0060 and one question once of part 22 (0061).
-    expect(await runMigrations(url)).toEqual({ applied: 2 });
+    // 0060, one question once of part 22 (0061) and the refused pages of part 23 (0062).
+    expect(await runMigrations(url)).toEqual({ applied: 3 });
     expect(await query(url, 'SELECT name, ai_off FROM customers')).toEqual([
       { name: 'Айгуль', ai_off: false },
     ]);
@@ -458,6 +459,41 @@ describe('runMigrations', () => {
     expect(await query(url, 'SELECT name, ai_off FROM customers')).toEqual([
       { name: 'Айгуль', ai_off: true },
     ]);
+  });
+
+  it('gives the links of the hotels no refused page, and 0062 runs again unchanged (stage 10, part 23)', async () => {
+    const url = await freshDatabase();
+    const before = await migrationsUpTo('0061_sales_one_question');
+    try {
+      await runMigrations(url, { migrationsFolder: before.folder });
+    } finally {
+      await before.remove();
+    }
+    await query(
+      url,
+      "INSERT INTO hotel_links (supplier_id, external_id, page_url, page_source) SELECT id, '22159', 'https://kompastour.com/kg/rus/country/china/hainan/harman_hotel_sanya/', 'offer' FROM suppliers WHERE code = 'kompas'",
+    );
+    const rows = () =>
+      query(
+        url,
+        'SELECT external_id, page_source, page_rejected_url, page_rejected_name, page_rejected_at FROM hotel_links',
+      );
+    const untouched = [
+      {
+        external_id: '22159',
+        page_source: 'offer',
+        page_rejected_url: null,
+        page_rejected_name: null,
+        page_rejected_at: null,
+      },
+    ];
+
+    expect(await runMigrations(url)).toEqual({ applied: 1 });
+    expect(await rows()).toEqual(untouched);
+
+    const sql = await readFile(join(MIGRATIONS_FOLDER, '0062_page_rejected.sql'), 'utf8');
+    await query(url, sql.replaceAll('--> statement-breakpoint', ''));
+    expect(await rows()).toEqual(untouched);
   });
 
   it('dates the migrations in their order: drizzle skips one dated before the newest applied', async () => {
@@ -506,8 +542,9 @@ describe('runMigrations', () => {
     // 0051, 0052, the table of stage 10, part 1 (0053), the regions of part 3 (0054) and the line
     // of the beach of part 7 (0055), the sales' budget of part 9 (0056), the runs of the check of
     // part 10 (0057), the rules in the prompts of part 12 (0058), the budget not asked of part 19
-    // (0059), the regular customers of part 20 (0060), one question once of part 22 (0061).
-    expect(await runMigrations(url)).toEqual({ applied: 11 });
+    // (0059), the regular customers of part 20 (0060), one question once of part 22 (0061), the
+    // refused pages of part 23 (0062).
+    expect(await runMigrations(url)).toEqual({ applied: 12 });
 
     const sales = await query<{ version: number; active: boolean; content: string }>(
       url,
@@ -556,7 +593,7 @@ describe('runMigrations', () => {
       await query(url, "SELECT kind FROM system_alerts WHERE kind = 'dead_letter'"),
     ).toHaveLength(1);
     await query(url, "INSERT INTO system_alerts (kind, value) VALUES ('model_rate_limited', 3)");
-    expect(await appliedRows(url)).toEqual([{ count: '62' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '63' }]);
   });
 
   it('adds the moved rules once: 0058 run again keeps the versions, an owner’s text is kept (stage 10, part 12)', async () => {
@@ -708,7 +745,8 @@ describe('runMigrations', () => {
     const of0059 = (await sales()).at(-1)!;
     expect(of0059).toMatchObject({ version: 6, active: true });
 
-    expect(await runMigrations(url)).toEqual({ applied: 1 });
+    // 0061 and the refused pages of part 23 (0062).
+    expect(await runMigrations(url)).toEqual({ applied: 2 });
     expect((await sales()).slice(-2)).toEqual([
       { ...of0059, active: false },
       { version: 7, active: true, content: `${of0059.content}\n\n${SALES_FLEXIBILITY}` },

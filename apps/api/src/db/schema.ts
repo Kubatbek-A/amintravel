@@ -2701,6 +2701,16 @@ export const hotelLinks = pgTable(
     reviewScore: smallint('review_score'),
     /** How many reviews the rating is of; empty when not said. */
     reviewCount: integer('review_count'),
+    /**
+     * The page of the site map refused when it was read (stage 10, part 23; the agency's task 1 of
+     * 23.11): its heading named another hotel — the address, the name on the page, when; all or
+     * none. The site map does not give that address again; a page of a price of Kompas is taken,
+     * and a page of the hotel read well clears them (KompasPages). The card of a tour shows «страница
+     * не подошла по названию».
+     */
+    pageRejectedUrl: text('page_rejected_url'),
+    pageRejectedName: text('page_rejected_name'),
+    pageRejectedAt: timestamp('page_rejected_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -2721,6 +2731,10 @@ export const hotelLinks = pgTable(
     ),
     check('hotel_links_page_source_check', sql`${t.pageSource} in ('offer', 'sitemap')`),
     check('hotel_links_page_check', sql`(${t.pageUrl} is null) = (${t.pageSource} is null)`),
+    check(
+      'hotel_links_page_rejected_check',
+      sql`char_length(${t.pageRejectedUrl}) <= 500 and char_length(${t.pageRejectedName}) <= 200 and (${t.pageRejectedUrl} is null) = (${t.pageRejectedName} is null) and (${t.pageRejectedUrl} is null) = (${t.pageRejectedAt} is null)`,
+    ),
     check(
       'hotel_links_booking_url_check',
       sql`${t.bookingUrl} like 'https://www.booking.com/hotel/%' and char_length(${t.bookingUrl}) <= 500`,

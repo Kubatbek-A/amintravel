@@ -435,6 +435,13 @@
       "when": 1795440000000,
       "tag": "0061_sales_one_question",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1795446175397,
+      "tag": "0062_page_rejected",
+      "breakpoints": true
     }
   ]
 }
