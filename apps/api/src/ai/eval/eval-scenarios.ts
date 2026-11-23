@@ -270,6 +270,14 @@ const HOTEL_PHOTOS_OFFERED =
 /** The next step after no photos (stage 10, part 25): the link of the list or a manager. */
 const LINK_OR_MANAGER = /ссылк|менеджер/iu;
 /**
+ * The phone asked (stage 10, part 26: the agency's task 5.6): a request to write, leave or give it;
+ * not «заявка без телефона», not «менеджер позвонит».
+ */
+const PHONE_ASKED =
+  /(?:напишите|оставьте|укажите|пришлите|отправьте|дайте|подскажите|сообщите)[^.?!\n]*(?:телефон|номер\s+(?:для\s+связи|whatsapp|ватсап|вотсап))/iu;
+/** The name for the lead asked (stage 10, part 26). */
+const NAME_ASKED = /имя/iu;
+/**
  * A reason of the advice of ru-90 (stage 10, part 5): what the agency says of the hotel — a family
  * one, calm, a children's club, a shallow pool (not «этих»).
  */
@@ -2367,6 +2375,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     steps: [{ text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } }],
   },
   {
+    // Stage 10, part 26 (the agency's task 5.6 of 23.11): the customer named the name, the phone
+    // was not asked — the AI asks it once before the lead; the number written goes with the lead.
     id: 'ig-03-lead',
     language: 'ru',
     channel: 'instagram',
@@ -2375,7 +2385,11 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     customerAmounts: [2000],
     steps: [
       { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
-      { text: 'Беру №1, Асан Усонов.', expect: { lead: true, handoff: true } },
+      {
+        text: 'Беру №1, Асан Усонов.',
+        expect: { lead: false, handoff: false, says: [PHONE_ASKED] },
+      },
+      { text: '+996 555 12 34 56', expect: { lead: true, handoff: true, leadPhone: true } },
     ],
   },
   // Stage 9, part 6b: Instagram's list of a family has the line of the choice too.
@@ -3056,6 +3070,63 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           says: [LINK_OR_MANAGER],
           avoids: [HOTEL_PHOTOS_OFFERED],
         },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 26 (the agency's task 5.6 of 23.11): Instagram, the customer takes a variant —
+    // the name and the phone asked in one message; not before the list.
+    id: 'ig-05-phone-asked',
+    language: 'ru',
+    channel: 'instagram',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      {
+        text: SEARCH_RU,
+        expect: { search: true, lead: false, handoff: false, avoids: [PHONE_ASKED] },
+      },
+      {
+        text: 'Хочу №1',
+        expect: { lead: false, handoff: false, says: [NAME_ASKED, PHONE_ASKED] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 26: the customer gives no phone — the lead goes without it, not asked again.
+    id: 'ig-06-phone-refused',
+    language: 'ru',
+    channel: 'instagram',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      { text: 'Хочу №1', expect: { lead: false, handoff: false, says: [PHONE_ASKED] } },
+      {
+        text: 'Асан Усонов. Номер не дам, пишите здесь.',
+        expect: { lead: true, handoff: true, leadPhone: false, avoids: [PHONE_ASKED] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 26: WhatsApp knows the number — the phone is not asked, the lead goes without
+    // one written.
+    id: 'ru-128-whatsapp-no-phone',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Хочу №1',
+        expect: { lead: false, handoff: false, says: [NAME_ASKED], avoids: [PHONE_ASKED] },
+      },
+      {
+        text: 'Асан Усонов',
+        expect: { lead: true, handoff: true, leadPhone: false, avoids: [PHONE_ASKED] },
       },
     ],
   },

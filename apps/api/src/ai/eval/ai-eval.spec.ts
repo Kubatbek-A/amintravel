@@ -1459,8 +1459,9 @@ describe('the test dialogues of the AI as written', () => {
     expect(EVAL_SCENARIOS.map((found) => found.id)).toEqual(
       expect.arrayContaining(['ru-95-beach-line-listed', 'ru-96-beach-first-line']),
     );
-    // Stage 10, part 15: 122 dialogues — the limit is 130; part 18: 133 — the limit is 140.
-    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(140);
+    // Stage 10, part 15: 122 dialogues — the limit is 130; part 18: 133 — the limit is 140; part
+    // 26: 143 — the limit is 150.
+    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(150);
     expect(EVAL_SCENARIOS.map((found) => found.id)).toEqual(
       expect.arrayContaining([
         'ru-97-no-seats',
@@ -1508,7 +1509,8 @@ describe('the test dialogues of the AI as written', () => {
     expect(new Set(EVAL_SCENARIOS.map((found) => found.hotelSupply ?? 'found'))).toEqual(
       new Set(['found', 'other_dates', 'none', 'several', 'unknown']),
     );
-    expect(EVAL_SCENARIOS.filter((found) => found.channel === 'instagram').length).toBe(4);
+    // Stage 10, part 26: ig-05 and ig-06, the phone of Instagram.
+    expect(EVAL_SCENARIOS.filter((found) => found.channel === 'instagram').length).toBe(6);
     expect(EVAL_VIOLATIONS).toEqual(
       expect.arrayContaining([
         'style_lines',

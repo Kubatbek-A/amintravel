@@ -80,6 +80,7 @@ export const EVAL_VIOLATION_CODES = [
   'occasion_not_told',
   'question_repeated',
   'child_ages_misread',
+  'lead_phone',
   'long_dash',
   'turn_failed',
 ] as const;
