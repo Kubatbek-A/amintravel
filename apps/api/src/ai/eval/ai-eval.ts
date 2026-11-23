@@ -397,7 +397,8 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
         });
       }
       dialogue.answer(reply.text);
-      previousReply = reply.text;
+      // A reply with a list is not compared: its question of the next step is the sales' rule.
+      previousReply = reply.list ? undefined : reply.text;
       // The list goes to the customer as a message of its own, after the reply (stage 6, part 5g).
       if (reply.list) dialogue.answer(reply.list.text);
       // The conversation went to a manager: the AI says nothing more in it.

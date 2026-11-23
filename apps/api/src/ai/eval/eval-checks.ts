@@ -59,8 +59,8 @@ import type { CustomerLanguage } from '../ai-context.js';
  * the customer's budget (by its words) where the step must not; `levels_missing` — the list of the
  * turn lacks an offer of a level of price (`price_level` of the tool's offers) where the step
  * needs all three. Stage 10, part 22: `question_repeated` — a question of the reply is the one the
- * previous reply of the AI asked (questionRepeated; a turn with a list is not checked), in every
- * dialogue; `child_ages_misread` — a child of the last `search_tours` of the turn is not of the
+ * previous reply of the AI asked (questionRepeated; a turn with a list or a call of a tool, or
+ * after a turn with a list, is not checked), in every dialogue; `child_ages_misread` — a child of the last `search_tours` of the turn is not of the
  * age the step needs (the rule of the sales: «до 12 лет», «не знаю» — 11 each).
  */
 export const EVAL_VIOLATIONS = [
@@ -737,6 +737,7 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   if (
     check.previousReply !== undefined &&
     (turn.list ?? null) === null &&
+    turn.calls.length === 0 &&
     questionRepeated(turn.reply, check.previousReply)
   ) {
     found.add('question_repeated');

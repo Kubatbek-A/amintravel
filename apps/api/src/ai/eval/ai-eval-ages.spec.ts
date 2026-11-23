@@ -91,9 +91,19 @@ describe('a question asked again in the next reply (stage 10, part 22)', () => {
       check({ previousReply: 'Какой вариант вам больше нравится?' }),
     );
 
+    const withCall = turnViolations(
+      {
+        reply: 'Оформить заявку на №2?',
+        calls: [{ name: 'get_offer_details', input: { offer: '№2' }, output: { status: 'ok' } }],
+        handoff: false,
+      },
+      check({ previousReply: 'Рассказать подробнее про №2 или оформить заявку?' }),
+    );
+
     expect(again.scenarios[0]!.violations).toEqual(['question_repeated']);
     expect(other.scenarios[0]!.violations).toEqual([]);
     expect(withList).not.toContain('question_repeated');
+    expect(withCall).not.toContain('question_repeated');
   });
 });
 

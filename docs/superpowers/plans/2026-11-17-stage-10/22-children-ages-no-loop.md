@@ -16,8 +16,8 @@
 | `AI_RULES` | «состав (взрослые и возраст детей)» | Ссылка: «…; возраст назван неточно или клиент его не знает — допущение по тексту «Как продавать», не переспрашивай» (+104 знака) |
 | `search_tours.children_ages` | «Возраст каждого ребёнка, полных лет; пустой список — без детей» | + «; неточный возраст — бери допущение по правилу продаж» |
 | `create_lead` | `offer`, `list`, `customer_name`, `accepted_price` | + `children_ages_assumed` (массив возрастов или null, последним полем); `AiLeads` пишет в заметку заявки «Возраст детей не уточнён, посчитано как 11 лет.» (первой строкой, перед строками номеров) |
-| «Сведения хода» | — | Два ответа AI подряд и больше с вопросом и без подборки (сообщения клиента между ними не в счёт; список «№1 …», ответ без «?», сообщение менеджера ряд обрывают): «- Твоих ответов подряд с вопросом и без подборки: N; последний вопрос — «…». Тот же вопрос снова не задавай: ответ клиента неточный или «не знаю» — возьми допущение по тексту «Как продавать», скажи о нём одной строкой и ищи.» |
-| `ai-eval` | — | Нарушения `question_repeated` (строка с «?» ответа делит с вопросом прошлого ответа AI две основы слов и больше — не меньше половины меньшего; ход со списком не проверяется) — во всех диалогах; `child_ages_misread` (`childAges`: все дети последнего `search_tours` хода этого возраста). Диалоги `ru-121-children-ages-loop` (диалог владельца), `ru-122-children-ages-unknown`, `ru-123-dont-know-dates` |
+| «Сведения хода» | — | Два ответа AI подряд и больше с вопросом и без подборки (сообщения клиента между ними не в счёт; список «№1 …», ответ без «?», сообщение менеджера ряд обрывают): «- Твоих ответов подряд с вопросом и без подборки: N; последний вопрос — «…». Тот же вопрос снова не задавай: ответ клиента неточный или «не знаю» — возьми допущение по тексту «Как продавать», скажи о нём одной строкой и ищи.»; только пока подборок не было (после подборки ответы о варианте кончаются вопросом о заявке) |
+| `ai-eval` | — | Нарушения `question_repeated` (строка с «?» ответа делит с вопросом прошлого ответа AI две основы слов и больше — не меньше половины меньшего; ход со списком или с вызовом инструмента и ход после подборки не проверяются) — во всех диалогах; `child_ages_misread` (`childAges`: все дети последнего `search_tours` хода этого возраста). Диалоги `ru-121-children-ages-loop` (диалог владельца), `ru-122-children-ages-unknown`, `ru-123-dont-know-dates` |
 
 **Не меняется.** Поиск и отбор (`children_ages` — те же целые числа), список клиента, цены; `find_hotel_tours` (его `children_ages` без описания — правило продаж действует и там); тестовый чат (его `create_lead` имитируется, заметки нет — поле принимается и не используется).
 
@@ -26,7 +26,7 @@
 1. Строку из задания «Посчитала для детей 11 лет. Напишите точный возраст - пересчитаю, цена может быть ниже» правило просит писать **двумя строками**: правило стиля — одно предложение в строке (`style_lines` в `ai-eval`).
 2. «Возраст детей не назван совсем» — спросить один раз (вместе с остальными вопросами); допущение — когда ответ неточный или «не знаю». Так `ru-122` проверяет и вопрос, и допущение.
 3. Возраст-допущение модель передаёт в `create_lead` сама (`children_ages_assumed`): код не видит, откуда взялся возраст поиска. Поле обязательное (строгий режим), `null` — возраст назван.
-4. Строка «Сведений хода» считается по истории (без чтения вызовов инструментов): ответ с «?» без списка после него — «без результата». Порог — два ответа подряд (задание: «при двух подряд»).
+4. Строка «Сведений хода» считается по истории (без чтения вызовов инструментов): ответ с «?» без списка после него — «без результата». Порог — два ответа подряд (задание: «при двух подряд»). Строка даётся, только пока подборок не было: после подборки ответы о варианте по правилу 0058 кончаются вопросом о заявке, а «ищи» запустил бы лишний поиск.
 5. `question_repeated` — по основам слов (первые 5 букв слов от 3 букв, без «как…», «сколько», «подскажите», «пожалуйста», «вам/вас» и т. п.): «Сколько лет каждому ребёнку?» и «Подскажите возраст каждого ребёнка?» — повтор; «Сколько взрослых едет?» и «На сколько ночей?» — нет.
 
 ## Global Constraints
@@ -1203,7 +1203,7 @@ export const SALES_FLEXIBILITY = `Один вопрос — один раз (д�
 — Возраст назван неточно или клиент его не знает — поставь возраст сам и не переспрашивай: поиску нужен возраст каждого ребёнка числом.
 — «До 12 лет», «школьники», «не знаю» — 11 лет каждому: это старшая детская категория, и цена не окажется ниже настоящей.
 — «Маленькие», «дошкольники» — 5 лет; «младенец», «до 2 лет» — 1 год.
-— «Подростки» без возраста — взрослые: с 12 лет по правилам турфирмы ребёнок считается взрослым.
+— «Подростки» без возраста — считай их взрослыми в номере родителей: цена не окажется ниже настоящей.
 — Возраст взят допущением — в ответе со списком напиши об этом двумя строками: «Посчитала для детей 11 лет.» и «Напишите точный возраст — пересчитаю, цена может быть ниже.» (возраст — тот, что взят).
 — Клиент потом назвал точный возраст — ищи заново с ним.
 — Заявка по поиску с таким возрастом — передай этот возраст create_lead в children_ages_assumed.`;
@@ -1243,7 +1243,7 @@ SELECT "content" || E'\n\n' || $prompt$Один вопрос — один раз
 — Возраст назван неточно или клиент его не знает — поставь возраст сам и не переспрашивай: поиску нужен возраст каждого ребёнка числом.
 — «До 12 лет», «школьники», «не знаю» — 11 лет каждому: это старшая детская категория, и цена не окажется ниже настоящей.
 — «Маленькие», «дошкольники» — 5 лет; «младенец», «до 2 лет» — 1 год.
-— «Подростки» без возраста — взрослые: с 12 лет по правилам турфирмы ребёнок считается взрослым.
+— «Подростки» без возраста — считай их взрослыми в номере родителей: цена не окажется ниже настоящей.
 — Возраст взят допущением — в ответе со списком напиши об этом двумя строками: «Посчитала для детей 11 лет.» и «Напишите точный возраст — пересчитаю, цена может быть ниже.» (возраст — тот, что взят).
 — Клиент потом назвал точный возраст — ищи заново с ним.
 — Заявка по поиску с таким возрастом — передай этот возраст create_lead в children_ages_assumed.$prompt$ AS "content"
@@ -1388,6 +1388,17 @@ describe('the questions the AI asked in a row (stage 10, part 22)', () => {
     }
   });
 
+  it('says nothing once a list was shown: the replies of the details end with a question of the lead', () => {
+    const turn = assembleContext({
+      ...SOURCE,
+      aiReplied: true,
+      history: LOOP,
+      offers: [shown(1, 1, 1, false)],
+    }).input.at(-1)!.content as string;
+
+    expect(turn).not.toContain('ответов подряд');
+  });
+
   it('cuts a long question it quotes', () => {
     const long = `${'Подскажите, '.repeat(20)}сколько лет детям?`;
     const line = turnOf([LOOP[0]!, message('m4', 'ai', long, 4), ...LOOP.slice(2)])
@@ -1425,7 +1436,7 @@ Expected: падают два новых теста — «tells the model of two
 
 ```ts
     ...undeliveredLine(source.undeliveredList),
-    ...questionsLine(history),
+    ...(offers.length === 0 ? questionsLine(history) : []),
     ...(greeting === undefined ? [] : [GREETING_LANGUAGE, '', greeting.content]),
 ```
 
@@ -1476,7 +1487,9 @@ function questionsInARow(history: readonly HistoryMessage[]): { count: number; l
 
 /**
  * The line of the questions asked in a row without a list (stage 10, part 22): a fact of the turn
- * — the rule of the guess is the sales' (migration 0061); none below QUESTIONS_IN_A_ROW.
+ * — the rule of the guess is the sales' (migration 0061); none below QUESTIONS_IN_A_ROW, and none
+ * once a list was shown (assembleContext): the replies of the details of an offer end with a
+ * question of the lead, and «ищи» would start a search nobody asked for.
  */
 function questionsLine(history: readonly HistoryMessage[]): string[] {
   const { count, last } = questionsInARow(history);
@@ -1626,6 +1639,14 @@ describe('a question asked again in the next reply (stage 10, part 22)', () => {
       [TWO_STEPS],
       ['Сколько лет каждому ребёнку?', 'Когда планируете вылет?'],
     );
+    const withCall = turnViolations(
+      {
+        reply: 'Оформить заявку на №2?',
+        calls: [{ name: 'get_offer_details', input: { offer: '№2' }, output: { status: 'ok' } }],
+        handoff: false,
+      },
+      check({ previousReply: 'Рассказать подробнее про №2 или оформить заявку?' }),
+    );
     const withList = turnViolations(
       {
         reply: 'Какой вариант вам ближе?',
@@ -1639,6 +1660,7 @@ describe('a question asked again in the next reply (stage 10, part 22)', () => {
     expect(again.scenarios[0]!.violations).toEqual(['question_repeated']);
     expect(other.scenarios[0]!.violations).toEqual([]);
     expect(withList).not.toContain('question_repeated');
+    expect(withCall).not.toContain('question_repeated');
   });
 });
 
@@ -1723,8 +1745,8 @@ Expected: падают все четыре теста — `TypeError: questionRe
 ```ts
  * turn lacks an offer of a level of price (`price_level` of the tool's offers) where the step
  * needs all three. Stage 10, part 22: `question_repeated` — a question of the reply is the one the
- * previous reply of the AI asked (questionRepeated; a turn with a list is not checked), in every
- * dialogue; `child_ages_misread` — a child of the last `search_tours` of the turn is not of the
+ * previous reply of the AI asked (questionRepeated; a turn with a list or a call of a tool, or
+ * after a turn with a list, is not checked), in every dialogue; `child_ages_misread` — a child of the last `search_tours` of the turn is not of the
  * age the step needs (the rule of the sales: «до 12 лет», «не знаю» — 11 each).
  */
 ```
@@ -1871,6 +1893,7 @@ const made = (call: EvalToolCall): boolean =>
   if (
     check.previousReply !== undefined &&
     (turn.list ?? null) === null &&
+    turn.calls.length === 0 &&
     questionRepeated(turn.reply, check.previousReply)
   ) {
     found.add('question_repeated');
@@ -1935,7 +1958,8 @@ const made = (call: EvalToolCall): boolean =>
 
 ```ts
       dialogue.answer(reply.text);
-      previousReply = reply.text;
+      // A reply with a list is not compared: its question of the next step is the sales' rule.
+      previousReply = reply.list ? undefined : reply.text;
 ```
 
 #### Правка `apps/api/src/ai/eval/eval-scenarios.ts`

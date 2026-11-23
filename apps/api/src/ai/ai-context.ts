@@ -716,7 +716,7 @@ export function assembleContext(source: ContextSource): AiContext {
       : []),
     ...stoppedLine(source.stoppedDestinations),
     ...undeliveredLine(source.undeliveredList),
-    ...questionsLine(history),
+    ...(offers.length === 0 ? questionsLine(history) : []),
     ...(greeting === undefined ? [] : [GREETING_LANGUAGE, '', greeting.content]),
   ];
   input.push({ role: 'developer', content: turn.join('\n') });
@@ -837,7 +837,9 @@ function questionsInARow(history: readonly HistoryMessage[]): { count: number; l
 
 /**
  * The line of the questions asked in a row without a list (stage 10, part 22): a fact of the turn
- * — the rule of the guess is the sales' (migration 0061); none below QUESTIONS_IN_A_ROW.
+ * — the rule of the guess is the sales' (migration 0061); none below QUESTIONS_IN_A_ROW, and none
+ * once a list was shown (assembleContext): the replies of the details of an offer end with a
+ * question of the lead, and «ищи» would start a search nobody asked for.
  */
 function questionsLine(history: readonly HistoryMessage[]): string[] {
   const { count, last } = questionsInARow(history);

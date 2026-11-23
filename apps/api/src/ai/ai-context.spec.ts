@@ -622,6 +622,17 @@ describe('the questions the AI asked in a row (stage 10, part 22)', () => {
     }
   });
 
+  it('says nothing once a list was shown: the replies of the details end with a question of the lead', () => {
+    const turn = assembleContext({
+      ...SOURCE,
+      aiReplied: true,
+      history: LOOP,
+      offers: [shown(1, 1, 1, false)],
+    }).input.at(-1)!.content as string;
+
+    expect(turn).not.toContain('ответов подряд');
+  });
+
   it('cuts a long question it quotes', () => {
     const long = `${'Подскажите, '.repeat(20)}сколько лет детям?`;
     const line = turnOf([LOOP[0]!, message('m4', 'ai', long, 4), ...LOOP.slice(2)])
