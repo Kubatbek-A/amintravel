@@ -12,6 +12,7 @@ import {
   PROMPT_ADDITIONS,
   ROLE_ADDITION,
   SALES_ADDITION,
+  SALES_DATES_AIRLINE,
   SALES_FLEXIBILITY,
   SALES_NO_BUDGET,
   STYLE_ADDITION,
@@ -32,6 +33,10 @@ const MIGRATION_0059 = readFileSync(
 );
 const MIGRATION_0061 = readFileSync(
   join(import.meta.dirname, '../../drizzle/0061_sales_one_question.sql'),
+  'utf8',
+);
+const MIGRATION_0063 = readFileSync(
+  join(import.meta.dirname, '../../drizzle/0063_sales_dates_airline.sql'),
   'utf8',
 );
 /** The block of `system.sales` as migration 0058 added it (stage 10, part 12); 0059 changed it. */
@@ -198,6 +203,33 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
       'состав (взрослые и возраст детей; возраст назван неточно или клиент его не знает — допущение по тексту «Как продавать», не переспрашивай)',
     );
     expect(AI_RULES).not.toContain('11 лет');
+  });
+
+  it('adds «Даты и авиакомпания списка» to the sales by migration 0063, word for word (stage 10, part 24)', () => {
+    const [first] = SALES_DATES_AIRLINE.split('\n');
+    expect(quotedIn(MIGRATION_0063)).toEqual([SALES_DATES_AIRLINE, first]);
+    for (const line of SALES_DATES_AIRLINE.split('\n').slice(1)) {
+      expect(line.startsWith('— ')).toBe(true);
+    }
+    // A block of its own: no block before has its first line.
+    for (const block of [
+      SALES_ADDITION,
+      STYLE_ADDITION,
+      ROLE_ADDITION,
+      HANDOFF_PROMPT,
+      SALES_FLEXIBILITY,
+    ]) {
+      expect(block).not.toContain(first);
+    }
+    expect(SALES_DATES_AIRLINE).toContain(
+      '— Не пиши «только на эту дату» и «других дат нет», если поля dates нет или в нём больше одной даты.',
+    );
+    expect(SALES_DATES_AIRLINE).toContain('dates_room');
+    expect(SALES_DATES_AIRLINE).toContain('она уже в шапке списка: в ответе её не повторяй');
+    expect(SALES_DATES_AIRLINE).toContain('ответь сразу про все варианты списка');
+    // AI_RULES keeps the facts of the fields only (the owner, 2026-11-23: the manner — by the prompts).
+    expect(AI_RULES).not.toContain('только на эту дату');
+    expect(AI_RULES).not.toContain('dates_room');
   });
 
   it('puts the prompt of the handoff after the sales, before the style', () => {

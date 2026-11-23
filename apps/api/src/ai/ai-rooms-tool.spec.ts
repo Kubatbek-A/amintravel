@@ -89,11 +89,22 @@ const SEARCH = {
   occasion: null,
 };
 
+/** What the tools have besides (stage 10, part 24). */
+interface More {
+  /** SearchService.nearDates. */
+  nearDates?: ConstructorParameters<typeof AiTools>[0]['nearDates'];
+  /** OfferContents.listFlights. */
+  listFlights?: NonNullable<ConstructorParameters<typeof AiTools>[13]>['listFlights'];
+  /** The direction each search found (stage 10, part 3). */
+  direction?: string;
+}
+
 /**
  * The tools over OFFERS; `failing` — the search of that many adults fails at every supplier;
- * `lead` — what AiLeads answers (stage 10, part 18).
+ * `lead` — what AiLeads answers (stage 10, part 18); `more` — the dates, the flights and the
+ * direction (stage 10, part 24).
  */
-function world(failing?: number, lead?: AiLeadOutcome) {
+function world(failing?: number, lead?: AiLeadOutcome, more: More = {}) {
   const asked: SearchQuery[] = [];
   const scopes: unknown[] = [];
   // The searches running at once, and the most of them (stage 10, part 18: one at a time).
@@ -127,6 +138,7 @@ function world(failing?: number, lead?: AiLeadOutcome) {
           : [],
       total: offers.length,
       offers: offers.map((offer) => toOfferSummary(offer)),
+      ...(more.direction === undefined ? {} : { direction: more.direction }),
     };
   };
   const tools = new AiTools(
@@ -152,6 +164,7 @@ function world(failing?: number, lead?: AiLeadOutcome) {
         }));
         return Promise.resolve(listed);
       },
+      ...(more.nearDates === undefined ? {} : { nearDates: more.nearDates }),
     },
     { options: unused },
     {
@@ -183,6 +196,17 @@ function world(failing?: number, lead?: AiLeadOutcome) {
     settings,
     { create: () => (lead === undefined ? unused() : Promise.resolve(lead)) },
     { active: () => Promise.resolve(new Map()) },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    {
+      forOffer: unused,
+      ...(more.listFlights === undefined ? {} : { listFlights: more.listFlights }),
+    },
   );
   return { tools, asked, scopes, listed: () => listed, most: () => most };
 }
@@ -473,5 +497,99 @@ describe('search_tours of a group in up to five rooms (stage 10, part 18)', () =
       same_rooms: 3,
       total_all_rooms: formatMoney(2_700, 'USD'),
     });
+  });
+});
+
+describe('the dates, the flights and the head of a search of several rooms (stage 10, part 24)', () => {
+  const TWO = { adults: 2, children_ages: [] };
+  const SIX = { ...SEARCH, adults: 6, rooms: [TWO, TWO, TWO] };
+  const row = (checkIn: string, price: number) => ({
+    checkIn,
+    nights: 7,
+    price,
+    currency: 'USD',
+    priceKgs: null,
+  });
+
+  it('gives the dates of the window of the first room — the price of one room — and asks the flights of the list', async () => {
+    const near: { adults: number; reserve: number | undefined }[] = [];
+    const asked: boolean[] = [];
+    const { tools } = world(undefined, undefined, {
+      nearDates: (query, _searched, ask) => {
+        near.push({ adults: query.adults, reserve: ask.reserve });
+        return Promise.resolve({
+          rows: [row('2026-12-01', 950), row('2026-12-05', 900), row('2026-12-08', 990)],
+          requests: 1,
+        });
+      },
+      listFlights: (_offers, _waitMs, options) => {
+        asked.push(options.ask);
+        return Promise.resolve(undefined);
+      },
+    });
+
+    const result = await tools.call('search_tours', JSON.stringify(SIX), context);
+
+    expect(near).toEqual([{ adults: 2, reserve: 1 }]);
+    expect(result.output).toMatchObject({
+      status: 'found',
+      rooms: 3,
+      dates: [
+        `2026-12-01: от ${formatMoney(950, 'USD')}`,
+        `2026-12-05: от ${formatMoney(900, 'USD')}`,
+        `2026-12-08: от ${formatMoney(990, 'USD')}`,
+      ],
+      cheapest_dates: [
+        { check_in: '2026-12-05', price: formatMoney(900, 'USD') },
+        { check_in: '2026-12-01', price: formatMoney(950, 'USD') },
+        { check_in: '2026-12-08', price: formatMoney(990, 'USD') },
+      ],
+      dates_room: '2 взрослых',
+    });
+    expect(asked).toEqual([true]);
+  });
+
+  it('lists the rooms when the request of the dates fails', async () => {
+    const { tools } = world(undefined, undefined, {
+      nearDates: () => Promise.reject(new Error('down')),
+    });
+
+    const result = await tools.call('search_tours', JSON.stringify(SIX), context);
+
+    expect(result.output).toMatchObject({ status: 'found', rooms: 3 });
+    expect(result.list?.text).toContain('Бишкека');
+  });
+
+  it('gives no dates over the New Year', async () => {
+    const near: number[] = [];
+    const { tools } = world(undefined, undefined, {
+      nearDates: (query) => {
+        near.push(query.adults);
+        return Promise.resolve({ rows: [row('2026-12-01', 950)], requests: 1 });
+      },
+    });
+
+    const result = await tools.call(
+      'search_tours',
+      JSON.stringify({ ...SIX, new_year: true }),
+      context,
+    );
+
+    expect(result.output).toMatchObject({ status: 'found' });
+    expect(result.output).not.toHaveProperty('dates');
+    expect(result.output).not.toHaveProperty('dates_room');
+    expect(near).toEqual([]);
+  });
+
+  it('heads the list with the customer’s destination when the direction found is no place in Russian letters', async () => {
+    const { tools } = world(undefined, undefined, { direction: 'о. Хайнань' });
+
+    const result = await tools.call(
+      'search_tours',
+      JSON.stringify({ ...SIX, country: 'Китай', destination: 'Хайнань' }),
+      context,
+    );
+
+    expect(result.list?.text.split('\n')[1]).toBe('Хайнань из Бишкека');
   });
 });

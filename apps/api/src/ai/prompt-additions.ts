@@ -102,3 +102,18 @@ export const SALES_FLEXIBILITY = `Один вопрос — один раз (д�
 — Возраст взят допущением — в ответе со списком напиши об этом двумя строками: «Посчитала для детей 11 лет.» и «Напишите точный возраст — пересчитаю, цена может быть ниже.» (возраст — тот, что взят).
 — Клиент потом назвал точный возраст — ищи заново с ним.
 — Заявка по поиску с таким возрастом — передай этот возраст create_lead в children_ages_assumed.`;
+
+/**
+ * Added to `system.sales` by migration 0063 (stage 10, part 24; the agency's tasks 3 and 8 of
+ * 23.11: «в январе только 27-е» while `dates` had four dates; the airline asked of one variant,
+ * then «у остальных тоже»; the owner: the manner — by the prompts): the dates of `dates` named, not
+ * «only this date»; `dates_room` — of one room; the airline of the head not repeated, the airline
+ * asked — of every variant. The text of the migration, word for word (prompt-additions.spec.ts).
+ */
+export const SALES_DATES_AIRLINE = `Даты и авиакомпания списка (дополнение к правилам выше).
+— Не пиши «только на эту дату» и «других дат нет», если поля dates нет или в нём больше одной даты.
+— Список на одну дату, а в dates есть другие — назови дату списка и одной строкой другие даты из dates с ценой «от».
+— Есть dates_room — цены dates за один номер этого состава: так и скажи.
+— У всех вариантов списка одна airline — она уже в шапке списка: в ответе её не повторяй.
+— Клиент спросил об авиакомпании — ответь сразу про все варианты списка по их airline, а не про один.
+— У варианта airline null — скажи, что его авиакомпанию подтвердит менеджер.`;

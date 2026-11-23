@@ -1,0 +1,202 @@
+import type { OfferFlights } from '../search/offer-contents.js';
+import { plain, supplierCase } from './ai-format.js';
+
+/*
+ * The airlines of the tours (stage 10, part 24: the agency's task 8 of 23.11 — the tour «AE: Шарджа
+ * из Бишкека (Air Arabia)» names its airline in brackets without a tag, and the list had none). A
+ * name in such brackets is an airline only when it is a known one: of KNOWN_AIRLINES, or the
+ * beginning of a name the flights of a supplier gave in this process (rememberAirlines) — a resort
+ * or a note in brackets («(Кемер)», «(раннее заселение)») is not one. The airline of a flight is
+ * named as the customer reads it: the known name it begins with («AIR ARABIA PJSC SHARJAH» — Air
+ * Arabia). The names remembered live in the memory of the process: after a restart KNOWN_AIRLINES
+ * holds alone.
+ */
+
+/** The airlines the tours of the agency fly, as the customer reads them. */
+export const KNOWN_AIRLINES: readonly string[] = [
+  'Air Arabia',
+  'Air Arabia Abu Dhabi',
+  'Flydubai',
+  'Emirates',
+  'Etihad Airways',
+  'Qatar Airways',
+  'Saudia',
+  'Flynas',
+  'Gulf Air',
+  'Oman Air',
+  'SalamAir',
+  'Jazeera Airways',
+  'Kuwait Airways',
+  'Air Astana',
+  'FlyArystan',
+  'SCAT',
+  'Qazaq Air',
+  'Air Manas',
+  'Avia Traffic Company',
+  'Aero Nomad',
+  'TezJet',
+  'Asman Airlines',
+  'Uzbekistan Airways',
+  'Somon Air',
+  'Belavia',
+  'Turkish Airlines',
+  'Pegasus Airlines',
+  'AJet',
+  'SunExpress',
+  'Corendon Airlines',
+  'Southwind Airlines',
+  'Aeroflot',
+  'Rossiya',
+  'S7 Airlines',
+  'Ural Airlines',
+  'Pobeda',
+  'Red Wings',
+  'Nordwind',
+  'Azur Air',
+  'Royal Flight',
+  'Yamal',
+  'iFly',
+  'China Southern Airlines',
+  'China Eastern Airlines',
+  'Air China',
+  'Hainan Airlines',
+  'Sichuan Airlines',
+  'Xiamen Airlines',
+  'Shenzhen Airlines',
+  'Vietnam Airlines',
+  'VietJet Air',
+  'Bamboo Airways',
+  'Thai Airways',
+  'Thai AirAsia',
+  'AirAsia',
+  'Thai Lion Air',
+  'Bangkok Airways',
+  'SriLankan Airlines',
+  'IndiGo',
+  'Air India',
+  'Egyptair',
+  'Air Cairo',
+  'Nesma Airlines',
+  'Wizz Air',
+  'Korean Air',
+  'Malaysia Airlines',
+  'Singapore Airlines',
+];
+
+/**
+ * The short names of KNOWN_AIRLINES (shortOf) that are places — «(Hainan)», «(Bangkok)» in the
+ * brackets of a tour are a resort or a region, not Hainan Airlines or Bangkok Airways.
+ */
+const PLACE_WORDS: ReadonlySet<string> = new Set([
+  'hainan',
+  'sichuan',
+  'xiamen',
+  'shenzhen',
+  'vietnam',
+  'thai',
+  'bangkok',
+  'malaysia',
+  'singapore',
+  'kuwait',
+  'qatar',
+  'uzbekistan',
+  'ural',
+  'asman',
+]);
+
+/** The names of the flights remembered at most; the oldest is forgotten first. */
+const REMEMBERED_MAX = 300;
+/** A name of brackets shorter than this (its letters) is not compared with those remembered. */
+const REMEMBERED_MIN_LETTERS = 4;
+/** The words of the names of the airlines of the flights read (wordsOf). */
+const remembered = new Set<string>();
+
+/** «AIR ARABIA PJSC, Sharjah» → «air arabia pjsc sharjah». */
+const wordsOf = (name: string): string =>
+  (name.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ');
+/** The words without the spaces: «Fly Arystan» is FlyArystan. */
+const squashed = (words: string): string => words.replace(/ /gu, '');
+/** A known name without «Airlines» or «Airways» at its end: «Pegasus» is Pegasus Airlines. */
+const shortOf = (words: string): string => words.replace(/ (?:airlines|airways)$/u, '');
+/** A name of brackets as the customer reads it: a short name of capitals is its own («SCAT»). */
+const ownName = (name: string): string => (/^[A-Z]{2,5}$/u.test(name) ? name : supplierCase(name));
+
+/**
+ * The airline a name of brackets of a tour is (stage 10, part 24): the known one it names, else
+ * itself when it begins a name the flights gave; undefined — not an airline.
+ */
+export function knownAirline(said: string): string | undefined {
+  const name = plain(said, 60);
+  const words = wordsOf(name);
+  if (words === '') return undefined;
+  const known = KNOWN_AIRLINES.find((one) => {
+    const own = wordsOf(one);
+    const short = shortOf(own);
+    const keys = short === own || PLACE_WORDS.has(short) ? [own] : [own, short];
+    return keys.some((key) => squashed(key) === squashed(words));
+  });
+  if (known !== undefined) return known;
+  if (squashed(words).length < REMEMBERED_MIN_LETTERS) return undefined;
+  for (const one of remembered) {
+    // One word only by the whole name: «(Almaty)» is not ALMATY AVIA.
+    if (one === words || (words.includes(' ') && one.startsWith(`${words} `))) {
+      return ownName(name);
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The airline of a flight as the customer reads it: the longest known name it begins with
+ * («AIR ARABIA PJSC SHARJAH» — Air Arabia), else its own in normal case; undefined — none.
+ */
+export function flightAirline(name: string | null | undefined): string | undefined {
+  const said = plain(name ?? '', 60);
+  const words = wordsOf(said);
+  if (words === '') return undefined;
+  let best: string | undefined;
+  for (const one of KNOWN_AIRLINES) {
+    const own = wordsOf(one);
+    const begins = words === own || words.startsWith(`${own} `);
+    if (begins && (best === undefined || one.length > best.length)) best = one;
+  }
+  return best ?? supplierCase(said);
+}
+
+/**
+ * The one airline of the flights there of a tour (stage 10, part 24): of its flights, else of the
+ * flights of the day it flies one of; undefined — none, a flight of no airline, or two airlines.
+ */
+export function flightsAirline(
+  flights: Pick<OfferFlights, 'there' | 'thereOptions'>,
+): string | undefined {
+  const names = (flights.there ?? flights.thereOptions ?? []).map((leg) =>
+    flightAirline(leg.airline),
+  );
+  if (names.length === 0 || names.some((one) => one === undefined)) return undefined;
+  return new Set(names).size === 1 ? names[0] : undefined;
+}
+
+/** Remembers the names of the airlines of the flights read (knownAirline compares with them). */
+export function rememberAirlines(
+  flights: Pick<OfferFlights, 'there' | 'back' | 'thereOptions' | 'backOptions'>,
+): void {
+  const legs = [
+    ...(flights.there ?? []),
+    ...(flights.back ?? []),
+    ...(flights.thereOptions ?? []),
+    ...(flights.backOptions ?? []),
+  ];
+  for (const leg of legs) {
+    const words = wordsOf(plain(leg.airline ?? '', 60));
+    if (words === '' || remembered.has(words)) continue;
+    const oldest = remembered.values().next();
+    if (remembered.size >= REMEMBERED_MAX && oldest.done !== true) remembered.delete(oldest.value);
+    remembered.add(words);
+  }
+}
+
+/** Forgets the names remembered (the tests). */
+export function forgetAirlines(): void {
+  remembered.clear();
+}

@@ -373,6 +373,27 @@ describe('the list of the dates of one hotel (stage 9, part 1)', () => {
     expect(text).toContain('🍽️ питание — у каждого варианта своё');
     expect(text).not.toContain('🛏️');
   });
+
+  it('writes the airline in the line of each date when the tours differ (stage 10, part 24)', () => {
+    const text = offerListText({
+      kind: 'hotel_dates',
+      offers: [
+        WYNDHAM(1, '2027-01-12', 950),
+        WYNDHAM(2, '2027-01-14', 990, {
+          raw: { tour: 'AE: Шарджа из Бишкека (Air Arabia)', placement: 'DBL' },
+        }),
+      ],
+      links: new Map(),
+      place: null,
+      departure: 'Бишкек',
+    });
+
+    expect(text.split('\n')).toContain('✈️ авиаперелёт');
+    expect(text.split('\n').slice(-2)).toEqual([
+      '№1 12.01, ✈️ Flydubai — 7 ночей — 950 USD',
+      '№2 14.01, ✈️ Air Arabia — 7 ночей — 990 USD',
+    ]);
+  });
 });
 
 describe('the list of the offers in Instagram, whole (stage 9, part 3)', () => {
@@ -1076,5 +1097,64 @@ describe('the list of the variants of several rooms (stage 10, part 13)', () => 
       ].join('\n'),
     );
     expect(list?.text).toContain('Хайнань из Алматы, 4 взрослых');
+  });
+});
+
+describe('the airline of the list (stage 10, part 24: the agency’s task 8)', () => {
+  const sharjah = { tour: 'AE: Шарджа из Бишкека (Air Arabia)' };
+  const block = { tour: 'CN: Хайнань из Бишкека (BLOCK)' };
+
+  it('heads the list with the airline a tour names in brackets without a tag', () => {
+    const text = offerListText({
+      kind: 'hotels',
+      offers: [offer({ raw: sharjah }), { ...TIANZE, raw: sharjah }],
+      links: new Map(),
+      place: 'Дубай',
+      departure: 'Бишкек',
+    });
+
+    expect(text.split('\n')).toContain('✈️ авиаперелёт (Air Arabia)');
+    expect(text).not.toMatch(/^✈️ Air Arabia$/mu);
+  });
+
+  it('takes the airline of the flights read for a tour that names none: in the head for all, else under the offer', () => {
+    const offers = [offer({ raw: block }), { ...TIANZE, raw: block }];
+    const all = offerListText({
+      kind: 'hotels',
+      offers,
+      links: new Map(),
+      place: 'Хайнань',
+      departure: 'Бишкек',
+      airlines: { ssaw: 'Hainan Airlines', tianze: 'Hainan Airlines' },
+    });
+    const one = offerListText({
+      kind: 'hotels',
+      offers,
+      links: new Map(),
+      place: 'Хайнань',
+      departure: 'Бишкек',
+      airlines: { ssaw: 'Hainan Airlines' },
+    });
+
+    expect(all.split('\n')).toContain('✈️ авиаперелёт (Hainan Airlines)');
+    expect(one.split('\n')).toContain('✈️ авиаперелёт');
+    expect(one.match(/^✈️ Hainan Airlines$/gmu)).toHaveLength(1);
+  });
+
+  it('writes the airline of each hotel in Instagram when the tours differ', () => {
+    const list = offerList({
+      kind: 'hotels',
+      offers: [offer(), { ...TIANZE, raw: { tour: 'HN: Санья из Бишкека (BLOCK: SCAT)' } }],
+      links: LINKS,
+      place: 'Хайнань',
+      departure: 'Алматы',
+      channel: 'instagram',
+    })!;
+
+    expect(list.text).toContain(
+      '28.12, 8 ночей, питание на базе завтрака, Deluxe Twin bed Room, ✈️ Air Astana',
+    );
+    expect(list.text).toContain(', ✈️ SCAT\n');
+    expect(list.text).toContain('В стоимость входит: авиаперелёт, трансфер');
   });
 });

@@ -14,6 +14,7 @@ import {
   type ListFlights,
   type OfferContents,
 } from '../search/offer-contents.js';
+import type { AiSearchResults } from '../search/search.service.js';
 import { AI_RULES } from './ai-context.js';
 import { AiTools } from './ai-tools.js';
 import type { ShownOffer } from './conversation-offers.js';
@@ -394,5 +395,48 @@ describe('the other cities that sell the direction (stage 10, part 6)', () => {
     );
     expect(AI_RULES).toContain('(no_route — как сказано в его message)');
     expect(AI_RULES).not.toContain('other_departures, departures_with_route');
+  });
+});
+
+describe('the airline and the head of the list (stage 10, part 24: the agency’s tasks 8 and 3)', () => {
+  it('takes the airline of the flights read for the tour that names none: under its offers, and for the model', async () => {
+    const { tools } = toolsWith(resultsOf(2), LATE);
+
+    const result = await tools.call('search_tours', HAINAN, CONTEXT);
+
+    // The flights are of the tour of №1 and №2 (LATE): №3 has no airline known.
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers.map((offer) => offer['airline'])).toEqual(['Eval Air', 'Eval Air', null]);
+    const lines = result.list!.text.split('\n');
+    expect(lines).toContain('✈️ авиаперелёт');
+    expect(lines.filter((line) => line === '✈️ Eval Air')).toHaveLength(2);
+  });
+
+  it('heads a list of Dubai by the customer’s place when the direction found is in Latin — the arrival in Sharjah under each hotel, the airline of «(Air Arabia)» in the head', async () => {
+    const dubai = (offer: OfferSummary, at: number): ShownOffer => {
+      const one = shownOf(offer, at);
+      return {
+        ...one,
+        resortName: 'Jumeirah',
+        raw: { ...one.raw, tour: 'AE: Шарджа из Бишкека (Air Arabia)' },
+      };
+    };
+    const found: AiSearchResults = { ...resultsOf(2), direction: 'Dubai Region' };
+    const { tools } = toolsWith(found, undefined, undefined, dubai);
+
+    const result = await tools.call(
+      'search_tours',
+      JSON.stringify({ ...JSON.parse(HAINAN), country: 'ОАЭ', destination: 'Дубай' }),
+      CONTEXT,
+    );
+
+    const text = result.list!.text;
+    expect(text.split('\n')[1]).toBe('Дубай из Бишкека');
+    expect(text.split('\n')).toContain('✈️ авиаперелёт (Air Arabia)');
+    expect(text.match(/^✈️ прилёт в Шарджу$/gmu)).toHaveLength(3);
+    expect((result.output['offers'] as Record<string, unknown>[])[0]).toMatchObject({
+      airline: 'Air Arabia',
+      arrival: 'прилёт в Шарджу',
+    });
   });
 });

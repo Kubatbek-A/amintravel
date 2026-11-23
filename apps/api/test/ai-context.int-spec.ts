@@ -203,9 +203,9 @@ describe('the context of a turn', () => {
     expect(first!.promptVersions).toMatchObject({
       // Migration 0058 (stage 10, part 12): the rules of the manner and the sales in the prompts.
       'system.role': 3,
-      // Migrations 0051 (stage 9, part 3), 0056 (stage 10, part 9), 0058, 0059 (part 19) and 0061
-      // (part 22).
-      'system.sales': 7,
+      // Migrations 0051 (stage 9, part 3), 0056 (stage 10, part 9), 0058, 0059 (part 19), 0061
+      // (part 22) and 0063 (part 24).
+      'system.sales': 8,
       'system.handoff': 1,
       'system.style': 2,
       'system.channel.whatsapp': 4,
