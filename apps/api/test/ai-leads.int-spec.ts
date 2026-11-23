@@ -227,6 +227,22 @@ describe('the leads of the AI', () => {
     },
   );
 
+  it('writes in the note of the lead the children’s ages the AI took itself (stage 10, part 22)', async () => {
+    recheck = new FakeRecheck();
+    const { conversation } = await shownOffers(1);
+
+    await aiLeads().create({
+      conversationId: conversation.id,
+      offer: '№1',
+      customerName: 'Айгуль',
+      acceptedPrice: null,
+      assumedChildrenAges: [11, 11, 11, 11],
+    });
+
+    const [lead] = await leadsOf(conversation.id);
+    expect(lead!.note).toBe('Возраст детей не уточнён, посчитано как 11 лет.');
+  });
+
   it('makes a lead of an offer at the same price, with the phone of the channel and its first event', async () => {
     recheck = new FakeRecheck();
     recheck.newPrice = 1_001;

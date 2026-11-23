@@ -18,7 +18,7 @@ import {
 import { OfferRecheck } from '../search/offer-recheck.service.js';
 import { formatMoney } from './ai-format.js';
 import { ConversationOffers, type ShownOffer } from './conversation-offers.js';
-import { partyWords } from './offer-list.js';
+import { partyWords, plural } from './offer-list.js';
 import { perRoom, type RoomPart, roomsOf, roomsRecheck, sameRoomsOf } from './room-search.js';
 
 /** The longest name a lead keeps (`leads_customer_name_check`). */
@@ -37,6 +37,11 @@ export interface AiLeadRequest {
    * customer agreed to none.
    */
   acceptedPrice: string | null;
+  /**
+   * The children's ages the AI took itself, the customer having named none exactly (stage 10,
+   * part 22: «до 12 лет» — 11 each); null or none — named, or no children. The lead's note says so.
+   */
+  assumedChildrenAges?: readonly number[] | null;
 }
 
 /**
@@ -110,6 +115,17 @@ export function roomsNote(
     .slice(0, LEAD_NOTE_MAX);
 }
 
+/**
+ * The line of the note of a lead whose children's ages the AI took itself (stage 10, part 22), for
+ * its manager: «Возраст детей не уточнён, посчитано как 11 лет.», each age once.
+ */
+export function assumedAgesNote(ages: readonly number[]): string {
+  const each = [...new Set(ages)];
+  const last = each.at(-1)!;
+  const said = each.length === 1 ? String(last) : `${each.slice(0, -1).join(', ')} и ${last}`;
+  return `Возраст детей не уточнён, посчитано как ${said} ${plural(last, 'год', 'года', 'лет')}.`;
+}
+
 /** A price as the customer and the model may write it: no spaces, one case. */
 const sameMoney = (a: string, b: string): boolean =>
   a.replace(/\s/g, '').toUpperCase() === b.replace(/\s/g, '').toUpperCase();
@@ -168,7 +184,7 @@ export class AiLeads {
     }
     if ('newPrice' in checked) return checked;
     try {
-      const note =
+      const rooms =
         parts === undefined
           ? undefined
           : roomsNote(
@@ -177,6 +193,12 @@ export class AiLeads {
               offer.currency,
               checked.recheck === 'changed',
             );
+      // The ages the AI took itself first (stage 10, part 22): the rooms' lines may be long.
+      const assumed = request.assumedChildrenAges ?? [];
+      const lines = [assumed.length === 0 ? undefined : assumedAgesNote(assumed), rooms].filter(
+        (line): line is string => line !== undefined,
+      );
+      const note = lines.length === 0 ? undefined : lines.join('\n').slice(0, LEAD_NOTE_MAX);
       const outcome = await this.#store(request, offer, checked, note);
       if (outcome.kind === 'created') {
         this.logger.info(
