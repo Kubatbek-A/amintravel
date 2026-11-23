@@ -11,6 +11,7 @@ import {
   runMigrations,
 } from '../src/db/migrate.js';
 import {
+  INSTAGRAM_PHONE,
   SALES_DATES_AIRLINE,
   SALES_FLEXIBILITY,
   SALES_TONE,
@@ -66,7 +67,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 65 });
+    expect(result).toEqual({ applied: 66 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -187,7 +188,9 @@ describe('runMigrations', () => {
       { key: 'service.handoff', version: 2, active: true },
       { key: 'system.agency', version: 1, active: true },
       { key: 'system.channel.instagram', version: 1, active: false },
-      { key: 'system.channel.instagram', version: 2, active: true },
+      { key: 'system.channel.instagram', version: 2, active: false },
+      // Migration 0065 (stage 10, part 26): the phone of the customer.
+      { key: 'system.channel.instagram', version: 3, active: true },
       { key: 'system.channel.whatsapp', version: 1, active: false },
       { key: 'system.channel.whatsapp', version: 2, active: false },
       { key: 'system.channel.whatsapp', version: 3, active: false },
@@ -223,7 +226,7 @@ describe('runMigrations', () => {
       // Migration 0064: the tone, the emoji and the short hyphen.
       { key: 'system.style', version: 3, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '65' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '66' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -368,7 +371,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '65' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '66' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -399,8 +402,8 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 65 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '65' }]);
+    expect(results).toEqual([{ applied: 66 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '66' }]);
   });
 
   it('brings a catalog of 0053 to the regions of its towns, empty until the next sync (stage 10, part 3)', async () => {
@@ -420,8 +423,8 @@ describe('runMigrations', () => {
     // of the check of part 10 (0057), the rules in the prompts of part 12 (0058), the budget not
     // asked of part 19 (0059), the regular customers of part 20 (0060), one question once of part
     // 22 (0061), the refused pages of part 23 (0062), the dates and the airline of part 24 (0063),
-    // the tone of part 25 (0064).
-    expect(await runMigrations(url)).toEqual({ applied: 11 });
+    // the tone of part 25 (0064), the phone of Instagram of part 26 (0065).
+    expect(await runMigrations(url)).toEqual({ applied: 12 });
 
     expect(
       await query(
@@ -445,8 +448,9 @@ describe('runMigrations', () => {
     // 0055, the sales' budget of part 9 (0056), the runs of the check of part 10 (0057), the rules
     // in the prompts of part 12 (0058), the budget not asked of part 19 (0059) and the regular
     // customers of part 20 (0060), one question once of part 22 (0061), the refused pages of part
-    // 23 (0062), the dates and the airline of part 24 (0063), the tone of part 25 (0064).
-    expect(await runMigrations(url)).toEqual({ applied: 10 });
+    // 23 (0062), the dates and the airline of part 24 (0063), the tone of part 25 (0064), the phone
+    // of Instagram of part 26 (0065).
+    expect(await runMigrations(url)).toEqual({ applied: 11 });
 
     expect(
       await query(
@@ -467,8 +471,9 @@ describe('runMigrations', () => {
     await query(url, "INSERT INTO customers (name) VALUES ('Айгуль')");
 
     // 0060, one question once of part 22 (0061), the refused pages of part 23 (0062), the dates
-    // and the airline of part 24 (0063) and the tone of part 25 (0064).
-    expect(await runMigrations(url)).toEqual({ applied: 5 });
+    // and the airline of part 24 (0063), the tone of part 25 (0064) and the phone of Instagram of
+    // part 26 (0065).
+    expect(await runMigrations(url)).toEqual({ applied: 6 });
     expect(await query(url, 'SELECT name, ai_off FROM customers')).toEqual([
       { name: 'Айгуль', ai_off: false },
     ]);
@@ -509,8 +514,9 @@ describe('runMigrations', () => {
       },
     ];
 
-    // 0062, the dates and the airline of part 24 (0063) and the tone of part 25 (0064).
-    expect(await runMigrations(url)).toEqual({ applied: 3 });
+    // 0062, the dates and the airline of part 24 (0063), the tone of part 25 (0064) and the phone of
+    // Instagram of part 26 (0065).
+    expect(await runMigrations(url)).toEqual({ applied: 4 });
     expect(await rows()).toEqual(untouched);
 
     const sql = await readFile(join(MIGRATIONS_FOLDER, '0062_page_rejected.sql'), 'utf8');
@@ -566,8 +572,8 @@ describe('runMigrations', () => {
     // part 10 (0057), the rules in the prompts of part 12 (0058), the budget not asked of part 19
     // (0059), the regular customers of part 20 (0060), one question once of part 22 (0061), the
     // refused pages of part 23 (0062), the dates and the airline of part 24 (0063), the tone of
-    // part 25 (0064).
-    expect(await runMigrations(url)).toEqual({ applied: 14 });
+    // part 25 (0064), the phone of Instagram of part 26 (0065).
+    expect(await runMigrations(url)).toEqual({ applied: 15 });
 
     const sales = await query<{ version: number; active: boolean; content: string }>(
       url,
@@ -624,7 +630,7 @@ describe('runMigrations', () => {
       await query(url, "SELECT kind FROM system_alerts WHERE kind = 'dead_letter'"),
     ).toHaveLength(1);
     await query(url, "INSERT INTO system_alerts (kind, value) VALUES ('model_rate_limited', 3)");
-    expect(await appliedRows(url)).toEqual([{ count: '65' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '66' }]);
   });
 
   it('adds the moved rules once: 0058 run again keeps the versions, an owner’s text is kept (stage 10, part 12)', async () => {
@@ -898,7 +904,15 @@ describe('runMigrations', () => {
       (await query<{ count: string }>(url, 'SELECT count(*) AS count FROM prompts'))[0]!.count;
     const of0063 = await active();
 
-    expect(await runMigrations(url)).toEqual({ applied: 1 });
+    // 0064 alone: the next version of the channel of Instagram is of 0065 (stage 10, part 26).
+    const upTo0064 = await migrationsUpTo('0064_tone_short_dash');
+    try {
+      expect(await runMigrations(url, { migrationsFolder: upTo0064.folder })).toEqual({
+        applied: 1,
+      });
+    } finally {
+      await upTo0064.remove();
+    }
 
     const short = (text: string) => text.replace(/[—–]/gu, '-');
     const expected = of0063.map(({ key, version, content }) => {
@@ -979,6 +993,68 @@ describe('runMigrations', () => {
       { key: 'system.agency', version: 11, content: 'Офис - в Бишкеке, 9-18.' },
       { key: 'system.sales', version: 21, content: `Свои правила продаж.\n\n${SALES_TONE}` },
       { key: 'system.style', version: 11, content: `Свой стиль - коротко.\n\n${STYLE_TONE}` },
+    ]);
+  });
+
+  it('adds the phone of the customer to the channel of Instagram once: 0065 run again changes nothing, an owner’s text gets it too (stage 10, part 26)', async () => {
+    const url = await freshDatabase();
+    const before = await migrationsUpTo('0064_tone_short_dash');
+    try {
+      await runMigrations(url, { migrationsFolder: before.folder });
+    } finally {
+      await before.remove();
+    }
+    const active = () =>
+      query<{ key: string; version: number; content: string }>(
+        url,
+        'SELECT key, version, content FROM prompts WHERE active ORDER BY key',
+      );
+    const instagram = () =>
+      query<{ version: number; active: boolean; content: string }>(
+        url,
+        "SELECT version, active, content FROM prompts WHERE key = 'system.channel.instagram' ORDER BY version",
+      );
+    const of0064 = await active();
+    expect(of0064.find((row) => row.key === 'system.channel.instagram')!.version).toBe(2);
+
+    expect(await runMigrations(url)).toEqual({ applied: 1 });
+
+    // The channel of Instagram alone: its text, a blank line and the block.
+    expect(await active()).toEqual(
+      of0064.map((row) =>
+        row.key === 'system.channel.instagram'
+          ? { key: row.key, version: 3, content: `${row.content}\n\n${INSTAGRAM_PHONE}` }
+          : row,
+      ),
+    );
+
+    const sql = await readFile(join(MIGRATIONS_FOLDER, '0065_instagram_phone.sql'), 'utf8');
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+      const run0065 = async () => {
+        for (const statement of sql.split('--> statement-breakpoint')) {
+          await client.query(statement);
+        }
+      };
+      // Run again: nothing new.
+      await run0065();
+      expect(await instagram()).toHaveLength(3);
+      // An administrator's text: the block at its end.
+      await client.query(
+        "UPDATE prompts SET active = false WHERE key = 'system.channel.instagram'",
+      );
+      await client.query(
+        "INSERT INTO prompts (key, version, content, active) VALUES ('system.channel.instagram', 4, 'Свой текст Instagram.', true)",
+      );
+      await run0065();
+      await run0065();
+    } finally {
+      await client.end();
+    }
+    expect((await instagram()).slice(-2)).toEqual([
+      { version: 4, active: false, content: 'Свой текст Instagram.' },
+      { version: 5, active: true, content: `Свой текст Instagram.\n\n${INSTAGRAM_PHONE}` },
     ]);
   });
 });

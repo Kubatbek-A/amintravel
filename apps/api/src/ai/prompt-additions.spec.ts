@@ -9,6 +9,7 @@ import {
 } from './ai-context.js';
 import {
   HANDOFF_PROMPT,
+  INSTAGRAM_PHONE,
   PROMPT_ADDITIONS,
   ROLE_ADDITION,
   SALES_ADDITION,
@@ -44,6 +45,10 @@ const MIGRATION_0063 = readFileSync(
 );
 const MIGRATION_0064 = readFileSync(
   join(import.meta.dirname, '../../drizzle/0064_tone_short_dash.sql'),
+  'utf8',
+);
+const MIGRATION_0065 = readFileSync(
+  join(import.meta.dirname, '../../drizzle/0065_instagram_phone.sql'),
   'utf8',
 );
 /** The block of `system.sales` as migration 0058 added it (stage 10, part 12); 0059 changed it. */
@@ -285,6 +290,41 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // AI_RULES keeps the facts (the owner, 2026-11-23: the manner — by the prompts).
     expect(AI_RULES).not.toContain('фото отеля не предлагай');
     expect(AI_RULES).not.toContain('Смайлики');
+  });
+
+  it('adds the phone of the customer to the channel of Instagram by migration 0065, word for word (stage 10, part 26)', () => {
+    const [first] = INSTAGRAM_PHONE.split('\n');
+    expect(quotedIn(MIGRATION_0065)).toEqual([INSTAGRAM_PHONE, first]);
+    expect(MIGRATION_0065).toContain(`WHERE "key" = 'system.channel.instagram' AND "active"`);
+    expect(INSTAGRAM_PHONE).not.toMatch(/[—–]/u);
+    for (const line of INSTAGRAM_PHONE.split('\n').slice(1)) {
+      expect([line, line.startsWith('- ')]).toEqual([line, true]);
+    }
+    // A block of its own: no block before has its first line.
+    for (const before of [
+      SALES_ADDITION,
+      STYLE_ADDITION,
+      ROLE_ADDITION,
+      HANDOFF_PROMPT,
+      SALES_FLEXIBILITY,
+      SALES_DATES_AIRLINE,
+      STYLE_TONE,
+      SALES_TONE,
+    ]) {
+      expect(before).not.toContain(first);
+    }
+    expect(INSTAGRAM_PHONE).toContain('В первом сообщении и до подборки телефон не проси.');
+    expect(INSTAGRAM_PHONE).toContain('попроси его один раз за диалог');
+    expect(INSTAGRAM_PHONE).toContain(
+      '«Напишите, пожалуйста, имя, фамилию и номер телефона (WhatsApp) - менеджер свяжется и подтвердит цену».',
+    );
+    expect(INSTAGRAM_PHONE).toContain('менеджер напишет или позвонит');
+    expect(INSTAGRAM_PHONE).toContain('прислать подборку в WhatsApp');
+    expect(INSTAGRAM_PHONE).toContain(
+      'не переспрашивай и оформляй заявку без телефона (customer_phone: null)',
+    );
+    // AI_RULES points to the rules of the channel (the owner, 2026-11-23: the manner — by the prompts).
+    expect(AI_RULES).toContain('неизвестен - проси, только если так велят правила канала');
   });
 
   it('puts the prompt of the handoff after the sales, before the style', () => {

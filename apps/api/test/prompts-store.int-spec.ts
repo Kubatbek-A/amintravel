@@ -109,6 +109,7 @@ describe('the versions of the prompts', () => {
       // Migration 0058 (stage 10, part 12): the sales' fifth, the role's third, the style's second.
       // Migration 0059 (stage 10, part 19): the sales' sixth; 0061 (part 22): the seventh; 0063
       // (part 24): the eighth. Migration 0064 (part 25): a version of every prompt with a long dash.
+      // Migration 0065 (part 26): the third of the channel of Instagram.
       expect([key, prompt.version]).toEqual([
         key,
         {
@@ -118,7 +119,7 @@ describe('the versions of the prompts', () => {
           'system.handoff': 2,
           'system.style': 3,
           'system.channel.whatsapp': 5,
-          'system.channel.instagram': 2,
+          'system.channel.instagram': 3,
           'service.greeting': 3,
           'service.handoff': 2,
           'service.after_lead': 2,
