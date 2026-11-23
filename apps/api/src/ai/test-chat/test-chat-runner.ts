@@ -1,5 +1,5 @@
 import { aiModel, DEFAULT_AI_MODEL, effortFor, type TestChatReport } from '@amin/contracts';
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { and, eq } from 'drizzle-orm';
 import { InjectPinoLogger } from 'nestjs-pino';
 import type { Db } from '../../db/client.js';
@@ -9,7 +9,6 @@ import { DestinationCalendar, NO_DESTINATIONS } from '../../destinations/destina
 import { HotelLinkSearch, NO_LINK_SEARCH } from '../../hotels/hotel-link-search.js';
 import { KnowledgeSearch } from '../../knowledge/knowledge-search.js';
 import { NO_PRIORITY_HOTELS, PriorityHotels } from '../../priority-hotels/priority-hotels.js';
-import { PRIVACY_PAGE_URL } from '../../privacy/privacy-link.js';
 import { HotelLinks } from '../../hotels/hotel-links.js';
 import { HotelDetails } from '../../search/hotel-details.js';
 import { HotelFinder, NO_HOTEL_FINDER } from '../../search/hotel-finder.js';
@@ -69,10 +68,6 @@ export class TestChatRunner {
     @Inject(AiRunLog)
     private readonly runs: Pick<AiRunLog, 'start' | 'addResponse' | 'replied' | 'fail' | 'finish'>,
     @InjectPinoLogger(TestChatRunner.name) private readonly logger: AiTurnLogger,
-    /** The page of the privacy policy the lead's reply links (stage 6, parts 4 and 5d); none — no link. */
-    @Optional()
-    @Inject(PRIVACY_PAGE_URL)
-    private readonly privacyUrl: string | null = null,
     /** The variants of a hotel for `get_hotel_variants` (stage 6, part 5e): the worker's own. */
     @Inject(HotelVariants)
     private readonly variants: Pick<HotelVariants, 'variantsOf'> = NO_HOTEL_VARIANTS,
@@ -111,7 +106,6 @@ export class TestChatRunner {
     const log = new TestChatRunLog(this.db, this.runs);
     const world = await TestChatWorld.load(this.db, turnId, taken.request, {
       prompts: this.prompts,
-      privacyUrl: this.privacyUrl,
       now: () => now,
       stoppedDestinations: stopList(await this.settings.get('ai.stoppedDestinations')),
     });
@@ -168,15 +162,7 @@ export class TestChatRunner {
       },
       world,
     );
-    const turn = new AiTurn(
-      this.model,
-      world,
-      tools,
-      log,
-      this.settings,
-      this.logger,
-      this.privacyUrl,
-    );
+    const turn = new AiTurn(this.model, world, tools, log, this.settings, this.logger);
     const signal = AbortSignal.any([
       AbortSignal.timeout(TEST_CHAT_DEADLINE_MS),
       ...(jobSignal === undefined ? [] : [jobSignal]),

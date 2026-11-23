@@ -1871,8 +1871,6 @@ export class EvalWorld {
         history: dialogue.history(options.historyMessages),
         prompts: dialogue.prompts ?? this.config.prompts,
         offers: dialogue.latest(SHOWN_OFFERS_IN_CONTEXT),
-        // `ai-eval` runs without a domain: no link of the privacy policy (stage 6, part 5d).
-        privacyUrl: null,
         stoppedDestinations: this.config.stoppedDestinations ?? null,
         now: options.now ?? this.config.now(),
       }),

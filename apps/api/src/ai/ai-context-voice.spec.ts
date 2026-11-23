@@ -49,7 +49,6 @@ const SOURCE: Omit<ContextSource, 'history'> = {
   aiReplied: true,
   prompts: PROMPTS,
   offers: [],
-  privacyUrl: null,
   now: at(30),
 };
 

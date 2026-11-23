@@ -1,5 +1,5 @@
 import { type AiEffort, type AiModel, aiModel, DEFAULT_AI_MODEL, effortFor } from '@amin/contracts';
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger } from 'nestjs-pino';
 import type {
   ResponseFunctionToolCall,
@@ -14,7 +14,6 @@ import {
 } from '../conversations/reply-list.js';
 import type { ReplyPhotos } from '../conversations/reply-photos.js';
 import type { AiHandoff } from '../conversations/system-notes.js';
-import { PRIVACY_PAGE_URL, withPrivacyLink } from '../privacy/privacy-link.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { type AiContext, AiContextBuilder, type CustomerLanguage } from './ai-context.js';
 import { AiRunLog, bishkekDayStart } from './ai-run-log.js';
@@ -159,13 +158,6 @@ export class AiTurn {
     @Inject(AiRunLog) private readonly runs: AiTurnRunLog,
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
     @InjectPinoLogger(AiTurn.name) private readonly logger: AiTurnLogger,
-    /**
-     * The page of the privacy policy (stage 6, part 4): linked with the reply that makes a lead,
-     * unless a reply of the conversation linked it before (part 5d); none — no link.
-     */
-    @Optional()
-    @Inject(PRIVACY_PAGE_URL)
-    private readonly privacyUrl: string | null = null,
   ) {}
 
   async run(conversationId: string, options: AiTurnOptions): Promise<AiTurnReply> {
@@ -292,14 +284,11 @@ export class AiTurn {
             },
             'AI pass replied',
           );
-          // The link of the privacy policy (stage 6, parts 4 and 5d): the model gives it when it
-          // asks the name for a lead (the turn's message); the code makes sure the reply that
-          // makes the lead carries it, once, in the customer's language — the instructions stay.
-          const linkNow =
-            this.privacyUrl !== null && !context.privacyLinked && handoff?.reason === 'lead';
+          // The reply goes as the model said it, the one that makes a lead too: no link of the
+          // privacy policy is added (stage 10, part 21; the owner, 2026-11-23).
           return {
             runId,
-            text: linkNow ? withPrivacyLink(text, this.privacyUrl, context.language) : text,
+            text,
             triggerMessageId: context.triggerMessageId,
             language: context.language,
             steps: step,

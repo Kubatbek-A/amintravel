@@ -57,7 +57,6 @@ const SOURCE: Omit<ContextSource, 'history'> = {
   aiReplied: false,
   prompts: PROMPTS,
   offers: [],
-  privacyUrl: null,
   now: at(30),
 };
 
@@ -385,15 +384,15 @@ describe('the offers of the turn’s message (stage 6, part 5d)', () => {
     expect(notYet.input.at(-1)!.content).not.toContain('Оговорка о цене');
   });
 
-  it('names the page of the privacy policy until a reply of the AI linked it', () => {
+  it('says nothing of the privacy policy: the AI gives no link to it (stage 10, part 21)', () => {
     const page = 'https://amin.example.com/privacy';
     const history = [message('m1', 'customer', 'Здравствуйте', 1)];
-    const fresh = assembleContext({ ...SOURCE, history, privacyUrl: page });
+    const fresh = assembleContext({ ...SOURCE, history });
     const kyrgyz = assembleContext({
       ...SOURCE,
       history: [message('m1', 'customer', 'Саламатсызбы, тур керек', 1)],
-      privacyUrl: page,
     });
+    // A conversation whose reply linked the page before the part: nothing of it either.
     const linked = assembleContext({
       ...SOURCE,
       aiReplied: true,
@@ -402,22 +401,15 @@ describe('the offers of the turn’s message (stage 6, part 5d)', () => {
         message('m2', 'ai', `На чьё имя? Как мы храним и используем ваши данные: ${page}`, 2),
         ...history,
       ],
-      privacyUrl: page,
     });
-    const without = assembleContext({ ...SOURCE, history });
 
-    expect(fresh.input.at(-1)!.content).toContain(
-      `- Политика данных: когда будешь просить имя для заявки, добавь в конце ответа строку «Как мы храним и используем ваши данные: ${page}» — один раз, раньше не давай.`,
-    );
-    expect(kyrgyz.input.at(-1)!.content).toContain(
-      `«Маалыматтарыңыз кантип сакталат жана колдонулат: ${page}»`,
-    );
-    expect(fresh.privacyLinked).toBe(false);
-    expect(linked.privacyLinked).toBe(true);
-    expect(linked.input.at(-1)!.content).not.toContain('Политика данных');
-    expect(without.input.at(-1)!.content).not.toContain('Политика данных');
-    // The link is a line of the turn's message, never of the instructions (the cache).
-    expect(fresh.instructions).toBe(without.instructions);
+    for (const context of [fresh, kyrgyz, linked]) {
+      expect(context.input.at(-1)!.content).not.toContain('Политика данных');
+      expect(context.input.at(-1)!.content).not.toContain('/privacy');
+      expect(context.instructions).not.toContain('/privacy');
+      expect(context).not.toHaveProperty('privacyLinked');
+    }
+    expect(kyrgyz.input.at(-1)!.content).not.toContain('Маалыматтарыңыз');
   });
 
   it('tells the model the rules of the numbers, the prices, the jargon and the handoff', () => {

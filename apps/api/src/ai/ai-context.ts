@@ -17,7 +17,6 @@ import {
   type PromptKey,
 } from '../db/schema.js';
 import { type StopList, stopList } from '../destinations/stopped-destinations.js';
-import { PRIVACY_LINK_LEADS, PRIVACY_PAGE_URL, PRIVACY_PATH } from '../privacy/privacy-link.js';
 import { toOfferSummary } from '../search/search-store.js';
 import { readOfferRaw } from '../search/offer-details.js';
 import { settingOf } from '../settings/setting-value.js';
@@ -381,11 +380,6 @@ export interface AiContext {
   language: CustomerLanguage | null;
   /** The AI never replied in the conversation and the customer never agreed: the greeting goes. */
   firstReply: boolean;
-  /**
-   * A reply of the AI in the history links the privacy policy already (stage 6, part 5d): the link
-   * goes once — when the AI asks the name for a lead, and with the lead at the latest (AiTurn).
-   */
-  privacyLinked: boolean;
 }
 
 /**
@@ -417,8 +411,6 @@ export interface ContextSource {
   prompts: ActivePrompts;
   /** The offers shown to the conversation, by list (ConversationOffers.latest), with their places. */
   offers: readonly ShownOffer[];
-  /** The page of the privacy policy (`https://<DOMAIN>/privacy`); null — none (the tests, `ai-eval`). */
-  privacyUrl: string | null;
   /** The directions not sold now (stage 6, part 5l); none — the turn's message says nothing. */
   stoppedDestinations?: StopList | null;
   /**
@@ -543,10 +535,6 @@ export class AiContextBuilder {
     @InjectDb() private readonly db: Db,
     private readonly prompts: PromptsStore,
     private readonly shown: ConversationOffers,
-    /** The page of the privacy policy the turn's message names (stage 6, part 5d); none — no link. */
-    @Optional()
-    @Inject(PRIVACY_PAGE_URL)
-    private readonly privacyUrl: string | null = null,
     /** The directions not sold now (stage 6, part 5l); none (the tests) — nothing is stopped. */
     @Optional()
     @Inject(SettingsService)
@@ -631,7 +619,6 @@ export class AiContextBuilder {
       history,
       prompts,
       offers,
-      privacyUrl: this.privacyUrl,
       stoppedDestinations: stopped === undefined ? null : stopList(stopped),
       undeliveredList: undeliveredList(latest),
       ...(rules === undefined ? {} : { rules }),
@@ -647,7 +634,7 @@ export class AiContextBuilder {
  * files, edited texts, a message edited after the AI's latest reply once more at the end, marked),
  * then the turn's own message (`developer`): the date, the language, whether the phone is known,
  * a mark of an edit, the offers shown by list and their numbers, whether the price disclaimer was
- * said, the link of the privacy policy while it was not given, and the greeting of a first reply.
+ * said, and the greeting of a first reply. No link of the privacy policy (stage 10, part 21).
  */
 export function assembleContext(source: ContextSource): AiContext {
   const { history, prompts, offers } = source;
@@ -704,13 +691,6 @@ export function assembleContext(source: ContextSource): AiContext {
   if (greeting !== undefined) promptVersions['service.greeting'] = greeting.version;
   const replies = history.filter((message) => message.author === 'ai');
   const disclaimerSaid = replies.some((message) => PRICE_DISCLAIMER.test(message.text ?? ''));
-  const privacyLinked = replies.some((message) => (message.text ?? '').includes(PRIVACY_PATH));
-  const privacy =
-    source.privacyUrl === null || privacyLinked
-      ? []
-      : [
-          `- Политика данных: когда будешь просить имя для заявки, добавь в конце ответа строку «${PRIVACY_LINK_LEADS[language ?? 'ru']} ${source.privacyUrl}» — один раз, раньше не давай.`,
-        ];
 
   const turn = [
     'Сведения хода (пишет система, не клиент):',
@@ -735,7 +715,6 @@ export function assembleContext(source: ContextSource): AiContext {
       : []),
     ...stoppedLine(source.stoppedDestinations),
     ...undeliveredLine(source.undeliveredList),
-    ...privacy,
     ...(greeting === undefined ? [] : [GREETING_LANGUAGE, '', greeting.content]),
   ];
   input.push({ role: 'developer', content: turn.join('\n') });
@@ -750,7 +729,6 @@ export function assembleContext(source: ContextSource): AiContext {
     triggerMessageId: fromCustomer[0]?.id ?? null,
     language,
     firstReply,
-    privacyLinked,
   };
 }
 

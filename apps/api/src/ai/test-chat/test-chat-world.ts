@@ -40,8 +40,6 @@ export interface SimulatedLead {
 export interface TestChatWorldOptions {
   /** The active prompts: the same the AI answers customers with. */
   prompts: { active(): Promise<ActivePrompts> };
-  /** The page of the privacy policy the turn's message names (stage 6, part 5d); null — none. */
-  privacyUrl: string | null;
   now: () => Date;
   /** The directions not sold now (the setting, as in a real turn: stage 6, part 5l). */
   stoppedDestinations?: StopList;
@@ -145,7 +143,6 @@ export class TestChatWorld {
       history: this.#history.slice(-options.historyMessages).reverse(),
       prompts,
       offers: latestPlaced(this.#placed(), SHOWN_OFFERS_IN_CONTEXT),
-      privacyUrl: this.options.privacyUrl,
       stoppedDestinations: this.options.stoppedDestinations ?? null,
       now: options.now ?? this.options.now(),
     });

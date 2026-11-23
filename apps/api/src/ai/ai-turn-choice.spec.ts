@@ -20,7 +20,6 @@ const CONTEXT: AiContext = {
   triggerMessageId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7c14',
   language: 'ru',
   firstReply: false,
-  privacyLinked: false,
 };
 const CHOSEN: ReplyList = { kind: 'hotels', key: 'hotels:турция|', text: '№1 Chosen', count: 1 };
 const CODE: ReplyList = { kind: 'hotels', key: 'hotels:турция|', text: '№1 Code', count: 1 };
