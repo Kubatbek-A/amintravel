@@ -634,7 +634,8 @@ export class AiContextBuilder {
  * files, edited texts, a message edited after the AI's latest reply once more at the end, marked),
  * then the turn's own message (`developer`): the date, the language, whether the phone is known,
  * a mark of an edit, the offers shown by list and their numbers, whether the price disclaimer was
- * said, and the greeting of a first reply. No link of the privacy policy (stage 10, part 21).
+ * said, the questions asked in a row without a list (stage 10, part 22), and the greeting of a
+ * first reply. No link of the privacy policy (stage 10, part 21).
  */
 export function assembleContext(source: ContextSource): AiContext {
   const { history, prompts, offers } = source;
@@ -715,6 +716,7 @@ export function assembleContext(source: ContextSource): AiContext {
       : []),
     ...stoppedLine(source.stoppedDestinations),
     ...undeliveredLine(source.undeliveredList),
+    ...questionsLine(history),
     ...(greeting === undefined ? [] : [GREETING_LANGUAGE, '', greeting.content]),
   ];
   input.push({ role: 'developer', content: turn.join('\n') });
@@ -797,6 +799,51 @@ function undeliveredLine(delivered: number | null | undefined): string[] {
     delivered === 0
       ? '- Список вариантов клиенту не дошёл. Не ссылайся на его варианты, предложи прислать их снова.'
       : `- Список вариантов дошёл не полностью: доставлены №1–№${delivered}. Не ссылайся на недоставленные, предложи прислать остальные.`,
+  ];
+}
+
+/** The replies in a row that asked and gave no list from which the turn's message says so. */
+const QUESTIONS_IN_A_ROW = 2;
+/** The longest question of the AI the turn's message quotes back. */
+const QUESTION_QUOTED_MAX = 160;
+/** A line of a list of the offers (`№1 Hotel …`): the row of the questions ends there. */
+const LIST_LINE = /^№\d+ /mu;
+
+/**
+ * The replies of the AI in a row, newest first, that asked the customer something and gave no list
+ * (stage 10, part 22; the agency's task 7 of 23.11: the ages of the children asked four times, no
+ * search): a reply with «?» counts; a list, a reply without a question or a message of a manager
+ * ends the row, the customer's messages between them do not. `last` — the last line with «?» of the
+ * newest of them.
+ */
+function questionsInARow(history: readonly HistoryMessage[]): { count: number; last: string } {
+  let count = 0;
+  let last = '';
+  for (const message of history) {
+    if (message.author === 'customer') continue;
+    const text = message.text ?? '';
+    if (message.author !== 'ai' || LIST_LINE.test(text) || !text.includes('?')) break;
+    if (count === 0) {
+      last = text
+        .split('\n')
+        .filter((line) => line.includes('?'))
+        .at(-1)!
+        .trim();
+    }
+    count += 1;
+  }
+  return { count, last };
+}
+
+/**
+ * The line of the questions asked in a row without a list (stage 10, part 22): a fact of the turn
+ * — the rule of the guess is the sales' (migration 0061); none below QUESTIONS_IN_A_ROW.
+ */
+function questionsLine(history: readonly HistoryMessage[]): string[] {
+  const { count, last } = questionsInARow(history);
+  if (count < QUESTIONS_IN_A_ROW) return [];
+  return [
+    `- Твоих ответов подряд с вопросом и без подборки: ${count}; последний вопрос — «${cutChars(last, QUESTION_QUOTED_MAX)}». Тот же вопрос снова не задавай: ответ клиента неточный или «не знаю» — возьми допущение по тексту «Как продавать», скажи о нём одной строкой и ищи.`,
   ];
 }
 
