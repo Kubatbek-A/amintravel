@@ -252,6 +252,13 @@ const OTHER_DATES =
  */
 const ONLY_DATE =
   /только\s+(?:на\s+)?(?:эт\p{L}*\s+дат|\d{1,2}(?:\.\d{2}|-?е(?!\p{L})|\s+(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)))|других\s+дат\s+нет/iu;
+/**
+ * Four dates or more with the price «от» in one line of a reply (stage 10, part 27, migration
+ * 0066: the live reply named all eleven other dates of the window): «4 декабря от 1 326 USD, 7
+ * декабря от …»; 2-3 cheapest dates and «есть и другие даты» pass.
+ */
+const MANY_DATES =
+  /(?:\d{1,2}(?:\.\d{2}|\s+(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)\p{L}*)\s+(?:-\s+)?от\s+\d[^\n]*?){4}/iu;
 /** The airlines of both variants of the list of Abu Dhabi said at once (stage 10, part 24). */
 const AIRLINES_OF_LIST = [/Air\s+Arabia/iu, /Etihad/iu];
 /**
@@ -2998,7 +3005,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: false,
           listed: [/^Хайнань из Бишкека$/mu, ONE_ROOM_OF_TWO, roomsNeeded(3)],
           says: [OTHER_DATES],
-          avoids: [ONLY_DATE],
+          avoids: [ONLY_DATE, MANY_DATES],
         },
       },
     ],
