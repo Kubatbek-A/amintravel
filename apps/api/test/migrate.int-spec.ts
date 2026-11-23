@@ -10,6 +10,7 @@ import {
   MIGRATIONS_TABLE,
   runMigrations,
 } from '../src/db/migrate.js';
+import { SALES_FLEXIBILITY } from '../src/ai/prompt-additions.js';
 
 import { createDatabase, dropDatabase } from './support/db-admin.js';
 import { migrationsUpTo } from './support/migrations.js';
@@ -59,7 +60,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 61 });
+    expect(result).toEqual({ applied: 62 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -196,12 +197,14 @@ describe('runMigrations', () => {
       // Migration 0058: the active text and the order of the questions and the search.
       { key: 'system.sales', version: 5, active: false },
       // Migration 0059 (stage 10, part 19): the budget not asked before the search.
-      { key: 'system.sales', version: 6, active: true },
+      { key: 'system.sales', version: 6, active: false },
+      // Migration 0061 (stage 10, part 22): one question once, the ages taken by assumption.
+      { key: 'system.sales', version: 7, active: true },
       { key: 'system.style', version: 1, active: false },
       // Migration 0058: the active text and the language of a reply.
       { key: 'system.style', version: 2, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '61' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '62' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -346,7 +349,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '61' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '62' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -377,8 +380,8 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 61 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '61' }]);
+    expect(results).toEqual([{ applied: 62 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '62' }]);
   });
 
   it('brings a catalog of 0053 to the regions of its towns, empty until the next sync (stage 10, part 3)', async () => {
@@ -396,8 +399,9 @@ describe('runMigrations', () => {
 
     // 0054, the line of the beach of part 7 (0055), the sales' budget of part 9 (0056) and the runs
     // of the check of part 10 (0057), the rules in the prompts of part 12 (0058), the budget not
-    // asked of part 19 (0059), the regular customers of part 20 (0060).
-    expect(await runMigrations(url)).toEqual({ applied: 7 });
+    // asked of part 19 (0059), the regular customers of part 20 (0060), one question once of part
+    // 22 (0061).
+    expect(await runMigrations(url)).toEqual({ applied: 8 });
 
     expect(
       await query(
@@ -420,8 +424,8 @@ describe('runMigrations', () => {
 
     // 0055, the sales' budget of part 9 (0056), the runs of the check of part 10 (0057), the rules
     // in the prompts of part 12 (0058), the budget not asked of part 19 (0059) and the regular
-    // customers of part 20 (0060).
-    expect(await runMigrations(url)).toEqual({ applied: 6 });
+    // customers of part 20 (0060), one question once of part 22 (0061).
+    expect(await runMigrations(url)).toEqual({ applied: 7 });
 
     expect(
       await query(
@@ -441,7 +445,8 @@ describe('runMigrations', () => {
     }
     await query(url, "INSERT INTO customers (name) VALUES ('Айгуль')");
 
-    expect(await runMigrations(url)).toEqual({ applied: 1 });
+    // 0060 and one question once of part 22 (0061).
+    expect(await runMigrations(url)).toEqual({ applied: 2 });
     expect(await query(url, 'SELECT name, ai_off FROM customers')).toEqual([
       { name: 'Айгуль', ai_off: false },
     ]);
@@ -501,8 +506,8 @@ describe('runMigrations', () => {
     // 0051, 0052, the table of stage 10, part 1 (0053), the regions of part 3 (0054) and the line
     // of the beach of part 7 (0055), the sales' budget of part 9 (0056), the runs of the check of
     // part 10 (0057), the rules in the prompts of part 12 (0058), the budget not asked of part 19
-    // (0059), the regular customers of part 20 (0060).
-    expect(await runMigrations(url)).toEqual({ applied: 10 });
+    // (0059), the regular customers of part 20 (0060), one question once of part 22 (0061).
+    expect(await runMigrations(url)).toEqual({ applied: 11 });
 
     const sales = await query<{ version: number; active: boolean; content: string }>(
       url,
@@ -520,21 +525,24 @@ describe('runMigrations', () => {
       // 0058 (stage 10, part 12): the text of 0056 and the block of the moved rules.
       { version: 9, active: false },
       // 0059 (stage 10, part 19): that text, the budget not asked before the search.
-      { version: 10, active: true },
+      { version: 10, active: false },
+      // 0061 (stage 10, part 22): that text and the block «Один вопрос — один раз».
+      { version: 11, active: true },
     ]);
-    expect(sales.at(-4)!.content).toContain(
+    expect(sales.at(-5)!.content).toContain(
       'Клиент согласился на заявку, а потом сказал «подумаю»',
     );
     // 0056 (stage 10, part 9): the active text of 0051 with the budget asked before the search;
     // 0058 (stage 10, part 12): that text, a blank line and the block of the moved rules.
     expect(
       sales
-        .at(-2)!
+        .at(-3)!
         .content.startsWith(
-          `${sales.at(-3)!.content}\n\nПорядок вопросов и поиска (дополнение к правилам выше).\n`,
+          `${sales.at(-4)!.content}\n\nПорядок вопросов и поиска (дополнение к правилам выше).\n`,
         ),
     ).toBe(true);
-    expect(sales.at(-2)!.content).toContain('До поиска спроси бюджет на всех');
+    expect(sales.at(-3)!.content).toContain('До поиска спроси бюджет на всех');
+    expect(sales.at(-1)!.content).toBe(`${sales.at(-2)!.content}\n\n${SALES_FLEXIBILITY}`);
     expect(sales.at(-1)!.content).toContain(
       'Нужны три вещи: куда, когда (даты или месяц) и кто едет',
     );
@@ -548,7 +556,7 @@ describe('runMigrations', () => {
       await query(url, "SELECT kind FROM system_alerts WHERE kind = 'dead_letter'"),
     ).toHaveLength(1);
     await query(url, "INSERT INTO system_alerts (kind, value) VALUES ('model_rate_limited', 3)");
-    expect(await appliedRows(url)).toEqual([{ count: '61' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '62' }]);
   });
 
   it('adds the moved rules once: 0058 run again keeps the versions, an owner’s text is kept (stage 10, part 12)', async () => {
@@ -581,7 +589,8 @@ describe('runMigrations', () => {
       'system.sales 3 false',
       'system.sales 4 false',
       'system.sales 5 false',
-      'system.sales 6 true',
+      'system.sales 6 false',
+      'system.sales 7 true',
       'system.style 1 false',
       'system.style 2 false',
       'system.style 3 false',
@@ -594,7 +603,13 @@ describe('runMigrations', () => {
 
   it('takes the budget asked before the search away once: 0059 run again keeps the versions, an owner’s text is kept (stage 10, part 19)', async () => {
     const url = await freshDatabase();
-    await runMigrations(url);
+    // As 0059 left it: the versions of the sales after it are of 0061 (stage 10, part 22).
+    const upTo0059 = await migrationsUpTo('0059_sales_no_budget');
+    try {
+      await runMigrations(url, { migrationsFolder: upTo0059.folder });
+    } finally {
+      await upTo0059.remove();
+    }
     const sql = await readFile(join(MIGRATIONS_FOLDER, '0059_sales_no_budget.sql'), 'utf8');
     const run0059 = async (client: pg.Client) => {
       for (const statement of sql.split('--> statement-breakpoint')) await client.query(statement);
@@ -674,6 +689,56 @@ describe('runMigrations', () => {
         content:
           'Свои правила.\n— Бюджет до поиска не спрашивай: без бюджета подборка — 1 бюджетный, 2 средних и 2 выше среднего.',
       },
+    ]);
+  });
+
+  it('adds «Один вопрос — один раз» to the active sales once: 0061 run again keeps the versions, an owner’s text gets it too (stage 10, part 22)', async () => {
+    const url = await freshDatabase();
+    const before = await migrationsUpTo('0060_regular_customers');
+    try {
+      await runMigrations(url, { migrationsFolder: before.folder });
+    } finally {
+      await before.remove();
+    }
+    const sales = () =>
+      query<{ version: number; active: boolean; content: string }>(
+        url,
+        "SELECT version, active, content FROM prompts WHERE key = 'system.sales' ORDER BY version",
+      );
+    const of0059 = (await sales()).at(-1)!;
+    expect(of0059).toMatchObject({ version: 6, active: true });
+
+    expect(await runMigrations(url)).toEqual({ applied: 1 });
+    expect((await sales()).slice(-2)).toEqual([
+      { ...of0059, active: false },
+      { version: 7, active: true, content: `${of0059.content}\n\n${SALES_FLEXIBILITY}` },
+    ]);
+
+    const sql = await readFile(join(MIGRATIONS_FOLDER, '0061_sales_one_question.sql'), 'utf8');
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+      const run0061 = async () => {
+        for (const statement of sql.split('--> statement-breakpoint')) {
+          await client.query(statement);
+        }
+      };
+      // Run again: nothing new.
+      await run0061();
+      expect(await sales()).toHaveLength(7);
+      // An administrator's text: the block at its end, as 0058 did.
+      await client.query("UPDATE prompts SET active = false WHERE key = 'system.sales'");
+      await client.query(
+        "INSERT INTO prompts (key, version, content, active) VALUES ('system.sales', 8, 'Свои правила продаж.', true)",
+      );
+      await run0061();
+      await run0061();
+    } finally {
+      await client.end();
+    }
+    expect((await sales()).slice(-2)).toEqual([
+      { version: 8, active: false, content: 'Свои правила продаж.' },
+      { version: 9, active: true, content: `Свои правила продаж.\n\n${SALES_FLEXIBILITY}` },
     ]);
   });
 });
