@@ -169,8 +169,8 @@ export async function configureHttpApp(
 ): Promise<void> {
   // From here on NestJS itself logs through pino too (lines buffered during startup are flushed).
   app.useLogger(app.get(Logger));
-  // Every route is under `/api` but the page of the privacy policy (stage 6, part 4): its address
-  // is the one the AI gives the customers, `/privacy`.
+  // Every route is under `/api` but the page of the privacy policy (stage 6, part 4): it is the
+  // site's own `/privacy`.
   app.setGlobalPrefix(API_PREFIX, {
     exclude: [{ path: 'privacy', method: RequestMethod.GET }],
   });

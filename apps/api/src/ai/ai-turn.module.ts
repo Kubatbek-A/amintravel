@@ -6,7 +6,6 @@ import { BookingLinkFinder } from '../hotels/booking-link-finder.js';
 import { HotelLinkSearch } from '../hotels/hotel-link-search.js';
 import { HotelsModule } from '../hotels/hotels.module.js';
 import { KnowledgeSearch } from '../knowledge/knowledge-search.js';
-import { PRIVACY_PAGE_URL, privacyPageUrl } from '../privacy/privacy-link.js';
 import { SearchCoreModule } from '../search/search-core.module.js';
 import { AiContextBuilder } from './ai-context.js';
 import { AiLeads } from './ai-leads.js';
@@ -31,10 +30,9 @@ export interface AiTurnModuleOptions {
  * nothing else; without a key every request fails with `no_key` (the worker still starts). The
  * search is the worker's own (SearchCoreModule): the same services, cache and limits as the panel's;
  * so is the recheck of a lead (AiLeads, part 3) and the search of the knowledge base (stage 5,
- * part 2: KnowledgeSearch, one query to the database). The first reply of a conversation links the
- * privacy policy at the domain of the panel (stage 6, part 4: PRIVACY_PAGE_URL; none without
- * `DOMAIN`). The turn of the test chat of the «AI» section (stage 6, part 5b: TestChatRunner) runs
- * over the same model, search, knowledge base and prompts.
+ * part 2: KnowledgeSearch, one query to the database). The turn of the test chat of the «AI»
+ * section (stage 6, part 5b: TestChatRunner) runs over the same model, search, knowledge base and
+ * prompts. No reply links the privacy policy (stage 10, part 21).
  */
 @Module({})
 export class AiTurnModule {
@@ -52,11 +50,6 @@ export class AiTurnModule {
             (config.OPENAI_API_KEY === undefined
               ? new NoKeyModelClient()
               : new OpenAiModelClient({ apiKey: config.OPENAI_API_KEY })),
-        },
-        {
-          provide: PRIVACY_PAGE_URL,
-          inject: [APP_CONFIG],
-          useFactory: (config: AppConfig): string | null => privacyPageUrl(config.DOMAIN),
         },
         ConversationOffers,
         AiLeads,

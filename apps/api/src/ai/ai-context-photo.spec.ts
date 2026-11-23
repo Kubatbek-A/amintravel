@@ -55,7 +55,6 @@ const SOURCE: Omit<ContextSource, 'history'> = {
   aiReplied: true,
   prompts: PROMPTS,
   offers: [],
-  privacyUrl: null,
   now: at(30),
 };
 /** What the model saw on a screenshot of another agency's tour. */

@@ -47,7 +47,6 @@ import {
 } from './support/worker-test-module.js';
 
 const runId = randomBytes(3).toString('hex');
-const PRIVACY_URL = 'https://example.test/privacy';
 const LUNA = AI_MODELS[0];
 const QUIET = { info: () => undefined, warn: () => undefined };
 const SEARCH = {
@@ -221,7 +220,6 @@ describe('the turn of the test chat', () => {
       model,
       moduleRef.get(AiRunLog),
       QUIET,
-      PRIVACY_URL,
     );
   });
 
@@ -268,10 +266,10 @@ describe('the turn of the test chat', () => {
 
     const row = await turnRow(id);
     expect(row.status).toBe('done');
-    // The link of the privacy policy goes with a lead, not with the first reply (stage 6, part 5d).
+    // The AI gives no link to the privacy policy (stage 10, part 21; the owner, 2026-11-23).
     expect(row.reply).toBe(text);
-    expect((model.requests[0]!.input as { content: string }[]).at(-1)!.content).toContain(
-      `Политика данных: когда будешь просить имя для заявки, добавь в конце ответа строку «Как мы храним и используем ваши данные: ${PRIVACY_URL}»`,
+    expect((model.requests[0]!.input as { content: string }[]).at(-1)!.content).not.toContain(
+      'Политика данных',
     );
     expect(row.error).toBeNull();
     expect(row.finishedAt).not.toBeNull();
@@ -454,10 +452,8 @@ describe('the turn of the test chat', () => {
 
     const row = await turnRow(id);
     expect(row.status).toBe('done');
-    // The reply that makes the lead links the privacy policy (stage 6, part 5d).
-    expect(row.reply).toBe(
-      `Заявка оформлена, менеджер ответит.\n\nКак мы храним и используем ваши данные: ${PRIVACY_URL}`,
-    );
+    // The reply that makes the lead goes as the model said it: no link (stage 10, part 21).
+    expect(row.reply).toBe('Заявка оформлена, менеджер ответит.');
     expect(row.report?.handoff).toEqual({
       reason: 'lead',
       offer: '№1',

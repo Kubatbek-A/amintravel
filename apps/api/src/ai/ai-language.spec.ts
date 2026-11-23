@@ -42,7 +42,6 @@ const SOURCE: Omit<ContextSource, 'history'> = {
   aiReplied: true,
   prompts: new Map([['system.role', { version: 1, content: 'Роль' }]]),
   offers: [],
-  privacyUrl: null,
   now: at(30),
 };
 
