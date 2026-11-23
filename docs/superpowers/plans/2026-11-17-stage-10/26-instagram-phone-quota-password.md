@@ -17,7 +17,7 @@
 | Где | Было | Стало |
 | --- | --- | --- |
 | Пароль (`PASSWORD_MIN_LENGTH`) | 12 | 6 — проверка API и подсказка страницы смены пароля «Не короче 6 символов»; заданные пароли не трогаются, ограничение попыток входа не меняется |
-| `create_lead` | имя, `accepted_price`, `children_ages_assumed`; «Телефон не нужен: его знает система» | Последнее поле `customer_phone` (строка или null): номер, который клиент сам написал; не номер (`0555 123 456`, «не дам») — `phone_invalid`, заявки нет, модель просит номер с кодом страны или оформляет без него |
+| `create_lead` | имя, `accepted_price`, `children_ages_assumed`; «Телефон не нужен: его знает система» | Последнее поле `customer_phone` (строка или null): номер, который клиент сам написал; не номер (`0555 123 456`, «не дам») — заявка без телефона, в ответе `phone_ignored`: не переспрашивать, номер менеджер видит в диалоге |
 | Заявка (`AiLeads`) | телефон — только канала | Канала, а без него (Instagram, LID) — написанный клиентом; клиенту (`customers.phone`) — тоже, если у него номера нет и номер не принадлежит другому клиенту |
 | Строка хода «Номер телефона клиента …» | известен — по `customers.phone` и номеру канала | Ещё — по заявке этого диалога с телефоном |
 | `AI_RULES` | «Телефон не спрашивай — его знает система.» | «Известен ли телефон клиента, говорят «Сведения хода»: известен - не спрашивай; неизвестен - проси, только если так велят правила канала; номер, который клиент написал сам, передай в create_lead (customer_phone).» |
@@ -30,7 +30,7 @@
 
 1. **Номер уже есть у другого клиента** (его `customers.phone` или номер WhatsApp другого клиента в `customer_identities`): номер идёт только в заявку, клиенту не пишется, клиенты не объединяются. Причины: спецификация (раздел 4) — двух клиентов с одним номером объединяет администратор вручную; номер, записанный клиенту, участвует в стирании данных (`customer-erasure.ts` по номерам клиента стирает события WhatsApp этого номера) — чужой номер у клиента Instagram стёр бы при стирании и чужие события. Менеджер видит номер в заявке; если это один человек — объединяет клиентов в админке. Строка хода «известен» срабатывает и тогда — по заявке диалога.
 2. **Номер канала главнее написанного**: у клиента WhatsApp с номером заявка берёт номер канала, написанный не используется; у клиента WhatsApp только с LID — написанный (так же, как в Instagram). Номер клиенту пишется только в пустое поле (`customers.phone is null`): сохранённый раньше не перезаписывается.
-3. **Проверка формата** — `normalizePhoneNumber` (то же хранение, что у номеров WhatsApp: цифры международного формата, 8–15, без `+`). Местный номер «0555 123 456» нормализатор не принимает (страна неизвестна): описание поля велит модели писать его как «+996 555 123 456»; не номер — `phone_invalid`: заявки нет, модель просит номер с кодом страны одним сообщением или оформляет без него. Номер в ответ модели не возвращается.
+3. **Проверка формата** — `normalizePhoneNumber` (то же хранение, что у номеров WhatsApp: цифры международного формата, 8–15, без `+`). Местный номер «0555 123 456» нормализатор не принимает (страна неизвестна): описание поля велит модели писать его как «+996 555 123 456»; не номер — `phone_ignored`: заявка без телефона, модели сказано не переспрашивать, номер менеджер видит в диалоге. Номер в ответ модели не возвращается.
 4. **Когда просить** — в блоке промпта `system.channel.instagram`, не в коде. Клиент назвал имя сам, а о телефоне бот не спрашивал, — бот просит номер одной строкой до заявки (иначе после заявки диалог у менеджера и номер не попадёт в заявку); поэтому `ig-03-lead` теперь ждёт заявку на третьем шаге. «Подборку в WhatsApp» отправляет менеджер: клиент написал номер — `handoff_to_human` (`other`), номер в `summary` не пишется.
 5. **Согласие (5.6.4).** Спецификация, раздел 7 «Правила», и §17 вопрос 4: согласие — приветствие AI и продолжение диалога (`consent_at`); ссылку на политику AI не даёт с части 21 (решение владельца 2026-11-23 «убрать совсем») — ссылку не возвращаем. Телефон хранится по тому же порядку, что имя в заявке: в `leads.phone` и `customers.phone`, в `tool_calls.input` (как имя, 90 дней), стирается «Удалить данные клиента» (`customer-erasure.ts`: телефон заявок и клиента, вызовы инструментов). Записано в спецификации.
 6. **Задача 4, `model_quota_exceeded` в настоящем диалоге** (проверено по коду, код не меняется): `ai-turn.ts` делает из ошибки модели `AiTurnError('model_quota_exceeded', …)` без `handoff`; `ai-replies.ts` (`#noReply`) считает сбой (`AiTurns.fail`): первый — ход повторяется через `AI_RETRY_DELAY_MS` (10 с), когда сбоев подряд `ai.failuresBeforeHandoff` (по умолчанию 2) — `#handOver`: клиенту уходит текст промпта `service.handoff` (без модели; нет промпта — `HANDOFF_FALLBACK_TEXT`), диалог переходит менеджеру с пометкой `ai_failed` («Ждёт менеджера: AI не смог ответить») и системной заметкой; не удалась и отправка — диалог всё равно помечается `ai_failed`. Администратору — системное предупреждение `openai_quota` (`system.watch`: «OpenAI: закончились деньги или предел проекта» — «AI не отвечает, диалоги ждут менеджеров. Пополните счёт…»), закрывается первым успешным ходом. То есть клиент не остаётся без ответа и без менеджера: через ~10 с он получает ответ о передаче менеджеру. Причина «квота» видна в предупреждении и в трассировке хода (`ai_runs.error`), не в пометке диалога — отдельная пометка не нужна. 23.11 без ответа остались ходы **тестового чата**: он не повторяет ход и не передаёт менеджеру, это ожидаемо.
@@ -204,10 +204,18 @@ const toolsKeeping = (asked: AiLeadRequest[]) =>
     {
       create: (request: AiLeadRequest) => {
         asked.push(request);
-        return Promise.resolve({ kind: 'unavailable' as const });
+        return Promise.resolve({
+          kind: 'created' as const,
+          leadId: 'lead',
+          status: 'new' as const,
+          recheck: 'same' as const,
+          price: 1_000,
+          currency: 'USD',
+          priceKgs: null,
+        });
       },
     },
-    { active: unused },
+    { active: () => Promise.resolve(new Map()) },
   );
 const lead = (phone: string | null) =>
   JSON.stringify({
@@ -237,18 +245,21 @@ describe('the phone the customer wrote, with the lead (stage 10, part 26)', () =
     expect(asked.map((one) => one.phone)).toEqual(['996555123456', '996555123456', null, null]);
   });
 
-  it('refuses what is no number: no lead, the model asks once more or makes it without one', async () => {
+  it('makes the lead without what is no number, and tells the model so (phone_ignored)', async () => {
     const asked: AiLeadRequest[] = [];
 
     for (const typed of ['0555 123 456', 'не дам', '12345']) {
       const result = await toolsKeeping(asked).call('create_lead', lead(typed), context);
 
-      expect([typed, result.error]).toEqual([typed, 'phone_invalid']);
-      expect(result.output['message']).toContain('с кодом страны');
-      expect(result.output['message']).toContain('customer_phone: null');
+      expect([typed, result.error]).toEqual([typed, undefined]);
+      expect(result.output).toMatchObject({ status: 'created' });
+      expect(result.output['phone_ignored']).toContain('не переспрашивай');
       expect(JSON.stringify(result.output)).not.toContain(typed);
     }
-    expect(asked).toEqual([]);
+    expect(asked.map((one) => one.phone)).toEqual([null, null, null]);
+
+    const valid = await toolsKeeping([]).call('create_lead', lead('+996 555 123 456'), context);
+    expect(valid.output['phone_ignored']).toBeUndefined();
   });
 
   it('is the last field of create_lead; neither the tool nor the rules say the system knows the phone', () => {
@@ -677,12 +688,12 @@ const NAME_MISSING =
 const NAME_MISSING =
   'Клиент не назвал имя: заявку не оформляй — спроси имя и фамилию, на которые оформить заявку.';
 /**
- * What the model is told of a number that is no phone (stage 10, part 26): no lead; the customer is
- * asked to write it with the code of the country, or the lead goes without it. The number itself is
- * not given back.
+ * What the model is told of a number that is no phone (stage 10, part 26, final review): the lead
+ * is made without it — never lost for a typo; the manager sees the number in the dialogue. The
+ * number itself is not given back.
  */
-const PHONE_INVALID =
-  'Номер телефона не похож на настоящий: заявки нет. Попроси клиента написать номер с кодом страны (+996 ...) одним сообщением; не даст или откажет - вызови create_lead с customer_phone: null.';
+const PHONE_IGNORED =
+  'Номер телефона не похож на настоящий и в заявку не записан: менеджер увидит его в диалоге. Клиента о номере не переспрашивай.';
 ```
 
 #### Правка `apps/api/src/ai/ai-tools.ts`
@@ -715,10 +726,12 @@ const PHONE_INVALID =
         if (!isGivenName(customerName)) {
           return failed('name_missing', { message: NAME_MISSING });
         }
-        // The number the customer wrote (stage 10, part 26), in the form the platform keeps.
+        // The number the customer wrote (stage 10, part 26), in the form the platform keeps; no
+        // number — the lead goes without it (phone_ignored).
         const typed = input.customer_phone?.trim() || null;
-        const phone = typed === null ? null : normalizePhoneNumber(typed);
-        if (phone === undefined) return failed('phone_invalid', { message: PHONE_INVALID });
+        const normalized = typed === null ? null : normalizePhoneNumber(typed);
+        const phone = normalized ?? null;
+        const phoneIgnored = normalized === undefined;
 ```
 
 #### Правка `apps/api/src/ai/ai-tools.ts`
@@ -2209,7 +2222,7 @@ Expected: `eslint-ok`, `eslint-new-ok`; prettier — «All matched files use Pre
 Стало:
 
 ```md
-| `create_lead` | номер варианта (`№3`, `list`), `customer_name`, `accepted_price`, `children_ages_assumed`, `customer_phone` (необязателен: номер, который клиент сам написал; этап 10, часть 26) | `created` с номером заявки; `price_changed` с новой ценой; `unavailable`; `unconfirmed`; `phone_invalid` — не номер, заявки нет |
+| `create_lead` | номер варианта (`№3`, `list`), `customer_name`, `accepted_price`, `children_ages_assumed`, `customer_phone` (необязателен: номер, который клиент сам написал; этап 10, часть 26) | `created` с номером заявки; `price_changed` с новой ценой; `unavailable`; `unconfirmed`; `phone_ignored` — не номер: заявка без телефона, модели сказано не переспрашивать |
 ```
 
 #### Правка `docs/superpowers/specs/2026-10-05-travel-platform-design.md`
@@ -2283,3 +2296,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 **Задача 4.** Тесты падают: `ai-eval-phone.spec` 9 из 9, `ai-eval.spec` 1 (сценариев Instagram 4). После: `types-ok` (api и admin); `ai-eval-phone` 9/9, `ai-eval` 47/47, `ai-eval-tone` 8/8, `ai-eval-ages` 4/4, `ai-eval-beach` 4/4, `ai-eval-flights` 6/6, `ai-eval-dates-airline` 5/5, `eval-checks` 34/34, `eval-world` 32/32, `eval-run-result` 5/5, `eval-args` 12/12, `eval-run-runner.int-spec` 6/6, `eval-runs-api.int-spec` 7/7, admin `eval-tab.spec` 5/5.
 
 **Задача 5.** `pnpm typecheck` — чисто (contracts, admin, api); eslint по всем изменённым файлам части — чисто, prettier — чисто (`docs/` в `.prettierignore`); `pnpm build` — Done; `scripts/e2e-smoke.sh` — 4 passed, ошибок 0; `check-files.mjs` — 4 файла, 0 расхождений. Полный `pnpm check` не запускался (задание координатора).
+
+#### Правка `apps/api/src/ai/ai-tools.ts` (итоговая проверка: ответ модели о не-номере)
+
+В ответе отменённой заявки (`lead_status: 'cancelled'`) и созданной (после `message: LEAD_DONE,`) добавить `...(phoneIgnored ? { phone_ignored: PHONE_IGNORED } : {}),`.
+
+#### Правка `apps/api/src/ai/tool-call-retention.ts`
+
+В комментарии: «`create_lead` is given the customer's name (...) and, since stage 10 part 26, the phone the customer wrote.»

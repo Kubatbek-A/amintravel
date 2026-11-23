@@ -1049,12 +1049,20 @@ describe('runMigrations', () => {
       );
       await run0065();
       await run0065();
+      // No active text at all: nothing is added.
+      const versions = (await instagram()).length;
+      await client.query(
+        "UPDATE prompts SET active = false WHERE key = 'system.channel.instagram'",
+      );
+      await run0065();
+      expect(await instagram()).toHaveLength(versions);
+      expect((await instagram()).some((row) => row.active)).toBe(false);
     } finally {
       await client.end();
     }
     expect((await instagram()).slice(-2)).toEqual([
       { version: 4, active: false, content: 'Свой текст Instagram.' },
-      { version: 5, active: true, content: `Свой текст Instagram.\n\n${INSTAGRAM_PHONE}` },
+      { version: 5, active: false, content: `Свой текст Instagram.\n\n${INSTAGRAM_PHONE}` },
     ]);
   });
 });

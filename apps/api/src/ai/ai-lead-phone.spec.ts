@@ -22,10 +22,18 @@ const toolsKeeping = (asked: AiLeadRequest[]) =>
     {
       create: (request: AiLeadRequest) => {
         asked.push(request);
-        return Promise.resolve({ kind: 'unavailable' as const });
+        return Promise.resolve({
+          kind: 'created' as const,
+          leadId: 'lead',
+          status: 'new' as const,
+          recheck: 'same' as const,
+          price: 1_000,
+          currency: 'USD',
+          priceKgs: null,
+        });
       },
     },
-    { active: unused },
+    { active: () => Promise.resolve(new Map()) },
   );
 const lead = (phone: string | null) =>
   JSON.stringify({
@@ -55,18 +63,21 @@ describe('the phone the customer wrote, with the lead (stage 10, part 26)', () =
     expect(asked.map((one) => one.phone)).toEqual(['996555123456', '996555123456', null, null]);
   });
 
-  it('refuses what is no number: no lead, the model asks once more or makes it without one', async () => {
+  it('makes the lead without what is no number, and tells the model so (phone_ignored)', async () => {
     const asked: AiLeadRequest[] = [];
 
     for (const typed of ['0555 123 456', 'не дам', '12345']) {
       const result = await toolsKeeping(asked).call('create_lead', lead(typed), context);
 
-      expect([typed, result.error]).toEqual([typed, 'phone_invalid']);
-      expect(result.output['message']).toContain('с кодом страны');
-      expect(result.output['message']).toContain('customer_phone: null');
+      expect([typed, result.error]).toEqual([typed, undefined]);
+      expect(result.output).toMatchObject({ status: 'created' });
+      expect(result.output['phone_ignored']).toContain('не переспрашивай');
       expect(JSON.stringify(result.output)).not.toContain(typed);
     }
-    expect(asked).toEqual([]);
+    expect(asked.map((one) => one.phone)).toEqual([null, null, null]);
+
+    const valid = await toolsKeeping([]).call('create_lead', lead('+996 555 123 456'), context);
+    expect(valid.output['phone_ignored']).toBeUndefined();
   });
 
   it('is the last field of create_lead; neither the tool nor the rules say the system knows the phone', () => {

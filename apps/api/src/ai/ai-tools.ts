@@ -838,12 +838,12 @@ const LEAD_DONE =
 const NAME_MISSING =
   'Клиент не назвал имя: заявку не оформляй — спроси имя и фамилию, на которые оформить заявку.';
 /**
- * What the model is told of a number that is no phone (stage 10, part 26): no lead; the customer is
- * asked to write it with the code of the country, or the lead goes without it. The number itself is
- * not given back.
+ * What the model is told of a number that is no phone (stage 10, part 26, final review): the lead
+ * is made without it — never lost for a typo; the manager sees the number in the dialogue. The
+ * number itself is not given back.
  */
-const PHONE_INVALID =
-  'Номер телефона не похож на настоящий: заявки нет. Попроси клиента написать номер с кодом страны (+996 ...) одним сообщением; не даст или откажет - вызови create_lead с customer_phone: null.';
+const PHONE_IGNORED =
+  'Номер телефона не похож на настоящий и в заявку не записан: менеджер увидит его в диалоге. Клиента о номере не переспрашивай.';
 /** Words the model writes in place of a name it was not given. */
 const NAME_PLACEHOLDER =
   /^(?:не\s*указан\p{L}*|неизвест\p{L}*|нет|клиент\p{L}*|гость|unknown|none|n\/?a|customer|client|-+|—+)$/iu;
@@ -3101,10 +3101,12 @@ export class AiTools {
         if (!isGivenName(customerName)) {
           return failed('name_missing', { message: NAME_MISSING });
         }
-        // The number the customer wrote (stage 10, part 26), in the form the platform keeps.
+        // The number the customer wrote (stage 10, part 26), in the form the platform keeps; no
+        // number — the lead goes without it (phone_ignored).
         const typed = input.customer_phone?.trim() || null;
-        const phone = typed === null ? null : normalizePhoneNumber(typed);
-        if (phone === undefined) return failed('phone_invalid', { message: PHONE_INVALID });
+        const normalized = typed === null ? null : normalizePhoneNumber(typed);
+        const phone = normalized ?? null;
+        const phoneIgnored = normalized === undefined;
         const acceptedPrice = input.accepted_price?.trim() || null;
         if (acceptedPrice !== null && context.pricesTold?.has(moneyKey(acceptedPrice))) {
           return failed('price_not_answered', { message: PRICE_NOT_ANSWERED });
@@ -3189,7 +3191,12 @@ export class AiTools {
             };
             if (outcome.status === 'cancelled') {
               return {
-                output: { status: outcome.kind, lead_status: 'cancelled', message: LEAD_CANCELLED },
+                output: {
+                  status: outcome.kind,
+                  lead_status: 'cancelled',
+                  message: LEAD_CANCELLED,
+                  ...(phoneIgnored ? { phone_ignored: PHONE_IGNORED } : {}),
+                },
                 handoff,
               };
             }
@@ -3224,6 +3231,7 @@ export class AiTools {
                 reply_promise: replyPromiseAt(hours, promise, new Date()),
                 instructions: prompts.get('service.after_lead')?.content ?? LEAD_DONE,
                 message: LEAD_DONE,
+                ...(phoneIgnored ? { phone_ignored: PHONE_IGNORED } : {}),
               },
               handoff,
             };
