@@ -1,0 +1,88 @@
+import { type SettingKey, settingDefinition } from '@amin/contracts';
+import { describe, expect, it } from 'vitest';
+import { AI_RULES } from './ai-context.js';
+import type { AiLeadRequest } from './ai-leads.js';
+import { AiTools } from './ai-tools.js';
+import type { ShownOffer } from './conversation-offers.js';
+
+const unused = () => Promise.reject(new Error('not used by this test'));
+const settings = {
+  get: (key: SettingKey) => Promise.resolve(settingDefinition(key).default),
+} as never;
+const context = { conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d13' };
+const OFFER = { id: 'offer-1', searchCountry: 'Турция', resortName: 'Кемер' } as ShownOffer;
+
+/** The tools over one shown offer; the requests of a lead they make, kept. */
+const toolsKeeping = (asked: AiLeadRequest[]) =>
+  new AiTools(
+    { search: unused },
+    { options: unused },
+    { number: unused, find: () => Promise.resolve(OFFER), current: unused },
+    settings,
+    {
+      create: (request: AiLeadRequest) => {
+        asked.push(request);
+        return Promise.resolve({ kind: 'unavailable' as const });
+      },
+    },
+    { active: unused },
+  );
+const lead = (phone: string | null) =>
+  JSON.stringify({
+    offer: '№1',
+    list: null,
+    customer_name: 'Асан Усонов',
+    accepted_price: null,
+    children_ages_assumed: null,
+    customer_phone: phone,
+  });
+
+/**
+ * The phone the customer wrote in the dialogue (stage 10, part 26; the agency's task 5.6 of 23.11:
+ * no customer of Instagram has a known phone): the model passes it to `create_lead`, the code keeps
+ * it in the form the platform stores numbers in, or refuses what is no number.
+ */
+describe('the phone the customer wrote, with the lead (stage 10, part 26)', () => {
+  it('goes with the request of the lead in the stored form; none — null', async () => {
+    const asked: AiLeadRequest[] = [];
+    const tools = toolsKeeping(asked);
+
+    await tools.call('create_lead', lead('+996 (555) 12-34-56'), context);
+    await tools.call('create_lead', lead('996555123456'), context);
+    await tools.call('create_lead', lead(null), context);
+    await tools.call('create_lead', lead('  '), context);
+
+    expect(asked.map((one) => one.phone)).toEqual(['996555123456', '996555123456', null, null]);
+  });
+
+  it('refuses what is no number: no lead, the model asks once more or makes it without one', async () => {
+    const asked: AiLeadRequest[] = [];
+
+    for (const typed of ['0555 123 456', 'не дам', '12345']) {
+      const result = await toolsKeeping(asked).call('create_lead', lead(typed), context);
+
+      expect([typed, result.error]).toEqual([typed, 'phone_invalid']);
+      expect(result.output['message']).toContain('с кодом страны');
+      expect(result.output['message']).toContain('customer_phone: null');
+      expect(JSON.stringify(result.output)).not.toContain(typed);
+    }
+    expect(asked).toEqual([]);
+  });
+
+  it('is the last field of create_lead; neither the tool nor the rules say the system knows the phone', () => {
+    const tools = toolsKeeping([]);
+    const createLead = tools.definitions.find((one) => one.name === 'create_lead')!;
+    const parameters = createLead.parameters as {
+      properties: Record<string, { description?: string }>;
+    };
+
+    expect(Object.keys(parameters.properties).at(-1)).toBe('customer_phone');
+    expect(parameters.properties['customer_phone']!.description).toContain('с кодом страны');
+    expect(createLead.description).not.toContain('Телефон не нужен');
+    expect(createLead.description).toContain('customer_phone');
+    expect(AI_RULES).not.toContain('Телефон не спрашивай');
+    expect(AI_RULES).toContain(
+      'неизвестен - проси, только если так велят правила канала; номер, который клиент написал сам, передай в create_lead (customer_phone)',
+    );
+  });
+});

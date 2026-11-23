@@ -33,6 +33,7 @@ const lead = (assumed: number[] | null) =>
     customer_name: 'Айгуль Садыкова',
     accepted_price: null,
     children_ages_assumed: assumed,
+    customer_phone: null,
   });
 
 /**
@@ -69,14 +70,18 @@ describe('the children’s ages the AI took itself (stage 10, part 22)', () => {
     expect(asked).toEqual([]);
   });
 
-  it('are the last field of create_lead, and search_tours points to the rule of the sales', () => {
+  it('are the field of create_lead before the phone, and search_tours points to the rule of the sales', () => {
     const tools = toolsKeeping([]);
     const parameters = (name: string) =>
       tools.definitions.find((one) => one.name === name)!.parameters as {
         properties: Record<string, { description?: string }>;
       };
 
-    expect(Object.keys(parameters('create_lead').properties).at(-1)).toBe('children_ages_assumed');
+    // The phone the customer wrote is the last since stage 10, part 26.
+    expect(Object.keys(parameters('create_lead').properties).slice(-2)).toEqual([
+      'children_ages_assumed',
+      'customer_phone',
+    ]);
     expect(parameters('search_tours').properties['children_ages']!.description).toBe(
       'Возраст каждого ребёнка, полных лет; пустой список — без детей; неточный возраст — бери допущение по правилу продаж',
     );

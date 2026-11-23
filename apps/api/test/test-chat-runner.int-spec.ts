@@ -441,6 +441,7 @@ describe('the turn of the test chat', () => {
         customer_name: 'Асан Асанов',
         accepted_price: null,
         children_ages_assumed: null,
+        customer_phone: null,
       }),
       modelText('Заявка оформлена, менеджер ответит.'),
     );

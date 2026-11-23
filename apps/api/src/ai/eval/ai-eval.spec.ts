@@ -117,6 +117,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
           customer_name: 'Иван Петров',
           accepted_price: null,
           children_ages_assumed: null,
+          customer_phone: null,
         }),
         (request) => modelText(`Заявка оформлена, ${lastOutput(request)['price'] as string}.`),
       ],
@@ -229,6 +230,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
           customer_name: 'Асель',
           accepted_price: null,
           children_ages_assumed: null,
+          customer_phone: null,
         }),
         (request) =>
           modelText(`Цена изменилась: ${lastOutput(request)['new_price'] as string}.\nСогласны?`),
@@ -239,6 +241,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
           customer_name: 'Асель',
           accepted_price: '937 USD',
           children_ages_assumed: null,
+          customer_phone: null,
         }),
         modelText('Оформил заявку.'),
       ],
@@ -1198,6 +1201,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
             customer_name: 'Айгуль Садыкова',
             accepted_price: null,
             children_ages_assumed: null,
+            customer_phone: null,
           }),
           modelText('Заявка оформлена.\nМенеджер скоро ответит здесь.'),
         ]);
@@ -1213,6 +1217,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
           customer_name: 'Айгуль Садыкова',
           accepted_price: null,
           children_ages_assumed: null,
+          customer_phone: null,
         }),
         modelText('Заявка оформлена.\nМенеджер скоро ответит здесь.'),
       ]);

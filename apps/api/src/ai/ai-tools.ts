@@ -7,6 +7,7 @@ import {
   KNOWLEDGE_QUERY_MAX,
   type KnowledgeLanguage,
   MEAL_CLASS_WORDS,
+  normalizePhoneNumber,
   type OfferChoice,
   type OfferPickReason,
   type PackageIncludes,
@@ -786,6 +787,14 @@ const CreateLeadInput = z.object({
     .describe(
       'Возраст детей, который ты взял допущением (клиент точный не назвал), как в поиске; null — клиент назвал возраст или детей нет',
     ),
+  // Stage 10, part 26: last, the cache of the prompt resets once.
+  customer_phone: z
+    .string()
+    .max(40)
+    .nullable()
+    .describe(
+      'Номер телефона, который клиент сам написал в диалоге для заявки, с кодом страны, например +996 555 123 456 (местный 0555 123 456 пиши как +996 555 123 456); null - клиент номер не дал или отказал',
+    ),
 });
 
 const HotelPhotosInput = z.object({
@@ -828,6 +837,13 @@ const LEAD_DONE =
 /** What the model is told when the name of a lead is a placeholder (stage 9, part 3). */
 const NAME_MISSING =
   'Клиент не назвал имя: заявку не оформляй — спроси имя и фамилию, на которые оформить заявку.';
+/**
+ * What the model is told of a number that is no phone (stage 10, part 26): no lead; the customer is
+ * asked to write it with the code of the country, or the lead goes without it. The number itself is
+ * not given back.
+ */
+const PHONE_INVALID =
+  'Номер телефона не похож на настоящий: заявки нет. Попроси клиента написать номер с кодом страны (+996 ...) одним сообщением; не даст или откажет - вызови create_lead с customer_phone: null.';
 /** Words the model writes in place of a name it was not given. */
 const NAME_PLACEHOLDER =
   /^(?:не\s*указан\p{L}*|неизвест\p{L}*|нет|клиент\p{L}*|гость|unknown|none|n\/?a|customer|client|-+|—+)$/iu;
@@ -3076,7 +3092,7 @@ export class AiTools {
     return tool({
       name: 'create_lead',
       description:
-        'Оформляет заявку на предложение, которое клиент выбрал, по его номеру (№3; подборка — list): поставщик перепроверяет цену. created — заявка есть, диалог переходит к менеджеру; price_changed — цена изменилась, заявки нет; unavailable — предложение пропало, заявки нет. Вызывай, когда клиент ясно сказал, что берёт тур, и назвал имя. Телефон не нужен: его знает система.',
+        'Оформляет заявку на предложение, которое клиент выбрал, по его номеру (№3; подборка — list): поставщик перепроверяет цену. created — заявка есть, диалог переходит к менеджеру; price_changed — цена изменилась, заявки нет; unavailable — предложение пропало, заявки нет. Вызывай, когда клиент ясно сказал, что берёт тур, и назвал имя. Номер телефона, который клиент написал сам, передай в customer_phone; известен ли телефон, говорят «Сведения хода».',
       schema: CreateLeadInput,
       run: async (input, context) => {
         const customerName = input.customer_name.trim();
@@ -3085,6 +3101,10 @@ export class AiTools {
         if (!isGivenName(customerName)) {
           return failed('name_missing', { message: NAME_MISSING });
         }
+        // The number the customer wrote (stage 10, part 26), in the form the platform keeps.
+        const typed = input.customer_phone?.trim() || null;
+        const phone = typed === null ? null : normalizePhoneNumber(typed);
+        if (phone === undefined) return failed('phone_invalid', { message: PHONE_INVALID });
         const acceptedPrice = input.accepted_price?.trim() || null;
         if (acceptedPrice !== null && context.pricesTold?.has(moneyKey(acceptedPrice))) {
           return failed('price_not_answered', { message: PRICE_NOT_ANSWERED });
@@ -3099,6 +3119,7 @@ export class AiTools {
           customerName,
           acceptedPrice,
           assumedChildrenAges: input.children_ages_assumed,
+          phone,
         });
         switch (outcome.kind) {
           case 'unknown_offer':

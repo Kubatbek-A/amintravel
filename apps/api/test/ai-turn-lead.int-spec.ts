@@ -168,6 +168,7 @@ describe("the AI's turn that hands the conversation over", () => {
         customer_name: 'Айгуль',
         accepted_price: null,
         children_ages_assumed: null,
+        customer_phone: null,
       }),
       (request) => {
         const made = outputsOf(request).at(-1)!;
@@ -277,6 +278,7 @@ describe("the AI's turn that hands the conversation over", () => {
           customer_name: 'Айгуль',
           accepted_price: null,
           children_ages_assumed: null,
+          customer_phone: null,
         });
       },
       modelCall('create_lead', {
@@ -285,6 +287,7 @@ describe("the AI's turn that hands the conversation over", () => {
         customer_name: 'Айгуль',
         accepted_price: '750 USD',
         children_ages_assumed: null,
+        customer_phone: null,
       }),
       modelText('Цена изменилась: 750 USD. Согласны?'),
     );
