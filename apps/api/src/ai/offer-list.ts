@@ -21,6 +21,7 @@ import {
   roomForAi,
   supplierCase,
 } from './ai-format.js';
+import { knownAirline } from './airlines.js';
 import { offerLabel, type ShownOffer } from './conversation-offers.js';
 import { partyKey, type RoomPart, roomsOf, sameRoomsOf } from './room-search.js';
 import { splitText } from '../channels/instagram/instagram-text.js';
@@ -100,6 +101,11 @@ export interface OfferListInput {
    * them; when all of a list of several are, ON_REQUEST_ALL_LINE once after the prices.
    */
   onRequest?: ReadonlySet<string>;
+  /**
+   * The airline of an offer whose tour names none, by the flights of the list read (stage 10, part
+   * 24: flightsAirline), by the id of the offer; none — the tours' only.
+   */
+  airlines?: Readonly<Record<string, string>>;
   /** What of the list the settings say (stage 10, part 11); none — their defaults. */
   texts?: ListTexts;
 }
@@ -202,17 +208,33 @@ export function customerLink(url: string | null | undefined): string | null {
  * The airline of a tour of SAMO (`price.tour`, kept as `offers.raw.tour`): the name in its last
  * brackets after a tag of capitals — «HN: Санья из Алматы (BLOCK: Air Astana)», «AE: Дубай из
  * Бишкека (GDS: Flydubai)», «HN: Санья из Бишкека (BLOCK: SCAT) - раннее заселение» (a note after
- * the brackets: part 5h); undefined when the tour has no such brackets (a resort in brackets is
- * not an airline).
+ * the brackets: part 5h); stage 10, part 24 (the agency's task 8): the name in its last brackets
+ * without a tag when it is a known airline (knownAirline) — «AE: Шарджа из Бишкека (Air Arabia)»;
+ * undefined for any other (a resort or a note in brackets is not an airline).
  */
 export function airlineOf(tour: string | null | undefined): string | undefined {
   if (tour === null || tour === undefined) return undefined;
-  const name = /\(\s*[A-Z]{2,12}\s*:\s*([^()]{2,40}?)\s*\)(?:\s*[-–,].*)?$/u.exec(
-    plain(tour, 200),
-  )?.[1];
-  if (name === undefined || !/[A-Za-z]/.test(name)) return undefined;
+  const text = plain(tour, 200);
+  const name = /\(\s*[A-Z]{2,12}\s*:\s*([^()]{2,40}?)\s*\)(?:\s*[-–,].*)?$/u.exec(text)?.[1];
+  if (name === undefined) {
+    const bare = /\(\s*([^():]{2,40}?)\s*\)(?:\s*[-–,].*)?$/u.exec(text)?.[1];
+    return bare === undefined ? undefined : knownAirline(bare);
+  }
+  if (!/[A-Za-z]/.test(name)) return undefined;
   // A short name of capitals is the airline's own («SCAT»), not the supplier's capitals.
   return /^[A-Z]{2,5}$/u.test(name) ? name : supplierCase(name);
+}
+
+/**
+ * The airline of an offer of a list (stage 10, part 24): of its tour (airlineOf), else of the
+ * flights of the list read (`OfferListInput.airlines`).
+ */
+function airlineOfOffer(
+  input: Pick<OfferListInput, 'airlines'>,
+  offer: Pick<ListedOffer, 'id'>,
+  tour: string | undefined,
+): string | undefined {
+  return airlineOf(tour) ?? input.airlines?.[offer.id];
 }
 
 /** The class of a flight of SAMO (`freights.econom.class`) in words; undefined for another. */
@@ -435,7 +457,8 @@ export function offerListText(input: OfferListInput): string {
   } else if (departure !== null) {
     lines.push(`Вылет ${departure}`);
   }
-  const airline = common(raws.map((raw) => airlineOf(raw.tour)));
+  const airlines = offers.map((offer, at) => airlineOfOffer(input, offer, raws[at]!.tour));
+  const airline = common(airlines);
   const flightClass = common(raws.map((raw) => flightClassWords(raw.flightClass)));
   const flight = [airline, flightClass].filter((part) => part !== undefined).join(', ');
   lines.push(
@@ -488,7 +511,7 @@ export function offerListText(input: OfferListInput): string {
     const time = raws[at]!.departureTimes?.[0];
     if (time !== undefined) lines.push(`🕐 вылет ${shortDayOf(offer.checkIn)} в ${time}`);
     // The airline of each tour when they differ (part 5i — the owner: «сразу указывал перелёты»).
-    const ownAirline = airline === undefined ? airlineOf(raws[at]!.tour) : undefined;
+    const ownAirline = airline === undefined ? airlines[at] : undefined;
     if (ownAirline !== undefined) lines.push(`✈️ ${ownAirline}`);
     lines.push(parts === undefined ? listPrice(offer, alike) : roomsTotal(parts.length, offer));
     const rating = input.kind === 'hotels' ? input.ratings?.get(offer.id) : undefined;
@@ -528,7 +551,8 @@ function hotelDatesText(
   const rooms = offers.map((offer, at) => roomLine({ ...offer, meal: '' }, raws[at]!.placement));
   const oneMeal = new Set(meals).size === 1;
   const oneRoom = new Set(rooms).size === 1 && rooms[0] !== '';
-  const airline = common(raws.map((raw) => airlineOf(raw.tour)));
+  const airlines = offers.map((offer, at) => airlineOfOffer(input, offer, raws[at]!.tour));
+  const airline = common(airlines);
   const flightClass = common(raws.map((raw) => flightClassWords(raw.flightClass)));
   const flight = [airline, flightClass].filter((part) => part !== undefined).join(', ');
   const lines: string[] = [
@@ -552,8 +576,15 @@ function hotelDatesText(
       ...(oneMeal ? [] : [meals[at]!]),
       ...(oneRoom || rooms[at] === '' ? [] : [rooms[at]!]),
     ].join(', ');
+    // The airline of each date when they differ (stage 10, part 24: the agency's task 8).
+    const own = airline === undefined ? airlines[at] : undefined;
+    const when = [
+      shortDayOf(offer.checkIn),
+      ...timeWords(offer),
+      ...(own === undefined ? [] : [`✈️ ${own}`]),
+    ];
     lines.push(
-      `${offerLabel(offer.index)} ${[shortDayOf(offer.checkIn), ...timeWords(offer)].join(', ')} — ${stay} — ${formatMoney(offer.price, offer.currency)}`,
+      `${offerLabel(offer.index)} ${when.join(', ')} — ${stay} — ${formatMoney(offer.price, offer.currency)}`,
     );
   }
   return lines.join('\n');
@@ -627,7 +658,10 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
       ? partyWords(first.adults, first.childrenAges)
       : `${alikeWords(alike)}, ${roomsNeeded(alike).toLowerCase()}`;
   const head = [where, party].filter((part) => part !== '').join(', ');
-  const airline = common(raws.map((raw) => airlineOf(raw.tour)));
+  const airlines = new Map(
+    offers.map((offer, at) => [offer.id, airlineOfOffer(input, offer, raws[at]!.tour)]),
+  );
+  const airline = common([...airlines.values()]);
   const flightClass = common(raws.map((raw) => flightClassWords(raw.flightClass)));
   const flight = [airline, flightClass].filter((part) => part !== undefined).join(', ');
   // Every hotel of the list on request (stage 10, part 17): one line after the prices.
@@ -643,6 +677,8 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
     const told = choice === undefined ? null : choiceLine(offer, choice, texts.ownBedFrom);
     const beach = beachLineText(input.beachLines?.[offer.id]);
     const arrival = input.arrivals?.[offer.id];
+    // The airline of each hotel when they differ (stage 10, part 24: the agency's task 8).
+    const ownAirline = airline === undefined ? airlines.get(offer.id) : undefined;
     // A variant of several rooms (stage 10, part 13): a short line a room, the meal in it when
     // the rooms differ in it, and the sum.
     const parts = alike === undefined ? roomsOf(offer.raw) : undefined;
@@ -663,6 +699,7 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
         `${offer.nights} ${plural(offer.nights, 'ночь', 'ночи', 'ночей')}`,
         ...(oneMeal ? [mealWords(offer.meal, texts.meals)] : []),
         ...(room === '' || parts !== undefined ? [] : [room]),
+        ...(ownAirline === undefined ? [] : [`✈️ ${ownAirline}`]),
       ].join(', '),
       ...(parts === undefined ? [] : parts.map(partLine)),
       ...(told === null ? [] : [told]),
