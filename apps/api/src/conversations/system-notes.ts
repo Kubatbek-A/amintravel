@@ -1,3 +1,4 @@
+import { formatPhoneNumber } from '@amin/contracts';
 import { eq, sql } from 'drizzle-orm';
 import type { Tx } from '../db/client.js';
 import { conversations, managers, messages } from '../db/schema.js';
@@ -21,8 +22,20 @@ export const HANDOFF_SUMMARY_MAX = 500;
  */
 export type AiHandoff =
   | { reason: 'lead'; leadId: string; again?: boolean }
-  | { reason: 'asked'; topic: HandoffTopic; summary: string }
+  | { reason: 'asked'; topic: HandoffTopic; summary: string; phone?: HandoffPhone }
   | { reason: 'ai_failed' };
+
+/**
+ * A number the customer wrote at a handoff that their card did not take (stage 10, part 28): the
+ * note of the handoff shows it to the manager. `shared` — another customer has it; `other` — the
+ * customer has another number. Only the note reads it: the logs and the events of the panel get
+ * the reason of a handoff alone.
+ */
+export interface HandoffPhone {
+  /** The stored form (normalizePhoneNumber). */
+  number: string;
+  kept: 'shared' | 'other';
+}
 
 /**
  * A change of who answers a conversation, as its note tells it: the AI handing it over, a manager
@@ -47,6 +60,12 @@ const TOPICS: Record<HandoffTopic, string> = {
   other: 'другая причина',
 };
 
+/** Why the card did not take the number of the note (stage 10, part 28). */
+const PHONE_NOT_KEPT: Record<HandoffPhone['kept'], string> = {
+  shared: 'номер есть у другого клиента, в карточку не записан',
+  other: 'у клиента другой номер, в карточку не записан',
+};
+
 /** The text of the note of a change; `managerName` — of the manager who made it, when known. */
 export function noteText(change: ModeChange, managerName: string | null): string {
   const manager = managerName === null ? 'Менеджер' : `Менеджер ${managerName}`;
@@ -57,7 +76,12 @@ export function noteText(change: ModeChange, managerName: string | null): string
         : 'Создана заявка — диалог передан менеджеру.';
     case 'asked': {
       const summary = change.summary.trim();
-      return `AI передал диалог менеджеру: ${TOPICS[change.topic]}.${summary === '' ? '' : `\nКратко: ${summary}`}`;
+      // A number the card did not take (stage 10, part 28): the manager sees it here.
+      const phone =
+        change.phone === undefined
+          ? ''
+          : `\nТелефон из диалога: ${formatPhoneNumber(change.phone.number)} (${PHONE_NOT_KEPT[change.phone.kept]})`;
+      return `AI передал диалог менеджеру: ${TOPICS[change.topic]}.${summary === '' ? '' : `\nКратко: ${summary}`}${phone}`;
     }
     case 'ai_failed':
       return 'AI дважды не смог ответить — диалог передан менеджеру.';

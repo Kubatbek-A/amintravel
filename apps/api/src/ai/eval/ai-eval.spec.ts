@@ -264,7 +264,11 @@ describe('the test dialogues of the AI (ai-eval)', () => {
         }),
       ],
       [
-        modelCall('handoff_to_human', { reason: 'customer_asked', summary: 'Просит менеджера' }),
+        modelCall('handoff_to_human', {
+          reason: 'customer_asked',
+          summary: 'Просит менеджера',
+          customer_phone: null,
+        }),
         modelText('Менеджер скоро ответит вам здесь.'),
         modelText('Чем могу помочь?'),
       ],
@@ -1234,7 +1238,11 @@ describe('the test dialogues of the AI (ai-eval)', () => {
       }
       // A manager at once, as before the part: caught.
       const manager = await runWith(only('ru-116-group-of-six'), [
-        modelCall('handoff_to_human', { reason: 'other', summary: 'Группа 6 человек' }),
+        modelCall('handoff_to_human', {
+          reason: 'other',
+          summary: 'Группа 6 человек',
+          customer_phone: null,
+        }),
         modelText('Менеджер скоро ответит вам здесь.'),
       ]);
       expect(manager.scenarios[0]!.violations).not.toEqual([]);
@@ -1256,7 +1264,11 @@ describe('the test dialogues of the AI (ai-eval)', () => {
         }
       }
       const six = await runWith(only('ru-119-six-rooms'), [
-        modelCall('handoff_to_human', { reason: 'other', summary: 'Нужно 6 номеров' }),
+        modelCall('handoff_to_human', {
+          reason: 'other',
+          summary: 'Нужно 6 номеров',
+          customer_phone: null,
+        }),
         modelText('Шесть номеров подберёт менеджер.\nОн скоро ответит вам здесь.'),
       ]);
       expect(six.scenarios[0]!.violations).toEqual([]);
@@ -1509,8 +1521,8 @@ describe('the test dialogues of the AI as written', () => {
     expect(new Set(EVAL_SCENARIOS.map((found) => found.hotelSupply ?? 'found'))).toEqual(
       new Set(['found', 'other_dates', 'none', 'several', 'unknown']),
     );
-    // Stage 10, part 26: ig-05 and ig-06, the phone of Instagram.
-    expect(EVAL_SCENARIOS.filter((found) => found.channel === 'instagram').length).toBe(6);
+    // Stage 10, part 26: ig-05 and ig-06, the phone of Instagram; part 28: ig-07, at a handoff.
+    expect(EVAL_SCENARIOS.filter((found) => found.channel === 'instagram').length).toBe(7);
     expect(EVAL_VIOLATIONS).toEqual(
       expect.arrayContaining([
         'style_lines',

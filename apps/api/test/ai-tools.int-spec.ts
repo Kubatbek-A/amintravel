@@ -845,7 +845,11 @@ describe('the tools of the AI', () => {
   it('hands the conversation to a manager when the model asks, with its reason and summary', async () => {
     const result = await toolsWith().call(
       'handoff_to_human',
-      JSON.stringify({ reason: 'complaint', summary: 'Недоволен ценами, просит человека' }),
+      JSON.stringify({
+        reason: 'complaint',
+        summary: 'Недоволен ценами, просит человека',
+        customer_phone: null,
+      }),
       { conversationId: await newConversation() },
     );
 

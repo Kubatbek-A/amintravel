@@ -829,6 +829,14 @@ const HandoffInput = z.object({
     .string()
     .max(HANDOFF_SUMMARY_MAX)
     .describe('Кратко для менеджера: что хочет клиент и что уже выяснено'),
+  // Stage 10, part 28: last, the cache of the prompt resets once.
+  customer_phone: z
+    .string()
+    .max(40)
+    .nullable()
+    .describe(
+      'Номер телефона, который клиент сам написал в диалоге для связи с менеджером или для подборки в WhatsApp, с кодом страны, например +996 555 123 456 (местный 0555 123 456 пиши как +996 555 123 456); null - номера нет',
+    ),
 });
 
 /** What the model is told of a lead made, or made before. */
@@ -840,10 +848,21 @@ const NAME_MISSING =
 /**
  * What the model is told of a number that is no phone (stage 10, part 26, final review): the lead
  * is made without it — never lost for a typo; the manager sees the number in the dialogue. The
- * number itself is not given back.
+ * number itself is not given back. Part 28: the same of a handoff, which goes all the same.
  */
 const PHONE_IGNORED =
-  'Номер телефона не похож на настоящий и в заявку не записан: менеджер увидит его в диалоге. Клиента о номере не переспрашивай.';
+  'Номер телефона не похож на настоящий и не записан: менеджер увидит его в диалоге. Клиента о номере не переспрашивай.';
+
+/**
+ * The number the customer wrote, as the model passed it (stage 10, part 26: create_lead; part 28:
+ * handoff_to_human), in the form the platform keeps (normalizePhoneNumber): `phone` — null when
+ * none was passed or it is no number; `ignored` — something was passed, and it is no number.
+ */
+function writtenPhone(typed: string | null): { phone: string | null; ignored: boolean } {
+  const trimmed = typed?.trim() || null;
+  const normalized = trimmed === null ? null : normalizePhoneNumber(trimmed);
+  return { phone: normalized ?? null, ignored: normalized === undefined };
+}
 /** Words the model writes in place of a name it was not given. */
 const NAME_PLACEHOLDER =
   /^(?:не\s*указан\p{L}*|неизвест\p{L}*|нет|клиент\p{L}*|гость|unknown|none|n\/?a|customer|client|-+|—+)$/iu;
@@ -1561,7 +1580,9 @@ export class AiTools {
     @Inject(ConversationOffers)
     private readonly shown: Pick<ConversationOffers, 'number' | 'find' | 'current'>,
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
-    @Inject(AiLeads) private readonly leads: Pick<AiLeads, 'create'>,
+    // A number written at a handoff (stage 10, part 28); none — the test chat: nothing is kept.
+    @Inject(AiLeads)
+    private readonly leads: Pick<AiLeads, 'create'> & Partial<Pick<AiLeads, 'keepPhone'>>,
     @Inject(PromptsStore) private readonly prompts: Pick<PromptsStore, 'active'>,
     @Inject(KnowledgeSearch)
     private readonly knowledge: Pick<KnowledgeSearch, 'find'> = NO_KNOWLEDGE,
@@ -3103,10 +3124,7 @@ export class AiTools {
         }
         // The number the customer wrote (stage 10, part 26), in the form the platform keeps; no
         // number — the lead goes without it (phone_ignored).
-        const typed = input.customer_phone?.trim() || null;
-        const normalized = typed === null ? null : normalizePhoneNumber(typed);
-        const phone = normalized ?? null;
-        const phoneIgnored = normalized === undefined;
+        const { phone, ignored: phoneIgnored } = writtenPhone(input.customer_phone);
         const acceptedPrice = input.accepted_price?.trim() || null;
         if (acceptedPrice !== null && context.pricesTold?.has(moneyKey(acceptedPrice))) {
           return failed('price_not_answered', { message: PRICE_NOT_ANSWERED });
@@ -3751,17 +3769,34 @@ export class AiTools {
     return tool({
       name: 'handoff_to_human',
       description:
-        'Передаёт диалог менеджеру: после твоего ответа клиенту отвечает человек. Вызывай, когда клиент просит менеджера, недоволен, или ты не можешь помочь.',
+        'Передаёт диалог менеджеру: после твоего ответа клиенту отвечает человек. Вызывай, когда клиент просит менеджера, недоволен, или ты не можешь помочь. Номер телефона, который клиент написал сам, передай в customer_phone, а не в summary.',
       schema: HandoffInput,
-      run: (input) =>
-        Promise.resolve<ToolOutcome>({
+      run: async (input, context): Promise<ToolOutcome> => {
+        // The number the customer wrote (stage 10, part 28; the owner, 2026-11-24): to the card as
+        // with a lead; one the card did not take — to the note of the handoff, for the manager. No
+        // number — the handoff goes all the same (phone_ignored).
+        const { phone, ignored } = writtenPhone(input.customer_phone);
+        const kept =
+          phone === null || this.leads.keepPhone === undefined
+            ? undefined
+            : await this.leads.keepPhone(context.conversationId, phone);
+        return {
           output: {
             status: 'handed_over',
             message:
               'Диалог перейдёт к менеджеру после твоего ответа. Коротко скажи клиенту, что менеджер скоро ответит здесь; новых вопросов не задавай.',
+            ...(ignored ? { phone_ignored: PHONE_IGNORED } : {}),
           },
-          handoff: { reason: 'asked', topic: input.reason, summary: input.summary },
-        }),
+          handoff: {
+            reason: 'asked',
+            topic: input.reason,
+            summary: input.summary,
+            ...(phone !== null && (kept === 'shared' || kept === 'other')
+              ? { phone: { number: phone, kept } }
+              : {}),
+          },
+        };
+      },
     });
   }
 }

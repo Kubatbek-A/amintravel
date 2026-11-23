@@ -244,6 +244,7 @@ describe("the AI's turn that hands the conversation over", () => {
       modelCall('handoff_to_human', {
         reason: 'customer_asked',
         summary: 'Просит менеджера',
+        customer_phone: null,
       }),
       modelRefusal(),
     );

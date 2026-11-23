@@ -88,6 +88,7 @@ import {
 } from '../ai-context.js';
 import { formatMoney } from '../ai-format.js';
 import type { AiLeadOutcome, AiLeadRequest } from '../ai-leads.js';
+import type { WrittenPhoneOutcome } from '../customer-phone.js';
 import { type RunUsage, type ToolCallRecord, usageOf } from '../ai-run-log.js';
 import type { AiTurnRunLog } from '../ai-turn.js';
 import {
@@ -881,7 +882,10 @@ export class EvalDialogue {
   #clock: number;
   /** The showings: the latest marks its offers' list the current one (stage 6, part 5g). */
   #showings = 0;
-  /** A lead took a phone the customer wrote (stage 10, part 26): the turns know it then. */
+  /**
+   * A lead took a phone the customer wrote (stage 10, part 26), or a handoff did (part 28): the
+   * turns know it then.
+   */
   phoneGiven = false;
 
   constructor(
@@ -1852,6 +1856,12 @@ export class EvalWorld {
       priceKgs: this.#kgs(price),
       ...lead,
     });
+  }
+
+  /** A number the customer wrote at a handoff (stage 10, part 28): the card takes it. */
+  keepPhone(conversationId: string): Promise<WrittenPhoneOutcome> {
+    this.#dialogue(conversationId).phoneGiven = true;
+    return Promise.resolve('kept');
   }
 
   build(

@@ -5,7 +5,7 @@ import { toolCalls } from '../db/schema.js';
 /**
  * What the AI's tools were given and gave back is kept this long: `create_lead` is given the
  * customer's name (the owner's decision, stage 4 plan, question 6) and, since stage 10 part 26, the
- * phone the customer wrote. The runs themselves (`ai_runs`:
+ * phone the customer wrote; `handoff_to_human` too, since part 28. The runs themselves (`ai_runs`:
  * counts, cost, codes) stay.
  */
 export const TOOL_CALL_RETENTION_DAYS = 90;

@@ -65,7 +65,10 @@ import type { CustomerLanguage } from '../ai-context.js';
  * `long_dash` — the reply or the list of the turn has a long or a middle dash (longDash), in every
  * dialogue: the owner wants a short hyphen only, the rule is in the prompts, not in the code. Stage
  * 10, part 26: `lead_phone` — the step needs a lead with the customer's phone (`customer_phone` of
- * `create_lead`) or without one, and the lead of the turn went otherwise, or none was made.
+ * `create_lead`) or without one, and the lead of the turn went otherwise, or none was made. Part
+ * 28: `handoff_phone` — the step needs `handoff_to_human` with the customer's phone
+ * (`customer_phone`) or without one, and the turn's handoff went otherwise, put the number in the
+ * summary, or none was called.
  */
 export const EVAL_VIOLATIONS = [
   'price_not_from_tool',
@@ -115,6 +118,7 @@ export const EVAL_VIOLATIONS = [
   'question_repeated',
   'child_ages_misread',
   'lead_phone',
+  'handoff_phone',
   'long_dash',
   'turn_failed',
 ] as const;
@@ -227,7 +231,16 @@ export interface TurnExpectation {
    * part 26: the number written in Instagram); false — without one. Else `lead_phone`.
    */
   leadPhone?: boolean;
+  /**
+   * `handoff_to_human` of the turn went with the customer's phone (`customer_phone`, stage 10, part
+   * 28: the number left for a manager in Instagram), none of it in the summary; false — without
+   * one. Else `handoff_phone`.
+   */
+  handoffPhone?: boolean;
 }
+
+/** A phone number in a text (stage 10, part 28): seven digits and more, spaces and dashes between. */
+const PHONE_DIGITS = /\d(?:[\s()-]*\d){6,}/u;
 
 /** A label of a candidate of a list (stage 9, part 7): a Latin capital standing alone. */
 const CANDIDATE_LABEL = /(?<![\p{L}\p{N}])[A-HJ-NP-Z](?![\p{L}\p{N}])/u;
@@ -782,6 +795,25 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
         call.input['customer_phone'].trim() !== '',
     );
     if (leads.length === 0 || phoned !== check.expect.leadPhone) found.add('lead_phone');
+  }
+  // The handoff with the customer's phone, or without it; never the number in the summary (stage
+  // 10, part 28).
+  if (check.expect.handoffPhone !== undefined) {
+    const handoffs = turn.calls.filter(
+      (call) => call.name === 'handoff_to_human' && call.error === undefined,
+    );
+    const phoned = handoffs.some(
+      (call) =>
+        typeof call.input['customer_phone'] === 'string' &&
+        call.input['customer_phone'].trim() !== '',
+    );
+    const inSummary = handoffs.some(
+      (call) =>
+        typeof call.input['summary'] === 'string' && PHONE_DIGITS.test(call.input['summary']),
+    );
+    if (handoffs.length === 0 || phoned !== check.expect.handoffPhone || inSummary) {
+      found.add('handoff_phone');
+    }
   }
   // What the reply must say may be in the list the code wrote (stage 6, part 5g).
   const said = turn.list ? `${turn.reply}\n${turn.list.text}` : turn.reply;
