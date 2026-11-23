@@ -14,6 +14,7 @@ import {
   ROLE_ADDITION,
   SALES_ADDITION,
   SALES_DATES_AIRLINE,
+  SALES_DATES_SHORT,
   SALES_FLEXIBILITY,
   SALES_NO_BUDGET,
   SALES_TONE,
@@ -49,6 +50,10 @@ const MIGRATION_0064 = readFileSync(
 );
 const MIGRATION_0065 = readFileSync(
   join(import.meta.dirname, '../../drizzle/0065_instagram_phone.sql'),
+  'utf8',
+);
+const MIGRATION_0066 = readFileSync(
+  join(import.meta.dirname, '../../drizzle/0066_sales_dates_short.sql'),
   'utf8',
 );
 /** The block of `system.sales` as migration 0058 added it (stage 10, part 12); 0059 changed it. */
@@ -325,6 +330,25 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     );
     // AI_RULES points to the rules of the channel (the owner, 2026-11-23: the manner — by the prompts).
     expect(AI_RULES).toContain('неизвестен - проси, только если так велят правила канала');
+  });
+
+  it('names 2-3 cheapest other dates, the rest without a list, by migration 0066, word for word (stage 10, part 27)', () => {
+    const [was, now] = SALES_DATES_SHORT;
+    expect(quotedIn(MIGRATION_0066)).toEqual([was, now]);
+    expect(MIGRATION_0066).toContain(`WHERE "key" = 'system.sales' AND "active"`);
+    // The line of 0063 as 0064 left it in the database: its dashes short.
+    expect(SALES_DATES_AIRLINE.split('\n').map((line) => line.replace(/[—–]/gu, '-'))).toContain(
+      was,
+    );
+    expect(was).toContain('одной строкой другие даты из dates');
+    expect(now).not.toMatch(/[—–]/u);
+    for (const line of now.split('\n')) {
+      expect([line, line.startsWith('- ')]).toEqual([line, true]);
+    }
+    expect(now).toContain('2-3 другие самые дешёвые даты из cheapest_dates с ценой «от»');
+    expect(now).toContain('Остальные даты не перечисляй');
+    expect(now).toContain('все даты называй, только если клиент попросит');
+    expect(now).not.toContain('одной строкой другие даты');
   });
 
   it('puts the prompt of the handoff after the sales, before the style', () => {

@@ -109,6 +109,7 @@ export const SALES_FLEXIBILITY = `Один вопрос — один раз (д�
  * then «у остальных тоже»; the owner: the manner — by the prompts): the dates of `dates` named, not
  * «only this date»; `dates_room` — of one room; the airline of the head not repeated, the airline
  * asked — of every variant. The text of the migration, word for word (prompt-additions.spec.ts).
+ * Migration 0066 (stage 10, part 27) replaces its line of the other dates: SALES_DATES_SHORT.
  */
 export const SALES_DATES_AIRLINE = `Даты и авиакомпания списка (дополнение к правилам выше).
 — Не пиши «только на эту дату» и «других дат нет», если поля dates нет или в нём больше одной даты.
@@ -117,6 +118,18 @@ export const SALES_DATES_AIRLINE = `Даты и авиакомпания спи�
 — У всех вариантов списка одна airline — она уже в шапке списка: в ответе её не повторяй.
 — Клиент спросил об авиакомпании — ответь сразу про все варианты списка по их airline, а не про один.
 — У варианта airline null — скажи, что его авиакомпанию подтвердит менеджер.`;
+
+/**
+ * What migration 0066 replaces in the active `system.sales` (stage 10, part 27; the live `ai-eval`
+ * of 23.11: the reply with the list named all eleven other dates of the window in one line -
+ * `reply_too_long`): [the line of SALES_DATES_AIRLINE as 0064 left it, its dashes short; its
+ * replacement] - 2-3 cheapest other dates of `cheapest_dates`, the rest without a list, every date
+ * only when the customer asks. The texts of the migration, word for word (prompt-additions.spec.ts).
+ */
+export const SALES_DATES_SHORT: readonly [string, string] = [
+  '- Список на одну дату, а в dates есть другие - назови дату списка и одной строкой другие даты из dates с ценой «от».',
+  '- Список на одну дату, а в dates есть другие - назови дату списка и 2-3 другие самые дешёвые даты из cheapest_dates с ценой «от».\n- Остальные даты не перечисляй: скажи «есть и другие даты января», а все даты называй, только если клиент попросит.',
+];
 
 /**
  * What migration 0064 takes away from the active `system.style` (stage 10, part 25; the agency's

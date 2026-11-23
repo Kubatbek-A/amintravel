@@ -205,8 +205,8 @@ describe('the context of a turn', () => {
       // Migration 0058 (stage 10, part 12): the rules of the manner and the sales in the prompts.
       'system.role': 4,
       // Migrations 0051 (stage 9, part 3), 0056 (stage 10, part 9), 0058, 0059 (part 19), 0061
-      // (part 22), 0063 (part 24) and 0064 (part 25).
-      'system.sales': 9,
+      // (part 22), 0063 (part 24), 0064 (part 25) and 0066 (part 27).
+      'system.sales': 10,
       'system.handoff': 2,
       'system.style': 3,
       'system.channel.whatsapp': 5,
