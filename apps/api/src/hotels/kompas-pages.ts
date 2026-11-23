@@ -1,7 +1,7 @@
 import type { ReadableStreamReadResult } from 'node:stream/web';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, sql } from 'drizzle-orm';
 import { InjectPinoLogger } from 'nestjs-pino';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
@@ -59,7 +59,8 @@ export const SITEMAP_TIMEOUT_MS = 30_000;
 
 /**
  * Why a page was not read: `timeout`, `unavailable` (no answer, a server error), `not_html`,
- * `too_large`, `mismatch` (the page is another hotel's: its address is forgotten).
+ * `too_large`, `mismatch` (a page of the site map is another hotel's: its address is refused,
+ * stage 10, part 23).
  */
 export type KompasPageErrorCode = 'timeout' | 'unavailable' | 'not_html' | 'too_large' | 'mismatch';
 
@@ -178,17 +179,27 @@ export class KompasPages {
     return pages.length;
   }
 
-  /** Forgets the page of the hotel: it was another hotel's. */
-  async forgetPage(hotel: HotelRef): Promise<void> {
-    await this.db
-      .update(hotelLinks)
-      .set({ pageUrl: null, pageSource: null })
+  /**
+   * The page of the site map refused for the hotel (stage 10, part 23): its address, the name its
+   * heading gave, when; null — none stands.
+   */
+  async rejectedPage(hotel: HotelRef): Promise<{ url: string; name: string; at: Date } | null> {
+    const [row] = await this.db
+      .select({
+        url: hotelLinks.pageRejectedUrl,
+        name: hotelLinks.pageRejectedName,
+        at: hotelLinks.pageRejectedAt,
+      })
+      .from(hotelLinks)
       .where(
         and(
           eq(hotelLinks.supplierId, hotel.supplierId),
           eq(hotelLinks.externalId, hotel.hotelExternalId),
         ),
-      );
+      )
+      .limit(1);
+    if (row === undefined || row.url === null || row.name === null || row.at === null) return null;
+    return { url: row.url, name: row.name, at: row.at };
   }
 
   /** Puts the reading of the page of the hotel in the queue of the worker (`hotel.page`). */
@@ -199,9 +210,11 @@ export class KompasPages {
 
   /**
    * Reads the page of the hotel at `url` and keeps what it says (`source` = 'page'): `found`, or
-   * `none` when the site has no such page (a redirect, 404, not a page of a hotel). A page of
-   * another hotel (the names do not agree with the catalog) is forgotten (KompasPageError
-   * `mismatch`); a failure of the site throws a KompasPageError too, keeping nothing.
+   * `none` when the site has no such page (a redirect, 404, not a page of a hotel). A page of the
+   * site map whose heading names another hotel (#pageCheck) is refused — its address forgotten and
+   * kept as refused with the page's name, a line of the log with both names (KompasPageError
+   * `mismatch`, stage 10, part 23); a failure of the site throws a KompasPageError too, keeping
+   * nothing. A page read well clears a refusal.
    */
   async read(hotel: HotelRef, url: string, signal?: AbortSignal): Promise<HotelInfo> {
     const answer = await this.fetchText(url, this.options.maxBytes, this.options.timeoutMs, signal);
@@ -219,12 +232,25 @@ export class KompasPages {
       );
       return NONE;
     }
-    if (!(await this.#sameHotel(hotel, page))) {
-      await this.forgetPage(hotel);
+    const check = await this.#pageCheck(hotel, url, page);
+    if (!check.same) {
+      await this.#reject(hotel, url, page.name);
+      // Both names (stage 10, part 23): the owner sees which hotel's page did not fit; never the
+      // address of the page nor a text of it.
+      this.logger.warn(
+        {
+          supplierId: hotel.supplierId,
+          hotel: hotel.hotelExternalId,
+          hotelName: check.name,
+          pageName: page.name,
+        },
+        'hotel page of another name',
+      );
       throw new KompasPageError('mismatch', answer.status);
     }
     const info = infoOfPage(page, new Date());
     await this.#keep(hotel, info);
+    await this.#clearRejection(hotel);
     this.logger.info(
       {
         supplierId: hotel.supplierId,
@@ -296,8 +322,30 @@ export class KompasPages {
     return result;
   }
 
-  /** Whether the page named `pageName` is the hotel's: by the keys of the names of the catalog; true for a hotel the catalog has no row of. */
-  async #sameHotel(hotel: HotelRef, page: KompasHotelPage): Promise<boolean> {
+  /**
+   * Whether the page read at `url` is the hotel's, and the hotel's name in the catalog (for the
+   * log). A page a price of Kompas named (`page_source` = 'offer') is, without a look at its
+   * heading: the supplier named it the hotel's page (stage 10, part 23: «Sanya Harman Resort» of
+   * «Harman Hotel Sanya» was refused); a page of the site map is when the names agree
+   * (pageIsOfHotel); a hotel the catalog has no row of — always.
+   */
+  async #pageCheck(
+    hotel: HotelRef,
+    url: string,
+    page: KompasHotelPage,
+  ): Promise<{ same: boolean; name: string | null }> {
+    const [link] = await this.db
+      .select({ source: hotelLinks.pageSource })
+      .from(hotelLinks)
+      .where(
+        and(
+          eq(hotelLinks.supplierId, hotel.supplierId),
+          eq(hotelLinks.externalId, hotel.hotelExternalId),
+          eq(hotelLinks.pageUrl, url),
+        ),
+      )
+      .limit(1);
+    if (link?.source === 'offer') return { same: true, name: null };
     const [row] = await this.db
       .select({
         name: supplierHotels.name,
@@ -312,7 +360,45 @@ export class KompasPages {
         ),
       )
       .limit(1);
-    return row === undefined || pageIsOfHotel(row, page);
+    if (row === undefined) return { same: true, name: null };
+    return { same: pageIsOfHotel(row, page), name: row.name };
+  }
+
+  /**
+   * The page is another hotel's (stage 10, part 23): its address is forgotten and kept as refused
+   * with the name of its heading — the site map does not give it again (#upsertPages), the card of
+   * a tour shows «страница не подошла по названию».
+   */
+  async #reject(hotel: HotelRef, url: string, pageName: string): Promise<void> {
+    await this.db
+      .update(hotelLinks)
+      .set({
+        pageUrl: null,
+        pageSource: null,
+        pageRejectedUrl: url,
+        pageRejectedName: pageName.slice(0, 200),
+        pageRejectedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(hotelLinks.supplierId, hotel.supplierId),
+          eq(hotelLinks.externalId, hotel.hotelExternalId),
+        ),
+      );
+  }
+
+  /** A page of the hotel read well: no refusal stands (stage 10, part 23). */
+  async #clearRejection(hotel: HotelRef): Promise<void> {
+    await this.db
+      .update(hotelLinks)
+      .set({ pageRejectedUrl: null, pageRejectedName: null, pageRejectedAt: null })
+      .where(
+        and(
+          eq(hotelLinks.supplierId, hotel.supplierId),
+          eq(hotelLinks.externalId, hotel.hotelExternalId),
+          isNotNull(hotelLinks.pageRejectedUrl),
+        ),
+      );
   }
 
   /** Writes what the page said over the hotel's row of descriptions. */
@@ -352,7 +438,11 @@ export class KompasPages {
       });
   }
 
-  /** Rows of `hotel_links` with a page: the first known page and the first known facts stay. */
+  /**
+   * Rows of `hotel_links` with a page: the first known page and the first known facts stay; the
+   * page of the site map refused before is not taken again, a page of a price is (stage 10, part
+   * 23: it is not checked by the name).
+   */
   async #upsertPages(
     rows: {
       supplierId: string;
@@ -370,8 +460,8 @@ export class KompasPages {
       .onConflictDoUpdate({
         target: [hotelLinks.supplierId, hotelLinks.externalId],
         set: {
-          pageUrl: sql`coalesce(${hotelLinks.pageUrl}, excluded.page_url)`,
-          pageSource: sql`coalesce(${hotelLinks.pageSource}, excluded.page_source)`,
+          pageUrl: sql`coalesce(${hotelLinks.pageUrl}, case when excluded.page_source = 'offer' or excluded.page_url is distinct from ${hotelLinks.pageRejectedUrl} then excluded.page_url end)`,
+          pageSource: sql`case when ${hotelLinks.pageUrl} is not null then ${hotelLinks.pageSource} when excluded.page_source = 'offer' or excluded.page_url is distinct from ${hotelLinks.pageRejectedUrl} then excluded.page_source end`,
           name: sql`coalesce(${hotelLinks.name}, excluded.name)`,
           resort: sql`coalesce(${hotelLinks.resort}, excluded.resort)`,
           stars: sql`coalesce(${hotelLinks.stars}, excluded.stars)`,
