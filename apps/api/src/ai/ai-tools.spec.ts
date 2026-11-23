@@ -356,6 +356,36 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(latin.list!.text.split('\n')[1]).toBe('Дадунхай из Бишкека');
   });
 
+  it('heads the list with the customer’s destination when the direction found is no place in Russian letters (stage 10, part 24)', async () => {
+    const sanya = { ...OFFER, resort: 'Дадунхай' };
+    const bay = { ...OFFER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', resort: 'Санья бэй' };
+    const china = JSON.stringify({
+      ...SEARCH,
+      country: 'Китай',
+      budget_max: null,
+      budget_currency: null,
+      destination: 'Хайнань',
+    });
+    const dotted: AiSearchResults = { ...resultsOf([sanya, bay]), direction: 'о. Хайнань' };
+    const russian: AiSearchResults = { ...resultsOf([sanya, bay]), direction: 'Санья' };
+
+    const named = await toolsFinding(dotted).call('search_tours', china, context);
+    const found = await toolsFinding(russian).call('search_tours', china, context);
+
+    expect(named.list!.text.split('\n')[1]).toBe('Хайнань из Бишкека');
+    // A direction of Russian letters heads it, as before (stage 10, part 3).
+    expect(found.list!.text.split('\n')[1]).toBe('Санья из Бишкека');
+    const description = toolsFinding(resultsOf([])).definitions.find(
+      (definition) => definition.name === 'search_tours',
+    )!.description;
+    expect(description).toContain(
+      'airline — авиакомпания перелёта тура (по названию тура, иначе по рейсам списка)',
+    );
+    expect(description).toContain(
+      'dates_room — поиск на несколько номеров: цены dates, cheapest_dates и cheaper_date — за один номер этого состава',
+    );
+  });
+
   it('sends no list the customer already has — the same hotels, dates, rooms and prices (part 5h)', async () => {
     const offers = [
       OFFER,
