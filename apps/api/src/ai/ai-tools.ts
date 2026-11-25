@@ -10,7 +10,6 @@ import {
   normalizePhoneNumber,
   type OfferChoice,
   type OfferPickReason,
-  type PackageIncludes,
   SEARCH_MAX_ADULTS,
   SEARCH_MAX_CHILD_AGE,
   SEARCH_MAX_CHILDREN,
@@ -252,17 +251,6 @@ export function roomsForAi(
     .join('; ');
   return plain(line, max);
 }
-
-/**
- * What a package tour of the suppliers includes (the owner, 2026-10-27: the same at Kompas and
- * Crystal Bay): the model answers «что входит» from this field, never «не указано» (stage 6, part
- * 5d). The meal comes after it, from the offer.
- */
-export function packageIncludesForAi(value: PackageIncludes): string {
-  return `авиаперелёт, ${value.model}, проживание`;
-}
-/** The package by the default of `ai.packageIncludes` (stage 10, part 11). */
-export const PACKAGE_INCLUDES = packageIncludesForAi(SETTINGS['ai.packageIncludes'].default);
 
 /**
  * What the model tells a customer who asks why the hotel has fewer nights than the tour (stage 6,
@@ -1208,27 +1196,26 @@ const departureTimeOf = (offer: ShownOffer): { departure_time?: string } => {
   const time = readOfferRaw(offer.raw).departureTimes?.[0];
   return time === undefined ? {} : { departure_time: time };
 };
-/** A transfer in the words of a package (stage 10, part 17). */
-const TRANSFER_WORDS = /трансфер/iu;
-/** The package of the owner's rule without its transfer (a tour that lands in another city). */
-const withoutTransfer = (included: string): string =>
-  included
-    .split(/\s*,\s*/u)
-    .filter((part) => part !== '' && !TRANSFER_WORDS.test(part))
-    .join(', ');
+/** A transfer or an insurance in the words of a package (stage 10, parts 17 and 32a). */
+const NOT_KNOWN_WORDS = /трансфер|страховк/iu;
+/** What the model says of them without the supplier's package (stage 10, part 32a). */
+const MANAGER_TELLS = 'о трансфере и страховке уточнит менеджер';
 /**
- * What the tour includes for the model (`includes`): the package of both suppliers, or its one part
- * (stage 9, part 3: `packetType`), and the meal.
+ * What the tour includes for the model (`includes`) while the supplier said nothing of its package
+ * (stage 10, part 32a — the owner, 2026-11-25: «отправлять только корректные данные»; no text of a
+ * setting): the flight and the stay by the kind of the package (stage 9, part 3: `packetType`), the
+ * meal, and the transfer and the insurance — the manager's to tell.
  */
-function includesOf(
-  packetType: number | undefined,
-  meal: string,
-  included: string = PACKAGE_INCLUDES,
-): string {
+function includesOf(packetType: number | undefined, meal: string): string {
   const food = `питание ${supplierCase(plain(meal, 40))}`;
   if (packetType === 1) return 'авиаперелёт (без проживания)';
   if (packetType === 2) return `проживание, ${food} (без перелёта)`;
-  return `${included}, ${food}`;
+  return `авиаперелёт, проживание, ${food}; ${MANAGER_TELLS}`;
+}
+/** The lines of the package by its kind, the transfer and the insurance the manager's (stage 10, part 32a). */
+function packageWithoutData(packetType: number | undefined): string[] {
+  const lines = packageItems(packetType).filter((line) => !NOT_KNOWN_WORDS.test(line));
+  return packetType === 1 || packetType === 2 ? lines : [...lines, MANAGER_TELLS];
 }
 /**
  * An offer of a new list (`search_tours`, `find_hotel_tours`) as the model reads it: with
@@ -1901,11 +1888,6 @@ export class AiTools {
       settingOf(this.settings, 'search.earlyDepartureUntil'),
     ]);
     return { lateFrom: late.time, earlyUntil: early.time };
-  }
-
-  /** What the package includes, for the model (`ai.packageIncludes`). */
-  async #packageForAi(): Promise<string> {
-    return packageIncludesForAi(await settingOf(this.settings, 'ai.packageIncludes'));
   }
 
   /** What of the list of the customer the settings say (stage 10, part 11). */
@@ -3162,20 +3144,12 @@ export class AiTools {
             ...(arrival === undefined ? {} : { arrival: arrivalWords(arrival) }),
             includes:
               contents.items === null
-                ? includesOf(
-                    raw.packetType,
-                    offer.meal,
-                    arrival === undefined
-                      ? await this.#packageForAi()
-                      : withoutTransfer(await this.#packageForAi()),
-                  )
+                ? includesOf(raw.packetType, offer.meal)
                 : includesOfItems(contents.items, offer.meal),
             departure_times: departureTimesForAi(contents.there, raw.departureTimes),
             package_items:
               contents.items === null
-                ? arrival === undefined
-                  ? packageItems(raw.packetType)
-                  : packageItems(raw.packetType).filter((line) => !TRANSFER_WORDS.test(line))
+                ? packageWithoutData(raw.packetType)
                 : packageItemsForAi(contents.items),
             flight_there: flightsForAi(contents.there),
             flight_back: flightsForAi(contents.back),

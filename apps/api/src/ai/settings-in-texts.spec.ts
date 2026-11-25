@@ -4,13 +4,7 @@ import type { FunctionTool } from 'openai/resources/responses/responses';
 import { describe, expect, it } from 'vitest';
 import { valueOr } from '../settings/setting-value.js';
 import { AI_RULES, aiRules, DEFAULT_RULE_VALUES, ruleValues } from './ai-context.js';
-import {
-  definitionsWith,
-  PACKAGE_INCLUDES,
-  packageIncludesForAi,
-  starsFrom,
-  starsWords,
-} from './ai-tools.js';
+import { definitionsWith, starsFrom, starsWords } from './ai-tools.js';
 import { lostDaysForAi, type OfferFlightsOf } from './flight-days.js';
 import {
   choiceLine,
@@ -125,15 +119,6 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
     expect(starsFrom(1)).toEqual([]);
     expect(starsFrom(2)).toEqual([2, 3, 4, 5]);
     expect([starsWords(4), starsWords(3), starsWords(5)]).toEqual(['4–5★', '3–5★', '5★']);
-  });
-
-  it('tells the model what the package includes by the setting', () => {
-    expect(PACKAGE_INCLUDES).toBe(
-      'авиаперелёт, трансфер аэропорт - отель - аэропорт, медицинская страховка, проживание',
-    );
-    expect(packageIncludesForAi({ list: 'a', short: 'b', model: 'трансфер, экскурсия' })).toBe(
-      'авиаперелёт, трансфер, экскурсия, проживание',
-    );
   });
 
   it('writes the list of the customer with the line of the prices, the meal words and the names of the settings', () => {

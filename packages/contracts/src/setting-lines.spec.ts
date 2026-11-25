@@ -150,11 +150,8 @@ describe('the settings moved from the code (stage 10, part 11)', () => {
     expect(SETTINGS['ai.listPriceLine'].default).toEqual({
       line: '💰 цены актуальны на момент просчёта',
     });
-    expect(SETTINGS['ai.packageIncludes'].default).toEqual({
-      list: '🚗 групповой трансфер аэропорт-отель-аэропорт\n➕ медицинская страховка',
-      short: 'трансфер, медицинская страховка',
-      model: 'трансфер аэропорт - отель - аэропорт, медицинская страховка',
-    });
+    // Stage 10, part 32a: what a tour includes is the supplier's package, never a setting.
+    expect('ai.packageIncludes' in SETTINGS).toBe(false);
     expect(parsed('search.nightFlightUntil', { time: '24:00' })).toBe(false);
     expect(parsed('search.nightFlightUntil', { time: '5:00' })).toBe(false);
     expect(parsed('search.lateArrivalFrom', { time: '21:30' })).toBe(true);
@@ -166,6 +163,6 @@ describe('the settings moved from the code (stage 10, part 11)', () => {
     expect(parsed('search.hotelVariants', 17)).toBe(false);
     expect(parsed('ai.failuresBeforeHandoff', 0)).toBe(false);
     expect(parsed('ai.listPriceLine', { line: '💰' })).toBe(false);
-    expect(parsed('ai.packageIncludes', { list: 'a', short: '', model: 'c' })).toBe(false);
+    expect(parsed('ai.listPriceLine', { line: '' })).toBe(false);
   });
 });

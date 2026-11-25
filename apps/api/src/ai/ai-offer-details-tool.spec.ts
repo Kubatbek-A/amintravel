@@ -187,8 +187,9 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
       hotel_nights: 6,
       nights_difference:
         'ночей в отеле 6 при 7 ночах тура: перелёт ночной, одна ночь проходит в дороге — объясни так, если клиент спросит',
+      // Stage 10, part 32a: no package of the supplier — no transfer or insurance promised.
       includes:
-        'авиаперелёт, трансфер аэропорт - отель - аэропорт, медицинская страховка, проживание, питание Room Only',
+        'авиаперелёт, проживание, питание Room Only; о трансфере и страховке уточнит менеджер',
       flight: null,
       hotel_features: ['Family', '2-я береговая линия'],
       hotel_description: null,
@@ -249,9 +250,8 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
       departure_times: ['01:40'],
       package_items: [
         'авиаперелёт туда и обратно',
-        'групповой трансфер аэропорт - отель - аэропорт',
         'проживание',
-        'медицинская страховка',
+        'о трансфере и страховке уточнит менеджер',
       ],
       paid_extras: null,
     });
@@ -664,7 +664,7 @@ describe('the tool get_offer_details: the package, the flights and the paid extr
     });
   });
 
-  it('falls back to the package of the owner, the times of the tour, and the manager for the rest', async () => {
+  it('falls back to the flight and the stay of the kind of the package, the times of the tour, and the manager for the rest', async () => {
     const timed = { ...OFFER, raw: { ...OFFER.raw, departureTimes: ['01:40'] } };
     for (const status of ['off', 'unavailable'] as const) {
       const contents = { ...NOT_ASKED, status };
@@ -673,12 +673,11 @@ describe('the tool get_offer_details: the package, the flights and the paid extr
       expect(result.output).toMatchObject({
         package_items: [
           'авиаперелёт туда и обратно',
-          'групповой трансфер аэропорт - отель - аэропорт',
           'проживание',
-          'медицинская страховка',
+          'о трансфере и страховке уточнит менеджер',
         ],
         includes:
-          'авиаперелёт, трансфер аэропорт - отель - аэропорт, медицинская страховка, проживание, питание Room Only',
+          'авиаперелёт, проживание, питание Room Only; о трансфере и страховке уточнит менеджер',
         departure_times: ['01:40'],
         flight_there: null,
         flight_back: null,
@@ -873,6 +872,8 @@ describe('the tool get_offer_details: a tour that lands in another city (stage 1
     raw: { ...OFFER.raw, tour: 'AE: Шарджа из Бишкека (Air Arabia)' },
   };
   const TRANSFER_LINE = /трансфер/iu;
+  /** A transfer said to be in the tour (stage 10, part 32a): not «о трансфере … уточнит менеджер». */
+  const PROMISED_TRANSFER = /групповой трансфер|трансфер аэропорт/iu;
 
   it('adds arrival, and the transfer only when the package of the supplier has a service of it', async () => {
     const withTransfer = await details(
@@ -893,19 +894,20 @@ describe('the tool get_offer_details: a tour that lands in another city (stage 1
     expect((without.output['package_items'] as string[]).join(' ')).not.toMatch(TRANSFER_LINE);
   });
 
-  it('writes no word of a transfer in includes while the package of the supplier is not read', async () => {
+  it('promises no transfer while the package of the supplier is not read: the manager tells', async () => {
     const result = await details(toolsWith({ status: 'none' }, ABU_DHABI).tools);
 
     expect(result.output['arrival']).toBe('прилёт в Шарджу');
-    expect(result.output['includes']).not.toMatch(TRANSFER_LINE);
-    expect((result.output['package_items'] as string[]).join(' ')).not.toMatch(TRANSFER_LINE);
+    expect(result.output['includes']).not.toMatch(PROMISED_TRANSFER);
+    expect((result.output['package_items'] as string[]).join(' ')).not.toMatch(PROMISED_TRANSFER);
     expect(result.output['package_items']).toContain('проживание');
   });
 
-  it('has no arrival, and the answer of before, when the tour lands in the city of its hotel', async () => {
+  it('has no arrival when the tour lands in the city of its hotel; the transfer is the manager’s all the same (stage 10, part 32a)', async () => {
     const result = await details(toolsWith({ status: 'none' }).tools);
 
     expect('arrival' in result.output).toBe(false);
-    expect(result.output['includes']).toContain('трансфер аэропорт - отель - аэропорт');
+    expect(result.output['includes']).toContain('о трансфере и страховке уточнит менеджер');
+    expect(result.output['includes']).not.toMatch(PROMISED_TRANSFER);
   });
 });
