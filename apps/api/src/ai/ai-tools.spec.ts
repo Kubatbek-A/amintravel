@@ -292,7 +292,8 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(result.list).toMatchObject({ kind: 'hotels', count: 2 });
     const lines = result.list!.text.split('\n');
     expect(lines[1]).toBe('Шарджа из Бишкека');
-    expect(lines).toContain('✈️ авиаперелёт (Flydubai)');
+    // Stage 10, part 32a: the airline of the list in its head, alone.
+    expect(lines).toContain('✈️ Flydubai');
     expect(lines).toContain('№1 Red Castle Hotel 4* (Шарджа)');
     expect(lines).toContain('RO    Deluxe Suite / 2ADL');
     expect(lines).toContain('№2 Royal Tulip Hotel 4* (Шарджа)');

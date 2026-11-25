@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest';
+import { type ListedOffer, offerList, offerListText, PRICE_LINE } from './offer-list.js';
+
+/** An offer of Phuket from Almaty (the dialogue of 25.11), unless changed. */
+const offer = (extra: Partial<ListedOffer> = {}): ListedOffer => ({
+  id: 'kompas',
+  index: 1,
+  hotelName: 'Andaman Bay Resort',
+  stars: 4,
+  resortName: 'Пхукет',
+  room: 'Deluxe',
+  meal: 'BB',
+  checkIn: '2027-01-07',
+  nights: 6,
+  adults: 2,
+  childrenAges: [],
+  price: 2_400,
+  currency: 'USD',
+  raw: {
+    tour: 'TH: Курорты Андаманского моря из Алматы (прилет Пхукет) а/к Air Astana GDS',
+    checkOut: '2027-01-13',
+    departureTimes: ['00:30'],
+  },
+  ...extra,
+});
+const CRYSTAL = offer({
+  id: 'crystal',
+  index: 2,
+  hotelName: 'Ramada By Wyndham Phuket Deevana',
+  price: 2_242,
+  raw: { tour: 'Almaty Phuket Regular', checkOut: '2027-01-13', departureTimes: ['00:30'] },
+});
+const KOMPAS_WORDS = ['перелёт', 'групповой трансфер', 'страховка', 'экскурсия', 'проживание'];
+const base = {
+  kind: 'hotels' as const,
+  links: new Map<string, string | null>(),
+  place: 'Пхукет',
+  departure: 'Алматы',
+};
+
+describe('what the tour of each variant includes, in the list (stage 10, part 32a)', () => {
+  it('writes one line under the list when every variant includes the same, never the lines of a setting', () => {
+    const text = offerListText({
+      ...base,
+      offers: [offer(), { ...offer(), id: 'other', index: 2 }],
+      includes: { kompas: KOMPAS_WORDS, other: KOMPAS_WORDS },
+    });
+
+    expect(text.split('\n').slice(-2)).toEqual([
+      '',
+      '✅ Во все варианты входит: перелёт, групповой трансфер, страховка, экскурсия, проживание',
+    ]);
+    expect(text).not.toMatch(/В стоимость входит|медицинская страховка|авиаперелёт/u);
+    expect(text.split('\n')).toContain('✈️ Air Astana');
+  });
+
+  it('writes a line under each variant it is known of when they differ; none under a variant without it', () => {
+    const lines = offerListText({
+      ...base,
+      offers: [offer(), CRYSTAL, { ...offer(), id: 'unknown', index: 3 }],
+      includes: { kompas: KOMPAS_WORDS, crystal: ['перелёт', 'проживание'] },
+    }).split('\n');
+
+    expect(lines.filter((line) => line.startsWith('✅'))).toEqual([
+      '✅ входит: перелёт, групповой трансфер, страховка, экскурсия, проживание',
+      '✅ входит: перелёт, проживание',
+    ]);
+    expect(lines[lines.indexOf('✅ входит: перелёт, проживание') + 1]).toBe('2 242 USD');
+    expect(lines.at(-1)).not.toMatch(/^✅/u);
+  });
+
+  it('writes no line of what is included when nothing is known, and no time of a scheduled flight', () => {
+    const lines = offerListText({ ...base, offers: [offer(), CRYSTAL] }).split('\n');
+
+    expect(lines.some((line) => line.startsWith('✅'))).toBe(false);
+    // The tours differ in their airline: each under its offer; the scheduled one is named by the
+    // flights read (`airlines`) only — here none.
+    expect(lines.filter((line) => line.startsWith('✈️'))).toEqual(['✈️ Air Astana']);
+    // Both are scheduled («GDS», «Regular»): the times of their prices are the supplier's stand-ins.
+    expect(lines.some((line) => line.startsWith('🕐'))).toBe(false);
+  });
+
+  it('takes the airline the code decided for a variant before the one of its tour', () => {
+    const lines = offerListText({
+      ...base,
+      offers: [offer(), CRYSTAL],
+      airlines: { crystal: 'Air Astana' },
+    }).split('\n');
+
+    expect(lines).toContain('✈️ Air Astana');
+    expect(lines.filter((line) => line === '✈️ Air Astana')).toHaveLength(1);
+  });
+
+  it('writes the same in the list of the dates of a hotel and of the variants of a hotel', () => {
+    const dates = offerListText({
+      ...base,
+      kind: 'hotel_dates',
+      offers: [offer(), { ...offer(), id: 'late', index: 2, checkIn: '2027-01-14' }],
+      includes: { kompas: ['перелёт', 'проживание'] },
+    }).split('\n');
+    expect(dates.slice(-3)).toEqual([
+      '№1 07.01 - 6 ночей - 2 400 USD',
+      '✅ входит: перелёт, проживание',
+      '№2 14.01 - 6 ночей - 2 400 USD',
+    ]);
+
+    const variants = offerListText({
+      ...base,
+      kind: 'variants',
+      offers: [offer(), { ...offer(), id: 'suite', index: 2, room: 'Suite' }],
+      includes: { kompas: ['перелёт', 'проживание'], suite: ['перелёт', 'проживание'] },
+    }).split('\n');
+    expect(variants.at(-1)).toBe('✅ Во все варианты входит: перелёт, проживание');
+  });
+
+  it('writes the airline under the head and what all include before the line of the prices in Instagram', () => {
+    const same = offerList({
+      ...base,
+      offers: [offer(), { ...offer(), id: 'other', index: 2 }],
+      includes: { kompas: KOMPAS_WORDS, other: KOMPAS_WORDS },
+      channel: 'instagram',
+    })!;
+    const blocks = same.text.split('\n\n');
+    expect(blocks[0]).toBe('Пхукет из Алматы, 2 взрослых\n✈️ Air Astana');
+    expect(blocks.at(-1)).toBe(
+      `✅ Во все варианты входит: перелёт, групповой трансфер, страховка, экскурсия, проживание\n${PRICE_LINE}`,
+    );
+
+    const differ = offerList({
+      ...base,
+      offers: [offer(), CRYSTAL],
+      includes: { crystal: ['перелёт', 'проживание'] },
+      channel: 'instagram',
+    })!;
+    expect(differ.text).toContain('✅ входит: перелёт, проживание\n2 242 USD');
+    expect(differ.text.split('\n\n').at(-1)).toBe(PRICE_LINE);
+    // No time of the flight of the scheduled one.
+    expect(differ.text).toContain('07.01, 6 ночей, питание на базе завтрака, Deluxe\n');
+  });
+});

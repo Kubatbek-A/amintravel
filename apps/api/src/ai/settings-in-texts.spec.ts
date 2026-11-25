@@ -18,7 +18,6 @@ import {
   listTextsOf,
   mealWords,
   offerList,
-  PACKAGE_LINES,
   PRICE_LINE,
 } from './offer-list.js';
 
@@ -56,11 +55,6 @@ const offer = (extra: Partial<ListedOffer> = {}): ListedOffer => ({
 
 const TEXTS = listTextsOf({
   priceLine: { line: '💵 цены на сегодня' },
-  packageIncludes: {
-    list: '🚌 трансфер\n🩺 страховка\n🎁 подарок',
-    short: 'трансфер, подарок',
-    model: 'x',
-  },
   mealWords: { words: 'BB: завтраки' },
   ownBedFromAge: 1,
   directionNames: { names: 'Alania = Аланья' },
@@ -142,12 +136,8 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
     );
   });
 
-  it('writes the list of the customer with the line of the prices, the package, the meal words and the names of the settings', () => {
+  it('writes the list of the customer with the line of the prices, the meal words and the names of the settings', () => {
     expect(PRICE_LINE).toBe('💰 цены актуальны на момент просчёта');
-    expect(PACKAGE_LINES).toEqual([
-      '🚗 групповой трансфер аэропорт-отель-аэропорт',
-      '➕ медицинская страховка',
-    ]);
     const input = {
       kind: 'hotels' as const,
       offers: [offer()],
@@ -160,11 +150,6 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       [
         '20.12.2026-27.12.2026',
         'Турция из Бишкека',
-        'В стоимость входит:',
-        '✈️ авиаперелёт',
-        '🚌 трансфер',
-        '🩺 страховка',
-        '🎁 подарок',
         '🍽️ завтраки',
         '📆 8 дней / 7 ночей',
         '👫 2 взрослых',
@@ -178,9 +163,7 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
     const instagram = offerList({ ...input, channel: 'instagram' })!.text;
     expect(instagram).toContain('№1 Sea Star 4★ - Аланья');
     expect(instagram).toContain('20.12, 7 ночей, завтраки, Standard Room');
-    expect(instagram).toContain(
-      'В стоимость входит: авиаперелёт, трансфер, подарок. 💵 цены на сегодня',
-    );
+    expect(instagram.split('\n\n').at(-1)).toBe('💵 цены на сегодня');
     expect(mealWords('bb', TEXTS.meals)).toBe('завтраки');
     expect(mealWords('HB', TEXTS.meals)).toBe('питание HB');
   });

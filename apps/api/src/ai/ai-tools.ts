@@ -1821,15 +1821,13 @@ export class AiTools {
 
   /** What of the list of the customer the settings say (stage 10, part 11). */
   async #listTexts(): Promise<ListTexts> {
-    const [priceLine, packageIncludes, mealWords, ownBedFromAge, directionNames] =
-      await Promise.all([
-        settingOf(this.settings, 'ai.listPriceLine'),
-        settingOf(this.settings, 'ai.packageIncludes'),
-        settingOf(this.settings, 'ai.mealWords'),
-        settingOf(this.settings, 'search.ownBedFromAge'),
-        settingOf(this.settings, 'search.directionNames'),
-      ]);
-    return listTextsOf({ priceLine, packageIncludes, mealWords, ownBedFromAge, directionNames });
+    const [priceLine, mealWords, ownBedFromAge, directionNames] = await Promise.all([
+      settingOf(this.settings, 'ai.listPriceLine'),
+      settingOf(this.settings, 'ai.mealWords'),
+      settingOf(this.settings, 'search.ownBedFromAge'),
+      settingOf(this.settings, 'search.directionNames'),
+    ]);
+    return listTextsOf({ priceLine, mealWords, ownBedFromAge, directionNames });
   }
 
   /**

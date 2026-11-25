@@ -1,7 +1,6 @@
 import {
   type DirectionName,
   type OfferChoice,
-  type PackageIncludes,
   parseDirectionNames,
   parseMealWords,
   SETTINGS,
@@ -9,6 +8,7 @@ import {
 import type { ReplyList } from '../conversations/reply-list.js';
 import type { Channel } from '../db/schema.js';
 import { customerPlaceName } from '../search/ai-scope.js';
+import { isRegularOffer } from '../search/flight-kind.js';
 import { readOfferRaw } from '../search/offer-details.js';
 import { addDays } from '../search/search-plan.js';
 import { OWN_BED_FROM_AGE } from '../search/suitable-variant.js';
@@ -23,6 +23,7 @@ import {
 } from './ai-format.js';
 import { knownAirline } from './airlines.js';
 import { offerLabel, type ShownOffer } from './conversation-offers.js';
+import { allIncludeLine, commonIncludes, includesLine } from './list-includes.js';
 import { partyKey, type RoomPart, roomsOf, sameRoomsOf } from './room-search.js';
 import { splitText } from '../channels/instagram/instagram-text.js';
 
@@ -106,6 +107,12 @@ export interface OfferListInput {
    * 24: flightsAirline), by the id of the offer; none — the tours' only.
    */
   airlines?: Readonly<Record<string, string>>;
+  /**
+   * What the tour of each offer includes, by its id (stage 10, part 32a: includesWords of the
+   * supplier's package read before the list): the same for all — a line under the list; else a line
+   * under each offer it is known of; none — no line.
+   */
+  includes?: Readonly<Record<string, readonly string[]>>;
   /** What of the list the settings say (stage 10, part 11); none — their defaults. */
   texts?: ListTexts;
 }
@@ -114,10 +121,6 @@ export interface OfferListInput {
 export interface ListTexts {
   /** `ai.listPriceLine`: the line of the prices. */
   priceLine: string;
-  /** `ai.packageIncludes.list`: what the package includes, a line an item. */
-  packageLines: readonly string[];
-  /** `ai.packageIncludes.short`: the same in one line (Instagram). */
-  packageShort: string;
   /** `ai.mealWords`: the words of the meal codes, by the code. */
   meals: ReadonlyMap<string, string>;
   /** `search.ownBedFromAge`: a child this old or older needs a bed of its own. */
@@ -129,18 +132,12 @@ export interface ListTexts {
 /** The texts of the list from the values of the settings. */
 export function listTextsOf(values: {
   priceLine: { line: string };
-  packageIncludes: PackageIncludes;
   mealWords: { words: string };
   ownBedFromAge: number;
   directionNames: { names: string };
 }): ListTexts {
   return {
     priceLine: values.priceLine.line,
-    packageLines: values.packageIncludes.list
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line !== ''),
-    packageShort: values.packageIncludes.short,
     meals: new Map(
       parseMealWords(values.mealWords.words).words.map((one) => [one.code, one.words]),
     ),
@@ -152,7 +149,6 @@ export function listTextsOf(values: {
 /** The texts of the list by the defaults of the settings: the list of before stage 10, part 11. */
 export const DEFAULT_LIST_TEXTS: ListTexts = listTextsOf({
   priceLine: SETTINGS['ai.listPriceLine'].default,
-  packageIncludes: SETTINGS['ai.packageIncludes'].default,
   mealWords: SETTINGS['ai.mealWords'].default,
   ownBedFromAge: SETTINGS['search.ownBedFromAge'].default,
   directionNames: SETTINGS['search.directionNames'].default,
@@ -165,11 +161,6 @@ export const INSTAGRAM_LIST_MAX_PARTS = 3;
 
 /** The line of the prices of every list, in the owner's words: the AI does not repeat it. */
 export const PRICE_LINE = DEFAULT_LIST_TEXTS.priceLine;
-/**
- * What a package of both suppliers includes besides the flight and the meal (the owner, 2026-10-27
- * and 2026-10-28: «Состав пакета» of the site — a group transfer, the medical insurance).
- */
-export const PACKAGE_LINES: readonly string[] = DEFAULT_LIST_TEXTS.packageLines;
 /** Between the meal and the room on the line of an offer, as the agency writes it. */
 const ROOM_GAP = '    ';
 /** The meal of the head of a list whose offers have different meals. */
@@ -487,10 +478,10 @@ export function offerListText(input: OfferListInput): string {
   const airline = common(airlines);
   const flightClass = common(raws.map((raw) => flightClassWords(raw.flightClass)));
   const flight = [airline, flightClass].filter((part) => part !== undefined).join(', ');
+  // The airline (and the class) of every offer (stage 10, part 32a): what is included is the
+  // supplier's package of each offer, under the list or under its offers — never a setting's text.
   lines.push(
-    'В стоимость входит:',
-    `✈️ авиаперелёт${flight === '' ? '' : ` (${flight})`}`,
-    ...texts.packageLines,
+    ...(flight === '' ? [] : [`✈️ ${flight}`]),
     oneMeal ? `🍽️ ${mealWords(first.meal, texts.meals)}` : MEALS_DIFFER,
   );
   if (oneStay) lines.push(`📆 ${nightsWords(stays[0]!.nights, stays[0]!.hotelNights)}`);
@@ -503,6 +494,11 @@ export function offerListText(input: OfferListInput): string {
   // Every hotel of the list on request (stage 10, part 17): one line here, none under the offers.
   const allOnRequest = allHotelsOnRequest(input, offers);
   if (allOnRequest) lines.push(ON_REQUEST_ALL_LINE);
+  // What every offer includes, the same (stage 10, part 32a): one line under the list.
+  const allInclude = commonIncludes(
+    offers.map((offer) => offer.id),
+    input.includes,
+  );
 
   for (const [at, offer] of offers.entries()) {
     const room = roomLine(offer, raws[at]!.placement);
@@ -534,11 +530,15 @@ export function offerListText(input: OfferListInput): string {
       lines.push(`📅 ${datesOf(stay)}, ${nightsWords(stay.nights, stay.hotelNights)}`);
     }
     // The time of the flight there, when the data of the tour has it (stage 9, part 3).
-    const time = raws[at]!.departureTimes?.[0];
+    // Not of a scheduled flight (stage 10, part 32a): the supplier's flight is a stand-in.
+    const time = isRegularOffer(offer.raw) ? undefined : raws[at]!.departureTimes?.[0];
     if (time !== undefined) lines.push(`🕐 вылет ${shortDayOf(offer.checkIn)} в ${time}`);
     // The airline of each tour when they differ (part 5i — the owner: «сразу указывал перелёты»).
     const ownAirline = airline === undefined ? airlines[at] : undefined;
     if (ownAirline !== undefined) lines.push(`✈️ ${ownAirline}`);
+    // What its tour includes, when the offers differ in it (stage 10, part 32a).
+    const own = allInclude === undefined ? input.includes?.[offer.id] : undefined;
+    if (own !== undefined) lines.push(includesLine(own));
     lines.push(parts === undefined ? listPrice(offer, alike) : roomsTotal(parts.length, offer));
     const rating = input.kind === 'hotels' ? input.ratings?.get(offer.id) : undefined;
     if (rating !== undefined) lines.push(ratingLine(rating));
@@ -547,6 +547,7 @@ export function offerListText(input: OfferListInput): string {
       if (link !== null) lines.push(link);
     }
   }
+  if (allInclude !== undefined) lines.push('', allIncludeLine(allInclude));
   return lines.join('\n');
 }
 
@@ -554,7 +555,8 @@ export function offerListText(input: OfferListInput): string {
 const shortDayOf = (iso: string): string => dayOf(iso).slice(0, 5);
 /** «вылет 01:40» of an offer whose tour gives the time of the flight there (stage 9, part 3). */
 const timeWords = (offer: ListedOffer): string[] => {
-  const time = readOfferRaw(offer.raw).departureTimes?.[0];
+  // Not of a scheduled flight (stage 10, part 32a): the supplier's flight is a stand-in.
+  const time = isRegularOffer(offer.raw) ? undefined : readOfferRaw(offer.raw).departureTimes?.[0];
   return time === undefined ? [] : [`вылет ${time}`];
 };
 
@@ -588,13 +590,16 @@ function hotelDatesText(
     .map((offer) => customerLink(input.links.get(offer.id)))
     .find((found) => found !== null);
   if (link !== undefined && link !== null) lines.push(link);
+  // The airline of every date (stage 10, part 32a); what is included — by the supplier's package.
   lines.push(
-    'В стоимость входит:',
-    `✈️ авиаперелёт${flight === '' ? '' : ` (${flight})`}`,
-    ...texts.packageLines,
+    ...(flight === '' ? [] : [`✈️ ${flight}`]),
     oneMeal ? `🍽️ ${mealWords(first.meal, texts.meals)}` : MEALS_DIFFER,
   );
   if (oneRoom) lines.push(`🛏️ ${rooms[0]!}`);
+  const allInclude = commonIncludes(
+    offers.map((offer) => offer.id),
+    input.includes,
+  );
   lines.push(`👫 ${partyWords(first.adults, first.childrenAges)}`, texts.priceLine, '');
   for (const [at, offer] of offers.entries()) {
     const stay = [
@@ -612,7 +617,11 @@ function hotelDatesText(
     lines.push(
       `${offerLabel(offer.index)} ${when.join(', ')} - ${stay} - ${formatMoney(offer.price, offer.currency)}`,
     );
+    // What its tour includes, when the dates differ in it (stage 10, part 32a).
+    const included = allInclude === undefined ? input.includes?.[offer.id] : undefined;
+    if (included !== undefined) lines.push(includesLine(included));
   }
+  if (allInclude !== undefined) lines.push('', allIncludeLine(allInclude));
   return lines.join('\n');
 }
 
@@ -683,16 +692,27 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
     alike === undefined
       ? partyWords(first.adults, first.childrenAges)
       : `${alikeWords(alike)}, ${roomsNeeded(alike).toLowerCase()}`;
-  const head = [where, party].filter((part) => part !== '').join(', ');
+  const top = [where, party].filter((part) => part !== '').join(', ');
   const airlines = new Map(
     offers.map((offer, at) => [offer.id, airlineOfOffer(input, offer, raws[at]!.tour)]),
   );
   const airline = common([...airlines.values()]);
   const flightClass = common(raws.map((raw) => flightClassWords(raw.flightClass)));
   const flight = [airline, flightClass].filter((part) => part !== undefined).join(', ');
+  // The airline of every hotel under the head (stage 10, part 32a; the blocks of part 32b to come).
+  const head = flight === '' ? top : `${top}\n✈️ ${flight}`;
   // Every hotel of the list on request (stage 10, part 17): one line after the prices.
   const allOnRequest = allHotelsOnRequest(input, offers);
-  const tail = `В стоимость входит: авиаперелёт${flight === '' ? '' : ` (${flight})`}, ${texts.packageShort}. ${texts.priceLine}${allOnRequest ? `\n${ON_REQUEST_ALL_LINE}` : ''}`;
+  // What every hotel includes, the same (stage 10, part 32a): in the tail, before the prices.
+  const allInclude = commonIncludes(
+    offers.map((offer) => offer.id),
+    input.includes,
+  );
+  const tail = [
+    ...(allInclude === undefined ? [] : [allIncludeLine(allInclude)]),
+    texts.priceLine,
+    ...(allOnRequest ? [ON_REQUEST_ALL_LINE] : []),
+  ].join('\n');
   const blockOf = (offer: ListedOffer, withChoice: boolean): string => {
     const stars = offer.stars === null ? '' : ` ${offer.stars}★`;
     const resort = plain(offer.resortName);
@@ -733,6 +753,10 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
       // Where the tour lands and the hotel on request (stage 10, part 17).
       ...(arrival === undefined ? [] : [arrivalLineText(arrival)]),
       ...(!allOnRequest && input.onRequest?.has(offer.id) === true ? [ON_REQUEST_LINE] : []),
+      // What its tour includes, when the hotels differ in it (stage 10, part 32a).
+      ...(allInclude === undefined && input.includes?.[offer.id] !== undefined
+        ? [includesLine(input.includes[offer.id]!)]
+        : []),
       [
         parts === undefined ? listPrice(offer, alike) : roomsTotal(parts.length, offer),
         ...(rating === undefined ? [] : [`⭐ ${rating.score.toFixed(1).replace('.', ',')}/10`]),
