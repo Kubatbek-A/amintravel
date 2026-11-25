@@ -347,7 +347,7 @@ describe('the «Настройки» routes', () => {
       expect(SettingChangeResponseSchema.parse(reset.json())).toEqual({
         changed: true,
         setting: expect.objectContaining({
-          value: 6,
+          value: 80,
           overridden: false,
           updatedAt: null,
           updatedBy: null,

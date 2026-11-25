@@ -9,6 +9,12 @@ import { SettingsService } from '../settings/settings.service.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
 import { CatalogSync, isRetryableSyncFailure } from './catalog-sync.js';
 
+/**
+ * The requests of a sync of the catalog at a time at most (stage 10, part 31): the default of
+ * `search.supplierConcurrency` before it rose to 8 for the search — the night's sync unchanged.
+ */
+export const CATALOG_SYNC_AT_A_TIME = 2;
+
 /** A sync of a supplier that is in the queue (the «Поставщики» section shows it). */
 export interface PendingSync {
   /** `queued` — waiting for the worker, `running`, `waiting_retry` — an attempt failed. */
@@ -119,7 +125,11 @@ export class CatalogJobs {
       );
       return;
     }
-    const requestsAtATime = await this.settings.get('search.supplierConcurrency');
+    // Stage 10, part 31: the search takes more at a time now; the night's sync keeps its two.
+    const requestsAtATime = Math.min(
+      await this.settings.get('search.supplierConcurrency'),
+      CATALOG_SYNC_AT_A_TIME,
+    );
     try {
       await this.sync.sync(supplier, adapter, job.signal, requestsAtATime);
     } catch (error) {

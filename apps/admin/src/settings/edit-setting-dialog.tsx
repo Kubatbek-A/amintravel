@@ -534,6 +534,8 @@ function WorkHoursField({
 const TEXT_ROWS: Partial<Record<SettingKey, number>> = {
   'ai.seasonNotes': 9,
   'search.defaultMeals': 5,
+  // Stage 10, part 31.
+  'search.countrySuppliers': 4,
   // Stage 10, part 11.
   'ai.mealWords': 10,
   'search.directionNames': 6,
@@ -570,6 +572,10 @@ function textFieldLabel(settingKey: SettingKey, field: string, t: TFunction): st
       return t('settings.edit.defaultMeals.rules');
     case 'search.noDirectionCountries:countries':
       return t('settings.edit.noDirectionCountries.countries');
+    case 'search.countrySuppliers:main':
+      return t('settings.edit.countrySuppliers.main');
+    case 'search.countrySuppliers:countries':
+      return t('settings.edit.countrySuppliers.countries');
     case 'search.defaultDeparture:city':
       return t('settings.edit.defaultDeparture.city');
     case 'search.nightFlightUntil:time':

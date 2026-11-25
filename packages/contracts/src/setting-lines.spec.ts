@@ -4,6 +4,7 @@ import {
   handoffCaseErrors,
   handoffCases,
   mealCode,
+  parseCountrySuppliers,
   parseDirectionNames,
   parseMealWords,
 } from './setting-lines.js';
@@ -62,6 +63,33 @@ describe('the settings moved from the code (stage 10, part 11)', () => {
       'ROOM ONLY',
     ]);
     expect(parsed('ai.mealWords', { words: 'BB' })).toBe(false);
+  });
+
+  it('reads the main suppliers of the countries: «Страна: поставщик» (stage 10, part 31)', () => {
+    expect(parseCountrySuppliers('Вьетнам: Crystal Bay\n Камбоджа , Лаос :Kompas ')).toEqual({
+      rules: [
+        { country: 'Вьетнам', supplier: 'Crystal Bay' },
+        { country: 'Камбоджа', supplier: 'Kompas' },
+        { country: 'Лаос', supplier: 'Kompas' },
+      ],
+      errors: [],
+    });
+    expect(
+      parseCountrySuppliers(
+        'Вьетнам Crystal Bay\nВьетнам:\n: Kompas\nТаиланд: Kompas\nтаиланд: Crystal Bay',
+      ).errors,
+    ).toEqual([
+      'Строка 1: нет двоеточия — пишите «Страна: поставщик», например «Вьетнам: Crystal Bay»',
+      'Строка 2: нужны страна и поставщик через двоеточие: «Страна: поставщик»',
+      'Строка 3: нужны страна и поставщик через двоеточие: «Страна: поставщик»',
+      'Строка 5: «таиланд» уже есть в строке 4',
+    ]);
+    expect(SETTINGS['search.countrySuppliers'].default).toEqual({
+      main: 'Kompas',
+      countries: 'Вьетнам: Crystal Bay',
+    });
+    expect(parsed('search.countrySuppliers', { main: '', countries: '' })).toBe(true);
+    expect(parsed('search.countrySuppliers', { main: 'Kompas', countries: 'Вьетнам' })).toBe(false);
   });
 
   it('reads the names of the directions: «как у поставщика = как клиенту»', () => {

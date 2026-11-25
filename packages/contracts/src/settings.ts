@@ -2,7 +2,13 @@ import * as z from 'zod';
 import { AI_EFFORTS, AI_MODEL_IDS, DEFAULT_AI_MODEL } from './ai-models.js';
 import { parseMealRules } from './meal-rules.js';
 import { PhoneNumberSchema } from './phone-numbers.js';
-import { handoffCaseErrors, parseDirectionNames, parseMealWords } from './setting-lines.js';
+import {
+  COUNTRY_SUPPLIER_NAME_MAX,
+  handoffCaseErrors,
+  parseCountrySuppliers,
+  parseDirectionNames,
+  parseMealWords,
+} from './setting-lines.js';
 
 /*
  * Settings an administrator changes in the «Настройки» section, applied without a release (spec,
@@ -452,6 +458,43 @@ function noDirectionCountriesSetting(group: SettingGroup): SettingDefinition<NoD
 }
 
 /**
+ * The main supplier of the AI's search of each country (stage 10, part 31 — the agency, 2026-11-25:
+ * «Тайланд компас», «Кристал только по Вьетнаму больше»): `main` — of every country (a supplier's
+ * name or code; empty — every supplier switched on, as before), `countries` — the exceptions, a line
+ * «Страна: поставщик» (parseCountrySuppliers). The others are asked only when the main one has no
+ * offer at all; a supplier switched off or unknown — every supplier, as before.
+ */
+export const COUNTRY_SUPPLIERS_FIELDS = ['main', 'countries'] as const;
+export type CountrySuppliers = Readonly<Record<(typeof COUNTRY_SUPPLIERS_FIELDS)[number], string>>;
+/** The longest text of the exceptions. */
+export const COUNTRY_SUPPLIERS_TEXT_MAX = 1_000;
+
+function countrySuppliersSetting(group: SettingGroup): SettingDefinition<CountrySuppliers> {
+  return {
+    group,
+    schema: z.object({
+      main: z.string().trim().max(COUNTRY_SUPPLIER_NAME_MAX),
+      countries: z
+        .string()
+        .trim()
+        .max(COUNTRY_SUPPLIERS_TEXT_MAX)
+        .superRefine((text, context) => {
+          for (const message of parseCountrySuppliers(text).errors) {
+            context.addIssue({ code: 'custom', message, params: { shown: true } });
+          }
+        }),
+    }),
+    // The owner's decision of 2026-11-25: Kompas for every country, Crystal Bay for Vietnam.
+    default: Object.freeze({ main: 'Kompas', countries: 'Вьетнам: Crystal Bay' }),
+    input: {
+      kind: 'texts',
+      fields: [...COUNTRY_SUPPLIERS_FIELDS],
+      maxLength: COUNTRY_SUPPLIERS_TEXT_MAX,
+    },
+  };
+}
+
+/**
  * The agency's notes on the seasons and the flights of the directions (stage 9, part 1): one field,
  * `notes`, the text `suggest_destinations` gives the AI. The default is the agency's words of
  * 2026-11-04 and 2026-11-12.
@@ -587,16 +630,31 @@ export const SETTINGS = {
     { min: 3, max: 120, unit: 'seconds' },
     15,
   ),
-  /** Requests to one supplier at a time, per process (web and worker each). */
-  'search.supplierConcurrency': integerSetting('search', { min: 1, max: 10, unit: 'count' }, 2),
+  /**
+   * Requests to one supplier at a time, per process (web and worker each). Stage 10, part 31: 8 —
+   * the AI's search asks a request a day of departure (`search.windowDays`); 31 of them at Kompas,
+   * 8 at a time, took 9.9 s on 2026-11-25 (2 at a time would take about 32 s).
+   */
+  'search.supplierConcurrency': integerSetting('search', { min: 1, max: 10, unit: 'count' }, 8),
   /** The longest answer of a supplier read; a longer one fails. */
   'search.supplierMaxResponseMebibytes': integerSetting(
     'search',
     { min: 1, max: 256, unit: 'mebibytes' },
     32,
   ),
-  /** Requests to suppliers one search may make (date windows of every supplier together). */
-  'search.maxRequestsPerSearch': integerSetting('search', { min: 1, max: 30, unit: 'count' }, 6),
+  /**
+   * Requests to suppliers one search may make (date windows of every supplier together). Stage 10,
+   * part 31: 80 — a month at the main supplier a day a request (31) and its agency's hotels (5), the
+   * same once more when another supplier is asked after it, the rest for the repeats and the flights.
+   */
+  'search.maxRequestsPerSearch': integerSetting('search', { min: 1, max: 150, unit: 'count' }, 80),
+  /**
+   * The days of departure one request of the AI's search asks (stage 10, part 31): a supplier
+   * answers with the prices of the first days of a wider window only (Kompas, 2026-11-25: of 17–31
+   * January only the 17th and the 18th); 1 — every date a request of its own, while the limit of
+   * requests allows. The panel's search keeps its windows of a week.
+   */
+  'search.windowDays': integerSetting('search', { min: 1, max: 31, unit: 'days' }, 1),
   /** How long the result of a search is reused for the same request; 0 — not at all. */
   'search.cacheMinutes': integerSetting('search', { min: 0, max: 60, unit: 'minutes' }, 5),
   /** How many of the best offers of a search the AI gets. */
@@ -638,6 +696,8 @@ export const SETTINGS = {
   'search.defaultMeals': defaultMealsSetting('search'),
   /** The countries the AI never asks «куда смотрим?» of (stage 10, part 4): the list of the country. */
   'search.noDirectionCountries': noDirectionCountriesSetting('search'),
+  /** The main supplier of each country of the AI's search (stage 10, part 31). */
+  'search.countrySuppliers': countrySuppliersSetting('search'),
   /*
    * Stage 10, part 11: the numbers and lists of the search moved from the code; the defaults are the
    * constants they were.

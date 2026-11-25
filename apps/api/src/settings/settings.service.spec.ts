@@ -188,7 +188,7 @@ describe('SettingsService', () => {
     await store(3);
     await store(0);
 
-    expect(await service.get('search.supplierConcurrency')).toBe(2);
+    expect(await service.get('search.supplierConcurrency')).toBe(8);
     expect(lines.map((line) => line.fields['problem'])).toEqual([
       'too_small',
       'too_big',
@@ -204,7 +204,7 @@ describe('SettingsService', () => {
     const { logger, lines } = recordingLogger();
     const service = new SettingsService(source, logger);
 
-    expect(await service.get('search.supplierConcurrency')).toBe(2);
+    expect(await service.get('search.supplierConcurrency')).toBe(8);
     expect(lines).toEqual([]);
   });
 
@@ -214,8 +214,8 @@ describe('SettingsService', () => {
     const { logger, lines } = recordingLogger();
     const service = new SettingsService(source, logger);
 
-    expect(await service.get('search.supplierConcurrency')).toBe(2);
-    expect(await service.get('search.supplierConcurrency')).toBe(2);
+    expect(await service.get('search.supplierConcurrency')).toBe(8);
+    expect(await service.get('search.supplierConcurrency')).toBe(8);
     expect(source.reads).toBe(1);
     expect(lines).toEqual([
       {
