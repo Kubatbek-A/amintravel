@@ -1,0 +1,58 @@
+import type { PackageItem } from '@amin/contracts';
+
+/*
+ * What a tour includes, as the list of the customer says it (stage 10, part 32a: the owner,
+ * 2026-11-25 — «отправлять только корректные данные»): the words of the kinds of the lines of the
+ * supplier's package of the offer (`SearchTour_PACKET`), never a text of the settings. The tour
+ * code and the other lines of the supplier's service are not told.
+ */
+
+/** The transfer of the package in words: its kind by the supplier's words. */
+function transferWords(names: readonly string[]): string {
+  if (names.some((name) => /group|групп/iu.test(name))) return 'групповой трансфер';
+  if (names.some((name) => /\bind|индивид|private/iu.test(name))) return 'индивидуальный трансфер';
+  return 'трансфер';
+}
+
+/**
+ * What a tour includes, in the order a customer reads it: «перелёт», the transfer of its kind,
+ * «страховка», «экскурсия», «проживание»; null — the supplier said nothing of it, or only its tour
+ * code and service lines.
+ */
+export function includesWords(
+  items: readonly Pick<PackageItem, 'kind' | 'name'>[] | null | undefined,
+): string[] | null {
+  if (items === null || items === undefined) return null;
+  const of = (kind: PackageItem['kind']) =>
+    items.filter((item) => item.kind === kind).map((item) => item.name);
+  const words: string[] = [];
+  if (of('flight').length > 0) words.push('перелёт');
+  const transfers = of('transfer');
+  if (transfers.length > 0) words.push(transferWords(transfers));
+  if (of('insurance').length > 0) words.push('страховка');
+  if (of('excursion').length > 0) words.push('экскурсия');
+  if (of('hotel').length > 0) words.push('проживание');
+  return words.length === 0 ? null : words;
+}
+
+/** «✅ входит: перелёт, проживание»: the line under a variant. */
+export const includesLine = (words: readonly string[]): string => `✅ входит: ${words.join(', ')}`;
+
+/** «✅ Во все варианты входит: …»: the line under a list whose variants all include the same. */
+export const allIncludeLine = (words: readonly string[]): string =>
+  `✅ Во все варианты входит: ${words.join(', ')}`;
+
+/**
+ * The words every one of `ids` has, the same; undefined — no ids, one has none, or they differ: then
+ * each variant with words has a line of its own.
+ */
+export function commonIncludes(
+  ids: readonly string[],
+  includes: Readonly<Record<string, readonly string[]>> | undefined,
+): readonly string[] | undefined {
+  const all = ids.map((id) => includes?.[id]);
+  const first = all[0];
+  if (first === undefined) return undefined;
+  const key = first.join('|');
+  return all.every((one) => one !== undefined && one.join('|') === key) ? first : undefined;
+}

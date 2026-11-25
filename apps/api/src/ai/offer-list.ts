@@ -215,6 +215,8 @@ export function customerLink(url: string | null | undefined): string | null {
 export function airlineOf(tour: string | null | undefined): string | undefined {
   if (tour === null || tour === undefined) return undefined;
   const text = plain(tour, 200);
+  // «… а/к Air Astana GDS» (stage 10, part 32a): before the brackets — a note may end the name.
+  if (AIRLINE_MARK.test(text)) return airlineAfterMark(text);
   const name = /\(\s*[A-Z]{2,12}\s*:\s*([^()]{2,40}?)\s*\)(?:\s*[-–,].*)?$/u.exec(text)?.[1];
   if (name === undefined) {
     const bare = /\(\s*([^():]{2,40}?)\s*\)(?:\s*[-–,].*)?$/u.exec(text)?.[1];
@@ -225,16 +227,40 @@ export function airlineOf(tour: string | null | undefined): string | undefined {
   return /^[A-Z]{2,5}$/u.test(name) ? name : supplierCase(name);
 }
 
+/** «а/к» (авиакомпания) in the name of a tour of Kompas (stage 10, part 32a). */
+const AIRLINE_MARK = /(?:^|[\s(])а\s*\/\s*к\s/iu;
+/** «а/к X», a note in brackets after it left out. */
+const AFTER_MARK = /(?:^|[\s(])а\s*\/\s*к\s+([^()]+?)\s*(?:\(.*)?$/iu;
+/** The kind of a flight at the end of the name of an airline: «GDS», «block», «Charter», «+1». */
+const FLIGHT_KIND_TAIL = /\s+(?:gds|block|regular|charter|soft\s+block|fix|\+\s*\d+)\s*$/iu;
+
 /**
- * The airline of an offer of a list (stage 10, part 24): of its tour (airlineOf), else of the
- * flights of the list read (`OfferListInput.airlines`).
+ * The airline a tour names after «а/к» (stage 10, part 32a: «а/к Air Astana GDS», «а/к Sunday
+ * Airlines block», «а/к Air Astana Charter (my seat, business class)»): the name without the kind
+ * of the flight at its end and the note in brackets; the known name it is, else as written (a
+ * short name of capitals is its own); undefined — no Latin letter in it.
+ */
+function airlineAfterMark(text: string): string | undefined {
+  let name = AFTER_MARK.exec(text)?.[1]?.trim() ?? '';
+  for (let before = ''; before !== name;) {
+    before = name;
+    name = name.replace(FLIGHT_KIND_TAIL, '').trim();
+  }
+  if (name.length < 2 || !/[A-Za-z]/u.test(name)) return undefined;
+  return knownAirline(name) ?? (/^[A-Z]{2,5}$/u.test(name) ? name : supplierCase(name));
+}
+
+/**
+ * The airline of an offer of a list (stage 10, part 24): the one the code decided for it
+ * (`OfferListInput.airlines`: the model's, checked, else the flights' — stage 10, part 32a), else
+ * of its tour (airlineOf).
  */
 function airlineOfOffer(
   input: Pick<OfferListInput, 'airlines'>,
   offer: Pick<ListedOffer, 'id'>,
   tour: string | undefined,
 ): string | undefined {
-  return airlineOf(tour) ?? input.airlines?.[offer.id];
+  return input.airlines?.[offer.id] ?? airlineOf(tour);
 }
 
 /** The class of a flight of SAMO (`freights.econom.class`) in words; undefined for another. */
