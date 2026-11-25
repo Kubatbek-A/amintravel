@@ -287,6 +287,8 @@ describe("the AI's turn", () => {
   });
 
   it('searches, gives the model the prices of the search, and the reasoning back as it came', async () => {
+    // Stage 10, part 31: the fake answers every day's request with the same offers; a week's window.
+    settings['search.windowDays'] = 7;
     const one = await conversationWith(['Хотим в Турцию через месяц на неделю, двое взрослых']);
     const reasoning = scriptedReasoning('encrypted-reasoning-of-step-1');
     model.script(modelCall('search_tours', SEARCH, { reasoning }), (request) => {

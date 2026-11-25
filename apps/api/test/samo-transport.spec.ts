@@ -97,7 +97,7 @@ describe('SamoTransport against the fake SAMO server', () => {
   it('starts from the defaults of the stage plan', () => {
     expect(SAMO_TRANSPORT_DEFAULTS).toEqual({
       timeoutMs: 15_000,
-      maxConcurrency: 2,
+      maxConcurrency: 8,
       maxResponseBytes: 32 * 1024 * 1024,
     });
   });

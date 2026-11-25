@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { InjectPinoLogger } from 'nestjs-pino';
 import type { CatalogCounts, CatalogSyncOutcome, CatalogSyncSummary } from '../db/schema.js';
 import { ConcurrencyLimit } from '../suppliers/concurrency-limit.js';
-import { SAMO_TRANSPORT_DEFAULTS } from '../suppliers/samo/samo-transport.js';
 import { SupplierError } from '../suppliers/supplier-error.js';
 import type {
   SupplierCallOptions,
@@ -21,7 +20,9 @@ import { type CatalogDeactivated, type CatalogRoute, CatalogStore } from './cata
  * requests at once would time out the last of them on a large catalog. CatalogJobs passes the
  * setting the transport reads (`search.supplierConcurrency`), so both follow it.
  */
-export const CATALOG_SYNC_REQUESTS_AT_A_TIME = SAMO_TRANSPORT_DEFAULTS.maxConcurrency;
+// Two, as before part 31 of stage 10 raised the transport's default for the search by days:
+// the nightly sync is in no hurry and stays gentle with the supplier (CatalogJobs caps it too).
+export const CATALOG_SYNC_REQUESTS_AT_A_TIME = 2;
 
 /** The supplier a sync is for: its id (the catalog rows) and code (the log lines). */
 export interface CatalogSyncTarget {

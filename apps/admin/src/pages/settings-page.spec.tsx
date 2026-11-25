@@ -142,7 +142,7 @@ describe('the «Настройки» section', () => {
     expect(within(timeout).getByTitle('По умолчанию: 15 с')).toBeInTheDocument();
     expect(within(timeout).getByText('Изменена')).toBeInTheDocument();
     const concurrency = settingRow('Поиск', 'Одновременных запросов к поставщику');
-    expect(within(concurrency).getAllByText('2')).toHaveLength(1);
+    expect(within(concurrency).getAllByText('8')).toHaveLength(1);
     expect(within(concurrency).queryByText('Изменена')).not.toBeInTheDocument();
     expect(
       within(settingRow('Поиск', 'Срок кеша поиска')).getByTitle(
