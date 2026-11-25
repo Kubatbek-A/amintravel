@@ -20,6 +20,11 @@ function intakeOf(env: Record<string, string> = ENV) {
     loadConfig(env),
     new SettingsService({ load: () => Promise.resolve([]) }, { warn: () => undefined }),
     { warn: (fields) => warnings.push(fields) },
+    {
+      cachedAccountId: () => Promise.resolve(ACCOUNT),
+      markNeedsReconnect: () => Promise.resolve(),
+      markWorking: () => Promise.resolve(),
+    },
   );
   return { intake, warnings };
 }
@@ -115,7 +120,7 @@ describe('the Zernio intake', () => {
     const { intake } = intakeOf();
     const cases: [unknown, string][] = [
       [{ id: 'e', event: 'webhook.test', test: true, message: 'a test' }, 'unused-event'],
-      [{ id: 'e', event: 'account.connected' }, 'unused-event'],
+      [{ id: 'e', event: 'account.connected' }, 'malformed'],
       [received({ account: { accountId: 'someone-else' } }), 'other-session'],
       [received({}, { platform: 'facebook' }), 'unused-event'],
       [received({}, { text: null }), 'unused-event'],

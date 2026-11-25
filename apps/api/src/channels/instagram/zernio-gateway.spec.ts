@@ -241,7 +241,7 @@ describe('the Zernio client', () => {
     const seen: { url: string; init: RequestInit }[] = [];
     const client = new ZernioClient({
       apiKey: new Secret('key'),
-      accountId: 'account-1',
+      accountId: () => Promise.resolve('account-1'),
       fetch: (url, init) => {
         seen.push({ url: url as string, init: init! });
         return Promise.resolve(new Response('{}', { status: 200 }));

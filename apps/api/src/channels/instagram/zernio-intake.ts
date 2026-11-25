@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger } from 'nestjs-pino';
 import * as z from 'zod';
 import { type AppConfig, type ZernioConfig, zernioConfigOf } from '../../config/config.js';
@@ -8,6 +8,7 @@ import { ContactPolicy, ruleAddresses } from '../../conversations/contact-policy
 import { SettingsService } from '../../settings/settings.service.js';
 import type { ChannelIntake, DropReason, Reception, WebhookDelivery } from '../channel-intake.js';
 import { STALE_EVENT_MS } from '../whatsapp/waha-intake.js';
+import { InstagramAccountStore } from './instagram-account.js';
 import { shapeOf } from './instagram-intake.js';
 import type { SendersLogger } from './instagram-senders.js';
 
@@ -17,6 +18,10 @@ export const ZERNIO_SIGNATURE_HEADER = 'x-zernio-signature';
 export const ZERNIO_RECEIVED_EVENT = 'message.received';
 /** A message that left the account: kept only when it did not go through the API. */
 export const ZERNIO_SENT_EVENT = 'message.sent';
+/** The account was connected (again), in Zernio's dashboard or from the panel (stage 10, part 29). */
+export const ZERNIO_ACCOUNT_CONNECTED_EVENT = 'account.connected';
+/** The account was disconnected, or its connection broke: it must be connected again. */
+export const ZERNIO_ACCOUNT_DISCONNECTED_EVENT = 'account.disconnected';
 /**
  * How the `instagram` identity of a contact is written under Zernio: the prefix and Zernio's id of
  * the conversation (see ZernioGateway for why).
@@ -30,6 +35,14 @@ const EnvelopeSchema = z.looseObject({
   id: z.string().min(1).max(200),
   event: z.string().max(100),
   test: z.boolean().optional(),
+});
+
+/** What `account.connected` and `account.disconnected` are read for (`WebhookPayloadAccount*`). */
+const AccountEventSchema = z.looseObject({
+  account: z.looseObject({
+    accountId: z.string().min(1).max(100),
+    platform: z.string().max(50).optional(),
+  }),
 });
 
 const nameLike = z.string().max(200).nullable().optional();
@@ -98,13 +111,15 @@ export interface ZernioStoredAttachment {
 /**
  * Instagram Direct's webhook as Zernio delivers it (docs.zernio.com/webhooks): the signature over
  * the bytes as they came, in constant time, and one message per event. Kept: `message.received` of
- * the connected account (ZERNIO_ACCOUNT_ID) on Instagram with a text, and `message.sent` with
+ * the connected account (the database's, InstagramAccountStore: stage 10, part 29; before,
+ * ZERNIO_ACCOUNT_ID) on Instagram with a text, and `message.sent` with
  * `sentVia` null — a person typing in the Instagram app (ZernioGateway tells it from an echo of our
  * own send). Each only for a contact INSTAGRAM_ALLOWED_USERNAMES admits (ContactPolicy); a sender
  * outside it is only counted, never stored or logged. A message of files alone is kept with them
  * (stage 9, part 3). Everything else — a test event, another account or platform, a message with
  * neither a text nor a file, a standby message (another app owns the thread),
- * anything `sentVia` names — is dropped.
+ * anything `sentVia` names — is dropped. `account.disconnected` of the connected account marks it
+ * to be connected again, its `account.connected` lifts that (stage 10, part 29); neither is stored.
  *
  * No call outside the process: Zernio waits for the answer at most 5 seconds, and the event names
  * the sender's username itself. The id of the event is the id it is kept under: Zernio repeats it
@@ -119,15 +134,22 @@ export class ZernioIntake implements ChannelIntake {
   readonly #config: ZernioConfig | undefined;
   readonly #policy: ContactPolicy;
   readonly #logger: SendersLogger;
+  readonly #accounts: Pick<
+    InstagramAccountStore,
+    'cachedAccountId' | 'markNeedsReconnect' | 'markWorking'
+  >;
 
   constructor(
     @InjectConfig() config: AppConfig,
     settings: SettingsService,
     @InjectPinoLogger(ZernioIntake.name) logger: SendersLogger,
+    @Inject(InstagramAccountStore)
+    accounts: Pick<InstagramAccountStore, 'cachedAccountId' | 'markNeedsReconnect' | 'markWorking'>,
   ) {
     this.#config = zernioConfigOf(config);
     this.#policy = new ContactPolicy(settings, config);
     this.#logger = logger;
+    this.#accounts = accounts;
   }
 
   async receive(delivery: WebhookDelivery): Promise<Reception> {
@@ -148,6 +170,9 @@ export class ZernioIntake implements ChannelIntake {
     if (!envelope.success) return dropped('other', 'malformed');
     if (envelope.data.test === true) return dropped('other', 'unused-event');
     const event = envelope.data.event;
+    if (event === ZERNIO_ACCOUNT_CONNECTED_EVENT || event === ZERNIO_ACCOUNT_DISCONNECTED_EVENT) {
+      return this.#accountEvent(event, parsed);
+    }
     if (event !== ZERNIO_RECEIVED_EVENT && event !== ZERNIO_SENT_EVENT) {
       return dropped('other', 'unused-event');
     }
@@ -161,7 +186,9 @@ export class ZernioIntake implements ChannelIntake {
       return dropped(event, 'malformed');
     }
     const { message, conversation, account, metadata } = read.data;
-    if (account.accountId !== config.accountId) return dropped(event, 'other-session');
+    if (account.accountId !== (await this.#accounts.cachedAccountId())) {
+      return dropped(event, 'other-session');
+    }
     if (message.platform !== 'instagram') return dropped(event, 'unused-event');
     if (event === ZERNIO_RECEIVED_EVENT) {
       if (message.direction !== 'incoming') return dropped(event, 'echo');
@@ -220,6 +247,28 @@ export class ZernioIntake implements ChannelIntake {
       event,
       payload: { ...payload },
     };
+  }
+
+  /**
+   * `account.disconnected` of the connected account (stage 10, part 29): it must be connected
+   * again — the alerts show it, the AI does not answer Instagram meanwhile; its `account.connected`
+   * (connected again, in Zernio's dashboard too) lifts that. Another account's changes nothing: an
+   * account becomes the channel's only by «Подключить» in the panel. Nothing is stored as an event.
+   */
+  async #accountEvent(event: string, parsed: unknown): Promise<Reception> {
+    const read = AccountEventSchema.safeParse(parsed);
+    if (!read.success) return dropped(event, 'malformed');
+    const { accountId, platform } = read.data.account;
+    if (platform !== undefined && platform !== 'instagram') return dropped(event, 'unused-event');
+    if (accountId !== (await this.#accounts.cachedAccountId())) {
+      return dropped(event, 'other-session');
+    }
+    if (event === ZERNIO_ACCOUNT_DISCONNECTED_EVENT) {
+      await this.#accounts.markNeedsReconnect(accountId);
+    } else {
+      await this.#accounts.markWorking(accountId);
+    }
+    return dropped(event, 'unused-event');
   }
 }
 

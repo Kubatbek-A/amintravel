@@ -52,6 +52,8 @@ describe('database module', () => {
       'file_removals',
       'hotel_links',
       'hotel_matches',
+      'instagram_account',
+      'instagram_connect_marks',
       'knowledge_article_versions',
       'knowledge_articles',
       'lead_events',

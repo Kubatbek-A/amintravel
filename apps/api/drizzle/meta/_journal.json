@@ -470,6 +470,13 @@
       "when": 1795450000000,
       "tag": "0066_sales_dates_short",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1795588292821,
+      "tag": "0067_instagram_account",
+      "breakpoints": true
     }
   ]
 }

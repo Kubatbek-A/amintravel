@@ -230,6 +230,12 @@ export interface ChannelGateway {
   /** Sends the message once; throws ChannelSendError when the channel did not take it. */
   send(message: OutgoingMessage, signal: AbortSignal): Promise<void>;
   /**
+   * The channel cannot answer now for a reason only an administrator fixes (stage 10, part 29:
+   * Instagram's account is not connected, or must be connected again): the AI's turn does not
+   * start and the conversation waits for a manager (`channel_down`). Absent — never.
+   */
+  unavailable?(): Promise<boolean>;
+  /**
    * The file of the attachment at `position` of the message the event brought. Throws
    * MediaUnavailableError when the channel does not have it.
    */

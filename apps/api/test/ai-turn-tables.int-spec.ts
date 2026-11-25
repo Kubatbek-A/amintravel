@@ -37,6 +37,7 @@ describe('the data of the start of a turn', () => {
       'ai_budget',
       'preexisting',
       'ai_failed',
+      'channel_down',
     ]);
     expect([...CONTRACT_ATTENTIONS]).toEqual([...CONVERSATION_ATTENTIONS]);
     const [customer] = await db

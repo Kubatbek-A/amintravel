@@ -8,7 +8,8 @@ import type { ChannelIntake } from './channel-intake.js';
 import { ChannelsController } from './channels.controller.js';
 import { DroppedChannelEvents } from './dropped-channel-events.js';
 import { InstagramIntake } from './instagram/instagram-intake.js';
-import { instagramClientProvider } from './instagram/instagram.providers.js';
+import { InstagramAccountStore } from './instagram/instagram-account.js';
+import { instagramClientProvider, zernioClientProvider } from './instagram/instagram.providers.js';
 import { ZernioIntake } from './instagram/zernio-intake.js';
 import { EventShapes } from './whatsapp/event-shapes.js';
 import { EventShapesController } from './whatsapp/event-shapes.controller.js';
@@ -45,6 +46,10 @@ import { CHANNEL_INTAKES, WebhookReceiver } from './webhook-receiver.js';
     WahaIntake,
     instagramClientProvider,
     InstagramIntake,
+    // The account Instagram goes through in Zernio and its client (stage 10, part 29): the intake
+    // takes in that account's events only.
+    InstagramAccountStore,
+    zernioClientProvider,
     ZernioIntake,
     DroppedChannelEvents,
     EventShapes,
