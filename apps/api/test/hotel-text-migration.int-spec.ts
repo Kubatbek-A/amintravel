@@ -47,7 +47,8 @@ describe('migration 0047_hotel_text', () => {
     expect(rows[0]!.content).toContain('На связи ассистент Амин Трэвел');
     expect(rows[0]!.content).toContain('буду рада помочь');
     expect(rows[0]!.content).toContain('Ваши сообщения используются только для подбора тура.');
-    expect(rows[0]!.content).toContain('Амин Трэвел ассистенти байланышта');
+    // The Kyrgyz phrase of 0047 made plain by 0068 (stage 10, part 30).
+    expect(rows[0]!.content).toContain('Амин Трэвел ассистентимин, тур тандоого жардам берем.');
 
     const history = await client.query<{ n: number }>(
       "SELECT count(*)::int AS n FROM prompts WHERE key = 'service.greeting' AND NOT active",

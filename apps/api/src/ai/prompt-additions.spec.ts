@@ -8,7 +8,10 @@ import {
   type ContextSource,
 } from './ai-context.js';
 import {
+  GREETING_KYRGYZ,
+  HANDOFF_LINE,
   HANDOFF_PROMPT,
+  HANDOFF_SMOOTH,
   INSTAGRAM_PHONE,
   PROMPT_ADDITIONS,
   ROLE_ADDITION,
@@ -19,7 +22,12 @@ import {
   SALES_NO_BUDGET,
   SALES_TONE,
   STYLE_ADDITION,
+  REPLY_PROMISE_MARK,
+  SERVICE_HANDOFF,
   STYLE_EMOJI_LINE,
+  STYLE_KYRGYZ,
+  STYLE_KYRGYZ_LINE,
+  STYLE_TIME,
   STYLE_TONE,
 } from './prompt-additions.js';
 import type { ActivePrompts } from './prompts-store.js';
@@ -54,6 +62,23 @@ const MIGRATION_0065 = readFileSync(
 );
 const MIGRATION_0066 = readFileSync(
   join(import.meta.dirname, '../../drizzle/0066_sales_dates_short.sql'),
+  'utf8',
+);
+const MIGRATION_0068 = readFileSync(
+  join(import.meta.dirname, '../../drizzle/0068_kyrgyz_handoff_time.sql'),
+  'utf8',
+);
+/** The texts the phrases of 0068 come from: 0050 (the style), 0047 (the greeting), 0023 (the handoff). */
+const MIGRATION_0050 = readFileSync(
+  join(import.meta.dirname, '../../drizzle/0050_prompts_by_channel.sql'),
+  'utf8',
+);
+const MIGRATION_0047 = readFileSync(
+  join(import.meta.dirname, '../../drizzle/0047_hotel_text.sql'),
+  'utf8',
+);
+const MIGRATION_0023 = readFileSync(
+  join(import.meta.dirname, '../../drizzle/0023_ai_seed.sql'),
   'utf8',
 );
 /** The block of `system.sales` as migration 0058 added it (stage 10, part 12); 0059 changed it. */
@@ -120,9 +145,11 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     expect(AI_RULES).toContain('Платные доп. услуги (paid_extras) не входят в цену тура.');
     expect(AI_RULES).toContain('и не складывай её с ценой тура');
     expect(AI_RULES).toContain('Питание по его коду называй словами (');
+    // Stage 10, part 30: the manner of the handoff is the prompt's, the term - reply_promise.
     expect(AI_RULES).toContain(
-      '- Клиент просит менеджера, недоволен или нужно то, чего ты сделать не можешь (принять оплату, дать скидку, оформить документы, обещать особые условия), — вызови handoff_to_human и коротко скажи, что менеджер скоро ответит здесь.',
+      '- Клиент просит менеджера, недоволен или нужно то, чего ты сделать не можешь (принять оплату, дать скидку, оформить документы, обещать особые условия), — вызови handoff_to_human и скажи о передаче по правилам передачи, срок - reply_promise.',
     );
+    expect(AI_RULES).not.toContain('скоро ответит здесь');
     expect(AI_RULES).toContain('Сразу передавай менеджеру: нужно больше пяти номеров');
   });
 
@@ -349,6 +376,70 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     expect(now).toContain('Остальные даты не перечисляй');
     expect(now).toContain('все даты называй, только если клиент попросит');
     expect(now).not.toContain('одной строкой другие даты');
+  });
+
+  it('makes Kyrgyz plain, the handoff smooth and tells the time by migration 0068, word for word (stage 10, part 30)', () => {
+    const first = (block: string) => block.split('\n')[0]!;
+    expect(quotedIn(MIGRATION_0068)).toEqual([
+      STYLE_KYRGYZ_LINE.slice(1),
+      first(STYLE_KYRGYZ),
+      STYLE_KYRGYZ,
+      first(STYLE_TIME),
+      STYLE_TIME,
+      ...HANDOFF_LINE,
+      first(HANDOFF_SMOOTH),
+      HANDOFF_SMOOTH,
+      ...GREETING_KYRGYZ,
+      ...SERVICE_HANDOFF,
+    ]);
+    // What is replaced - as the migrations before left it in the database: the dashes short (0064).
+    const short = (text: string) => text.replace(/[—–]/gu, '-');
+    expect(short(MIGRATION_0050)).toContain(STYLE_KYRGYZ_LINE);
+    expect(short(HANDOFF_PROMPT)).toContain(HANDOFF_LINE[0]);
+    expect(MIGRATION_0047).toContain(GREETING_KYRGYZ[0]);
+    expect(short(MIGRATION_0023)).toContain(`$prompt$${SERVICE_HANDOFF[0]}$prompt$`);
+    for (const text of [STYLE_KYRGYZ, STYLE_TIME, HANDOFF_SMOOTH, ...HANDOFF_LINE.slice(1)]) {
+      expect([first(text), /[—–]/u.test(text)]).toEqual([first(text), false]);
+    }
+    for (const text of [...GREETING_KYRGYZ.slice(1), ...SERVICE_HANDOFF.slice(1)]) {
+      expect(text).not.toMatch(/[—–]/u);
+    }
+    // A line - one sentence or one pair; the samples of the handoff are the lines of a reply.
+    for (const block of [STYLE_KYRGYZ, STYLE_TIME]) {
+      for (const line of block.split('\n').slice(1)) {
+        expect([line, line.startsWith('- ')]).toEqual([line, true]);
+      }
+    }
+    const samples = HANDOFF_SMOOTH.split('\n')
+      .slice(1)
+      .filter((line) => !line.startsWith('- '));
+    expect(samples).toEqual([
+      'Этот вопрос лучше уточнит наш менеджер 🙏',
+      'Он ответит вам здесь в течение часа.',
+      'Если есть ещё вопросы или пожелания, напишите их здесь - менеджер ответит на всё сразу.',
+    ]);
+    // The rules of the task: the alphabet, the book words, the words said in Russian, the pairs.
+    expect(STYLE_KYRGYZ).toContain('кириллицей с буквами ң, ө, ү');
+    expect(STYLE_KYRGYZ).toContain('даже если клиент сам пишет без этих букв или латиницей');
+    expect(STYLE_KYRGYZ).toContain('тур, виза, отель, номер, менеджер, паспорт, заявка, трансфер');
+    expect(STYLE_KYRGYZ).toContain('на «Сиз», без «эже» и «байке»');
+    expect(STYLE_KYRGYZ).toContain('- «виза талап кылынбайт» - «виза керек эмес»');
+    expect(STYLE_KYRGYZ.split('\n').filter((line) => /^- «.+» - «.+»$/u.test(line))).toHaveLength(
+      5,
+    );
+    // The handoff: no question the AI would have to answer, the term of reply_promise, the invitation.
+    expect(HANDOFF_LINE[1]).not.toContain('скоро ответит');
+    expect(HANDOFF_SMOOTH).toContain('reply_promise');
+    expect(HANDOFF_SMOOTH).toContain('не задавай вопросов');
+    expect(STYLE_TIME).toContain('reply_promise');
+    expect(STYLE_TIME).toContain('«Клиент вернулся после перерыва»');
+    // The greeting: one phrase of the Kyrgyz greeting; the text of the handoff: the mark once.
+    expect(GREETING_KYRGYZ).toEqual([
+      'Амин Трэвел ассистенти байланышта, турду тандоого жардам берем.',
+      'Амин Трэвел ассистентимин, тур тандоого жардам берем.',
+    ]);
+    expect(SERVICE_HANDOFF[1].split(REPLY_PROMISE_MARK)).toHaveLength(2);
+    expect(SERVICE_HANDOFF[1].split('\n')).toHaveLength(4);
   });
 
   it('puts the prompt of the handoff after the sales, before the style', () => {

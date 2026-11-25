@@ -90,15 +90,15 @@ describe('an edit of a prompt that changes nothing or comes second', () => {
 
   it('refuses an edit started from a version that is no longer the active one (409) and writes nothing', async () => {
     // The style's second version is of migration 0058 (stage 10, part 12), the third of 0064
-    // (part 25).
-    const first = await edit('system.style', { content: 'Сначала спроси бюджет.', baseVersion: 3 });
+    // (part 25), the fourth of 0068 (part 30).
+    const first = await edit('system.style', { content: 'Сначала спроси бюджет.', baseVersion: 4 });
     expect(first.statusCode).toBe(201);
-    expect(PromptVersionSchema.parse(first.json())).toMatchObject({ version: 4, active: true });
+    expect(PromptVersionSchema.parse(first.json())).toMatchObject({ version: 5, active: true });
 
-    // The other administrator opened the text at version 3 too.
+    // The other administrator opened the text at version 4 too.
     const second = await edit(
       'system.style',
-      { content: 'Сначала спроси даты.', baseVersion: 3 },
+      { content: 'Сначала спроси даты.', baseVersion: 4 },
       other,
     );
 
@@ -108,7 +108,8 @@ describe('an edit of a prompt that changes nothing or comes second', () => {
       [1, false],
       [2, false],
       [3, false],
-      [4, true],
+      [4, false],
+      [5, true],
     ]);
     expect(await activeText('system.style')).toBe('Сначала спроси бюджет.');
     const refused = log
@@ -120,24 +121,25 @@ describe('an edit of a prompt that changes nothing or comes second', () => {
     expect(refused).toMatchObject({
       key: 'system.style',
       reason: 'PromptConflictError',
-      baseVersion: 3,
+      baseVersion: 4,
     });
     expect(JSON.stringify(log.entries())).not.toContain('спроси даты');
   });
 
   it('refuses an edit of the text that was there before going back to an earlier version', async () => {
-    // The second version is of migration 0064 (stage 10, part 25).
-    const added = await edit('service.handoff', { content: 'Передаю менеджеру.', baseVersion: 2 });
+    // The second version is of migration 0064 (stage 10, part 25), the third of 0068 (part 30).
+    const added = await edit('service.handoff', { content: 'Передаю менеджеру.', baseVersion: 3 });
     expect(added.statusCode).toBe(201);
     await app.get(PromptsStore).activate('service.handoff', 1);
 
-    const late = await edit('service.handoff', { content: 'Передаю вас.', baseVersion: 3 });
+    const late = await edit('service.handoff', { content: 'Передаю вас.', baseVersion: 4 });
 
     expect(late.statusCode).toBe(409);
     expect(await versionsOf('service.handoff')).toEqual([
       [1, true],
       [2, false],
       [3, false],
+      [4, false],
     ]);
   });
 
@@ -166,14 +168,14 @@ describe('an edit of a prompt that changes nothing or comes second', () => {
     expect(
       (await edit('service.greeting', { content: 'Привет!', baseVersion: 0 })).statusCode,
     ).toBe(400);
-    // The first version, the owner's greeting of migration 0047 (stage 6, part 5l) and its short
-    // dashes of 0064 (stage 10, part 25).
-    expect((await versionsOf('service.greeting')).length).toBe(3);
+    // The first version, the owner's greeting of migration 0047 (stage 6, part 5l), its short
+    // dashes of 0064 (stage 10, part 25) and its plain Kyrgyz of 0068 (part 30).
+    expect((await versionsOf('service.greeting')).length).toBe(4);
 
     // A tab of the panel opened before the release sends no `baseVersion`.
     const old = await edit('service.greeting', { content: 'Привет!' });
 
     expect(old.statusCode).toBe(201);
-    expect(PromptVersionSchema.parse(old.json())).toMatchObject({ version: 4, active: true });
+    expect(PromptVersionSchema.parse(old.json())).toMatchObject({ version: 5, active: true });
   });
 });

@@ -1,7 +1,7 @@
 import { type SettingKey, settingDefinition } from '@amin/contracts';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { noteText } from '../conversations/system-notes.js';
-import { AiTools } from './ai-tools.js';
+import { AiTools, HANDED_OVER } from './ai-tools.js';
 import type { WrittenPhoneOutcome } from './customer-phone.js';
 
 const unused = () => Promise.reject(new Error('not used by this test'));
@@ -126,5 +126,57 @@ describe('the phone the customer wrote, at a handoff without a lead (stage 10, p
     expect(Object.keys(parameters.properties)).toEqual(['reason', 'summary', 'customer_phone']);
     expect(parameters.properties['customer_phone']!.description).toContain('с кодом страны');
     expect(definition.description).toContain('передай в customer_phone, а не в summary');
+  });
+});
+
+/**
+ * The term of the manager's answer at a handoff (stage 10, part 30; the owner, 2026-11-25: by the
+ * time now, as a lead): `reply_promise` of `business.replyPromise` by `business.workHours`, and
+ * whether it is the time of work; the message - facts, the manner is the prompt's.
+ */
+describe('the term of the answer at a handoff (stage 10, part 30)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const handOver = () => toolsKeeping([]).call('handoff_to_human', handoff(null), context);
+
+  it('names the term of the hours of work on a weekday at noon in Bishkek', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // Wednesday, 12:00 in Bishkek (UTC+6).
+    vi.setSystemTime(new Date('2026-11-25T06:00:00Z'));
+
+    const result = await handOver();
+
+    expect(result.output).toMatchObject({
+      status: 'handed_over',
+      reply_promise: 'Менеджер свяжется с вами в течение часа.',
+      work_time: true,
+      message: HANDED_OVER,
+    });
+  });
+
+  it('names the next day of work at night and on Sunday', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const off =
+      'Сейчас нерабочее время: менеджер свяжется с вами в ближайший рабочий день после 10:00.';
+    // Wednesday, 23:30 in Bishkek; Sunday, 12:00.
+    for (const at of ['2026-11-25T17:30:00Z', '2026-11-29T06:00:00Z']) {
+      vi.setSystemTime(new Date(at));
+
+      const result = await handOver();
+
+      expect([at, result.output['reply_promise'], result.output['work_time']]).toEqual([
+        at,
+        off,
+        false,
+      ]);
+    }
+  });
+
+  it('tells the model facts: no wording of the reply, where the term is', () => {
+    expect(HANDED_OVER).toContain('reply_promise');
+    expect(HANDED_OVER).toContain('ты в этом диалоге больше не отвечаешь');
+    expect(HANDED_OVER).not.toContain('скоро ответит');
+    expect(HANDED_OVER).not.toMatch(/[—–]/u);
   });
 });

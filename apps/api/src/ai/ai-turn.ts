@@ -14,6 +14,7 @@ import {
 } from '../conversations/reply-list.js';
 import type { ReplyPhotos } from '../conversations/reply-photos.js';
 import type { AiHandoff } from '../conversations/system-notes.js';
+import { settingOf } from '../settings/setting-value.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { type AiContext, AiContextBuilder, type CustomerLanguage } from './ai-context.js';
 import { AiRunLog, bishkekDayStart } from './ai-run-log.js';
@@ -162,16 +163,19 @@ export class AiTurn {
 
   async run(conversationId: string, options: AiTurnOptions): Promise<AiTurnReply> {
     const started = performance.now();
-    const [modelId, effortSetting, maxSteps, historyMessages, dailyBudgetUsd] = await Promise.all([
-      this.settings.get('ai.model'),
-      this.settings.get('ai.effort'),
-      this.settings.get('ai.maxToolSteps'),
-      this.settings.get('ai.contextMessages'),
-      this.settings.get('ai.dailyBudgetUsd'),
-    ]);
+    const [modelId, effortSetting, maxSteps, historyMessages, dailyBudgetUsd, workHours] =
+      await Promise.all([
+        this.settings.get('ai.model'),
+        this.settings.get('ai.effort'),
+        this.settings.get('ai.maxToolSteps'),
+        this.settings.get('ai.contextMessages'),
+        this.settings.get('ai.dailyBudgetUsd'),
+        // The turn's message tells the time of work or not (stage 10, part 30).
+        settingOf(this.settings, 'business.workHours'),
+      ]);
     const model: AiModel = aiModel(modelId) ?? aiModel(DEFAULT_AI_MODEL)!;
     const effort = effortFor(model, effortSetting);
-    const context = await this.context.build(conversationId, { historyMessages });
+    const context = await this.context.build(conversationId, { historyMessages, workHours });
     if (context === undefined) throw new AiTurnError('no_conversation', 'failed', undefined);
     const runId = await this.runs.start({
       turnId: options.turnId,

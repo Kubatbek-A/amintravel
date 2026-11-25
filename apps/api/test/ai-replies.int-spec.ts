@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { SETTINGS as DEFINITIONS } from '@amin/contracts';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import {
@@ -12,11 +13,12 @@ import {
   it,
   vi,
 } from 'vitest';
-import { AiReplies, TYPING_REFRESH_MS } from '../src/ai/ai-replies.js';
+import { AiReplies, handoffText, TYPING_REFRESH_MS } from '../src/ai/ai-replies.js';
 import { AiRunLog } from '../src/ai/ai-run-log.js';
 import { type AiTurnOptions, type AiTurnReply, AiTurnError } from '../src/ai/ai-turn.js';
 import { AiTurns } from '../src/ai/ai-turns.js';
 import { type ModelClient, NoKeyModelClient } from '../src/ai/model-client.js';
+import { REPLY_PROMISE_MARK } from '../src/ai/prompt-additions.js';
 import { PromptsStore } from '../src/ai/prompts-store.js';
 import { ScriptedModelClient } from '../src/ai/scripted-model-client.js';
 import { OutgoingMessages } from '../src/channels/outgoing-messages.js';
@@ -424,10 +426,16 @@ describe('the job ai.reply', () => {
 
     expect(await replies.reply(conversationId)).toEqual({ outcome: 'handed-over' });
 
-    const handoffText = (await prompts.active()).get('service.handoff')!.content;
+    // Stage 10, part 30: the term of the manager's answer in place of the mark, by the hours now.
+    const template = (await prompts.active()).get('service.handoff')!.content;
+    const { workHours, offHours } = DEFINITIONS['business.replyPromise'].default;
+    expect(template).toContain(REPLY_PROMISE_MARK);
     expect(await aiMessagesOf(conversationId)).toMatchObject([
-      { text: handoffText, status: 'queued', handoffFinal: true },
+      { status: 'queued', handoffFinal: true },
     ]);
+    expect([handoffText(template, workHours), handoffText(template, offHours)]).toContain(
+      (await aiMessagesOf(conversationId))[0]!.text,
+    );
     expect(await conversationOf(conversationId)).toMatchObject({
       mode: 'human',
       aiFailures: 0,

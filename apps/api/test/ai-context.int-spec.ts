@@ -207,8 +207,9 @@ describe('the context of a turn', () => {
       // Migrations 0051 (stage 9, part 3), 0056 (stage 10, part 9), 0058, 0059 (part 19), 0061
       // (part 22), 0063 (part 24), 0064 (part 25) and 0066 (part 27).
       'system.sales': 10,
-      'system.handoff': 2,
-      'system.style': 3,
+      // Migration 0068 (stage 10, part 30): Kyrgyz, the handoff and the time.
+      'system.handoff': 3,
+      'system.style': 4,
       'system.channel.whatsapp': 5,
     });
     expect(first!.promptVersions).not.toHaveProperty('system.channel.instagram');
@@ -230,8 +231,9 @@ describe('the context of a turn', () => {
     expect(turn).toContain('Номер телефона клиента известен из WhatsApp');
     expect(turn).toContain('Это первый ответ клиенту');
     expect(context).toMatchObject({ language: 'ky', firstReply: true });
-    // Migration 0064 (stage 10, part 25): the greeting's third version, short dashes.
-    expect(context!.promptVersions['service.greeting']).toBe(3);
+    // Migration 0064 (stage 10, part 25): the greeting's third version, short dashes; 0068 (part
+    // 30): the fourth, plain Kyrgyz.
+    expect(context!.promptVersions['service.greeting']).toBe(4);
   });
 
   it('does not greet again once the AI replied, or once the customer agreed', async () => {

@@ -11,12 +11,19 @@ import {
   runMigrations,
 } from '../src/db/migrate.js';
 import {
+  GREETING_KYRGYZ,
+  HANDOFF_LINE,
+  HANDOFF_SMOOTH,
   INSTAGRAM_PHONE,
   SALES_DATES_AIRLINE,
   SALES_DATES_SHORT,
   SALES_FLEXIBILITY,
   SALES_TONE,
+  SERVICE_HANDOFF,
   STYLE_EMOJI_LINE,
+  STYLE_KYRGYZ,
+  STYLE_KYRGYZ_LINE,
+  STYLE_TIME,
   STYLE_TONE,
 } from '../src/ai/prompt-additions.js';
 
@@ -68,7 +75,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 68 });
+    expect(result).toEqual({ applied: 69 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -186,9 +193,13 @@ describe('runMigrations', () => {
       { key: 'service.after_lead', version: 2, active: true },
       { key: 'service.greeting', version: 1, active: false },
       { key: 'service.greeting', version: 2, active: false },
-      { key: 'service.greeting', version: 3, active: true },
+      { key: 'service.greeting', version: 3, active: false },
+      // Migration 0068 (stage 10, part 30): the Kyrgyz greeting plain.
+      { key: 'service.greeting', version: 4, active: true },
       { key: 'service.handoff', version: 1, active: false },
-      { key: 'service.handoff', version: 2, active: true },
+      { key: 'service.handoff', version: 2, active: false },
+      // Migration 0068: the term of the manager's answer, the invitation to write the rest.
+      { key: 'service.handoff', version: 3, active: true },
       { key: 'system.agency', version: 1, active: true },
       { key: 'system.channel.instagram', version: 1, active: false },
       { key: 'system.channel.instagram', version: 2, active: false },
@@ -201,7 +212,9 @@ describe('runMigrations', () => {
       { key: 'system.channel.whatsapp', version: 5, active: true },
       // Migration 0058 (stage 10, part 12): the first version of the prompt of the handoff.
       { key: 'system.handoff', version: 1, active: false },
-      { key: 'system.handoff', version: 2, active: true },
+      { key: 'system.handoff', version: 2, active: false },
+      // Migration 0068: the handoff smooth.
+      { key: 'system.handoff', version: 3, active: true },
       { key: 'system.role', version: 1, active: false },
       { key: 'system.role', version: 2, active: false },
       // Migration 0058: the active text and the topics it does not discuss.
@@ -229,9 +242,11 @@ describe('runMigrations', () => {
       // Migration 0058: the active text and the language of a reply.
       { key: 'system.style', version: 2, active: false },
       // Migration 0064: the tone, the emoji and the short hyphen.
-      { key: 'system.style', version: 3, active: true },
+      { key: 'system.style', version: 3, active: false },
+      // Migration 0068: plain Kyrgyz, the time and a pause of the conversation.
+      { key: 'system.style', version: 4, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '68' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '69' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -376,7 +391,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '68' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '69' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -407,8 +422,8 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 68 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '68' }]);
+    expect(results).toEqual([{ applied: 69 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '69' }]);
   });
 
   it('brings a catalog of 0053 to the regions of its towns, empty until the next sync (stage 10, part 3)', async () => {
@@ -431,7 +446,8 @@ describe('runMigrations', () => {
     // the tone of part 25 (0064), the phone of Instagram of part 26 (0065), the other dates of
     // part 27 (0066).
     // The account of Instagram of part 29 (0067).
-    expect(await runMigrations(url)).toEqual({ applied: 14 });
+    // The texts of Kyrgyz, the handoff and the time of part 30 (0068).
+    expect(await runMigrations(url)).toEqual({ applied: 15 });
 
     expect(
       await query(
@@ -458,7 +474,8 @@ describe('runMigrations', () => {
     // 23 (0062), the dates and the airline of part 24 (0063), the tone of part 25 (0064), the phone
     // of Instagram of part 26 (0065), the other dates of part 27 (0066).
     // The account of Instagram of part 29 (0067).
-    expect(await runMigrations(url)).toEqual({ applied: 13 });
+    // The texts of Kyrgyz, the handoff and the time of part 30 (0068).
+    expect(await runMigrations(url)).toEqual({ applied: 14 });
 
     expect(
       await query(
@@ -482,7 +499,8 @@ describe('runMigrations', () => {
     // and the airline of part 24 (0063), the tone of part 25 (0064) and the phone of Instagram of
     // part 26 (0065), the other dates of part 27 (0066).
     // The account of Instagram of part 29 (0067).
-    expect(await runMigrations(url)).toEqual({ applied: 8 });
+    // The texts of Kyrgyz, the handoff and the time of part 30 (0068).
+    expect(await runMigrations(url)).toEqual({ applied: 9 });
     expect(await query(url, 'SELECT name, ai_off FROM customers')).toEqual([
       { name: 'Айгуль', ai_off: false },
     ]);
@@ -526,7 +544,8 @@ describe('runMigrations', () => {
     // 0062, the dates and the airline of part 24 (0063), the tone of part 25 (0064) and the phone of
     // Instagram of part 26 (0065), the other dates of part 27 (0066).
     // The account of Instagram of part 29 (0067).
-    expect(await runMigrations(url)).toEqual({ applied: 6 });
+    // The texts of Kyrgyz, the handoff and the time of part 30 (0068).
+    expect(await runMigrations(url)).toEqual({ applied: 7 });
     expect(await rows()).toEqual(untouched);
 
     const sql = await readFile(join(MIGRATIONS_FOLDER, '0062_page_rejected.sql'), 'utf8');
@@ -584,7 +603,8 @@ describe('runMigrations', () => {
     // refused pages of part 23 (0062), the dates and the airline of part 24 (0063), the tone of
     // part 25 (0064), the phone of Instagram of part 26 (0065), the other dates of part 27 (0066).
     // The account of Instagram of part 29 (0067).
-    expect(await runMigrations(url)).toEqual({ applied: 17 });
+    // The texts of Kyrgyz, the handoff and the time of part 30 (0068).
+    expect(await runMigrations(url)).toEqual({ applied: 18 });
 
     const sales = await query<{ version: number; active: boolean; content: string }>(
       url,
@@ -647,7 +667,7 @@ describe('runMigrations', () => {
       await query(url, "SELECT kind FROM system_alerts WHERE kind = 'dead_letter'"),
     ).toHaveLength(1);
     await query(url, "INSERT INTO system_alerts (kind, value) VALUES ('model_rate_limited', 3)");
-    expect(await appliedRows(url)).toEqual([{ count: '68' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '69' }]);
   });
 
   it('adds the moved rules once: 0058 run again keeps the versions, an owner’s text is kept (stage 10, part 12)', async () => {
@@ -658,9 +678,9 @@ describe('runMigrations', () => {
     try {
       // An administrator's text of the style, active, without the block.
       await client.query("UPDATE prompts SET active = false WHERE key = 'system.style'");
-      // The style's third version is of 0064 (stage 10, part 25).
+      // The style's third version is of 0064 (stage 10, part 25), its fourth of 0068 (part 30).
       await client.query(
-        "INSERT INTO prompts (key, version, content, active) VALUES ('system.style', 4, 'Свой стиль', true)",
+        "INSERT INTO prompts (key, version, content, active) VALUES ('system.style', 5, 'Свой стиль', true)",
       );
       const sql = await readFile(join(MIGRATIONS_FOLDER, '0058_rules_to_prompts.sql'), 'utf8');
       for (let run = 0; run < 2; run += 1) {
@@ -676,7 +696,8 @@ describe('runMigrations', () => {
     );
     expect(rows.map(({ key, version, active }) => `${key} ${version} ${active}`)).toEqual([
       'system.handoff 1 false',
-      'system.handoff 2 true',
+      'system.handoff 2 false',
+      'system.handoff 3 true',
       'system.sales 1 false',
       'system.sales 2 false',
       'system.sales 3 false',
@@ -691,7 +712,8 @@ describe('runMigrations', () => {
       'system.style 2 false',
       'system.style 3 false',
       'system.style 4 false',
-      'system.style 5 true',
+      'system.style 5 false',
+      'system.style 6 true',
     ]);
     expect(
       rows.at(-1)!.content.startsWith('Свой стиль\n\nЯзык ответа и проверка перед отправкой.\n'),
@@ -1116,8 +1138,15 @@ describe('runMigrations', () => {
     expect(sales0065.version).toBe(9);
     expect(sales0065.content).toContain(was);
 
-    // 0066 and the account of Instagram of part 29 (0067).
-    expect(await runMigrations(url)).toEqual({ applied: 2 });
+    // 0066 and the account of Instagram of part 29 (0067); the texts of part 30 (0068) not yet.
+    const upTo0067 = await migrationsUpTo('0067_instagram_account');
+    try {
+      expect(await runMigrations(url, { migrationsFolder: upTo0067.folder })).toEqual({
+        applied: 2,
+      });
+    } finally {
+      await upTo0067.remove();
+    }
 
     // The sales alone: the line replaced, once.
     expect(await active()).toEqual(
@@ -1166,5 +1195,95 @@ describe('runMigrations', () => {
       { version: 12, active: false, content: `Свои правила.\n${was}` },
       { version: 13, active: true, content: `Свои правила.\n${now}` },
     ]);
+  });
+
+  it('makes Kyrgyz plain, the handoff smooth and tells the time once: 0068 run again changes nothing, an owner’s text is kept or gets the blocks (stage 10, part 30)', async () => {
+    const url = await freshDatabase();
+    const before = await migrationsUpTo('0067_instagram_account');
+    try {
+      await runMigrations(url, { migrationsFolder: before.folder });
+    } finally {
+      await before.remove();
+    }
+    const active = () =>
+      query<{ key: string; version: number; content: string }>(
+        url,
+        'SELECT key, version, content FROM prompts WHERE active ORDER BY key',
+      );
+    const versions = () =>
+      query<{ key: string; version: number; active: boolean; content: string }>(
+        url,
+        "SELECT key, version, active, content FROM prompts WHERE key IN ('system.style', 'system.handoff', 'service.greeting', 'service.handoff') ORDER BY key, version",
+      );
+    const of0067 = await active();
+    const textOf = (key: string) => of0067.find((row) => row.key === key)!.content;
+    expect(textOf('system.style')).toContain(STYLE_KYRGYZ_LINE);
+    expect(textOf('system.handoff')).toContain(HANDOFF_LINE[0]);
+    expect(textOf('service.greeting')).toContain(GREETING_KYRGYZ[0]);
+    expect(textOf('service.handoff')).toBe(SERVICE_HANDOFF[0]);
+
+    expect(await runMigrations(url)).toEqual({ applied: 1 });
+
+    // The four keys, a version each; the others as they were.
+    const expected = of0067.map((row) => {
+      const next = (content: string) => ({ ...row, version: row.version + 1, content });
+      switch (row.key) {
+        case 'system.style':
+          return next(
+            `${row.content.replace(STYLE_KYRGYZ_LINE, '')}\n\n${STYLE_KYRGYZ}\n\n${STYLE_TIME}`,
+          );
+        case 'system.handoff':
+          return next(`${row.content.replace(...HANDOFF_LINE)}\n\n${HANDOFF_SMOOTH}`);
+        case 'service.greeting':
+          return next(row.content.replace(...GREETING_KYRGYZ));
+        case 'service.handoff':
+          return next(SERVICE_HANDOFF[1]);
+        default:
+          return row;
+      }
+    });
+    expect(await active()).toEqual(expected);
+    const style = expected.find((row) => row.key === 'system.style')!.content;
+    expect(style).not.toContain('По-кыргызски - так же');
+    expect(style.split('По-кыргызски (дополнение к правилам выше).')).toHaveLength(2);
+
+    const sql = await readFile(join(MIGRATIONS_FOLDER, '0068_kyrgyz_handoff_time.sql'), 'utf8');
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+      const run0068 = async () => {
+        for (const statement of sql.split('--> statement-breakpoint')) {
+          await client.query(statement);
+        }
+      };
+      // Run again: nothing new.
+      const once = await versions();
+      await run0068();
+      expect(await versions()).toEqual(once);
+      // An administrator's texts: a greeting without the phrase is kept, a style gets the blocks once.
+      await client.query(
+        "UPDATE prompts SET active = false WHERE key IN ('system.style', 'service.greeting')",
+      );
+      await client.query(
+        "INSERT INTO prompts (key, version, content, active) VALUES ('system.style', 10, 'Свой стиль.', true), ('service.greeting', 10, 'Своё приветствие.', true)",
+      );
+      await run0068();
+      await run0068();
+    } finally {
+      await client.end();
+    }
+    expect(await active()).toEqual(
+      expected.map((row) =>
+        row.key === 'system.style'
+          ? {
+              key: row.key,
+              version: 11,
+              content: `Свой стиль.\n\n${STYLE_KYRGYZ}\n\n${STYLE_TIME}`,
+            }
+          : row.key === 'service.greeting'
+            ? { key: row.key, version: 10, content: 'Своё приветствие.' }
+            : row,
+      ),
+    );
   });
 });

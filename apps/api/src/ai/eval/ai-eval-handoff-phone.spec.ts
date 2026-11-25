@@ -96,11 +96,12 @@ describe('Instagram: the number left for a manager goes with handoff_to_human (i
   });
 
   it('puts handoff_phone after lead_phone, before the dash of every dialogue', () => {
-    expect(EVAL_VIOLATIONS.slice(-4)).toEqual([
+    // Stage 10, part 30: the checks of Kyrgyz after handoff_phone.
+    expect(EVAL_VIOLATIONS.slice(-7, -3)).toEqual([
       'lead_phone',
       'handoff_phone',
-      'long_dash',
-      'turn_failed',
+      'kyrgyz_letters',
+      'latin_in_reply',
     ]);
   });
 });

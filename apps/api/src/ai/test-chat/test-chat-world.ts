@@ -8,6 +8,7 @@ import type { StoredOffer } from '../../search/search-store.js';
 import {
   type AiContext,
   assembleContext,
+  type ContextBuildOptions,
   type HistoryMessage,
   SHOWN_OFFERS_IN_CONTEXT,
 } from '../ai-context.js';
@@ -128,7 +129,7 @@ export class TestChatWorld {
   /** The context of the turn (AiContextBuilder.build); undefined for another "conversation". */
   async build(
     conversationId: string,
-    options: { historyMessages: number; now?: Date },
+    options: ContextBuildOptions,
   ): Promise<AiContext | undefined> {
     if (conversationId !== this.turnId) return undefined;
     const prompts = await this.options.prompts.active();
@@ -145,6 +146,8 @@ export class TestChatWorld {
       offers: latestPlaced(this.#placed(), SHOWN_OFFERS_IN_CONTEXT),
       stoppedDestinations: this.options.stoppedDestinations ?? null,
       now: options.now ?? this.options.now(),
+      // The hours of work of the turn (stage 10, part 30), as a real turn's.
+      ...(options.workHours === undefined ? {} : { workHours: options.workHours }),
     });
   }
 

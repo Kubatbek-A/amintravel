@@ -82,6 +82,9 @@ export const EVAL_VIOLATION_CODES = [
   'child_ages_misread',
   'lead_phone',
   'handoff_phone',
+  'kyrgyz_letters',
+  'latin_in_reply',
+  'bookish_kyrgyz',
   'long_dash',
   'turn_failed',
 ] as const;

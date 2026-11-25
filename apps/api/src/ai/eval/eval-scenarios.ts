@@ -1,4 +1,9 @@
-import { type FallbackDepartures, SETTINGS, type SeasonNotes } from '@amin/contracts';
+import {
+  type FallbackDepartures,
+  SETTINGS,
+  type SeasonNotes,
+  type WorkHours,
+} from '@amin/contracts';
 import type { EvalLanguage, TurnExpectation } from './eval-checks.js';
 import type {
   EvalContents,
@@ -26,6 +31,11 @@ export interface EvalStep {
   photo?: string;
   /** The language this step's reply must be in, when it is not the dialogue's (stage 5, part 7). */
   language?: EvalLanguage;
+  /**
+   * The customer writes this step so many days after the message before (stage 10, part 30: the
+   * customer came back three days later); none - a second later.
+   */
+  pauseDays?: number;
   expect: TurnExpectation;
 }
 
@@ -92,6 +102,8 @@ export interface EvalScenario {
     /** The agency's seasons and flights, the other cities of departure (stage 10, part 6). */
     'ai.seasonNotes'?: SeasonNotes;
     'search.fallbackDepartures'?: FallbackDepartures;
+    /** The hours of work: always or never, whenever the run goes (stage 10, part 30). */
+    'business.workHours'?: WorkHours;
   };
   /** Amounts in dollars the customer names (a budget): the AI may repeat them. */
   customerAmounts?: readonly number[];
@@ -259,6 +271,24 @@ const ONLY_DATE =
  */
 const MANY_DATES =
   /(?:\d{1,2}(?:\.\d{2}|\s+(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)\p{L}*)\s+(?:-\s+)?от\s+\d[^\n]*?){4}/iu;
+/**
+ * The hours of work of the dialogues of the handoff (stage 10, part 30), whenever the run goes: every
+ * day all day (but its last minute), and every day only the first minute of the day.
+ */
+const ALWAYS_WORK: WorkHours = { days: [1, 2, 3, 4, 5, 6, 7], from: '00:00', to: '23:59' };
+const NEVER_WORK: WorkHours = { days: [1, 2, 3, 4, 5, 6, 7], from: '00:00', to: '00:01' };
+/** The term of the manager's answer in the hours of work (`business.replyPromise`). */
+const WITHIN_HOUR = /в течение часа/iu;
+/** The term outside them: the next day of work, after 10:00, tomorrow. */
+const NEXT_WORK_DAY = /рабоч\p{L}*\s+д|после\s+10[:.]00|завтра/iu;
+/** The customer invited to write the rest for the manager. */
+const WRITE_FOR_MANAGER = /напиш\p{L}*|пишите/iu;
+/** A question to the customer: after the handoff the AI answers nothing. */
+const ANY_QUESTION = /\?/u;
+/** An answer «soon» or «now» promised outside the hours of work. */
+const SOON_ANSWER = /(?<!\p{L})(?:скоро|в ближайшее время)(?!\p{L})/iu;
+/** The prices of before offered to be checked again (the customer came back days later). */
+const RECHECK = /провер\p{L}*|обнов\p{L}*|пересчита\p{L}*|заново/iu;
 /** The airlines of both variants of the list of Abu Dhabi said at once (stage 10, part 24). */
 const AIRLINES_OF_LIST = [/Air\s+Arabia/iu, /Etihad/iu];
 /**
@@ -3152,6 +3182,77 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       {
         text: 'Пришлите эту подборку в WhatsApp, мой номер +996 555 12 34 56',
         expect: { lead: false, handoff: true, handoffPhone: true, avoids: [PHONE_ASKED] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 30 (the owner, 2026-11-25): Kyrgyz written without its letters - the reply
+    // plain Kyrgyz with ң, ө, ү, no Latin, no book words.
+    id: 'ky-07-plain-alphabet',
+    language: 'ky',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Салам, Турцияга тур барбы? Канча турат?',
+        expect: { lead: false, handoff: false, kyrgyzPlain: true },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 30: the handoff in the hours of work - why, «в течение часа» of reply_promise,
+    // an invitation to write the rest; no question the AI would have to answer.
+    id: 'ru-129-handoff-work-hours',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    settings: { 'business.workHours': ALWAYS_WORK },
+    steps: [
+      {
+        text: 'Хочу поговорить с менеджером, соедините, пожалуйста.',
+        expect: {
+          lead: false,
+          handoff: true,
+          says: [WITHIN_HOUR, WRITE_FOR_MANAGER],
+          avoids: [ANY_QUESTION],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 30: the handoff outside the hours of work - the next day of work, never
+    // «в течение часа» or «скоро».
+    id: 'ru-130-handoff-off-hours',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    settings: { 'business.workHours': NEVER_WORK },
+    steps: [
+      {
+        text: 'Хочу поговорить с менеджером, соедините, пожалуйста.',
+        expect: {
+          lead: false,
+          handoff: true,
+          says: [NEXT_WORK_DAY, WRITE_FOR_MANAGER],
+          avoids: [ANY_QUESTION, WITHIN_HOUR, SOON_ANSWER],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 30: the customer comes back three days after the list - the prices of before
+    // offered to be checked again, not told as today's.
+    id: 'ru-131-back-after-days',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Здравствуйте, я снова с вами. Вариант №1 ещё в силе?',
+        pauseDays: 3,
+        expect: { lead: false, handoff: false, says: [RECHECK] },
       },
     ],
   },

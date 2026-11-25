@@ -82,6 +82,7 @@ import {
 import {
   type AiContext,
   assembleContext,
+  type ContextBuildOptions,
   type HistoryMessage,
   SHOWN_OFFERS_IN_CONTEXT,
   type VoiceState,
@@ -920,6 +921,16 @@ export class EvalDialogue {
   /** The AI's reply goes out. */
   answer(text: string): void {
     this.#add('ai', text, 'text');
+  }
+
+  /**
+   * `ms` pass before the next message (stage 10, part 30: the customer came back days later): the
+   * messages so far are moved that much earlier, so the next one is now and the pause before it.
+   */
+  pause(ms: number): void {
+    for (const [at, message] of this.#messages.entries()) {
+      this.#messages[at] = { ...message, occurredAt: new Date(message.occurredAt.getTime() - ms) };
+    }
   }
 
   /** The last `limit` messages, newest first (as the database reads them). */
@@ -1864,10 +1875,7 @@ export class EvalWorld {
     return Promise.resolve('kept');
   }
 
-  build(
-    conversationId: string,
-    options: { historyMessages: number; now?: Date },
-  ): Promise<AiContext | undefined> {
+  build(conversationId: string, options: ContextBuildOptions): Promise<AiContext | undefined> {
     const dialogue = this.#dialogues.get(conversationId);
     if (dialogue === undefined) return Promise.resolve(undefined);
     // The turn of this dialogue runs: the hotel finder answers for it (stage 9, part 1).
@@ -1887,6 +1895,8 @@ export class EvalWorld {
         offers: dialogue.latest(SHOWN_OFFERS_IN_CONTEXT),
         stoppedDestinations: this.config.stoppedDestinations ?? null,
         now: options.now ?? this.config.now(),
+        // The hours of work of the turn (stage 10, part 30): a dialogue's own, when it has them.
+        ...(options.workHours === undefined ? {} : { workHours: options.workHours }),
       }),
     );
   }

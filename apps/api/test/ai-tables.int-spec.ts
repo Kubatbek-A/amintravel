@@ -461,12 +461,13 @@ describe('the tables of the AI and the leads', () => {
               'system.role': 4,
               // 0066 (stage 10, part 27): the sales' tenth.
               'system.sales': 10,
-              'system.handoff': 2,
-              'system.style': 3,
+              // 0068 (stage 10, part 30): Kyrgyz, the handoff and the time.
+              'system.handoff': 3,
+              'system.style': 4,
               'system.channel.whatsapp': 5,
               'system.channel.instagram': 3,
-              'service.greeting': 3,
-              'service.handoff': 2,
+              'service.greeting': 4,
+              'service.handoff': 3,
               'service.after_lead': 2,
             }[row.key] && row.createdBy === null,
       ),

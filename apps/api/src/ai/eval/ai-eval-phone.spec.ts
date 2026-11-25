@@ -188,10 +188,13 @@ describe('WhatsApp: the phone is not asked (ru-128)', () => {
   });
 
   it('puts lead_phone among the checks of a turn, before the dash of every dialogue', () => {
-    // Stage 10, part 28: handoff_phone after lead_phone.
-    expect(EVAL_VIOLATIONS.slice(-4)).toEqual([
+    // Stage 10, part 28: handoff_phone after lead_phone; part 30: the checks of Kyrgyz after it.
+    expect(EVAL_VIOLATIONS.slice(-7)).toEqual([
       'lead_phone',
       'handoff_phone',
+      'kyrgyz_letters',
+      'latin_in_reply',
+      'bookish_kyrgyz',
       'long_dash',
       'turn_failed',
     ]);
