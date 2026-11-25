@@ -54,6 +54,18 @@ export const OFFER_CONTENTS_RETRY_MS = 60 * 1_000;
  * without what they tell after it; the request goes on and keeps its answer for the next list.
  */
 export const LIST_FLIGHTS_WAIT_MS = 4_000;
+/**
+ * The groups of the offers of a list (flightsKeyOf) whose flights are asked at most, the biggest
+ * first (stage 10, part 32a: every group, not only the biggest — the flights of Crystal Bay, two of
+ * five, were never asked).
+ */
+export const LIST_FLIGHT_GROUPS_MAX = 4;
+/**
+ * The offers of a list whose package is asked at most, a request each (stage 10, part 32a): the
+ * package has the line of the hotel and, at Kompas, the transfer to it — two hotels of one tour
+ * are not known to include the same without it.
+ */
+export const LIST_PACKAGES_MAX = 8;
 
 /** What of an offer the contents need. */
 export type ContentsOffer = Pick<
@@ -79,6 +91,16 @@ export interface ListFlights {
   flights: OfferFlights;
   checkIn: string;
   checkOut: string;
+}
+
+/**
+ * What the code reads of the offers of an AI's list before it is shown (stage 10, part 32a): the
+ * flights of each group known, the biggest first, and the lines of the package of each offer known,
+ * by its id; an offer of no group or package known has none.
+ */
+export interface ListFacts {
+  groups: ListFlights[];
+  items: ReadonlyMap<string, PackageItem[]>;
 }
 
 const NOTHING = { items: null, there: null, back: null, extras: null } as const;
@@ -245,6 +267,16 @@ function keep<T>(
   kept.set(key, { until: Date.now() + ttlMs, value });
 }
 
+/** Remembers a failed request OFFER_CONTENTS_RETRY_MS by `key`, forgetting the oldest beyond OFFER_CONTENTS_KEPT. */
+function failedFor(failed: Map<string, number>, key: string): void {
+  failed.delete(key);
+  if (failed.size >= OFFER_CONTENTS_KEPT) {
+    const [oldest] = failed.keys();
+    if (oldest !== undefined) failed.delete(oldest);
+  }
+  failed.set(key, Date.now() + OFFER_CONTENTS_RETRY_MS);
+}
+
 @Injectable()
 export class OfferContents {
   /** The answers, by the id of the offer, and until when each is used. */
@@ -257,6 +289,12 @@ export class OfferContents {
   readonly #flightsFailed = new Map<string, number>();
   /** Requests of flights under way, by flightsKeyOf. */
   readonly #flightsLoading = new Map<string, Promise<OfferFlights | null>>();
+  /** The packages of the offers of the lists, by the id of the offer (stage 10, part 32a). */
+  readonly #packages = new Map<string, { until: number; value: PackageItem[] }>();
+  /** Until when a failed request of a package is not repeated, by the id of the offer. */
+  readonly #packagesFailed = new Map<string, number>();
+  /** Requests of packages under way, by the id of the offer. */
+  readonly #packagesLoading = new Map<string, Promise<PackageItem[] | null>>();
 
   constructor(
     @Inject(SuppliersService)
@@ -305,11 +343,60 @@ export class OfferContents {
     }
     if (best === undefined) return undefined;
     const [key, group] = best;
+    return this.#groupFlights(key, group, waitMs, options.ask);
+  }
+
+  /**
+   * What an AI's list is made of, read before it is shown (stage 10, part 32a): the flights of each
+   * group of `offers` (flightsKeyOf; LIST_FLIGHT_GROUPS_MAX at most, the biggest first — a request
+   * each) and the package of each offer (LIST_PACKAGES_MAX at most — a request each), all at once:
+   * from what is known (the contents of an offer read, the flights and the packages kept), else —
+   * `ask` — of the supplier, waited for `waitMs` at most. A failure or no answer in time — none of
+   * it, and the list does not wait longer; a request goes on and keeps its answer for the next.
+   */
+  async listFacts(
+    offers: readonly FlightsOffer[],
+    waitMs: number,
+    options: { ask: boolean },
+  ): Promise<ListFacts> {
+    const byKey = new Map<string, FlightsOffer[]>();
+    for (const offer of offers) {
+      const key = flightsKeyOf(offer);
+      if (key !== undefined) byKey.set(key, [...(byKey.get(key) ?? []), offer]);
+    }
+    // The biggest first; of the same size — in the order of the list (a stable sort).
+    const groups = [...byKey]
+      .sort((one, two) => two[1].length - one[1].length)
+      .slice(0, LIST_FLIGHT_GROUPS_MAX);
+    const [flights, packages] = await Promise.all([
+      Promise.all(
+        groups.map(([key, group]) => this.#groupFlights(key, group, waitMs, options.ask)),
+      ),
+      Promise.all(
+        offers
+          .slice(0, LIST_PACKAGES_MAX)
+          .map(
+            async (offer) => [offer.id, await this.#packageOf(offer, waitMs, options.ask)] as const,
+          ),
+      ),
+    ]);
+    const items = new Map<string, PackageItem[]>();
+    for (const [id, package_] of packages) if (package_ !== undefined) items.set(id, package_);
+    return { groups: flights.filter((one) => one !== undefined), items };
+  }
+
+  /** The flights of one group of a list: known, else — `ask` — one request, waited `waitMs`. */
+  async #groupFlights(
+    key: string,
+    group: readonly FlightsOffer[],
+    waitMs: number,
+    ask: boolean,
+  ): Promise<ListFlights | undefined> {
     const first = group[0]!;
     const failedUntil = this.#flightsFailed.get(key);
     const flights =
       this.#knownFlights(key, group) ??
-      (options.ask && !(failedUntil !== undefined && failedUntil > Date.now())
+      (ask && !(failedUntil !== undefined && failedUntil > Date.now())
         ? await this.#flightsOf(key, first, waitMs)
         : undefined);
     if (flights === undefined) return undefined;
@@ -319,6 +406,61 @@ export class OfferContents {
       checkIn: first.checkIn,
       checkOut: readOfferRaw(first.raw).checkOut ?? addDays(first.checkIn, first.nights),
     };
+  }
+
+  /**
+   * The package of an offer of a list (stage 10, part 32a): of its contents read, kept, else —
+   * `ask`, no failure this minute — one request, shared, waited `waitMs` at most.
+   */
+  async #packageOf(
+    offer: ContentsOffer,
+    waitMs: number,
+    ask: boolean,
+  ): Promise<PackageItem[] | undefined> {
+    const now = Date.now();
+    const read = this.#kept.get(offer.id);
+    if (read !== undefined && read.until > now && read.value.items !== null) {
+      return read.value.items;
+    }
+    const kept = this.#packages.get(offer.id);
+    if (kept !== undefined && kept.until > now) return kept.value;
+    const failedUntil = this.#packagesFailed.get(offer.id);
+    if (!ask || (failedUntil !== undefined && failedUntil > now)) return undefined;
+    let loading = this.#packagesLoading.get(offer.id);
+    if (loading === undefined) {
+      loading = this.#askPackage(offer).finally(() => {
+        this.#packagesLoading.delete(offer.id);
+      });
+      this.#packagesLoading.set(offer.id, loading);
+    }
+    return (await within(loading, waitMs, null)) ?? undefined;
+  }
+
+  /** Asks the supplier the package alone and keeps it; never throws (a failure is null). */
+  async #askPackage(offer: ContentsOffer): Promise<PackageItem[] | null> {
+    try {
+      const supplier = await this.suppliers.findById(offer.supplierId);
+      const adapter = supplier?.enabled === true ? this.suppliers.adapterFor(supplier) : undefined;
+      if (adapter?.getOfferPackage === undefined || !adapter.capabilities.has('offerContents')) {
+        return null;
+      }
+      const said = await adapter.getOfferPackage({ externalId: offer.externalOfferId });
+      if (said === null) {
+        this.logger.warn({ offerId: offer.id, code: 'failed' }, 'offer package not read');
+        failedFor(this.#packagesFailed, offer.id);
+        return null;
+      }
+      const items = said.map(itemOf);
+      keep(this.#packages, offer.id, items, OFFER_CONTENTS_TTL_MS);
+      return items;
+    } catch (error) {
+      this.logger.warn(
+        { offerId: offer.id, code: error instanceof SupplierError ? error.code : 'internal' },
+        'offer package not read',
+      );
+      failedFor(this.#packagesFailed, offer.id);
+      return null;
+    }
   }
 
   /** The flights of a group known without a request: of contents read, or kept by its key. */
