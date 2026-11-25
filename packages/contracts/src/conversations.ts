@@ -18,7 +18,9 @@ export type ConversationStatus = (typeof CONVERSATION_STATUSES)[number];
  * late for the AI; the AI's turn did not start — `ai_no_key` (no key of the model), `ai_budget` (the
  * daily limit is spent), `preexisting` (the contact had a chat from before the connection);
  * `ai_failed` — the AI's turn failed (twice in a row, or once after a lead or a request for a
- * manager) and its hand-over could not be written (stage 4, part 6).
+ * manager) and its hand-over could not be written (stage 4, part 6); `channel_down` — the AI's
+ * turn did not start: Instagram's account is not connected, or must be connected again (stage 10,
+ * part 29).
  */
 export const CONVERSATION_ATTENTIONS = [
   'late_message',
@@ -26,6 +28,7 @@ export const CONVERSATION_ATTENTIONS = [
   'ai_budget',
   'preexisting',
   'ai_failed',
+  'channel_down',
 ] as const;
 export type ConversationAttention = (typeof CONVERSATION_ATTENTIONS)[number];
 export const MESSAGE_DIRECTIONS = ['in', 'out'] as const;

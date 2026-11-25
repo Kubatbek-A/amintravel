@@ -836,7 +836,8 @@ export type ConversationStatus = (typeof CONVERSATION_STATUSES)[number];
  * conversation opened in `ai` (spec, section 8: such a conversation is a manager's). `ai_failed`
  * (stage 4, part 6) — the AI's turn failed (twice in a row, or once after a lead or a request for
  * a manager) and the hand-over to a manager could not be written: the turn is over and nothing
- * would bring the conversation to a manager otherwise.
+ * would bring the conversation to a manager otherwise. `channel_down` (stage 10, part 29) — the
+ * AI's turn does not start: Instagram's account is not connected, or must be connected again.
  */
 export const CONVERSATION_ATTENTIONS = [
   'late_message',
@@ -844,6 +845,7 @@ export const CONVERSATION_ATTENTIONS = [
   'ai_budget',
   'preexisting',
   'ai_failed',
+  'channel_down',
 ] as const;
 export type ConversationAttention = (typeof CONVERSATION_ATTENTIONS)[number];
 
@@ -1427,6 +1429,64 @@ export const whatsappSession = pgTable('whatsapp_session', {
   name: text('name').primaryKey(),
   connectedAt: timestamp('connected_at', { withTimezone: true }).notNull(),
 });
+
+/**
+ * The Instagram account of Zernio the channel goes through (stage 10, part 29; before,
+ * ZERNIO_ACCOUNT_ID): one row, `id` 1, written from «Каналы» → Instagram (InstagramAccountStore).
+ * `account_id` null — none is connected. `username` and `platform_user_id` stay after a disconnect:
+ * the next account is told apart from the one before by them. `needs_reconnect_since` — Zernio
+ * said it must be connected again: the alerts show it, the AI does not answer Instagram meanwhile.
+ * Nothing of a customer.
+ */
+export const instagramAccount = pgTable(
+  'instagram_account',
+  {
+    id: smallint('id').primaryKey().default(1),
+    accountId: text('account_id'),
+    username: text('username'),
+    platformUserId: text('platform_user_id'),
+    connectedAt: timestamp('connected_at', { withTimezone: true }),
+    connectedBy: uuid('connected_by').references(() => managers.id, { onDelete: 'set null' }),
+    needsReconnectSince: timestamp('needs_reconnect_since', { withTimezone: true }),
+  },
+  (t) => [
+    check('instagram_account_id_check', sql`${t.id} = 1`),
+    check('instagram_account_account_id_check', sql`char_length(${t.accountId}) between 1 and 100`),
+    check('instagram_account_username_check', sql`char_length(${t.username}) between 1 and 100`),
+    check(
+      'instagram_account_platform_user_id_check',
+      sql`char_length(${t.platformUserId}) between 1 and 100`,
+    ),
+  ],
+);
+export type InstagramAccountRow = typeof instagramAccount.$inferSelect;
+
+/**
+ * The marks of the return from Zernio's page of consent (stage 10, part 29): the SHA-256 of a
+ * random mark (never the mark), the administrator who began, the profile of Zernio, 15 minutes,
+ * and when it was used — once. Deleted a day after they expire.
+ */
+export const instagramConnectMarks = pgTable(
+  'instagram_connect_marks',
+  {
+    hash: text('hash').primaryKey(),
+    managerId: uuid('manager_id')
+      .notNull()
+      .references(() => managers.id, { onDelete: 'cascade' }),
+    profileId: text('profile_id').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('instagram_connect_marks_expires_at_idx').on(t.expiresAt),
+    check('instagram_connect_marks_hash_check', sql`${t.hash} ~ '^[0-9a-f]{64}$'`),
+    check(
+      'instagram_connect_marks_profile_id_check',
+      sql`char_length(${t.profileId}) between 1 and 100`,
+    ),
+  ],
+);
 
 /**
  * The states of a channel's session as the watchdog last saw them (stage 3, part 5): WAHA's own

@@ -124,8 +124,11 @@ export class AiReplies implements BeforeApplicationShutdown {
       this.settings.get('media.waitSeconds'),
       this.settings.get('media.photoEnabled'),
     ]);
+    // Instagram's account (stage 10, part 29): one read of its row; the turn asks it for Instagram.
+    const instagramUnavailable = (await this.#gateways.get('instagram')?.unavailable?.()) === true;
     const taken = await this.turns.take(conversationId, {
       enabled,
+      instagramUnavailable,
       keyed: this.#keyed,
       dailyBudgetUsd,
       maxReplyAgeMinutes,

@@ -340,9 +340,9 @@ export const EnvSchema = z
     /**
      * The key of the Zernio API (docs.zernio.com): an official intermediary with its own approved
      * Meta app, which receives Instagram's direct messages, calls our webhook and sends our replies.
-     * Instagram goes through Zernio when this, ZERNIO_WEBHOOK_SECRET and ZERNIO_ACCOUNT_ID are all
-     * set: Meta's INSTAGRAM_* (but INSTAGRAM_ALLOWED_USERNAMES) are then not used and the poll never
-     * runs.
+     * Instagram goes through Zernio when this and ZERNIO_WEBHOOK_SECRET are both set (the account
+     * is connected from the panel since stage 10, part 29): Meta's INSTAGRAM_* (but
+     * INSTAGRAM_ALLOWED_USERNAMES) are then not used and the poll never runs.
      */
     ZERNIO_API_KEY: unsetWhenEmpty(
       z
@@ -357,9 +357,20 @@ export const EnvSchema = z
         .regex(/^\S{8,}$/, { error: 'must be at least 8 characters without whitespace' })
         .transform((value) => new Secret(value)),
     ),
-    /** The connected Instagram account's id in Zernio (`account.accountId` of its events). */
+    /**
+     * The Instagram account's id in Zernio as the server had it before the panel connected one
+     * (stage 10, part 29): moved to the database the first time a process reads the account
+     * (InstagramAccountStore), never read after. Optional.
+     */
     ZERNIO_ACCOUNT_ID: unsetWhenEmpty(
       z.string().regex(/^\S{1,100}$/, { error: 'must be an id without whitespace' }),
+    ),
+    /**
+     * The profile of Zernio the account is connected to (`_id` of `GET /v1/profiles`; stage 10,
+     * part 29). Unset: the default profile of the Zernio account, or else its first.
+     */
+    ZERNIO_PROFILE_ID: unsetWhenEmpty(
+      z.string().regex(/^[A-Za-z0-9_-]{1,100}$/, { error: 'must be an id of letters and digits' }),
     ),
   })
   .superRefine((env, ctx) => {
@@ -387,6 +398,16 @@ export const EnvSchema = z
         });
       }
     }
+    // The account and the profile of Zernio mean nothing without its key and secret.
+    for (const name of ['ZERNIO_ACCOUNT_ID', 'ZERNIO_PROFILE_ID'] as const) {
+      if (env[name] !== undefined && env.ZERNIO_API_KEY === undefined) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [name],
+          message: 'must be set together with ZERNIO_API_KEY, ZERNIO_WEBHOOK_SECRET',
+        });
+      }
+    }
   });
 
 /** The variables Instagram is connected with only when all are set. */
@@ -398,7 +419,7 @@ const INSTAGRAM_REQUIRED = [
 ] as const;
 
 /** The variables Instagram goes through Zernio with only when all are set. */
-const ZERNIO_REQUIRED = ['ZERNIO_API_KEY', 'ZERNIO_WEBHOOK_SECRET', 'ZERNIO_ACCOUNT_ID'] as const;
+const ZERNIO_REQUIRED = ['ZERNIO_API_KEY', 'ZERNIO_WEBHOOK_SECRET'] as const;
 
 /** The groups of variables that are set together or not at all. */
 const TOGETHER: readonly (readonly (
@@ -427,8 +448,10 @@ export interface InstagramConfig {
 export interface ZernioConfig {
   readonly apiKey: Secret;
   readonly webhookSecret: Secret;
-  /** The connected account's id in Zernio. */
-  readonly accountId: string;
+  /** ZERNIO_ACCOUNT_ID: moved to the database on the first read of the account (stage 10, part 29). */
+  readonly accountId: string | undefined;
+  /** ZERNIO_PROFILE_ID; undefined — the default profile of the Zernio account. */
+  readonly profileId: string | undefined;
   /** Lower case, without `@`; empty — nobody is answered; `all` — everyone (`*`). */
   readonly allowedUsernames: 'all' | readonly string[];
 }
@@ -441,6 +464,7 @@ export function zernioConfigOf(
       | 'ZERNIO_API_KEY'
       | 'ZERNIO_WEBHOOK_SECRET'
       | 'ZERNIO_ACCOUNT_ID'
+      | 'ZERNIO_PROFILE_ID'
       | 'INSTAGRAM_ALLOWED_USERNAMES'
     >
   >,
@@ -450,13 +474,12 @@ export function zernioConfigOf(
     ZERNIO_WEBHOOK_SECRET: webhookSecret,
     ZERNIO_ACCOUNT_ID: accountId,
   } = config;
-  if (apiKey === undefined || webhookSecret === undefined || accountId === undefined) {
-    return undefined;
-  }
+  if (apiKey === undefined || webhookSecret === undefined) return undefined;
   return {
     apiKey,
     webhookSecret,
     accountId,
+    profileId: config.ZERNIO_PROFILE_ID,
     allowedUsernames: config.INSTAGRAM_ALLOWED_USERNAMES ?? [],
   };
 }

@@ -6,6 +6,7 @@ import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import { type ChannelWatchRow, channelWatch, messages } from '../db/schema.js';
 import { isRestricted } from './channel-watch.js';
+import { type InstagramAccount, InstagramAccountStore } from './instagram/instagram-account.js';
 import type { WahaClient } from './whatsapp/waha-client.js';
 import { WAHA_CLIENT } from './whatsapp/waha.providers.js';
 
@@ -28,10 +29,13 @@ export class ChannelAlerts {
   constructor(
     @InjectDb() private readonly db: Db,
     @Inject(WAHA_CLIENT) private readonly client: WahaClient | null,
+    @Inject(InstagramAccountStore)
+    private readonly instagram: Pick<InstagramAccountStore, 'current'>,
   ) {}
 
   async list(now = new Date()): Promise<AlertsResponse> {
-    if (this.client === null) return { alerts: [], heldMessages: 0 };
+    const instagram = instagramAlertsOf(await this.instagram.current());
+    if (this.client === null) return { alerts: instagram, heldMessages: 0 };
     const [row] = await withoutCustomerData('read the watch of a channel', () =>
       this.db.select().from(channelWatch).where(eq(channelWatch.channel, 'whatsapp')),
     );
@@ -48,10 +52,26 @@ export class ChannelAlerts {
         ),
     );
     return {
-      alerts: row === undefined ? [] : alertsOf(row, now),
+      alerts: [...(row === undefined ? [] : alertsOf(row, now)), ...instagram],
       heldMessages: held?.count ?? 0,
     };
   }
+}
+
+/**
+ * Instagram's account (stage 10, part 29), from the database alone: none connected while Zernio is
+ * configured, or one to be connected again — the bot does not answer Instagram meanwhile.
+ */
+function instagramAlertsOf(account: InstagramAccount | null): Alert[] {
+  const alert = (kind: Alert['kind'], since: Date | null): Alert[] => [
+    { channel: 'instagram', kind, since: iso(since), until: null, reason: null },
+  ];
+  if (account === null) return [];
+  if (account.accountId === null) return alert('instagram_unpaired', null);
+  if (account.needsReconnectSince !== null) {
+    return alert('instagram_reconnect', account.needsReconnectSince);
+  }
+  return [];
 }
 
 /** What the watchdog's record means for the people answering customers. */

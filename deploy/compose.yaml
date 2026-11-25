@@ -40,10 +40,13 @@ x-channel-env: &channel-env
   INSTAGRAM_ALLOWED_USERNAMES: ${INSTAGRAM_ALLOWED_USERNAMES:-}
   INSTAGRAM_GRAPH_URL: ${INSTAGRAM_GRAPH_URL:-}
   INSTAGRAM_POLL_SECONDS: ${INSTAGRAM_POLL_SECONDS:-}
-  # Instagram through Zernio: when all three are set, Meta's variables above are not used.
+  # Instagram through Zernio: when the key and the secret are set, Meta's variables above are not
+  # used. The account is connected from the panel (stage 10, part 29): ZERNIO_ACCOUNT_ID only moves
+  # an account set before into the database, once; ZERNIO_PROFILE_ID is optional.
   ZERNIO_API_KEY: ${ZERNIO_API_KEY:-}
   ZERNIO_WEBHOOK_SECRET: ${ZERNIO_WEBHOOK_SECRET:-}
   ZERNIO_ACCOUNT_ID: ${ZERNIO_ACCOUNT_ID:-}
+  ZERNIO_PROFILE_ID: ${ZERNIO_PROFILE_ID:-}
 
 # deploy.sh starts the release check under these same settings (candidate_runtime, and the memory
 # of web and worker: WEB_MEMORY, WORKER_MEMORY and their heaps): keep the two in step.

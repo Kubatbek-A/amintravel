@@ -17,6 +17,8 @@ const COLOR: Record<ChannelAlert['kind'], string> = {
   restricted: 'orange',
   restarted: 'yellow',
   watchdog_silent: 'orange',
+  instagram_unpaired: 'red',
+  instagram_reconnect: 'red',
 };
 
 /** The sentence of an alert: what happened and what to do. */

@@ -12,6 +12,7 @@ import { ChannelWatch } from './channel-watch.js';
 import type { InstagramClient } from './instagram/instagram-client.js';
 import { InstagramGateway } from './instagram/instagram-gateway.js';
 import { InstagramPoller } from './instagram/instagram-poller.js';
+import { InstagramAccountStore } from './instagram/instagram-account.js';
 import {
   INSTAGRAM_CLIENT,
   instagramClientProvider,
@@ -56,6 +57,8 @@ export class ChannelsWorkerModule {
       providers: [
         wahaClientProvider,
         instagramClientProvider,
+        // The account Instagram goes through in Zernio: the database's (stage 10, part 29).
+        InstagramAccountStore,
         zernioClientProvider,
         // The way in of Instagram's messages while Meta sends no webhook for them (stage 7).
         InstagramPoller,
@@ -72,6 +75,7 @@ export class ChannelsWorkerModule {
             QueueService,
             INSTAGRAM_CLIENT,
             ZERNIO_CLIENT,
+            InstagramAccountStore,
           ],
           useFactory: (
             client: WahaClient | null,
@@ -80,13 +84,14 @@ export class ChannelsWorkerModule {
             queue: QueueService,
             instagram: InstagramClient | null,
             zernio: ZernioClient | null,
+            accounts: InstagramAccountStore,
           ): readonly ChannelGateway[] =>
             gateways ?? [
               ...(client === null ? [] : [new WahaGateway(client, events, contacts, queue)]),
               // Instagram's (stage 7, the quick test) while it is connected (INSTAGRAM_*).
               ...(instagram === null ? [] : [new InstagramGateway(instagram)]),
               // Instagram through Zernio (ZERNIO_*): then Meta's client above is null.
-              ...(zernio === null ? [] : [new ZernioGateway(zernio)]),
+              ...(zernio === null ? [] : [new ZernioGateway(zernio, Date.now, fetch, accounts)]),
             ],
         },
         {

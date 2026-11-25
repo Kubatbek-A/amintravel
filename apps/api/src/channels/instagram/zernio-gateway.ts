@@ -12,8 +12,9 @@ import {
   type OutgoingMessage,
   type StoredChannelEvent,
 } from '../channel-gateway.js';
+import { EARLIER_ACCOUNT_PREFIX, type InstagramAccountStore } from './instagram-account.js';
 import { splitText } from './instagram-text.js';
-import { ZernioCallError, type ZernioClient } from './zernio-client.js';
+import { ZernioCallError, type ZernioClient, ZernioNoAccountError } from './zernio-client.js';
 import {
   ZERNIO_ADDRESS_PREFIX,
   ZERNIO_RECEIVED_EVENT,
@@ -80,6 +81,11 @@ export class ZernioGateway implements ChannelGateway {
     private readonly now: () => number = Date.now,
     /** Fetches a file of a customer from Instagram's CDN (stage 9, part 3). A test gives its own. */
     private readonly fetchFile: (url: string, init: RequestInit) => Promise<Response> = fetch,
+    /**
+     * The account of the channel (stage 10, part 29): none connected, or one to be connected
+     * again — the AI does not answer Instagram (`unavailable`). None — a test's gateway: never.
+     */
+    private readonly account?: Pick<InstagramAccountStore, 'unavailable'>,
   ) {}
 
   interpret(event: StoredChannelEvent): Promise<readonly ChannelUpdate[]> {
@@ -133,6 +139,11 @@ export class ZernioGateway implements ChannelGateway {
     return Promise.resolve(`ig-${randomUUID()}`);
   }
 
+  /** No account is connected, or it must be connected again (stage 10, part 29). */
+  unavailable(): Promise<boolean> {
+    return this.account?.unavailable() ?? Promise.resolve(false);
+  }
+
   /** Nothing: the API has no "read" or "typing…" for Instagram. */
   prepare(): Promise<void> {
     return Promise.resolve();
@@ -141,8 +152,12 @@ export class ZernioGateway implements ChannelGateway {
   async send(message: OutgoingMessage, signal: AbortSignal): Promise<void> {
     const address = message.numbers.find((number) => number.startsWith(ZERNIO_ADDRESS_PREFIX));
     if (address === undefined) {
+      // A customer of the account connected before (stage 10, part 29): its conversation in
+      // Zernio is that account's, the account connected now cannot write to it.
       throw new ChannelSendError(
-        'the contact has no conversation in Zernio yet: it must write first',
+        message.numbers.some((number) => number.startsWith(EARLIER_ACCOUNT_PREFIX))
+          ? 'the conversation is of the Instagram account connected before: the account connected now cannot write to it'
+          : 'the contact has no conversation in Zernio yet: it must write first',
         false,
       );
     }
@@ -292,6 +307,10 @@ export function zernioSendErrorOf(error: unknown, sent: number): ChannelSendErro
       false,
       true,
     );
+  }
+  if (error instanceof ZernioNoAccountError) {
+    // Nothing was sent: an administrator connects the account (stage 10, part 29).
+    return new ChannelSendError('no Instagram account is connected («Каналы» → Instagram)', false);
   }
   if (!(error instanceof ZernioCallError) || error.status === undefined) {
     return new ChannelSendError(ZERNIO_NO_ANSWER, false, true);

@@ -28,8 +28,13 @@ if (zernio !== undefined) {
   write(
     `allowed usernames: ${zernio.allowedUsernames === 'all' ? 'all (*)' : zernio.allowedUsernames.length}`,
   );
-  write(`configured account id: ${zernio.accountId}`);
-  const client = new ZernioClient({ apiKey: zernio.apiKey, accountId: zernio.accountId });
+  // The account is the database's since stage 10, part 29 («Каналы» → Instagram): the variable is
+  // only what the first start moved there.
+  write(`ZERNIO_ACCOUNT_ID: ${zernio.accountId ?? '(unset)'}`);
+  const client = new ZernioClient({
+    apiKey: zernio.apiKey,
+    accountId: () => Promise.resolve(zernio.accountId ?? null),
+  });
   try {
     const accounts = await client.instagramAccounts(AbortSignal.timeout(10_000));
     write('api key: accepted');
@@ -37,7 +42,10 @@ if (zernio !== undefined) {
     for (const account of accounts) {
       write(`  ${account.id} ${account.username ?? '(no username)'}`);
     }
-    if (!accounts.some((account) => account.id === zernio.accountId)) {
+    if (
+      zernio.accountId !== undefined &&
+      !accounts.some((account) => account.id === zernio.accountId)
+    ) {
       write('warning: the configured account id is not among them');
       process.exitCode = 1;
     }

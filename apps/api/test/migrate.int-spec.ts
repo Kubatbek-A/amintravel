@@ -68,7 +68,7 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    expect(result).toEqual({ applied: 67 });
+    expect(result).toEqual({ applied: 68 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -94,6 +94,8 @@ describe('runMigrations', () => {
       'file_removals',
       'hotel_links',
       'hotel_matches',
+      'instagram_account',
+      'instagram_connect_marks',
       'knowledge_article_versions',
       'knowledge_articles',
       'lead_events',
@@ -229,7 +231,7 @@ describe('runMigrations', () => {
       // Migration 0064: the tone, the emoji and the short hyphen.
       { key: 'system.style', version: 3, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '67' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '68' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -374,7 +376,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '67' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '68' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -405,8 +407,8 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 67 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '67' }]);
+    expect(results).toEqual([{ applied: 68 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '68' }]);
   });
 
   it('brings a catalog of 0053 to the regions of its towns, empty until the next sync (stage 10, part 3)', async () => {
@@ -428,7 +430,8 @@ describe('runMigrations', () => {
     // 22 (0061), the refused pages of part 23 (0062), the dates and the airline of part 24 (0063),
     // the tone of part 25 (0064), the phone of Instagram of part 26 (0065), the other dates of
     // part 27 (0066).
-    expect(await runMigrations(url)).toEqual({ applied: 13 });
+    // The account of Instagram of part 29 (0067).
+    expect(await runMigrations(url)).toEqual({ applied: 14 });
 
     expect(
       await query(
@@ -454,7 +457,8 @@ describe('runMigrations', () => {
     // customers of part 20 (0060), one question once of part 22 (0061), the refused pages of part
     // 23 (0062), the dates and the airline of part 24 (0063), the tone of part 25 (0064), the phone
     // of Instagram of part 26 (0065), the other dates of part 27 (0066).
-    expect(await runMigrations(url)).toEqual({ applied: 12 });
+    // The account of Instagram of part 29 (0067).
+    expect(await runMigrations(url)).toEqual({ applied: 13 });
 
     expect(
       await query(
@@ -477,7 +481,8 @@ describe('runMigrations', () => {
     // 0060, one question once of part 22 (0061), the refused pages of part 23 (0062), the dates
     // and the airline of part 24 (0063), the tone of part 25 (0064) and the phone of Instagram of
     // part 26 (0065), the other dates of part 27 (0066).
-    expect(await runMigrations(url)).toEqual({ applied: 7 });
+    // The account of Instagram of part 29 (0067).
+    expect(await runMigrations(url)).toEqual({ applied: 8 });
     expect(await query(url, 'SELECT name, ai_off FROM customers')).toEqual([
       { name: 'Айгуль', ai_off: false },
     ]);
@@ -520,7 +525,8 @@ describe('runMigrations', () => {
 
     // 0062, the dates and the airline of part 24 (0063), the tone of part 25 (0064) and the phone of
     // Instagram of part 26 (0065), the other dates of part 27 (0066).
-    expect(await runMigrations(url)).toEqual({ applied: 5 });
+    // The account of Instagram of part 29 (0067).
+    expect(await runMigrations(url)).toEqual({ applied: 6 });
     expect(await rows()).toEqual(untouched);
 
     const sql = await readFile(join(MIGRATIONS_FOLDER, '0062_page_rejected.sql'), 'utf8');
@@ -577,7 +583,8 @@ describe('runMigrations', () => {
     // (0059), the regular customers of part 20 (0060), one question once of part 22 (0061), the
     // refused pages of part 23 (0062), the dates and the airline of part 24 (0063), the tone of
     // part 25 (0064), the phone of Instagram of part 26 (0065), the other dates of part 27 (0066).
-    expect(await runMigrations(url)).toEqual({ applied: 16 });
+    // The account of Instagram of part 29 (0067).
+    expect(await runMigrations(url)).toEqual({ applied: 17 });
 
     const sales = await query<{ version: number; active: boolean; content: string }>(
       url,
@@ -640,7 +647,7 @@ describe('runMigrations', () => {
       await query(url, "SELECT kind FROM system_alerts WHERE kind = 'dead_letter'"),
     ).toHaveLength(1);
     await query(url, "INSERT INTO system_alerts (kind, value) VALUES ('model_rate_limited', 3)");
-    expect(await appliedRows(url)).toEqual([{ count: '67' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '68' }]);
   });
 
   it('adds the moved rules once: 0058 run again keeps the versions, an owner’s text is kept (stage 10, part 12)', async () => {
@@ -1109,7 +1116,8 @@ describe('runMigrations', () => {
     expect(sales0065.version).toBe(9);
     expect(sales0065.content).toContain(was);
 
-    expect(await runMigrations(url)).toEqual({ applied: 1 });
+    // 0066 and the account of Instagram of part 29 (0067).
+    expect(await runMigrations(url)).toEqual({ applied: 2 });
 
     // The sales alone: the line replaced, once.
     expect(await active()).toEqual(

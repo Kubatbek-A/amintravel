@@ -147,9 +147,9 @@ describe('the «Каналы» section', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Подключить' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Шлюз WAHA не выполнил действие. Повторите попытку через минуту.',
-    );
+    expect(
+      await screen.findByText('Шлюз WAHA не выполнил действие. Повторите попытку через минуту.'),
+    ).toBeInTheDocument();
   });
 
   it('offers to try again when the state could not be read', async () => {
@@ -158,6 +158,17 @@ describe('the «Каналы» section', () => {
     api.on('GET', '/channels/whatsapp', {
       status: 500,
       body: { statusCode: 500, code: 'INTERNAL_ERROR', message: 'Internal server error' },
+    });
+    api.on('GET', '/channels/instagram', {
+      status: 200,
+      body: {
+        configured: true,
+        state: 'none',
+        username: null,
+        connectedAt: null,
+        connectedBy: null,
+        reason: null,
+      },
     });
     const { user } = renderApp('/channels');
 
