@@ -144,6 +144,8 @@ export const ChannelsErrorCode = {
   noQr: 'CHANNEL_NO_QR',
   /** 409: no Instagram account is connected (stage 10, part 29). */
   noAccount: 'CHANNEL_NO_ACCOUNT',
+  /** 409: an Instagram account is connected already: disconnect it before connecting another. */
+  alreadyConnected: 'CHANNEL_ALREADY_CONNECTED',
   /** 409: the mark of the return is another administrator's, has expired, or was used. */
   connectExpired: 'CHANNEL_CONNECT_EXPIRED',
   /** 409: the account did not come back connected, or Zernio did not confirm it. */

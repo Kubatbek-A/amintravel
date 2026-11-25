@@ -159,6 +159,17 @@ describe('the «Каналы» section', () => {
       status: 500,
       body: { statusCode: 500, code: 'INTERNAL_ERROR', message: 'Internal server error' },
     });
+    api.on('GET', '/channels/instagram', {
+      status: 200,
+      body: {
+        configured: true,
+        state: 'none',
+        username: null,
+        connectedAt: null,
+        connectedBy: null,
+        reason: null,
+      },
+    });
     const { user } = renderApp('/channels');
 
     expect(await screen.findByRole('alert')).toBeInTheDocument();

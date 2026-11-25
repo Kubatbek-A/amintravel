@@ -39,6 +39,7 @@ const EnvelopeSchema = z.looseObject({
 
 /** What `account.connected` and `account.disconnected` are read for (`WebhookPayloadAccount*`). */
 const AccountEventSchema = z.looseObject({
+  timestamp: z.string().max(100).optional(),
   account: z.looseObject({
     accountId: z.string().min(1).max(100),
     platform: z.string().max(50).optional(),
@@ -136,7 +137,7 @@ export class ZernioIntake implements ChannelIntake {
   readonly #logger: SendersLogger;
   readonly #accounts: Pick<
     InstagramAccountStore,
-    'cachedAccountId' | 'markNeedsReconnect' | 'markWorking'
+    'cachedAccountId' | 'current' | 'markNeedsReconnect' | 'markWorking'
   >;
 
   constructor(
@@ -144,7 +145,10 @@ export class ZernioIntake implements ChannelIntake {
     settings: SettingsService,
     @InjectPinoLogger(ZernioIntake.name) logger: SendersLogger,
     @Inject(InstagramAccountStore)
-    accounts: Pick<InstagramAccountStore, 'cachedAccountId' | 'markNeedsReconnect' | 'markWorking'>,
+    accounts: Pick<
+      InstagramAccountStore,
+      'cachedAccountId' | 'current' | 'markNeedsReconnect' | 'markWorking'
+    >,
   ) {
     this.#config = zernioConfigOf(config);
     this.#policy = new ContactPolicy(settings, config);
@@ -264,6 +268,13 @@ export class ZernioIntake implements ChannelIntake {
       return dropped(event, 'other-session');
     }
     if (event === ZERNIO_ACCOUNT_DISCONNECTED_EVENT) {
+      // A late repeat of an old disconnect, after the same account was connected again, must not
+      // silence the bot: an event older than the connection is let go.
+      const happenedAt = Date.parse(read.data.timestamp ?? '');
+      const connectedAt = (await this.#accounts.current())?.connectedAt ?? null;
+      if (!Number.isNaN(happenedAt) && connectedAt !== null && happenedAt < connectedAt.getTime()) {
+        return dropped(event, 'unused-event');
+      }
       await this.#accounts.markNeedsReconnect(accountId);
     } else {
       await this.#accounts.markWorking(accountId);

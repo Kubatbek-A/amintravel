@@ -170,6 +170,11 @@ describe('the Zernio client of the connection (stage 10, part 29)', () => {
   it('reads the health of an account: a dead token or a disconnect needs a reconnect', async () => {
     const answers: Record<string, unknown> = {
       'accounts/ok/health': { status: 'healthy', tokenStatus: { valid: true }, issues: [] },
+      'accounts/stale/health': {
+        status: 'healthy',
+        tokenStatus: { valid: true },
+        disconnectionType: 'unintentional',
+      },
       'accounts/dead/health': {
         status: 'error',
         tokenStatus: { valid: false },
@@ -188,6 +193,10 @@ describe('the Zernio client of the connection (stage 10, part 29)', () => {
       needsReconnect: false,
       reason: undefined,
       username: undefined,
+    });
+    expect(await client.accountHealth('stale', signal)).toMatchObject({
+      status: 'healthy',
+      needsReconnect: false,
     });
     expect(await client.accountHealth('dead', signal)).toMatchObject({
       status: 'error',

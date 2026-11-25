@@ -227,6 +227,11 @@ describe('the Zernio client of the connection (stage 10, part 29)', () => {
   it('reads the health of an account: a dead token or a disconnect needs a reconnect', async () => {
     const answers: Record<string, unknown> = {
       'accounts/ok/health': { status: 'healthy', tokenStatus: { valid: true }, issues: [] },
+      'accounts/stale/health': {
+        status: 'healthy',
+        tokenStatus: { valid: true },
+        disconnectionType: 'unintentional',
+      },
       'accounts/dead/health': {
         status: 'error',
         tokenStatus: { valid: false },
@@ -245,6 +250,10 @@ describe('the Zernio client of the connection (stage 10, part 29)', () => {
       needsReconnect: false,
       reason: undefined,
       username: undefined,
+    });
+    expect(await client.accountHealth('stale', signal)).toMatchObject({
+      status: 'healthy',
+      needsReconnect: false,
     });
     expect(await client.accountHealth('dead', signal)).toMatchObject({
       status: 'error',
@@ -392,6 +401,7 @@ import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../../config/config.js';
 import { SettingsService } from '../../settings/settings.service.js';
+import type { InstagramAccount } from './instagram-account.js';
 import { ZernioIntake } from './zernio-intake.js';
 
 const SECRET = 'whsec-0123456789abcdef';
@@ -404,7 +414,7 @@ const ENV = {
 };
 
 /** The intake over an account of the database `connected` (null — none), and what it was told. */
-function intakeOf(connected: string | null = ACCOUNT) {
+function intakeOf(connected: string | null = ACCOUNT, connectedAt: Date | null = null) {
   const marked: string[] = [];
   const intake = new ZernioIntake(
     loadConfig(ENV),
@@ -412,6 +422,8 @@ function intakeOf(connected: string | null = ACCOUNT) {
     { warn: () => undefined },
     {
       cachedAccountId: () => Promise.resolve(connected),
+      current: () =>
+        Promise.resolve(connectedAt === null ? null : ({ connectedAt } as InstagramAccount)),
       markNeedsReconnect: (accountId: string) => {
         marked.push(`reconnect:${accountId}`);
         return Promise.resolve();
@@ -480,6 +492,24 @@ describe('the account of Zernio’s events (stage 10, part 29)', () => {
       event: 'account.disconnected',
       reason: 'unused-event',
     });
+    expect(marked).toEqual([`reconnect:${ACCOUNT}`]);
+  });
+
+  it('lets go a disconnect older than the connection: a late repeat after the account was connected again', async () => {
+    const connectedAt = new Date();
+    const { intake, marked } = intakeOf(ACCOUNT, connectedAt);
+    const older = {
+      ...accountEvent('account.disconnected'),
+      timestamp: new Date(connectedAt.getTime() - 60_000).toISOString(),
+    };
+
+    await expect(intake.receive(delivery(older))).resolves.toMatchObject({
+      reason: 'unused-event',
+    });
+    expect(marked).toEqual([]);
+
+    const newer = { ...older, timestamp: new Date(connectedAt.getTime() + 60_000).toISOString() };
+    await intake.receive(delivery(newer));
     expect(marked).toEqual([`reconnect:${ACCOUNT}`]);
   });
 
@@ -556,6 +586,7 @@ describe('the account of Zernio’s events (stage 10, part 29)', () => {
     { warn: (fields) => warnings.push(fields) },
     {
       cachedAccountId: () => Promise.resolve(ACCOUNT),
+      current: () => Promise.resolve(null),
       markNeedsReconnect: () => Promise.resolve(),
       markWorking: () => Promise.resolve(),
     },
@@ -1342,7 +1373,8 @@ export class ZernioClient {
         ? health.status
         : 'unknown';
     const disconnected =
-      health.disconnectionType === 'intentional' || health.disconnectionType === 'unintentional';
+      status !== 'healthy' &&
+      (health.disconnectionType === 'intentional' || health.disconnectionType === 'unintentional');
     const reason = health.disconnectReason ?? (status === 'healthy' ? null : health.issues?.[0]);
     return {
       status,
@@ -2064,6 +2096,7 @@ export const ZERNIO_ACCOUNT_DISCONNECTED_EVENT = 'account.disconnected';
 
 /** What `account.connected` and `account.disconnected` are read for (`WebhookPayloadAccount*`). */
 const AccountEventSchema = z.looseObject({
+  timestamp: z.string().max(100).optional(),
   account: z.looseObject({
     accountId: z.string().min(1).max(100),
     platform: z.string().max(50).optional(),
@@ -2125,7 +2158,7 @@ const AccountEventSchema = z.looseObject({
   readonly #logger: SendersLogger;
   readonly #accounts: Pick<
     InstagramAccountStore,
-    'cachedAccountId' | 'markNeedsReconnect' | 'markWorking'
+    'cachedAccountId' | 'current' | 'markNeedsReconnect' | 'markWorking'
   >;
 
   constructor(
@@ -2133,7 +2166,10 @@ const AccountEventSchema = z.looseObject({
     settings: SettingsService,
     @InjectPinoLogger(ZernioIntake.name) logger: SendersLogger,
     @Inject(InstagramAccountStore)
-    accounts: Pick<InstagramAccountStore, 'cachedAccountId' | 'markNeedsReconnect' | 'markWorking'>,
+    accounts: Pick<
+      InstagramAccountStore,
+      'cachedAccountId' | 'current' | 'markNeedsReconnect' | 'markWorking'
+    >,
   ) {
     this.#config = zernioConfigOf(config);
     this.#policy = new ContactPolicy(settings, config);
@@ -2210,6 +2246,13 @@ const AccountEventSchema = z.looseObject({
       return dropped(event, 'other-session');
     }
     if (event === ZERNIO_ACCOUNT_DISCONNECTED_EVENT) {
+      // A late repeat of an old disconnect, after the same account was connected again, must not
+      // silence the bot: an event older than the connection is let go.
+      const happenedAt = Date.parse(read.data.timestamp ?? '');
+      const connectedAt = (await this.#accounts.current())?.connectedAt ?? null;
+      if (!Number.isNaN(happenedAt) && connectedAt !== null && happenedAt < connectedAt.getTime()) {
+        return dropped(event, 'unused-event');
+      }
       await this.#accounts.markNeedsReconnect(accountId);
     } else {
       await this.#accounts.markWorking(accountId);
@@ -2629,6 +2672,10 @@ describe('the Instagram routes of «Каналы» (stage 10, part 29)', () => {
   };
   /** «Подключить»: the address of the page of consent and the mark of the return in it. */
   const started = async (cookie = admin.cookie, path = '/connect') => {
+    // «Подключить» is for the first account: one connected is disconnected first.
+    if (path === '/connect' && (await row())?.accountId) {
+      expect((await call('POST', '/disconnect', cookie)).statusCode).toBe(200);
+    }
     const res = await call('POST', path, cookie);
     expect(res.statusCode).toBe(200);
     expect(InstagramConnectSchema.parse(res.json())).toEqual({ authUrl: AUTH_URL });
@@ -2793,6 +2840,7 @@ describe('the Instagram routes of «Каналы» (stage 10, part 29)', () => {
     zernio.accounts.set('acc-fb', instagramOf('acc-fb', { platform: 'facebook' }));
     zernio.accounts.set('acc-elsewhere', instagramOf('acc-elsewhere', { profileId: 'other' }));
     zernio.accounts.set('acc-off', instagramOf('acc-off', { active: false }));
+    await call('POST', '/disconnect', admin.cookie);
     const before = await row();
 
     for (const accountId of ['acc-fb', 'acc-elsewhere', 'acc-off', 'acc-unknown']) {
@@ -2960,6 +3008,68 @@ describe('the Instagram routes of «Каналы» (stage 10, part 29)', () => {
     expect(errorOf(reconnect).code).toBe(ChannelsErrorCode.noAccount);
     // ZERNIO_ACCOUNT_ID is not read again: the disconnect stays one.
     expect(await app.get(InstagramAccountStore).accountId()).toBeNull();
+  });
+
+  it('refuses to connect a second account while one is connected: it would stay in Zernio', async () => {
+    zernio.accounts.set('acc-first', instagramOf('acc-first', { platformUserId: 'P0' }));
+    const { mark } = await started();
+    expect((await back(mark, 'acc-first')).statusCode).toBe(200);
+    zernio.asked.length = 0;
+
+    const res = await call('POST', '/connect', admin.cookie);
+
+    expect(res.statusCode).toBe(409);
+    expect(errorOf(res).code).toBe(ChannelsErrorCode.alreadyConnected);
+    expect(zernio.asked.some((asked) => asked.call === 'connectUrl')).toBe(false);
+    expect(await row()).toMatchObject({ accountId: 'acc-first' });
+  });
+
+  it('keeps who the account is before disconnecting it: a next one is told apart by that', async () => {
+    // The account was never seen healthy on the page: only its id is known, not who it is.
+    zernio.accounts.set(
+      'acc-p1',
+      instagramOf('acc-p1', { username: 'ivan', platformUserId: undefined }),
+    );
+    const { mark } = await started();
+    expect((await back(mark, 'acc-p1')).statusCode).toBe(200);
+    expect(await row()).toMatchObject({ accountId: 'acc-p1', platformUserId: null });
+    zernio.health.set('acc-p1', {
+      status: 'error',
+      needsReconnect: true,
+      reason: 'Token expired',
+      username: undefined,
+    });
+    const [customer] = await db.insert(customers).values({ name: 'Иван' }).returning();
+    await db.insert(customerIdentities).values({
+      customerId: customer!.id,
+      channel: 'instagram',
+      kind: 'instagram_username',
+      externalId: 'ivan',
+    });
+    zernio.accounts.set(
+      'acc-p1',
+      instagramOf('acc-p1', { username: 'ivan', platformUserId: 'P1' }),
+    );
+    zernio.asked.length = 0;
+
+    expect((await call('POST', '/disconnect', admin.cookie)).statusCode).toBe(200);
+
+    const calls = zernio.asked.map((asked) => asked.call);
+    expect(calls.indexOf('account')).toBeGreaterThanOrEqual(0);
+    expect(calls.indexOf('account')).toBeLessThan(calls.indexOf('deleteAccount'));
+    expect(await row()).toMatchObject({ accountId: null, platformUserId: 'P1' });
+    zernio.health.delete('acc-p1');
+    zernio.accounts.set(
+      'acc-p2',
+      instagramOf('acc-p2', { username: 'other', platformUserId: 'P2' }),
+    );
+    const next = await started();
+    expect((await back(next.mark, 'acc-p2')).statusCode).toBe(200);
+    const [identity] = await db
+      .select({ externalId: customerIdentities.externalId })
+      .from(customerIdentities)
+      .where(eq(customerIdentities.customerId, customer!.id));
+    expect(identity!.externalId).toMatch(/^was:[0-9a-z]+:ivan$/);
   });
 });
 
@@ -3220,6 +3330,14 @@ export class InstagramNoAccountError extends Error {
   }
 }
 
+/** An account is connected already: «Подключить» is for the first one, «Переподключить» for it. */
+export class InstagramAlreadyConnectedError extends Error {
+  override readonly name = 'InstagramAlreadyConnectedError';
+  constructor() {
+    super('An Instagram account is connected already');
+  }
+}
+
 /** The mark of the return is not this manager's, has expired, or was used already. */
 export class ConnectMarkError extends Error {
   override readonly name = 'ConnectMarkError';
@@ -3324,6 +3442,8 @@ export class InstagramChannelAdmin {
     const current = await this.accounts.current();
     const reconnectAccountId = reconnect ? (current?.accountId ?? null) : null;
     if (reconnect && reconnectAccountId === null) throw new InstagramNoAccountError();
+    // A second account would leave the first one connected in Zernio: disconnect it first.
+    if (!reconnect && current?.accountId != null) throw new InstagramAlreadyConnectedError();
     return this.#call(async () => {
       const profileId = await this.#profileId(client);
       await this.#ensureWebhook(client, origin, actor.id);
@@ -3377,6 +3497,14 @@ export class InstagramChannelAdmin {
     const account = await this.accounts.current();
     const accountId = account?.accountId ?? null;
     if (accountId !== null) {
+      // Who it is, kept before Zernio forgets it: the next account is told apart by it.
+      if (account!.platformUserId === null) {
+        try {
+          await this.#remember(accountId, account!.username);
+        } catch {
+          // Only a courtesy: the disconnect must not wait for it.
+        }
+      }
       await this.#call(() => client.deleteAccount(accountId, this.#signal()));
       await this.accounts.disconnect();
       this.logger.info(
@@ -3611,6 +3739,7 @@ import { ActorNotAdminError } from '../../managers/manager-accounts.service.js';
 import {
   ConnectMarkError,
   ConnectRefusedError,
+  InstagramAlreadyConnectedError,
   InstagramChannelAdmin,
   InstagramNoAccountError,
   InstagramNotConfiguredError,
@@ -3625,6 +3754,9 @@ function toHttpError(error: unknown): unknown {
   if (error instanceof InstagramNotConfiguredError)
     return conflict(ChannelsErrorCode.notConfigured);
   if (error instanceof InstagramNoAccountError) return conflict(ChannelsErrorCode.noAccount);
+  if (error instanceof InstagramAlreadyConnectedError) {
+    return conflict(ChannelsErrorCode.alreadyConnected);
+  }
   if (error instanceof ConnectMarkError) return conflict(ChannelsErrorCode.connectExpired);
   if (error instanceof ConnectRefusedError) return conflict(ChannelsErrorCode.connectRefused);
   if (error instanceof InstagramUnavailableError) {
@@ -3790,6 +3922,8 @@ export const ChannelsErrorCode = {
   noQr: 'CHANNEL_NO_QR',
   /** 409: no Instagram account is connected (stage 10, part 29). */
   noAccount: 'CHANNEL_NO_ACCOUNT',
+  /** 409: an Instagram account is connected already: disconnect it before connecting another. */
+  alreadyConnected: 'CHANNEL_ALREADY_CONNECTED',
   /** 409: the mark of the return is another administrator's, has expired, or was used. */
   connectExpired: 'CHANNEL_CONNECT_EXPIRED',
   /** 409: the account did not come back connected, or Zernio did not confirm it. */
@@ -4254,6 +4388,34 @@ describe('Instagram in the «Каналы» section (stage 10, part 29)', () => 
     expect(returns.map((call) => call.body)).toEqual([{ mark: MARK, accountId: 'acc-1' }]);
   });
 
+  it('cuts a long error of Zernio to what the server accepts', async () => {
+    const api = signedInAdmin(state());
+    api.on('POST', '/channels/instagram/return', { status: 200, body: state() });
+    renderApp(`/channels?igconnect=${MARK}&error=${'x'.repeat(300)}`);
+    await card();
+
+    await screen.findByText('Аккаунт Instagram подключён.');
+    expect(
+      api.calls().find((call) => call.route === 'POST /api/channels/instagram/return')?.body,
+    ).toEqual({ mark: MARK, error: 'x'.repeat(200) });
+  });
+
+  it('takes the return from Zernio even while the state of WhatsApp failed to load', async () => {
+    const api = signedInAdmin(state());
+    api.on('GET', '/channels/whatsapp', { status: 500, body: { statusCode: 500, message: 'x' } });
+    api.on('POST', '/channels/instagram/return', {
+      status: 200,
+      body: state({ state: 'working', username: 'agency.kg' }),
+    });
+    renderApp(`/channels?igconnect=${MARK}&accountId=acc-1`);
+    const instagram = await card();
+
+    expect(await within(instagram).findByText('Аккаунт Instagram подключён.')).toBeInTheDocument();
+    expect(
+      api.calls().find((call) => call.route === 'POST /api/channels/instagram/return')?.body,
+    ).toEqual({ mark: MARK, accountId: 'acc-1' });
+  });
+
   it('says why a return was refused', async () => {
     const api = signedInAdmin(state());
     api.on('POST', '/channels/instagram/return', {
@@ -4295,6 +4457,35 @@ describe('Instagram in the «Каналы» section (stage 10, part 29)', () => 
     expect(
       await screen.findByText('Шлюз WAHA не выполнил действие. Повторите попытку через минуту.'),
     ).toBeInTheDocument();
+```
+
+#### Правка `apps/admin/src/pages/channels-page.spec.tsx`
+
+Было:
+
+```tsx
+    const { user } = renderApp('/channels');
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+```
+
+Стало:
+
+```tsx
+    api.on('GET', '/channels/instagram', {
+      status: 200,
+      body: {
+        configured: true,
+        state: 'none',
+        username: null,
+        connectedAt: null,
+        connectedBy: null,
+        reason: null,
+      },
+    });
+    const { user } = renderApp('/channels');
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
 ```
 
 Применение: `node $T/apply-step.mjs $P 3 1 .`, `node $T/apply-edits.mjs $P 3 . 1`
@@ -4421,6 +4612,7 @@ const ERROR_KEYS = [
   [ChannelsErrorCode.notConfigured, 'notConfigured'],
   [ChannelsErrorCode.unavailable, 'unavailable'],
   [ChannelsErrorCode.noAccount, 'noAccount'],
+  [ChannelsErrorCode.alreadyConnected, 'alreadyConnected'],
   [ChannelsErrorCode.connectExpired, 'connectExpired'],
   [ChannelsErrorCode.connectRefused, 'connectRefused'],
 ] as const;
@@ -4451,7 +4643,7 @@ function useReturnFromZernio() {
     mutate({
       mark,
       ...(accountId === null ? {} : { accountId }),
-      ...(error === null ? {} : { error }),
+      ...(error === null ? {} : { error: error.slice(0, 200) }),
     });
     setParams({}, { replace: true });
   }, [mark, params, setParams, mutate]);
@@ -4733,6 +4925,50 @@ import { Page } from '../ui/page.js';
     </Page>
 ```
 
+#### Правка `apps/admin/src/pages/channels-page.tsx`
+
+Было:
+
+```tsx
+      <Page title={t('channels.title')} description={t('channels.intro')}>
+        {whatsapp.isError ? (
+          <Stack align="flex-start">
+            <Alert color="red" role="alert">
+              {errorMessage(whatsapp.error, t)}
+            </Alert>
+            <Button onClick={() => void whatsapp.refetch()}>{t('errors.retry')}</Button>
+          </Stack>
+        ) : (
+          <Center py="xl">
+            <Loader aria-label={t('app.loading')} />
+          </Center>
+        )}
+      </Page>
+```
+
+Стало:
+
+```tsx
+      <Page title={t('channels.title')} description={t('channels.intro')}>
+        <Stack gap="lg">
+          {whatsapp.isError ? (
+            <Stack align="flex-start">
+              <Alert color="red" role="alert">
+                {errorMessage(whatsapp.error, t)}
+              </Alert>
+              <Button onClick={() => void whatsapp.refetch()}>{t('errors.retry')}</Button>
+            </Stack>
+          ) : (
+            <Center py="xl">
+              <Loader aria-label={t('app.loading')} />
+            </Center>
+          )}
+          {/* Instagram does not wait for WhatsApp: the return from Zernio is taken in at once. */}
+          <InstagramCard />
+        </Stack>
+      </Page>
+```
+
 #### Правка `apps/admin/src/alerts/channel-alerts.tsx`
 
 Было:
@@ -4816,6 +5052,7 @@ import { Page } from '../ui/page.js';
         notConfigured: 'Instagram не настроен на сервере. Обновите страницу.',
         unavailable: 'Zernio не выполнил действие. Повторите попытку через минуту.',
         noAccount: 'Аккаунт Instagram не подключён. Обновите страницу.',
+        alreadyConnected: 'Аккаунт Instagram уже подключён. Обновите страницу.',
         connectExpired:
           'Ссылка возврата из Instagram устарела или уже использована. Нажмите «Подключить» ещё раз.',
         connectRefused:
@@ -5126,3 +5363,12 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 **Задача 3.** Тесты падают: `channels-instagram.spec` 5 из 5. При применении: `channels-page.spec › says WAHA did not do what was asked` нашёл два `role="alert"` (карточка Instagram без ответа на `GET` показывает свою ошибку) — правка шага 1 (тест ищет свой текст); prettier разбил строку `hints.error`. После: `types-ok`; `channels-instagram` 5/5, `channels-page` 8/8, `channels-erase` 3/3, `channels-losses` 2/2, `channel-alerts` 5/5, `conversation-attention` 2/2; eslint, prettier — чисто.
 
 **Задача 4.** `pnpm check`: типы (contracts, admin, api) — Done, eslint — чисто, prettier — «All matched files use Prettier code style!», тесты — `Test Files 1 failed | 541 passed (542)`, `Tests 1 failed | 5614 passed (5615)`: упал только известный `samo-prices.spec.ts › a large answer` (по одному — 66/66). `pnpm build` — Done (admin, api). `scripts/e2e-smoke.sh` — `e2e exit: 0 4 passed`, `error lines: 0`. `db:check` — чисто. `check-files.mjs` — 13 файлов, 0 расхождений.
+
+## Исправления итоговой проверки
+
+1. «Отключить»: если `platform_user_id` аккаунта в базе не известен (аккаунт ни разу не был «здоров» на странице), он читается у Zernio до `DELETE` и сохраняется; сбой чтения не мешает отключению. Тест в `instagram-channel-api.int-spec`: `account()` вызван раньше `deleteAccount`, клиент прежнего аккаунта после подключения другого получает `was:`.
+2. `accountHealth`: «нужно подключить заново» по `disconnectionType` только при `status` не `healthy`.
+3. `account.disconnected` со временем раньше `connected_at` аккаунта отбрасывается (запоздавший повтор после переподключения); `ZernioIntake` берёт `current` у `InstagramAccountStore`.
+4. `POST connect` при подключённом аккаунте — 409 `CHANNEL_ALREADY_CONNECTED` (`InstagramAlreadyConnectedError`); в тестах `started()` сперва отключает подключённый аккаунт.
+5. «Каналы»: карточка Instagram выводится и пока состояние WhatsApp грузится или не получено.
+6. `error` из возврата Zernio обрезается до 200 символов.

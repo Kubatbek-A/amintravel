@@ -1604,6 +1604,7 @@ export const ru = {
         notConfigured: 'Instagram не настроен на сервере. Обновите страницу.',
         unavailable: 'Zernio не выполнил действие. Повторите попытку через минуту.',
         noAccount: 'Аккаунт Instagram не подключён. Обновите страницу.',
+        alreadyConnected: 'Аккаунт Instagram уже подключён. Обновите страницу.',
         connectExpired:
           'Ссылка возврата из Instagram устарела или уже использована. Нажмите «Подключить» ещё раз.',
         connectRefused:

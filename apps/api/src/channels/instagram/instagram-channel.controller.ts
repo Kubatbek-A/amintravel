@@ -24,6 +24,7 @@ import { ActorNotAdminError } from '../../managers/manager-accounts.service.js';
 import {
   ConnectMarkError,
   ConnectRefusedError,
+  InstagramAlreadyConnectedError,
   InstagramChannelAdmin,
   InstagramNoAccountError,
   InstagramNotConfiguredError,
@@ -38,6 +39,9 @@ function toHttpError(error: unknown): unknown {
   if (error instanceof InstagramNotConfiguredError)
     return conflict(ChannelsErrorCode.notConfigured);
   if (error instanceof InstagramNoAccountError) return conflict(ChannelsErrorCode.noAccount);
+  if (error instanceof InstagramAlreadyConnectedError) {
+    return conflict(ChannelsErrorCode.alreadyConnected);
+  }
   if (error instanceof ConnectMarkError) return conflict(ChannelsErrorCode.connectExpired);
   if (error instanceof ConnectRefusedError) return conflict(ChannelsErrorCode.connectRefused);
   if (error instanceof InstagramUnavailableError) {

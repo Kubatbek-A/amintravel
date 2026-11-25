@@ -70,6 +70,14 @@ export class InstagramNoAccountError extends Error {
   }
 }
 
+/** An account is connected already: «Подключить» is for the first one, «Переподключить» for it. */
+export class InstagramAlreadyConnectedError extends Error {
+  override readonly name = 'InstagramAlreadyConnectedError';
+  constructor() {
+    super('An Instagram account is connected already');
+  }
+}
+
 /** The mark of the return is not this manager's, has expired, or was used already. */
 export class ConnectMarkError extends Error {
   override readonly name = 'ConnectMarkError';
@@ -174,6 +182,8 @@ export class InstagramChannelAdmin {
     const current = await this.accounts.current();
     const reconnectAccountId = reconnect ? (current?.accountId ?? null) : null;
     if (reconnect && reconnectAccountId === null) throw new InstagramNoAccountError();
+    // A second account would leave the first one connected in Zernio: disconnect it first.
+    if (!reconnect && current?.accountId != null) throw new InstagramAlreadyConnectedError();
     return this.#call(async () => {
       const profileId = await this.#profileId(client);
       await this.#ensureWebhook(client, origin, actor.id);
@@ -227,6 +237,14 @@ export class InstagramChannelAdmin {
     const account = await this.accounts.current();
     const accountId = account?.accountId ?? null;
     if (accountId !== null) {
+      // Who it is, kept before Zernio forgets it: the next account is told apart by it.
+      if (account!.platformUserId === null) {
+        try {
+          await this.#remember(accountId, account!.username);
+        } catch {
+          // Only a courtesy: the disconnect must not wait for it.
+        }
+      }
       await this.#call(() => client.deleteAccount(accountId, this.#signal()));
       await this.accounts.disconnect();
       this.logger.info(

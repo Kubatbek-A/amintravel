@@ -345,7 +345,8 @@ export class ZernioClient {
         ? health.status
         : 'unknown';
     const disconnected =
-      health.disconnectionType === 'intentional' || health.disconnectionType === 'unintentional';
+      status !== 'healthy' &&
+      (health.disconnectionType === 'intentional' || health.disconnectionType === 'unintentional');
     const reason = health.disconnectReason ?? (status === 'healthy' ? null : health.issues?.[0]);
     return {
       status,

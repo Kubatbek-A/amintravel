@@ -139,6 +139,10 @@ describe('the Instagram routes of «Каналы» (stage 10, part 29)', () => {
   };
   /** «Подключить»: the address of the page of consent and the mark of the return in it. */
   const started = async (cookie = admin.cookie, path = '/connect') => {
+    // «Подключить» is for the first account: one connected is disconnected first.
+    if (path === '/connect' && (await row())?.accountId) {
+      expect((await call('POST', '/disconnect', cookie)).statusCode).toBe(200);
+    }
     const res = await call('POST', path, cookie);
     expect(res.statusCode).toBe(200);
     expect(InstagramConnectSchema.parse(res.json())).toEqual({ authUrl: AUTH_URL });
@@ -303,6 +307,7 @@ describe('the Instagram routes of «Каналы» (stage 10, part 29)', () => {
     zernio.accounts.set('acc-fb', instagramOf('acc-fb', { platform: 'facebook' }));
     zernio.accounts.set('acc-elsewhere', instagramOf('acc-elsewhere', { profileId: 'other' }));
     zernio.accounts.set('acc-off', instagramOf('acc-off', { active: false }));
+    await call('POST', '/disconnect', admin.cookie);
     const before = await row();
 
     for (const accountId of ['acc-fb', 'acc-elsewhere', 'acc-off', 'acc-unknown']) {
@@ -470,6 +475,68 @@ describe('the Instagram routes of «Каналы» (stage 10, part 29)', () => {
     expect(errorOf(reconnect).code).toBe(ChannelsErrorCode.noAccount);
     // ZERNIO_ACCOUNT_ID is not read again: the disconnect stays one.
     expect(await app.get(InstagramAccountStore).accountId()).toBeNull();
+  });
+
+  it('refuses to connect a second account while one is connected: it would stay in Zernio', async () => {
+    zernio.accounts.set('acc-first', instagramOf('acc-first', { platformUserId: 'P0' }));
+    const { mark } = await started();
+    expect((await back(mark, 'acc-first')).statusCode).toBe(200);
+    zernio.asked.length = 0;
+
+    const res = await call('POST', '/connect', admin.cookie);
+
+    expect(res.statusCode).toBe(409);
+    expect(errorOf(res).code).toBe(ChannelsErrorCode.alreadyConnected);
+    expect(zernio.asked.some((asked) => asked.call === 'connectUrl')).toBe(false);
+    expect(await row()).toMatchObject({ accountId: 'acc-first' });
+  });
+
+  it('keeps who the account is before disconnecting it: a next one is told apart by that', async () => {
+    // The account was never seen healthy on the page: only its id is known, not who it is.
+    zernio.accounts.set(
+      'acc-p1',
+      instagramOf('acc-p1', { username: 'ivan', platformUserId: undefined }),
+    );
+    const { mark } = await started();
+    expect((await back(mark, 'acc-p1')).statusCode).toBe(200);
+    expect(await row()).toMatchObject({ accountId: 'acc-p1', platformUserId: null });
+    zernio.health.set('acc-p1', {
+      status: 'error',
+      needsReconnect: true,
+      reason: 'Token expired',
+      username: undefined,
+    });
+    const [customer] = await db.insert(customers).values({ name: 'Иван' }).returning();
+    await db.insert(customerIdentities).values({
+      customerId: customer!.id,
+      channel: 'instagram',
+      kind: 'instagram_username',
+      externalId: 'ivan',
+    });
+    zernio.accounts.set(
+      'acc-p1',
+      instagramOf('acc-p1', { username: 'ivan', platformUserId: 'P1' }),
+    );
+    zernio.asked.length = 0;
+
+    expect((await call('POST', '/disconnect', admin.cookie)).statusCode).toBe(200);
+
+    const calls = zernio.asked.map((asked) => asked.call);
+    expect(calls.indexOf('account')).toBeGreaterThanOrEqual(0);
+    expect(calls.indexOf('account')).toBeLessThan(calls.indexOf('deleteAccount'));
+    expect(await row()).toMatchObject({ accountId: null, platformUserId: 'P1' });
+    zernio.health.delete('acc-p1');
+    zernio.accounts.set(
+      'acc-p2',
+      instagramOf('acc-p2', { username: 'other', platformUserId: 'P2' }),
+    );
+    const next = await started();
+    expect((await back(next.mark, 'acc-p2')).statusCode).toBe(200);
+    const [identity] = await db
+      .select({ externalId: customerIdentities.externalId })
+      .from(customerIdentities)
+      .where(eq(customerIdentities.customerId, customer!.id));
+    expect(identity!.externalId).toMatch(/^was:[0-9a-z]+:ivan$/);
   });
 });
 

@@ -46,6 +46,7 @@ const ERROR_KEYS = [
   [ChannelsErrorCode.notConfigured, 'notConfigured'],
   [ChannelsErrorCode.unavailable, 'unavailable'],
   [ChannelsErrorCode.noAccount, 'noAccount'],
+  [ChannelsErrorCode.alreadyConnected, 'alreadyConnected'],
   [ChannelsErrorCode.connectExpired, 'connectExpired'],
   [ChannelsErrorCode.connectRefused, 'connectRefused'],
 ] as const;
@@ -76,7 +77,7 @@ function useReturnFromZernio() {
     mutate({
       mark,
       ...(accountId === null ? {} : { accountId }),
-      ...(error === null ? {} : { error }),
+      ...(error === null ? {} : { error: error.slice(0, 200) }),
     });
     setParams({}, { replace: true });
   }, [mark, params, setParams, mutate]);

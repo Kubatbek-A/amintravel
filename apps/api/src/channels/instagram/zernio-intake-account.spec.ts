@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../../config/config.js';
 import { SettingsService } from '../../settings/settings.service.js';
+import type { InstagramAccount } from './instagram-account.js';
 import { ZernioIntake } from './zernio-intake.js';
 
 const SECRET = 'whsec-0123456789abcdef';
@@ -14,7 +15,7 @@ const ENV = {
 };
 
 /** The intake over an account of the database `connected` (null — none), and what it was told. */
-function intakeOf(connected: string | null = ACCOUNT) {
+function intakeOf(connected: string | null = ACCOUNT, connectedAt: Date | null = null) {
   const marked: string[] = [];
   const intake = new ZernioIntake(
     loadConfig(ENV),
@@ -22,6 +23,8 @@ function intakeOf(connected: string | null = ACCOUNT) {
     { warn: () => undefined },
     {
       cachedAccountId: () => Promise.resolve(connected),
+      current: () =>
+        Promise.resolve(connectedAt === null ? null : ({ connectedAt } as InstagramAccount)),
       markNeedsReconnect: (accountId: string) => {
         marked.push(`reconnect:${accountId}`);
         return Promise.resolve();
@@ -90,6 +93,24 @@ describe('the account of Zernio’s events (stage 10, part 29)', () => {
       event: 'account.disconnected',
       reason: 'unused-event',
     });
+    expect(marked).toEqual([`reconnect:${ACCOUNT}`]);
+  });
+
+  it('lets go a disconnect older than the connection: a late repeat after the account was connected again', async () => {
+    const connectedAt = new Date();
+    const { intake, marked } = intakeOf(ACCOUNT, connectedAt);
+    const older = {
+      ...accountEvent('account.disconnected'),
+      timestamp: new Date(connectedAt.getTime() - 60_000).toISOString(),
+    };
+
+    await expect(intake.receive(delivery(older))).resolves.toMatchObject({
+      reason: 'unused-event',
+    });
+    expect(marked).toEqual([]);
+
+    const newer = { ...older, timestamp: new Date(connectedAt.getTime() + 60_000).toISOString() };
+    await intake.receive(delivery(newer));
     expect(marked).toEqual([`reconnect:${ACCOUNT}`]);
   });
 

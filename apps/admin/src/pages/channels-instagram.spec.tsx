@@ -113,6 +113,34 @@ describe('Instagram in the «Каналы» section (stage 10, part 29)', () => 
     expect(returns.map((call) => call.body)).toEqual([{ mark: MARK, accountId: 'acc-1' }]);
   });
 
+  it('cuts a long error of Zernio to what the server accepts', async () => {
+    const api = signedInAdmin(state());
+    api.on('POST', '/channels/instagram/return', { status: 200, body: state() });
+    renderApp(`/channels?igconnect=${MARK}&error=${'x'.repeat(300)}`);
+    await card();
+
+    await screen.findByText('Аккаунт Instagram подключён.');
+    expect(
+      api.calls().find((call) => call.route === 'POST /api/channels/instagram/return')?.body,
+    ).toEqual({ mark: MARK, error: 'x'.repeat(200) });
+  });
+
+  it('takes the return from Zernio even while the state of WhatsApp failed to load', async () => {
+    const api = signedInAdmin(state());
+    api.on('GET', '/channels/whatsapp', { status: 500, body: { statusCode: 500, message: 'x' } });
+    api.on('POST', '/channels/instagram/return', {
+      status: 200,
+      body: state({ state: 'working', username: 'agency.kg' }),
+    });
+    renderApp(`/channels?igconnect=${MARK}&accountId=acc-1`);
+    const instagram = await card();
+
+    expect(await within(instagram).findByText('Аккаунт Instagram подключён.')).toBeInTheDocument();
+    expect(
+      api.calls().find((call) => call.route === 'POST /api/channels/instagram/return')?.body,
+    ).toEqual({ mark: MARK, accountId: 'acc-1' });
+  });
+
   it('says why a return was refused', async () => {
     const api = signedInAdmin(state());
     api.on('POST', '/channels/instagram/return', {

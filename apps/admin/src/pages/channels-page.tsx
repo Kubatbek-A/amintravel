@@ -305,18 +305,22 @@ export function ChannelsPage() {
   if (whatsapp.data === undefined) {
     return (
       <Page title={t('channels.title')} description={t('channels.intro')}>
-        {whatsapp.isError ? (
-          <Stack align="flex-start">
-            <Alert color="red" role="alert">
-              {errorMessage(whatsapp.error, t)}
-            </Alert>
-            <Button onClick={() => void whatsapp.refetch()}>{t('errors.retry')}</Button>
-          </Stack>
-        ) : (
-          <Center py="xl">
-            <Loader aria-label={t('app.loading')} />
-          </Center>
-        )}
+        <Stack gap="lg">
+          {whatsapp.isError ? (
+            <Stack align="flex-start">
+              <Alert color="red" role="alert">
+                {errorMessage(whatsapp.error, t)}
+              </Alert>
+              <Button onClick={() => void whatsapp.refetch()}>{t('errors.retry')}</Button>
+            </Stack>
+          ) : (
+            <Center py="xl">
+              <Loader aria-label={t('app.loading')} />
+            </Center>
+          )}
+          {/* Instagram does not wait for WhatsApp: the return from Zernio is taken in at once. */}
+          <InstagramCard />
+        </Stack>
       </Page>
     );
   }

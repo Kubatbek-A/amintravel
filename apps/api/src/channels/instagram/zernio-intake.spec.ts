@@ -22,6 +22,7 @@ function intakeOf(env: Record<string, string> = ENV) {
     { warn: (fields) => warnings.push(fields) },
     {
       cachedAccountId: () => Promise.resolve(ACCOUNT),
+      current: () => Promise.resolve(null),
       markNeedsReconnect: () => Promise.resolve(),
       markWorking: () => Promise.resolve(),
     },
