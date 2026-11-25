@@ -449,6 +449,12 @@ describe('the lines of a reply and its marks', () => {
     expect(styled('*Rixos* 5*')).toEqual([]);
     expect(styled('*Rixos* 5*', { channel: 'whatsapp' })).toEqual([]);
     expect(styled('# Итого', { channel: 'instagram' })).toEqual(['markup_in_reply']);
+    // Stage 10, part 32b: a point of a list at the start of a line — Instagram makes a list of it.
+    expect(styled('Подобрала варианты.\n- 7 ночей', { channel: 'instagram' })).toEqual([
+      'markup_in_reply',
+    ]);
+    expect(styled('Подобрала варианты.\n▫️ 7 ночей', { channel: 'instagram' })).toEqual([]);
+    expect(styled('Подобрала варианты.\n- 7 ночей', { channel: 'whatsapp' })).toEqual([]);
   });
 
   it('names a search of the hotel and the advice on directions not made where the step needs them', () => {

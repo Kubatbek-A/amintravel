@@ -8,6 +8,14 @@
 const LINK = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g;
 /** `# Heading` at the start of a line. */
 const HEADING = /^[ \t]*#{1,6}[ \t]+/gm;
+/**
+ * A point of a list at the start of a line: «- », «– », «— », «• », «* » (stage 10, part 32b: the
+ * owner's pictures of 25.11 — Instagram makes the lines of «- » a list of its own, with «·» and an
+ * indent). It becomes INSTAGRAM_POINT, as the prompt of the channel tells the model (migration 0070).
+ */
+const POINT = /^[ \t]*[-–—•*][ \t]+/gmu;
+/** The mark of a point of Instagram (the draft of the task of 25.11). */
+export const INSTAGRAM_POINT = '▫️ ';
 /** An address: never touched (`_` and `*` inside one are its own). */
 const ADDRESS = /https?:\/\/\S+/g;
 /**
@@ -23,9 +31,12 @@ const PAIRED: readonly RegExp[] = ['\\*\\*', '__', '\\*', '_', '~', '`'].map(
     ),
 );
 
-/** A text for Instagram: the paired Markdown marks taken off, the rest as it was. */
+/**
+ * A text for Instagram: the paired Markdown marks taken off, a point of a list at the start of a
+ * line made INSTAGRAM_POINT (stage 10, part 32b), the rest as it was.
+ */
 export function instagramPlain(text: string): string {
-  const linked = text.replace(LINK, '$1: $2').replace(HEADING, '');
+  const linked = text.replace(LINK, '$1: $2').replace(HEADING, '').replace(POINT, INSTAGRAM_POINT);
   let plain = '';
   let from = 0;
   for (const address of linked.matchAll(ADDRESS)) {
