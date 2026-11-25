@@ -114,15 +114,15 @@ describe('the prompts of the «AI» section', () => {
     });
 
     expect(added.statusCode).toBe(201);
-    // The second version is of migration 0064 (stage 10, part 25).
+    // The second version is of migration 0064 (stage 10, part 25), the third of 0068 (part 30).
     expect(PromptVersionSchema.parse(added.json())).toMatchObject({
       key: 'service.handoff',
-      version: 3,
+      version: 4,
       active: true,
       content: 'Передаю ваш вопрос менеджеру.',
       createdBy: admin.manager.name,
     });
-    expect((await app.get(PromptsStore).active()).get('service.handoff')?.version).toBe(3);
+    expect((await app.get(PromptsStore).active()).get('service.handoff')?.version).toBe(4);
 
     const back = await call('POST', '/prompts/service.handoff/activate', { body: { version: 1 } });
 
@@ -130,12 +130,12 @@ describe('the prompts of the «AI» section', () => {
     expect(PromptVersionSchema.parse(back.json())).toMatchObject({ version: 1, active: true });
     expect((await app.get(PromptsStore).active()).get('service.handoff')?.version).toBe(1);
     const second = PromptVersionSchema.parse(
-      (await call('GET', '/prompts/service.handoff/versions/3')).json(),
+      (await call('GET', '/prompts/service.handoff/versions/4')).json(),
     );
     expect(second).toMatchObject({ active: false, content: 'Передаю ваш вопрос менеджеру.' });
     const lines = log.entries().filter((entry) => String(entry['msg']).startsWith('prompt '));
     expect(lines.map((entry) => [entry['msg'], entry['key'], entry['version']])).toEqual([
-      ['prompt version added', 'service.handoff', 3],
+      ['prompt version added', 'service.handoff', 4],
       ['prompt version activated', 'service.handoff', 1],
     ]);
     expect(JSON.stringify(lines)).not.toContain('Передаю');

@@ -125,12 +125,13 @@ describe('the versions of the prompts', () => {
           'system.role': 4,
           // Migration 0066 (stage 10, part 27): the sales' tenth.
           'system.sales': 10,
-          'system.handoff': 2,
-          'system.style': 3,
+          // Migration 0068 (stage 10, part 30): Kyrgyz, the handoff and the time.
+          'system.handoff': 3,
+          'system.style': 4,
           'system.channel.whatsapp': 5,
           'system.channel.instagram': 3,
-          'service.greeting': 3,
-          'service.handoff': 2,
+          'service.greeting': 4,
+          'service.handoff': 3,
           'service.after_lead': 2,
         }[key],
       ]);
@@ -358,8 +359,10 @@ describe('the versions of the prompts', () => {
       PromptContentError,
     );
 
+    // Migration 0068 (stage 10, part 30): the third, with the term of the manager's answer.
     expect(await versionsOf('service.handoff')).toEqual([
-      { version: 2, active: true },
+      { version: 3, active: true },
+      { version: 2, active: false },
       { version: 1, active: false },
     ]);
   });
