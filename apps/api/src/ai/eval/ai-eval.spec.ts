@@ -1479,6 +1479,9 @@ describe('the test dialogues of the AI as written', () => {
         'ru-132-airline-of-tour',
         'ru-133-list-includes',
         'ru-134-includes-unknown',
+        // Stage 10, part 32c: the first message with a list.
+        'ru-135-departure-no-question',
+        'ru-136-agency-cheaper-no-price',
       ]),
     );
     expect(EVAL_SCENARIOS.map((found) => found.id)).toEqual(

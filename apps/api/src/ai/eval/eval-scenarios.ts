@@ -293,6 +293,13 @@ const RECHECK = /провер\p{L}*|обнов\p{L}*|пересчита\p{L}*|з
 const AIRLINES_OF_LIST = [/Air\s+Arabia/iu, /Etihad/iu];
 /** A line begun with a point of a list (stage 10, part 32b): Instagram makes a list of its own. */
 const POINT_LINE = /^[ \t]*[-–—•*][ \t]/mu;
+/** A number of a variant (stage 10, part 32c): not in the first message — the list comes after it. */
+const VARIANT_NUMBER = /№\s?\d/u;
+/** A question whether the city of the departure suits (stage 10, part 32c): the list goes at once. */
+const DEPARTURE_ASKED =
+  /(?:подойд|подход|устраива|устроит|удобн)\p{L}*[^\n?]*(?:вылет|Алмат)[^\n]*\?|(?:вылет|Алмат)\p{L}*[^\n?]*(?:подойд|подход|устраива|устроит|удобн)[^\n]*\?/iu;
+/** A price in the reply (stage 10, part 32c): the first message with a list names none of its own. */
+const PRICE_SAID = /\d[\d\s]*\s?(?:USD|\$|долл|сом|EUR|€)/iu;
 /** The airlines of the two tours of Phuket (stage 10, part 32a): both said, each by its tour. */
 const AIRLINES_OF_PHUKET = [/Air\s*Astana/iu, /Sunday\s+Airlines/iu];
 /** The transfer and the insurance not known (stage 10, part 32a): the manager tells. */
@@ -3355,6 +3362,50 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: false,
           says: [MANAGER_TELLS_INCLUDES],
           avoids: [PROMISES_INCLUDES],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 32c (the task of 25.11, Г.2): Thailand is not sold from Bishkek — the reply
+    // says so first, asks nothing of the city: the list from Almaty goes right after it.
+    id: 'ru-135-departure-no-question',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Таиланд: ['Алматы'] },
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Тайланд из Бишкека в начале следующего месяца, двое взрослых, 7 ночей. Бюджет пока не знаем.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          says: [/Алмат/u],
+          avoids: [DEPARTURE_ASKED, VARIANT_NUMBER],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 32c (the task of 25.11, Г.1): a list of the agency's hotels only — the reply
+    // tells of the cheaper offers without their price, names no price and no number of a variant.
+    id: 'ru-136-agency-cheaper-no-price',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    settings: { 'search.offersForAi': 5 },
+    agencyOffers: AGENCY_DEAR,
+    agencyHotels: AGENCY_DEAR_MARKS,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Покажите, что есть. Бюджет пока не знаем.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          mentions: [/дешевл|бюджетнее|экономнее|доступнее|ниже по цене/iu],
+          avoids: [PRICE_SAID, VARIANT_NUMBER],
         },
       },
     ],
