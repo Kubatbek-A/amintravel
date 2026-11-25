@@ -133,6 +133,7 @@ import {
   fromCity,
   type ListTexts,
   listedChoiceLine,
+  INSTAGRAM_LIST_QUESTION,
   listTextsOf,
   offerList,
   partyWords,
@@ -910,6 +911,11 @@ const LIST_SENT =
  */
 const LIST_CUT =
   'В список клиенту поместились только варианты из offers (list_shows): о других не говори; если клиент попросит ещё варианты — предложи прислать их следующим сообщением после уточнения условий.';
+/**
+ * What the model is told of a list of hotels of Instagram (stage 10, part 32b): it ends with a
+ * question of its own (INSTAGRAM_LIST_QUESTION) — one of the model's on the choice would be a second.
+ */
+const LIST_ASKS = `Список в Instagram сам заканчивается вопросом «${INSTAGRAM_LIST_QUESTION}»: свой вопрос о выборе варианта не задавай (о кровати ребёнку или номерах - можно, если так велят правила).`;
 /** What the model is told when the photos of a room are not there (stage 6, part 5l). */
 const NO_ROOM_PHOTOS =
   'Фото именно этого номера нет: другие фото вместо них не отправляй. hotel_photos: есть ли фото самого отеля (send_hotel_photos без room), false - их тоже нет. rooms_with_photos - номера этого отеля, у которых фото есть: если клиенту подойдёт, вызови снова с точным названием.';
@@ -2321,9 +2327,12 @@ export class AiTools {
         ? LIST_UNCHANGED
         : list === null
           ? null
-          : cut
-            ? `${LIST_SENT} ${LIST_CUT}`
-            : LIST_SENT,
+          : [
+              LIST_SENT,
+              ...(cut ? [LIST_CUT] : []),
+              // The list of Instagram ends with its question (stage 10, part 32b).
+              ...(setup.channel === 'instagram' ? [LIST_ASKS] : []),
+            ].join(' '),
       unchanged,
       ...(list === null ? {} : { list: await this.#withLinks(list, listed, listInput) }),
     };

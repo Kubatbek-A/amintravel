@@ -927,6 +927,13 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(offers).toHaveLength(result.list!.count);
     expect(result.output['list_shows']).toBe(result.list!.count);
     expect(String(result.output['message'])).toContain('поместились');
+    // Stage 10, part 32b: the list ends with its question — the model asks none of the choice.
+    expect(String(result.output['message'])).toContain(
+      'Список в Instagram сам заканчивается вопросом «Какой вариант рассказать подробнее?»',
+    );
+    expect(result.list!.text.endsWith('Какой вариант рассказать подробнее?')).toBe(true);
+    const whatsapp = await toolsFinding(resultsOf(many)).call('search_tours', search, context);
+    expect(String(whatsapp.output['message'])).not.toContain('Список в Instagram');
   });
 
   /** Eight families' hotels for Instagram with the choice of a bed of the child's own and a cheaper variant. */

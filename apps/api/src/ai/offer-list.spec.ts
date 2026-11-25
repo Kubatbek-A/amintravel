@@ -8,6 +8,7 @@ import {
   customerLink,
   flightClassWords,
   fromCity,
+  INSTAGRAM_LIST_QUESTION,
   type ListedOffer,
   listedChoiceLine,
   mealWords,
@@ -413,22 +414,29 @@ describe('the list of the offers in Instagram, whole (stage 9, part 3)', () => {
       channel: 'instagram',
     })!;
 
-  it('writes each hotel in three lines at most, what the price includes once at the end', () => {
+  it('writes each hotel a block, a fact a line, the prices and the question at the end (stage 10, part 32b)', () => {
     const list = listOf(eight.slice(0, 2));
 
     expect(list.text.split('\n\n')).toEqual([
       'Хайнань из Алматы, 2 взрослых, 1 ребёнок (7 лет)\n✈️ Air Astana, эконом',
       [
-        `№1 Ж${'ж'.repeat(56)} 1 4★ - Санья бэй`,
-        '28.12, 8 ночей, питание на базе завтрака, Deluxe Twin bed Room',
-        '4 000 USD · https://www.booking.com/hotel/cn/hotel-h1.html',
+        `№1 Ж${'ж'.repeat(56)} 1 4★`,
+        '📍 Санья бэй',
+        '📅 28.12, 8 ночей',
+        '🍽 питание на базе завтрака, номер Deluxe Twin bed Room',
+        '💰 4 000 USD',
+        '🔗 https://www.booking.com/hotel/cn/hotel-h1.html',
       ].join('\n'),
       [
-        `№2 Ж${'ж'.repeat(56)} 2 4★ - Санья бэй`,
-        '28.12, 8 ночей, питание на базе завтрака, Deluxe Twin bed Room',
-        '4 100 USD · https://www.booking.com/hotel/cn/hotel-h2.html',
+        `№2 Ж${'ж'.repeat(56)} 2 4★`,
+        '📍 Санья бэй',
+        '📅 28.12, 8 ночей',
+        '🍽 питание на базе завтрака, номер Deluxe Twin bed Room',
+        '💰 4 100 USD',
+        '🔗 https://www.booking.com/hotel/cn/hotel-h2.html',
       ].join('\n'),
       PRICE_LINE,
+      INSTAGRAM_LIST_QUESTION,
     ]);
     expect(list.parts).toEqual([list.text]);
     expect(list.count).toBe(2);
@@ -445,10 +453,10 @@ describe('the list of the offers in Instagram, whole (stage 9, part 3)', () => {
       [...part.matchAll(/^№(\d+) /gmu)].map((match) => Number(match[1])),
     );
     expect(numbers).toEqual(Array.from({ length: list.count }, (_, at) => at + 1));
-    // No hotel is cut: each part's every «№» has its date line and its price line after it.
+    // No hotel is cut: each part's every «№» has its lines down to its link (stage 10, part 32b).
     for (const part of list.parts!) {
       for (const block of part.split('\n\n').filter((one) => one.startsWith('№'))) {
-        expect(block.split('\n')).toHaveLength(3);
+        expect(block.split('\n')).toHaveLength(6);
       }
     }
     expect(list.parts!.join('\n\n')).toBe(list.text);
@@ -738,10 +746,13 @@ describe('why a variant suits a family, under its room (stage 9, part 6b)', () =
 
     expect(list.text.split('\n\n')[1]).toBe(
       [
-        `№1 Ж${'ж'.repeat(56)} 1 4★ - Санья бэй`,
-        '28.12, 8 ночей, питание на базе завтрака, Deluxe Twin bed Room',
+        `№1 Ж${'ж'.repeat(56)} 1 4★`,
+        '📍 Санья бэй',
+        '📅 28.12, 8 ночей',
+        '🍽 питание на базе завтрака, номер Deluxe Twin bed Room',
         '👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку - 3 850 USD',
-        '4 000 USD · https://www.booking.com/hotel/cn/hotel-f1.html',
+        '💰 4 000 USD',
+        '🔗 https://www.booking.com/hotel/cn/hotel-f1.html',
       ].join('\n'),
     );
     expect(list.count).toBe(2);
@@ -908,7 +919,7 @@ describe('the city of the arrival and the hotel on request under an offer (stage
     expect(list!.text.match(/✈️ прилёт в Шарджу/gu)).toHaveLength(2);
     expect(list!.text.match(/🏨 отель под запрос - менеджер подтвердит/gu)).toHaveLength(1);
     expect(list!.text).toContain('\n✈️ Air Astana, эконом\n');
-    expect(list!.text.split('\n\n').at(-1)).toBe(PRICE_LINE);
+    expect(list!.text.split('\n\n').slice(-2)).toEqual([PRICE_LINE, INSTAGRAM_LIST_QUESTION]);
     expect(list!.count).toBe(2);
   });
 
@@ -1022,7 +1033,7 @@ describe('the list of rooms alike (stage 10, part 18)', () => {
       'Хайнань из Алматы, цена за один номер на 2 взрослых, номеров нужно: 3',
     );
     expect(list?.text).toContain(
-      '№1 SSAW Boutique Hotel 4★ - Дадунхай\n28.12, 8 ночей, питание на базе завтрака, Standard Room\n1 000 USD',
+      '№1 SSAW Boutique Hotel 4★\n📍 Дадунхай\n📅 28.12, 8 ночей\n🍽 питание на базе завтрака, номер Standard Room\n💰 1 000 USD',
     );
     expect(list?.text).not.toContain('🛏');
     expect(list?.text).not.toContain('Всего за');
@@ -1082,11 +1093,15 @@ describe('the list of the variants of several rooms (stage 10, part 13)', () => 
     });
     expect(list?.text).toContain(
       [
-        '№1 SSAW Boutique Hotel 4★ - Дадунхай',
-        '28.12, 8 ночей, питание на базе завтрака',
+        '№1 SSAW Boutique Hotel 4★',
+        '📍 Дадунхай',
+        '📅 28.12, 8 ночей',
+        '🍽 питание на базе завтрака',
         '🛏 2 взр.: Standard Room - 1 000 USD',
         '🛏 2 взр.: Superior Room - 1 100 USD',
-        `Всего за 2 номера: 2 100 USD · ⭐ 9,1/10 · ${customerLink(LINKS.get('ssaw'))!}`,
+        '💰 Всего за 2 номера: 2 100 USD',
+        '⭐ 9,1/10 на Booking',
+        `🔗 ${customerLink(LINKS.get('ssaw'))!}`,
       ].join('\n'),
     );
     expect(list?.text).toContain('Хайнань из Алматы, 4 взрослых');
@@ -1147,9 +1162,9 @@ describe('the airline of the list (stage 10, part 24: the agency’s task 8)', (
     })!;
 
     expect(list.text).toContain(
-      '28.12, 8 ночей, питание на базе завтрака, Deluxe Twin bed Room, ✈️ Air Astana',
+      '🍽 питание на базе завтрака, номер Deluxe Twin bed Room\n✈️ Air Astana\n',
     );
-    expect(list.text).toContain(', ✈️ SCAT\n');
+    expect(list.text).toContain('\n✈️ SCAT\n');
     expect(list.text.split('\n\n')[0]).toBe('Хайнань из Алматы, 2 взрослых, 1 ребёнок (7 лет)');
   });
 });
