@@ -71,12 +71,81 @@ export const WhatsAppEraseRequestSchema = z.object({
 });
 export type WhatsAppEraseRequest = z.infer<typeof WhatsAppEraseRequestSchema>;
 
+/*
+ * Instagram in the «Каналы» section (stage 10, part 29): the account the channel goes through in
+ * Zernio, connected from the panel through Instagram's page of consent and back. Administrators
+ * only. The key of Zernio and the secret of its webhook are never in an answer.
+ */
+
+/**
+ * The state of the account: `none` — none is connected; `working`; `warning` — it works, Zernio has
+ * remarks (`reason`); `reconnect` — it must be connected again (its token is dead, it was
+ * disconnected, Zernio has it no more); `error` — Zernio reports an error (`reason`);
+ * `unavailable` — Zernio did not answer.
+ */
+export const INSTAGRAM_ACCOUNT_STATES = [
+  'none',
+  'working',
+  'warning',
+  'reconnect',
+  'error',
+  'unavailable',
+] as const;
+export type InstagramAccountState = (typeof INSTAGRAM_ACCOUNT_STATES)[number];
+
+export const InstagramChannelSchema = z.object({
+  /** ZERNIO_API_KEY and ZERNIO_WEBHOOK_SECRET are set on the server: without them no button works. */
+  configured: z.boolean(),
+  state: z.enum(INSTAGRAM_ACCOUNT_STATES),
+  /** The account's username in Instagram, without `@`; null — none, or not known yet. */
+  username: z.string().max(100).nullable(),
+  /** When it was connected; null — none, or not known. ISO 8601. */
+  connectedAt: z.iso.datetime({ offset: true }).nullable(),
+  /** The name of the administrator who connected it; null — none, or not known. */
+  connectedBy: z.string().max(500).nullable(),
+  /** Zernio's reason while the account is not healthy; null otherwise. */
+  reason: z.string().max(300).nullable(),
+});
+export type InstagramChannel = z.infer<typeof InstagramChannelSchema>;
+
+/**
+ * `POST /api/channels/instagram/connect` and `/reconnect`: Instagram's page of consent to go to;
+ * null — Zernio connected the account at once.
+ */
+export const InstagramConnectSchema = z.object({
+  authUrl: z.url({ protocol: /^https$/ }).nullable(),
+});
+export type InstagramConnect = z.infer<typeof InstagramConnectSchema>;
+
+/** The parameter of the address of the return («Каналы») the mark goes in. */
+export const INSTAGRAM_RETURN_PARAM = 'igconnect';
+
+/**
+ * Body of `POST /api/channels/instagram/return`: the mark of the address of the return, and what
+ * Zernio added to it — `accountId` on success, `error` on failure.
+ */
+export const InstagramReturnRequestSchema = z.object({
+  mark: z.string().regex(/^[A-Za-z0-9_-]{20,100}$/),
+  accountId: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,100}$/)
+    .optional(),
+  error: z.string().max(200).optional(),
+});
+export type InstagramReturnRequest = z.infer<typeof InstagramReturnRequestSchema>;
+
 /** The codes of the section's refusals, for the panel's messages. */
 export const ChannelsErrorCode = {
-  /** 409: WAHA is not configured on the server. */
+  /** 409: WAHA (or Zernio, for Instagram) is not configured on the server. */
   notConfigured: 'CHANNEL_NOT_CONFIGURED',
-  /** 424: WAHA did not answer, or refused. */
+  /** 424: WAHA (or Zernio) did not answer, or refused. */
   unavailable: 'CHANNEL_UNAVAILABLE',
   /** 409: the session is not waiting for a QR code to be scanned. */
   noQr: 'CHANNEL_NO_QR',
+  /** 409: no Instagram account is connected (stage 10, part 29). */
+  noAccount: 'CHANNEL_NO_ACCOUNT',
+  /** 409: the mark of the return is another administrator's, has expired, or was used. */
+  connectExpired: 'CHANNEL_CONNECT_EXPIRED',
+  /** 409: the account did not come back connected, or Zernio did not confirm it. */
+  connectRefused: 'CHANNEL_CONNECT_REFUSED',
 } as const;

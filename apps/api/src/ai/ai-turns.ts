@@ -59,7 +59,8 @@ export const AI_FAILURES_BEFORE_HANDOFF = SETTINGS['ai.failuresBeforeHandoff'].d
  * contact had a chat from before the connection; `no_key` — the worker has no key of the model;
  * `budget` — the AI spent its daily limit; `regular` — the AI does not answer the customer
  * (`customers.ai_off`, stage 10, part 20: marked after the turn was set) — the conversation goes to
- * the managers.
+ * the managers; `channel_down` — Instagram's account is not connected, or must be connected again
+ * (stage 10, part 29): nothing the AI wrote would reach the customer.
  */
 export type SkipReason =
   | 'missing'
@@ -73,7 +74,8 @@ export type SkipReason =
   | 'late'
   | 'preexisting'
   | 'no_key'
-  | 'budget';
+  | 'budget'
+  | 'channel_down';
 
 /**
  * Why a job puts itself off: `due` — the turn is due later (the silence); `busy` — another job holds
@@ -108,6 +110,11 @@ export interface TakeConditions {
    * (stage 5, part 5); none — voice messages only.
    */
   mediaWaitTypes?: readonly ('audio' | 'image')[];
+  /**
+   * Instagram's account is not connected, or must be connected again (stage 10, part 29: the
+   * gateway's `unavailable`): no turn of Instagram starts, its conversation waits for a manager.
+   */
+  instagramUnavailable?: boolean;
 }
 
 /** A turn a job holds. */
@@ -137,6 +144,7 @@ const ATTENTION_OF: Partial<Record<SkipReason, ConversationAttention>> = {
   preexisting: 'preexisting',
   no_key: 'ai_no_key',
   budget: 'ai_budget',
+  channel_down: 'channel_down',
 };
 
 /** Whether a skip leaves the conversation waiting for a manager. */
@@ -365,6 +373,10 @@ export class AiTurns {
       if ((await holdOf(tx, conversation.channel, conversationId, now)) === 'restriction') {
         return { kind: 'later', at: until(RESTRICTED_WAIT_MS), reason: 'restricted' };
       }
+    }
+    // Instagram's account is down (stage 10, part 29): a manager answers, as without a key.
+    if (conversation.channel === 'instagram' && conditions.instagramUnavailable === true) {
+      return { kind: 'skip', reason: 'channel_down' };
     }
     if (!conditions.keyed) return { kind: 'skip', reason: 'no_key' };
     // One reader of the spending at a time — the takes and the transcriptions (stage 5, part 4): two

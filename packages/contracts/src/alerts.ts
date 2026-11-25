@@ -13,7 +13,11 @@ import * as z from 'zod';
  * - `session_unpaired` — the session waits for a QR code: the number is not linked;
  * - `restricted` — WhatsApp restricts messages to new contacts (errors 463, 475): until `until`;
  * - `restarted` — the watchdog restarted the session lately, for `reason`;
- * - `watchdog_silent` — the watchdog itself has not looked for a while (the worker is down).
+ * - `watchdog_silent` — the watchdog itself has not looked for a while (the worker is down);
+ * - `instagram_unpaired` — Zernio is configured, no Instagram account is connected (stage 10,
+ *   part 29);
+ * - `instagram_reconnect` — Instagram's account must be connected again: the bot does not answer
+ *   Instagram, its conversations wait for a manager.
  */
 export const ALERT_KINDS = [
   'waha_unavailable',
@@ -22,6 +26,8 @@ export const ALERT_KINDS = [
   'restricted',
   'restarted',
   'watchdog_silent',
+  'instagram_unpaired',
+  'instagram_reconnect',
 ] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 
@@ -31,7 +37,7 @@ export type AlertRestartReason = (typeof ALERT_RESTART_REASONS)[number];
 
 /** One alert. Times are ISO 8601. */
 export const AlertSchema = z.object({
-  channel: z.literal('whatsapp'),
+  channel: z.enum(['whatsapp', 'instagram']),
   kind: z.enum(ALERT_KINDS),
   /** Since when it holds; null when not known. */
   since: z.iso.datetime({ offset: true }).nullable(),
