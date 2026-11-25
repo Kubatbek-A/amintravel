@@ -140,6 +140,24 @@ export const SALES_CHARTER = `Чартер и регулярный рейс (д�
 - О таком варианте прямо скажи клиенту, что перелёт регулярным рейсом, а точный рейс и время подтвердит менеджер.
 - Клиент просит конкретную авиакомпанию или именно регулярный рейс, а в списке такого нет - скажи, что такой перелёт подберёт менеджер, и предложи передать запрос менеджеру.`;
 
+/**
+ * The block migration 0071 adds to the end of the active `system.sales` (stage 10, part 32c — the
+ * dialogue of 25.11: «18 января от 1 666 USD», «№1 советует наша турфирма», «есть варианты
+ * дешевле, от 1 737 USD» before the customer saw the list; «спроси, подходит ли вылет» with the
+ * list sent at once): the first message with a list names no number, the dates and the prices of
+ * the list only (`in_list`), the cheaper offers without their price, the city of the departure
+ * without a question. Only when the text has not its first line. The text of the migration, word
+ * for word (prompt-additions-first-list.spec.ts).
+ */
+export const SALES_FIRST_LIST = `Первое сообщение со списком (дополнение к правилам выше).
+- Список клиент получит сразу после твоего сообщения: пока он его не видел, не ссылайся на №1, №2 - советуя вариант, называй отель.
+- В этом сообщении называй только даты и цены, которые есть в списке: у дат из cheapest_dates это in_list: true.
+- Даты с in_list: false и их цены в этом сообщении не называй: скажи «Есть и другие даты, подсказать?».
+- Это правило главнее строки о 2-3 других самых дешёвых датах выше: их назови, когда клиент спросит о датах.
+- Есть cheapest_other: его цену и курорт не называй, одной фразой спроси «Есть варианты дешевле, показать?»; цену назови, когда клиент спросит.
+- Вылет из другого города (departure_changed): скажи об этом первой строкой и не спрашивай, подходит ли он - список уходит сразу.
+- Дальше в диалоге, когда клиент уже видел список, называй варианты номерами, как обычно.`;
+
 export const SALES_DATES_SHORT: readonly [string, string] = [
   '- Список на одну дату, а в dates есть другие - назови дату списка и одной строкой другие даты из dates с ценой «от».',
   '- Список на одну дату, а в dates есть другие - назови дату списка и 2-3 другие самые дешёвые даты из cheapest_dates с ценой «от».\n- Остальные даты не перечисляй: скажи «есть и другие даты января», а все даты называй, только если клиент попросит.',
@@ -207,6 +225,36 @@ export const INSTAGRAM_PHONE = `Телефон клиента (дополнен�
 - Клиент написал номер для подборки: передай диалог менеджеру (handoff_to_human, reason other), номер в summary не пиши.
 - Номер, который клиент написал для заявки, передай в create_lead в customer_phone, с кодом страны.
 - Клиент не дал номер или отказал: не переспрашивай и оформляй заявку без телефона (customer_phone: null).`;
+
+/**
+ * What migration 0070 replaces at the start of the active `system.channel.instagram` (stage 10,
+ * part 32b; the owner, 2026-11-25: «структура текста в Instagram выглядит плохо, разметка должна
+ * быть под Instagram» — Instagram makes the lines of «- » a list with «·» and an indent): [the five
+ * lines of 0050 as 0064 left them, the draft of the task — no line begun with «-», a point with an
+ * emoji, blank lines between the parts, the question last]. A text that does not begin with the
+ * five lines (an administrator's) gets the draft before it, kept whole. The texts of the migration,
+ * word for word (prompt-additions-instagram.spec.ts).
+ */
+export const INSTAGRAM_LOOK: readonly [string, string] = [
+  `Канал - Instagram Direct. Отвечай одним сообщением обычным текстом.
+Никакой разметки: звёздочки, подчёркивания, решётки и ссылки в формате Markdown в Instagram видны как есть - не используй их совсем.
+Главное выделяй порядком строк: важное - первой строкой, остальное - короткими пунктами со знаком «- ».
+Сообщение - не длиннее 900 знаков.
+Видео и файлы ты не видишь: если клиент прислал такое, вежливо попроси коротко написать текстом.`,
+  `Канал - Instagram Direct. Отвечай одним сообщением обычным текстом.
+Никакой разметки: звёздочки, подчёркивания, решётки и ссылки в формате Markdown в Instagram видны как есть - не используй их совсем.
+Строку не начинай со знака «-»: Instagram сам делает из него список с отступом, и текст выглядит криво. Со знаков «*», «•» и с цифры с точкой тоже не начинай.
+В Instagram это правило заменяет знак «- » из общего стиля и из приветствия.
+Пункт начинай со смайлика по смыслу: 📅 даты, 👥 кто едет, ✈️ перелёт, 🏨 отель, 💰 цена, ✅ что входит; нет подходящего - с «▫️».
+Между частями сообщения ставь пустую строку: после первой строки, после пунктов, перед вопросом.
+Вопрос клиенту пиши последней строкой, отдельно от пунктов.
+В одном сообщении - не больше четырёх пунктов.
+Сообщение - не длиннее 900 знаков.
+Видео и файлы ты не видишь: если клиент прислал такое, вежливо попроси коротко написать текстом.`,
+];
+
+/** The line of the draft migration 0070 knows itself applied by (stage 10, part 32b). */
+export const INSTAGRAM_LOOK_MARK = 'Строку не начинай со знака «-»';
 
 /**
  * What migration 0068 takes away from the active `system.style` (stage 10, part 30; the owner,

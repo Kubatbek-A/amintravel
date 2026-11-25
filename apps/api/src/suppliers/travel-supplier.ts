@@ -503,4 +503,15 @@ export interface TravelSupplier {
     query: SupplierContentsQuery,
     options?: SupplierCallOptions,
   ): Promise<SupplierOfferFlights | null>;
+
+  /**
+   * `offerContents` too (stage 10, part 32a): the lines of the package of an offer alone, one
+   * request — what each variant of an AI's list includes, read before the list is shown; null when
+   * it failed or said nothing readable (logged as any failure). A call the caller cancelled rejects
+   * with its reason.
+   */
+  getOfferPackage?(
+    query: Pick<SupplierContentsQuery, 'externalId'>,
+    options?: SupplierCallOptions,
+  ): Promise<SupplierPackageItem[] | null>;
 }

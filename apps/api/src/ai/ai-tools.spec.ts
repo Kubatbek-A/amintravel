@@ -292,7 +292,8 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(result.list).toMatchObject({ kind: 'hotels', count: 2 });
     const lines = result.list!.text.split('\n');
     expect(lines[1]).toBe('Шарджа из Бишкека');
-    expect(lines).toContain('✈️ авиаперелёт (Flydubai)');
+    // Stage 10, part 32a: the airline of the list in its head, alone.
+    expect(lines).toContain('✈️ Flydubai');
     expect(lines).toContain('№1 Red Castle Hotel 4* (Шарджа)');
     expect(lines).toContain('RO    Deluxe Suite / 2ADL');
     expect(lines).toContain('№2 Royal Tulip Hotel 4* (Шарджа)');
@@ -378,9 +379,11 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     const description = toolsFinding(resultsOf([])).definitions.find(
       (definition) => definition.name === 'search_tours',
     )!.description;
+    // Stage 10, part 32a: the airline the model read in the tour, the tour, what it includes.
     expect(description).toContain(
-      'airline — авиакомпания перелёта тура (по названию тура, иначе по рейсам списка)',
+      'airline — авиакомпания в списке клиента (прочитанная тобой в tour при выборе, иначе по названию тура или по рейсам)',
     );
+    expect(description).toContain('includes — что входит в тур по данным поставщика');
     expect(description).toContain(
       'dates_room — поиск на несколько номеров: цены dates, cheapest_dates и cheaper_date — за один номер этого состава',
     );
@@ -924,6 +927,13 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(offers).toHaveLength(result.list!.count);
     expect(result.output['list_shows']).toBe(result.list!.count);
     expect(String(result.output['message'])).toContain('поместились');
+    // Stage 10, part 32b: the list ends with its question — the model asks none of the choice.
+    expect(String(result.output['message'])).toContain(
+      'Список в Instagram сам заканчивается вопросом «Какой вариант рассказать подробнее?»',
+    );
+    expect(result.list!.text.endsWith('Какой вариант рассказать подробнее?')).toBe(true);
+    const whatsapp = await toolsFinding(resultsOf(many)).call('search_tours', search, context);
+    expect(String(whatsapp.output['message'])).not.toContain('Список в Instagram');
   });
 
   /** Eight families' hotels for Instagram with the choice of a bed of the child's own and a cheaper variant. */
@@ -1291,7 +1301,7 @@ describe('a direction not sold from the customer’s city (stage 9, part 3)', ()
       departure_changed: true,
     });
     expect(result.output['departure_note']).toBe(
-      'Из Бишкека это направление сейчас не продаётся. Варианты найдены с вылетом из Алматы. Скажи об этом клиенту первой строкой и спроси, подходит ли вылет оттуда.',
+      'Из Бишкека это направление сейчас не продаётся. Варианты найдены с вылетом из Алматы. Скажи об этом клиенту первой строкой. Список уходит клиенту сразу после твоего сообщения: не спрашивай, подходит ли вылет, и не жди ответа.',
     );
     expect(result.list!.text.split('\n')[1]).toBe('Пхукет из Алматы');
     expect(result.handoff).toBeUndefined();

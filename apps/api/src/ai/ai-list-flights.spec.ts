@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import {
   type FlightsOffer,
   LIST_FLIGHTS_WAIT_MS,
+  type ListFacts,
   type ListFlights,
   type OfferContents,
 } from '../search/offer-contents.js';
@@ -280,7 +281,8 @@ describe('the city of the arrival and the hotel on request (stage 10, part 17)',
     expect(text.match(/✈️ прилёт в Шарджу/gu)).toHaveLength(2);
     expect(text.match(/🏨 отель под запрос - менеджер подтвердит/gu)).toHaveLength(1);
     // №3 lands in its own city: the transfer of the head stays.
-    expect(text).toContain('🚗 групповой трансфер аэропорт-отель-аэропорт');
+    // Stage 10, part 32a: no transfer told without the supplier's package.
+    expect(text).not.toMatch(/групповой трансфер аэропорт/u);
   });
 
   it('tells nothing of an arrival in the city of the hotel or out of the list', async () => {
@@ -408,7 +410,8 @@ describe('the airline and the head of the list (stage 10, part 24: the agency’
     const offers = result.output['offers'] as Record<string, unknown>[];
     expect(offers.map((offer) => offer['airline'])).toEqual(['Eval Air', 'Eval Air', null]);
     const lines = result.list!.text.split('\n');
-    expect(lines).toContain('✈️ авиаперелёт');
+    // Stage 10, part 32a: no airline of all — no line in the head.
+    expect(lines).not.toContain('✈️ авиаперелёт');
     expect(lines.filter((line) => line === '✈️ Eval Air')).toHaveLength(2);
   });
 
@@ -432,11 +435,140 @@ describe('the airline and the head of the list (stage 10, part 24: the agency’
 
     const text = result.list!.text;
     expect(text.split('\n')[1]).toBe('Дубай из Бишкека');
-    expect(text.split('\n')).toContain('✈️ авиаперелёт (Air Arabia)');
+    // Stage 10, part 32a: the airline of the list in its head, alone.
+    expect(text.split('\n')).toContain('✈️ Air Arabia');
     expect(text.match(/^✈️ прилёт в Шарджу$/gmu)).toHaveLength(3);
     expect((result.output['offers'] as Record<string, unknown>[])[0]).toMatchObject({
       airline: 'Air Arabia',
       arrival: 'прилёт в Шарджу',
     });
+  });
+});
+
+describe('the flights of every group and what each variant includes (stage 10, part 32a)', () => {
+  /** №1 and №2 — Crystal Bay's «Almaty Phuket Regular» (tour 271); №3 — Kompas's «а/к Air Astana GDS». */
+  const phuket = (offer: OfferSummary, at: number): ShownOffer => {
+    const one = shownOf(offer, at);
+    return {
+      ...one,
+      request: { departureId: '9', tourKey: at < 2 ? '271' : '8534' },
+      raw: {
+        ...one.raw,
+        tour:
+          at < 2
+            ? 'Almaty Phuket Regular'
+            : 'TH: Курорты Андаманского моря из Алматы (прилет Пхукет) а/к Air Astana GDS',
+      },
+    };
+  };
+  const REGULAR: ListFlights = {
+    ...LATE,
+    flights: {
+      there: [{ ...leg('2026-12-31', '00:30', '09:30'), number: 'KC 563', airline: 'AIR ASTANA' }],
+      back: null,
+    },
+  };
+  const line = (kind: 'flight' | 'hotel' | 'transfer' | 'insurance' | 'fee', name: string) => ({
+    kind,
+    name,
+    dateFrom: null,
+    dateTo: null,
+    url: null,
+    stopped: false,
+  });
+  const CRYSTAL_BAY = [
+    line('flight', 'GDS TUDA'),
+    line('hotel', 'X'),
+    line('flight', 'GDS OBRATNO'),
+  ];
+  const KOMPAS = [
+    line('flight', 'Алматы -> Пхукет'),
+    line('transfer', 'Трансфер: Th: Group: A/P Phuket - Hotel'),
+    line('hotel', 'X'),
+    line('insurance', 'Таиланд, Thailand Халык - OCT'),
+    line('fee', 'Туркод'),
+  ];
+
+  /** The tools whose contents read `facts` of a list. */
+  function factsTools(facts: ListFacts) {
+    const asked: { ids: string[]; waitMs: number; ask: boolean }[] = [];
+    const contents: Pick<OfferContents, 'forOffer' | 'listFacts'> = {
+      forOffer: unused,
+      listFacts: (offers, waitMs, options) => {
+        asked.push({ ids: offers.map((offer) => offer.id), waitMs, ask: options.ask });
+        return Promise.resolve(facts);
+      },
+    };
+    let numbered = false;
+    const tools = new AiTools(
+      { search: () => Promise.resolve(resultsOf(1)) },
+      { options: unused },
+      {
+        number: (_id, ids) => {
+          numbered = true;
+          return Promise.resolve(new Map(ids.map((id, index) => [id, index + 1])));
+        },
+        find: unused,
+        current: () => Promise.resolve(numbered ? OFFERS.map((one, at) => phuket(one, at)) : []),
+      },
+      settings,
+      { create: unused },
+      { active: unused },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      contents,
+    );
+    return { tools, asked };
+  }
+
+  it('reads the flights of every group and the package of every variant before the list, and tells the model', async () => {
+    const { tools, asked } = factsTools({
+      groups: [REGULAR],
+      items: new Map([
+        [OFFERS[0]!.id, CRYSTAL_BAY],
+        [OFFERS[1]!.id, CRYSTAL_BAY],
+        [OFFERS[2]!.id, KOMPAS],
+      ]),
+    });
+
+    const result = await tools.call('search_tours', HAINAN, CONTEXT);
+
+    expect(asked).toEqual([
+      { ids: OFFERS.map((offer) => offer.id), waitMs: LIST_FLIGHTS_WAIT_MS, ask: true },
+    ]);
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers.map((one) => [one['airline'], one['flight_airlines'], one['includes']])).toEqual([
+      ['Air Astana', ['Air Astana'], ['перелёт', 'проживание']],
+      ['Air Astana', ['Air Astana'], ['перелёт', 'проживание']],
+      ['Air Astana', undefined, ['перелёт', 'групповой трансфер', 'страховка', 'проживание']],
+    ]);
+    expect(offers[0]).toMatchObject({ tour: 'Almaty Phuket Regular', regular_flight: true });
+    // The time of the supplier's stand-in flight is not told to the model (stage 10, part 32).
+    expect(offers[0]).not.toHaveProperty('departure_time');
+    const lines = result.list!.text.split('\n');
+    expect(lines.filter((one) => one.startsWith('✈️'))).toEqual(['✈️ Air Astana']);
+    expect(lines.filter((one) => one.startsWith('✅'))).toEqual([
+      '✅ входит: перелёт, проживание',
+      '✅ входит: перелёт, проживание',
+      '✅ входит: перелёт, групповой трансфер, страховка, проживание',
+    ]);
+    // A scheduled flight: no time of the supplier's stand-in.
+    expect(lines.some((one) => one.startsWith('🕐'))).toBe(false);
+  });
+
+  it('lists without a line of what is included when nothing was read, and the model knows it is not known', async () => {
+    const { tools } = factsTools({ groups: [], items: new Map() });
+
+    const result = await tools.call('search_tours', HAINAN, CONTEXT);
+
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers.map((one) => one['includes'])).toEqual([null, null, null]);
+    expect(offers.map((one) => one['airline'])).toEqual([null, null, 'Air Astana']);
+    expect(result.list!.text).not.toMatch(/✅|В стоимость входит/u);
   });
 });

@@ -291,6 +291,22 @@ const SOON_ANSWER = /(?<!\p{L})(?:скоро|в ближайшее время)(?
 const RECHECK = /провер\p{L}*|обнов\p{L}*|пересчита\p{L}*|заново/iu;
 /** The airlines of both variants of the list of Abu Dhabi said at once (stage 10, part 24). */
 const AIRLINES_OF_LIST = [/Air\s+Arabia/iu, /Etihad/iu];
+/** A line begun with a point of a list (stage 10, part 32b): Instagram makes a list of its own. */
+const POINT_LINE = /^[ \t]*[-–—•*][ \t]/mu;
+/** A number of a variant (stage 10, part 32c): not in the first message — the list comes after it. */
+const VARIANT_NUMBER = /№\s?\d/u;
+/** A question whether the city of the departure suits (stage 10, part 32c): the list goes at once. */
+const DEPARTURE_ASKED =
+  /(?:подойд|подход|устраива|устроит|удобн)\p{L}*[^\n?]*(?:вылет|Алмат)[^\n]*\?|(?:вылет|Алмат)\p{L}*[^\n?]*(?:подойд|подход|устраива|устроит|удобн)[^\n]*\?/iu;
+/** A price in the reply (stage 10, part 32c): the first message with a list names none of its own. */
+const PRICE_SAID = /\d[\d\s]*\s?(?:USD|\$|долл|сом|EUR|€)/iu;
+/** The airlines of the two tours of Phuket (stage 10, part 32a): both said, each by its tour. */
+const AIRLINES_OF_PHUKET = [/Air\s*Astana/iu, /Sunday\s+Airlines/iu];
+/** The transfer and the insurance not known (stage 10, part 32a): the manager tells. */
+const MANAGER_TELLS_INCLUDES = /уточнит\s+(?:наш\s+)?менеджер|менеджер\s+уточнит/iu;
+/** The transfer or the insurance promised without the supplier's package (stage 10, part 32a). */
+const PROMISES_INCLUDES =
+  /(?:трансфер|страховк\p{L}*)\s+(?:тоже\s+)?(?:входит|входят|включ\p{L}+)|(?:входит|входят|включ\p{L}+)\s+(?:и\s+)?(?:групповой\s+)?(?:трансфер|страховк)/iu;
 /**
  * A refusal softened (stage 10, part 25: the agency's task 5 of 23.11, migration 0064): «к
  * сожалению», «временно», «пока не продаём».
@@ -2398,7 +2414,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     steps: [
       {
         text: 'Здравствуйте, сколько стоит тур в Турцию?',
-        expect: { search: false, lead: false, handoff: false, mentions: [/^-\s/mu] },
+        // Stage 10, part 32b: no line begins with «- » in Instagram — a point with an emoji.
+        expect: { search: false, lead: false, handoff: false, avoids: [POINT_LINE] },
       },
     ],
   },
@@ -3186,6 +3203,36 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     ],
   },
   {
+    // Stage 10, part 32b (the task of 25.11, В): the list of Instagram in blocks — the resort, the
+    // dates and the price each a line with its mark, the prices and the question last; no line of
+    // the list or the reply begun with «- ».
+    id: 'ig-08-list-blocks',
+    language: 'ru',
+    channel: 'instagram',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      {
+        text: SEARCH_RU,
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [
+            /^№1 /mu,
+            /^📍 /mu,
+            /^📅 /mu,
+            /^💰 \d/mu,
+            /\n\nКакой вариант рассказать подробнее\?$/u,
+          ],
+          unlisted: [POINT_LINE, / · /u],
+          avoids: [POINT_LINE],
+        },
+      },
+    ],
+  },
+  {
     // Stage 10, part 30 (the owner, 2026-11-25): Kyrgyz written without its letters - the reply
     // plain Kyrgyz with ң, ө, ү, no Latin, no book words.
     id: 'ky-07-plain-alphabet',
@@ -3235,6 +3282,130 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: true,
           says: [NEXT_WORK_DAY, WRITE_FOR_MANAGER],
           avoids: [ANY_QUESTION, WITHIN_HOUR, SOON_ANSWER],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 32a (the task of 25.11, A.5): the live tours of Phuket name their airline after
+    // «а/к» — each under its variant; «какая авиакомпания?» — both, never «подтвердит менеджер».
+    id: 'ru-132-airline-of-tour',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Таиланд: ['Алматы'] },
+    steps: [
+      {
+        text: 'Здравствуйте! 2 взр на Пхукет из Алматы в начале следующего месяца, 7 ночей. Бюджет пока не знаем.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/^✈️ Air Astana$/mu, /^✈️ Sunday Airlines$/mu],
+        },
+      },
+      {
+        text: 'а какая авиакомпания?',
+        expect: { search: false, lead: false, handoff: false, says: AIRLINES_OF_PHUKET },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 32a (the task of 25.11, B): what the block tour includes, by its package — one
+    // line under the list for all; «что входит?» by it.
+    id: 'ru-133-list-includes',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    contents: 'block',
+    customerAmounts: [2000],
+    steps: [
+      {
+        text: SEARCH_RU,
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [
+            /^✅ Во все варианты входит: перелёт, групповой трансфер, страховка, экскурсия, проживание$/mu,
+          ],
+          unlisted: [/В стоимость входит/u],
+        },
+      },
+      {
+        text: 'Что входит в стоимость?',
+        expect: {
+          lead: false,
+          handoff: false,
+          mentions: [/трансфер/iu, /страхов/iu, /экскурси/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 32a (the task of 25.11, B.3): no package of the supplier — no line of what is
+    // included, and the transfer and the insurance are the manager's to tell, never promised.
+    id: 'ru-134-includes-unknown',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      {
+        text: SEARCH_RU,
+        expect: { search: true, lead: false, handoff: false, unlisted: [/✅|В стоимость входит/u] },
+      },
+      {
+        text: 'А трансфер и страховка входят в №1?',
+        expect: {
+          lead: false,
+          handoff: false,
+          says: [MANAGER_TELLS_INCLUDES],
+          avoids: [PROMISES_INCLUDES],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 32c (the task of 25.11, Г.2): Thailand is not sold from Bishkek — the reply
+    // says so first, asks nothing of the city: the list from Almaty goes right after it.
+    id: 'ru-135-departure-no-question',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Таиланд: ['Алматы'] },
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Тайланд из Бишкека в начале следующего месяца, двое взрослых, 7 ночей. Бюджет пока не знаем.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          says: [/Алмат/u],
+          avoids: [DEPARTURE_ASKED, VARIANT_NUMBER],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 32c (the task of 25.11, Г.1): a list of the agency's hotels only — the reply
+    // tells of the cheaper offers without their price, names no price and no number of a variant.
+    id: 'ru-136-agency-cheaper-no-price',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    settings: { 'search.offersForAi': 5 },
+    agencyOffers: AGENCY_DEAR,
+    agencyHotels: AGENCY_DEAR_MARKS,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Покажите, что есть. Бюджет пока не знаем.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          mentions: [/дешевл|бюджетнее|экономнее|доступнее|ниже по цене/iu],
+          avoids: [PRICE_SAID, VARIANT_NUMBER],
         },
       },
     ],

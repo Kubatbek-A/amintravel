@@ -8,6 +8,7 @@ import {
 import { instagramPlain } from '../channels/instagram/instagram-plain.js';
 import { OutgoingMessages, type QueueOutcome } from '../channels/outgoing-messages.js';
 import { describeError } from '../conversations/data-error.js';
+import type { Channel } from '../db/schema.js';
 import type { AiHandoff } from '../conversations/system-notes.js';
 import { settingOf, valueOr } from '../settings/setting-value.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -46,10 +47,12 @@ export const HANDOFF_FALLBACK_TEXT =
 /**
  * The text of `service.handoff` the customer gets (stage 10, part 30; the owner, 2026-11-25: the
  * term of the manager's answer by the time now): every REPLY_PROMISE_MARK made `replyPromise`; a
- * text without the mark - as it is.
+ * text without the mark - as it is. Instagram's (stage 10, part 32b) goes as a reply of the model
+ * does: without the marks of Markdown and a point of a list at the start of a line (instagramPlain).
  */
-export function handoffText(template: string, replyPromise: string): string {
-  return template.replaceAll(REPLY_PROMISE_MARK, replyPromise);
+export function handoffText(template: string, replyPromise: string, channel?: Channel): string {
+  const text = template.replaceAll(REPLY_PROMISE_MARK, replyPromise);
+  return channel === 'instagram' ? instagramPlain(text) : text;
 }
 
 /** Where AiReplies writes its lines (ids, codes and numbers only). PinoLogger fits it. */
@@ -401,6 +404,7 @@ export class AiReplies implements BeforeApplicationShutdown {
     const text = handoffText(
       prompts?.get('service.handoff')?.content ?? HANDOFF_FALLBACK_TEXT,
       replyPromise,
+      turn.channel,
     );
     const fields = {
       conversationId: turn.conversationId,

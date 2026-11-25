@@ -27,4 +27,16 @@ describe('the text of the handoff after the failures (stage 10, part 30)', () =>
       'Скоро. Скоро.',
     );
   });
+
+  it('gives Instagram the text without a point of a list at the start of a line (stage 10, part 32b)', () => {
+    expect(
+      handoffText(`- Ваш вопрос передан менеджеру.\n${REPLY_PROMISE_MARK}`, 'Скоро.', 'instagram'),
+    ).toBe('▫️ Ваш вопрос передан менеджеру.\nСкоро.');
+    expect(handoffText('- Ваш вопрос передан менеджеру.', 'Скоро.', 'whatsapp')).toBe(
+      '- Ваш вопрос передан менеджеру.',
+    );
+    expect(handoffText(SERVICE_HANDOFF[1], workHours, 'instagram')).toBe(
+      handoffText(SERVICE_HANDOFF[1], workHours),
+    );
+  });
 });

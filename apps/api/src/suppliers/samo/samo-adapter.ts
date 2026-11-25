@@ -16,6 +16,7 @@ import {
   type SupplierOfferContents,
   type SupplierOfferFlights,
   type SupplierOfferSnapshot,
+  type SupplierPackageItem,
   type SupplierRecheck,
   type SupplierResort,
   type SupplierSearchQuery,
@@ -564,6 +565,31 @@ export class SamoAdapter implements TravelSupplier {
       (value) => readFlights(value, query.departureTimes),
     );
     return flights ?? null;
+  }
+
+  /**
+   * The lines of the package of an offer alone (stage 10, part 32a): `SearchTour_PACKET` by the id
+   * of the price — what each variant of an AI's list includes, read before it is shown; null when
+   * it failed or said nothing readable. An id that cannot be a price is refused before any request.
+   */
+  async getOfferPackage(
+    query: Pick<SupplierContentsQuery, 'externalId'>,
+    options: SupplierCallOptions = {},
+  ): Promise<SupplierPackageItem[] | null> {
+    options.signal?.throwIfAborted();
+    const id = query.externalId.trim();
+    if (id === '' || id.length > SAMO_MAX_OFFER_ID_LENGTH) {
+      throw new SupplierError({
+        code: 'bad_request',
+        action: 'SearchTour_PACKET',
+        detail: 'CATCLAIM must be the id of a price',
+      });
+    }
+    const reveals = (text: string): boolean => this.transport.revealsCredentials(text);
+    const items = await this.#optional('SearchTour_PACKET', { CATCLAIM: id }, options, (value) =>
+      readPackage(value, reveals),
+    );
+    return items ?? null;
   }
 
   /**

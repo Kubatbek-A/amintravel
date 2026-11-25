@@ -237,6 +237,16 @@ describe('the photos of a hotel to the customer', () => {
       sql`SELECT count(*) AS n FROM pgboss.job WHERE name = 'message.send' AND data ->> 'messageId' IN ${rows.slice(1).map((row) => row.id)}`,
     );
     expect(jobs.rows[0]!.n).toBe('3');
+    // The parts after the first go after the short pause of a list (stage 10, part 32b).
+    const marks = await db.execute<{ id: string; part: string | null }>(
+      sql`SELECT data ->> 'messageId' AS id, data ->> 'listPart' AS part FROM pgboss.job WHERE name = 'message.send' AND data ->> 'messageId' IN ${rows.slice(2).map((row) => row.id)}`,
+    );
+    expect(new Map(marks.rows.map((row) => [row.id, row.part]))).toEqual(
+      new Map([
+        [rows[2]!.id, null],
+        [rows[3]!.id, 'true'],
+      ]),
+    );
   });
 
   it('fails a message of an image that has no address instead of sending it', async () => {

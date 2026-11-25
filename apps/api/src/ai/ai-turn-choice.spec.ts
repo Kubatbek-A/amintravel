@@ -33,6 +33,7 @@ const toolsOf = () => {
     candidates: [],
     places: 1,
     fallback: ['offer-a'],
+    tours: new Map(),
     show: () => Promise.reject(new Error('not shown here')),
   };
   const tools = {

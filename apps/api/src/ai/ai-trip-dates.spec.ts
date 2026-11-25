@@ -276,10 +276,11 @@ describe('the dates of a window (the agency’s task 7, point 6)', () => {
       `2027-01-09: от ${formatMoney(2_400, 'USD')}`,
       `2027-01-12: от ${formatMoney(2_260, 'USD')}`,
     ]);
+    // Stage 10, part 32c: whether the list has the date — the current list of these tools is empty.
     expect(result.output['cheapest_dates']).toEqual([
-      { check_in: '2027-01-12', price: formatMoney(2_260, 'USD') },
-      { check_in: '2027-01-09', price: formatMoney(2_400, 'USD') },
-      { check_in: '2027-01-07', price: formatMoney(2_540, 'USD') },
+      { check_in: '2027-01-12', price: formatMoney(2_260, 'USD'), in_list: false },
+      { check_in: '2027-01-09', price: formatMoney(2_400, 'USD'), in_list: false },
+      { check_in: '2027-01-07', price: formatMoney(2_540, 'USD'), in_list: false },
     ]);
   });
 

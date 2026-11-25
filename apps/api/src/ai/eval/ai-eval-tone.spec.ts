@@ -196,10 +196,13 @@ describe('a long dash in a reply or a list (stage 10, part 25)', () => {
     expect(EVAL_VIOLATIONS.slice(-2)).toEqual(['long_dash', 'turn_failed']);
   });
 
-  it('asks the items of a list with a short hyphen in the first replies', () => {
-    for (const id of ['ru-27-first-questions-short', 'ky-05-short-questions', 'ig-01-greeting']) {
+  it('asks the items of a list with a short hyphen in the first replies; Instagram none (stage 10, part 32b)', () => {
+    for (const id of ['ru-27-first-questions-short', 'ky-05-short-questions']) {
       const { mentions } = expectOf(id);
       expect([id, mentions!.map(String)]).toEqual([id, ['/^-\\s/mu']]);
     }
+    const instagram = expectOf('ig-01-greeting');
+    expect(instagram.mentions).toBeUndefined();
+    expect(instagram.avoids!.map(String)).toEqual(['/^[ \\t]*[-–—•*][ \\t]/mu']);
   });
 });

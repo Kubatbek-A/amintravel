@@ -119,6 +119,8 @@ const toolsWith = (
   results: AiSearchResults,
   shown: Shown,
   values: Partial<Record<SettingKey, unknown>> = { 'search.modelPicks': true },
+  /** The lowest price of each date of the window (stage 10, part 32c); none — no dates. */
+  prices?: { checkIn: string; price: number; currency: string }[],
 ) => {
   shown.add(OFFERS);
   return new AiTools(
@@ -127,6 +129,7 @@ const toolsWith = (
         searched.push(options);
         return Promise.resolve(results);
       },
+      ...(prices === undefined ? {} : { datePrices: () => Promise.resolve(prices) }),
       // The code's list as it is; a choice — the same tours under new ids (a search of its own).
       aiList: (_searchId, offers, options) => {
         listed.push({ ids: offers.map((offer) => offer.id), own: options.own });
@@ -252,6 +255,22 @@ describe('the list the model chooses from the candidates of the code (stage 9, p
     expect(description).toContain('status choose — список ещё не составлен');
   });
 
+  it('tells the model no time and no night flight of a candidate with a scheduled flight', async () => {
+    const regular = OFFERS.map((offer, at) =>
+      at === 5
+        ? { ...offer, raw: { ...(offer.raw as object), tour: 'Almaty Phuket Regular' } }
+        : offer,
+    );
+    const results = resultsWith(regular, [id(1), id(2), id(3), id(4)]);
+    const result = await toolsWith(results, new Shown()).call('search_tours', SEARCH, {
+      conversationId: CONVERSATION,
+    });
+    const candidates = result.output['candidates'] as Record<string, unknown>[];
+    expect(candidates[5]).not.toHaveProperty('departure_time');
+    expect(candidates[5]).not.toHaveProperty('night_flight');
+    expect(candidates[4]).toMatchObject({ departure_time: '10:15' });
+  });
+
   it('takes the model’s choice: a list of its own, by price, numbered from №1 and sent', async () => {
     const shown = new Shown();
     const context: ToolContext = { conversationId: CONVERSATION };
@@ -283,6 +302,36 @@ describe('the list the model chooses from the candidates of the code (stage 9, p
     expect(result.list?.text).toContain('Hotel 7');
     expect(result.list?.text).not.toContain('Hotel 2');
     expect(context.choice).toBeUndefined();
+  });
+
+  it('gives the dates with the list the model chose, each marked whether the list has it, not with the candidates (stage 10, part 32c)', async () => {
+    const shown = new Shown();
+    const context: ToolContext = { conversationId: CONVERSATION };
+    const tools = toolsWith(RESULTS, shown, { 'search.modelPicks': true }, [
+      { checkIn: '2026-12-02', price: 900, currency: 'USD' },
+      { checkIn: '2026-12-03', price: 950, currency: 'USD' },
+      { checkIn: '2026-12-05', price: 980, currency: 'USD' },
+    ]);
+    const week = JSON.stringify({ ...(JSON.parse(SEARCH) as object), check_in_to: '2026-12-08' });
+
+    const choose = await tools.call('search_tours', week, context);
+    expect(choose.output['status']).toBe('choose');
+    expect(choose.output).not.toHaveProperty('dates');
+    expect(choose.output).not.toHaveProperty('cheapest_dates');
+
+    const result = await tools.call(
+      'choose_offers',
+      JSON.stringify({ labels: ['G', 'A', ' c ', 'E'] }),
+      context,
+    );
+    expect(result.output['dates']).toHaveLength(3);
+    // Every hotel of the list departs on the 3rd: the lowest price of the list, Hotel 1's.
+    expect(result.output['cheapest_dates']).toEqual([
+      { check_in: '2026-12-02', price: '900 USD', in_list: false },
+      { check_in: '2026-12-03', price: '1 000 USD', in_list: true },
+      { check_in: '2026-12-05', price: '980 USD', in_list: false },
+    ]);
+    expect(String(result.output['message'])).toContain('советуя один-два варианта');
   });
 
   it('takes the Cyrillic letters that look like the labels', async () => {
@@ -567,5 +616,76 @@ describe('the levels of price of a list without a budget (stage 10, part 19)', (
     });
 
     expect(searched.at(-1)!.levels).toBeUndefined();
+  });
+});
+
+describe('the airline the model reads in the tour of each candidate (stage 10, part 32a)', () => {
+  const TOURS = ['VN: Фукуок из Алматы рейсы FlyDubai', 'Almaty Phuket Regular'];
+  const toured = OFFERS.map((offer, at) => ({
+    ...offer,
+    raw: { ...offer.raw, tour: TOURS[at % 2] },
+  }));
+
+  beforeEach(() => {
+    listed.length = 0;
+  });
+
+  it('gives the candidates their tours; takes the airline a tour names, not one it does not', async () => {
+    const shown = new Shown();
+    const context: ToolContext = { conversationId: CONVERSATION };
+    const tools = toolsWith(
+      resultsWith(
+        toured,
+        toured.slice(0, 4).map((offer) => offer.id),
+      ),
+      shown,
+    );
+    const search = await tools.call('search_tours', SEARCH, context);
+    const candidates = search.output['candidates'] as Record<string, unknown>[];
+    expect(candidates.slice(0, 2).map((one) => one['tour'])).toEqual(TOURS);
+
+    const result = await tools.call(
+      'choose_offers',
+      JSON.stringify({
+        labels: ['A', 'B', 'C', 'D'],
+        airlines: [
+          { label: 'A', airline: 'FlyDubai' },
+          { label: 'B', airline: 'Air Astana' },
+          { label: 'C', airline: null },
+        ],
+      }),
+      context,
+    );
+
+    expect(result.output['chosen_by']).toBe('model');
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers.map((one) => one['airline'])).toEqual(['Flydubai', null, null, null]);
+    expect(offers[0]).toMatchObject({ tour: TOURS[0], includes: null });
+    expect(result.list?.text.split('\n')).toContain('✈️ Flydubai');
+  });
+
+  it('reads a choice written without the airlines as before', async () => {
+    const shown = new Shown();
+    const context: ToolContext = { conversationId: CONVERSATION };
+    const tools = toolsWith(
+      resultsWith(
+        toured,
+        toured.slice(0, 4).map((offer) => offer.id),
+      ),
+      shown,
+    );
+    await tools.call('search_tours', SEARCH, context);
+
+    const result = await tools.call(
+      'choose_offers',
+      JSON.stringify({ labels: ['A', 'B', 'C', 'D'] }),
+      context,
+    );
+
+    expect(result.error).toBeUndefined();
+    expect(result.input).toEqual({ labels: ['A', 'B', 'C', 'D'] });
+    expect(
+      (result.output['offers'] as Record<string, unknown>[]).map((one) => one['airline']),
+    ).toEqual([null, null, null, null]);
   });
 });

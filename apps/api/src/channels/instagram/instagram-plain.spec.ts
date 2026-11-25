@@ -12,7 +12,16 @@ describe('a text for Instagram, its Markdown marks taken off (stage 9, part 1)',
     ['[отель](https://x.kg/a)', 'отель: https://x.kg/a'],
     ['# Итого', 'Итого'],
     ['## Итого\nстрока', 'Итого\nстрока'],
-    ['— пункт', '— пункт'],
+    // Stage 10, part 32b: a point at the start of a line — Instagram makes it a list of its own.
+    ['— пункт', '▫️ пункт'],
+    ['- пункт', '▫️ пункт'],
+    ['  – пункт', '▫️ пункт'],
+    ['• пункт', '▫️ пункт'],
+    ['* пункт', '▫️ пункт'],
+    ['Даты:\n- 26.01\n- 02.02', 'Даты:\n▫️ 26.01\n▫️ 02.02'],
+    ['-5 градусов', '-5 градусов'],
+    ['Цена - 1 200 USD', 'Цена - 1 200 USD'],
+    ['**Цена** - 1 200 USD', 'Цена - 1 200 USD'],
     ['Советую *№1*', 'Советую №1'],
     ['Rixos 5* и Titanic 4*', 'Rixos 5* и Titanic 4*'],
     ['Скидка 5 * 2', 'Скидка 5 * 2'],
@@ -28,7 +37,7 @@ describe('a text for Instagram, its Markdown marks taken off (stage 9, part 1)',
         '*Wyndham Dubai Marina* 4*\n— *12.01* — 7 ночей\n— цена **1 250 USD**\nПодробнее: https://x.kg/a_b',
       ),
     ).toBe(
-      'Wyndham Dubai Marina 4*\n— 12.01 — 7 ночей\n— цена 1 250 USD\nПодробнее: https://x.kg/a_b',
+      'Wyndham Dubai Marina 4*\n▫️ 12.01 — 7 ночей\n▫️ цена 1 250 USD\nПодробнее: https://x.kg/a_b',
     );
   });
 });

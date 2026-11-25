@@ -4,13 +4,7 @@ import type { FunctionTool } from 'openai/resources/responses/responses';
 import { describe, expect, it } from 'vitest';
 import { valueOr } from '../settings/setting-value.js';
 import { AI_RULES, aiRules, DEFAULT_RULE_VALUES, ruleValues } from './ai-context.js';
-import {
-  definitionsWith,
-  PACKAGE_INCLUDES,
-  packageIncludesForAi,
-  starsFrom,
-  starsWords,
-} from './ai-tools.js';
+import { definitionsWith, starsFrom, starsWords } from './ai-tools.js';
 import { lostDaysForAi, type OfferFlightsOf } from './flight-days.js';
 import {
   choiceLine,
@@ -18,7 +12,6 @@ import {
   listTextsOf,
   mealWords,
   offerList,
-  PACKAGE_LINES,
   PRICE_LINE,
 } from './offer-list.js';
 
@@ -56,11 +49,6 @@ const offer = (extra: Partial<ListedOffer> = {}): ListedOffer => ({
 
 const TEXTS = listTextsOf({
   priceLine: { line: '💵 цены на сегодня' },
-  packageIncludes: {
-    list: '🚌 трансфер\n🩺 страховка\n🎁 подарок',
-    short: 'трансфер, подарок',
-    model: 'x',
-  },
   mealWords: { words: 'BB: завтраки' },
   ownBedFromAge: 1,
   directionNames: { names: 'Alania = Аланья' },
@@ -78,8 +66,9 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 19: the levels of price to choose without a budget; part 22: the ages taken by assumption — by the sales;
       // part 25 (and its final review): the samples with a short hyphen, none of the photos — of the hotel and the room;
       // part 26: the phone asked by the rules of the channel, the number written — to create_lead;
-      // part 30: the handoff by the rules of the handoff, the term - reply_promise.
-    ).toBe('1078d4c95fd77d8310027b1da175d9f7872442a58cc043c77b3357e5dfa2d059');
+      // part 30: the handoff by the rules of the handoff, the term - reply_promise;
+      // part 32c: the advice names the hotel, not its number, the other dates by the sales (and the review: three «варианта», «этот отель»).
+    ).toBe('ca2bcada7a0960ca16fa7bbef1aed9d006e579a4e09627ea3aec52d8d43ea601');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {
@@ -133,21 +122,8 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
     expect([starsWords(4), starsWords(3), starsWords(5)]).toEqual(['4–5★', '3–5★', '5★']);
   });
 
-  it('tells the model what the package includes by the setting', () => {
-    expect(PACKAGE_INCLUDES).toBe(
-      'авиаперелёт, трансфер аэропорт - отель - аэропорт, медицинская страховка, проживание',
-    );
-    expect(packageIncludesForAi({ list: 'a', short: 'b', model: 'трансфер, экскурсия' })).toBe(
-      'авиаперелёт, трансфер, экскурсия, проживание',
-    );
-  });
-
-  it('writes the list of the customer with the line of the prices, the package, the meal words and the names of the settings', () => {
+  it('writes the list of the customer with the line of the prices, the meal words and the names of the settings', () => {
     expect(PRICE_LINE).toBe('💰 цены актуальны на момент просчёта');
-    expect(PACKAGE_LINES).toEqual([
-      '🚗 групповой трансфер аэропорт-отель-аэропорт',
-      '➕ медицинская страховка',
-    ]);
     const input = {
       kind: 'hotels' as const,
       offers: [offer()],
@@ -160,11 +136,6 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       [
         '20.12.2026-27.12.2026',
         'Турция из Бишкека',
-        'В стоимость входит:',
-        '✈️ авиаперелёт',
-        '🚌 трансфер',
-        '🩺 страховка',
-        '🎁 подарок',
         '🍽️ завтраки',
         '📆 8 дней / 7 ночей',
         '👫 2 взрослых',
@@ -176,11 +147,12 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       ].join('\n'),
     );
     const instagram = offerList({ ...input, channel: 'instagram' })!.text;
-    expect(instagram).toContain('№1 Sea Star 4★ - Аланья');
-    expect(instagram).toContain('20.12, 7 ночей, завтраки, Standard Room');
-    expect(instagram).toContain(
-      'В стоимость входит: авиаперелёт, трансфер, подарок. 💵 цены на сегодня',
-    );
+    expect(instagram).toContain('№1 Sea Star 4★\n📍 Аланья');
+    expect(instagram).toContain('📅 20.12, 7 ночей\n🍽 завтраки, номер Standard Room');
+    expect(instagram.split('\n\n').slice(-2)).toEqual([
+      '💵 цены на сегодня',
+      'Какой вариант рассказать подробнее?',
+    ]);
     expect(mealWords('bb', TEXTS.meals)).toBe('завтраки');
     expect(mealWords('HB', TEXTS.meals)).toBe('питание HB');
   });

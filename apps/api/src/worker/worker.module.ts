@@ -165,6 +165,7 @@ function appJobHandlers(
         job.data.guard === true,
         dateOf(job.data.typingSince),
         job.data.rateLimitWaits ?? 0,
+        job.data.listPart === true,
       ),
     ),
     jobHandler(whatsappContactsQueue, () => channels.contacts.run()),

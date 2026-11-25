@@ -1,7 +1,6 @@
 import {
   type DirectionName,
   type OfferChoice,
-  type PackageIncludes,
   parseDirectionNames,
   parseMealWords,
   SETTINGS,
@@ -9,6 +8,7 @@ import {
 import type { ReplyList } from '../conversations/reply-list.js';
 import type { Channel } from '../db/schema.js';
 import { customerPlaceName } from '../search/ai-scope.js';
+import { isRegularOffer } from '../search/flight-kind.js';
 import { readOfferRaw } from '../search/offer-details.js';
 import { addDays } from '../search/search-plan.js';
 import { OWN_BED_FROM_AGE } from '../search/suitable-variant.js';
@@ -23,8 +23,9 @@ import {
 } from './ai-format.js';
 import { knownAirline } from './airlines.js';
 import { offerLabel, type ShownOffer } from './conversation-offers.js';
+import { allIncludeLine, commonIncludes, includesLine } from './list-includes.js';
 import { partyKey, type RoomPart, roomsOf, sameRoomsOf } from './room-search.js';
-import { splitText } from '../channels/instagram/instagram-text.js';
+import { INSTAGRAM_TEXT_MAX_BYTES } from '../channels/instagram/instagram-text.js';
 
 /*
  * The list of the offers a customer gets (stage 6, part 5g; the owner's corrections of 2026-10-28):
@@ -106,6 +107,12 @@ export interface OfferListInput {
    * 24: flightsAirline), by the id of the offer; none — the tours' only.
    */
   airlines?: Readonly<Record<string, string>>;
+  /**
+   * What the tour of each offer includes, by its id (stage 10, part 32a: includesWords of the
+   * supplier's package read before the list): the same for all — a line under the list; else a line
+   * under each offer it is known of; none — no line.
+   */
+  includes?: Readonly<Record<string, readonly string[]>>;
   /** What of the list the settings say (stage 10, part 11); none — their defaults. */
   texts?: ListTexts;
 }
@@ -114,10 +121,6 @@ export interface OfferListInput {
 export interface ListTexts {
   /** `ai.listPriceLine`: the line of the prices. */
   priceLine: string;
-  /** `ai.packageIncludes.list`: what the package includes, a line an item. */
-  packageLines: readonly string[];
-  /** `ai.packageIncludes.short`: the same in one line (Instagram). */
-  packageShort: string;
   /** `ai.mealWords`: the words of the meal codes, by the code. */
   meals: ReadonlyMap<string, string>;
   /** `search.ownBedFromAge`: a child this old or older needs a bed of its own. */
@@ -129,18 +132,12 @@ export interface ListTexts {
 /** The texts of the list from the values of the settings. */
 export function listTextsOf(values: {
   priceLine: { line: string };
-  packageIncludes: PackageIncludes;
   mealWords: { words: string };
   ownBedFromAge: number;
   directionNames: { names: string };
 }): ListTexts {
   return {
     priceLine: values.priceLine.line,
-    packageLines: values.packageIncludes.list
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line !== ''),
-    packageShort: values.packageIncludes.short,
     meals: new Map(
       parseMealWords(values.mealWords.words).words.map((one) => [one.code, one.words]),
     ),
@@ -152,24 +149,29 @@ export function listTextsOf(values: {
 /** The texts of the list by the defaults of the settings: the list of before stage 10, part 11. */
 export const DEFAULT_LIST_TEXTS: ListTexts = listTextsOf({
   priceLine: SETTINGS['ai.listPriceLine'].default,
-  packageIncludes: SETTINGS['ai.packageIncludes'].default,
   mealWords: SETTINGS['ai.mealWords'].default,
   ownBedFromAge: SETTINGS['search.ownBedFromAge'].default,
   directionNames: SETTINGS['search.directionNames'].default,
 });
 
-/** The most bytes of UTF-8 a part of a list of Instagram has: under the channel's 1000. */
-export const INSTAGRAM_LIST_PART_MAX_BYTES = 950;
-/** The most parts a list of Instagram goes in: more ran into its limit (code 4). */
+/** The most bytes of UTF-8 a part of a list of Instagram has: the channel's 1000, 50 to spare. */
+export const INSTAGRAM_LIST_PART_MAX_BYTES = INSTAGRAM_TEXT_MAX_BYTES - 50;
+/** The most parts a list of hotels of Instagram goes in: more ran into its limit (code 4). */
 export const INSTAGRAM_LIST_MAX_PARTS = 3;
+/**
+ * The question a list of hotels of Instagram ends with, a line of its own (stage 10, part 32b: the
+ * draft of the task of 25.11): the model asks no question of the choice of its own (LIST_ASKS).
+ */
+export const INSTAGRAM_LIST_QUESTION = 'Какой вариант рассказать подробнее?';
+/** The marks of the lines of a block of a hotel of Instagram (stage 10, part 32b: the draft). */
+const PLACE_MARK = '📍';
+const DATE_MARK = '📅';
+const MEAL_MARK = '🍽';
+const PRICE_MARK = '💰';
+const LINK_MARK = '🔗';
 
 /** The line of the prices of every list, in the owner's words: the AI does not repeat it. */
 export const PRICE_LINE = DEFAULT_LIST_TEXTS.priceLine;
-/**
- * What a package of both suppliers includes besides the flight and the meal (the owner, 2026-10-27
- * and 2026-10-28: «Состав пакета» of the site — a group transfer, the medical insurance).
- */
-export const PACKAGE_LINES: readonly string[] = DEFAULT_LIST_TEXTS.packageLines;
 /** Between the meal and the room on the line of an offer, as the agency writes it. */
 const ROOM_GAP = '    ';
 /** The meal of the head of a list whose offers have different meals. */
@@ -215,6 +217,8 @@ export function customerLink(url: string | null | undefined): string | null {
 export function airlineOf(tour: string | null | undefined): string | undefined {
   if (tour === null || tour === undefined) return undefined;
   const text = plain(tour, 200);
+  // «… а/к Air Astana GDS» (stage 10, part 32a): before the brackets — a note may end the name.
+  if (AIRLINE_MARK.test(text)) return airlineAfterMark(text);
   const name = /\(\s*[A-Z]{2,12}\s*:\s*([^()]{2,40}?)\s*\)(?:\s*[-–,].*)?$/u.exec(text)?.[1];
   if (name === undefined) {
     const bare = /\(\s*([^():]{2,40}?)\s*\)(?:\s*[-–,].*)?$/u.exec(text)?.[1];
@@ -225,16 +229,40 @@ export function airlineOf(tour: string | null | undefined): string | undefined {
   return /^[A-Z]{2,5}$/u.test(name) ? name : supplierCase(name);
 }
 
+/** «а/к» (авиакомпания) in the name of a tour of Kompas (stage 10, part 32a). */
+const AIRLINE_MARK = /(?:^|[\s(])а\s*\/\s*к\s/iu;
+/** «а/к X», a note in brackets after it left out. */
+const AFTER_MARK = /(?:^|[\s(])а\s*\/\s*к\s+([^(),]+?)\s*(?:[(,].*|\s[-–—]\s.*)?$/iu;
+/** The kind of a flight at the end of the name of an airline: «GDS», «block», «Charter», «+1». */
+const FLIGHT_KIND_TAIL = /(?:^|\s+)(?:gds|block|regular|charter|soft\s+block|fix|\+\s*\d+)\s*$/iu;
+
 /**
- * The airline of an offer of a list (stage 10, part 24): of its tour (airlineOf), else of the
- * flights of the list read (`OfferListInput.airlines`).
+ * The airline a tour names after «а/к» (stage 10, part 32a: «а/к Air Astana GDS», «а/к Sunday
+ * Airlines block», «а/к Air Astana Charter (my seat, business class)»): the name without the kind
+ * of the flight at its end and the note in brackets; the known name it is, else as written (a
+ * short name of capitals is its own); undefined — no Latin letter in it.
+ */
+function airlineAfterMark(text: string): string | undefined {
+  let name = AFTER_MARK.exec(text)?.[1]?.trim() ?? '';
+  for (let before = ''; before !== name;) {
+    before = name;
+    name = name.replace(FLIGHT_KIND_TAIL, '').trim();
+  }
+  if (name.length < 2 || !/[A-Za-z]/u.test(name)) return undefined;
+  return knownAirline(name) ?? (/^[A-Z]{2,5}$/u.test(name) ? name : supplierCase(name));
+}
+
+/**
+ * The airline of an offer of a list (stage 10, part 24): the one the code decided for it
+ * (`OfferListInput.airlines`: the model's, checked, else the flights' — stage 10, part 32a), else
+ * of its tour (airlineOf).
  */
 function airlineOfOffer(
   input: Pick<OfferListInput, 'airlines'>,
   offer: Pick<ListedOffer, 'id'>,
   tour: string | undefined,
 ): string | undefined {
-  return airlineOf(tour) ?? input.airlines?.[offer.id];
+  return input.airlines?.[offer.id] ?? airlineOf(tour);
 }
 
 /** The class of a flight of SAMO (`freights.econom.class`) in words; undefined for another. */
@@ -461,10 +489,10 @@ export function offerListText(input: OfferListInput): string {
   const airline = common(airlines);
   const flightClass = common(raws.map((raw) => flightClassWords(raw.flightClass)));
   const flight = [airline, flightClass].filter((part) => part !== undefined).join(', ');
+  // The airline (and the class) of every offer (stage 10, part 32a): what is included is the
+  // supplier's package of each offer, under the list or under its offers — never a setting's text.
   lines.push(
-    'В стоимость входит:',
-    `✈️ авиаперелёт${flight === '' ? '' : ` (${flight})`}`,
-    ...texts.packageLines,
+    ...(flight === '' ? [] : [`✈️ ${flight}`]),
     oneMeal ? `🍽️ ${mealWords(first.meal, texts.meals)}` : MEALS_DIFFER,
   );
   if (oneStay) lines.push(`📆 ${nightsWords(stays[0]!.nights, stays[0]!.hotelNights)}`);
@@ -477,6 +505,11 @@ export function offerListText(input: OfferListInput): string {
   // Every hotel of the list on request (stage 10, part 17): one line here, none under the offers.
   const allOnRequest = allHotelsOnRequest(input, offers);
   if (allOnRequest) lines.push(ON_REQUEST_ALL_LINE);
+  // What every offer includes, the same (stage 10, part 32a): one line under the list.
+  const allInclude = commonIncludes(
+    offers.map((offer) => offer.id),
+    input.includes,
+  );
 
   for (const [at, offer] of offers.entries()) {
     const room = roomLine(offer, raws[at]!.placement);
@@ -508,11 +541,15 @@ export function offerListText(input: OfferListInput): string {
       lines.push(`📅 ${datesOf(stay)}, ${nightsWords(stay.nights, stay.hotelNights)}`);
     }
     // The time of the flight there, when the data of the tour has it (stage 9, part 3).
-    const time = raws[at]!.departureTimes?.[0];
+    // Not of a scheduled flight (stage 10, part 32a): the supplier's flight is a stand-in.
+    const time = isRegularOffer(offer.raw) ? undefined : raws[at]!.departureTimes?.[0];
     if (time !== undefined) lines.push(`🕐 вылет ${shortDayOf(offer.checkIn)} в ${time}`);
     // The airline of each tour when they differ (part 5i — the owner: «сразу указывал перелёты»).
     const ownAirline = airline === undefined ? airlines[at] : undefined;
     if (ownAirline !== undefined) lines.push(`✈️ ${ownAirline}`);
+    // What its tour includes, when the offers differ in it (stage 10, part 32a).
+    const own = allInclude === undefined ? input.includes?.[offer.id] : undefined;
+    if (own !== undefined) lines.push(includesLine(own));
     lines.push(parts === undefined ? listPrice(offer, alike) : roomsTotal(parts.length, offer));
     const rating = input.kind === 'hotels' ? input.ratings?.get(offer.id) : undefined;
     if (rating !== undefined) lines.push(ratingLine(rating));
@@ -521,6 +558,7 @@ export function offerListText(input: OfferListInput): string {
       if (link !== null) lines.push(link);
     }
   }
+  if (allInclude !== undefined) lines.push('', allIncludeLine(allInclude));
   return lines.join('\n');
 }
 
@@ -528,7 +566,8 @@ export function offerListText(input: OfferListInput): string {
 const shortDayOf = (iso: string): string => dayOf(iso).slice(0, 5);
 /** «вылет 01:40» of an offer whose tour gives the time of the flight there (stage 9, part 3). */
 const timeWords = (offer: ListedOffer): string[] => {
-  const time = readOfferRaw(offer.raw).departureTimes?.[0];
+  // Not of a scheduled flight (stage 10, part 32a): the supplier's flight is a stand-in.
+  const time = isRegularOffer(offer.raw) ? undefined : readOfferRaw(offer.raw).departureTimes?.[0];
   return time === undefined ? [] : [`вылет ${time}`];
 };
 
@@ -562,13 +601,16 @@ function hotelDatesText(
     .map((offer) => customerLink(input.links.get(offer.id)))
     .find((found) => found !== null);
   if (link !== undefined && link !== null) lines.push(link);
+  // The airline of every date (stage 10, part 32a); what is included — by the supplier's package.
   lines.push(
-    'В стоимость входит:',
-    `✈️ авиаперелёт${flight === '' ? '' : ` (${flight})`}`,
-    ...texts.packageLines,
+    ...(flight === '' ? [] : [`✈️ ${flight}`]),
     oneMeal ? `🍽️ ${mealWords(first.meal, texts.meals)}` : MEALS_DIFFER,
   );
   if (oneRoom) lines.push(`🛏️ ${rooms[0]!}`);
+  const allInclude = commonIncludes(
+    offers.map((offer) => offer.id),
+    input.includes,
+  );
   lines.push(`👫 ${partyWords(first.adults, first.childrenAges)}`, texts.priceLine, '');
   for (const [at, offer] of offers.entries()) {
     const stay = [
@@ -586,7 +628,11 @@ function hotelDatesText(
     lines.push(
       `${offerLabel(offer.index)} ${when.join(', ')} - ${stay} - ${formatMoney(offer.price, offer.currency)}`,
     );
+    // What its tour includes, when the dates differ in it (stage 10, part 32a).
+    const included = allInclude === undefined ? input.includes?.[offer.id] : undefined;
+    if (included !== undefined) lines.push(includesLine(included));
   }
+  if (allInclude !== undefined) lines.push('', allIncludeLine(allInclude));
   return lines.join('\n');
 }
 
@@ -612,36 +658,80 @@ function reviewsWord(count: number): string {
 
 const bytesOf = (text: string): number => Buffer.byteLength(text, 'utf8');
 
+/** A piece of a list of Instagram a part is cut before (stage 10, part 32b). */
+interface ListUnit {
+  text: string;
+  /** What goes between it and the piece before it in one part: a blank line or a line break. */
+  gap: '\n\n' | '\n';
+}
+
 /**
- * The blocks in parts of at most INSTAGRAM_LIST_PART_MAX_BYTES each, a blank line between two
- * blocks of a part, the head with the first block, the tail with the last; null when they take
- * more than INSTAGRAM_LIST_MAX_PARTS parts.
+ * The pieces in parts of at most INSTAGRAM_LIST_PART_MAX_BYTES each, in order: a part is cut
+ * between two pieces only, never inside one (stage 10, part 32b); a piece longer than that goes
+ * alone (the gateway cuts it then, as any text).
  */
-function packParts(blocks: readonly string[]): string[] | null {
+function packUnits(units: readonly ListUnit[]): string[] {
   const parts: string[] = [];
   let current = '';
-  for (const block of blocks) {
-    const joined = current === '' ? block : `${current}\n\n${block}`;
+  for (const unit of units) {
+    const joined = current === '' ? unit.text : `${current}${unit.gap}${unit.text}`;
     if (current === '' || bytesOf(joined) <= INSTAGRAM_LIST_PART_MAX_BYTES) {
       current = joined;
     } else {
       parts.push(current);
-      current = block;
+      current = unit.text;
     }
   }
   if (current !== '') parts.push(current);
+  return parts;
+}
+
+/**
+ * The blocks in parts (packUnits), a blank line between two blocks of a part, the head with the
+ * first block, the tail with the last; null when they take more than INSTAGRAM_LIST_MAX_PARTS parts.
+ */
+function packParts(blocks: readonly string[]): string[] | null {
+  const parts = packUnits(blocks.map((text): ListUnit => ({ text, gap: '\n\n' })));
   return parts.length <= INSTAGRAM_LIST_MAX_PARTS ? parts : null;
+}
+
+/**
+ * The pieces of a list of the variants or the dates of one hotel (stage 10, part 32b: `splitText`
+ * cut it at a line, inside a variant): the head, then each variant from its line «№…» — or a block
+ * after a blank line — to the next; the lines under a variant («✅ входит: …», its price) stay
+ * with it.
+ */
+function listUnits(text: string): ListUnit[] {
+  const units: ListUnit[] = [];
+  let gap: ListUnit['gap'] = '\n';
+  for (const line of text.split('\n')) {
+    if (line === '') {
+      gap = '\n\n';
+      continue;
+    }
+    const last = units.at(-1);
+    if (last !== undefined && gap === '\n' && !line.startsWith('№')) {
+      last.text = `${last.text}\n${line}`;
+    } else {
+      units.push({ text: line, gap });
+    }
+    gap = '\n';
+  }
+  return units;
 }
 
 /**
  * The list of hotels of Instagram (stage 9, part 3; the audit of 2026-11-13: a list of 2 600
  * characters went in six parts, and the channel's limit stopped it at the third): the head — where
- * to, from where, the party; each hotel in three lines — «№1 Name 5★ — resort», «28.12, 7 ночей,
- * meal in words, room», «price · ⭐ rating · link»; what the price includes in one line at the end.
- * The parts cut at the hotels only; when three parts cannot hold them all, the last places go —
- * the dearest, the list being by price — and `count` says how many are listed. An offer chosen
- * for a family has the line of its choice (choiceLine) after the second line (stage 9, part 6b):
- * the first hotels keep theirs while three parts hold every hotel they hold without the lines.
+ * to, from where, the party, the airline of all; each hotel a block, a fact a line with its mark
+ * (stage 10, part 32b: the draft of the task of 25.11 — «№1 Name 4★», «📍 resort», «📅 date, the
+ * time of the flight, nights», «🍽 meal, room», its own airline, the landing, the beach, a family's
+ * choice, what it includes, on request, «💰 price», «⭐ rating», «🔗 link»); the last block — what
+ * all include, the line of the prices, and the question alone (INSTAGRAM_LIST_QUESTION). The parts
+ * cut between the blocks only; when three parts cannot hold them all, the last places go — the
+ * dearest, the list being by price — and `count` says how many are listed. An offer chosen for a
+ * family has the line of its choice (choiceLine; stage 9, part 6b): the first hotels keep theirs
+ * while three parts hold every hotel they hold without the lines.
  */
 function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]): ReplyList {
   const first = offers[0]!;
@@ -657,16 +747,32 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
     alike === undefined
       ? partyWords(first.adults, first.childrenAges)
       : `${alikeWords(alike)}, ${roomsNeeded(alike).toLowerCase()}`;
-  const head = [where, party].filter((part) => part !== '').join(', ');
+  const top = [where, party].filter((part) => part !== '').join(', ');
   const airlines = new Map(
     offers.map((offer, at) => [offer.id, airlineOfOffer(input, offer, raws[at]!.tour)]),
   );
   const airline = common([...airlines.values()]);
   const flightClass = common(raws.map((raw) => flightClassWords(raw.flightClass)));
   const flight = [airline, flightClass].filter((part) => part !== undefined).join(', ');
+  // The airline of every hotel under the head (stage 10, part 32a; the blocks of part 32b to come).
+  const head = flight === '' ? top : `${top}\n✈️ ${flight}`;
   // Every hotel of the list on request (stage 10, part 17): one line after the prices.
   const allOnRequest = allHotelsOnRequest(input, offers);
-  const tail = `В стоимость входит: авиаперелёт${flight === '' ? '' : ` (${flight})`}, ${texts.packageShort}. ${texts.priceLine}${allOnRequest ? `\n${ON_REQUEST_ALL_LINE}` : ''}`;
+  // What every hotel includes, the same (stage 10, part 32a): in the tail, before the prices.
+  const allInclude = commonIncludes(
+    offers.map((offer) => offer.id),
+    input.includes,
+  );
+  // The last block (stage 10, part 32b): what all include, the prices, all on request — and the
+  // question alone after a blank line.
+  const tail = [
+    [
+      ...(allInclude === undefined ? [] : [allIncludeLine(allInclude)]),
+      texts.priceLine,
+      ...(allOnRequest ? [ON_REQUEST_ALL_LINE] : []),
+    ].join('\n'),
+    INSTAGRAM_LIST_QUESTION,
+  ].join('\n\n');
   const blockOf = (offer: ListedOffer, withChoice: boolean): string => {
     const stars = offer.stars === null ? '' : ` ${offer.stars}★`;
     const resort = plain(offer.resortName);
@@ -691,27 +797,36 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
       const kids = part.childrenAges.length === 0 ? '' : ` + ${part.childrenAges.length} реб.`;
       return `${ROOM_MARK} ${part.adults} взр.${kids}: ${stay.join(', ')} - ${formatMoney(part.price, part.currency)}`;
     };
+    // The meal and the room of the variant (stage 10, part 32b); of several rooms — a line a room.
+    const stay = [
+      ...(oneMeal ? [mealWords(offer.meal, texts.meals)] : []),
+      ...(room === '' || parts !== undefined ? [] : [`номер ${room}`]),
+    ];
+    // What its tour includes, when the hotels differ in it (stage 10, part 32a).
+    const included = allInclude === undefined ? input.includes?.[offer.id] : undefined;
     return [
-      `${offerLabel(offer.index)} ${hotelNameForAi(offer.hotelName)}${stars}${resort === '' ? '' : ` - ${resortWords(resort, texts)}`}`,
-      [
+      `${offerLabel(offer.index)} ${hotelNameForAi(offer.hotelName)}${stars}`,
+      ...(resort === '' ? [] : [`${PLACE_MARK} ${resortWords(resort, texts)}`]),
+      `${DATE_MARK} ${[
         shortDayOf(offer.checkIn),
         ...timeWords(offer),
         `${offer.nights} ${plural(offer.nights, 'ночь', 'ночи', 'ночей')}`,
-        ...(oneMeal ? [mealWords(offer.meal, texts.meals)] : []),
-        ...(room === '' || parts !== undefined ? [] : [room]),
-        ...(ownAirline === undefined ? [] : [`✈️ ${ownAirline}`]),
-      ].join(', '),
+      ].join(', ')}`,
+      ...(stay.length === 0 ? [] : [`${MEAL_MARK} ${stay.join(', ')}`]),
       ...(parts === undefined ? [] : parts.map(partLine)),
-      ...(told === null ? [] : [told]),
-      ...(beach === null ? [] : [beach]),
-      // Where the tour lands and the hotel on request (stage 10, part 17).
+      ...(ownAirline === undefined ? [] : [`✈️ ${ownAirline}`]),
+      // Where the tour lands (stage 10, part 17), the beach, a family's choice (stage 9, part 6b).
       ...(arrival === undefined ? [] : [arrivalLineText(arrival)]),
+      ...(beach === null ? [] : [beach]),
+      ...(told === null ? [] : [told]),
+      ...(included === undefined ? [] : [includesLine(included)]),
+      // The hotel on request (stage 10, part 17).
       ...(!allOnRequest && input.onRequest?.has(offer.id) === true ? [ON_REQUEST_LINE] : []),
-      [
-        parts === undefined ? listPrice(offer, alike) : roomsTotal(parts.length, offer),
-        ...(rating === undefined ? [] : [`⭐ ${rating.score.toFixed(1).replace('.', ',')}/10`]),
-        ...(link === null ? [] : [link]),
-      ].join(' · '),
+      `${PRICE_MARK} ${parts === undefined ? listPrice(offer, alike) : roomsTotal(parts.length, offer)}`,
+      ...(rating === undefined
+        ? []
+        : [`⭐ ${rating.score.toFixed(1).replace('.', ',')}/10 на Booking`]),
+      ...(link === null ? [] : [`${LINK_MARK} ${link}`]),
     ].join('\n');
   };
   const listed = fitHotels(
@@ -876,9 +991,8 @@ export function offerList(input: OfferListInput): ReplyList | null {
   if (input.channel === 'instagram' && input.offers.length > 0) {
     const offers = [...input.offers].sort((a, b) => a.index - b.index);
     if (input.kind === 'hotels') return { ...instagramHotels(input, offers), ...keyed };
-    // The variants and the dates of one hotel are a line or two each: cut at the lines.
-    const text = offerListText(input);
-    const parts = splitText(text, INSTAGRAM_LIST_PART_MAX_BYTES);
+    // The variants and the dates of one hotel (stage 10, part 32b): cut between them only.
+    const parts = packUnits(listUnits(offerListText(input)));
     return { kind: input.kind, ...keyed, text: parts.join('\n\n'), parts, count: offers.length };
   }
   const text = offerListText(input);

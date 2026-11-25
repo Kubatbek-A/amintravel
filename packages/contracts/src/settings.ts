@@ -561,37 +561,6 @@ const timeOfDayErrors = (text: string): string[] =>
 const timeSetting = (group: SettingGroup, defaultValue: string) =>
   oneTextSetting(group, 'time', defaultValue, { min: 5, max: 5, check: timeOfDayErrors });
 
-/**
- * What a package tour includes besides the flight, the stay and the meal (stage 10, part 11: one
- * setting for the three texts that said it): `list` — the lines of the list of WhatsApp, a line
- * an item; `short` — the one line of the list of Instagram; `model` — what the model is told
- * (`includes`: «авиаперелёт, <model>, проживание»).
- */
-export const PACKAGE_INCLUDES_FIELDS = ['list', 'short', 'model'] as const;
-export type PackageIncludes = Readonly<Record<(typeof PACKAGE_INCLUDES_FIELDS)[number], string>>;
-/** The longest text of a field of the package. */
-export const PACKAGE_INCLUDES_MAX = 300;
-
-function packageIncludesSetting(group: SettingGroup): SettingDefinition<PackageIncludes> {
-  const text = z.string().trim().min(1).max(PACKAGE_INCLUDES_MAX);
-  return {
-    group,
-    schema: z.object({ list: text, short: text, model: text }),
-    // The owner, 2026-10-27 and 2026-10-28: «Состав пакета» of the site — a group transfer, the
-    // medical insurance.
-    default: Object.freeze({
-      list: '🚗 групповой трансфер аэропорт-отель-аэропорт\n➕ медицинская страховка',
-      short: 'трансфер, медицинская страховка',
-      model: 'трансфер аэропорт - отель - аэропорт, медицинская страховка',
-    }),
-    input: {
-      kind: 'texts',
-      fields: [...PACKAGE_INCLUDES_FIELDS],
-      maxLength: PACKAGE_INCLUDES_MAX,
-    },
-  };
-}
-
 /** The words of the meal codes, the agency's (the list of the customer since stage 6, part 5g). */
 const MEAL_WORDS_DEFAULT = `AI: всё включено
 ALL INCLUSIVE: всё включено
@@ -911,8 +880,9 @@ export const SETTINGS = {
     max: 150,
     check: lineErrors,
   }),
-  /** What a package includes: the lines of the list, the line of Instagram, the model's words. */
-  'ai.packageIncludes': packageIncludesSetting('ai'),
+  // `ai.packageIncludes` is gone (stage 10, part 32a; the owner, 2026-11-25: «строку "в стоимость
+  // входит" по умолчанию не отправлять»): what a tour includes is the supplier's package of each
+  // offer; a value stored before is skipped as any unknown key.
   /*
    * The pace of the AI's answer (spec, section 7, step 1): a turn starts once the customer has been
    * silent this long, and a series of messages is answered by one turn.

@@ -590,12 +590,6 @@ function textFieldLabel(settingKey: SettingKey, field: string, t: TFunction): st
       return t('settings.edit.mealWords.words');
     case 'ai.listPriceLine:line':
       return t('settings.edit.listPriceLine.line');
-    case 'ai.packageIncludes:list':
-      return t('settings.edit.packageIncludes.list');
-    case 'ai.packageIncludes:short':
-      return t('settings.edit.packageIncludes.short');
-    case 'ai.packageIncludes:model':
-      return t('settings.edit.packageIncludes.model');
     default:
       return field;
   }

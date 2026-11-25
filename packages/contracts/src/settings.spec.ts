@@ -51,11 +51,6 @@ describe('the settings registry', () => {
       },
       'ai.failuresBeforeHandoff': 2,
       'ai.listPriceLine': { line: '💰 цены актуальны на момент просчёта' },
-      'ai.packageIncludes': {
-        list: '🚗 групповой трансфер аэропорт-отель-аэропорт\n➕ медицинская страховка',
-        short: 'трансфер, медицинская страховка',
-        model: 'трансфер аэропорт - отель - аэропорт, медицинская страховка',
-      },
       'pace.silenceSeconds': 8,
       'pace.seriesMaxSeconds': 40,
       'pace.maxRestarts': 2,
@@ -187,11 +182,6 @@ describe('the settings registry', () => {
       'ai.mealWords': { kind: 'texts', fields: ['words'], maxLength: 1500 },
       'ai.failuresBeforeHandoff': { kind: 'integer', min: 1, max: 10, unit: 'count' },
       'ai.listPriceLine': { kind: 'texts', fields: ['line'], maxLength: 150 },
-      'ai.packageIncludes': {
-        kind: 'texts',
-        fields: ['list', 'short', 'model'],
-        maxLength: 300,
-      },
       'pace.silenceSeconds': { kind: 'integer', min: 0, max: 60, unit: 'seconds' },
       'pace.seriesMaxSeconds': { kind: 'integer', min: 5, max: 300, unit: 'seconds' },
       'pace.maxRestarts': { kind: 'integer', min: 0, max: 5, unit: 'count' },

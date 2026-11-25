@@ -5,7 +5,12 @@ import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { MessageSender, ORDER_WAIT_MS, type PaceSource } from '../src/channels/message-sender.js';
 import { OutgoingMessages } from '../src/channels/outgoing-messages.js';
-import { paceOfSettings, SEND_PACE, type SendPace } from '../src/channels/send-pace.js';
+import {
+  LIST_PART_GAP_MS,
+  paceOfSettings,
+  SEND_PACE,
+  type SendPace,
+} from '../src/channels/send-pace.js';
 import { loadConfig } from '../src/config/config.js';
 import { ContactPolicy } from '../src/conversations/contact-policy.js';
 import { ConversationModes } from '../src/conversations/conversation-modes.js';
@@ -200,6 +205,40 @@ describe('the pace and the order of sending (message.send)', () => {
     expect((await startsOf(second)).at(-1)).toBe(
       (await messageOf(first)).occurredAt.getTime() + 60_000,
     );
+  });
+
+  it('sends a part of a list after the short pause of a list, without typing, and keeps it a part when it waits (stage 10, part 32b)', async () => {
+    const phone = numberOf();
+    const conversationId = await conversationWith(phone);
+    // A pause of a minute and typing of three seconds for any other message.
+    const pace: SendPace = { ...TYPING, gapMs: 60_000 };
+    const first = await reply(phone, conversationId);
+    await sender([phone], pace).send(first, false);
+    await typingOver(first);
+    await sender([phone], pace).send(first, false);
+    expect(channel.sent.map((message) => message.messageId)).toEqual([first]);
+    // The first went out a moment after now: the part waits 1.5 s after it, not a minute.
+    const goneAt = new Date(Date.now() + 10_000);
+    await db.update(messages).set({ occurredAt: goneAt }).where(eq(messages.id, first));
+    const part = await reply(phone, conversationId, 'ai', '№2 Blue Sea Hotel 3★\n💰 1 450 USD');
+
+    await sender([phone], pace).send(part, false, false, undefined, 0, true);
+
+    expect(channel.sent.map((message) => message.messageId)).toEqual([first]);
+    expect((await startsOf(part)).at(-1)).toBe(goneAt.getTime() + LIST_PART_GAP_MS);
+    const marks = await db.execute<{ part: string | null }>(
+      sql`SELECT data ->> 'listPart' AS part FROM pgboss.job WHERE name = 'message.send' AND data ->> 'messageId' = ${part} ORDER BY start_after`,
+    );
+    expect(marks.rows.map((row) => row.part)).toEqual([null, 'true']);
+
+    // Its time come: it goes at once, never typed.
+    await db
+      .update(messages)
+      .set({ occurredAt: new Date(Date.now() - 2_000) })
+      .where(eq(messages.id, first));
+    await sender([phone], pace).send(part, false, false, undefined, 0, true);
+    expect(channel.sent.map((message) => message.messageId)).toEqual([first, part]);
+    expect(channel.prepared.map((message) => message.messageId)).toEqual([first]);
   });
 
   it('shows typing for as long as the settings say', async () => {
