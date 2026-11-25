@@ -57,6 +57,9 @@ interface SearchSettings {
   'search.supplierConcurrency': number;
   'search.priorityPlaces': number;
   'search.studyHotels': number;
+  /** Stage 10, part 31: these tests were written for windows of a week and every supplier. */
+  'search.windowDays': number;
+  'search.countrySuppliers': { main: string; countries: string };
   'business.kgsRates': KgsRates;
   /** Stage 10, part 12: the agency's names of the directions; none — absent (its default). */
   'search.directionNames'?: { names: string };
@@ -67,6 +70,8 @@ const DEFAULTS: SearchSettings = {
   'search.supplierConcurrency': 2,
   'search.priorityPlaces': 4,
   'search.studyHotels': 0,
+  'search.windowDays': 7,
+  'search.countrySuppliers': { main: '', countries: '' },
   'business.kgsRates': { USD: 87.5 },
 };
 
