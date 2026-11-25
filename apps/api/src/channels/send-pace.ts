@@ -90,6 +90,26 @@ export function paceOfSettings(settings: Pick<SettingsService, 'get'>): () => Pr
 export const INSTAGRAM_MIN_GAP_MS = 2_000;
 
 /**
+ * The pause before a part of a list after its first (stage 10, part 32b: the dialogue of 25.11 —
+ * each part waited the pause of a message and typed itself whole, 13-24 s, the list took a minute).
+ */
+export const LIST_PART_GAP_MS = 1_500;
+
+/**
+ * The pace of a part of a list after its first (stage 10, part 32b): the limits of the number and
+ * of the contact as they are, the pause LIST_PART_GAP_MS without a random part, no typing — the
+ * customer saw the list come. Instagram's two seconds stay (paceOfChannel).
+ */
+export function listPartPace(pace: SendPace): SendPace {
+  return {
+    perMinute: pace.perMinute,
+    perContactHour: pace.perContactHour,
+    gapMs: LIST_PART_GAP_MS,
+    gapJitterMs: 0,
+  };
+}
+
+/**
  * The pace of a channel (stage 9, part 3): Instagram keeps INSTAGRAM_MIN_GAP_MS between two
  * messages of a conversation whatever the settings say — the parts of a list went back to back and
  * ran into its limit (code 4).

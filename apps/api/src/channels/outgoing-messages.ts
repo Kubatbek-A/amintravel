@@ -268,7 +268,8 @@ export class OutgoingMessages {
     typingSince: Date | undefined,
   ): Promise<void> {
     // Instagram's list in parts (stage 9, part 3): a message each, in order — MessageSender keeps
-    // the order and the pace the pause between them; only the first goes right after the reply.
+    // the order and the pace the pause between them; only the first goes right after the reply,
+    // the others after the short pause of a list (`listPart`, stage 10, part 32b).
     for (const [at, text] of (list.parts ?? [list.text]).entries()) {
       const [message] = await tx
         .insert(messages)
@@ -293,6 +294,8 @@ export class OutgoingMessages {
           ...(typingSince === undefined || at > 0
             ? {}
             : { typingSince: typingSince.toISOString() }),
+          // The parts after the first (stage 10, part 32b): the short pause of a list.
+          ...(at > 0 ? { listPart: true } : {}),
         },
         { tx },
       );

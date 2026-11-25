@@ -155,6 +155,11 @@ export interface MessageSendJob {
    * the next wait is RATE_LIMIT_WAITS_MS of it; after the last the message fails.
    */
   rateLimitWaits?: number;
+  /**
+   * A part of a list after its first (stage 10, part 32b): it goes after the short pause of a list
+   * (listPartPace), without typing.
+   */
+  listPart?: boolean;
 }
 export interface MediaFetchJob {
   /** `attachments.id`. */

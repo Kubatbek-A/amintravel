@@ -20,7 +20,17 @@ import {
   type OutgoingMessage,
 } from './channel-gateway.js';
 import { type HoldReason, holdOf, restrictChannel } from './channel-watch.js';
-import { nextSendAt, paceLockName, paceOfChannel, type SendPace, typingTime } from './send-pace.js';
+import {
+  listPartPace,
+  nextSendAt,
+  paceLockName,
+  paceOfChannel,
+  type SendPace,
+  typingTime,
+} from './send-pace.js';
+
+/** What a job of a part of a list after its first carries on (stage 10, part 32b). */
+const listPartOf = (listPart: boolean): { listPart?: true } => (listPart ? { listPart: true } : {});
 
 /**
  * The longest the calls to the channel of one job take, together (a new id, typing, a send): within
@@ -172,7 +182,8 @@ export class MessageSender {
    * `lastAttempt`: no retry follows a failure of this one. `guard`: the job the end of a lease
    * left in the queue — it never sends, it only fails a message whose attempt ended without a word.
    * `typingSince`: an AI reply whose turn showed "typing…" since then (stage 4, part 4) — the first
-   * claim types only what is left of the typing time.
+   * claim types only what is left of the typing time. `listPart`: a part of a list after its first
+   * (stage 10, part 32b) — the short pause of a list, no typing (listPartPace).
    */
   async send(
     messageId: string,
@@ -180,6 +191,7 @@ export class MessageSender {
     guard = false,
     typingSince?: Date,
     rateLimitWaits = 0,
+    listPart = false,
   ): Promise<void> {
     const [message] = await this.db
       .select({
@@ -213,10 +225,9 @@ export class MessageSender {
       throw new TerminalJobError(new Error(`the channel ${message.channel} has no gateway`));
     }
     // Read before the claim, not inside its transaction: the settings come from the cache.
-    const pace = paceOfChannel(
-      message.channel,
-      typeof this.pace === 'function' ? await this.pace() : this.pace,
-    );
+    const settled = typeof this.pace === 'function' ? await this.pace() : this.pace;
+    // A part of a list after its first (stage 10, part 32b): the short pause, no typing.
+    const pace = paceOfChannel(message.channel, listPart ? listPartPace(settled) : settled);
     const deadline = AbortSignal.timeout(CHANNEL_CALL_TIMEOUT_MS);
     if (message.externalId === null) {
       try {
@@ -228,7 +239,7 @@ export class MessageSender {
     }
 
     const claim = await withoutCustomerData('claim a message', () =>
-      withTransaction(this.pool, (tx) => this.#claim(tx, messageId, pace, typingSince)),
+      withTransaction(this.pool, (tx) => this.#claim(tx, messageId, pace, typingSince, listPart)),
     );
     if ('skip' in claim) {
       // An unknown outcome is a failure the manager must see: it is logged as `#fail` logs one.
@@ -278,7 +289,7 @@ export class MessageSender {
         await this.#release(messageId);
         await this.queue.enqueue(
           messageSendQueue,
-          { messageId, rateLimitWaits: rateLimitWaits + 1 },
+          { messageId, rateLimitWaits: rateLimitWaits + 1, ...listPartOf(listPart) },
           { startAfter: at },
         );
         this.logger.warn(
@@ -343,6 +354,7 @@ export class MessageSender {
     messageId: string,
     pace: SendPace,
     typingSince: Date | undefined,
+    listPart: boolean,
   ): Promise<Claim> {
     const [owner] = await tx
       .select({ conversationId: messages.conversationId })
@@ -426,7 +438,12 @@ export class MessageSender {
     if (message.sendingUntil !== null) {
       if (message.sendingUntil.getTime() > now.getTime()) {
         // Another attempt is sending it: this one looks again once that one's lease is over.
-        return this.#deferTo(tx, messageId, new Date(message.sendingUntil.getTime() + 1_000));
+        return this.#deferTo(
+          tx,
+          messageId,
+          new Date(message.sendingUntil.getTime() + 1_000),
+          listPart,
+        );
       }
       // An attempt took the lease and never said how it ended: the channel may have the message.
       await tx
@@ -506,7 +523,7 @@ export class MessageSender {
         const paceAt = await nextSendAt(tx, owner.conversationId, pace, now);
         const wait = orderWait(now.getTime() - message.createdAt.getTime());
         const at = Math.max(now.getTime() + wait, paceAt?.getTime() ?? 0);
-        return this.#deferTo(tx, messageId, new Date(at));
+        return this.#deferTo(tx, messageId, new Date(at), listPart);
       }
       // One claim of the channel reads and takes the pace at a time, whichever worker runs it:
       // otherwise two would both find the minute free and go out together.
@@ -515,7 +532,7 @@ export class MessageSender {
       );
       const paced = new Date();
       const deferred = await nextSendAt(tx, owner.conversationId, pace, paced);
-      if (deferred !== null) return this.#deferTo(tx, messageId, deferred);
+      if (deferred !== null) return this.#deferTo(tx, messageId, deferred, listPart);
       // An AI reply: the customer saw "typing…" while its turn ran (stage 4, part 4) — only the rest.
       const typed = typingSince === undefined ? 0 : paced.getTime() - typingSince.getTime();
       const typing = Math.max(0, typingTime(outgoing.text, pace) - Math.max(0, typed));
@@ -533,7 +550,7 @@ export class MessageSender {
       typeFirst = typing > 0 && typingSince === undefined;
     } else if (message.typingUntil.getTime() - now.getTime() > WAIT_TOLERANCE_MS) {
       // A job that came before the typing is over (a retry, the guard): it waits for its time.
-      return this.#deferTo(tx, messageId, message.typingUntil);
+      return this.#deferTo(tx, messageId, message.typingUntil, listPart);
     }
     const leaseEnd = new Date(now.getTime() + SEND_LEASE_MS);
     // The time of the message is when it goes out: the conversation shows it there, and the pace
@@ -556,8 +573,13 @@ export class MessageSender {
     return { send: outgoing, typeFirst };
   }
 
-  async #deferTo(tx: Tx, messageId: string, at: Date): Promise<Claim> {
-    await this.queue.enqueue(messageSendQueue, { messageId }, { tx, startAfter: at });
+  /** The message's job again at `at`; a part of a list stays one (stage 10, part 32b). */
+  async #deferTo(tx: Tx, messageId: string, at: Date, listPart: boolean): Promise<Claim> {
+    await this.queue.enqueue(
+      messageSendQueue,
+      { messageId, ...listPartOf(listPart) },
+      { tx, startAfter: at },
+    );
     return { deferred: at };
   }
 
