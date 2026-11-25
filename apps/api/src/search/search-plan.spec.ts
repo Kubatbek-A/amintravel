@@ -2,6 +2,8 @@ import type { SearchQuery } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   addDays,
+  AGENCY_WINDOW_DAYS,
+  agencyGroups,
   canSpanNewYear,
   dateIn,
   narrowRange,
@@ -13,6 +15,8 @@ import {
   SEARCH_TIME_ZONE,
   spansNewYear,
   splitDates,
+  splitWindows,
+  WINDOWS_PER_SLOT,
 } from './search-plan.js';
 
 const QUERY: SearchQuery = {
@@ -253,6 +257,82 @@ describe('planRequests', () => {
 
   it('asks nobody without suppliers', () => {
     expect(planRequests(week, 0, 6, 10)).toEqual({ windows: 0, suppliers: 0, spare: 6 });
+  });
+
+  it('asks the AI a request a day while the limit and the slots allow (stage 10, part 31)', () => {
+    const january = { from: '2027-01-01', to: '2027-01-31' };
+    expect(WINDOWS_PER_SLOT).toBe(4);
+    // The defaults: 80 requests, 8 at a time, a day a request — every day of the month.
+    expect(planRequests(january, 1, 80, 8, 1, WINDOWS_PER_SLOT)).toEqual({
+      windows: 31,
+      suppliers: 1,
+      spare: 49,
+    });
+    expect(planRequests(january, 2, 80, 8, 1, WINDOWS_PER_SLOT)).toEqual({
+      windows: 31,
+      suppliers: 2,
+      spare: 18,
+    });
+    // Fewer slots or requests: longer windows, never a queue longer than four a slot.
+    expect(planRequests(january, 1, 80, 2, 1, WINDOWS_PER_SLOT).windows).toBe(8);
+    expect(planRequests(january, 2, 30, 8, 1, WINDOWS_PER_SLOT).windows).toBe(15);
+    // Two days a request: 16 windows.
+    expect(planRequests(january, 1, 80, 8, 2, WINDOWS_PER_SLOT).windows).toBe(16);
+    // The panel's windows of a week, as before.
+    expect(planRequests(january, 1, 80, 8)).toEqual({ windows: 5, suppliers: 1, spare: 75 });
+  });
+});
+
+describe('splitWindows (stage 10, part 31)', () => {
+  const eve = { from: '2026-12-24', to: '2026-12-31' };
+  const before = { from: '2026-12-20', to: '2026-12-23' };
+
+  it('splits each window into windows of the days asked while there is room', () => {
+    expect(splitWindows([eve], 1, 32)).toHaveLength(8);
+    expect(splitWindows([eve], 1, 32)[7]).toEqual({ from: '2026-12-31', to: '2026-12-31' });
+    expect(splitWindows([before, eve], 3, 32)).toEqual([
+      { from: '2026-12-20', to: '2026-12-21' },
+      { from: '2026-12-22', to: '2026-12-23' },
+      { from: '2026-12-24', to: '2026-12-26' },
+      { from: '2026-12-27', to: '2026-12-29' },
+      { from: '2026-12-30', to: '2026-12-31' },
+    ]);
+  });
+
+  it('shares the room by the days of the windows when it is short, each window one at least', () => {
+    expect(splitWindows([eve], 1, 4)).toEqual([
+      { from: '2026-12-24', to: '2026-12-25' },
+      { from: '2026-12-26', to: '2026-12-27' },
+      { from: '2026-12-28', to: '2026-12-29' },
+      { from: '2026-12-30', to: '2026-12-31' },
+    ]);
+    const shared = splitWindows([before, eve], 1, 6);
+    expect(shared).toHaveLength(6);
+    expect(shared.filter((one) => one.to <= before.to)).toHaveLength(2);
+    expect(splitWindows([before, eve], 1, 1)).toEqual([before, eve]);
+  });
+});
+
+describe('agencyGroups (stage 10, part 31)', () => {
+  const day = (date: string) => ({ from: date, to: date });
+
+  it('groups the days that follow each other into weeks', () => {
+    expect(AGENCY_WINDOW_DAYS).toBe(7);
+    const days = Array.from({ length: 10 }, (_, at) => day(addDays('2027-01-01', at)));
+    expect(agencyGroups(days)).toEqual([days.slice(0, 7), days.slice(7)]);
+  });
+
+  it('keeps a window of a week or longer, and a window after a gap, a group of its own', () => {
+    const weeks = [
+      { from: '2027-01-01', to: '2027-01-08' },
+      { from: '2027-01-09', to: '2027-01-15' },
+    ];
+    expect(agencyGroups(weeks)).toEqual([[weeks[0]], [weeks[1]]]);
+    expect(agencyGroups([day('2027-01-01'), day('2027-01-03')])).toEqual([
+      [day('2027-01-01')],
+      [day('2027-01-03')],
+    ]);
+    expect(agencyGroups([])).toEqual([]);
   });
 });
 

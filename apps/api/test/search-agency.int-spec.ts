@@ -41,6 +41,9 @@ interface SearchSettings {
   'search.supplierConcurrency': number;
   'search.priorityPlaces': number;
   'search.studyHotels': number;
+  /** Stage 10, part 31: these tests were written for windows of a week and every supplier. */
+  'search.windowDays': number;
+  'search.countrySuppliers': { main: string; countries: string };
   'business.kgsRates': KgsRates;
 }
 const DEFAULTS: SearchSettings = {
@@ -49,6 +52,8 @@ const DEFAULTS: SearchSettings = {
   'search.supplierConcurrency': 2,
   'search.priorityPlaces': 20,
   'search.studyHotels': 0,
+  'search.windowDays': 7,
+  'search.countrySuppliers': { main: '', countries: '' },
   'business.kgsRates': { USD: 87.5 },
 };
 

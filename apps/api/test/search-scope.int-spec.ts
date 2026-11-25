@@ -48,6 +48,9 @@ interface SearchSettings {
   'search.supplierConcurrency': number;
   'search.priorityPlaces': number;
   'search.studyHotels': number;
+  /** Stage 10, part 31: these tests were written for windows of a week and every supplier. */
+  'search.windowDays': number;
+  'search.countrySuppliers': { main: string; countries: string };
   'search.defaultMeals': SettingValue<'search.defaultMeals'>;
   'search.noDirectionCountries': SettingValue<'search.noDirectionCountries'>;
   'business.kgsRates': KgsRates;
@@ -58,6 +61,8 @@ const DEFAULTS: SearchSettings = {
   'search.supplierConcurrency': 2,
   'search.priorityPlaces': 20,
   'search.studyHotels': 12,
+  'search.windowDays': 7,
+  'search.countrySuppliers': { main: '', countries: '' },
   'search.defaultMeals': {
     rules: 'Турция (Алания, Анталия, Белек, Кемер, Сиде): всё включено и выше',
   },

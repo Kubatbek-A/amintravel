@@ -46,6 +46,7 @@ import {
   NO_DESTINATIONS,
 } from '../destinations/destination-calendar.js';
 import { isStopped, type StopList, stopList } from '../destinations/stopped-destinations.js';
+import { isRegularOffer } from '../search/flight-kind.js';
 import { HotelLinkSearch, NO_LINK_SEARCH } from '../hotels/hotel-link-search.js';
 import { type HotelRating, HotelLinks, NO_HOTEL_LINKS } from '../hotels/hotel-links.js';
 import { matchRoom } from '../hotels/room-match.js';
@@ -1517,6 +1518,8 @@ function candidateView(
     airline: airlineOf(raw.tour) ?? null,
     guest_rating: ratingWords(data.rating),
     block_package: raw.tour === undefined ? false : isBlockTour(raw.tour),
+    // A scheduled flight: no charter of the hotel on the customer's dates (stage 10, part 31).
+    ...(isRegularOffer(offer.raw) ? { regular_flight: true } : {}),
     ...(offer.instantConfirmation === true ? { instant_confirmation: true } : {}),
     room_choice:
       choice === null
@@ -2220,6 +2223,8 @@ export class AiTools {
           guest_rating: ratingWords(ratings.get(offer.id)),
           // A package on a block of seats of the operator (stage 9, part 1): advised first.
           block_package: tour === undefined ? false : isBlockTour(tour),
+          // A scheduled flight: no charter of the hotel on the customer's dates (stage 10, part 31).
+          ...(isRegularOffer(offer.raw) ? { regular_flight: true } : {}),
           // The variant of the hotel chosen for a family (stage 9, part 6), and the line the
           // customer's list has under it (part 6b).
           room_choice: choiceForAi(choices[offer.id], choiceLineOf(offer), offer),

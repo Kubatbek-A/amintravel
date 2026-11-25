@@ -460,7 +460,7 @@ describe('the tables of the AI and the leads', () => {
               'system.agency': 1,
               'system.role': 4,
               // 0066 (stage 10, part 27): the sales' tenth.
-              'system.sales': 10,
+              'system.sales': 11,
               // 0068 (stage 10, part 30): Kyrgyz, the handoff and the time.
               'system.handoff': 3,
               'system.style': 4,

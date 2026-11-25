@@ -163,7 +163,12 @@ describe('the tools of the AI', () => {
     moduleRef = await createWorkerTestModule({
       imports: [SearchCoreModule, AiModule],
       env: { SUPPLIER_1_BASE_URL: kompas.baseUrl, SUPPLIER_1_API_TOKEN: KOMPAS_TOKEN },
-      settings: { 'search.cacheMinutes': 0, 'business.kgsRates': { USD: 87.5 } },
+      // Stage 10, part 31: the search of these tests asks windows of a week, as written.
+      settings: {
+        'search.cacheMinutes': 0,
+        'business.kgsRates': { USD: 87.5 },
+        'search.windowDays': 7,
+      },
     });
     db = moduleRef.get<Db>(DATABASE);
     const rows = await db.select().from(suppliers);

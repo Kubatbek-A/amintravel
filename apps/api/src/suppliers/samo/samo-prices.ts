@@ -230,6 +230,12 @@ export const PriceSchema = z.object({
   momentConfirm: extraFlag,
   bron: extraFlag,
   spo: extra(z.string().trim()),
+  /**
+   * `Y` — the flight of the price is a scheduled one (stage 10, part 31; not in the reference: live
+   * at Kompas and Crystal Bay on 2026-11-25 — `Y` on every price of the tours «… GDS», `N` on those
+   * «… block», «… Charter», «Bishkek Phu Quoc»).
+   */
+  freightExternal: extra(z.string().trim()),
 });
 export type SamoPrice = z.output<typeof PriceSchema>;
 
@@ -414,6 +420,9 @@ export function toSupplierOffer(price: SamoPrice, context: SamoPriceContext): Su
   // `bron` (can be booked) is kept, not acted on: every price of the live answers of Kompas has
   // `true`, so what an operator's "no" would mean for a price the search shows is still unseen.
   if (price.bron !== undefined) details['bookable'] = price.bron;
+  // A scheduled flight or not (stage 10, part 31): only `Y` and `N` say it.
+  const external = price.freightExternal?.toUpperCase();
+  if (external === 'Y' || external === 'N') details['regularFlight'] = external === 'Y';
   // What a manager reads in the card of the tour (stage 4, part 7); the AI is not given these.
   if (price.hnights !== undefined) details['hotelNights'] = price.hnights;
   if (price.hotelUrl !== undefined) details['hotelUrl'] = price.hotelUrl;

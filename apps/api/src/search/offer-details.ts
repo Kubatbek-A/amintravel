@@ -60,6 +60,8 @@ const RawSchema = z.object({
   hotelUrl: link,
   tourUrl: link,
   bookable: said(z.boolean()),
+  /** The flight is a scheduled one (`freightExternal`, stage 10, part 31: flight-kind.ts). */
+  regularFlight: said(z.boolean()),
 });
 
 /**

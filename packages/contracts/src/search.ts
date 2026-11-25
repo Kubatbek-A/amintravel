@@ -191,9 +191,10 @@ export type SearchSupplierOutcome = (typeof SEARCH_SUPPLIER_OUTCOMES)[number];
 /**
  * Why a supplier was not asked: `resorts` — none of the resorts, `meals` — none of the meal groups
  * of the request are in its catalog; `request_cap` — the limit of requests per search was smaller
- * than the number of suppliers.
+ * than the number of suppliers; `other_supplier` — the AI's search: the main supplier of the
+ * country (`search.countrySuppliers`, stage 10, part 31) has offers, the others are not asked.
  */
-export const SEARCH_SKIP_REASONS = ['resorts', 'meals', 'request_cap'] as const;
+export const SEARCH_SKIP_REASONS = ['resorts', 'meals', 'request_cap', 'other_supplier'] as const;
 export type SearchSkipReason = (typeof SEARCH_SKIP_REASONS)[number];
 
 export const SearchSupplierStatusSchema = z.object({

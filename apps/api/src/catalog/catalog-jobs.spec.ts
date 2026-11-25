@@ -7,7 +7,7 @@ import type { CatalogSyncJob } from '../queue/queues.js';
 import type { SettingsService } from '../settings/settings.service.js';
 import type { SupplierState, SuppliersService } from '../suppliers/suppliers.service.js';
 import type { TravelSupplier } from '../suppliers/travel-supplier.js';
-import { CatalogJobs } from './catalog-jobs.js';
+import { CATALOG_SYNC_AT_A_TIME, CatalogJobs } from './catalog-jobs.js';
 import type { CatalogSync } from './catalog-sync.js';
 
 const SUPPLIER: SupplierState = {
@@ -20,36 +20,48 @@ const SUPPLIER: SupplierState = {
   configured: true,
 };
 
+/** A sync run by CatalogJobs whose setting of the requests at a time is `concurrency`. */
+async function syncWith(concurrency: number) {
+  const adapter = { capabilities: new Set(['reference', 'hotels']) } as unknown as TravelSupplier;
+  const syncs: unknown[][] = [];
+  const asked: SettingKey[] = [];
+  const jobs = new CatalogJobs(
+    {} as QueueService,
+    {
+      findById: () => Promise.resolve(SUPPLIER),
+      adapterFor: () => adapter,
+    } as unknown as SuppliersService,
+    {
+      sync: (...args: unknown[]) => {
+        syncs.push(args);
+        return Promise.resolve();
+      },
+    } as unknown as CatalogSync,
+    {
+      get: (key: SettingKey) => {
+        asked.push(key);
+        return Promise.resolve(concurrency);
+      },
+    } as unknown as SettingsService,
+    { info: () => undefined, warn: () => undefined } as unknown as PinoLogger,
+  );
+  const { signal } = new AbortController();
+  await jobs.runSync({ data: { supplierId: SUPPLIER.id }, signal } as Job<CatalogSyncJob>);
+  return { adapter, syncs, asked, signal };
+}
+
 describe('CatalogJobs', () => {
   it('runs a sync with as many requests at a time as the setting allows', async () => {
-    const adapter = { capabilities: new Set(['reference', 'hotels']) } as unknown as TravelSupplier;
-    const syncs: unknown[][] = [];
-    const asked: SettingKey[] = [];
-    const jobs = new CatalogJobs(
-      {} as QueueService,
-      {
-        findById: () => Promise.resolve(SUPPLIER),
-        adapterFor: () => adapter,
-      } as unknown as SuppliersService,
-      {
-        sync: (...args: unknown[]) => {
-          syncs.push(args);
-          return Promise.resolve();
-        },
-      } as unknown as CatalogSync,
-      {
-        get: (key: SettingKey) => {
-          asked.push(key);
-          return Promise.resolve(1);
-        },
-      } as unknown as SettingsService,
-      { info: () => undefined, warn: () => undefined } as unknown as PinoLogger,
-    );
-    const { signal } = new AbortController();
-
-    await jobs.runSync({ data: { supplierId: SUPPLIER.id }, signal } as Job<CatalogSyncJob>);
+    const { adapter, syncs, asked, signal } = await syncWith(1);
 
     expect(asked).toEqual(['search.supplierConcurrency']);
     expect(syncs).toEqual([[SUPPLIER, adapter, signal, 1]]);
+  });
+
+  it('keeps the sync of the night at two requests at a time when the search takes more (stage 10, part 31)', async () => {
+    const { adapter, syncs, signal } = await syncWith(8);
+
+    expect(CATALOG_SYNC_AT_A_TIME).toBe(2);
+    expect(syncs).toEqual([[SUPPLIER, adapter, signal, 2]]);
   });
 });

@@ -137,3 +137,59 @@ export function parseDirectionNames(text: string): { names: DirectionName[]; err
   if (names.length > DIRECTION_NAMES_MAX) errors.push(`Не больше ${DIRECTION_NAMES_MAX} пар`);
   return { names, errors };
 }
+
+/** A country and its main supplier (`search.countrySuppliers`, stage 10, part 31). */
+export interface CountrySupplier {
+  readonly country: string;
+  readonly supplier: string;
+}
+/** The countries of the exceptions at most, and the longest name of a country or a supplier. */
+export const COUNTRY_SUPPLIERS_MAX = 50;
+export const COUNTRY_SUPPLIER_NAME_MAX = 60;
+
+/**
+ * The exceptions of `search.countrySuppliers` (stage 10, part 31) — a line «Страна: поставщик», the
+ * countries of one supplier by commas («Камбоджа, Лаос: Kompas») — and what is wrong in them; a
+ * country once (without regard to case).
+ */
+export function parseCountrySuppliers(text: string): {
+  rules: CountrySupplier[];
+  errors: string[];
+} {
+  const rules: CountrySupplier[] = [];
+  const errors: string[] = [];
+  const seen = new Map<string, number>();
+  for (const { line, at } of textLines(text)) {
+    const fail = (why: string) => errors.push(`Строка ${at}: ${why}`);
+    const colon = line.indexOf(':');
+    if (colon < 0) {
+      fail('нет двоеточия — пишите «Страна: поставщик», например «Вьетнам: Crystal Bay»');
+      continue;
+    }
+    const supplier = line.slice(colon + 1).trim();
+    const countries = line
+      .slice(0, colon)
+      .split(',')
+      .map((one) => one.trim());
+    if (supplier === '' || countries.some((one) => one === '')) {
+      fail('нужны страна и поставщик через двоеточие: «Страна: поставщик»');
+      continue;
+    }
+    if ([supplier, ...countries].some((one) => one.length > COUNTRY_SUPPLIER_NAME_MAX)) {
+      fail(`название длиннее ${COUNTRY_SUPPLIER_NAME_MAX} символов`);
+      continue;
+    }
+    for (const country of countries) {
+      const key = country.toLowerCase();
+      const before = seen.get(key);
+      if (before !== undefined) {
+        fail(`«${country}» уже есть в строке ${before}`);
+        continue;
+      }
+      seen.set(key, at);
+      rules.push({ country, supplier });
+    }
+  }
+  if (rules.length > COUNTRY_SUPPLIERS_MAX) errors.push(`Не больше ${COUNTRY_SUPPLIERS_MAX} стран`);
+  return { rules, errors };
+}

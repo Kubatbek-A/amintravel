@@ -126,6 +126,20 @@ export const SALES_DATES_AIRLINE = `Даты и авиакомпания спи�
  * replacement] - 2-3 cheapest other dates of `cheapest_dates`, the rest without a list, every date
  * only when the customer asks. The texts of the migration, word for word (prompt-additions.spec.ts).
  */
+/**
+ * The block migration 0069 adds to the end of the active `system.sales` (stage 10, part 31 — the
+ * agency, 2026-11-25: «Лучше отправлять чартерные рейсы, а не регулярные»; the owner: a scheduled
+ * flight only when there is no charter): the code lists charters first, a variant on a scheduled
+ * flight has `regular_flight: true`, the model says so and that the manager confirms the flight; a
+ * customer asking a scheduled flight or an airline not in the list — the manager. Only when the text
+ * has not its first line. The text of the migration, word for word (prompt-additions-charter.spec.ts).
+ */
+export const SALES_CHARTER = `Чартер и регулярный рейс (дополнение к правилам выше).
+- Список уже собран так, что чартерные рейсы и готовые пакеты идут раньше регулярных: у отеля с чартером на даты клиента регулярного варианта в списке нет.
+- Вариант с regular_flight: true летит регулярным рейсом: чартера у этого отеля на эти даты нет.
+- О таком варианте прямо скажи клиенту, что перелёт регулярным рейсом, а точный рейс и время подтвердит менеджер.
+- Клиент просит конкретную авиакомпанию или именно регулярный рейс, а в списке такого нет - скажи, что такой перелёт подберёт менеджер, и предложи передать запрос менеджеру.`;
+
 export const SALES_DATES_SHORT: readonly [string, string] = [
   '- Список на одну дату, а в dates есть другие - назови дату списка и одной строкой другие даты из dates с ценой «от».',
   '- Список на одну дату, а в dates есть другие - назови дату списка и 2-3 другие самые дешёвые даты из cheapest_dates с ценой «от».\n- Остальные даты не перечисляй: скажи «есть и другие даты января», а все даты называй, только если клиент попросит.',

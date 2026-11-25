@@ -671,10 +671,14 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
         { check_in: '2026-12-12', price: '1 499 USD' },
       ],
       offers: [
-        { offer: '№1', block_package: false },
+        // Stage 10, part 31: «GDS» in the name of the tour — a scheduled flight.
+        { offer: '№1', block_package: false, regular_flight: true },
         { offer: '№2', block_package: true },
       ],
     });
+    expect((result.output['offers'] as Record<string, unknown>[])[1]).not.toHaveProperty(
+      'regular_flight',
+    );
     const description = JSON.stringify(
       tools.definitions.find((one) => one.name === 'search_tours'),
     );
