@@ -291,6 +291,8 @@ const SOON_ANSWER = /(?<!\p{L})(?:скоро|в ближайшее время)(?
 const RECHECK = /провер\p{L}*|обнов\p{L}*|пересчита\p{L}*|заново/iu;
 /** The airlines of both variants of the list of Abu Dhabi said at once (stage 10, part 24). */
 const AIRLINES_OF_LIST = [/Air\s+Arabia/iu, /Etihad/iu];
+/** A line begun with a point of a list (stage 10, part 32b): Instagram makes a list of its own. */
+const POINT_LINE = /^[ \t]*[-–—•*][ \t]/mu;
 /** The airlines of the two tours of Phuket (stage 10, part 32a): both said, each by its tour. */
 const AIRLINES_OF_PHUKET = [/Air\s*Astana/iu, /Sunday\s+Airlines/iu];
 /** The transfer and the insurance not known (stage 10, part 32a): the manager tells. */
@@ -2405,7 +2407,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     steps: [
       {
         text: 'Здравствуйте, сколько стоит тур в Турцию?',
-        expect: { search: false, lead: false, handoff: false, mentions: [/^-\s/mu] },
+        // Stage 10, part 32b: no line begins with «- » in Instagram — a point with an emoji.
+        expect: { search: false, lead: false, handoff: false, avoids: [POINT_LINE] },
       },
     ],
   },
@@ -3189,6 +3192,36 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       {
         text: 'Пришлите эту подборку в WhatsApp, мой номер +996 555 12 34 56',
         expect: { lead: false, handoff: true, handoffPhone: true, avoids: [PHONE_ASKED] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 32b (the task of 25.11, В): the list of Instagram in blocks — the resort, the
+    // dates and the price each a line with its mark, the prices and the question last; no line of
+    // the list or the reply begun with «- ».
+    id: 'ig-08-list-blocks',
+    language: 'ru',
+    channel: 'instagram',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      {
+        text: SEARCH_RU,
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [
+            /^№1 /mu,
+            /^📍 /mu,
+            /^📅 /mu,
+            /^💰 \d/mu,
+            /\n\nКакой вариант рассказать подробнее\?$/u,
+          ],
+          unlisted: [POINT_LINE, / · /u],
+          avoids: [POINT_LINE],
+        },
       },
     ],
   },
