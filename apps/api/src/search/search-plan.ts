@@ -16,6 +16,21 @@ import { daysBetween, type SearchQuery } from '@amin/contracts';
  */
 export const SEARCH_WINDOW_DAYS = 7;
 
+/**
+ * The windows of the AI's search a slot of a supplier serves one after another at most (stage 10,
+ * part 31): a request waiting for a slot spends its own time limit (`search.supplierTimeoutSeconds`,
+ * 15 s) waiting. Measured at Kompas on 2026-11-25: 31 requests of one day, 8 at a time, in 9.9 s,
+ * each 1.2–5.4 s — four a slot end within the limit.
+ */
+export const WINDOWS_PER_SLOT = 4;
+
+/**
+ * The days of departure of one request of the agency's hotels of the AI's search at most (stage 10,
+ * part 31: agencyGroups): 77 hotels of Thailand at Kompas over a month answered for 9 days (a
+ * supplier answers with the first days of a window only), so a week of them fits.
+ */
+export const AGENCY_WINDOW_DAYS = 7;
+
 /** The managers' and the customers' time zone: "today" is today in Bishkek. */
 export const SEARCH_TIME_ZONE = 'Asia/Bishkek';
 
@@ -345,23 +360,82 @@ export interface RequestPlan {
 
 /**
  * Shares the limit of requests per search (`search.maxRequestsPerSearch`) among the suppliers: as
- * many week-long windows as the dates need, but no more than an equal share allows and no more
- * than a supplier takes at a time (`concurrency`, `search.supplierConcurrency`: a window waiting
- * for a slot spends its own time limit waiting, so it would run out of time behind the others);
- * windows then get longer. Whatever is left over pays for repeats over a narrower range. A limit
- * smaller than the number of suppliers asks the first ones, one request each.
+ * many windows of `windowDays` days (a week; the AI's search — `search.windowDays`, stage 10, part
+ * 31) as the dates need, but no more than an equal share allows and no more than a supplier serves
+ * in time (`concurrency`, `search.supplierConcurrency`, times `perSlot`: a window waiting for a slot
+ * spends its own time limit waiting, so it would run out of time behind the others — the panel's
+ * search waits for none, the AI's for WINDOWS_PER_SLOT a slot); windows then get longer. Whatever is
+ * left over pays for repeats over a narrower range. A limit smaller than the number of suppliers
+ * asks the first ones, one request each.
  */
 export function planRequests(
   range: DateWindow,
   suppliers: number,
   limit: number,
   concurrency: number,
+  windowDays = SEARCH_WINDOW_DAYS,
+  perSlot = 1,
 ): RequestPlan {
   if (suppliers === 0) return { windows: 0, suppliers: 0, spare: limit };
   if (limit < suppliers) return { windows: 1, suppliers: limit, spare: 0 };
-  const wanted = Math.ceil((daysBetween(range.from, range.to) + 1) / SEARCH_WINDOW_DAYS);
-  const windows = Math.max(1, Math.min(wanted, Math.floor(limit / suppliers), concurrency));
+  const wanted = Math.ceil((daysBetween(range.from, range.to) + 1) / Math.max(1, windowDays));
+  const windows = Math.max(
+    1,
+    Math.min(wanted, Math.floor(limit / suppliers), concurrency * Math.max(1, perSlot)),
+  );
   return { windows, suppliers, spare: limit - windows * suppliers };
+}
+
+/**
+ * The windows of an occasion (occasionWindows) of the AI's search split into windows of
+ * `windowDays` days (stage 10, part 31: a supplier answers a wide window with its first days only),
+ * `max` windows at most: when they need more, each window gets a share of `max` by its days (one at
+ * least), split evenly (splitDates). In date order, as the windows given.
+ */
+export function splitWindows(
+  windows: readonly DateWindow[],
+  windowDays: number,
+  max: number,
+): DateWindow[] {
+  const lengths = windows.map((window) => daysBetween(window.from, window.to) + 1);
+  const wanted = lengths.map((days) => Math.ceil(days / Math.max(1, windowDays)));
+  const total = lengths.reduce((sum, days) => sum + days, 0);
+  const room = Math.max(max, windows.length);
+  const pieces =
+    wanted.reduce((sum, count) => sum + count, 0) <= room
+      ? wanted
+      : lengths.map((days, at) =>
+          Math.max(1, Math.min(wanted[at]!, Math.floor((room * days) / total))),
+        );
+  return windows.flatMap((window, at) => splitDates(window, pieces[at]!));
+}
+
+/**
+ * The windows of the dates in groups of the request of the agency's hotels (stage 10, part 31):
+ * windows that follow each other, from the first day of a group to the last no longer than `days`
+ * (AGENCY_WINDOW_DAYS); a window as long or longer, or after a gap, starts a group of its own. In
+ * the order given.
+ */
+export function agencyGroups(
+  windows: readonly DateWindow[],
+  days = AGENCY_WINDOW_DAYS,
+): DateWindow[][] {
+  const groups: DateWindow[][] = [];
+  for (const window of windows) {
+    const group = groups.at(-1);
+    const last = group?.at(-1);
+    if (
+      group !== undefined &&
+      last !== undefined &&
+      addDays(last.to, 1) === window.from &&
+      daysBetween(group[0]!.from, window.to) + 1 <= days
+    ) {
+      group.push(window);
+    } else {
+      groups.push([window]);
+    }
+  }
+  return groups;
 }
 
 /** What one request asks for besides the place and the party: its dates and nights. */
