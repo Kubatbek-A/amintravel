@@ -498,6 +498,13 @@
       "when": 1795600000000,
       "tag": "0070_instagram_look",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1795610000000,
+      "tag": "0071_sales_first_list",
+      "breakpoints": true
     }
   ]
 }
