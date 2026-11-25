@@ -152,7 +152,7 @@ import {
   sameRoomsOf,
 } from './room-search.js';
 import { functionTool } from './tool-schema.js';
-import { replyPromiseAt } from './work-hours.js';
+import { isWorkTime, replyPromiseAt } from './work-hours.js';
 
 /**
  * The city a search departs from when the customer named none (the owner's answer 9): the default
@@ -850,6 +850,13 @@ const NAME_MISSING =
  * is made without it — never lost for a typo; the manager sees the number in the dialogue. The
  * number itself is not given back. Part 28: the same of a handoff, which goes all the same.
  */
+/**
+ * What `handoff_to_human` tells the model (stage 10, part 30; the owner, 2026-11-25): facts - the
+ * AI says nothing more in the conversation, the term of the manager's answer is `reply_promise`;
+ * the manner of the reply is the prompt's («Как передать менеджеру» of `system.handoff`).
+ */
+export const HANDED_OVER =
+  'Диалог перейдёт к менеджеру после твоего ответа: дальше клиенту пишет менеджер, ты в этом диалоге больше не отвечаешь. Срок ответа менеджера - reply_promise (work_time: сейчас рабочее время турфирмы или нет). Как сказать об этом клиенту - в правилах передачи менеджеру.';
 const PHONE_IGNORED =
   'Номер телефона не похож на настоящий и не записан: менеджер увидит его в диалоге. Клиента о номере не переспрашивай.';
 
@@ -3780,11 +3787,18 @@ export class AiTools {
           phone === null || this.leads.keepPhone === undefined
             ? undefined
             : await this.leads.keepPhone(context.conversationId, phone);
+        // The term of the manager's answer by the time now, as a lead's (stage 10, part 30).
+        const [hours, promise] = await Promise.all([
+          settingOf(this.settings, 'business.workHours'),
+          settingOf(this.settings, 'business.replyPromise'),
+        ]);
+        const now = new Date();
         return {
           output: {
             status: 'handed_over',
-            message:
-              'Диалог перейдёт к менеджеру после твоего ответа. Коротко скажи клиенту, что менеджер скоро ответит здесь; новых вопросов не задавай.',
+            reply_promise: replyPromiseAt(hours, promise, now),
+            work_time: isWorkTime(hours, now),
+            message: HANDED_OVER,
             ...(ignored ? { phone_ignored: PHONE_IGNORED } : {}),
           },
           handoff: {

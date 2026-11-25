@@ -145,9 +145,11 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     expect(AI_RULES).toContain('Платные доп. услуги (paid_extras) не входят в цену тура.');
     expect(AI_RULES).toContain('и не складывай её с ценой тура');
     expect(AI_RULES).toContain('Питание по его коду называй словами (');
+    // Stage 10, part 30: the manner of the handoff is the prompt's, the term - reply_promise.
     expect(AI_RULES).toContain(
-      '- Клиент просит менеджера, недоволен или нужно то, чего ты сделать не можешь (принять оплату, дать скидку, оформить документы, обещать особые условия), — вызови handoff_to_human и коротко скажи, что менеджер скоро ответит здесь.',
+      '- Клиент просит менеджера, недоволен или нужно то, чего ты сделать не можешь (принять оплату, дать скидку, оформить документы, обещать особые условия), — вызови handoff_to_human и скажи о передаче по правилам передачи, срок - reply_promise.',
     );
+    expect(AI_RULES).not.toContain('скоро ответит здесь');
     expect(AI_RULES).toContain('Сразу передавай менеджеру: нужно больше пяти номеров');
   });
 

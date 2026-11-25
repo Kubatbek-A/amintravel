@@ -77,8 +77,9 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 18: a group of six and more, rooms alike; its final review: the exception to the questions, a child of 12 alone;
       // part 19: the levels of price to choose without a budget; part 22: the ages taken by assumption — by the sales;
       // part 25 (and its final review): the samples with a short hyphen, none of the photos — of the hotel and the room;
-      // part 26: the phone asked by the rules of the channel, the number written — to create_lead.
-    ).toBe('b8a8e3c4d6904835aab41cbcf0063d4a40fcde26ff3ecdd1c88c6bb68d5875b6');
+      // part 26: the phone asked by the rules of the channel, the number written — to create_lead;
+      // part 30: the handoff by the rules of the handoff, the term - reply_promise.
+    ).toBe('1078d4c95fd77d8310027b1da175d9f7872442a58cc043c77b3357e5dfa2d059');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {
