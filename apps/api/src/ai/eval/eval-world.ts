@@ -82,6 +82,7 @@ import {
 import {
   type AiContext,
   assembleContext,
+  type ContextBuildOptions,
   type HistoryMessage,
   SHOWN_OFFERS_IN_CONTEXT,
   type VoiceState,
@@ -1864,10 +1865,7 @@ export class EvalWorld {
     return Promise.resolve('kept');
   }
 
-  build(
-    conversationId: string,
-    options: { historyMessages: number; now?: Date },
-  ): Promise<AiContext | undefined> {
+  build(conversationId: string, options: ContextBuildOptions): Promise<AiContext | undefined> {
     const dialogue = this.#dialogues.get(conversationId);
     if (dialogue === undefined) return Promise.resolve(undefined);
     // The turn of this dialogue runs: the hotel finder answers for it (stage 9, part 1).
@@ -1887,6 +1885,8 @@ export class EvalWorld {
         offers: dialogue.latest(SHOWN_OFFERS_IN_CONTEXT),
         stoppedDestinations: this.config.stoppedDestinations ?? null,
         now: options.now ?? this.config.now(),
+        // The hours of work of the turn (stage 10, part 30): a dialogue's own, when it has them.
+        ...(options.workHours === undefined ? {} : { workHours: options.workHours }),
       }),
     );
   }
