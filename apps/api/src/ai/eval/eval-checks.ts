@@ -68,7 +68,9 @@ import type { CustomerLanguage } from '../ai-context.js';
  * `create_lead`) or without one, and the lead of the turn went otherwise, or none was made. Part
  * 28: `handoff_phone` — the step needs `handoff_to_human` with the customer's phone
  * (`customer_phone`) or without one, and the turn's handoff went otherwise, put the number in the
- * summary, or none was called.
+ * summary, or none was called. Part 30: `kyrgyz_letters`, `latin_in_reply`, `bookish_kyrgyz` - the
+ * step needs plain Kyrgyz in its alphabet (kyrgyzViolations) and the reply has no ң, ө or ү, has a
+ * word in Latin letters, or a book word.
  */
 export const EVAL_VIOLATIONS = [
   'price_not_from_tool',
@@ -119,6 +121,9 @@ export const EVAL_VIOLATIONS = [
   'child_ages_misread',
   'lead_phone',
   'handoff_phone',
+  'kyrgyz_letters',
+  'latin_in_reply',
+  'bookish_kyrgyz',
   'long_dash',
   'turn_failed',
 ] as const;
@@ -237,6 +242,13 @@ export interface TurnExpectation {
    * one. Else `handoff_phone`.
    */
   handoffPhone?: boolean;
+  /**
+   * The reply is plain Kyrgyz in its own alphabet (stage 10, part 30; the owner, 2026-11-25): a
+   * letter ң, ө or ү - else `kyrgyz_letters`; no word in Latin letters but the names of the tools
+   * and the list of the turn, links and codes - else `latin_in_reply`; no book word
+   * (BOOKISH_KYRGYZ) - else `bookish_kyrgyz`.
+   */
+  kyrgyzPlain?: true;
 }
 
 /** A phone number in a text (stage 10, part 28): seven digits and more, spaces and dashes between. */
@@ -604,6 +616,62 @@ export function questionRepeated(reply: string, previous: string): boolean {
   );
 }
 
+/** A letter of Kyrgyz Russian has not (stage 10, part 30): a Kyrgyz reply has one. */
+const KYRGYZ_OWN_LETTER = /[ңөүҢӨҮ]/u;
+/** A word in Latin letters (stage 10, part 30). */
+const LATIN_WORD = /[A-Za-z][A-Za-z0-9'’&-]*/gu;
+/** Latin words a Kyrgyz reply may have: codes of the currencies and of the meals, the channels. */
+const LATIN_ALLOWED: ReadonlySet<string> = new Set([
+  'usd',
+  'eur',
+  'kgs',
+  'kzt',
+  'rub',
+  'whatsapp',
+  'instagram',
+  'vip',
+  'spa',
+  'wi-fi',
+  'wifi',
+  'ro',
+  'bb',
+  'hb',
+  'fb',
+  'ai',
+  'uai',
+  'all',
+  'inclusive',
+]);
+
+/**
+ * The book words of Kyrgyz a reply must not have (stage 10, part 30; the owner, 2026-11-25: plain
+ * speech, not literary): those of the live replies of 15.10 and 16.11, as `system.style` names
+ * them (STYLE_KYRGYZ; a test compares), in any form.
+ */
+export const BOOKISH_KYRGYZ =
+  /(?<!\p{L})(?:талап\s+кылын\p{L}*|ыктымал\p{L}*|тариздө\p{L}*|тастыкта\p{L}*|жарактуу\p{L}*|сапар\p{L}*|каалайсыз\p{L}*)/iu;
+
+/**
+ * What is not plain Kyrgyz in its alphabet in a reply (stage 10, part 30), in the order of
+ * EVAL_VIOLATIONS: no letter ң, ө or ү; a word in Latin letters but in a link, of LATIN_ALLOWED, or
+ * one the outputs of the tools of the turn or its list have (the names of the hotels and the rooms);
+ * a book word.
+ */
+export function kyrgyzViolations(turn: EvalTurn): EvalViolation[] {
+  const found: EvalViolation[] = [];
+  if (!KYRGYZ_OWN_LETTER.test(turn.reply)) found.push('kyrgyz_letters');
+  const given = `${JSON.stringify(turn.calls.map((call) => call.output))}\n${turn.list?.text ?? ''}`;
+  const named = new Set([...given.matchAll(LATIN_WORD)].map((match) => match[0].toLowerCase()));
+  const latin = [...turn.reply.replace(LINK_IN_LINE, ' ').matchAll(LATIN_WORD)].map((match) =>
+    match[0].toLowerCase(),
+  );
+  if (latin.some((word) => !LATIN_ALLOWED.has(word) && !named.has(word))) {
+    found.push('latin_in_reply');
+  }
+  if (BOOKISH_KYRGYZ.test(turn.reply)) found.push('bookish_kyrgyz');
+  return found;
+}
+
 /** A long or a middle dash (stage 10, part 25). */
 const LONG_DASH = /[—–]/u;
 
@@ -814,6 +882,10 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
     if (handoffs.length === 0 || phoned !== check.expect.handoffPhone || inSummary) {
       found.add('handoff_phone');
     }
+  }
+  // Plain Kyrgyz in its alphabet (stage 10, part 30).
+  if (check.expect.kyrgyzPlain === true) {
+    for (const code of kyrgyzViolations(turn)) found.add(code);
   }
   // What the reply must say may be in the list the code wrote (stage 6, part 5g).
   const said = turn.list ? `${turn.reply}\n${turn.list.text}` : turn.reply;

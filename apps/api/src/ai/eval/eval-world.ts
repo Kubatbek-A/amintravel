@@ -923,6 +923,16 @@ export class EvalDialogue {
     this.#add('ai', text, 'text');
   }
 
+  /**
+   * `ms` pass before the next message (stage 10, part 30: the customer came back days later): the
+   * messages so far are moved that much earlier, so the next one is now and the pause before it.
+   */
+  pause(ms: number): void {
+    for (const [at, message] of this.#messages.entries()) {
+      this.#messages[at] = { ...message, occurredAt: new Date(message.occurredAt.getTime() - ms) };
+    }
+  }
+
   /** The last `limit` messages, newest first (as the database reads them). */
   history(limit: number): HistoryMessage[] {
     return this.#messages.slice(-limit).reverse();

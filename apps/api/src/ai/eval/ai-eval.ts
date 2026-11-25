@@ -346,6 +346,8 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
         report.skipped = true;
         break;
       }
+      // Days before this message (stage 10, part 30): the dialogue so far moved back.
+      if (step.pauseDays !== undefined) dialogue.pause(step.pauseDays * 24 * 60 * 60_000);
       dialogue.write(step.text, step.type ?? 'text', { voice: step.voice, photo: step.photo });
       for (const number of offerNumbers(`${step.text ?? ''} ${step.voice ?? ''}`)) {
         named.add(number);
