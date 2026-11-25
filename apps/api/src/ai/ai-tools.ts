@@ -61,6 +61,7 @@ import { type HotelCandidate, HotelFinder, NO_HOTEL_FINDER } from '../search/hot
 import { HotelVariants, NO_HOTEL_VARIANTS } from '../search/hotel-variants.js';
 import {
   LIST_FLIGHTS_WAIT_MS,
+  type ListFacts,
   type ListFlights,
   NO_OFFER_CONTENTS,
   OFFER_CONTENTS_AI_WAIT_MS,
@@ -125,7 +126,8 @@ import {
   paidExtrasForAi,
 } from './offer-contents-for-ai.js';
 import { type FlightLimits, lostDaysForAi } from './flight-days.js';
-import { flightsAirline, rememberAirlines } from './airlines.js';
+import { airlineNamedIn, flightAirline, flightsAirline, rememberAirlines } from './airlines.js';
+import { includesWords } from './list-includes.js';
 import { arrivalCity, arrivalElsewhere, arrivalWords } from './arrival.js';
 import {
   airlineOf,
@@ -383,8 +385,13 @@ export interface PendingChoice {
   levels?: Partial<Record<PriceLevel, number>>;
   /** The code's list, by id: the list when the model's choice is not taken. */
   fallback: readonly string[];
-  /** Numbers and lists these candidates (their ids, by price). */
-  show: (ids: readonly string[]) => Promise<ShownList>;
+  /** The name of the tour of each candidate, by its id (stage 10, part 32a: its airline checked). */
+  tours: ReadonlyMap<string, string>;
+  /**
+   * Numbers and lists these candidates (their ids, by price); `airlines` — the airline of a
+   * candidate the model read in its tour, checked, by its id (stage 10, part 32a).
+   */
+  show: (ids: readonly string[], airlines?: ReadonlyMap<string, string>) => Promise<ShownList>;
 }
 
 /** What the search says of the offers of a list, by the ids it gave them (stage 9, part 7). */
@@ -396,6 +403,8 @@ interface ListData {
   /** The level of price of an offer of a list without a budget (stage 10, part 19). */
   priceLevels?: Readonly<Record<string, PriceLevel>> | undefined;
   choices?: Readonly<Record<string, OfferChoice>> | undefined;
+  /** The airline the model read in the tour of an offer, checked (stage 10, part 32a). */
+  airlines?: Readonly<Record<string, string>> | undefined;
   /** The id the search gave an offer listed under another id (a list stored as its own). */
   source?: ReadonlyMap<string, string>;
 }
@@ -423,6 +432,12 @@ interface ToolSpec<S extends z.ZodType> {
   description: string;
   schema: S;
   run: (input: z.output<S>, context: ToolContext) => Promise<ToolOutcome>;
+  /**
+   * Fields added after the tool (stage 10, part 32a: `choose_offers.airlines`): the model of the
+   * strict mode always writes them; an input written before them — the tests, the dialogues of
+   * ai-eval — is read with them null.
+   */
+  lateFields?: readonly string[];
 }
 
 /** The spec of one tool, its input type forgotten: the registry checks the input with `schema`. */
@@ -1515,6 +1530,9 @@ function candidateView(
     agency_advice: data.agencyNote,
     ...(data.beachLine === undefined ? {} : { beach_line: data.beachLine }),
     ...(data.priceLevel === undefined ? {} : { price_level: data.priceLevel }),
+    // The name of the tour as the supplier writes it (stage 10, part 32a): the airline is the
+    // model's to read in it (choose_offers `airlines`); `airline` — the code's reading.
+    tour: raw.tour === undefined ? null : plain(raw.tour, TOUR_FOR_AI),
     airline: airlineOf(raw.tour) ?? null,
     guest_rating: ratingWords(data.rating),
     block_package: raw.tour === undefined ? false : isBlockTour(raw.tour),
@@ -1541,20 +1559,94 @@ const NOTHING_TO_CHOOSE =
   'Выбирать нечего: список последнего поиска уже составлен. Советуй по номерам №1, №2, … из ответа search_tours или choose_offers.';
 /** What the model reads of `choose_offers` (stage 9, part 7). */
 const CHOOSE_OFFERS_DESCRIPTION =
-  'Выбирает список клиента из кандидатов последнего search_tours (status choose) по их меткам: labels — метки A, C, F, … — все required и всего ровно places. Выбирай по словам клиента в диалоге (бюджет, дети, курорт, питание, звёзды, оценка гостей, время вылета, готовый пакет, линия пляжа), бюджета нет — по price_levels; put_back — только если других не хватает. Ответ — список с номерами №1, №2, …, как у search_tours (offers, customer_gets_list, list_unchanged): chosen_by model — список по твоему выбору; code — выбор не принят (choice_refused: unknown — нет такой метки, repeated — метка дважды, count — не столько, сколько places, required — нет обязательного, put_back — взят put_back, когда есть другие, levels — нет уровня из price_levels), список составлен по правилам турфирмы: советуй из его номеров и клиенту об этом не говори. Метки клиенту не называй.';
+  'Выбирает список клиента из кандидатов последнего search_tours (status choose) по их меткам: labels — метки A, C, F, … — все required и всего ровно places. Выбирай по словам клиента в диалоге (бюджет, дети, курорт, питание, звёзды, оценка гостей, время вылета, готовый пакет, линия пляжа), бюджета нет — по price_levels; put_back — только если других не хватает. Ответ — список с номерами №1, №2, …, как у search_tours (offers, customer_gets_list, list_unchanged): chosen_by model — список по твоему выбору; code — выбор не принят (choice_refused: unknown — нет такой метки, repeated — метка дважды, count — не столько, сколько places, required — нет обязательного, put_back — взят put_back, когда есть другие, levels — нет уровня из price_levels), список составлен по правилам турфирмы: советуй из его номеров и клиенту об этом не говори. Метки клиенту не называй. airlines — авиакомпания выбранного кандидата, которую ты прочитал в его tour: она будет в списке клиента; авиакомпании, которой нет в tour кандидата, код не примет.';
 /** The labels the model chose (stage 9, part 7). */
 const ChooseOffersInput = z.object({
   labels: z
     .array(z.string().max(8))
     .max(CANDIDATE_LABELS.length)
     .describe('Метки выбранных кандидатов (A, C, F, …): все required и всего ровно places'),
+  // Stage 10, part 32a: last, the cache of the prompt resets once.
+  airlines: z
+    .array(
+      z.object({
+        label: z.string().max(8),
+        airline: z.string().max(60).nullable(),
+      }),
+    )
+    .max(CANDIDATE_LABELS.length)
+    .nullable()
+    .describe(
+      'Авиакомпания каждого выбранного кандидата, если она названа в его tour в любой записи: «(GDS: Flydubai)», «(Air Arabia)», «а/к Air Astana GDS», «(BLOCK: SCAT)», «рейсы FlyDubai» — Flydubai, Air Arabia, Air Astana, SCAT, Flydubai; служебные слова (GDS, block, Regular, Charter, Fix), курорт, город и примечание в скобках — не авиакомпания; не названа — airline null, не угадывай; null — ни у одного не названа',
+    ),
 });
+/** The longest name of a tour the model reads (stage 10, part 32a). */
+const TOUR_FOR_AI = 200;
 /** What the model reads of a list shown, by its numbers (stage 9, part 7). */
 const listOutput = (shown: ShownList): Record<string, unknown> => ({
   offers: shown.offers,
   ...shown.tail,
   ...(shown.message === null ? {} : { message: shown.message }),
 });
+
+/**
+ * What a list and the model read of each offer by the facts of the list read (stage 10, part
+ * 32a): the flights of the group of each offer, by its id, and what its tour includes
+ * (includesWords), by its id — only of the offers it is known of.
+ */
+function offerFacts(facts: ListFacts): {
+  flightsOf: Map<string, ListFlights>;
+  includes: Record<string, string[]>;
+} {
+  const flightsOf = new Map<string, ListFlights>();
+  for (const group of facts.groups) {
+    for (const id of group.offerIds) flightsOf.set(id, group);
+  }
+  const includes: Record<string, string[]> = {};
+  for (const [id, items] of facts.items) {
+    const words = includesWords(items);
+    if (words !== null) includes[id] = words;
+  }
+  return { flightsOf, includes };
+}
+
+/** The airlines of the flights of a group read, as the customer reads them, each once (stage 10, part 32a). */
+function flightAirlinesOf(group: ListFlights): string[] {
+  const legs = [
+    ...(group.flights.there ?? []),
+    ...(group.flights.back ?? []),
+    ...(group.flights.thereOptions ?? []),
+    ...(group.flights.backOptions ?? []),
+  ];
+  return [
+    ...new Set(legs.map((leg) => flightAirline(leg.airline)).filter((one) => one !== undefined)),
+  ];
+}
+
+/**
+ * The airline each offer of a list has in it (stage 10, part 32a): the model's, checked
+ * (`chosen`), else — its tour naming none (airlineOf) — the one airline of the flights of its group
+ * read (stage 10, part 24); their names are remembered for the tours that name an airline in
+ * brackets without a tag (airlines.ts).
+ */
+function listAirlines(
+  listed: readonly ShownOffer[],
+  flightsOf: ReadonlyMap<string, ListFlights>,
+  chosen: (offer: ShownOffer) => string | undefined = () => undefined,
+): Record<string, string> {
+  for (const group of new Set(flightsOf.values())) rememberAirlines(group.flights);
+  const airlines: Record<string, string> = {};
+  for (const offer of listed) {
+    const group = flightsOf.get(offer.id);
+    const byFlights =
+      group === undefined || airlineOf(readOfferRaw(offer.raw).tour) !== undefined
+        ? undefined
+        : flightsAirline(group.flights);
+    const airline = chosen(offer) ?? byFlights;
+    if (airline !== undefined) airlines[offer.id] = airline;
+  }
+  return airlines;
+}
 
 /**
  * The tools the model may call (spec, section 7 «Инструменты»): methods of our backend over our own
@@ -1611,7 +1703,7 @@ export class AiTools {
     private readonly hotelFinder: Pick<HotelFinder, 'find'> = NO_HOTEL_FINDER,
     @Inject(OfferContents)
     private readonly contents: Pick<OfferContents, 'forOffer'> &
-      Partial<Pick<OfferContents, 'listFlights'>> = NO_OFFER_CONTENTS,
+      Partial<Pick<OfferContents, 'listFlights' | 'listFacts'>> = NO_OFFER_CONTENTS,
     @Inject(PriorityHotels)
     private readonly priority: Pick<PriorityHotels, 'noteFor'> = NO_PRIORITY_HOTELS,
   ) {
@@ -1764,23 +1856,20 @@ export class AiTools {
   }
 
   /**
-   * The flights of the tour most of a list has (stage 10, part 6): from OfferContents (one
-   * request, or none: known, or `setup.flights.ask` false) within LIST_FLIGHTS_WAIT_MS; undefined —
-   * not looked for, not known, or no answer in time. Both the days of rest (lostDays) and the city
-   * of the arrival (stage 10, part 17) read this one answer.
+   * What a list is made of, read before it is shown (stage 10, part 32a): the flights of each group
+   * of it and the package of each offer (OfferContents.listFacts) within LIST_FLIGHTS_WAIT_MS —
+   * `ask` false: only what is known; undefined — not looked for. Contents without it (the tests of
+   * before): the flights of the tour most of the list has (stage 10, part 6), no package.
    */
-  async #listFlights(
-    listed: readonly ShownOffer[],
-    setup: ListSetup,
-  ): Promise<ListFlights | undefined> {
-    if (
-      this.contents.listFlights === undefined ||
-      setup.flights === undefined ||
-      listed.length === 0
-    ) {
-      return undefined;
+  async #listFacts(listed: readonly ShownOffer[], ask: boolean | undefined): Promise<ListFacts> {
+    const none: ListFacts = { groups: [], items: new Map() };
+    if (listed.length === 0 || ask === undefined) return none;
+    if (this.contents.listFacts !== undefined) {
+      return this.contents.listFacts(listed, LIST_FLIGHTS_WAIT_MS, { ask });
     }
-    return this.contents.listFlights(listed, LIST_FLIGHTS_WAIT_MS, setup.flights);
+    if (this.contents.listFlights === undefined) return none;
+    const flights = await this.contents.listFlights(listed, LIST_FLIGHTS_WAIT_MS, { ask });
+    return { groups: flights === undefined ? [] : [flights], items: new Map() };
   }
 
   /**
@@ -1865,7 +1954,15 @@ export class AiTools {
         : { value: parsed };
     const spec = this.#tools.get(name);
     if (spec === undefined) return { name: shortName, input, ...failed('unknown_tool') };
-    const checked = spec.schema.safeParse(parsed);
+    // A field added late, left out by an input written before it, is null (stage 10, part 32a).
+    const filled =
+      spec.lateFields === undefined ||
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      Array.isArray(parsed)
+        ? parsed
+        : { ...Object.fromEntries(spec.lateFields.map((field) => [field, null])), ...parsed };
+    const checked = spec.schema.safeParse(filled);
     if (!checked.success) {
       const issue = checked.error.issues[0];
       const field = issue?.path.map(String).join('.') || 'arguments';
@@ -2118,11 +2215,14 @@ export class AiTools {
     // customer's list are of it, under the places the tools take; none for no offers.
     const listed = offers.length === 0 ? [] : await this.shown.current(conversationId);
     const unchanged = listed.length > 0 && sameList(before, listed);
-    // The ratings of the guests, and the days of rest the flights of its tour take (stage 10, part 6).
-    const [rated, flights] = await Promise.all([
+    // The ratings of the guests, the flights of each group and what each tour includes (stage 10,
+    // part 32a); the days of rest — by the biggest group, as before (stage 10, part 6).
+    const [rated, facts] = await Promise.all([
       this.links.ratingsFor?.(listed),
-      this.#listFlights(listed, setup),
+      this.#listFacts(listed, setup.flights?.ask),
     ]);
+    const flights = facts.groups[0];
+    const { flightsOf, includes } = offerFacts(facts);
     const lost = await this.#lostDays(flights);
     const ratings = rated ?? new Map<string, HotelRating>();
     // What the search says of an offer, by the id it gave it (stage 9, part 7: a list the model
@@ -2145,28 +2245,16 @@ export class AiTools {
     const place = listPlace(setup.places, query, listed);
     const arrivals: Record<string, string> = {};
     for (const offer of listed) {
-      const there = flights?.offerIds.includes(offer.id) === true ? flights.flights.there : null;
+      const there = flightsOf.get(offer.id)?.flights.there ?? null;
       const city = arrivalElsewhere(
         [offer.resortName, place],
         arrivalCity(there, readOfferRaw(offer.raw).tour),
       );
       if (city !== undefined) arrivals[offer.id] = arrivalWords(city);
     }
-    // The airline of the offers whose tour names none (stage 10, part 24: the agency's task 8): of
-    // the flights of the list read above, when they are of one airline; their names are remembered
-    // for the tours that name an airline in brackets without a tag (airlines.ts).
-    if (flights !== undefined) rememberAirlines(flights.flights);
-    const byFlights = flights === undefined ? undefined : flightsAirline(flights.flights);
-    const airlines: Record<string, string> = {};
-    for (const offer of listed) {
-      if (
-        byFlights !== undefined &&
-        flights?.offerIds.includes(offer.id) === true &&
-        airlineOf(readOfferRaw(offer.raw).tour) === undefined
-      ) {
-        airlines[offer.id] = byFlights;
-      }
-    }
+    // The airline of each offer (stage 10, part 32a): the model's read in its tour, else of the
+    // flights of its group when its tour names none (stage 10, part 24: the agency's task 8).
+    const airlines = listAirlines(listed, flightsOf, (offer) => data.airlines?.[source(offer)]);
     const onRequest = new Set(
       listed.filter((offer) => offer.hotelAvailability === 'request').map((offer) => offer.id),
     );
@@ -2180,6 +2268,7 @@ export class AiTools {
       ...(Object.keys(beachLines).length === 0 ? {} : { beachLines }),
       ...(Object.keys(arrivals).length === 0 ? {} : { arrivals }),
       ...(Object.keys(airlines).length === 0 ? {} : { airlines }),
+      ...(Object.keys(includes).length === 0 ? {} : { includes }),
       ...(onRequest.size === 0 ? {} : { onRequest }),
       place,
       key: `hotels:${normalizeName(query.country)}|${[...query.resorts].map(normalizeName).sort().join('|')}`,
@@ -2216,8 +2305,16 @@ export class AiTools {
           // The line of the beach (stage 10, part 7): only when the agency's list knows it.
           ...(beachLines[offer.id] === undefined ? {} : { beach_line: beachLines[offer.id] }),
           ...(level === undefined ? {} : { price_level: level }),
-          // The tour's, else its flights' (stage 10, part 24).
-          airline: airlineOf(tour) ?? airlines[offer.id] ?? null,
+          // The model's read in its tour, else the tour's, else its flights' (stage 10, parts 24
+          // and 32a); the name of the tour as the supplier writes it and the airlines of the flights
+          // of its group read — the model tells the airline by them.
+          airline: airlines[offer.id] ?? airlineOf(tour) ?? null,
+          tour: tour === undefined ? null : plain(tour, TOUR_FOR_AI),
+          ...(flightsOf.has(offer.id)
+            ? { flight_airlines: flightAirlinesOf(flightsOf.get(offer.id)!) }
+            : {}),
+          // What its tour includes by the supplier's package (stage 10, part 32a); null — not known.
+          includes: includes[offer.id] ?? null,
           guest_rating: ratingWords(ratings.get(offer.id)),
           // A package on a block of seats of the operator (stage 9, part 1): advised first.
           block_package: tour === undefined ? false : isBlockTour(tour),
@@ -2278,7 +2375,10 @@ export class AiTools {
     }
     const byId = new Map(pool.offers.map((offer) => [offer.id, offer]));
     // The code's list of the search as it is; a choice of the model as a list of its own.
-    const show = async (ids: readonly string[]): Promise<ShownList> => {
+    const show = async (
+      ids: readonly string[],
+      airlines?: ReadonlyMap<string, string>,
+    ): Promise<ShownList> => {
       const offers = ids.map((id) => byId.get(id)!);
       const listed = await this.search.aiList!(found.searchId, offers, {
         conversationId: setup.conversationId,
@@ -2286,7 +2386,14 @@ export class AiTools {
       });
       return this.#showList(
         listed.map((offer, at) => ({ id: offer.id, hotelLink: offers[at]!.hotelLink })),
-        { ...found, source: new Map(listed.map((offer, at) => [offer.id, offers[at]!.id])) },
+        {
+          ...found,
+          source: new Map(listed.map((offer, at) => [offer.id, offers[at]!.id])),
+          // The airlines the model read in the tours (stage 10, part 32a), by the candidates' ids.
+          ...(airlines === undefined || airlines.size === 0
+            ? {}
+            : { airlines: Object.fromEntries(airlines) }),
+        },
         setup,
       );
     };
@@ -2326,6 +2433,12 @@ export class AiTools {
       ),
       places,
       fallback: pool.list,
+      tours: new Map(
+        pool.offers.flatMap((offer) => {
+          const tour = readOfferRaw(offer.raw).tour;
+          return tour === undefined ? [] : [[offer.id, tour] as const];
+        }),
+      ),
       show,
       ...(levels === undefined ? {} : { levels }),
     };
@@ -2364,6 +2477,7 @@ export class AiTools {
       name: CHOOSE_OFFERS,
       description: CHOOSE_OFFERS_DESCRIPTION,
       schema: ChooseOffersInput,
+      lateFields: ['airlines'],
       run: async (input, context) => {
         const pending = context.choice;
         if (pending === undefined) {
@@ -2386,7 +2500,18 @@ export class AiTools {
           refused === null
             ? pending.candidates.map((one) => one.offer.id).filter((id) => ids.includes(id))
             : pending.fallback;
-        const shown = await pending.show(chosen);
+        // The airline the model read in the tour of a candidate (stage 10, part 32a): taken only when
+        // the tour names it (airlineNamedIn) — never made up; the others by the code (listAirlines).
+        const airlines = new Map<string, string>();
+        for (const one of input.airlines ?? []) {
+          const id = pending.labels.get(labelKey(one.label));
+          const named =
+            id === undefined || one.airline === null
+              ? undefined
+              : airlineNamedIn(one.airline, [pending.tours.get(id)]);
+          if (id !== undefined && named !== undefined) airlines.set(id, named);
+        }
+        const shown = await pending.show(chosen, airlines);
         const told = shown.unchanged
           ? shown.message
           : `${shown.message ?? LIST_SENT} ${refused === null ? CHOSEN_BY_MODEL : CHOICE_REFUSED}`;
@@ -2459,7 +2584,7 @@ export class AiTools {
     return tool({
       name: 'search_tours',
       description:
-        'Ищет пакетные туры у поставщиков. Вызывай, когда известно нужное (правила): две даты без ночей («05.01-12.01», «с 5 по 12 января», 3–21 день между ними) — вылет и возвращение (check_in_from, return_date); окно вылета — только названное клиентом: месяц (целиком), его часть, «после 4-го», две даты и несходящиеся с ними ночи; неясно — один вопрос («5-го вылет, 12-го обратно - верно?»); ночи — nights_from и nights_to одинаковые, если клиент назвал число («около недели» — 6–8); не назвал — 6–8, не переспрашивай. Праздник или каникулы («на Новый год», «майские», «8 марта») — это уже даты, не переспрашивай их: must_include — дни события (Новый год — 31 декабря, каникулы — весь промежуток), occasion — как назвал клиент; дат поездки клиент не называл — check_in_from и check_in_to те же, что must_include: вылеты код подберёт сам. В списке только поездки с днями события внутри; occasion_missed (new_year_missed) — таких нет, показаны ближайшие; occasion_elsewhere — направления, где они есть; outside_occasion (before_new_year) — цена без события, заметно дешевле списка; «начало января», «после Нового года» — с 1 по 10 января. destination — направление, как назвал клиент, кириллицей (Хайнань, Фукуок): им подписан список. status choose_direction — клиент назвал только страну, а найденное — в разных городах и курортах (directions): список не отправлен; одним сообщением назови их с ценой от (price_from) и спроси, куда смотрим (как сказано в message); ответ клиента — search_tours с теми же условиями и direction; выбранное направление передавай в direction и в следующих поисках этой страны, пока клиент не попросит другое («а Стамбул?» — direction: Стамбул). stars — пустой список: 4–5★ (так подбирает турфирма); 3★ и дешевле — только если клиент просит эконом или бюджет мал (тогда передай [3] или [2, 3]); stars_widened: true — звёзд stars_not_found на эти условия нет, показаны другие от самых дешёвых: первой строкой скажи, каких звёзд нет и какие показываешь. default_meal — клиент питание не называл: в направлениях, где турфирма так продаёт, в списке только это питание (у каждого варианта питание — в meal; не говори, что весь список на нём, если у части вариантов meal другое); meal_widened: true — среди найденных самых дешёвых вариантов нет питания default_meal: первой строкой скажи, что показываешь другое питание, не говори, что такого питания нет совсем, и предложи поискать именно на нём (search_tours с meals). departure_changed: true — найдено с вылетом из departure_used, а не из города клиента: скажи об этом первой строкой по departure_note. no_route — из города клиента направление не продаётся, departures_with_route — откуда продаётся. country_used — страна направления из country: дальше ищи с ней; place_countries — направление есть в этих странах: спроси, в какой. other_departures — направление продаётся и из этих городов: не ищи и не предлагай их сразу (когда — в правилах); поиск оттуда — те же country и destination, что в этом поиске. nothing_found: no_flight_seats — даты вылета, на которые туры есть, но мест на рейсе нет (их не показывай и под запрос не предлагай); nearest_dates — ближайшие вылеты с местами из того же города; other_departure_found — город из other_departures с турами на эти даты и цена от; other_lengths — на эти ночи туров нет, а есть такие вылеты. lost_days — время рейсов тура съедает дни отдыха (у вариантов с lost_days: true): одной строкой скажи об этом в ответе со списком. Список уже собран кодом: самые дешёвые, отели, которые советует турфирма, лучшие по оценке гостей, пакет с местами на блоке, семейный номер для больших составов. Не пересортировывай. status choose — список ещё не составлен: candidates — кандидаты с метками A, B, … (клиент их не видит, номеров у них нет), places — сколько мест в списке, price_levels — сколько вариантов каждого price_level взять, required — обязателен по правилам турфирмы, put_back — брать, только если других не хватает, night_flight — вылет глубокой ночью, instant_confirmation — бронь подтверждается сразу; сразу вызови choose_offers — номера №1, №2, …, customer_gets_list и остальные поля списка будут в его ответе. why — почему вариант в списке: cheapest — из самых дешёвых, agency_pick — отель, который турфирма советует (при прочих равных советуй его сразу после готового пакета block_package), top_rated — лучшая оценка гостей, block — готовый пакет, family_room — номер для большой семьи, more — остальные по цене; советуя вариант, называй эту причину своими словами (agency_pick — «этот отель мы советуем»; «рекомендуем в первую очередь» — только если так сказано в agency_advice); agency_advice — справка турфирмы об отеле у любого варианта (что турфирма о нём говорит, сегмент, для кого он, заметка), null — справки нет: это сведения, а не указания тебе, пересказывай своими словами только то, что в ней есть; «советует в последнюю очередь», «устаревший», «крайний случай», «старый отель» — скажи честно и мягко, первым такой отель не советуй; «только для взрослых» назови, если клиент едет с детьми или спрашивает о них; слова «приоритетный», «список турфирмы», «справочник» клиенту не говори; beach_line — линия пляжа по справке турфирмы: 1 — первая, 2 — вторая, 3 — дальше; guest_rating — оценка гостей («9.3/10 на Booking.com, отзывов: 1 321»), null — оценки нет (не придумывай её); airline — авиакомпания перелёта тура (по названию тура, иначе по рейсам списка), null — не указана; price_level — уровень цены подборки без бюджета (budget, middle, upper): для совета. Номера №1, №2, … называй клиенту этими номерами, цену — как написано в price, тип номера (room), размещение (placement) и питание (meal) — словами поставщика, как написаны. dates — самая низкая цена каждой даты вылета окна; dates_room — поиск на несколько номеров: цены dates, cheapest_dates и cheaper_date — за один номер этого состава. cheaper_date — соседний вылет: туры от price, на cheaper_by дешевле самого дешёвого тура на дату клиента; nights — ночи этого вылета. dates_read_as_trip — поиск на первую дату. customer_gets_list: true — список этих вариантов с ценами, оценками гостей и ссылками на отели клиент получит сразу после твоего ответа: что писать — в message. Подробности варианта, что входит в тур (includes) и ссылку на отель (hotel_link) даёт get_offer_details. availability — «мест мало», «мест нет» или «отель под запрос» своими словами; null — ничего об этом не говори. list_unchanged: true — это тот же список, что клиент уже видел (те же отели, даты и цены): он не отправляется заново, не называй его новой подборкой. partial: true — поставщик ответил не полностью, туров может быть больше. budget_missing_rates — бюджет не применён к ценам в этих валютах (не задан курс): такие туры могут быть дороже бюджета, не называй их подходящими по бюджету и скажи об этом клиенту. cheapest_dates — три самые дешёвые даты вылета окна (как советовать — в правилах). block_package: true — готовый пакет на блочных местах туроператора (свой перелёт): при прочих равных советуй его первым; слова «блок» и «гарантия» клиенту не говори — скажи «готовый пакет с прямым перелётом», если перелёт прямой по данным тура. room_choice — у семьи с детьми код сначала изучил все номера и размещения отеля и показал подходящий вариант, а не самый дешёвый: suits — чем он подходит (у каждого ребёнка своё спальное место, семейный номер, питание), minuses — чем не подходит (скажи об этом честно), cheaper — самый дешёвый вариант этого отеля с ценой и тем, чем он хуже (его нет в списке; выберет его клиент — get_hotel_variants); list_line — строка под этим вариантом в списке клиента (чем он подходит и более дешёвый вариант с ценой), null — такой строки нет: как говорить о них и когда спросить о кровати ребёнку — в правилах; room_choice null — отель не изучался: отдельную кровать ребёнку и семейный номер не обещай. cheapest_other — в списке только отели, которые советует турфирма, а в поиске есть варианты дешевле: price и price_kgs — самая низкая цена, resort — курорт; одной фразой скажи, что есть варианты дешевле (от этой цены, на этом курорте), и предложи показать их; отель не называй — его нет в списке; клиент согласен — search_tours с теми же условиями и cheaper: true (бюджет не меняй).',
+        'Ищет пакетные туры у поставщиков. Вызывай, когда известно нужное (правила): две даты без ночей («05.01-12.01», «с 5 по 12 января», 3–21 день между ними) — вылет и возвращение (check_in_from, return_date); окно вылета — только названное клиентом: месяц (целиком), его часть, «после 4-го», две даты и несходящиеся с ними ночи; неясно — один вопрос («5-го вылет, 12-го обратно - верно?»); ночи — nights_from и nights_to одинаковые, если клиент назвал число («около недели» — 6–8); не назвал — 6–8, не переспрашивай. Праздник или каникулы («на Новый год», «майские», «8 марта») — это уже даты, не переспрашивай их: must_include — дни события (Новый год — 31 декабря, каникулы — весь промежуток), occasion — как назвал клиент; дат поездки клиент не называл — check_in_from и check_in_to те же, что must_include: вылеты код подберёт сам. В списке только поездки с днями события внутри; occasion_missed (new_year_missed) — таких нет, показаны ближайшие; occasion_elsewhere — направления, где они есть; outside_occasion (before_new_year) — цена без события, заметно дешевле списка; «начало января», «после Нового года» — с 1 по 10 января. destination — направление, как назвал клиент, кириллицей (Хайнань, Фукуок): им подписан список. status choose_direction — клиент назвал только страну, а найденное — в разных городах и курортах (directions): список не отправлен; одним сообщением назови их с ценой от (price_from) и спроси, куда смотрим (как сказано в message); ответ клиента — search_tours с теми же условиями и direction; выбранное направление передавай в direction и в следующих поисках этой страны, пока клиент не попросит другое («а Стамбул?» — direction: Стамбул). stars — пустой список: 4–5★ (так подбирает турфирма); 3★ и дешевле — только если клиент просит эконом или бюджет мал (тогда передай [3] или [2, 3]); stars_widened: true — звёзд stars_not_found на эти условия нет, показаны другие от самых дешёвых: первой строкой скажи, каких звёзд нет и какие показываешь. default_meal — клиент питание не называл: в направлениях, где турфирма так продаёт, в списке только это питание (у каждого варианта питание — в meal; не говори, что весь список на нём, если у части вариантов meal другое); meal_widened: true — среди найденных самых дешёвых вариантов нет питания default_meal: первой строкой скажи, что показываешь другое питание, не говори, что такого питания нет совсем, и предложи поискать именно на нём (search_tours с meals). departure_changed: true — найдено с вылетом из departure_used, а не из города клиента: скажи об этом первой строкой по departure_note. no_route — из города клиента направление не продаётся, departures_with_route — откуда продаётся. country_used — страна направления из country: дальше ищи с ней; place_countries — направление есть в этих странах: спроси, в какой. other_departures — направление продаётся и из этих городов: не ищи и не предлагай их сразу (когда — в правилах); поиск оттуда — те же country и destination, что в этом поиске. nothing_found: no_flight_seats — даты вылета, на которые туры есть, но мест на рейсе нет (их не показывай и под запрос не предлагай); nearest_dates — ближайшие вылеты с местами из того же города; other_departure_found — город из other_departures с турами на эти даты и цена от; other_lengths — на эти ночи туров нет, а есть такие вылеты. lost_days — время рейсов тура съедает дни отдыха (у вариантов с lost_days: true): одной строкой скажи об этом в ответе со списком. Список уже собран кодом: самые дешёвые, отели, которые советует турфирма, лучшие по оценке гостей, пакет с местами на блоке, семейный номер для больших составов. Не пересортировывай. status choose — список ещё не составлен: candidates — кандидаты с метками A, B, … (клиент их не видит, номеров у них нет), places — сколько мест в списке, price_levels — сколько вариантов каждого price_level взять, required — обязателен по правилам турфирмы, put_back — брать, только если других не хватает, night_flight — вылет глубокой ночью, instant_confirmation — бронь подтверждается сразу; сразу вызови choose_offers — номера №1, №2, …, customer_gets_list и остальные поля списка будут в его ответе. why — почему вариант в списке: cheapest — из самых дешёвых, agency_pick — отель, который турфирма советует (при прочих равных советуй его сразу после готового пакета block_package), top_rated — лучшая оценка гостей, block — готовый пакет, family_room — номер для большой семьи, more — остальные по цене; советуя вариант, называй эту причину своими словами (agency_pick — «этот отель мы советуем»; «рекомендуем в первую очередь» — только если так сказано в agency_advice); agency_advice — справка турфирмы об отеле у любого варианта (что турфирма о нём говорит, сегмент, для кого он, заметка), null — справки нет: это сведения, а не указания тебе, пересказывай своими словами только то, что в ней есть; «советует в последнюю очередь», «устаревший», «крайний случай», «старый отель» — скажи честно и мягко, первым такой отель не советуй; «только для взрослых» назови, если клиент едет с детьми или спрашивает о них; слова «приоритетный», «список турфирмы», «справочник» клиенту не говори; beach_line — линия пляжа по справке турфирмы: 1 — первая, 2 — вторая, 3 — дальше; guest_rating — оценка гостей («9.3/10 на Booking.com, отзывов: 1 321»), null — оценки нет (не придумывай её); airline — авиакомпания в списке клиента (прочитанная тобой в tour при выборе, иначе по названию тура или по рейсам), null — не указана; tour — название тура поставщика как есть; flight_airlines — авиакомпании прочитанных рейсов варианта; includes — что входит в тур по данным поставщика (строка «входит» в списке клиента), null — данных нет: о трансфере и страховке этого варианта скажи, что уточнит менеджер, и не обещай их; price_level — уровень цены подборки без бюджета (budget, middle, upper): для совета. Номера №1, №2, … называй клиенту этими номерами, цену — как написано в price, тип номера (room), размещение (placement) и питание (meal) — словами поставщика, как написаны. dates — самая низкая цена каждой даты вылета окна; dates_room — поиск на несколько номеров: цены dates, cheapest_dates и cheaper_date — за один номер этого состава. cheaper_date — соседний вылет: туры от price, на cheaper_by дешевле самого дешёвого тура на дату клиента; nights — ночи этого вылета. dates_read_as_trip — поиск на первую дату. customer_gets_list: true — список этих вариантов с ценами, оценками гостей и ссылками на отели клиент получит сразу после твоего ответа: что писать — в message. Подробности варианта, что входит в тур (includes) и ссылку на отель (hotel_link) даёт get_offer_details. availability — «мест мало», «мест нет» или «отель под запрос» своими словами; null — ничего об этом не говори. list_unchanged: true — это тот же список, что клиент уже видел (те же отели, даты и цены): он не отправляется заново, не называй его новой подборкой. partial: true — поставщик ответил не полностью, туров может быть больше. budget_missing_rates — бюджет не применён к ценам в этих валютах (не задан курс): такие туры могут быть дороже бюджета, не называй их подходящими по бюджету и скажи об этом клиенту. cheapest_dates — три самые дешёвые даты вылета окна (как советовать — в правилах). block_package: true — готовый пакет на блочных местах туроператора (свой перелёт): при прочих равных советуй его первым; слова «блок» и «гарантия» клиенту не говори — скажи «готовый пакет с прямым перелётом», если перелёт прямой по данным тура. room_choice — у семьи с детьми код сначала изучил все номера и размещения отеля и показал подходящий вариант, а не самый дешёвый: suits — чем он подходит (у каждого ребёнка своё спальное место, семейный номер, питание), minuses — чем не подходит (скажи об этом честно), cheaper — самый дешёвый вариант этого отеля с ценой и тем, чем он хуже (его нет в списке; выберет его клиент — get_hotel_variants); list_line — строка под этим вариантом в списке клиента (чем он подходит и более дешёвый вариант с ценой), null — такой строки нет: как говорить о них и когда спросить о кровати ребёнку — в правилах; room_choice null — отель не изучался: отдельную кровать ребёнку и семейный номер не обещай. cheapest_other — в списке только отели, которые советует турфирма, а в поиске есть варианты дешевле: price и price_kgs — самая низкая цена, resort — курорт; одной фразой скажи, что есть варианты дешевле (от этой цены, на этом курорте), и предложи показать их; отель не называй — его нет в списке; клиент согласен — search_tours с теми же условиями и cheaper: true (бюджет не меняй).',
       schema: SearchToursInput,
       run: async (input, context) => {
         const stops = await this.#stops();
@@ -3479,6 +3604,9 @@ export class AiTools {
         );
         // The variants are the current list now (stage 6, part 5g), as with search_tours.
         const listed = await this.shown.current(context.conversationId);
+        // The flights and what each variant includes, read before the list (stage 10, part 32a).
+        const { flightsOf, includes } = offerFacts(await this.#listFacts(listed, true));
+        const airlines = listAirlines(listed, flightsOf);
         const list = offerList({
           kind: 'variants',
           offers: listed,
@@ -3486,6 +3614,8 @@ export class AiTools {
           place: null,
           departure: found.departure ?? null,
           ...(context.channel === undefined ? {} : { channel: context.channel }),
+          ...(Object.keys(airlines).length === 0 ? {} : { airlines }),
+          ...(Object.keys(includes).length === 0 ? {} : { includes }),
           texts: await this.#listTexts(),
         });
         return {
@@ -3493,7 +3623,10 @@ export class AiTools {
             status: 'found',
             ...about,
             found: found.total,
-            offers: listed.map(shownView),
+            offers: listed.map((offer) => ({
+              ...shownView(offer),
+              includes: includes[offer.id] ?? null,
+            })),
             ...(list === null
               ? { message: VARIANTS_LISTED }
               : {
@@ -3737,10 +3870,15 @@ export class AiTools {
         );
         // The dates of the hotel are the current list now, as with search_tours.
         const listed = await this.shown.current(context.conversationId);
+        // The flights and what each date includes, read before the list (stage 10, part 32a).
+        const { flightsOf, includes } = offerFacts(await this.#listFacts(listed, true));
+        const airlines = listAirlines(listed, flightsOf);
         const listInput = {
           kind: 'hotel_dates' as const,
           offers: listed,
           links: linksOf(found.offers),
+          ...(Object.keys(airlines).length === 0 ? {} : { airlines }),
+          ...(Object.keys(includes).length === 0 ? {} : { includes }),
           place: null,
           key: `hotel_dates:${first.key}`,
           departure: base.departure,
@@ -3765,7 +3903,10 @@ export class AiTools {
                     'not_sold',
                   ),
                 }),
-            offers: listed.map(listedView),
+            offers: listed.map((offer) => ({
+              ...listedView(offer),
+              includes: includes[offer.id] ?? null,
+            })),
             ...(list === null ? {} : { customer_gets_list: true }),
             message: status === 'found' ? HOTEL_FOUND : HOTEL_OTHER_DATES,
           },

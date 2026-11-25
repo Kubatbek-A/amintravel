@@ -379,9 +379,11 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     const description = toolsFinding(resultsOf([])).definitions.find(
       (definition) => definition.name === 'search_tours',
     )!.description;
+    // Stage 10, part 32a: the airline the model read in the tour, the tour, what it includes.
     expect(description).toContain(
-      'airline — авиакомпания перелёта тура (по названию тура, иначе по рейсам списка)',
+      'airline — авиакомпания в списке клиента (прочитанная тобой в tour при выборе, иначе по названию тура или по рейсам)',
     );
+    expect(description).toContain('includes — что входит в тур по данным поставщика');
     expect(description).toContain(
       'dates_room — поиск на несколько номеров: цены dates, cheapest_dates и cheaper_date — за один номер этого состава',
     );
