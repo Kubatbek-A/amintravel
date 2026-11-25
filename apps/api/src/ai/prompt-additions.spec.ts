@@ -205,8 +205,9 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // Stage 10, part 19: the budget not asked, the levels of price, the search near the price liked — shorter (see the plan).
     // Stage 10, part 22: where the rule of the ages taken by assumption is, +104.
     // Stage 10, part 26: the phone asked by the rules of the channel, the number to create_lead, +170.
+    // Stage 10, part 32c: the advice names the hotel, not its number; the other dates by the sales, +116.
     expect(now).toBeLessThanOrEqual(
-      AI_RULES_BEFORE * 1.05 + 242 + 328 + 141 + 228 + 52 + 469 + 188 + 104 + 170,
+      AI_RULES_BEFORE * 1.05 + 242 + 328 + 141 + 228 + 52 + 469 + 188 + 104 + 170 + 116,
     );
   });
 
