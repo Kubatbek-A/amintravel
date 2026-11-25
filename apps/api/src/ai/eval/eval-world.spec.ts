@@ -6,6 +6,7 @@ import { lostDaysForAi } from '../flight-days.js';
 import { addDays } from '../../search/search-plan.js';
 import { SearchQueryError } from '../../search/search.service.js';
 import { formatMoney } from '../ai-format.js';
+import { airlineOf } from '../offer-list.js';
 import type { ActivePrompts } from '../prompts-store.js';
 import { ROOMS_RAW_KEY } from '../room-search.js';
 import { scriptedUsage } from '../scripted-model-client.js';
@@ -13,6 +14,7 @@ import {
   changedPrice,
   EVAL_CHEAPER_BY,
   EVAL_HOTEL_DETAILS,
+  EVAL_THAILAND_HOTELS,
   EVAL_TRIP_PRICE,
   EvalKnowledge,
   EvalRunLog,
@@ -282,6 +284,11 @@ describe('the world of the test dialogues', () => {
     if (found.kind !== 'results') throw new Error('no results');
     expect(found.offers.length).toBeGreaterThan(0);
     expect(found.offers.every((offer) => offer.resort === 'Пхукет')).toBe(true);
+    // Stage 10, part 32a: the live names of the tours of Phuket, of an airline each.
+    expect(EVAL_THAILAND_HOTELS.map((hotel) => airlineOf(hotel.tour))).toEqual([
+      'Air Astana',
+      'Sunday Airlines',
+    ]);
     // Another dialogue: every city of the world.
     await world.build(world.dialogue('found', 'same').id, { historyMessages: 10 });
     expect(await world.departuresTo('Турция')).toEqual(['Алматы', 'Бишкек', 'Ош']);

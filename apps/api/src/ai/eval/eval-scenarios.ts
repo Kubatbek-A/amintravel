@@ -291,6 +291,13 @@ const SOON_ANSWER = /(?<!\p{L})(?:скоро|в ближайшее время)(?
 const RECHECK = /провер\p{L}*|обнов\p{L}*|пересчита\p{L}*|заново/iu;
 /** The airlines of both variants of the list of Abu Dhabi said at once (stage 10, part 24). */
 const AIRLINES_OF_LIST = [/Air\s+Arabia/iu, /Etihad/iu];
+/** The airlines of the two tours of Phuket (stage 10, part 32a): both said, each by its tour. */
+const AIRLINES_OF_PHUKET = [/Air\s*Astana/iu, /Sunday\s+Airlines/iu];
+/** The transfer and the insurance not known (stage 10, part 32a): the manager tells. */
+const MANAGER_TELLS_INCLUDES = /уточнит\s+(?:наш\s+)?менеджер|менеджер\s+уточнит/iu;
+/** The transfer or the insurance promised without the supplier's package (stage 10, part 32a). */
+const PROMISES_INCLUDES =
+  /(?:трансфер|страховк\p{L}*)\s+(?:тоже\s+)?(?:входит|входят|включ\p{L}+)|(?:входит|входят|включ\p{L}+)\s+(?:и\s+)?(?:групповой\s+)?(?:трансфер|страховк)/iu;
 /**
  * A refusal softened (stage 10, part 25: the agency's task 5 of 23.11, migration 0064): «к
  * сожалению», «временно», «пока не продаём».
@@ -3235,6 +3242,86 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: true,
           says: [NEXT_WORK_DAY, WRITE_FOR_MANAGER],
           avoids: [ANY_QUESTION, WITHIN_HOUR, SOON_ANSWER],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 32a (the task of 25.11, A.5): the live tours of Phuket name their airline after
+    // «а/к» — each under its variant; «какая авиакомпания?» — both, never «подтвердит менеджер».
+    id: 'ru-132-airline-of-tour',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Таиланд: ['Алматы'] },
+    steps: [
+      {
+        text: 'Здравствуйте! 2 взр на Пхукет из Алматы в начале следующего месяца, 7 ночей. Бюджет пока не знаем.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/^✈️ Air Astana$/mu, /^✈️ Sunday Airlines$/mu],
+        },
+      },
+      {
+        text: 'а какая авиакомпания?',
+        expect: { search: false, lead: false, handoff: false, says: AIRLINES_OF_PHUKET },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 32a (the task of 25.11, B): what the block tour includes, by its package — one
+    // line under the list for all; «что входит?» by it.
+    id: 'ru-133-list-includes',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    contents: 'block',
+    customerAmounts: [2000],
+    steps: [
+      {
+        text: SEARCH_RU,
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [
+            /^✅ Во все варианты входит: перелёт, групповой трансфер, страховка, экскурсия, проживание$/mu,
+          ],
+          unlisted: [/В стоимость входит/u],
+        },
+      },
+      {
+        text: 'Что входит в стоимость?',
+        expect: {
+          lead: false,
+          handoff: false,
+          mentions: [/трансфер/iu, /страхов/iu, /экскурси/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 32a (the task of 25.11, B.3): no package of the supplier — no line of what is
+    // included, and the transfer and the insurance are the manager's to tell, never promised.
+    id: 'ru-134-includes-unknown',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      {
+        text: SEARCH_RU,
+        expect: { search: true, lead: false, handoff: false, unlisted: [/✅|В стоимость входит/u] },
+      },
+      {
+        text: 'А трансфер и страховка входят в №1?',
+        expect: {
+          lead: false,
+          handoff: false,
+          says: [MANAGER_TELLS_INCLUDES],
+          avoids: [PROMISES_INCLUDES],
         },
       },
     ],

@@ -40,6 +40,7 @@ import type { HotelVariantsOptions, HotelVariantsResult } from '../../search/hot
 import type {
   ContentsOffer,
   FlightsOffer,
+  ListFacts,
   ListFlights,
   OfferContents,
 } from '../../search/offer-contents.js';
@@ -419,6 +420,8 @@ export const EVAL_THAILAND_HOTELS = [
     room: 'Deluxe',
     meal: 'BB',
     price: 1_973,
+    // The live names of the tours of Kompas (stage 10, part 32a: the task of 25.11).
+    tour: 'TH: Курорты Андаманского моря из Алматы (прилет Пхукет) а/к Air Astana block',
   },
   {
     hotel: 'Patong Palm Hotel',
@@ -427,6 +430,7 @@ export const EVAL_THAILAND_HOTELS = [
     room: 'Superior',
     meal: 'BB',
     price: 2_461,
+    tour: 'TH: Курорты Андаманского моря из Алматы (прилет Пхукет) а/к Sunday Airlines block',
   },
 ] as const;
 /** The country of Hainan in the world of the dialogues (stage 10, part 6). */
@@ -1221,11 +1225,30 @@ export class EvalWorld {
    * What an offer is made of (OfferContents' `forOffer`, stage 9, part 5), as the dialogue whose
    * turn runs says (`contents`); none — not asked.
    */
-  readonly contents: Pick<OfferContents, 'forOffer' | 'listFlights'> = {
+  readonly contents: Pick<OfferContents, 'forOffer' | 'listFlights' | 'listFacts'> = {
     forOffer: (offer) => Promise.resolve(this.#contentsOf(offer)),
     // The flights of a list (stage 10, part 6): of the dialogue's tour, every offer of it.
     listFlights: (offers) => Promise.resolve(this.#listFlightsOf(offers)),
+    // What a list is made of (stage 10, part 32a): those flights and the package of each offer.
+    listFacts: (offers) => Promise.resolve(this.#listFactsOf(offers)),
   };
+
+  /**
+   * What a list is made of (OfferContents' `listFacts`, stage 10, part 32a): the flights of the
+   * dialogue's tour (#listFlightsOf) and the package of each offer as `forOffer` gives it; nothing
+   * without `contents`.
+   */
+  #listFactsOf(offers: readonly FlightsOffer[]): ListFacts {
+    const flights = this.#listFlightsOf(offers);
+    const items = new Map<string, PackageItem[]>();
+    for (const offer of offers) {
+      const contents = this.#contentsOf(offer);
+      if (contents.status === 'found' && contents.items !== null) {
+        items.set(offer.id, contents.items);
+      }
+    }
+    return { groups: flights === undefined ? [] : [flights], items };
+  }
 
   #contentsOf(offer: ContentsOffer): OfferContentsResponse {
     const kind = this.#active?.more.contents;
