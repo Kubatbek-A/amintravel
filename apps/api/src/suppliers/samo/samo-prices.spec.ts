@@ -107,6 +107,8 @@ describe('a SAMO price as an offer', () => {
             hotelAvailability: 'YYFR',
             // `<bron>1</bron>`: kept, not acted on.
             bookable: true,
+            // `"freightExternal": "N"` (stage 10, part 31).
+            regularFlight: false,
             // `hotelUrl` of the example is `http://192.168.0.38/…`: not a link that is kept.
             hotelAttributes: ['Рекомендуем', 'Семейный', 'Молодежный', 'Активный'],
             roomNote: 'Прекрасный двухместный номер',
@@ -183,6 +185,8 @@ describe('a SAMO price as an offer', () => {
         specialOffer: 'DXB_BSZ_578-FZ-G+ GDS',
         // `"bron": true`.
         bookable: true,
+        // `"freightExternal": "Y"`: the tour «(GDS: Flydubai)» (stage 10, part 31).
+        regularFlight: true,
         hotelNights: 7,
         hotelUrl:
           'https://kompastour.com/hotel_redirect.php?redirect_url=/uae/sharjah/red_castle_hotel/',
@@ -269,6 +273,14 @@ describe('a SAMO price as an offer', () => {
     }
     const many = one({ listTime: '01:00, 02:00, 03:00, 04:00, 05:00, 06:00' }).details;
     expect(many['departureTimes']).toEqual(['01:00', '02:00', '03:00', '04:00']);
+  });
+
+  it('keeps whether the flight is a scheduled one, when the supplier says Y or N (stage 10, part 31)', () => {
+    expect(one({ freightExternal: 'Y' }).details).toMatchObject({ regularFlight: true });
+    expect(one({ freightExternal: ' n ' }).details).toMatchObject({ regularFlight: false });
+    for (const unsaid of ['', 'X', 1, null, undefined]) {
+      expect(one({ freightExternal: unsaid }).details).not.toHaveProperty('regularFlight');
+    }
   });
 
   it('keeps a link to the supplier only when it is https, and nothing of a field of another form', () => {

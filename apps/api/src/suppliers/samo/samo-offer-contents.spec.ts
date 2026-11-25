@@ -337,6 +337,26 @@ describe('the flights of a live price (FreightMonitor_FREIGHTSBYPACKET, stage 9,
     }
   });
 
+  it('reads the seats of the economy class on request as on request (stage 10, part 31)', () => {
+    const flight = (status: string) => ({
+      date: '20270126',
+      name: 'KC 563',
+      transportCompany: 'AIR ASTANA',
+      departure: { port: 'ALA', time: '00:30' },
+      arrival: { port: 'HKT', time: '09:30' },
+      places: [
+        { class: 'econom', status },
+        { class: 'business', status: 'noplace' },
+      ],
+    });
+    const seats = (status: string) =>
+      readFlights({ direct: [flight(status)], back: [] }).there?.[0]?.seats;
+    expect(seats('requestplace')).toBe('request');
+    expect(seats('yesplace')).toBe('yes');
+    expect(seats('noplace')).toBe('no');
+    expect(seats('fewplace')).toBe('unknown');
+  });
+
   it('reads the time of a flight and the days after the departure', () => {
     expect(flightTimeOf('02:00')).toEqual({ time: '02:00', dayShift: 0 });
     expect(flightTimeOf(' 3:25+1 ')).toEqual({ time: '03:25', dayShift: 1 });

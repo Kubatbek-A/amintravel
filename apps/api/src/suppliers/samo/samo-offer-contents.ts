@@ -158,13 +158,18 @@ function pointOf(
   return { point, dayShift: time?.dayShift ?? 0 };
 }
 
-/** The status of the seats of a class (`yesplace`, `noplace`) in the common model. */
+/**
+ * The status of the seats of a class (`yesplace`, `noplace`, `requestplace` — on request: the live
+ * answer of Crystal Bay for KC 563, stage 10, part 31) in the common model.
+ */
 function seatsOf(status: unknown): OfferAvailability {
   switch (status) {
     case 'yesplace':
       return 'yes';
     case 'noplace':
       return 'no';
+    case 'requestplace':
+      return 'request';
     default:
       return 'unknown';
   }
