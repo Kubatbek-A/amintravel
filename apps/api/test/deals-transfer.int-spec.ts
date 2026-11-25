@@ -311,8 +311,8 @@ describe('the transfer of the leads and the conversations into deals', () => {
     // stage 9, part 1: 0050; part 3: 0051, 0052; stage 10, part 1: 0053; part 3: 0054; part 7:
     // 0055; part 9: 0056; part 10: 0057; part 12: 0058; part 19: 0059; part 20: 0060; part 22:
     // 0061; part 23: 0062; part 24: 0063; part 25: 0064; part 26: 0065; part 27: 0066; part 29:
-    // 0067; part 30: 0068).
-    expect(await runMigrations(url)).toEqual({ applied: 23 });
+    // 0067; part 30: 0068; part 31: 0069).
+    expect(await runMigrations(url)).toEqual({ applied: 24 });
 
     await client.query(`SELECT pg_notify('amin_changes', '{"marker":"done"}')`);
     await vi.waitFor(() => expect(announced).toContainEqual({ marker: 'done' }));

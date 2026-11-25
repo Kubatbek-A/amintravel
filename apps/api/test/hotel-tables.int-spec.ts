@@ -239,12 +239,13 @@ describe('the tables of the hotels', () => {
     // part 20: the regular customers; part 22: one question once; part 23: the refused pages;
     // part 24: the dates and the airline of the list; part 25: the tone and the short dashes;
     // part 26: the phone of Instagram; part 27: the other dates of the list).
-    // And part 29: the account of Instagram (0067); part 30: Kyrgyz, the handoff, the time (0068).
-    expect(reopened).toBe(29);
+    // And part 29: the account of Instagram (0067); part 30: Kyrgyz, the handoff, the time (0068);
+    // part 31: the charters first (0069).
+    expect(reopened).toBe(30);
 
     const again = await runMigrations(url);
 
-    expect(again).toEqual({ applied: 29 });
+    expect(again).toEqual({ applied: 30 });
     const { rows } = await client.query<{ count: string }>(
       'SELECT count(*) FROM hotel_links WHERE booking_status = $1',
       ['manual'],
