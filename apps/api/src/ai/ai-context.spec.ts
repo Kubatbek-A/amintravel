@@ -548,8 +548,10 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
     expect(AI_RULES).not.toContain('расчёт на несколько номеров сделает менеджер');
     // Correction 6: a reason from the fields of the variant, tied to the customer's words.
     expect(AI_RULES).toContain(
-      'Совет к подборке: один-два номера, у каждого — причина из полей именно этого варианта',
+      'Совет к подборке: один-два варианта, у каждого — причина из полей именно этого варианта',
     );
+    // Stage 10, part 32c: the advice names the hotel; the customer has not seen the numbers yet.
+    expect(AI_RULES).not.toContain('№2 турфирма советует');
     // Stage 10, part 7: the line of the beach, and no distance made up.
     expect(AI_RULES).toContain('block_package, beach_line, availability');
     expect(AI_RULES).toContain(

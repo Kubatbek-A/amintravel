@@ -548,6 +548,8 @@ describe('the flights of every group and what each variant includes (stage 10, p
       ['Air Astana', undefined, ['перелёт', 'групповой трансфер', 'страховка', 'проживание']],
     ]);
     expect(offers[0]).toMatchObject({ tour: 'Almaty Phuket Regular', regular_flight: true });
+    // The time of the supplier's stand-in flight is not told to the model (stage 10, part 32).
+    expect(offers[0]).not.toHaveProperty('departure_time');
     const lines = result.list!.text.split('\n');
     expect(lines.filter((one) => one.startsWith('✈️'))).toEqual(['✈️ Air Astana']);
     expect(lines.filter((one) => one.startsWith('✅'))).toEqual([

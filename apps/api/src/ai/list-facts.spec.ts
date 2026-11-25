@@ -96,6 +96,12 @@ describe('the airline a tour names (stage 10, part 32a: the names of the task, a
     ).toBe('Air Astana');
   });
 
+  it('leaves out a note after a dash or a comma, and a kind of a flight alone', () => {
+    expect(airlineOf('TH: Пхукет а/к Air Astana - раннее заселение')).toBe('Air Astana');
+    expect(airlineOf('TH: а/к Air Astana GDS, Fix')).toBe('Air Astana');
+    expect(airlineOf('TH: Пхукет а/к GDS')).toBeUndefined();
+  });
+
   it('keeps the forms of before and names none where the tour names none', () => {
     expect(airlineOf('AE: Шарджа из Бишкека (Air Arabia)')).toBe('Air Arabia');
     expect(airlineOf('AE: Дубай из Бишкека (GDS: Flydubai)')).toBe('Flydubai');
@@ -118,6 +124,24 @@ describe('the airline the model names for a variant (stage 10, part 32a)', () =>
     expect(airlineNamedIn('Air Astana', ['Almaty Phuket Regular', 'AIR ASTANA'])).toBe(
       'Air Astana',
     );
+  });
+
+  it('is not taken when it is not a known airline: a service word, a resort, a city, a note', () => {
+    const tour =
+      'TH: Курорты Андаманского моря из Алматы (Пхукет) а/к Air Astana Charter (my seat, business class)';
+    for (const word of ['Charter', 'Air', 'Пхукет', 'Алматы', 'business class', 'my seat']) {
+      expect(airlineNamedIn(word, [tour])).toBeUndefined();
+    }
+    for (const word of ['Regular', 'Phuket', 'Almaty']) {
+      expect(airlineNamedIn(word, ['Almaty Phuket Regular'])).toBeUndefined();
+    }
+  });
+
+  it('leaves an unknown airline of the tour to the code: the list shows it all the same', () => {
+    const tour =
+      'TH: Курорты Андаманского моря из Алматы (прилет Пхукет) а/к Sunday Airlines block';
+    expect(airlineNamedIn('Sunday Airlines', [tour])).toBeUndefined();
+    expect(airlineOf(tour)).toBe('Sunday Airlines');
   });
 
   it('is not taken when nothing of the variant names it, or it is too short to tell', () => {

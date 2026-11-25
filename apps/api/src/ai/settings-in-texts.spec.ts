@@ -67,8 +67,8 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 25 (and its final review): the samples with a short hyphen, none of the photos — of the hotel and the room;
       // part 26: the phone asked by the rules of the channel, the number written — to create_lead;
       // part 30: the handoff by the rules of the handoff, the term - reply_promise;
-      // part 32c: the advice names the hotel, not its number, the other dates by the sales.
-    ).toBe('704e6858c8a9c70a6288caa8abe6bba1116794d4514b7c88cbc9328706521bd7');
+      // part 32c: the advice names the hotel, not its number, the other dates by the sales (and the review: three «варианта», «этот отель»).
+    ).toBe('ca2bcada7a0960ca16fa7bbef1aed9d006e579a4e09627ea3aec52d8d43ea601');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {

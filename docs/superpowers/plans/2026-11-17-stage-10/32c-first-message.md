@@ -404,8 +404,9 @@ const toolsWith = (
 ```ts
     // Stage 10, part 26: the phone asked by the rules of the channel, the number to create_lead, +170.
     // Stage 10, part 32c: the advice names the hotel, not its number; the other dates by the sales, +116.
+    // Stage 10, part 32 (review): «варианта» for «номера» in three places, the hotel for «№2», +14.
     expect(now).toBeLessThanOrEqual(
-      AI_RULES_BEFORE * 1.05 + 242 + 328 + 141 + 228 + 52 + 469 + 188 + 104 + 170 + 116,
+      AI_RULES_BEFORE * 1.05 + 242 + 328 + 141 + 228 + 52 + 469 + 188 + 104 + 170 + 116 + 14,
     );
 ```
 
@@ -424,8 +425,8 @@ const toolsWith = (
 
 ```ts
       // part 30: the handoff by the rules of the handoff, the term - reply_promise;
-      // part 32c: the advice names the hotel, not its number, the other dates by the sales.
-    ).toBe('704e6858c8a9c70a6288caa8abe6bba1116794d4514b7c88cbc9328706521bd7');
+      // part 32c: the advice names the hotel, not its number, the other dates by the sales (and the review: three «варианта», «этот отель»).
+    ).toBe('ca2bcada7a0960ca16fa7bbef1aed9d006e579a4e09627ea3aec52d8d43ea601');
 ```
 
 #### Правка `apps/api/src/ai/ai-trip-dates.spec.ts`

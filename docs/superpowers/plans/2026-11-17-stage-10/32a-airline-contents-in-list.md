@@ -142,6 +142,12 @@ describe('the airline a tour names (stage 10, part 32a: the names of the task, a
     ).toBe('Air Astana');
   });
 
+  it('leaves out a note after a dash or a comma, and a kind of a flight alone', () => {
+    expect(airlineOf('TH: Пхукет а/к Air Astana - раннее заселение')).toBe('Air Astana');
+    expect(airlineOf('TH: а/к Air Astana GDS, Fix')).toBe('Air Astana');
+    expect(airlineOf('TH: Пхукет а/к GDS')).toBeUndefined();
+  });
+
   it('keeps the forms of before and names none where the tour names none', () => {
     expect(airlineOf('AE: Шарджа из Бишкека (Air Arabia)')).toBe('Air Arabia');
     expect(airlineOf('AE: Дубай из Бишкека (GDS: Flydubai)')).toBe('Flydubai');
@@ -164,6 +170,24 @@ describe('the airline the model names for a variant (stage 10, part 32a)', () =>
     expect(airlineNamedIn('Air Astana', ['Almaty Phuket Regular', 'AIR ASTANA'])).toBe(
       'Air Astana',
     );
+  });
+
+  it('is not taken when it is not a known airline: a service word, a resort, a city, a note', () => {
+    const tour =
+      'TH: Курорты Андаманского моря из Алматы (Пхукет) а/к Air Astana Charter (my seat, business class)';
+    for (const word of ['Charter', 'Air', 'Пхукет', 'Алматы', 'business class', 'my seat']) {
+      expect(airlineNamedIn(word, [tour])).toBeUndefined();
+    }
+    for (const word of ['Regular', 'Phuket', 'Almaty']) {
+      expect(airlineNamedIn(word, ['Almaty Phuket Regular'])).toBeUndefined();
+    }
+  });
+
+  it('leaves an unknown airline of the tour to the code: the list shows it all the same', () => {
+    const tour =
+      'TH: Курорты Андаманского моря из Алматы (прилет Пхукет) а/к Sunday Airlines block';
+    expect(airlineNamedIn('Sunday Airlines', [tour])).toBeUndefined();
+    expect(airlineOf(tour)).toBe('Sunday Airlines');
   });
 
   it('is not taken when nothing of the variant names it, or it is too short to tell', () => {
@@ -297,9 +321,9 @@ function airlineOfOffer(
 /** «а/к» (авиакомпания) in the name of a tour of Kompas (stage 10, part 32a). */
 const AIRLINE_MARK = /(?:^|[\s(])а\s*\/\s*к\s/iu;
 /** «а/к X», a note in brackets after it left out. */
-const AFTER_MARK = /(?:^|[\s(])а\s*\/\s*к\s+([^()]+?)\s*(?:\(.*)?$/iu;
+const AFTER_MARK = /(?:^|[\s(])а\s*\/\s*к\s+([^(),]+?)\s*(?:[(,].*|\s[-–—]\s.*)?$/iu;
 /** The kind of a flight at the end of the name of an airline: «GDS», «block», «Charter», «+1». */
-const FLIGHT_KIND_TAIL = /\s+(?:gds|block|regular|charter|soft\s+block|fix|\+\s*\d+)\s*$/iu;
+const FLIGHT_KIND_TAIL = /(?:^|\s+)(?:gds|block|regular|charter|soft\s+block|fix|\+\s*\d+)\s*$/iu;
 
 /**
  * The airline a tour names after «а/к» (stage 10, part 32a: «а/к Air Astana GDS», «а/к Sunday
@@ -349,8 +373,8 @@ const NAMED_MIN_LETTERS = 3;
  * The airline the model named for a variant (stage 10, part 32a: `choose_offers.airlines`) when
  * the name of its tour or its flights (`texts`) name it: its letters and digits, without the case
  * and the spaces, within those of one of `texts` («AirAstana» of «(Soft Block: AirAstana)»); the
- * known name it is, else as the model wrote it; undefined — named nowhere (not made up) or too short
- * to tell.
+ * known name it is (KNOWN_AIRLINES or a name of the flights remembered); undefined — named nowhere,
+ * or not a known airline: «Charter», «Phuket», «business class» never.
  */
 export function airlineNamedIn(
   airline: string,
@@ -363,7 +387,7 @@ export function airlineNamedIn(
     (text) =>
       text !== null && text !== undefined && squashed(wordsOf(plain(text, 300))).includes(own),
   );
-  return named ? (knownAirline(name) ?? ownName(name)) : undefined;
+  return named ? knownAirline(name) : undefined;
 }
 
 /** Remembers the names of the airlines of the flights read (knownAirline compares with them). */
@@ -4279,3 +4303,5 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 **Соседние тесты одним прогоном** (`apps/api/src/ai`, `src/search`, `src/suppliers`, `src/settings`, `src/channels`, `packages/contracts`, админка `settings`): 173 файла, 2 135 из 2 136 — упал известный `samo-prices.spec.ts › a large answer` (время под нагрузкой; отдельно 67/67). Отдельно: `hotel-photos.int-spec` 4/4, `ai-tools.int-spec` 19/19, `test-chat-api` 5/5, `test-chat-runner` 12/12, `test-chat-tables` 4/4, админка `offer-card.spec` 17/17.
 
 **Задача 7.** `pnpm typecheck` — Done (contracts, admin, api); eslint по всем изменённым файлам части — чисто; prettier (`.ts`, `.tsx`, `.json`, `.md`) — чисто; `drizzle-kit check` — «Everything's fine»; `pnpm build` — Done (admin, api; `check-no-eval: 46 chunks`); `e2e-smoke.sh` — 4 passed, ошибок в журнале 0; `check-files.mjs` — 5 файлов, 0 расхождений; все 121 правки «Стало» — в коде ветки. Полный `pnpm check` не запускался (задание координатора).
+
+**Исправления итоговой проверки (часть 32).** (1) `airlineNamedIn` принимает название модели, только если оно известное (`knownAirline`: список известных или названия прочитанных рейсов): последняя строка — `return named ? knownAirline(name) : undefined;`; «Charter», «Air», «Пхукет», «Алматы», «business class», «my seat», «Regular», «Phuket», «Almaty» не принимаются; неизвестное название («а/к Sunday Airlines block») идёт в список через `airlineOf(tour)`. (2) `AFTER_MARK` = `/(?:^|[\s(])а\s*\/\s*к\s+([^(),]+?)\s*(?:[(,].*|\s[-–—]\s.*)?$/iu` — примечание после « - » или запятой не входит в название; `FLIGHT_KIND_TAIL` начинается с `(?:^|\s+)` — «а/к GDS» авиакомпании не даёт. (3) `AI_RULES` (`ai-context.ts`): «советуя один-два варианта, назови», «Совет к подборке: один-два варианта,», «— «этот отель турфирма советует для спокойного отдыха с детьми»», «коротко посоветуй один-два варианта.»; `ai-context.spec`: `not.toContain('№2 турфирма советует')`; предел роста в `prompt-additions.spec` — ещё +14, отпечаток в `settings-in-texts.spec` — `ca2bcada…ea601` (оба — в плане 32c). (4) `ai-tools.ts`: `departureTimeOf` — `const time = isRegularOffer(offer.raw) ? undefined : readOfferRaw(offer.raw).departureTimes?.[0];`; `candidateView` — `const time = isRegularOffer(offer.raw) ? undefined : raw.departureTimes?.[0];` и `nightFlight(isRegularOffer(offer.raw) ? undefined : raw.departureTimes, data.nightUntil)`. Тесты (сначала падали, 5 штук): `list-facts.spec` — слова курорта, города и примечания не принимаются, «Sunday Airlines» идёт через `airlineOf`, примечание после « - » и запятой, «а/к GDS»; `ai-list-flights.spec` — у варианта с «Almaty Phuket Regular» нет `departure_time`; `ai-model-picks.spec` — у такого кандидата нет ни `departure_time`, ни `night_flight`.

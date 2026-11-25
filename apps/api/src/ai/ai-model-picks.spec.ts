@@ -255,6 +255,22 @@ describe('the list the model chooses from the candidates of the code (stage 9, p
     expect(description).toContain('status choose — список ещё не составлен');
   });
 
+  it('tells the model no time and no night flight of a candidate with a scheduled flight', async () => {
+    const regular = OFFERS.map((offer, at) =>
+      at === 5
+        ? { ...offer, raw: { ...(offer.raw as object), tour: 'Almaty Phuket Regular' } }
+        : offer,
+    );
+    const results = resultsWith(regular, [id(1), id(2), id(3), id(4)]);
+    const result = await toolsWith(results, new Shown()).call('search_tours', SEARCH, {
+      conversationId: CONVERSATION,
+    });
+    const candidates = result.output['candidates'] as Record<string, unknown>[];
+    expect(candidates[5]).not.toHaveProperty('departure_time');
+    expect(candidates[5]).not.toHaveProperty('night_flight');
+    expect(candidates[4]).toMatchObject({ departure_time: '10:15' });
+  });
+
   it('takes the model’s choice: a list of its own, by price, numbered from №1 and sent', async () => {
     const shown = new Shown();
     const context: ToolContext = { conversationId: CONVERSATION };

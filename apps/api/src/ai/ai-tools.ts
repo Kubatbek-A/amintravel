@@ -1252,7 +1252,8 @@ const shownView = (offer: ShownOffer) =>
   offerView(toOfferSummary(offer), offer.index, readOfferRaw(offer.raw).placement ?? null);
 /** The time of the flight there of an offer, when the data of its tour has it (stage 9, part 3). */
 const departureTimeOf = (offer: ShownOffer): { departure_time?: string } => {
-  const time = readOfferRaw(offer.raw).departureTimes?.[0];
+  // Not of a scheduled flight (stage 10, part 32): the supplier's flight is a stand-in, as in the list.
+  const time = isRegularOffer(offer.raw) ? undefined : readOfferRaw(offer.raw).departureTimes?.[0];
   return time === undefined ? {} : { departure_time: time };
 };
 /** A transfer or an insurance in the words of a package (stage 10, parts 17 and 32a). */
@@ -1562,13 +1563,15 @@ function candidateView(
     ...offerView(toOfferSummary(offer), 1, raw.placement ?? null),
   };
   delete view['offer'];
-  const time = raw.departureTimes?.[0];
+  const time = isRegularOffer(offer.raw) ? undefined : raw.departureTimes?.[0];
   const choice = choiceForAi(data.choice, null, offer);
   return {
     label,
     ...view,
     ...(time === undefined ? {} : { departure_time: time }),
-    ...(nightFlight(raw.departureTimes, data.nightUntil) ? { night_flight: true } : {}),
+    ...(nightFlight(isRegularOffer(offer.raw) ? undefined : raw.departureTimes, data.nightUntil)
+      ? { night_flight: true }
+      : {}),
     ...(spansNewYear(offer.checkIn, offer.nights) ? { over_new_year: true } : {}),
     why: data.why,
     required: data.required === null ? null : REQUIRED_FOR_AI[data.required],

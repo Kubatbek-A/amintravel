@@ -232,9 +232,9 @@ export function airlineOf(tour: string | null | undefined): string | undefined {
 /** «а/к» (авиакомпания) in the name of a tour of Kompas (stage 10, part 32a). */
 const AIRLINE_MARK = /(?:^|[\s(])а\s*\/\s*к\s/iu;
 /** «а/к X», a note in brackets after it left out. */
-const AFTER_MARK = /(?:^|[\s(])а\s*\/\s*к\s+([^()]+?)\s*(?:\(.*)?$/iu;
+const AFTER_MARK = /(?:^|[\s(])а\s*\/\s*к\s+([^(),]+?)\s*(?:[(,].*|\s[-–—]\s.*)?$/iu;
 /** The kind of a flight at the end of the name of an airline: «GDS», «block», «Charter», «+1». */
-const FLIGHT_KIND_TAIL = /\s+(?:gds|block|regular|charter|soft\s+block|fix|\+\s*\d+)\s*$/iu;
+const FLIGHT_KIND_TAIL = /(?:^|\s+)(?:gds|block|regular|charter|soft\s+block|fix|\+\s*\d+)\s*$/iu;
 
 /**
  * The airline a tour names after «а/к» (stage 10, part 32a: «а/к Air Astana GDS», «а/к Sunday

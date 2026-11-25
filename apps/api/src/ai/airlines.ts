@@ -184,8 +184,8 @@ const NAMED_MIN_LETTERS = 3;
  * The airline the model named for a variant (stage 10, part 32a: `choose_offers.airlines`) when
  * the name of its tour or its flights (`texts`) name it: its letters and digits, without the case
  * and the spaces, within those of one of `texts` («AirAstana» of «(Soft Block: AirAstana)»); the
- * known name it is, else as the model wrote it; undefined — named nowhere (not made up) or too short
- * to tell.
+ * known name it is (KNOWN_AIRLINES or a name of the flights remembered); undefined — named nowhere,
+ * or not a known airline: «Charter», «Phuket», «business class» never.
  */
 export function airlineNamedIn(
   airline: string,
@@ -198,7 +198,7 @@ export function airlineNamedIn(
     (text) =>
       text !== null && text !== undefined && squashed(wordsOf(plain(text, 300))).includes(own),
   );
-  return named ? (knownAirline(name) ?? ownName(name)) : undefined;
+  return named ? knownAirline(name) : undefined;
 }
 
 /** Remembers the names of the airlines of the flights read (knownAirline compares with them). */
