@@ -4,7 +4,15 @@ import { asc, eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
-import { offers, priorityHotels, searches, supplierHotels, suppliers } from '../src/db/schema.js';
+import {
+  offers,
+  priorityHotels,
+  searches,
+  settings,
+  supplierHotels,
+  supplierResorts,
+  suppliers,
+} from '../src/db/schema.js';
 import { HotelLinks } from '../src/hotels/hotel-links.js';
 import { HotelMatches } from '../src/hotels/hotel-matches.js';
 import { KompasPages } from '../src/hotels/kompas-pages.js';
@@ -19,7 +27,7 @@ import {
   type SearchOptions,
   SearchService,
 } from '../src/search/search.service.js';
-import type { SettingsService } from '../src/settings/settings.service.js';
+import { SettingsService } from '../src/settings/settings.service.js';
 import { SuppliersService } from '../src/suppliers/suppliers.service.js';
 import { createTestApp } from './support/create-test-app.js';
 import { FakeSamoServer, type FakeSamoRequest } from './support/fake-samo-server.js';
@@ -234,6 +242,13 @@ describe('the AI’s search by days, by the main supplier, charters first (stage
     expect(priceRequests(crystalFake)).toHaveLength(2);
   });
 
+  it('keeps the old bounds of the manager’s search of a month: two windows at each supplier', async () => {
+    await search(queryOn(200, 30), {}, { pageSize: 5 });
+
+    expect(priceRequests(kompasFake)).toHaveLength(2);
+    expect(priceRequests(crystalFake)).toHaveLength(2);
+  });
+
   it('asks the main supplier of the country only while it has offers, partial or not', async () => {
     const found = await search(queryOn(100, 2));
 
@@ -296,6 +311,64 @@ describe('the AI’s search by days, by the main supplier, charters first (stage
     expect(priceRequests(crystalFake)).toHaveLength(1);
   });
 
+  it('asks the others when the main supplier has no town of the direction asked at all', async () => {
+    // A town of Crystal Bay's catalog only: Kompas has no offer of it, whatever it answers.
+    await db.insert(supplierResorts).values({
+      supplierId: ids.crystalbay,
+      externalId: '501',
+      countryExternalId: '60',
+      name: 'Белек',
+    });
+    const found = await search(
+      queryOn(125, 1),
+      {},
+      { forAi: true, pageSize: 5, direction: 'Белек' },
+    );
+
+    expect(priceRequests(crystalFake)).toHaveLength(1);
+    expect(new Set((await stored(found.searchId)).map((offer) => offer.supplier))).toContain(
+      'crystalbay',
+    );
+  });
+
+  it('keeps the queue of a supplier for one search by days at a time: the wait is no part of the limit', async () => {
+    // A request of a supplier has 3 s, the wait for a free slot (8 of them in the process) included;
+    // each answer takes 1.2 s: two months asked at once would eat each other's time.
+    await db
+      .insert(settings)
+      .values({ key: 'search.supplierTimeoutSeconds', value: 3 })
+      .onConflictDoUpdate({ target: settings.key, set: { value: 3 } });
+    app.get(SettingsService).invalidate();
+    try {
+      kompasFake.reply('SearchTour_PRICES', (params) => {
+        const asked = params['HOTELS']?.split(',');
+        return {
+          ...pricesAnswer(
+            params,
+            asked === undefined ? KOMPAS_HOTELS : asked.includes('1070') ? [WEEK_PALACE] : [],
+          ),
+          delayMs: 1_200,
+        };
+      });
+      const service = serviceWith();
+      const run = async (from: number) => {
+        const found = await service.search(queryOn(from, 14), { forAi: true, pageSize: 5 });
+        if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
+        searchIds.push(found.searchId);
+        return found;
+      };
+      const [one, other] = await Promise.all([run(150), run(170)]);
+
+      expect([one.partial, other.partial]).toEqual([false, false]);
+      for (const found of [one, other]) {
+        expect(new Set((await stored(found.searchId)).map((offer) => offer.checkIn)).size).toBe(14);
+      }
+    } finally {
+      await db.delete(settings).where(eq(settings.key, 'search.supplierTimeoutSeconds'));
+      app.get(SettingsService).invalidate();
+    }
+  }, 30_000);
+
   it('asks every supplier when the main one is switched off, unknown, or not named', async () => {
     for (const [at, main] of ['Voyager', 'Nobody', ''].entries()) {
       kompasFake.reset();
@@ -329,7 +402,7 @@ describe('the AI’s search by days, by the main supplier, charters first (stage
           price: 900,
           fields: {
             id: '0xblock',
-            room: 'Deluxe',
+            room: 'Standard',
             tour: 'TR: Анталия (BLOCK)',
             freightExternal: 'N',
           },
@@ -349,6 +422,16 @@ describe('the AI’s search by days, by the main supplier, charters first (stage
       'Kompas Four',
       'Kompas Five',
     ]);
+    // The same room and meal: the scheduled flight, cheaper, is no twin that drops the charter.
+    const prices = await db
+      .select({ hotel: offers.hotelName, price: offers.price })
+      .from(offers)
+      .where(eq(offers.searchId, found.searchId))
+      .orderBy(asc(offers.rank));
+    expect(prices.map((row) => [row.hotel, row.price])).toEqual([
+      ['Kompas Four', 800],
+      ['Kompas Five', 900],
+    ]);
     expect(lines.find((line) => line.message === 'search done')?.fields).toMatchObject({
       regular: 1,
     });
@@ -358,7 +441,6 @@ describe('the AI’s search by days, by the main supplier, charters first (stage
       'Kompas Five',
       'Crystal Four',
       'Kompas Four',
-      'Kompas Five',
     ]);
   });
 });

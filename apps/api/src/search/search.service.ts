@@ -26,6 +26,7 @@ import { KompasPages } from '../hotels/kompas-pages.js';
 import { type PriorityHit, PriorityHotels } from '../priority-hotels/priority-hotels.js';
 import { settingOf } from '../settings/setting-value.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { ConcurrencyLimit } from '../suppliers/concurrency-limit.js';
 import { SupplierError } from '../suppliers/supplier-error.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
 import type { SupplierOffer } from '../suppliers/travel-supplier.js';
@@ -216,6 +217,10 @@ interface SupplierOutcome {
   /** The requests of the hotels of the agency's list (stage 10, part 2), one a group at most. */
   agency: AgencyOutcome[];
 }
+
+/** The bounds of a search that is not by days: requests, and requests at a time (before part 31). */
+const MANAGER_MAX_REQUESTS = 6;
+const MANAGER_CONCURRENCY = 2;
 
 /** What a search asks its suppliers within (stage 10, part 31: #askPlans). */
 interface PlanAsks {
@@ -456,6 +461,8 @@ export class SearchService {
 
   /** What empty searches were looked into (stage 10, part 9), by their request, for the cache. */
   readonly #looks = new Map<string, { at: number; look: EmptyLook }>();
+  /** The searches by days of the process, one at a time (the queue of a supplier is shared). */
+  readonly #byDaysSearches = new ConcurrencyLimit(1);
 
   /** What the near dates found (stage 10, part 15), by their request, for the cache. */
   readonly #nears = new Map<string, { at: number; rows: NearestDate[] }>();
@@ -544,7 +551,7 @@ export class SearchService {
 
     const match = await this.catalog.match(query, await this.suppliers.searchable());
     if (match.kind !== 'matched') return match;
-    const [limit, concurrency, rates] = await Promise.all([
+    const [limitSet, concurrencySet, rates] = await Promise.all([
       this.settings.get('search.maxRequestsPerSearch'),
       this.settings.get('search.supplierConcurrency'),
       this.settings.get('business.kgsRates'),
@@ -568,6 +575,10 @@ export class SearchService {
     // (`search.windowDays`) while the limit and the slots allow — a supplier answers a wider window
     // with its first days only; the panel's search and that of one hotel — windows of a week.
     const byDays = agencyAsked;
+    // The defaults of requests (80) and of those at a time (8) are for the AI's search by days; the
+    // manager's search and that of one hotel keep the old bounds: 6 requests, 2 at a time.
+    const limit = byDays ? limitSet : Math.min(limitSet, MANAGER_MAX_REQUESTS);
+    const concurrency = byDays ? concurrencySet : Math.min(concurrencySet, MANAGER_CONCURRENCY);
     const windowDays = byDays
       ? await settingOf(this.settings, 'search.windowDays')
       : SEARCH_WINDOW_DAYS;
@@ -583,33 +594,50 @@ export class SearchService {
         : asked.filter((plan) => isSupplierNamed(plan.supplier, mainName));
     const first = main.length > 0 ? main : asked;
     const later = asked.filter((plan) => !first.includes(plan));
-    const asks: PlanAsks = {
-      limit,
-      concurrency,
-      windowDays,
-      perSlot: byDays ? WINDOWS_PER_SLOT : 1,
-      byDays,
-      agencyAsked,
-      newYear,
-      occasion,
-      hotelIds,
-      deadline: AbortSignal.timeout(this.deadlineMs),
-    };
-    const outcomes = await this.#askPlans(first, query, options, asks);
-    let found = this.#recordsOf(outcomes, hotelIds, query, rates);
-    // The others: the main supplier has no offer of the request — it answered none, or failed.
-    let othersSkipped = false;
-    if (later.length > 0) {
-      if (await this.#hasOffers(found.records, first, query, options)) {
-        othersSkipped = true;
-      } else {
-        const left = limit - outcomes.reduce((sum, outcome) => sum + requestsOf(outcome), 0);
-        if (left > 0 && !asks.deadline.aborted) {
-          outcomes.push(...(await this.#askPlans(later, query, options, { ...asks, limit: left })));
-          found = this.#recordsOf(outcomes, hotelIds, query, rates);
+    // The suppliers asked (the main one first, the others when it has no offer of the request).
+    const poll = async (): Promise<{
+      outcomes: SupplierOutcome[];
+      found: { records: OfferRecord[]; kept: Map<string, number> };
+      othersSkipped: boolean;
+    }> => {
+      const asks: PlanAsks = {
+        limit,
+        concurrency,
+        windowDays,
+        perSlot: byDays ? WINDOWS_PER_SLOT : 1,
+        byDays,
+        agencyAsked,
+        newYear,
+        occasion,
+        hotelIds,
+        deadline: AbortSignal.timeout(this.deadlineMs),
+      };
+      const outcomes = await this.#askPlans(first, query, options, asks);
+      let found = this.#recordsOf(outcomes, hotelIds, query, rates);
+      // The others: the main supplier has no offer of the request — it answered none, or failed.
+      let othersSkipped = false;
+      if (later.length > 0) {
+        if (await this.#hasOffers(found.records, first, query, options)) {
+          othersSkipped = true;
+        } else {
+          const left = limit - outcomes.reduce((sum, outcome) => sum + requestsOf(outcome), 0);
+          if (left > 0 && !asks.deadline.aborted) {
+            outcomes.push(
+              ...(await this.#askPlans(later, query, options, { ...asks, limit: left })),
+            );
+            found = this.#recordsOf(outcomes, hotelIds, query, rates);
+          }
         }
       }
-    }
+      return { outcomes, found, othersSkipped };
+    };
+    // One search by days at a time in the process (stage 10, part 31): the queue of a supplier
+    // (8 places) is shared by every search, and the wait for a place counts into the time of a
+    // request — two months asked at once would lose the tails of their dates. The time of the
+    // search starts when its turn comes.
+    const { outcomes, found, othersSkipped } = byDays
+      ? await this.#byDaysSearches.run(poll)
+      : await poll();
     const { records, kept } = found;
     // The hotel each offer stands for (stage 6, part 5c): its twin at Kompas, or itself; then the
     // twins of the same tour at the other supplier go — the cheapest of each stays.
@@ -625,13 +653,15 @@ export class SearchService {
       record.hotelKey =
         twin === undefined ? own : hotelKeyOf(twin.supplierId, twin.hotelExternalId);
     }
-    const { kept: twinless, dropped: twins } = dropTwinOffers(records);
     // A charter before a scheduled flight (stage 10, part 31): of a hotel with a charter in the
     // window, the AI's search keeps no scheduled flight (the dates of one hotel — on that date).
-    const { kept: offersKept, dropped: regular } =
+    // Before the twins: a cheaper scheduled twin of the same date and room would drop the
+    // charter, and then go itself.
+    const { kept: chartered, dropped: regular } =
       options.forAi === true
-        ? dropRegularBesideCharter(twinless, options.hotel !== undefined)
-        : { kept: twinless, dropped: 0 };
+        ? dropRegularBesideCharter(records, options.hotel !== undefined)
+        : { kept: records, dropped: 0 };
+    const { kept: offersKept, dropped: twins } = dropTwinOffers(chartered);
     // The pages of the hotels at Kompas, from its prices (stage 6, part 5c); nothing stops a search.
     const pagesSupplier = asked.find((plan) => plan.supplier.code === HOTEL_PAGES_SUPPLIER);
     if (pagesSupplier !== undefined) {
@@ -1149,7 +1179,9 @@ export class SearchService {
       this.logger.warn({ err: error }, 'the towns of the direction were not read: any town counts');
       return undefined;
     });
-    if (towns === undefined || towns === null) return true;
+    if (towns === undefined) return true;
+    // A direction the main supplier has no town of: none of its offers is of the request.
+    if (towns === null) return false;
     return own.some(
       (record) => towns.get(record.supplierId)?.includes(record.resortExternalId) === true,
     );

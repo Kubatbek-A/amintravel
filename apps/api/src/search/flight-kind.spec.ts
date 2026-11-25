@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { dropTwinOffers } from './search-results.js';
 import { dropRegularBesideCharter, flightKindOf, isRegularOffer } from './flight-kind.js';
 
 describe('the kind of the flight of a tour (stage 10, part 31)', () => {
@@ -83,5 +84,19 @@ describe('the scheduled flights of a hotel that has a charter (stage 10, part 31
     const one = { ...offer('x', '2027-01-26', 'Regular'), hotelKey: null };
     const other = { ...offer('x', '2027-01-26', 'block'), hotelKey: null, supplierId: 'other' };
     expect(dropRegularBesideCharter([one, other]).kept).toEqual([one, other]);
+  });
+
+  it('leave the charter of a date when the scheduled flight of it was cheaper: the scheduled go first, then the twins', () => {
+    const same = { room: 'Standard', meal: 'BB', nights: 7 };
+    const offers = [
+      { ...offer('ramada', '2027-01-26', 'Almaty Phuket GDS', true), ...same, price: 2241 },
+      { ...offer('ramada', '2027-01-26', 'Sunday Airlines block', false), ...same, price: 2318 },
+      { ...offer('ramada', '2027-01-05', 'Sunday Airlines block', false), ...same, price: 2400 },
+    ];
+    const chartered = dropRegularBesideCharter(offers);
+    const { kept } = dropTwinOffers(
+      chartered.kept as unknown as Parameters<typeof dropTwinOffers>[0],
+    );
+    expect(kept).toEqual([offers[1], offers[2]]);
   });
 });

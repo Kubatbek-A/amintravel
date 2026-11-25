@@ -76,7 +76,7 @@
 3. **Оценка запросов и времени (Таиланд из Алматы, январь, 6–8 ночей, 2 взрослых).** Kompas — основной: 31 запрос по дню + 5 запросов отелей турфирмы (по 7 дней) = **36 запросов**, около **10–12 с** (замер 31 запроса — 9,9 с; запросы отелей турфирмы идут, когда ответили все дни своей недели). Было: 6 запросов (по 3 у каждого поставщика), 15,4 с из-за таймаута Crystal Bay, даты только 01, 02, 05–07, 17, 18 января. Crystal Bay по Таиланду не спрашивается. Вьетнам из Бишкека (Crystal Bay основной) — 31 запрос, по пробам 0,35–1,15 с каждый, около 4–5 с, если Crystal Bay отвечает (не проверено — см. выше).
 4. **Отели турфирмы — запрос на неделю дат, когда ответили все дни недели.** Окна поиска AI собираются в группы подряд идущих дней не длиннее `AGENCY_WINDOW_DAYS` = 7 (`agencyGroups`); запрос отелей турфирмы — один на группу, по её датам, после ответа всех её окон, без отелей, уже найденных в них, если хоть одно окно группы ответило без сбоя и с вариантами (раньше — то же для одного окна). 77 отелей на 7 дней помещаются в предел поставщика (проба: 77 отелей на месяц — 9 дней). При недельных окнах (поиск менеджера, тесты со `search.windowDays` = 7) группа — одно окно, как раньше.
 5. **Поставщик по стране — сначала основной, к другим — только когда у основного вариантов нет совсем.** Настройка `search.countrySuppliers` «Поставщики по направлениям» (`main` — основной поставщик всех стран, `countries` — исключения строками «Страна: поставщик»), по умолчанию `Kompas` и `Вьетнам: Crystal Bay` (значение по умолчанию настройки — миграция не нужна; на сервере настройки нет, действует оно). Поставщик — по названию или коду без регистра и пробелов («Crystal Bay», «crystalbay»). Выбран не «спросить всех и отбросить»: при днях окна это удвоило бы запросы (72 вместо 36) и держало бы ход до ответа медленного Crystal Bay (15 с). Поведение: основной не включён, не продаёт страну из этого города или пуст — спрашиваются все, как раньше; у основного есть хоть один вариант на запрос клиента (после звёзд, бюджета, мест и — когда AI передал направление и его города известны — в городах направления) — другие не спрашиваются (статус `not_searched`, причина `other_supplier`, поиск не частичный), даже если основной ответил частично (`partial` — по основному); у основного нет ни одного варианта — и потому, что ответил «нет», и потому, что не ответил (таймаут) — спрашиваются другие тем же порядком, с оставшимся пределом запросов и в оставшееся время поиска (без этого клиент остался бы ни с чем; при таймауте основного поиск и так частичный). Сравнения «дешевле» между поставщиками нет: другие не спрашиваются. Действует только в поиске AI (`forAi`), поиск менеджера — все поставщики.
-6. **Чартер раньше регулярного.** Поиск AI после удаления двойников убирает предложения регулярным рейсом у отеля, у которого в окне клиента есть предложение чартером (`dropRegularBesideCharter`); в поиске одного отеля (`find_hotel_tours`) — на ту же дату. Отель только с регулярными остаётся с ними; так сохранённый поиск, список, даты (`dates`, `cheapest_dates`) и «дешевле» строятся по одним и тем же предложениям. Модель получает у варианта `regular_flight: true` (в списке и у кандидатов), правило «скажи, что рейс регулярный, точный рейс подтвердит менеджер» — в новой версии `system.sales` (миграция **0069**, блок «Чартер и регулярный рейс»). «Клиент сам просит регулярный рейс или авиакомпанию» — отдельного поля `search_tours` нет: новое обязательное поле инструмента меняет вход двадцати с лишним файлов тестов; модель по тексту предлагает передать такой запрос менеджеру (перенос — в «Переносы», к части 32).
+6. **Чартер раньше регулярного.** Поиск AI до удаления двойников (иначе более дешёвый двойник регулярным рейсом выбросил бы чартер, а потом ушёл сам) убирает предложения регулярным рейсом у отеля, у которого в окне клиента есть предложение чартером (`dropRegularBesideCharter`); в поиске одного отеля (`find_hotel_tours`) — на ту же дату. Отель только с регулярными остаётся с ними; так сохранённый поиск, список, даты (`dates`, `cheapest_dates`) и «дешевле» строятся по одним и тем же предложениям. Модель получает у варианта `regular_flight: true` (в списке и у кандидатов), правило «скажи, что рейс регулярный, точный рейс подтвердит менеджер» — в новой версии `system.sales` (миграция **0069**, блок «Чартер и регулярный рейс»). «Клиент сам просит регулярный рейс или авиакомпанию» — отдельного поля `search_tours` нет: новое обязательное поле инструмента меняет вход двадцати с лишним файлов тестов; модель по тексту предлагает передать такой запрос менеджеру (перенос — в «Переносы», к части 32).
 7. **`requestplace` — «под запрос».** Места рейса `FreightMonitor_FREIGHTSBYPACKET` `requestplace` (живой ответ Crystal Bay, KC 563) — `request` модели мест (`OfferAvailability` уже его имеет), а не `unknown`.
 
 ## Global Constraints
@@ -101,6 +101,7 @@
 
 ```ts
 import { describe, expect, it } from 'vitest';
+import { dropTwinOffers } from './search-results.js';
 import { dropRegularBesideCharter, flightKindOf, isRegularOffer } from './flight-kind.js';
 
 describe('the kind of the flight of a tour (stage 10, part 31)', () => {
@@ -185,6 +186,20 @@ describe('the scheduled flights of a hotel that has a charter (stage 10, part 31
     const one = { ...offer('x', '2027-01-26', 'Regular'), hotelKey: null };
     const other = { ...offer('x', '2027-01-26', 'block'), hotelKey: null, supplierId: 'other' };
     expect(dropRegularBesideCharter([one, other]).kept).toEqual([one, other]);
+  });
+
+  it('leave the charter of a date when the scheduled flight of it was cheaper: the scheduled go first, then the twins', () => {
+    const same = { room: 'Standard', meal: 'BB', nights: 7 };
+    const offers = [
+      { ...offer('ramada', '2027-01-26', 'Almaty Phuket GDS', true), ...same, price: 2241 },
+      { ...offer('ramada', '2027-01-26', 'Sunday Airlines block', false), ...same, price: 2318 },
+      { ...offer('ramada', '2027-01-05', 'Sunday Airlines block', false), ...same, price: 2400 },
+    ];
+    const chartered = dropRegularBesideCharter(offers);
+    const { kept } = dropTwinOffers(
+      chartered.kept as unknown as Parameters<typeof dropTwinOffers>[0],
+    );
+    expect(kept).toEqual([offers[1], offers[2]]);
   });
 });
 ```
@@ -997,7 +1012,7 @@ export const SEARCH_SKIP_REASONS = ['resorts', 'meals', 'request_cap', 'other_su
 ```ts
         countrySuppliers: {
           label: 'Поставщики по направлениям',
-          hint: 'У какого поставщика AI ищет туры по стране. Основной — для всех стран (название, как в «Поставщиках», например Kompas); исключения — строка на страну: «Страна: поставщик», например «Вьетнам: Crystal Bay». Другие поставщики спрашиваются, только когда у основного на запрос клиента нет ни одного варианта. Основной выключен или не продаёт направление — ищем у всех включённых. Пусто — у всех включённых, как раньше. Поиск менеджера в админке — у всех.',
+          hint: 'У какого поставщика AI ищет туры по стране. Основной — для всех стран (название, как в «Поставщиках», например Kompas); исключения — строка на страну: «Страна: поставщик», например «Вьетнам: Crystal Bay»; страна пишется, как в каталоге, по-русски («Вьетнам», не Vietnam). Другие поставщики спрашиваются, только когда у основного на запрос клиента нет ни одного варианта. Основной выключен или не продаёт направление — ищем у всех включённых. Пусто — у всех включённых, как раньше. Поиск менеджера в админке — у всех.',
         },
         noDirectionCountries: {
           label: 'Страны без вопроса о направлении',
@@ -1517,7 +1532,15 @@ import { asc, eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
-import { offers, priorityHotels, searches, supplierHotels, suppliers } from '../src/db/schema.js';
+import {
+  offers,
+  priorityHotels,
+  searches,
+  settings,
+  supplierHotels,
+  supplierResorts,
+  suppliers,
+} from '../src/db/schema.js';
 import { HotelLinks } from '../src/hotels/hotel-links.js';
 import { HotelMatches } from '../src/hotels/hotel-matches.js';
 import { KompasPages } from '../src/hotels/kompas-pages.js';
@@ -1532,7 +1555,7 @@ import {
   type SearchOptions,
   SearchService,
 } from '../src/search/search.service.js';
-import type { SettingsService } from '../src/settings/settings.service.js';
+import { SettingsService } from '../src/settings/settings.service.js';
 import { SuppliersService } from '../src/suppliers/suppliers.service.js';
 import { createTestApp } from './support/create-test-app.js';
 import { FakeSamoServer, type FakeSamoRequest } from './support/fake-samo-server.js';
@@ -1747,6 +1770,13 @@ describe('the AI’s search by days, by the main supplier, charters first (stage
     expect(priceRequests(crystalFake)).toHaveLength(2);
   });
 
+  it('keeps the old bounds of the manager’s search of a month: two windows at each supplier', async () => {
+    await search(queryOn(200, 30), {}, { pageSize: 5 });
+
+    expect(priceRequests(kompasFake)).toHaveLength(2);
+    expect(priceRequests(crystalFake)).toHaveLength(2);
+  });
+
   it('asks the main supplier of the country only while it has offers, partial or not', async () => {
     const found = await search(queryOn(100, 2));
 
@@ -1809,6 +1839,64 @@ describe('the AI’s search by days, by the main supplier, charters first (stage
     expect(priceRequests(crystalFake)).toHaveLength(1);
   });
 
+  it('asks the others when the main supplier has no town of the direction asked at all', async () => {
+    // A town of Crystal Bay's catalog only: Kompas has no offer of it, whatever it answers.
+    await db.insert(supplierResorts).values({
+      supplierId: ids.crystalbay,
+      externalId: '501',
+      countryExternalId: '60',
+      name: 'Белек',
+    });
+    const found = await search(
+      queryOn(125, 1),
+      {},
+      { forAi: true, pageSize: 5, direction: 'Белек' },
+    );
+
+    expect(priceRequests(crystalFake)).toHaveLength(1);
+    expect(new Set((await stored(found.searchId)).map((offer) => offer.supplier))).toContain(
+      'crystalbay',
+    );
+  });
+
+  it('keeps the queue of a supplier for one search by days at a time: the wait is no part of the limit', async () => {
+    // A request of a supplier has 3 s, the wait for a free slot (8 of them in the process) included;
+    // each answer takes 1.2 s: two months asked at once would eat each other's time.
+    await db
+      .insert(settings)
+      .values({ key: 'search.supplierTimeoutSeconds', value: 3 })
+      .onConflictDoUpdate({ target: settings.key, set: { value: 3 } });
+    app.get(SettingsService).invalidate();
+    try {
+      kompasFake.reply('SearchTour_PRICES', (params) => {
+        const asked = params['HOTELS']?.split(',');
+        return {
+          ...pricesAnswer(
+            params,
+            asked === undefined ? KOMPAS_HOTELS : asked.includes('1070') ? [WEEK_PALACE] : [],
+          ),
+          delayMs: 1_200,
+        };
+      });
+      const service = serviceWith();
+      const run = async (from: number) => {
+        const found = await service.search(queryOn(from, 14), { forAi: true, pageSize: 5 });
+        if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
+        searchIds.push(found.searchId);
+        return found;
+      };
+      const [one, other] = await Promise.all([run(150), run(170)]);
+
+      expect([one.partial, other.partial]).toEqual([false, false]);
+      for (const found of [one, other]) {
+        expect(new Set((await stored(found.searchId)).map((offer) => offer.checkIn)).size).toBe(14);
+      }
+    } finally {
+      await db.delete(settings).where(eq(settings.key, 'search.supplierTimeoutSeconds'));
+      app.get(SettingsService).invalidate();
+    }
+  }, 30_000);
+
   it('asks every supplier when the main one is switched off, unknown, or not named', async () => {
     for (const [at, main] of ['Voyager', 'Nobody', ''].entries()) {
       kompasFake.reset();
@@ -1842,7 +1930,7 @@ describe('the AI’s search by days, by the main supplier, charters first (stage
           price: 900,
           fields: {
             id: '0xblock',
-            room: 'Deluxe',
+            room: 'Standard',
             tour: 'TR: Анталия (BLOCK)',
             freightExternal: 'N',
           },
@@ -1862,6 +1950,16 @@ describe('the AI’s search by days, by the main supplier, charters first (stage
       'Kompas Four',
       'Kompas Five',
     ]);
+    // The same room and meal: the scheduled flight, cheaper, is no twin that drops the charter.
+    const prices = await db
+      .select({ hotel: offers.hotelName, price: offers.price })
+      .from(offers)
+      .where(eq(offers.searchId, found.searchId))
+      .orderBy(asc(offers.rank));
+    expect(prices.map((row) => [row.hotel, row.price])).toEqual([
+      ['Kompas Four', 800],
+      ['Kompas Five', 900],
+    ]);
     expect(lines.find((line) => line.message === 'search done')?.fields).toMatchObject({
       regular: 1,
     });
@@ -1871,10 +1969,62 @@ describe('the AI’s search by days, by the main supplier, charters first (stage
       'Kompas Five',
       'Crystal Four',
       'Kompas Four',
-      'Kompas Five',
     ]);
   });
 });
+```
+
+#### Правка `apps/api/test/search.int-spec.ts`
+
+Было:
+
+```ts
+  it('splits the dates into windows, as many as the limit of requests and the slots allow', async () => {
+    const from = daysFromToday(40);
+
+    await results(
+      { checkIn: { from, to: addDays(from, 14) } },
+      { 'search.supplierConcurrency': 3 },
+    );
+
+    const windows = priceRequests(kompasFake).map((request) => [
+      request.params['CHECKIN_BEG'],
+      request.params['CHECKIN_END'],
+    ]);
+    const plain = (days: number) => addDays(from, days).replaceAll('-', '');
+    expect(windows.sort()).toEqual([
+      [plain(0), plain(4)],
+      [plain(5), plain(9)],
+      [plain(10), plain(14)],
+    ]);
+    expect(priceRequests(crystalFake)).toHaveLength(3);
+  });
+```
+
+Стало:
+
+```ts
+  it('splits the dates into windows, as many as the limit of requests allows, two at a time at most', async () => {
+    const from = daysFromToday(40);
+
+    // The manager's search keeps its old bounds (stage 10, part 31): a larger setting of the slots
+    // is for the AI's search by days.
+    await results(
+      { checkIn: { from, to: addDays(from, 14) } },
+      { 'search.supplierConcurrency': 3 },
+    );
+
+    const windows = priceRequests(kompasFake).map((request) => [
+      request.params['CHECKIN_BEG'],
+      request.params['CHECKIN_END'],
+    ]);
+    const plain = (days: number) => addDays(from, days).replaceAll('-', '');
+    expect(windows.sort()).toEqual([
+      [plain(0), plain(7)],
+      [plain(8), plain(14)],
+    ]);
+    expect(priceRequests(crystalFake)).toHaveLength(2);
+  });
 ```
 
 #### Правка `apps/api/test/search.int-spec.ts`
@@ -2149,6 +2299,10 @@ interface PlanAsks {
   hotelIds: Map<SupplierPlan, string[]>;
   deadline: AbortSignal;
 }
+
+/** The bounds of a search that is not by days: requests, and requests at a time (before part 31). */
+const MANAGER_MAX_REQUESTS = 6;
+const MANAGER_CONCURRENCY = 2;
 ```
 
 #### Правка `apps/api/src/search/search.service.ts`
@@ -2228,6 +2382,10 @@ interface PlanAsks {
     // (`search.windowDays`) while the limit and the slots allow — a supplier answers a wider window
     // with its first days only; the panel's search and that of one hotel — windows of a week.
     const byDays = agencyAsked;
+    // The defaults of requests (80) and of those at a time (8) are for the AI's search by days; the
+    // manager's search and that of one hotel keep the old bounds: 6 requests, 2 at a time.
+    const limit = byDays ? limitSet : Math.min(limitSet, MANAGER_MAX_REQUESTS);
+    const concurrency = byDays ? concurrencySet : Math.min(concurrencySet, MANAGER_CONCURRENCY);
     const windowDays = byDays
       ? await settingOf(this.settings, 'search.windowDays')
       : SEARCH_WINDOW_DAYS;
@@ -2243,34 +2401,96 @@ interface PlanAsks {
         : asked.filter((plan) => isSupplierNamed(plan.supplier, mainName));
     const first = main.length > 0 ? main : asked;
     const later = asked.filter((plan) => !first.includes(plan));
-    const asks: PlanAsks = {
-      limit,
-      concurrency,
-      windowDays,
-      perSlot: byDays ? WINDOWS_PER_SLOT : 1,
-      byDays,
-      agencyAsked,
-      newYear,
-      occasion,
-      hotelIds,
-      deadline: AbortSignal.timeout(this.deadlineMs),
-    };
-    const outcomes = await this.#askPlans(first, query, options, asks);
-    let found = this.#recordsOf(outcomes, hotelIds, query, rates);
-    // The others: the main supplier has no offer of the request — it answered none, or failed.
-    let othersSkipped = false;
-    if (later.length > 0) {
-      if (await this.#hasOffers(found.records, first, query, options)) {
-        othersSkipped = true;
-      } else {
-        const left = limit - outcomes.reduce((sum, outcome) => sum + requestsOf(outcome), 0);
-        if (left > 0 && !asks.deadline.aborted) {
-          outcomes.push(...(await this.#askPlans(later, query, options, { ...asks, limit: left })));
-          found = this.#recordsOf(outcomes, hotelIds, query, rates);
+    // The suppliers asked (the main one first, the others when it has no offer of the request).
+    const poll = async (): Promise<{
+      outcomes: SupplierOutcome[];
+      found: { records: OfferRecord[]; kept: Map<string, number> };
+      othersSkipped: boolean;
+    }> => {
+      const asks: PlanAsks = {
+        limit,
+        concurrency,
+        windowDays,
+        perSlot: byDays ? WINDOWS_PER_SLOT : 1,
+        byDays,
+        agencyAsked,
+        newYear,
+        occasion,
+        hotelIds,
+        deadline: AbortSignal.timeout(this.deadlineMs),
+      };
+      const outcomes = await this.#askPlans(first, query, options, asks);
+      let found = this.#recordsOf(outcomes, hotelIds, query, rates);
+      // The others: the main supplier has no offer of the request — it answered none, or failed.
+      let othersSkipped = false;
+      if (later.length > 0) {
+        if (await this.#hasOffers(found.records, first, query, options)) {
+          othersSkipped = true;
+        } else {
+          const left = limit - outcomes.reduce((sum, outcome) => sum + requestsOf(outcome), 0);
+          if (left > 0 && !asks.deadline.aborted) {
+            outcomes.push(
+              ...(await this.#askPlans(later, query, options, { ...asks, limit: left })),
+            );
+            found = this.#recordsOf(outcomes, hotelIds, query, rates);
+          }
         }
       }
-    }
+      return { outcomes, found, othersSkipped };
+    };
+    // One search by days at a time in the process (stage 10, part 31): the queue of a supplier
+    // (8 places) is shared by every search, and the wait for a place counts into the time of a
+    // request — two months asked at once would lose the tails of their dates. The time of the
+    // search starts when its turn comes.
+    const { outcomes, found, othersSkipped } = byDays
+      ? await this.#byDaysSearches.run(poll)
+      : await poll();
     const { records, kept } = found;
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+    const [limit, concurrency, rates] = await Promise.all([
+```
+
+Стало:
+
+```ts
+    const [limitSet, concurrencySet, rates] = await Promise.all([
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+import { SupplierError } from '../suppliers/supplier-error.js';
+```
+
+Стало:
+
+```ts
+import { ConcurrencyLimit } from '../suppliers/concurrency-limit.js';
+import { SupplierError } from '../suppliers/supplier-error.js';
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+  readonly #looks = new Map<string, { at: number; look: EmptyLook }>();
+```
+
+Стало:
+
+```ts
+  readonly #looks = new Map<string, { at: number; look: EmptyLook }>();
+  /** The searches by days of the process, one at a time (the queue of a supplier is shared). */
+  readonly #byDaysSearches = new ConcurrencyLimit(1);
 ```
 
 #### Правка `apps/api/src/search/search.service.ts`
@@ -2284,13 +2504,15 @@ interface PlanAsks {
 Стало:
 
 ```ts
-    const { kept: twinless, dropped: twins } = dropTwinOffers(records);
     // A charter before a scheduled flight (stage 10, part 31): of a hotel with a charter in the
     // window, the AI's search keeps no scheduled flight (the dates of one hotel — on that date).
-    const { kept: offersKept, dropped: regular } =
+    // Before the twins: a cheaper scheduled twin of the same date and room would drop the
+    // charter, and then go itself.
+    const { kept: chartered, dropped: regular } =
       options.forAi === true
-        ? dropRegularBesideCharter(twinless, options.hotel !== undefined)
-        : { kept: twinless, dropped: 0 };
+        ? dropRegularBesideCharter(records, options.hotel !== undefined)
+        : { kept: records, dropped: 0 };
+    const { kept: offersKept, dropped: twins } = dropTwinOffers(chartered);
 ```
 
 #### Правка `apps/api/src/search/search.service.ts`
@@ -2542,7 +2764,9 @@ interface PlanAsks {
       this.logger.warn({ err: error }, 'the towns of the direction were not read: any town counts');
       return undefined;
     });
-    if (towns === undefined || towns === null) return true;
+    if (towns === undefined) return true;
+    // A direction the main supplier has no town of: none of its offers is of the request.
+    if (towns === null) return false;
     return own.some(
       (record) => towns.get(record.supplierId)?.includes(record.resortExternalId) === true,
     );
@@ -3675,3 +3899,5 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 **Проверка способа живьём (25.11, чтение).** 31 запрос по дню (01–31.01, Алматы — Таиланд, 6–8 ночей, 2 взрослых), 8 одновременно — 9,9 с, 100 строк у каждой даты; запрос отелей на неделю (77 отелей Андаманского моря и Ramada, 22–28.01, `32`) — 1 запрос, 1,8 с, Ramada By Wyndham Phuket Deevana — 26.01, 7 ночей, 2 318,07 USD, «а/к Sunday Airlines block», `freightExternal=N`. Месяц по новой схеме — 36 запросов (31 + 5 недель).
 
 **Задача 6.** `pnpm typecheck` — Done (contracts, admin, api); eslint по всем изменённым файлам части — чисто; prettier (`.ts`, `.tsx`, `.json`, `.md`) — чисто; `drizzle-kit check` — «Everything's fine»; `pnpm build` — Done (admin, api; `check-no-eval: 46 chunks`); `e2e-smoke.sh` — 4 passed, ошибок в журнале 0; `check-files.mjs` — 0 расхождений. Полный `pnpm check` не запускался (задание координатора).
+
+**Исправления итоговой проверки.** Чартер раньше двойников (дата с чартером не пропадает); «ни одного города направления у основного» — другие поставщики спрашиваются; один поиск по дням одновременно в процессе (`ConcurrencyLimit(1)`, срок поиска считается с очереди); поиск менеджера и одного отеля — прежние пределы 6 запросов и 2 одновременно; подсказка настройки «Поставщики по направлениям» — страна по-русски, как в каталоге. Причина пропуска «срок поиска истёк» среди значений контракта отсутствует — остаётся `request_cap`.

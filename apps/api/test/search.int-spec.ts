@@ -434,9 +434,11 @@ describe('SearchService', () => {
     expect(found.suppliers.map((status) => status.offers)).toEqual([1, 1]);
   });
 
-  it('splits the dates into windows, as many as the limit of requests and the slots allow', async () => {
+  it('splits the dates into windows, as many as the limit of requests allows, two at a time at most', async () => {
     const from = daysFromToday(40);
 
+    // The manager's search keeps its old bounds (stage 10, part 31): a larger setting of the slots
+    // is for the AI's search by days.
     await results(
       { checkIn: { from, to: addDays(from, 14) } },
       { 'search.supplierConcurrency': 3 },
@@ -448,11 +450,10 @@ describe('SearchService', () => {
     ]);
     const plain = (days: number) => addDays(from, days).replaceAll('-', '');
     expect(windows.sort()).toEqual([
-      [plain(0), plain(4)],
-      [plain(5), plain(9)],
-      [plain(10), plain(14)],
+      [plain(0), plain(7)],
+      [plain(8), plain(14)],
     ]);
-    expect(priceRequests(crystalFake)).toHaveLength(3);
+    expect(priceRequests(crystalFake)).toHaveLength(2);
   });
 
   it('gives a supplier no more windows than it takes requests at a time', async () => {
