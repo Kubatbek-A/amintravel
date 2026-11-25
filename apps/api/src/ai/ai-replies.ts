@@ -9,13 +9,15 @@ import { instagramPlain } from '../channels/instagram/instagram-plain.js';
 import { OutgoingMessages, type QueueOutcome } from '../channels/outgoing-messages.js';
 import { describeError } from '../conversations/data-error.js';
 import type { AiHandoff } from '../conversations/system-notes.js';
-import { settingOf } from '../settings/setting-value.js';
+import { settingOf, valueOr } from '../settings/setting-value.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { AiRunLog } from './ai-run-log.js';
 import { AiTurn, AiTurnError, type AiTurnReply } from './ai-turn.js';
 import { AiTurns, marksForManager, type TakenTurn } from './ai-turns.js';
 import { MODEL_CLIENT, type ModelClient, NoKeyModelClient } from './model-client.js';
+import { REPLY_PROMISE_MARK } from './prompt-additions.js';
 import { PromptsStore } from './prompts-store.js';
+import { replyPromiseAt } from './work-hours.js';
 
 /**
  * How often a running turn renews its lease and shows "typing…" again: WhatsApp's indicator fades by
@@ -40,6 +42,15 @@ const RATE_LIMIT_WAIT_MAX_MS = 60_000;
 /** What the customer gets when the prompt `service.handoff` cannot be read (the database fails). */
 export const HANDOFF_FALLBACK_TEXT =
   'Извините, сейчас я не могу ответить. Ваш вопрос передан менеджеру - он скоро напишет вам здесь.';
+
+/**
+ * The text of `service.handoff` the customer gets (stage 10, part 30; the owner, 2026-11-25: the
+ * term of the manager's answer by the time now): every REPLY_PROMISE_MARK made `replyPromise`; a
+ * text without the mark - as it is.
+ */
+export function handoffText(template: string, replyPromise: string): string {
+  return template.replaceAll(REPLY_PROMISE_MARK, replyPromise);
+}
 
 /** Where AiReplies writes its lines (ids, codes and numbers only). PinoLogger fits it. */
 export interface AiRepliesLogger {
@@ -383,8 +394,14 @@ export class AiReplies implements BeforeApplicationShutdown {
     gateway: ChannelGateway | undefined,
     handoff: AiHandoff,
   ): Promise<AiReplyOutcome> {
-    const prompts = await this.prompts.active().catch(() => undefined);
-    const text = prompts?.get('service.handoff')?.content ?? HANDOFF_FALLBACK_TEXT;
+    const [prompts, replyPromise] = await Promise.all([
+      this.prompts.active().catch(() => undefined),
+      this.#replyPromise(),
+    ]);
+    const text = handoffText(
+      prompts?.get('service.handoff')?.content ?? HANDOFF_FALLBACK_TEXT,
+      replyPromise,
+    );
     const fields = {
       conversationId: turn.conversationId,
       turnId: turn.id,
@@ -422,6 +439,20 @@ export class AiReplies implements BeforeApplicationShutdown {
     }
     this.logger.warn({ ...fields, messageId: outcome.messageId }, 'AI turn handed over');
     return { outcome: 'handed-over' };
+  }
+
+  /**
+   * The term of the manager's answer now (stage 10, part 30): `business.replyPromise` by
+   * `business.workHours`, as a lead tells it; the settings not read - by their defaults.
+   */
+  async #replyPromise(): Promise<string> {
+    const read = <K extends 'business.workHours' | 'business.replyPromise'>(key: K) =>
+      settingOf(this.settings, key).catch(() => valueOr(key, undefined));
+    const [hours, promise] = await Promise.all([
+      read('business.workHours'),
+      read('business.replyPromise'),
+    ]);
+    return replyPromiseAt(hours, promise, new Date());
   }
 
   /** Renews the lease (a turn lost stops its pass), then shows "typing…" again. */
