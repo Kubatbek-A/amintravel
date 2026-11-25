@@ -147,9 +147,9 @@ describe('the «Каналы» section', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Подключить' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Шлюз WAHA не выполнил действие. Повторите попытку через минуту.',
-    );
+    expect(
+      await screen.findByText('Шлюз WAHA не выполнил действие. Повторите попытку через минуту.'),
+    ).toBeInTheDocument();
   });
 
   it('offers to try again when the state could not be read', async () => {

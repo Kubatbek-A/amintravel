@@ -42,6 +42,7 @@ import {
   useWhatsAppLosses,
   useWhatsAppQr,
 } from '../channels/use-whatsapp.js';
+import { InstagramCard } from '../channels/instagram-card.js';
 import { formatDateTime } from '../format.js';
 import { Page } from '../ui/page.js';
 
@@ -321,7 +322,11 @@ export function ChannelsPage() {
   }
   return (
     <Page title={t('channels.title')} description={t('channels.intro')}>
-      <WhatsAppCard channel={whatsapp.data} />
+      <Stack gap="lg">
+        <WhatsAppCard channel={whatsapp.data} />
+        {/* Instagram through Zernio (stage 10, part 29): its own state, its own errors. */}
+        <InstagramCard />
+      </Stack>
     </Page>
   );
 }
