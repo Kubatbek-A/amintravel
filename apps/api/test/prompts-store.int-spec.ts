@@ -139,7 +139,8 @@ describe('the versions of the prompts', () => {
           'system.handoff': 3,
           'system.style': 4,
           'system.channel.whatsapp': 5,
-          'system.channel.instagram': 3,
+          // Migration 0070 (stage 10, part 32b): the look of Instagram.
+          'system.channel.instagram': 4,
           'service.greeting': 4,
           'service.handoff': 3,
           'service.after_lead': 2,

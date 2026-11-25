@@ -465,7 +465,8 @@ describe('the tables of the AI and the leads', () => {
               'system.handoff': 3,
               'system.style': 4,
               'system.channel.whatsapp': 5,
-              'system.channel.instagram': 3,
+              // 0070 (stage 10, part 32b): the look of Instagram.
+              'system.channel.instagram': 4,
               'service.greeting': 4,
               'service.handoff': 3,
               'service.after_lead': 2,

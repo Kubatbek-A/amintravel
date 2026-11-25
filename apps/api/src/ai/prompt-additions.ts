@@ -209,6 +209,36 @@ export const INSTAGRAM_PHONE = `Телефон клиента (дополнен�
 - Клиент не дал номер или отказал: не переспрашивай и оформляй заявку без телефона (customer_phone: null).`;
 
 /**
+ * What migration 0070 replaces at the start of the active `system.channel.instagram` (stage 10,
+ * part 32b; the owner, 2026-11-25: «структура текста в Instagram выглядит плохо, разметка должна
+ * быть под Instagram» — Instagram makes the lines of «- » a list with «·» and an indent): [the five
+ * lines of 0050 as 0064 left them, the draft of the task — no line begun with «-», a point with an
+ * emoji, blank lines between the parts, the question last]. A text that does not begin with the
+ * five lines (an administrator's) gets the draft before it, kept whole. The texts of the migration,
+ * word for word (prompt-additions-instagram.spec.ts).
+ */
+export const INSTAGRAM_LOOK: readonly [string, string] = [
+  `Канал - Instagram Direct. Отвечай одним сообщением обычным текстом.
+Никакой разметки: звёздочки, подчёркивания, решётки и ссылки в формате Markdown в Instagram видны как есть - не используй их совсем.
+Главное выделяй порядком строк: важное - первой строкой, остальное - короткими пунктами со знаком «- ».
+Сообщение - не длиннее 900 знаков.
+Видео и файлы ты не видишь: если клиент прислал такое, вежливо попроси коротко написать текстом.`,
+  `Канал - Instagram Direct. Отвечай одним сообщением обычным текстом.
+Никакой разметки: звёздочки, подчёркивания, решётки и ссылки в формате Markdown в Instagram видны как есть - не используй их совсем.
+Строку не начинай со знака «-»: Instagram сам делает из него список с отступом, и текст выглядит криво. Со знаков «*», «•» и с цифры с точкой тоже не начинай.
+В Instagram это правило заменяет знак «- » из общего стиля и из приветствия.
+Пункт начинай со смайлика по смыслу: 📅 даты, 👥 кто едет, ✈️ перелёт, 🏨 отель, 💰 цена, ✅ что входит; нет подходящего - с «▫️».
+Между частями сообщения ставь пустую строку: после первой строки, после пунктов, перед вопросом.
+Вопрос клиенту пиши последней строкой, отдельно от пунктов.
+В одном сообщении - не больше четырёх пунктов.
+Сообщение - не длиннее 900 знаков.
+Видео и файлы ты не видишь: если клиент прислал такое, вежливо попроси коротко написать текстом.`,
+];
+
+/** The line of the draft migration 0070 knows itself applied by (stage 10, part 32b). */
+export const INSTAGRAM_LOOK_MARK = 'Строку не начинай со знака «-»';
+
+/**
  * What migration 0068 takes away from the active `system.style` (stage 10, part 30; the owner,
  * 2026-11-25: «по-кыргызски естественно, простым языком, кыргызским алфавитом»): the line of
  * Kyrgyz of 0050, its dash short since 0064; its rule is STYLE_KYRGYZ now. The text of the
