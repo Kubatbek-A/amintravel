@@ -199,6 +199,28 @@ export const SALES_NEW_CONDITION = `Новое условие клиента (д
 - list_unchanged или shown_before - новый поиск дал те же варианты, что клиент уже видел: скажи это прямо и назови, сколько их всего (flight_asked_found, иначе сколько вариантов в списке).
 - Авиакомпанию варианта называй так, как в его airline: так она написана в списке клиента.`;
 
+/**
+ * The lines of `system.sales` that name the rating of the guests (of 0050 and 0051, their dashes
+ * short since 0064), each [what was, what it is now], and the block «Рейтинг и отзывы» migration
+ * 0074 adds at the end of the active text (stage 10, part 35a — the owner, 2026-11-26: «не надо
+ * указывать и говорить про рейтинг на букинге»; the model said «Twinpalms Phuket выделяется оценкой
+ * гостей 9.3/10 на Booking.com»): no score, no Booking.com; asked of the rating or the reviews — the
+ * page of the hotel by its link, or the manager. The texts of the migration, word for word
+ * (prompt-additions-no-rating.spec.ts).
+ */
+export const SALES_RATING_LINES: readonly (readonly [string, string])[] = [
+  [' Хотят спокойно отдохнуть - высокая оценка гостей.', ''],
+  [
+    '11. Сомневается в отеле - покажи: оценка гостей, фото, ссылка на отель.',
+    '11. Сомневается в отеле - покажи: фото, ссылка на отель.',
+  ],
+];
+
+export const SALES_NO_RATING = `Рейтинг и отзывы (дополнение к правилам выше).
+- Оценку гостей, рейтинг и число отзывов отеля не называй: цифр («9,3», «/10») и сайтов с оценками (Booking.com) в ответах инструментов нет, не придумывай их.
+- Клиент спрашивает рейтинг или отзывы - ответь, что отзывы гостей можно посмотреть на странице отеля по ссылке (пришли hotel_link из get_offer_details), или предложи уточнить у менеджера.
+- Отель советуй по данным варианта (agency_advice, beach_line, room_choice, meal, stars), а не по отзывам.`;
+
 export const SALES_DATES_SHORT: readonly [string, string] = [
   '- Список на одну дату, а в dates есть другие - назови дату списка и одной строкой другие даты из dates с ценой «от».',
   '- Список на одну дату, а в dates есть другие - назови дату списка и 2-3 другие самые дешёвые даты из cheapest_dates с ценой «от».\n- Остальные даты не перечисляй: скажи «есть и другие даты января», а все даты называй, только если клиент попросит.',
