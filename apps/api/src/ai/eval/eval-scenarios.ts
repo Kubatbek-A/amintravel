@@ -3427,4 +3427,26 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       },
     ],
   },
+  {
+    // Stage 10, part 34a (the task of 26.11, point 7): «Пхукет из Алматы на Новый год» — the list
+    // of the trips over the 31st, never «на Новый год не нашлось» (the search had 57 of them).
+    id: 'ru-137-phuket-new-year',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    dates: 'new_year',
+    routes: { Таиланд: ['Алматы'] },
+    steps: [
+      {
+        text: 'Здравствуйте! Пхукет из Алматы на Новый год, двое взрослых, 7 ночей. Бюджет пока не знаем.',
+        expect: {
+          search: true,
+          newYear: true,
+          lead: false,
+          handoff: false,
+          avoids: [NOT_FOUND],
+        },
+      },
+    ],
+  },
 ];
