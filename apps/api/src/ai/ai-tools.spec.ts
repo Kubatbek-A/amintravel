@@ -390,6 +390,31 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     );
   });
 
+  it('heads a list of several resorts with the direction found, never with one resort of it the model passed (stage 10, part 35b)', async () => {
+    const sanya = { ...OFFER, resort: 'Дадунхай' };
+    const bay = { ...OFFER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', resort: 'Санья бэй' };
+    const china = JSON.stringify({
+      ...SEARCH,
+      country: 'Китай',
+      budget_max: null,
+      budget_currency: null,
+      direction: 'Санья бэй',
+    });
+    // The task of 26.11: the direction found is Kompas's region «о. Хайнань», the model passed
+    // «Санья бэй» — the list of the island was headed «Санья бэй из Алматы».
+    const island: AiSearchResults = { ...resultsOf([sanya, bay]), direction: 'о. Хайнань' };
+
+    const found = await toolsFinding(island).call('search_tours', china, context);
+    const none = await toolsFinding(resultsOf([sanya, bay])).call('search_tours', china, context);
+    const one = await toolsFinding(resultsOf([bay])).call('search_tours', china, context);
+
+    expect(found.list!.text.split('\n')[1]).toBe('Хайнань из Бишкека');
+    // No direction found: one resort of the list heads it not — the country does.
+    expect(none.list!.text.split('\n')[1]).toBe('Китай из Бишкека');
+    // Every offer of that resort: it heads the list, as before.
+    expect(one.list!.text.split('\n')[1]).toBe('Санья бэй из Бишкека');
+  });
+
   it('sends no list the customer already has — the same hotels, dates, rooms and prices (part 5h)', async () => {
     const offers = [
       OFFER,

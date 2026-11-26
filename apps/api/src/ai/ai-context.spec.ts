@@ -706,3 +706,15 @@ describe('no rating of the guests in the rules (stage 10, part 35a)', () => {
     );
   });
 });
+
+describe('«откуда дешевле» in the rules (stage 10, part 35b)', () => {
+  it('compares the cities instead of a new list, a search from another city when asked for one', () => {
+    expect(AI_RULES).not.toContain('или спросил сам');
+    expect(AI_RULES).toContain(
+      'Клиент сказал, что график или варианты из его города не подходят, или просит искать из другого города, — не переспрашивай: сразу вызови search_tours с этим departure',
+    );
+    expect(AI_RULES).toContain(
+      'спрашивает, откуда дешевле, или «а из Алматы?» — не новая подборка: compare_departures (об отеле, о котором говорили, — с ним);',
+    );
+  });
+});

@@ -323,3 +323,38 @@ describe('the rooms of a company (stage 10, part 13)', () => {
     expect(recheck(undefined, {})).toBeUndefined();
   });
 });
+
+describe('the rooms of two tours put together on request (stage 10, part 35b)', () => {
+  it('puts no rooms of two tours together, unless asked: then the sum of the cheapest', () => {
+    const offersOf = new Map([
+      [
+        partyKey(TWO),
+        [
+          stored({
+            id: 'a',
+            raw: { tour: 'Санья из Алматы (BLOCK)' },
+            price: 2502.16,
+            priceKgs: null,
+          }),
+        ],
+      ],
+      [
+        partyKey(ONE),
+        [
+          stored({
+            id: 'b',
+            raw: { tour: 'Санья из Алматы + Лечение (BLOCK)' },
+            adults: 1,
+            price: 4003.19,
+            priceKgs: null,
+          }),
+        ],
+      ],
+    ]);
+    const party = { adults: 3, childrenAges: [] };
+    expect(combineRooms([TWO, ONE], offersOf, party, undefined, {})).toEqual([]);
+    const [apart] = combineRooms([TWO, ONE], offersOf, party, undefined, {}, false);
+    expect(apart).toMatchObject({ id: 'a', price: 6505.35, adults: 3 });
+    expect(roomsOf(apart!.raw)!.map((room) => room.offerId)).toEqual(['a', 'b']);
+  });
+});

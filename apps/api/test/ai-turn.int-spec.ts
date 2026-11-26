@@ -252,6 +252,7 @@ describe("the AI's turn", () => {
       'get_hotel_info',
       'find_hotel_tours',
       'choose_offers',
+      'compare_departures',
     ]);
     expect((request!.input as ResponseInputItem[]).at(-1)).toMatchObject({ role: 'developer' });
     expect(await runOf(reply.runId)).toMatchObject({

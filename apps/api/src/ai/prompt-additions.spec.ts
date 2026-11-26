@@ -208,8 +208,22 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // Stage 10, part 32c: the advice names the hotel, not its number; the other dates by the sales, +116.
     // Stage 10, part 32 (review): «варианта» for «номера» in three places, the hotel for «№2», +14.
     // Stage 10, part 35a: no rating of the guests named, a question of the rating, +211.
+    // Stage 10, part 35b: «откуда дешевле» — compare_departures, a search from another city when asked, +148.
     expect(now).toBeLessThanOrEqual(
-      AI_RULES_BEFORE * 1.05 + 242 + 328 + 141 + 228 + 52 + 469 + 188 + 104 + 170 + 116 + 14 + 211,
+      AI_RULES_BEFORE * 1.05 +
+        242 +
+        328 +
+        141 +
+        228 +
+        52 +
+        469 +
+        188 +
+        104 +
+        170 +
+        116 +
+        14 +
+        211 +
+        148,
     );
   });
 

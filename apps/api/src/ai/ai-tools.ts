@@ -4,6 +4,7 @@ import {
   FALLBACK_DEPARTURES_MAX,
   fallbackCities,
   HOTEL_PHOTOS_TO_SEND,
+  type KgsRates,
   KNOWLEDGE_QUERY_MAX,
   type KnowledgeLanguage,
   MEAL_CLASS_WORDS,
@@ -54,6 +55,7 @@ import {
   flightName,
 } from '../search/flight-filter.js';
 import { isRegularOffer } from '../search/flight-kind.js';
+import { namesPlace } from '../search/ai-scope.js';
 import { resortsBeyondDirection } from '../search/holiday-direction.js';
 import { HotelLinkSearch, NO_LINK_SEARCH } from '../hotels/hotel-link-search.js';
 import { HotelLinks, NO_HOTEL_LINKS } from '../hotels/hotel-links.js';
@@ -162,8 +164,15 @@ import {
   roomsOf,
   perRoom,
   roomsProblem,
+  type RoomParty,
   sameRoomsOf,
 } from './room-search.js';
+import {
+  cheaperCity,
+  cheapestHotels,
+  COMPARE_DEPARTURES_MAX,
+  comparePlacements,
+} from './compare-departures.js';
 import { functionTool } from './tool-schema.js';
 import { isWorkTime, replyPromiseAt } from './work-hours.js';
 
@@ -663,6 +672,61 @@ const HotelToursInput = z.object({
   airline: HotelAirline,
 });
 
+/**
+ * What compare_departures takes (stage 10, part 35b): the hotel spoken of (none — the search of the
+ * conversation), the cities, and the dates, party and rooms of the search before.
+ */
+const CompareDeparturesInput = z.object({
+  hotel: z
+    .string()
+    .min(2)
+    .max(80)
+    .nullable()
+    .describe(
+      'Отель, о котором уже говорили, как назван в диалоге; null — отеля нет: сравнить самые дешёвые туры по условиям прошлого поиска',
+    ),
+  country: Name.nullable().describe('Страна прошлого поиска; null — страна отеля'),
+  resort: Name.nullable().describe('Курорт отеля, если назван; null — любой'),
+  direction: z
+    .string()
+    .max(60)
+    .nullable()
+    .describe('Без отеля — direction прошлого поиска search_tours; иначе null'),
+  departures: z
+    .array(Name)
+    .min(2)
+    .max(COMPARE_DEPARTURES_MAX)
+    .describe(
+      'Города вылета для сравнения: названные клиентом; назван один — он и город прошлого поиска',
+    ),
+  check_in_from: IsoDate.describe('Первая дата вылета прошлого поиска'),
+  check_in_to: IsoDate.describe('Последняя дата вылета; не дальше 30 дней от первой'),
+  nights_from: z.int().min(1).max(SEARCH_MAX_NIGHTS),
+  nights_to: z.int().min(1).max(SEARCH_MAX_NIGHTS),
+  adults: z
+    .int()
+    .min(1)
+    .max(SEARCH_MAX_ADULTS * ROOMS_MAX),
+  children_ages: z
+    .array(z.int().min(0).max(SEARCH_MAX_CHILD_AGE))
+    .max(SEARCH_MAX_CHILDREN * ROOMS_MAX),
+  rooms: z
+    .array(
+      z.object({
+        adults: z.int().min(1).max(SEARCH_MAX_ADULTS),
+        children_ages: z.array(z.int().min(0).max(SEARCH_MAX_CHILD_AGE)).max(SEARCH_MAX_CHILDREN),
+      }),
+    )
+    .min(ROOMS_MIN)
+    .max(ROOMS_MAX)
+    .nullable()
+    .describe('Компания в разных номерах — те же номера, что в прошлом поиске; иначе null'),
+  stars: z
+    .array(z.int().min(1).max(5))
+    .max(5)
+    .describe('Без отеля — звёзды прошлого поиска; пустой список — 4–5★'),
+});
+
 /** The days before and after the customer's dates `find_hotel_tours` looks at when they have none. */
 export const HOTEL_NEAR_DAYS = 31;
 /** A window of the nearest dates shorter than this is not asked. */
@@ -695,6 +759,8 @@ const hotelView = (hotel: HotelCandidate) => ({
 
 /** A destination for the head of a list: Cyrillic words (stage 6, part 5h — «China из Бишкека»). */
 const CYRILLIC_PLACE = /^\p{Script=Cyrillic}[\p{Script=Cyrillic}\s-]{0,39}$/u;
+/** The mark of an island before its name (Kompas's region «о. Хайнань»): not in the head of a list. */
+const ISLAND_MARK = /^(?:о\.|о-в|остров)\s*/iu;
 
 /**
  * Where a list of hotels goes, in its head (stage 6, part 5h; the owner's test of 2026-11-02:
@@ -702,7 +768,10 @@ const CYRILLIC_PLACE = /^\p{Script=Cyrillic}[\p{Script=Cyrillic}\s-]{0,39}$/u;
  * found, the direction and the destination the model passed (stage 10, part 24: the agency's tasks
  * 3 and 8 — «Китай» for Хайнань, «ОАЭ» for Дубай, when the name of the direction found was no place
  * of Russian letters only) — else the one resort of the offers, else the resort or the country
- * searched — in Russian only; null for none.
+ * searched — in Russian only; null for none. Stage 10, part 35b (the task of 26.11: the island's
+ * list headed «Санья бэй из Алматы»): the mark of an island off its name («о. Хайнань» —
+ * «Хайнань»), and a place the model passed (all but the first of `places`) that names some of the
+ * resorts of a list of several, not all, heads it not.
  */
 function listPlace(
   places: readonly (string | null)[],
@@ -710,12 +779,22 @@ function listPlace(
   offers: readonly { resortName: string }[],
 ): string | null {
   const russian = (name: string | null | undefined) => {
-    const text = name === null || name === undefined ? '' : plain(name, 40);
+    const text =
+      name === null || name === undefined ? '' : plain(name, 40).replace(ISLAND_MARK, '');
     return CYRILLIC_PLACE.test(text) ? text : undefined;
   };
   const resorts = new Set(offers.map((offer) => plain(offer.resortName, 40)));
+  const partOf = (name: string) => {
+    const named = [...resorts].filter((resort) => namesPlace(name, [resort])).length;
+    return resorts.size > 1 && named > 0 && named < resorts.size;
+  };
   return (
-    places.map((one) => russian(one)).find((one) => one !== undefined) ??
+    places
+      .map((one, at) => {
+        const text = russian(one);
+        return text !== undefined && (at === 0 || !partOf(text)) ? text : undefined;
+      })
+      .find((one) => one !== undefined) ??
     (resorts.size === 1 ? russian([...resorts][0]) : undefined) ??
     (query.resorts.length === 1 ? russian(query.resorts[0]) : undefined) ??
     russian(query.country) ??
@@ -1366,6 +1445,67 @@ const HOTEL_UNKNOWN =
 const HOTEL_TOURS_DESCRIPTION =
   'Ищет туры в один названный отель или сеть отелей по датам. Вызывай вместо search_tours всегда, когда клиент назвал конкретный отель или сеть («Wyndham», «Rixos Premium», «мы были в Титанике — сколько сейчас?»), которого нет в показанной подборке (об отеле из подборки отвечай по его номеру, кроме вопроса о нём с другим перелётом — авиакомпанией или чартером), или просит другие даты показанного отеля. Даты, ночи и состав бери из диалога (те же, что в прошлом поиске); если клиент их ещё не называл — спроси. Если на даты клиента отеля нет, инструмент сам проверит месяц до и месяц после и вернёт ближайшие даты (found_other_dates). airline, charter_only — перелёт, который клиент назвал сейчас или раньше в диалоге: только варианты отеля с ним; flight_asked — что спрошено. Ответы: found — предложения отеля по датам; found_other_dates — на даты клиента нет, есть соседние; found_other_flight — с этим перелётом на даты клиента нет, в списке этот отель на те же даты с другими перелётами, flight_dates — ближайшие даты отеля с этим перелётом; nothing_found — нет ни на эти даты, ни рядом; several_hotels — уточни, какой отель; hotel_unknown — такого отеля нет в каталогах. Цены — только из offers.';
 
+/** What the model reads of `compare_departures` (stage 10, part 35b). */
+const COMPARE_DESCRIPTION =
+  'Сравнивает цены из двух-трёх городов вылета. Вызывай вместо search_tours и find_hotel_tours, когда клиент спрашивает, откуда дешевле («Алматы или Бишкек?»), или «а из Алматы?» об отеле, о котором уже говорили. hotel - этот отель; null - отеля нет: сравниваются самые дешёвые туры по условиям прошлого поиска (country, direction, stars). departures - города: названные клиентом; назван один - он и город прошлого поиска. Даты, ночи, состав и номера (rooms) - те же, что в прошлом поиске. По каждому городу (departures): found - price за всех (несколько номеров - сумма, rooms - каждый номер), check_in, nights, room, meal, airline; без отеля - price_from и hotels (самые дешёвые); nothing_found - из этого города туров на эти даты нет; not_sold - из этого города это направление не продаётся; rooms_not_matched - всех номеров сразу нет; unknown_city - такого города вылета нет (options - какие есть); failed - поставщик не ответил. same_placement: false - одного и того же номера и даты во всех городах нет, показаны самые дешёвые. tours_differ: true - номера из разных туров поставщика: можно ли оформить их вместе, подтвердит менеджер. cheaper_departure, difference - какой город дешевле и на сколько. Список клиенту не отправляется, номеров у вариантов нет. Цены - только из ответа.';
+/** What the model is told with the prices of the cities (stage 10, part 35b). */
+const COMPARED =
+  'Список клиенту не отправлен. Ответь одним сообщением: по строке на город - город и цена (price; без отеля - «от» price_from), затем какой дешевле (cheaper_departure, difference). Город без туров (nothing_found, not_sold, rooms_not_matched) назови прямо: оттуда на эти даты туров нет. same_placement: false - скажи, что номера или даты в городах разные, и назови room каждого. tours_differ: true - скажи, что номера из разных туров и оформить их вместе подтвердит менеджер. Другие отели не предлагай и не пиши «в подборке нет». Клиент выбрал город: отель в одном номере - find_hotel_tours с этим отелем и departure; без отеля - search_tours с этим departure (и rooms, если они есть); отель в нескольких номерах - предложи оформить через менеджера (handoff_to_human: отель, город, даты, номера и цена).';
+const COMPARE_CITIES = 'Two or three different cities of departure';
+const COMPARE_COUNTRY = 'The hotel, or the country of the search without one';
+
+/** A variant of a city compared (stage 10, part 35b) as the model reads it. */
+function comparedView(offer: StoredOffer) {
+  const rooms = roomsOf(offer.raw);
+  return {
+    price: formatMoney(offer.price, offer.currency),
+    price_kgs: formatKgs(offer.priceKgs),
+    check_in: offer.checkIn,
+    nights: offer.nights,
+    room: rooms === undefined ? plain(offer.room, 100) : null,
+    meal: plain(offer.meal, 40),
+    ...(rooms === undefined
+      ? {}
+      : {
+          rooms: rooms.map(
+            (room) =>
+              `${partyWords(room.adults, room.childrenAges)}: ${plain(room.room, 100)}, ${plain(room.meal, 40)} - ${formatMoney(room.price, room.currency)}`,
+          ),
+        }),
+    airline: airlineOf(readOfferRaw(offer.raw).tour) ?? null,
+  };
+}
+
+/** What compare_departures found from a city (stage 10, part 35b). */
+type CityFound =
+  | { city: string; status: 'found'; offers: StoredOffer[]; partial: boolean; toursDiffer: boolean }
+  | {
+      city: string;
+      status: 'nothing_found' | 'not_sold' | 'failed' | 'rooms_not_matched';
+      partial?: boolean;
+    }
+  | { city: string; status: 'unknown_city'; options: string[] };
+
+/** What compare_departures asks of each city (#cityOffers). */
+interface CityAsk {
+  parties: readonly RoomParty[];
+  /** The rooms of a company; null — the party in one room. */
+  rooms: readonly RoomParty[] | null;
+  party: RoomParty;
+  request: (city: string, party: RoomParty) => SearchQueryInput;
+  hotel: HotelCandidate | undefined;
+  /** The direction of the search without a hotel; none — of the hotel. */
+  scope: Pick<SearchOptions, 'direction' | 'destination'> | undefined;
+  searchOffers: (
+    searchId: string,
+    limit: number,
+    scope?: Pick<SearchOptions, 'direction' | 'destination'>,
+  ) => Promise<StoredOffer[]>;
+  conversationId: string;
+  pageSize: number;
+  rates: KgsRates;
+}
+
 /** What the model is told of the variants of a hotel found (stage 6, part 5e). */
 const VARIANTS_LISTED =
   'Это новая подборка: номера №1, №2, … заново; по ним работают get_offer_details, send_hotel_photos и create_lead.';
@@ -1919,6 +2059,8 @@ export class AiTools {
       this.#findHotelTours(),
       // Stage 9, part 7: last, the cache of the prompt resets once.
       this.#chooseOffers(),
+      // Stage 10, part 35b: last, the cache of the prompt resets once.
+      this.#compareDepartures(),
     ];
     this.#tools = new Map(specs.map((spec) => [spec.name, spec]));
     this.definitions = Object.freeze(
@@ -4222,6 +4364,252 @@ export class AiTools {
         };
       },
     });
+  }
+
+  /**
+   * The prices from two or three cities of departure (stage 10, part 35b — the task of 26.11:
+   * «Откуда дешевле будет, Алматы или Бишкек» about Pullman Ocean View, two rooms; the bot searched
+   * the other hotels of Almaty, said «Pullman в подборке нет» and sent a new list): each city searched
+   * with the same dates, party and rooms — of one hotel (the hotel named, as find_hotel_tours finds
+   * it), or of the country in the direction of the search with its stars —, each party a search of
+   * its own and the rooms put together as search_tours puts them (combineRooms; of no one tour —
+   * across the tours, `tours_differ`); of a hotel — the variant of the same placement in every city
+   * (comparePlacements), else the cheapest of each; without — the cheapest hotels of each city.
+   * Nothing is numbered and no list goes: the model tells the prices in one message.
+   */
+  #compareDepartures() {
+    return tool({
+      name: 'compare_departures',
+      description: COMPARE_DESCRIPTION,
+      schema: CompareDeparturesInput,
+      run: async (input, context) => {
+        const stops = await this.#stops();
+        const named = [input.country, input.resort].filter(
+          (name): name is string => name !== null && name.trim() !== '',
+        );
+        const stoppedName = named.find((name) => isStopped(name, stops));
+        if (stoppedName !== undefined) return stoppedOutcome(stoppedName, stops);
+        // Each city once, as the customer wrote it.
+        const cities = [
+          ...new Map(
+            input.departures
+              .map((city) => city.trim())
+              .filter((city) => city !== '')
+              .map((city) => [normalizeName(city), city] as const),
+          ).values(),
+        ];
+        if (cities.length < 2) return badRequest('departures', COMPARE_CITIES);
+        let hotel: HotelCandidate | undefined;
+        if (input.hotel !== null && input.hotel.trim() !== '') {
+          const candidates = await this.hotelFinder.find(input.hotel, {
+            country: input.country,
+            resort: input.resort,
+          });
+          const [first] = candidates;
+          if (first === undefined) {
+            return { output: { status: 'hotel_unknown', message: HOTEL_UNKNOWN } };
+          }
+          const one =
+            candidates.length === 1 || (first.exact && !candidates.slice(1).some((it) => it.exact));
+          if (!one) {
+            return {
+              output: {
+                status: 'several_hotels',
+                hotels: candidates.slice(0, HOTEL_CANDIDATES_FOR_AI).map(hotelView),
+                message: HOTEL_SEVERAL,
+              },
+            };
+          }
+          if (isStopped(first.country, stops) || isStopped(first.resort, stops)) {
+            return stoppedOutcome(first.country, stops);
+          }
+          hotel = first;
+        }
+        const country = hotel?.country ?? input.country?.trim() ?? '';
+        if (country === '') return badRequest('country', COMPARE_COUNTRY);
+        const party: RoomParty = { adults: input.adults, childrenAges: input.children_ages };
+        const rooms =
+          input.rooms === null
+            ? null
+            : input.rooms.map((room) => ({
+                adults: room.adults,
+                childrenAges: room.children_ages,
+              }));
+        if (rooms !== null) {
+          const problem = roomsProblem(rooms, input.adults, input.children_ages);
+          if (problem !== null) return badRequest('rooms', problem);
+        } else if (
+          input.adults > SEARCH_MAX_ADULTS ||
+          input.children_ages.length > SEARCH_MAX_CHILDREN
+        ) {
+          return badRequest('rooms', ROOMS_NEEDED);
+        }
+        const searchOffers = this.search.searchOffers?.bind(this.search);
+        if (searchOffers === undefined) return failed('search_unavailable');
+        const [pageSize, rates, starsSetting] = await Promise.all([
+          this.settings.get('search.offersForAi'),
+          this.settings.get('business.kgsRates'),
+          settingOf(this.settings, 'search.defaultStars'),
+        ]);
+        // Of one hotel — any stars, as find_hotel_tours; else those of the search, the agency's
+        // by default, as search_tours.
+        const stars =
+          hotel !== undefined
+            ? []
+            : input.stars.length === 0
+              ? starsFrom(starsSetting)
+              : input.stars;
+        const request = (city: string, one: RoomParty): SearchQueryInput => ({
+          departure: city,
+          country,
+          resorts: [],
+          checkIn: { from: input.check_in_from, to: input.check_in_to },
+          nights: { from: input.nights_from, to: input.nights_to },
+          adults: one.adults,
+          childrenAges: [...one.childrenAges],
+          meals: [],
+          stars,
+        });
+        const parties = rooms === null ? [party] : distinctParties(rooms);
+        // Read once: the requests of the other cities and parties differ in them only.
+        const checked = SearchQuerySchema.safeParse(request(cities[0]!, parties[0]!));
+        if (!checked.success) {
+          const issue = checked.error.issues[0]!;
+          return badRequest(searchField(issue.path), issue.message);
+        }
+        const ask: CityAsk = {
+          parties,
+          rooms,
+          party,
+          request,
+          hotel,
+          scope:
+            hotel === undefined ? { direction: input.direction, destination: null } : undefined,
+          searchOffers,
+          conversationId: context.conversationId,
+          pageSize,
+          rates,
+        };
+        const found: CityFound[] = [];
+        const startedAt = Date.now();
+        try {
+          for (const city of cities) {
+            // Past the limit no city is begun (the turn has 240 s): told as not answered.
+            if (found.length > 0 && Date.now() - startedAt > ROOMS_SEARCH_LIMIT_MS) {
+              found.push({ city, status: 'failed' });
+              continue;
+            }
+            found.push(await this.#cityOffers(city, ask));
+          }
+        } catch (error) {
+          if (!(error instanceof SearchQueryError)) throw error;
+          const issue = error.issues[0];
+          return badRequest(searchField(issue?.path ?? []), issue?.message ?? 'Invalid request');
+        }
+        const offers = found.map((one) => (one.status === 'found' ? one.offers : []));
+        const compared = hotel === undefined ? undefined : comparePlacements(offers);
+        const hotels = offers.map((own) => cheapestHotels(own));
+        const variant = (at: number) =>
+          compared === undefined ? hotels[at]![0] : compared.picked[at];
+        // The cheaper city of one placement only: of rooms that differ the prices are told, not compared.
+        const cheaper =
+          compared?.samePlacement === false
+            ? undefined
+            : cheaperCity(found.map((_, at) => variant(at)));
+        return {
+          output: {
+            status: 'compared',
+            ...(hotel === undefined || compared === undefined
+              ? {}
+              : { hotel: hotelView(hotel), same_placement: compared.samePlacement }),
+            departures: found.map((one, at) => {
+              const head = {
+                departure: plain(one.city, SEARCH_NAME_MAX_LENGTH),
+                status: one.status,
+              };
+              if (one.status === 'unknown_city') return { ...head, options: one.options };
+              if (one.status !== 'found') {
+                return { ...head, ...(one.partial === true ? { partial: true } : {}) };
+              }
+              const marks = {
+                ...(one.partial ? { partial: true } : {}),
+                ...(one.toursDiffer ? { tours_differ: true } : {}),
+              };
+              if (compared !== undefined) {
+                return { ...head, ...comparedView(compared.picked[at]!), ...marks };
+              }
+              const own = hotels[at]!;
+              return {
+                ...head,
+                price_from: formatMoney(own[0]!.price, own[0]!.currency),
+                price_from_kgs: formatKgs(own[0]!.priceKgs),
+                hotels: own.map((offer) => ({
+                  hotel: hotelNameForAi(offer.hotelName),
+                  stars: offer.stars,
+                  resort: plain(offer.resortName, SEARCH_NAME_MAX_LENGTH),
+                  ...comparedView(offer),
+                })),
+                ...marks,
+              };
+            }),
+            ...(cheaper === undefined
+              ? {}
+              : {
+                  cheaper_departure: plain(found[cheaper.at]!.city, SEARCH_NAME_MAX_LENGTH),
+                  difference: formatMoney(cheaper.by, variant(cheaper.at)!.currency),
+                }),
+            message: COMPARED,
+          },
+        };
+      },
+    });
+  }
+
+  /**
+   * The variants of one city compared (#compareDepartures, stage 10, part 35b): each party's search
+   * from the city — of the hotel, or of the country in the direction of the search — read whole by
+   * price (searchOffers, in the scope of the list without a hotel), the rooms of a company put
+   * together (combineRooms; of no one tour — across the tours).
+   */
+  async #cityOffers(city: string, ask: CityAsk): Promise<CityFound> {
+    const offersOf = new Map<string, StoredOffer[]>();
+    const direction = ask.scope?.direction ?? null;
+    let partial = false;
+    for (const one of ask.parties) {
+      const got = await this.search.search(SearchQuerySchema.parse(ask.request(city, one)), {
+        conversationId: ask.conversationId,
+        pageSize: ask.pageSize,
+        forAi: true,
+        ...(ask.hotel === undefined ? {} : { hotel: { key: ask.hotel.key, at: ask.hotel.at } }),
+        ...(direction === null ? {} : { direction }),
+      });
+      if (got.kind === 'unknown') {
+        return got.field === 'departure'
+          ? { city, status: 'unknown_city', options: got.options.slice(0, UNKNOWN_OPTIONS_FOR_AI) }
+          : { city, status: 'not_sold' };
+      }
+      if (got.kind === 'unavailable' || allFailed(got)) return { city, status: 'failed' };
+      partial ||= got.partial;
+      if (got.total === 0)
+        return { city, status: 'nothing_found', ...(partial ? { partial } : {}) };
+      offersOf.set(partyKey(one), await ask.searchOffers(got.searchId, ROOM_OFFERS_MAX, ask.scope));
+    }
+    if (ask.rooms === null) {
+      const offers = offersOf.get(partyKey(ask.party)) ?? [];
+      return offers.length === 0
+        ? { city, status: 'nothing_found', ...(partial ? { partial } : {}) }
+        : { city, status: 'found', offers, partial, toursDiffer: false };
+    }
+    const together = combineRooms(ask.rooms, offersOf, ask.party, undefined, ask.rates);
+    if (together.length > 0) {
+      return { city, status: 'found', offers: together, partial, toursDiffer: false };
+    }
+    // The rooms of no one tour (the task of 26.11: Almaty's two rooms of Pullman — «Санья из
+    // Алматы (BLOCK)» and «Санья из Алматы + Лечение (BLOCK)»): across the tours, told so.
+    const apart = combineRooms(ask.rooms, offersOf, ask.party, undefined, ask.rates, false);
+    return apart.length > 0
+      ? { city, status: 'found', offers: apart, partial, toursDiffer: true }
+      : { city, status: 'rooms_not_matched', ...(partial ? { partial } : {}) };
   }
 
   #handoffToHuman() {
