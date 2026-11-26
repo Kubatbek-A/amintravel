@@ -4919,3 +4919,60 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 **Задача 6.** Тест падает: `prompt-additions-charter.spec` не собирается (`undefined is not iterable` — нет `SALES_CHARTER_AIRLINE`). После: `types-ok`; `prompt-additions-charter`, `prompt-additions`, `prompt-additions-first-list` 20/20; с базой: `migrate` 26/26, `hotel-tables` 7/7, `prompts-store` 11/11, `prompts-api` 9/9, `ai-context` 10/10, `ai-tables` 14/14, `destination-calendar` 3/3; eslint, prettier — чисто.
 
 **Задача 7.** `apps/api/src/ai/eval` — 14 файлов, 182/182. `pnpm typecheck` — Done (contracts, admin, api); eslint по изменённым `.ts` с `b6935445` — чисто; prettier — чисто. `apps/api/src/search` + `ai` + `suppliers` + `destinations` — 113 файлов, 1373/1374: упал тест времени `samo-prices.spec` «a large answer is read within a few tens of milliseconds» при общем прогоне (нагрузка Mac); отдельно — 68/68 (на коммите до части — тоже проходит отдельно). С базой, по одному: `search-charters` 9/9, `search-pages` 3/3, `search-calendar-days` 7/7, `search-days-suppliers` 9/9, `search` 44/44, `search-agency` 14/14, `search-scope` 23/23, `search-budget` 4/4, `hotel-matches` 4/4, `destination-calendar` 3/3, `migrate` 26/26, `hotel-tables` 7/7, `prompts-store` 11/11, `prompts-api` 9/9, `ai-context` 10/10, `ai-tables` 14/14, `ai-tools` 19/19, `ai-turn` 12/12, `test-chat-api` 5/5, `test-chat-runner` 12/12, `ai-run-log` 5/5, `database` 6/6, `eval-runs-api` 7/7, `instagram-channel-api` 15/15, `schema` 12/12; `samo-adapter-search` 37/37, `samo-live-samples` 13/13. `pnpm build` — Done (admin, api; `check-no-eval: 46 chunks`). `check-files.mjs` — 6 файлов, 0 расхождений; из 109 правок «Стало» в коде все, кроме одной, заменённой следующей задачей (импорт `flight-kind.js` задачи 3 — «Было» задачи 4). Полный `pnpm check` не запускался (задание координатора).
+
+## Исправления итоговой проверки
+
+**1. Вариант номера семьи — только заказанного перелёта.** `#studied` брал варианты отеля по всем турам: при «чартером, 2+1» в списке мог оказаться номер на GDS. Тест (`search-charters.int-spec`: заглушка `study` отдаёт `Family Room` на регулярном туре дешевле и `Standard` на чартерном) падал: `expected [ 'Family Room' ] to deeply equal [ 'Standard' ]`. Теперь вариант того же рода перелёта, что предложение отеля, и подходит под условие (`fitsFlight`).
+
+Было (`search.service.ts`, `#studied`):
+```ts
+const variants = (studied.get(offer.id) ?? [])
+  .filter((variant) => fitsSearch(variant, search.query, meals, rates) && ofRule(variant))
+  .map(studiedVariant);
+```
+Стало: в вызов `#studied` добавлен аргумент `flightAskOf(asked.charterOnly === true, asked.airline)` (параметр `flight?: FlightAsk`), импорт `fitsFlight`, и
+```ts
+const regular = isRegularOffer(offer.stored.raw);
+const ofFlight = (variant: StoredOffer): boolean => {
+  const { tour, regularFlight } = readOfferRaw(variant.raw);
+  return (
+    isRegularOffer(variant.raw) === regular &&
+    (flight === undefined || fitsFlight(tour, regularFlight, flight))
+  );
+};
+// …
+.filter((variant) => fitsSearch(variant, search.query, meals, rates) && ofRule(variant) && ofFlight(variant))
+```
+Тест: второй случай — тот же поиск без `charterOnly` — вариант чартерного отеля тоже не регулярный.
+
+**3. Чартер не прячется за туром без пометки.** При известных турах и `PARTITION_PRICE=32` самая дешёвая строка отеля могла быть туром без GDS/Regular в названии, но с `regularFlight` — `detailsFit` её отбрасывал, и чартер отеля терялся.
+
+Было:
+```ts
+if (flightTours !== undefined && flightTours.length > 0) plan.tourIds = flightTours;
+else plan.byTour = true;
+// nearDates
+plan = ids === undefined ? { ...plan, byTour: true } : { ...plan, tourIds: ids };
+```
+Стало:
+```ts
+if (flightTours !== undefined && flightTours.length > 0) {
+  plan.tourIds = flightTours;
+  if (asks.flight.charter) plan.byTour = true;
+} else plan.byTour = true;
+// nearDates
+plan = ids === undefined
+  ? { ...plan, byTour: true }
+  : { ...plan, tourIds: ids, ...(ask.flight.charter ? { byTour: true } : {}) };
+```
+Тест `asks a row a hotel and tour of the known tours of a charter` падал (`expected false to be true`: уходил `PARTITION_PRICE=32`). Тест `nearDates` теперь ждёт `PARTITION_PRICE: '136'` (128 + 8) вместо `'128'`. Чартерные запросы обычного поиска рядом с отелями турфирмы (`#askCharters`, `tourIds` без `byTour`) не менялись: условия перелёта там нет, строки не отсеиваются `detailsFit`, чартер отеля уже берётся по турам-чартерам.
+
+**5. Обязательных кандидатов не больше мест.** `pickCandidatesChartersFirst` помечал все чартеры `charter`, а выбор по регулярным добавлял свои `cheapest`, `agency_pick`, `child_bed`.
+
+Было:
+```ts
+candidates: [...first.candidates.map((one) => ({ ...one, required: one.required ?? (one.putBack === null ? 'charter' : null) })), ...rest.candidates],
+```
+Стало: `child_bed` у регулярных снимается, если кровать ребёнка уже держит чартер; обязательных среди регулярных — не больше `options.limit - count` (остальные `required: null`, по цене). Тест (`charter-first.spec`, «never requires more candidates than the places») падал: `1 failed | 5 passed`; теперь 6 из 6.
+
+**Проверка:** `pnpm typecheck` — чисто; eslint и prettier по изменённым файлам — чисто. `search-charters.int-spec` 12 (было 10: +2), `charter-first.spec` 6, `search-pages.int-spec` 5, `search.int-spec` 44, `search-scope.int-spec` 23, `search-agency.int-spec` 14, `search-calendar-days.int-spec` 7, `search-days-suppliers.int-spec` 9, `ai-tools.int-spec` 19; `apps/api/src/search` и `apps/api/src/ai` — 98 файлов, 1045 тестов — все прошли.

@@ -46,7 +46,13 @@ import {
   NO_DESTINATIONS,
 } from '../destinations/destination-calendar.js';
 import { isStopped, type StopList, stopList } from '../destinations/stopped-destinations.js';
-import { type FlightAsk, fitsFlight, flightAskOf, flightName } from '../search/flight-filter.js';
+import {
+  airlineAsked,
+  type FlightAsk,
+  fitsFlight,
+  flightAskOf,
+  flightName,
+} from '../search/flight-filter.js';
 import { isRegularOffer } from '../search/flight-kind.js';
 import { resortsBeyondDirection } from '../search/holiday-direction.js';
 import { HotelLinkSearch, NO_LINK_SEARCH } from '../hotels/hotel-link-search.js';
@@ -1711,7 +1717,7 @@ function candidateView(
     // The name of the tour as the supplier writes it (stage 10, part 32a): the airline is the
     // model's to read in it (choose_offers `airlines`); `airline` — the code's reading.
     tour: raw.tour === undefined ? null : plain(raw.tour, TOUR_FOR_AI),
-    airline: airlineOf(raw.tour) ?? null,
+    airline: airlineNameOf(raw.tour),
     guest_rating: ratingWords(data.rating),
     block_package: raw.tour === undefined ? false : isBlockTour(raw.tour),
     // A scheduled flight: no charter of the hotel on the customer's dates (stage 10, part 31).
@@ -1799,6 +1805,16 @@ function flightAirlinesOf(group: ListFlights): string[] {
   return [
     ...new Set(legs.map((leg) => flightAirline(leg.airline)).filter((one) => one !== undefined)),
   ];
+}
+
+/**
+ * The airline of a tour as the customer is told it (stage 10, part 34, the final review): a known
+ * one by its name — «BLOCK: Scat» is «Sunday Airlines», as the list says it —, else as the tour
+ * writes it; null — the tour names none.
+ */
+function airlineNameOf(tour: string | null | undefined): string | null {
+  const named = airlineOf(tour);
+  return named === undefined ? null : (airlineAsked(named)?.name ?? named);
 }
 
 /**
@@ -3827,7 +3843,7 @@ export class AiTools {
               output: {
                 status: 'other_flight',
                 flight_asked: flightName(flight),
-                offer_airline: airlineOf(tour) ?? null,
+                offer_airline: airlineNameOf(tour),
                 message: VARIANTS_OTHER_FLIGHT,
               },
             };

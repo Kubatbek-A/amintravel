@@ -153,7 +153,7 @@ describe('get_hotel_variants with the flight asked (stage 10, part 34c)', () => 
     expect(result.output).toMatchObject({
       status: 'other_flight',
       flight_asked: 'Air Astana',
-      offer_airline: 'Scat',
+      offer_airline: 'Sunday Airlines',
     });
     expect(String(result.output['message'])).toContain('find_hotel_tours');
     expect(result.list).toBeUndefined();

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { CountrySuppliers, KgsRates, SearchQuery } from '@amin/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { inArray } from 'drizzle-orm';
@@ -9,9 +10,9 @@ import { HotelLinks } from '../src/hotels/hotel-links.js';
 import { HotelMatches } from '../src/hotels/hotel-matches.js';
 import { KompasPages } from '../src/hotels/kompas-pages.js';
 import { PriorityHotels } from '../src/priority-hotels/priority-hotels.js';
-import { NO_STUDY } from '../src/search/offer-study.js';
+import { NO_STUDY, type OfferStudy } from '../src/search/offer-study.js';
 import { SearchCatalog } from '../src/search/search-catalog.js';
-import { SearchStore } from '../src/search/search-store.js';
+import { SearchStore, type StoredOffer } from '../src/search/search-store.js';
 import {
   type AiSearchResults,
   type SearchLogger,
@@ -121,7 +122,10 @@ describe('the charters and the airline of the AI’s search (stage 10, part 34b)
   };
   const searchIds: string[] = [];
 
-  const serviceWith = (changed: Partial<SearchSettings> = {}) => {
+  const serviceWith = (
+    changed: Partial<SearchSettings> = {},
+    study: Pick<OfferStudy, 'study'> = NO_STUDY,
+  ) => {
     const values: SearchSettings = { ...DEFAULTS, ...changed };
     const stub = {
       get: (key: keyof SearchSettings) => Promise.resolve(values[key]),
@@ -137,7 +141,7 @@ describe('the charters and the airline of the AI’s search (stage 10, part 34b)
       app.get(KompasPages),
       app.get(HotelLinks),
       app.get(PriorityHotels),
-      NO_STUDY,
+      study,
     );
   };
   /** Turkey from Bishkek, `days` of departure from `from` days ahead, 7 nights, two adults. */
@@ -156,8 +160,9 @@ describe('the charters and the airline of the AI’s search (stage 10, part 34b)
     query: SearchQuery,
     options: SearchOptions = { forAi: true, pageSize: 5 },
     changed: Partial<SearchSettings> = {},
+    study: Pick<OfferStudy, 'study'> = NO_STUDY,
   ): Promise<AiSearchResults> => {
-    const found = await serviceWith(changed).search(query, options);
+    const found = await serviceWith(changed, study).search(query, options);
     if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
     searchIds.push(found.searchId);
     return found;
@@ -299,6 +304,90 @@ describe('the charters and the airline of the AI’s search (stage 10, part 34b)
     expect(found.flights).toMatchObject({ asked: { name: 'Pegasus Airlines', hotels: 2 } });
   });
 
+  it('lists a family by the variant of the flight asked, not by a cheaper room of another tour (final review)', async () => {
+    // The study finds Kompas Five a cheaper family room of the scheduled flight beside its charter.
+    const study: Pick<OfferStudy, 'study'> = {
+      study: (offers) =>
+        Promise.resolve(
+          new Map(
+            offers
+              .filter((offer) => offer.hotelName === 'Kompas Five')
+              .map((offer): [string, StoredOffer[]] => [
+                offer.id,
+                [
+                  {
+                    ...offer,
+                    id: randomUUID(),
+                    room: 'Family Room',
+                    price: 900,
+                    priceKgs: offer.fxRate === null ? null : 900 * offer.fxRate,
+                    raw: { ...(offer.raw as object), tour: REGULAR_TOUR },
+                  },
+                  {
+                    ...offer,
+                    id: randomUUID(),
+                    room: 'Standard',
+                    raw: { ...(offer.raw as object), tour: CHARTER_TOUR },
+                  },
+                ],
+              ]),
+          ),
+        ),
+    };
+    const family = { ...queryOn(88, 1), childrenAges: [5] };
+    await calendarOf(family.checkIn.from);
+    const charter = await search(
+      family,
+      { forAi: true, pageSize: 5, charterOnly: true },
+      { 'search.studyHotels': 12 },
+      study,
+    );
+    expect(charter.offers.map((offer) => offer.hotel)).toEqual(['Kompas Five']);
+    // The room of the charter's tour (`Standard`), not the cheaper one of the scheduled flight.
+    expect(charter.offers.map((offer) => offer.room)).toEqual(['Standard']);
+
+    await reset();
+    await calendarOf(family.checkIn.from);
+    const plain = await search(
+      family,
+      { forAi: true, pageSize: 5 },
+      { 'search.studyHotels': 12 },
+      study,
+    );
+    const five = plain.offers.filter((offer) => offer.hotel === 'Kompas Five');
+    expect(five).toHaveLength(1);
+    expect(five.map((offer) => offer.room)).toEqual(['Standard']);
+  });
+
+  it('asks a row a hotel and tour of the known tours of a charter: a hotel whose cheapest row is a scheduled flight keeps its charter (final review)', async () => {
+    // A tour without «GDS» or «block» in its name, its rows marked as a scheduled flight (`Y`): the
+    // cheapest row of Kompas Five, and no charter by detailsFit.
+    const quiet: CalendarTour = { id: '31', name: 'TR: Анталья из Бишкека (Air Astana)' };
+    const block: CalendarTour = { id: '32', name: 'TR: Анталья из Бишкека (BLOCK: Air Astana)' };
+    const row = (tour: CalendarTour, price: number, marked: 'Y' | 'N'): ScriptedPrice => ({
+      hotelKey: '1001',
+      hotel: 'Kompas Five',
+      price,
+      star: '*****',
+      fields: { tour: tour.name, freightExternal: marked },
+    });
+    kompasFake.reply('SearchTour_PRICES', (params) => {
+      const byTour = params['PARTITION_PRICE'] === '40' || params['PARTITION_PRICE'] === '136';
+      return pricesAnswer(
+        params,
+        byTour ? [row(quiet, 800, 'Y'), row(block, 1_200, 'N')] : [row(quiet, 800, 'Y')],
+      );
+    });
+    const query = queryOn(92, 1);
+    await calendarOf(query.checkIn.from, { tours: [quiet, block] });
+    const found = await search(query, { forAi: true, pageSize: 5, charterOnly: true });
+
+    expect(priceRequests().every((one) => one.params['PARTITION_PRICE'] !== '32')).toBe(true);
+    expect(found.offers.map((offer) => [offer.hotel, offer.price])).toEqual([
+      ['Kompas Five', 1_200],
+    ]);
+  });
+
   it('keeps the search of a flight asked apart in the cache', async () => {
     const query = queryOn(76, 1);
     await calendarOf(query.checkIn.from);
@@ -354,7 +443,7 @@ describe('the charters and the airline of the AI’s search (stage 10, part 34b)
 
     const asked = priceRequests();
     expect(asked).toHaveLength(1);
-    expect(asked[0]!.params).toMatchObject({ TOURS: '11', PARTITION_PRICE: '128' });
+    expect(asked[0]!.params).toMatchObject({ TOURS: '11', PARTITION_PRICE: '136' });
     expect(near?.rows.map((row) => row.price)).toEqual([1_200]);
   });
 

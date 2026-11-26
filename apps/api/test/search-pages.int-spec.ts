@@ -219,4 +219,67 @@ describe('the later pages of the AI’s search by days (stage 10, part 34a)', ()
     expect(found.suppliers[0]).toMatchObject({ outcome: 'ok', requests: 2 });
     expect(searchDone()).toMatchObject({ pages: [{ supplier: 'kompas', read: 1, unread: 2 }] });
   });
+
+  it('keeps a request for the repeat of a day from the later pages (final review of part 34)', async () => {
+    // The last day's first request fails: its repeat must not be starved by the later pages of the
+    // others. Limit 13: 8 windows, 5 spare; the pages leave 2, the repeat is kept from them.
+    const last = daysFromToday(97).replaceAll('-', '');
+    let failed = 0;
+    kompasFake.reply('SearchTour_PRICES', (params) => {
+      const first = (params['PRICEPAGE'] ?? '1') === '1';
+      if (first && failed < 1 && params['CHECKIN_BEG']?.replaceAll('-', '') === last) {
+        failed += 1;
+        return { delayMs: 1_500, status: 503 };
+      }
+      return paged(params, 3);
+    });
+    const found = await search(
+      queryOn(90, 8),
+      { forAi: true, pageSize: 5 },
+      { 'search.maxRequestsPerSearch': 13 },
+    );
+    expect(failed).toBe(1);
+    // 8 days, the last asked twice, two later pages: the 2 requests of the limit stay.
+    expect(pagesAsked()).toEqual(['1', '1', '1', '1', '1', '1', '1', '1', '1', '2', '2']);
+    expect(found.suppliers[0]).toMatchObject({ outcome: 'ok', requests: 11 });
+    expect(found.partial).toBe(false);
+  });
+
+  it('reads no later page while another search by days waits for its turn, the search not partial (final review)', async () => {
+    const first = queryOn(110, 1);
+    const second = queryOn(112, 1);
+    const day = (query: SearchQuery) => query.checkIn.from.replaceAll('-', '');
+    // The first search's first page takes 400 ms: the second search stands in the queue by then.
+    kompasFake.reply('SearchTour_PRICES', (params) =>
+      params['CHECKIN_BEG']?.replaceAll('-', '') === day(first) && params['PRICEPAGE'] === '1'
+        ? { ...paged(params, 3), delayMs: 400 }
+        : paged(params, 3),
+    );
+    const service = serviceWith();
+    const run = (query: SearchQuery) =>
+      service.search(query, { forAi: true, pageSize: 5 }).then((found) => {
+        if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
+        searchIds.push(found.searchId);
+        return found;
+      });
+    const one = run(first);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const two = run(second);
+    const [foundFirst, foundSecond] = await Promise.all([one, two]);
+
+    const pagesOf = (query: SearchQuery) =>
+      kompasFake.requests
+        .filter(
+          (request) =>
+            request.action === 'SearchTour_PRICES' &&
+            request.params['CHECKIN_BEG']?.replaceAll('-', '') === day(query),
+        )
+        .map((request) => request.params['PRICEPAGE']);
+    expect(pagesOf(first)).toEqual(['1']);
+    expect(foundFirst.partial).toBe(false);
+    expect(foundFirst.total).toBe(2);
+    // Nobody waits for the second: all its pages.
+    expect(pagesOf(second)).toEqual(['1', '2', '3']);
+    expect(foundSecond.total).toBe(6);
+  });
 });

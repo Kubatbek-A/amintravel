@@ -3080,3 +3080,17 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 **Задача 5.** Тест падает: `prompt-additions-new-condition.spec` — `ENOENT` (нет `0073_sales_new_condition.sql`). Команды счётчиков: `4`, `6`, `2`. При применении упал `migrate.int-spec` «dates the migrations in their order» (дата 0073 в журнале — в будущем, 10:46 UTC при прогоне в 09:25): `when` — `1795684000000` (после 0072, раньше времени прогона), в плане и журнале. После: `types-ok`; `prompt-additions-*` 3/3, 4/4, 14/14, 2/2; с базой `migrate` 27/27, `hotel-tables` 7/7, `prompts-store` 11/11, `prompts-api` 9/9, `prompts-edit-api` 5/5, `ai-context` 10/10, `ai-tables` 14/14, `schema` 12/12; `drizzle-kit check` — «Everything's fine».
 
 **Задача 6.** `apps/api/src/ai/eval` — 14 файлов, 182/182 (сценариев 160, предел 180). `pnpm typecheck` — Done (contracts, admin, api); eslint по изменённым `.ts` с `f2273f9c` — чисто; prettier — чисто. `apps/api/src/search` + `ai` + `conversations` — 104 файла, 1081/1081. С базой, по одному: `search-charters` 10/10, `search` 44/44, `hotel-matches` 4/4, `migrate` 27/27, `hotel-tables` 7/7, `prompts-store` 11/11, `prompts-api` 9/9, `ai-context` 10/10, `ai-tables` 14/14, `ai-tools` 19/19, `ai-turn` 12/12, `ai-turn-schedule` 13/13, `ai-replies` 16/16, `test-chat-api` 5/5, `test-chat-runner` 12/12, `eval-runs-api` 7/7. `pnpm build` — Done (admin, api; `check-no-eval: 46 chunks`). `check-files.mjs` — 4 файла, 0 расхождений. Полный `pnpm check` не запускался (задание координатора).
+
+## Исправления итоговой проверки
+
+**4. Перевозчик `other_flight` — по имени для клиента.** `offer_airline: airlineOf(tour)` для «BLOCK: Scat» давал «Scat», а в списке клиента — «Sunday Airlines».
+
+Было: `offer_airline: airlineOf(tour) ?? null,`
+Стало: `offer_airline: airlineNameOf(tour),` с функцией
+```ts
+function airlineNameOf(tour: string | null | undefined): string | null {
+  const named = airlineOf(tour);
+  return named === undefined ? null : (airlineAsked(named)?.name ?? named);
+}
+```
+(импорт `airlineAsked` из `../search/flight-filter.js`). Так же приведено поле `airline` кандидата выбора (`airline: airlineNameOf(raw.tour)`, строка, где было `airlineOf(raw.tour) ?? null`). Тест `ai-hotel-variants-tool.spec` теперь ждёт `offer_airline: 'Sunday Airlines'` (до правки — `1 failed | 5 passed`); после — 6 из 6. `apps/api/src/ai`, `ai-tools.int-spec` 19 — прошли.

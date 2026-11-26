@@ -89,6 +89,7 @@ import {
   type FlightAsk,
   flightAskOf,
   flightKey,
+  fitsFlight,
   flightName,
   flightsOfGroups,
   freshBlockDates,
@@ -1160,7 +1161,12 @@ export class SearchService {
         const tours = freshTours(calendars.get(found.supplier.id), readAt);
         const ids = tours === undefined ? undefined : askedTourIds(tours, ask.flight);
         if (ids !== undefined && ids.length === 0) continue;
-        plan = ids === undefined ? { ...plan, byTour: true } : { ...plan, tourIds: ids };
+        // A charter asked: a row a hotel and tour too — the cheapest row of a hotel may be a tour
+        // of the tours asked that flies scheduled (`regularFlight`), and then its charter is lost.
+        plan =
+          ids === undefined
+            ? { ...plan, byTour: true }
+            : { ...plan, tourIds: ids, ...(ask.flight.charter ? { byTour: true } : {}) };
       }
       spare -= 1;
       asks.push(
@@ -1353,8 +1359,11 @@ export class SearchService {
           : askedTourIds(tours, asks.flight);
       if (asks.flight !== undefined) {
         plan.flight = asks.flight;
-        if (flightTours !== undefined && flightTours.length > 0) plan.tourIds = flightTours;
-        else plan.byTour = true;
+        if (flightTours !== undefined && flightTours.length > 0) {
+          plan.tourIds = flightTours;
+          // A charter asked: a row a hotel and tour too (see nearDates).
+          if (asks.flight.charter) plan.byTour = true;
+        } else plan.byTour = true;
       }
       if (flightTours !== undefined && flightTours.length === 0) {
         return { windows: [...ranges], days: undefined, charters: undefined };
@@ -1486,12 +1495,22 @@ export class SearchService {
   ): Promise<SupplierOutcome> {
     const groups = agencyGroups(windows, AGENCY_WINDOW_DAYS, byDays);
     // The requests of the agency's hotels whose group has not decided yet: kept from the later
-    // pages (stage 10, part 34a); those of the tours of a charter too (part 34b).
+    // pages (stage 10, part 34a); those of the tours of a charter too (part 34b); the repeats of a
+    // day — one for each (part 33, the final review of part 34).
     let reserved =
-      (agencyIds === undefined ? 0 : groups.length) + (charters === undefined ? 0 : groups.length);
+      (byDays ? windows.length : 0) +
+      (agencyIds === undefined ? 0 : groups.length) +
+      (charters === undefined ? 0 : groups.length);
     const until = paging?.until ?? 0;
     const leave = (lower: number): PageLeave => {
-      if (deadline.aborted || performance.now() >= until || spare.left <= LATER_PAGES_KEEP) {
+      // Another search by days waits for its turn (stage 10, part 34, the final review): the later
+      // pages of this one — each up to 15 s — would delay its answer; the pages read are its list.
+      if (
+        deadline.aborted ||
+        performance.now() >= until ||
+        spare.left <= LATER_PAGES_KEEP ||
+        this.#byDaysSearches.waiting > 0
+      ) {
         return 'stop';
       }
       return spare.left - reserved - lower > LATER_PAGES_KEEP ? 'go' : 'wait';
@@ -1517,6 +1536,11 @@ export class SearchService {
             const answer = byDays
               ? await this.#again(plan, query, got, ranges[at]!, spare, deadline, hotelIds)
               : got;
+            // The repeat is decided: its request is no longer kept from the later pages.
+            if (byDays) {
+              reserved -= 1;
+              turns?.pump();
+            }
             return this.#more(plan, query, answer, ranges[at]!, lanes[at], deadline, hotelIds);
           }),
         );
@@ -1535,10 +1559,13 @@ export class SearchService {
                 agencyIds,
               );
         // Decided: its request is no longer kept from the later pages (stage 10, part 34a).
-        const decided = agencyAsked.finally(() => {
-          reserved -= 1;
-          turns?.pump();
-        });
+        const decided =
+          agencyIds === undefined
+            ? agencyAsked
+            : agencyAsked.finally(() => {
+                reserved -= 1;
+                turns?.pump();
+              });
         // The tours of a charter of the group (stage 10, part 34b), beside the agency's hotels: when
         // the calendar has a charter in its dates or tells none of their days; over an occasion — of
         // the window of its departures only, as the agency's hotels.
@@ -2242,6 +2269,8 @@ export class SearchService {
             conversationId,
             // The hotels listed by the meal of the rule are studied by it (stage 10, part 4).
             mealRules.length === 0 ? undefined : scope.mealRuled,
+            // The flight asked (stage 10, part 34b): a variant of another tour is not of this list.
+            flightAskOf(asked.charterOnly === true, asked.airline),
           )
         : all;
     if (withCandidates) {
@@ -2341,6 +2370,7 @@ export class SearchService {
     candidateOf: (offer: StoredOffer, rated: boolean) => AiCandidate,
     conversationId: string | undefined,
     ruled?: ReadonlyMap<string, readonly MealClass[]>,
+    flight?: FlightAsk,
   ): Promise<AiCandidate[]> {
     // The hotels on a charter studied first (stage 10, part 34b).
     const short = pickChartersFirst(all, shortlist);
@@ -2379,8 +2409,22 @@ export class SearchService {
         const meal = mealClassOf(readOfferRaw(variant.raw).mealGroup, variant.meal);
         return meal !== null && own.includes(meal);
       };
+      // The flight asked and the kind of the flight of the hotel's offer (stage 10, part 34b, the
+      // final review): a variant of another tour — a scheduled flight beside a charter, another
+      // airline — is not the hotel's of this list.
+      const regular = isRegularOffer(offer.stored.raw);
+      const ofFlight = (variant: StoredOffer): boolean => {
+        const { tour, regularFlight } = readOfferRaw(variant.raw);
+        return (
+          isRegularOffer(variant.raw) === regular &&
+          (flight === undefined || fitsFlight(tour, regularFlight, flight))
+        );
+      };
       const variants = (studied.get(offer.id) ?? [])
-        .filter((variant) => fitsSearch(variant, search.query, meals, rates) && ofRule(variant))
+        .filter(
+          (variant) =>
+            fitsSearch(variant, search.query, meals, rates) && ofRule(variant) && ofFlight(variant),
+        )
         .map(studiedVariant);
       const choice = chooseVariant(variants, party);
       if (choice === undefined) return own;

@@ -702,14 +702,30 @@ export function pickCandidatesChartersFirst<T extends PickCandidate>(
     { ...options, limit: options.limit - count },
     Math.max(options.limit, size) - count,
   );
+  const charterCandidates = first.candidates.map((one) => ({
+    ...one,
+    required: one.required ?? (one.putBack === null ? ('charter' as const) : null),
+  }));
+  // The places the rules of the scheduled flights' share may keep (the final review of part 34): the
+  // charters take theirs, a child's bed is kept by a charter already, and no more are required than
+  // places are left — else the model's choice is always refused (refuseChoice).
+  const bedHeld = charterCandidates.some(
+    (one) => one.required !== null && one.offer.childBed === 'yes',
+  );
+  let places = options.limit - count;
   return {
     list: [...first.list, ...rest.list],
     candidates: [
-      ...first.candidates.map((one) => ({
-        ...one,
-        required: one.required ?? (one.putBack === null ? ('charter' as const) : null),
-      })),
-      ...rest.candidates,
+      ...charterCandidates,
+      ...rest.candidates.map((one) => {
+        if (one.required === 'child_bed' && bedHeld) return { ...one, required: null };
+        if (one.required === null) return one;
+        if (places > 0) {
+          places -= 1;
+          return one;
+        }
+        return { ...one, required: null };
+      }),
     ],
   };
 }

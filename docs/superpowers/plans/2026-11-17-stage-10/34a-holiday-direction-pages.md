@@ -2141,3 +2141,31 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 **Задача 3.** Тесты падают: `search-pages.spec` — нет модуля `./search-pages.js`; `search-pages.int-spec` 3 из 3 (спрошена только страница `1`). При применении: prettier перенёс `return` ответа с `pager` в тесте — план и код выровнены. После: `types-ok`; `search-pages` 5/5; `apps/api/src/search` 24 файла, 322/322; с базой: `search-pages` 3/3, `search-calendar-days` 7/7, `search-days-suppliers` 9/9, `search` 44/44, `search-agency` 14/14, `search-scope` 23/23, `search-budget` 4/4; eslint, prettier — чисто.
 
 **Задача 4.** `apps/api/src/ai/eval` — 14 файлов, 182/182. `pnpm typecheck` — Done (contracts, admin, api); eslint по изменённым `.ts` — чисто; prettier — чисто; `apps/api/src/search` + `apps/api/src/ai` — 93 файла, 1007/1007; с базой ещё: `hotel-matches` 4/4, `ai-tools.int-spec` 19/19, `ai-turn.int-spec` 12/12, `test-chat-api` 5/5, `test-chat-runner` 12/12; `pnpm build` — Done (admin, api; `check-no-eval: 46 chunks`); `check-files.mjs` — 6 файлов, 0 расхождений; все 32 правки «Стало» — в коде ветки, кроме двух, которые заменены следующей задачей (импорт `heldRanks` задачи 1 и строка журнала `towns` задачи 2 — их «Стало» стали «Было» задач 2 и 3). Полный `pnpm check` не запускался (задание координатора).
+
+## Исправления итоговой проверки
+
+**2. Повторы дня (часть 33) резервируются от поздних страниц.** `reserved` в `#askSupplier` считал только запросы отелей турфирмы и чартеров, повторы дня проверяли лишь `spare.left === 0`.
+
+Было:
+```ts
+let reserved = (agencyIds === undefined ? 0 : groups.length) + (charters === undefined ? 0 : groups.length);
+```
+Стало:
+```ts
+let reserved = (byDays ? windows.length : 0) + (agencyIds === undefined ? 0 : groups.length) + (charters === undefined ? 0 : groups.length);
+// после const answer = byDays ? await this.#again(...) : got;
+if (byDays) { reserved -= 1; turns?.pump(); }
+```
+Тест `keeps a request for the repeat of a day…` (лимит 13, 8 дней, последний день отвечает `{ delayMs: 1_500, status: 503 }` на первый запрос): день спрошен дважды, страницы `1` ×9 и `2` ×2, `requests` 11, не частичный, запас 2. Он проходит и до правки, как и расчёт проверяющего (лимит 8, 3 дня): все три окна — одна группа, их повторы берут запас сразу, в тот же такт, что и страницы; запрос отелей турфирмы второй группы уже держит запас. Различимое состояние — только при повторе, ещё не взявшем запас, когда запрос турфирмы не держит ничего; в тестовом окружении оно не воспроизводится. Тест закрепляет инвариант (остаются 2 запроса лимита), правка — защита от нарушения.
+
+**6а. `reserved` не уменьшается, когда запроса отелей турфирмы не было.**
+Было: `const decided = agencyAsked.finally(() => { reserved -= 1; turns?.pump(); });`
+Стало: `const decided = agencyIds === undefined ? agencyAsked : agencyAsked.finally(() => { reserved -= 1; turns?.pump(); });`
+
+**7. Задержка ответа клиенту.** Поиски по дням идут по одному на процесс, поздние страницы держат поиск до 15 с. `ConcurrencyLimit.waiting` уже есть; `leave` теперь останавливает новую позднюю страницу, когда `#byDaysSearches.waiting > 0`.
+
+Было: `if (deadline.aborted || performance.now() >= until || spare.left <= LATER_PAGES_KEEP) return 'stop';`
+Стало: то же с `|| this.#byDaysSearches.waiting > 0`.
+Тест `reads no later page while another search by days waits…` падал: `expected [ '1', '2', '3' ] to deeply equal [ '1' ]`. Теперь у первого поиска — страница `1`, не частичный, `total` 2; у второго, которого никто не ждёт, — все три страницы.
+
+**Проверка:** `search-pages.int-spec` 5 (было 3: +2), остальные файлы — как в разделе «Исправления итоговой проверки» плана 34b; typecheck, eslint, prettier — чисто.

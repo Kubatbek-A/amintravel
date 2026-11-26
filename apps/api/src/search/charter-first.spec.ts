@@ -102,4 +102,33 @@ describe('the charters first in the AI’s list (stage 10, part 34b)', () => {
       pickCandidates(OFFERS.slice(0, 2), OPTIONS, 6),
     );
   });
+
+  it('never requires more candidates than the places: no second bed of a child, the required cut to the places (final review)', () => {
+    const family = { ...OPTIONS, limit: 3, party: 3, childrenAges: [5] };
+    const requiredOf = (offers: readonly PickCandidate[]) =>
+      pickCandidatesChartersFirst(offers, family, 6)
+        .candidates.filter((one) => one.required !== null)
+        .map((one) => [one.offer.hotel, one.required]);
+    const regulars = [
+      offer('agency', 500, { regular: true, agency: 'first' }),
+      offer('bed', 600, { regular: true, childBed: 'yes' }),
+    ];
+
+    // A charter with the bed of a child already: the scheduled flight's bed is not required.
+    expect(
+      requiredOf([
+        offer('charter', 900, { childBed: 'yes' }),
+        offer('dearer charter', 1_000),
+        ...regulars,
+      ]),
+    ).toEqual([
+      ['charter', 'cheapest'],
+      ['dearer charter', 'charter'],
+      ['agency', 'agency_pick'],
+    ]);
+    // No bed among the charters: the places left are fewer than the rules ask — the cheaper first.
+    expect(
+      requiredOf([offer('charter', 900), offer('dearer charter', 1_000), ...regulars]),
+    ).toHaveLength(3);
+  });
 });
