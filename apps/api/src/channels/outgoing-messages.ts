@@ -232,6 +232,7 @@ export class OutgoingMessages {
             reply.list,
             reply.handoff !== undefined,
             options.typingSince,
+            message!.id,
           );
         }
         if (reply.author === 'ai' && reply.photos !== undefined) {
@@ -241,6 +242,7 @@ export class OutgoingMessages {
             conversation.channel,
             reply.photos,
             reply.handoff !== undefined,
+            message!.id,
           );
         }
         if (reply.author === 'ai' && reply.handoff !== undefined) {
@@ -257,7 +259,8 @@ export class OutgoingMessages {
    * its own, with its own job of `message.send` — after the reply, before the photos (MessageSender
    * keeps the order of the messages written). Its job carries the turn's `typingSince` as the
    * reply's does: the customer saw "typing…" all the turn long, the list goes right after the
-   * reply. With the reply's `handoff_final`, as the photos.
+   * reply. With the reply's `handoff_final`, as the photos; its parts are of the reply
+   * (`part_of` = `replyId`, stage 10, part 36): one message of the limit of a contact in an hour.
    */
   async #queueList(
     tx: Tx,
@@ -266,6 +269,7 @@ export class OutgoingMessages {
     list: ReplyList,
     handoffFinal: boolean,
     typingSince: Date | undefined,
+    replyId: string,
   ): Promise<void> {
     // Instagram's list in parts (stage 9, part 3): a message each, in order — MessageSender keeps
     // the order and the pace the pause between them; only the first goes right after the reply,
@@ -285,6 +289,7 @@ export class OutgoingMessages {
           occurredAt: sql`now()`,
           replyToId: null,
           handoffFinal,
+          partOf: replyId,
         })
         .returning({ id: messages.id });
       await this.queue.enqueue(
@@ -307,7 +312,8 @@ export class OutgoingMessages {
    * address, at most HOTEL_PHOTOS_TO_SEND, the caption on the first, each with an attachment that
    * has the address and no file of ours (`linked`) and its own job of `message.send` — they go in
    * the order written, after the reply (MessageSender keeps the order). With the reply's
-   * `handoff_final`: the AI's last messages go although the mode is `human` then.
+   * `handoff_final`: the AI's last messages go although the mode is `human` then. Of the reply
+   * (`part_of` = `replyId`, stage 10, part 36), as the parts of its list.
    */
   async #queuePhotos(
     tx: Tx,
@@ -315,6 +321,7 @@ export class OutgoingMessages {
     channel: Channel,
     photos: ReplyPhotos,
     handoffFinal: boolean,
+    replyId: string,
   ): Promise<void> {
     const urls = photos.urls.slice(0, HOTEL_PHOTOS_TO_SEND);
     for (const [index, url] of urls.entries()) {
@@ -332,6 +339,7 @@ export class OutgoingMessages {
           occurredAt: sql`now()`,
           replyToId: null,
           handoffFinal,
+          partOf: replyId,
         })
         .returning({ id: messages.id });
       await tx.insert(attachments).values({

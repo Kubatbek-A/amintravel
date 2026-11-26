@@ -873,6 +873,9 @@ export const MESSAGE_STATUSES = [
   'cancelled',
 ] as const;
 export type MessageStatus = (typeof MESSAGE_STATUSES)[number];
+/** Why an outgoing message was cancelled, past the usual reason (stage 10, part 36). */
+export const MESSAGE_CANCEL_REASONS = ['stale'] as const;
+export type MessageCancelReason = (typeof MESSAGE_CANCEL_REASONS)[number];
 /**
  * An attachment is `pending` until `media.fetch` stores its file, or `failed`; `expired` — its file
  * went (stage 6, part 4): past `storage.attachmentDays`, or with the customer's data erased. The
@@ -1210,6 +1213,22 @@ export const messages = pgTable(
      * still sent in that mode. A manager's reply or «взять» cancels it like any AI reply.
      */
     handoffFinal: boolean('handoff_final').notNull().default(false),
+    /**
+     * The AI's reply this message goes with (stage 10, part 36): a part of its list or a photo
+     * after it, queued in the same turn. The reply and what goes with it are one message of the
+     * limit of a contact in an hour (paceWait), and a stale reply is cancelled with them whole
+     * (cancelStaleAiReplies). Empty for the reply itself and for every other message. No foreign
+     * key: it is read within its conversation only, and goes with it.
+     */
+    partOf: uuid('part_of'),
+    /**
+     * A message still to go that waits for the limit of messages to a contact in an hour: when it
+     * may go (stage 10, part 36; message.send writes it, the panel shows it). Empty otherwise —
+     * cleared when it waits for anything else, is typed or sent.
+     */
+    deferredUntil: timestamp('deferred_until', { withTimezone: true }),
+    /** A cancelled message: why, past the usual reason (stage 10, part 36: `stale`). */
+    cancelReason: text('cancel_reason', { enum: MESSAGE_CANCEL_REASONS }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1254,6 +1273,10 @@ export const messages = pgTable(
     // WAHA's reaction is an emoji, at most 100 characters (waha-events.ts reads it so).
     check('messages_reaction_check', sql`char_length(${t.reaction}) <= 100`),
     check('messages_handoff_final_check', sql`not ${t.handoffFinal} or ${t.author} = 'ai'`),
+    check(
+      'messages_cancel_reason_check',
+      sql`${t.cancelReason} in ${sqlList(MESSAGE_CANCEL_REASONS)}`,
+    ),
   ],
 );
 

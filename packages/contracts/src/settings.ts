@@ -786,11 +786,14 @@ export const SETTINGS = {
    */
   /** Outgoing messages of the number in a minute, to all customers together. */
   'whatsapp.sendsPerMinute': integerSetting('whatsapp', { min: 1, max: 30, unit: 'count' }, 6),
-  /** Outgoing messages to one customer in an hour. */
+  /**
+   * The AI's replies to one customer in an hour (stage 10, part 36: a reply with its list and its
+   * photos is one; a manager's messages neither count nor wait for it; 60 — the owner's choice).
+   */
   'whatsapp.sendsPerContactHour': integerSetting(
     'whatsapp',
     { min: 1, max: 120, unit: 'count' },
-    20,
+    60,
   ),
   /** The shortest pause between two outgoing messages of one conversation. */
   'whatsapp.pauseSeconds': integerSetting('whatsapp', { min: 0, max: 600, unit: 'seconds' }, 5),

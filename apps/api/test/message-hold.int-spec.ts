@@ -172,6 +172,21 @@ describe('holding messages for the channel', () => {
     expect((await messageOf(messageId)).status).toBe('sent');
   });
 
+  it('clears the wait for the hour of a message the channel holds', async () => {
+    const phone = numberOf();
+    const messageId = await reply(phone, await conversationWith(phone));
+    await db
+      .update(messages)
+      .set({ deferredUntil: new Date(Date.now() + 600_000) })
+      .where(eq(messages.id, messageId));
+    await watched({ session: 'SCAN_QR_CODE' });
+
+    await sender(phone).send(messageId, false);
+
+    expect(await messageOf(messageId)).toMatchObject({ deferredUntil: null });
+    expect((await messageOf(messageId)).heldAt).toBeInstanceOf(Date);
+  });
+
   it('holds a reply to a new contact while WhatsApp restricts the number, and not to a known one', async () => {
     const [fresh, known, old] = [numberOf(), numberOf(), numberOf()];
     const freshReply = await reply(fresh, await conversationWith(fresh));

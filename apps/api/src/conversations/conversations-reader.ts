@@ -250,6 +250,9 @@ export class ConversationsReader {
           status: message.status,
           error: message.error,
           heldAt: isoOrNull(message.heldAt),
+          // Stage 10, part 36: the wait for the limit of a contact in an hour, why it was cancelled.
+          deferredUntil: message.status === 'queued' ? isoOrNull(message.deferredUntil) : null,
+          cancelReason: message.status === 'cancelled' ? message.cancelReason : null,
           reaction: message.reaction,
           occurredAt: iso(message.occurredAt),
           attachments: files

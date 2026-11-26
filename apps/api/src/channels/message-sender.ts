@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, gt, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { ContactPolicy } from '../conversations/contact-policy.js';
@@ -22,9 +22,10 @@ import {
 import { type HoldReason, holdOf, restrictChannel } from './channel-watch.js';
 import {
   listPartPace,
-  nextSendAt,
+  type PacedMessage,
   paceLockName,
   paceOfChannel,
+  paceWait,
   type SendPace,
   typingTime,
 } from './send-pace.js';
@@ -118,7 +119,7 @@ type Claim =
       /** The customer saw "typing…" for it: the channel stops showing it. */
       abandon?: boolean;
     }
-  | { deferred: Date }
+  | { deferred: Date; limit?: 'contact_hour' }
   | { held: HoldReason };
 
 /**
@@ -249,7 +250,14 @@ export class MessageSender {
       return;
     }
     if ('deferred' in claim) {
-      this.logger.info({ messageId, until: claim.deferred.toISOString() }, 'message deferred');
+      this.logger.info(
+        {
+          messageId,
+          until: claim.deferred.toISOString(),
+          ...(claim.limit === undefined ? {} : { limit: claim.limit }),
+        },
+        'message deferred',
+      );
       return;
     }
     if ('held' in claim) {
@@ -384,6 +392,7 @@ export class MessageSender {
         replyToId: messages.replyToId,
         handoffFinal: messages.handoffFinal,
         type: messages.type,
+        partOf: messages.partOf,
       })
       .from(messages)
       .where(eq(messages.id, messageId))
@@ -431,7 +440,10 @@ export class MessageSender {
       // The channel cannot take it now: it waits, without a job, for the watchdog to give it back.
       const held = await holdOf(tx, conversation.channel, owner.conversationId, now);
       if (held !== null) {
-        await tx.update(messages).set({ heldAt: now }).where(eq(messages.id, messageId));
+        await tx
+          .update(messages)
+          .set({ heldAt: now, deferredUntil: null })
+          .where(eq(messages.id, messageId));
         return { held };
       }
     }
@@ -483,6 +495,12 @@ export class MessageSender {
       outgoing.image = { url: file.sourceUrl, mimeType: file.mimeType ?? 'image/jpeg' };
     }
     let typeFirst = false;
+    // Stage 10, part 36: a manager's message waits for no hourly limit; the AI's counts with the
+    // reply it goes with.
+    const paced: PacedMessage = {
+      manager: message.author === 'manager',
+      group: message.partOf ?? messageId,
+    };
     if (message.typingUntil === null) {
       // The messages of a conversation go in the order they were written: an earlier one still to
       // go (not typed yet, not held for the channel) goes first — and one typed whose send did not
@@ -520,27 +538,37 @@ export class MessageSender {
       if (earlier !== undefined) {
         // It cannot go before the pace lets the conversation's next message go either: one look
         // then, not one every 2 s meanwhile (a reply over the hourly limit waits long).
-        const paceAt = await nextSendAt(tx, owner.conversationId, pace, now);
+        const paceAt = await paceWait(tx, owner.conversationId, pace, now, Math.random, paced);
         const wait = orderWait(now.getTime() - message.createdAt.getTime());
-        const at = Math.max(now.getTime() + wait, paceAt?.getTime() ?? 0);
-        return this.#deferTo(tx, messageId, new Date(at), listPart);
+        const at = Math.max(now.getTime() + wait, paceAt?.at.getTime() ?? 0);
+        // Behind a reply that waits for the contact's hour it waits for that hour too (the panel).
+        const hourly = paceAt?.limit === 'contact_hour' && paceAt.at.getTime() >= at;
+        return this.#deferTo(tx, messageId, new Date(at), listPart, hourly);
       }
       // One claim of the channel reads and takes the pace at a time, whichever worker runs it:
       // otherwise two would both find the minute free and go out together.
       await tx.execute(
         sql`SELECT pg_advisory_xact_lock(hashtextextended(${paceLockName(conversation.channel)}, 0))`,
       );
-      const paced = new Date();
-      const deferred = await nextSendAt(tx, owner.conversationId, pace, paced);
-      if (deferred !== null) return this.#deferTo(tx, messageId, deferred, listPart);
+      const pacedAt = new Date();
+      const deferred = await paceWait(tx, owner.conversationId, pace, pacedAt, Math.random, paced);
+      if (deferred !== null) {
+        return this.#deferTo(
+          tx,
+          messageId,
+          deferred.at,
+          listPart,
+          deferred.limit === 'contact_hour',
+        );
+      }
       // An AI reply: the customer saw "typing…" while its turn ran (stage 4, part 4) — only the rest.
-      const typed = typingSince === undefined ? 0 : paced.getTime() - typingSince.getTime();
+      const typed = typingSince === undefined ? 0 : pacedAt.getTime() - typingSince.getTime();
       const typing = Math.max(0, typingTime(outgoing.text, pace) - Math.max(0, typed));
-      const until = new Date(paced.getTime() + typing);
-      // From now on the message counts for the pace, at the time it will go.
+      const until = new Date(pacedAt.getTime() + typing);
+      // From now on the message counts for the pace, at the time it will go; it waits no more.
       await tx
         .update(messages)
-        .set({ typingUntil: until, occurredAt: until })
+        .set({ typingUntil: until, occurredAt: until, deferredUntil: null })
         .where(eq(messages.id, messageId));
       if (typing > WAIT_TOLERANCE_MS) {
         await this.queue.enqueue(messageSendQueue, { messageId }, { tx, startAfter: until });
@@ -557,7 +585,7 @@ export class MessageSender {
     // counts it from then.
     await tx
       .update(messages)
-      .set({ sendingUntil: leaseEnd, occurredAt: now })
+      .set({ sendingUntil: leaseEnd, occurredAt: now, deferredUntil: null })
       .where(eq(messages.id, messageId));
     await tx
       .update(conversations)
@@ -573,14 +601,37 @@ export class MessageSender {
     return { send: outgoing, typeFirst };
   }
 
-  /** The message's job again at `at`; a part of a list stays one (stage 10, part 32b). */
-  async #deferTo(tx: Tx, messageId: string, at: Date, listPart: boolean): Promise<Claim> {
+  /**
+   * The message's job again at `at`; a part of a list stays one (stage 10, part 32b). `hourly` —
+   * the limit of the contact's hour decides it (stage 10, part 36): the message keeps `at` as
+   * `deferred_until` for the panel; any other wait clears it. Written only when it changes: each
+   * write tells the open panels.
+   */
+  async #deferTo(
+    tx: Tx,
+    messageId: string,
+    at: Date,
+    listPart: boolean,
+    hourly = false,
+  ): Promise<Claim> {
+    const until = hourly ? at : null;
+    await tx
+      .update(messages)
+      .set({ deferredUntil: until })
+      .where(
+        and(
+          eq(messages.id, messageId),
+          until === null
+            ? isNotNull(messages.deferredUntil)
+            : or(isNull(messages.deferredUntil), ne(messages.deferredUntil, until)),
+        ),
+      );
     await this.queue.enqueue(
       messageSendQueue,
       { messageId, ...listPartOf(listPart) },
       { tx, startAfter: at },
     );
-    return { deferred: at };
+    return hourly ? { deferred: at, limit: 'contact_hour' } : { deferred: at };
   }
 
   /** "Typing…" for the customer: a failure is logged without its text, and sending goes on. */

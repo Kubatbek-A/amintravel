@@ -32,12 +32,13 @@ import { isApiRequestError } from '../api/client.js';
 import type { ConversationAction } from '../api/conversations.js';
 import { errorMessage } from '../api/error-message.js';
 import { useCurrentManager } from '../auth/session.js';
+import { formatTime } from '../format.js';
 import { ConversationBadges } from './conversation-badges.js';
 import { customerTitle } from './conversation-text.js';
 import { conversationsErrorMessage } from './conversations-error.js';
 import { CustomerNameDialog } from './customer-name.js';
 import { EraseCustomerDialog } from './erase-customer.js';
-import { MessageItem } from './message-item.js';
+import { longDeferredReply, MessageItem } from './message-item.js';
 import { MessageList } from './message-list.js';
 import { RefreshStatus } from './refresh-button.js';
 import { ReplyForm } from './reply-form.js';
@@ -128,6 +129,27 @@ function Messages({
         />
       )}
     />
+  );
+}
+
+/**
+ * A reply of the AI held back by the limit of messages to a contact in an hour for long (stage 10,
+ * part 36): the manager is told it goes late, and what the customer's new message or their own
+ * reply does to it. Read from the messages loaded (the query the list shares).
+ */
+function DeferredNotice({ conversationId }: { conversationId: string }) {
+  const { t } = useTranslation();
+  const messages = useMessages(conversationId);
+  const deferred = longDeferredReply(
+    (messages.data?.pages ?? []).flatMap((page) => page.messages).reverse(),
+  );
+  if (deferred?.deferredUntil == null) return null;
+  return (
+    <Notice color="orange">
+      {t('conversations.conversation.deferredNotice', {
+        time: formatTime(deferred.deferredUntil),
+      })}
+    </Notice>
   );
 }
 
@@ -404,6 +426,7 @@ export function ConversationThread({
             {t(`conversations.conversation.attentionText.${current.attention}`)}
           </Notice>
         )}
+        {!erased && <DeferredNotice conversationId={current.id} />}
         <Group justify="flex-end" gap="xs">
           <RefreshStatus refresh={refresh} />
         </Group>

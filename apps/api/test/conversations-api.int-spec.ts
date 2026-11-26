@@ -391,6 +391,8 @@ describe('the conversations of the admin panel', () => {
       status: 'received',
       error: null,
       heldAt: null,
+      deferredUntil: null,
+      cancelReason: null,
       reaction: '👍',
       occurredAt: new Date(FUTURE + 60 * MINUTE).toISOString(),
       attachments: [

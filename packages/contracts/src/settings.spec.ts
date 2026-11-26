@@ -113,7 +113,7 @@ describe('the settings registry', () => {
       'whatsapp.regularNumbers': [],
       'whatsapp.maxReplyAgeMinutes': 30,
       'whatsapp.sendsPerMinute': 6,
-      'whatsapp.sendsPerContactHour': 20,
+      'whatsapp.sendsPerContactHour': 60,
       'whatsapp.pauseSeconds': 5,
       'whatsapp.pauseJitterSeconds': 5,
       'whatsapp.typingMinSeconds': 2,

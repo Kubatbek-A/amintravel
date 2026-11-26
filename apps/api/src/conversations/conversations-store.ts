@@ -17,6 +17,7 @@ import { ContactPolicy, type ContactIdentity } from './contact-policy.js';
 import {
   cancelHandoffReplies,
   cancelQueuedAiReplies,
+  cancelStaleAiReplies,
   handToManagers,
   modeBefore,
 } from './conversation-modes.js';
@@ -260,12 +261,15 @@ export class ConversationsStore {
           }
           if (pace !== null && this.turns !== undefined) {
             // A fragment («C») waits longer for the rest (stage 10, part 34c).
-            await this.turns.schedule(
+            const due = await this.turns.schedule(
               tx,
               conversation,
               pace,
               message.type === 'text' ? message.text : null,
             );
+            // The AI's replies that wait for the limit of the contact's hour are stale now: the
+            // turn that comes answers once, all of it (stage 10, part 36).
+            if (due !== null) await cancelStaleAiReplies(tx, conversation);
           }
         } else {
           // The manager's decision of this moment, unless the mode changed after it.

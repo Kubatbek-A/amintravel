@@ -1,6 +1,7 @@
 import {
   type AttachmentView,
   EDIT_WINDOW_MINUTES,
+  LONG_DEFERRAL_MINUTES,
   type MessageStatus,
   type MessageView,
   REPLY_MAX_LENGTH,
@@ -21,7 +22,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { attachmentUrl } from '../api/conversations.js';
 import { useCurrentManager } from '../auth/session.js';
-import { formatDateTime } from '../format.js';
+import { formatDateTime, formatTime } from '../format.js';
 import { AiTracePanel } from './ai-trace-panel.js';
 import { sendsOnEnter } from './composer-keys.js';
 import { authorLabel, isAudio, isInlineImage, quoteText } from './conversation-text.js';
@@ -244,6 +245,21 @@ function StatusLine({ message }: { message: MessageView }) {
       </Text>
     );
   }
+  // Stage 10, part 36: it waits for the limit of a contact in an hour, not hung.
+  if (message.status === 'queued' && message.deferredUntil !== null) {
+    return (
+      <Text size="xs" c="orange">
+        {t('conversations.message.deferred', { time: formatTime(message.deferredUntil) })}
+      </Text>
+    );
+  }
+  if (message.status === 'cancelled' && message.cancelReason === 'stale') {
+    return (
+      <Text size="xs" c="dimmed">
+        {t('conversations.message.stale')}
+      </Text>
+    );
+  }
   if (message.status === 'failed') {
     return (
       <Group gap={4} wrap="nowrap">
@@ -280,6 +296,23 @@ function StatusLine({ message }: { message: MessageView }) {
     >
       {ticks.mark}
     </Text>
+  );
+}
+
+/**
+ * The first reply of the AI, of `messages` oldest first, that waits for the limit of a contact in
+ * an hour longer than LONG_DEFERRAL_MINUTES after it was written (stage 10, part 36): it would go
+ * late, and the manager is told so. Not held for the channel; undefined for none.
+ */
+export function longDeferredReply(messages: readonly MessageView[]): MessageView | undefined {
+  return messages.find(
+    (message) =>
+      message.author === 'ai' &&
+      message.status === 'queued' &&
+      message.heldAt === null &&
+      message.deferredUntil !== null &&
+      Date.parse(message.deferredUntil) - Date.parse(message.occurredAt) >
+        LONG_DEFERRAL_MINUTES * 60_000,
   );
 }
 

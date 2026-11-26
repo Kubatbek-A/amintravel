@@ -27,6 +27,17 @@ export function formatDateTime(iso: string): string {
   return dateTimeFormat.format(new Date(iso));
 }
 
+const timeFormat = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: TIME_ZONE,
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+/** `2026-11-26T06:35:12Z` → `12:35` (Bishkek time; stage 10, part 36). */
+export function formatTime(iso: string): string {
+  return timeFormat.format(new Date(iso));
+}
+
 const dayFormat = new Intl.DateTimeFormat('ru-RU', {
   timeZone: 'UTC',
   day: 'numeric',
