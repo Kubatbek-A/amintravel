@@ -53,6 +53,13 @@ export const SAMO_HOTEL_DATES_GROUPING = 128 + 32;
 export const SAMO_RECHECK_GROUPING = 63;
 
 /**
+ * Added to `PARTITION_PRICE` of a search (stage 10, part 34b): the cheapest price of each tour too
+ * (8, the code of the tour in SAMO_RECHECK_GROUPING) — a hotel's charter dearer than its scheduled
+ * flight of the date is a row of its own when the tours of the flight asked are not known.
+ */
+export const SAMO_TOUR_GROUPING = 8;
+
+/**
  * The flags of a price request, sent explicitly: their defaults are not documented and come from
  * the operator's search form (reference, section 3). `FREIGHT` and `FILTER` leave out tours whose
  * flights have no seats and hotels in stop-sale — the search drops those anyway (spec, section 6,
@@ -519,6 +526,7 @@ export function searchParams(
   currencyId: string,
 ): Record<string, string | number> {
   const hotels = query.hotelIds ?? [];
+  const tours = query.tourIds ?? [];
   return {
     TOWNFROMINC: query.departureId,
     STATEINC: query.countryId,
@@ -532,13 +540,15 @@ export function searchParams(
     ...(query.mealIds.length > 0 ? { MEALS: query.mealIds.join(',') } : {}),
     ...(query.starGroupIds.length > 0 ? { STARS: query.starGroupIds.join(',') } : {}),
     ...(hotels.length > 0 ? { HOTELS: hotels.join(',') } : {}),
+    // The tours of the flight asked (stage 10, part 34b).
+    ...(tours.length > 0 ? { TOURS: tours.join(',') } : {}),
     ...flagParams(query.withoutSeats === true),
     PARTITION_PRICE:
-      query.byDate === true
+      (query.byDate === true
         ? SAMO_DATES_GROUPING
         : hotels.length > 0 && query.cheapestOfHotel !== true
           ? SAMO_HOTEL_DATES_GROUPING
-          : SAMO_SEARCH_GROUPING,
+          : SAMO_SEARCH_GROUPING) + (query.byTour === true ? SAMO_TOUR_GROUPING : 0),
     SORT: 'ASC',
     PRICEPAGE: page,
   };

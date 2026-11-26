@@ -285,6 +285,8 @@ export class DestinationCalendar {
                   options,
                 );
           const row = {
+            // The tours with their ids (stage 10, part 34b): the AI's search asks them by `TOURS`.
+            tours: tours.map((tour) => ({ id: tour.externalId, name: tour.name })),
             blockTours: unique(block.map((tour) => tour.name)),
             otherTours: unique(
               tours.filter((tour) => !isBlockTour(tour.name)).map((tour) => tour.name),

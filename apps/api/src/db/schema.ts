@@ -2857,6 +2857,14 @@ export const destinationCalendar = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::date[]`),
+    /**
+     * The tours of the direction, SAMO's ids and names (stage 10, part 34b): the AI's search asks
+     * the supplier for the tours of a charter or of an airline by them (`TOURS`).
+     */
+    tours: jsonb('tours')
+      .$type<CalendarTour[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     checkedAt: timestamp('checked_at', { withTimezone: true }).notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

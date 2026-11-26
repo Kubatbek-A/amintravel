@@ -403,6 +403,7 @@ export class SamoAdapter implements TravelSupplier {
     this.#idList(action, 'TOWNS', query.resortIds);
     this.#idList(action, 'MEALS', query.mealIds);
     this.#idList(action, 'STARS', query.starGroupIds);
+    this.#idList(action, 'TOURS', query.tourIds ?? []);
     if (!Number.isSafeInteger(page) || page < 1) {
       throw new SupplierError({
         code: 'bad_request',

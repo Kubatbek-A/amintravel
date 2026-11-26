@@ -21,6 +21,7 @@ import {
 } from '../db/schema.js';
 import type { SearchableSupplier } from '../suppliers/suppliers.service.js';
 import { namesPlaceStrictly, type ResortRegion } from './ai-scope.js';
+import type { FlightAsk } from './flight-filter.js';
 import type { DepartureCalendar } from './search-calendar.js';
 import { distinctNames } from './search-names.js';
 import { normalizeName } from './search-plan.js';
@@ -36,6 +37,12 @@ export interface SupplierPlan extends SearchableSupplier {
   starGroupIds: string[];
   /** Set when this supplier has none of the resorts or meal groups asked for: it is not asked. */
   skipReason?: Extract<SearchSkipReason, 'resorts' | 'meals'>;
+  /** The tours asked (SAMO `TOURS`; stage 10, part 34b): those of the flight asked. */
+  tourIds?: string[];
+  /** A row a hotel and tour (stage 10, part 34b): the flight asked, its tours not known. */
+  byTour?: boolean;
+  /** The flight the customer asked for (stage 10, part 34b): an offer not of it is dropped. */
+  flight?: FlightAsk;
 }
 
 /** The request matched: a plan per supplier that sells the country from the departure city. */
@@ -419,6 +426,7 @@ export class SearchCatalog {
         supplierId: destinationCalendar.supplierId,
         dates: destinationCalendar.dates,
         blockDates: destinationCalendar.blockDates,
+        tours: destinationCalendar.tours,
         checkedAt: destinationCalendar.checkedAt,
       })
       .from(destinationCalendar)
@@ -437,6 +445,9 @@ export class SearchCatalog {
       calendars.set(row.supplierId, {
         dates: [...row.dates, ...row.blockDates],
         checkedAt: row.checkedAt,
+        // The days of the charters and the tours (stage 10, part 34b).
+        blockDates: row.blockDates,
+        tours: row.tours,
       });
     }
     return calendars;
