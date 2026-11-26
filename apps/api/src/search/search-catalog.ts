@@ -11,6 +11,7 @@ import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import {
+  destinationCalendar,
   supplierCountries,
   supplierDepartures,
   supplierHotels,
@@ -20,6 +21,7 @@ import {
 } from '../db/schema.js';
 import type { SearchableSupplier } from '../suppliers/suppliers.service.js';
 import { namesPlaceStrictly, type ResortRegion } from './ai-scope.js';
+import type { DepartureCalendar } from './search-calendar.js';
 import { distinctNames } from './search-names.js';
 import { normalizeName } from './search-plan.js';
 import { starsOf } from './search-results.js';
@@ -364,6 +366,45 @@ export class SearchCatalog {
       });
     }
     return regions;
+  }
+
+  /**
+   * The night's calendar of the departures of the direction of each of `plans` (stage 10, part 33:
+   * `destination_calendar` by the supplier, the departure city and the country of the plan), by the
+   * supplier's id: the days of departure of any tour with those on a block of seats, and when it
+   * was read. A direction never read is not in the map.
+   */
+  async departureCalendars(
+    plans: readonly Pick<SupplierPlan, 'supplier' | 'departureId' | 'countryId'>[],
+  ): Promise<Map<string, DepartureCalendar>> {
+    const calendars = new Map<string, DepartureCalendar>();
+    if (plans.length === 0) return calendars;
+    const rows = await this.db
+      .select({
+        supplierId: destinationCalendar.supplierId,
+        dates: destinationCalendar.dates,
+        blockDates: destinationCalendar.blockDates,
+        checkedAt: destinationCalendar.checkedAt,
+      })
+      .from(destinationCalendar)
+      .where(
+        or(
+          ...plans.map((plan) =>
+            and(
+              eq(destinationCalendar.supplierId, plan.supplier.id),
+              eq(destinationCalendar.departureExternalId, plan.departureId),
+              eq(destinationCalendar.countryExternalId, plan.countryId),
+            ),
+          ),
+        ),
+      );
+    for (const row of rows) {
+      calendars.set(row.supplierId, {
+        dates: [...row.dates, ...row.blockDates],
+        checkedAt: row.checkedAt,
+      });
+    }
+    return calendars;
   }
 
   /** The resorts asked for as each supplier's ids; an unknown one is the answer. */

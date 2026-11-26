@@ -318,7 +318,8 @@ describe('the agency hotels asked apart', () => {
     kompasFake.reset();
     kompasFake.reply('SearchTour_PRICES', { status: 503, raw: 'Service Unavailable' });
     await search(queryOn(62));
-    expect(hotelsAsked(kompasFake)).toEqual([undefined]);
+    // The window is asked once more (stage 10, part 33), the agency's hotels never.
+    expect(hotelsAsked(kompasFake)).toEqual([undefined, undefined]);
   });
 
   it('gives the agency hotels again from the cache, and keeps the cache of the panel’s search apart', async () => {
