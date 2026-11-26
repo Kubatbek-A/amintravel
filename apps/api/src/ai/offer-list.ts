@@ -109,8 +109,8 @@ export interface OfferListInput {
   airlines?: Readonly<Record<string, string>>;
   /**
    * What the tour of each offer includes, by its id (stage 10, part 32a: includesWords of the
-   * supplier's package read before the list): the same for all — a line under the list; else a line
-   * under each offer it is known of; none — no line.
+   * supplier's package read before the list): the same for all — a line of the head, after the
+   * airline (stage 10, part 33); else a line under each offer it is known of; none — no line.
    */
   includes?: Readonly<Record<string, readonly string[]>>;
   /** What of the list the settings say (stage 10, part 11); none — their defaults. */
@@ -489,10 +489,17 @@ export function offerListText(input: OfferListInput): string {
   const airline = common(airlines);
   const flightClass = common(raws.map((raw) => flightClassWords(raw.flightClass)));
   const flight = [airline, flightClass].filter((part) => part !== undefined).join(', ');
+  // What every offer includes, the same (stage 10, part 32a): one line of the head, after the
+  // airline (stage 10, part 33 — it was under the list); else a line under each offer.
+  const allInclude = commonIncludes(
+    offers.map((offer) => offer.id),
+    input.includes,
+  );
   // The airline (and the class) of every offer (stage 10, part 32a): what is included is the
-  // supplier's package of each offer, under the list or under its offers — never a setting's text.
+  // supplier's package of each offer, in the head or under its offers — never a setting's text.
   lines.push(
     ...(flight === '' ? [] : [`✈️ ${flight}`]),
+    ...(allInclude === undefined ? [] : [allIncludeLine(allInclude)]),
     oneMeal ? `🍽️ ${mealWords(first.meal, texts.meals)}` : MEALS_DIFFER,
   );
   if (oneStay) lines.push(`📆 ${nightsWords(stays[0]!.nights, stays[0]!.hotelNights)}`);
@@ -505,11 +512,6 @@ export function offerListText(input: OfferListInput): string {
   // Every hotel of the list on request (stage 10, part 17): one line here, none under the offers.
   const allOnRequest = allHotelsOnRequest(input, offers);
   if (allOnRequest) lines.push(ON_REQUEST_ALL_LINE);
-  // What every offer includes, the same (stage 10, part 32a): one line under the list.
-  const allInclude = commonIncludes(
-    offers.map((offer) => offer.id),
-    input.includes,
-  );
 
   for (const [at, offer] of offers.entries()) {
     const room = roomLine(offer, raws[at]!.placement);
@@ -558,7 +560,6 @@ export function offerListText(input: OfferListInput): string {
       if (link !== null) lines.push(link);
     }
   }
-  if (allInclude !== undefined) lines.push('', allIncludeLine(allInclude));
   return lines.join('\n');
 }
 
@@ -601,16 +602,18 @@ function hotelDatesText(
     .map((offer) => customerLink(input.links.get(offer.id)))
     .find((found) => found !== null);
   if (link !== undefined && link !== null) lines.push(link);
-  // The airline of every date (stage 10, part 32a); what is included — by the supplier's package.
-  lines.push(
-    ...(flight === '' ? [] : [`✈️ ${flight}`]),
-    oneMeal ? `🍽️ ${mealWords(first.meal, texts.meals)}` : MEALS_DIFFER,
-  );
-  if (oneRoom) lines.push(`🛏️ ${rooms[0]!}`);
+  // What every date includes, the same: in the head after the airline (stage 10, part 33).
   const allInclude = commonIncludes(
     offers.map((offer) => offer.id),
     input.includes,
   );
+  // The airline of every date (stage 10, part 32a); what is included — by the supplier's package.
+  lines.push(
+    ...(flight === '' ? [] : [`✈️ ${flight}`]),
+    ...(allInclude === undefined ? [] : [allIncludeLine(allInclude)]),
+    oneMeal ? `🍽️ ${mealWords(first.meal, texts.meals)}` : MEALS_DIFFER,
+  );
+  if (oneRoom) lines.push(`🛏️ ${rooms[0]!}`);
   lines.push(`👫 ${partyWords(first.adults, first.childrenAges)}`, texts.priceLine, '');
   for (const [at, offer] of offers.entries()) {
     const stay = [
@@ -632,7 +635,6 @@ function hotelDatesText(
     const included = allInclude === undefined ? input.includes?.[offer.id] : undefined;
     if (included !== undefined) lines.push(includesLine(included));
   }
-  if (allInclude !== undefined) lines.push('', allIncludeLine(allInclude));
   return lines.join('\n');
 }
 
@@ -723,11 +725,12 @@ function listUnits(text: string): ListUnit[] {
 /**
  * The list of hotels of Instagram (stage 9, part 3; the audit of 2026-11-13: a list of 2 600
  * characters went in six parts, and the channel's limit stopped it at the third): the head — where
- * to, from where, the party, the airline of all; each hotel a block, a fact a line with its mark
+ * to, from where, the party, the airline of all and what all include (stage 10, part 33); each
+ * hotel a block, a fact a line with its mark
  * (stage 10, part 32b: the draft of the task of 25.11 — «№1 Name 4★», «📍 resort», «📅 date, the
  * time of the flight, nights», «🍽 meal, room», its own airline, the landing, the beach, a family's
- * choice, what it includes, on request, «💰 price», «⭐ rating», «🔗 link»); the last block — what
- * all include, the line of the prices, and the question alone (INSTAGRAM_LIST_QUESTION). The parts
+ * choice, what it includes, on request, «💰 price», «⭐ rating», «🔗 link»); the last block — the
+ * line of the prices and the question alone (INSTAGRAM_LIST_QUESTION). The parts
  * cut between the blocks only; when three parts cannot hold them all, the last places go — the
  * dearest, the list being by price — and `count` says how many are listed. An offer chosen for a
  * family has the line of its choice (choiceLine; stage 9, part 6b): the first hotels keep theirs
@@ -754,23 +757,24 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
   const airline = common([...airlines.values()]);
   const flightClass = common(raws.map((raw) => flightClassWords(raw.flightClass)));
   const flight = [airline, flightClass].filter((part) => part !== undefined).join(', ');
-  // The airline of every hotel under the head (stage 10, part 32a; the blocks of part 32b to come).
-  const head = flight === '' ? top : `${top}\n✈️ ${flight}`;
-  // Every hotel of the list on request (stage 10, part 17): one line after the prices.
-  const allOnRequest = allHotelsOnRequest(input, offers);
-  // What every hotel includes, the same (stage 10, part 32a): in the tail, before the prices.
+  // What every hotel includes, the same (stage 10, part 32a): in the first block, after the
+  // airline (stage 10, part 33 — it was in the last one).
   const allInclude = commonIncludes(
     offers.map((offer) => offer.id),
     input.includes,
   );
-  // The last block (stage 10, part 32b): what all include, the prices, all on request — and the
-  // question alone after a blank line.
+  // The airline of every hotel under the head (stage 10, part 32a), then what all include.
+  const head = [
+    top,
+    ...(flight === '' ? [] : [`✈️ ${flight}`]),
+    ...(allInclude === undefined ? [] : [allIncludeLine(allInclude)]),
+  ].join('\n');
+  // Every hotel of the list on request (stage 10, part 17): one line after the prices.
+  const allOnRequest = allHotelsOnRequest(input, offers);
+  // The last block (stage 10, part 32b): the prices, all on request — and the question alone after
+  // a blank line.
   const tail = [
-    [
-      ...(allInclude === undefined ? [] : [allIncludeLine(allInclude)]),
-      texts.priceLine,
-      ...(allOnRequest ? [ON_REQUEST_ALL_LINE] : []),
-    ].join('\n'),
+    [texts.priceLine, ...(allOnRequest ? [ON_REQUEST_ALL_LINE] : [])].join('\n'),
     INSTAGRAM_LIST_QUESTION,
   ].join('\n\n');
   const blockOf = (offer: ListedOffer, withChoice: boolean): string => {

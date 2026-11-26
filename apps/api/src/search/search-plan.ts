@@ -414,11 +414,13 @@ export function splitWindows(
  * The windows of the dates in groups of the request of the agency's hotels (stage 10, part 31):
  * windows that follow each other, from the first day of a group to the last no longer than `days`
  * (AGENCY_WINDOW_DAYS); a window as long or longer, or after a gap, starts a group of its own. In
- * the order given.
+ * the order given. `gaps` — the days between the windows have no departure (the AI's search by the
+ * days of the calendar, stage 10, part 33): a window after a gap joins the group too.
  */
 export function agencyGroups(
   windows: readonly DateWindow[],
   days = AGENCY_WINDOW_DAYS,
+  gaps = false,
 ): DateWindow[][] {
   const groups: DateWindow[][] = [];
   for (const window of windows) {
@@ -427,7 +429,7 @@ export function agencyGroups(
     if (
       group !== undefined &&
       last !== undefined &&
-      addDays(last.to, 1) === window.from &&
+      (gaps ? window.from > last.to : addDays(last.to, 1) === window.from) &&
       daysBetween(group[0]!.from, window.to) + 1 <= days
     ) {
       group.push(window);

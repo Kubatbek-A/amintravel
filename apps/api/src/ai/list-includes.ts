@@ -38,7 +38,10 @@ export function includesWords(
 /** «✅ входит: перелёт, проживание»: the line under a variant. */
 export const includesLine = (words: readonly string[]): string => `✅ входит: ${words.join(', ')}`;
 
-/** «✅ Во все варианты входит: …»: the line under a list whose variants all include the same. */
+/**
+ * «✅ Во все варианты входит: …»: the line of the head of a list whose variants all include the
+ * same, after its airline (stage 10, part 33; it was under the list).
+ */
 export const allIncludeLine = (words: readonly string[]): string =>
   `✅ Во все варианты входит: ${words.join(', ')}`;
 

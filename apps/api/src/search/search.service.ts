@@ -46,6 +46,7 @@ import {
 import { resortKey, SearchCatalog, type SupplierPlan } from './search-catalog.js';
 import {
   addDays,
+  AGENCY_WINDOW_DAYS,
   agencyGroups,
   canHoldOccasion,
   canSpanNewYear,
@@ -65,6 +66,12 @@ import {
   WINDOWS_PER_SLOT,
 } from './search-plan.js';
 import { isSupplierNamed, mainSupplierOf } from './country-suppliers.js';
+import {
+  calendarDays,
+  type DepartureCalendar,
+  departureWindows,
+  spanOf,
+} from './search-calendar.js';
 import { dropRegularBesideCharter } from './flight-kind.js';
 import {
   compareOffers,
@@ -198,6 +205,8 @@ interface RequestOutcome {
   error?: SupplierErrorKind;
   /** The `timeout` was ours: the request waited for a free slot held by our other requests. */
   busy?: boolean;
+  /** Asked once more after a timeout or the supplier unavailable (stage 10, part 33). */
+  retried?: boolean;
 }
 
 /**
@@ -216,11 +225,24 @@ interface SupplierOutcome {
   requests: RequestOutcome[];
   /** The requests of the hotels of the agency's list (stage 10, part 2), one a group at most. */
   agency: AgencyOutcome[];
+  /**
+   * The days of departure its calendar gave the AI's search (stage 10, part 33: calendarDays); 0 —
+   * none in the dates, asked once as a whole; absent — no calendar to go by, every day.
+   */
+  calendarDays?: number;
 }
 
 /** The bounds of a search that is not by days: requests, and requests at a time (before part 31). */
 const MANAGER_MAX_REQUESTS = 6;
 const MANAGER_CONCURRENCY = 2;
+
+/**
+ * The failures of a request of a window of the AI's search by days asked once more (stage 10, part
+ * 33: of the 31 requests of Crystal Bay of 26.11, 5 timed out after waiting 0,4–0,7 s for a slot —
+ * the supplier's own delay, while the other 26 answered within the limit at 8 at a time): no answer
+ * in time, the supplier unavailable. A refusal (`bad_request`, `auth`) would be the same again.
+ */
+const RETRIED_ERRORS: ReadonlySet<SupplierErrorKind> = new Set(['timeout', 'unavailable']);
 
 /** What a search asks its suppliers within (stage 10, part 31: #askPlans). */
 interface PlanAsks {
@@ -707,6 +729,17 @@ export class SearchService {
         offers: outcome.agency.reduce((sum, one) => sum + one.offers.length, 0),
         failed: outcome.agency.filter((one) => one.error !== undefined).length,
       }));
+    // The days of departure the calendar gave each supplier, and the windows asked again (stage 10,
+    // part 33).
+    const calendarLog = outcomes.flatMap((outcome) =>
+      outcome.calendarDays === undefined
+        ? []
+        : [{ supplier: outcome.plan.supplier.code, days: outcome.calendarDays }],
+    );
+    const retried = outcomes.reduce(
+      (sum, outcome) => sum + outcome.requests.filter((request) => request.retried === true).length,
+      0,
+    );
     const search = await this.store.save({
       ...(options.managerId === undefined ? {} : { managerId: options.managerId }),
       ...(options.conversationId === undefined ? {} : { conversationId: options.conversationId }),
@@ -733,6 +766,8 @@ export class SearchService {
           busy: status.busy,
         })),
         ...(agencyLog.length === 0 ? {} : { agency: agencyLog }),
+        ...(calendarLog.length === 0 ? {} : { calendar: calendarLog }),
+        ...(retried === 0 ? {} : { retried }),
       },
       'search done',
     );
@@ -1061,7 +1096,9 @@ export class SearchService {
    * The suppliers `plans` asked at once within `asks.limit` requests (stage 10, part 31: the main
    * supplier of the country first, the others after it): the windows of the dates by planRequests
    * (of an occasion — occasionWindows, of the AI's search split by days, splitWindows), each
-   * supplier as #askSupplier asks it.
+   * supplier as #askSupplier asks it. The AI's search by days (stage 10, part 33): each supplier
+   * the days of departure of its night's calendar only (calendarDays, departureWindows) — those
+   * windows when the calendar tells nothing; the dates once as a whole when it has none of them.
    */
   async #askPlans(
     plans: readonly SupplierPlan[],
@@ -1109,25 +1146,47 @@ export class SearchService {
     // 10, part 3): the spare requests are not spent on the departures back before it.
     // Nor from the window after the departures that hold it: no trip of it holds the occasion.
     const agencyDates = planned === undefined ? undefined : planned.held;
-    const spare = {
-      left: given === undefined ? share.spare : Math.max(0, limit - windows.length * plans.length),
-    };
     const searched = plans.slice(0, share.suppliers);
     // Read while the windows are asked: the request of the agency's hotels waits for its windows.
     const agencyIds = asks.agencyAsked ? this.#agencyIds(query, searched) : undefined;
+    // The days of departure of each supplier's calendar (stage 10, part 33): the AI's search by days
+    // asks those only; a supplier whose calendar tells nothing — the windows above, every day.
+    const calendars = asks.byDays
+      ? await this.#calendarsOf(searched)
+      : new Map<string, DepartureCalendar>();
+    const ranges = given ?? [query.checkIn];
+    const now = new Date();
+    const own = searched.map((plan) => {
+      const days =
+        asks.byDays && ranges.length > 0
+          ? calendarDays(spanOf(ranges), calendars.get(plan.supplier.id), now)
+          : undefined;
+      if (days === undefined) return { windows, days };
+      const found = departureWindows(ranges, days, windowDays, most);
+      // The calendar knows the dates and has no departure in them: they are asked once as a whole
+      // (the windows of an occasion as they are) — a tour put on sale since the night is not missed,
+      // and «no offer» of the main supplier, which sends the search to the others, is its own.
+      return { windows: found.length > 0 ? found : [...ranges], days };
+    });
+    const spare = {
+      left: Math.max(0, limit - own.reduce((sum, one) => sum + one.windows.length, 0)),
+    };
     return Promise.all(
-      searched.map((one) =>
-        this.#askSupplier(
+      searched.map(async (one, at) => {
+        const outcome = await this.#askSupplier(
           one,
           query,
-          windows,
+          own[at]!.windows,
           spare,
           asks.deadline,
           asks.hotelIds.get(one),
           agencyIds?.then((ids) => ids.get(one.supplier.id)),
           agencyDates,
-        ),
-      ),
+          asks.byDays,
+        );
+        const days = own[at]!.days;
+        return days === undefined ? outcome : { ...outcome, calendarDays: days.length };
+      }),
     );
   }
 
@@ -1191,7 +1250,9 @@ export class SearchService {
    * Every window of the dates at one supplier, at once (its transport keeps them in line); once the
    * windows of a group (agencyGroups: the days of a week at most, stage 10, part 31 — a window of a
    * week is a group of its own) answered, the hotels of the agency's list of its dates apart
-   * (`agencyIds`, #askAgency).
+   * (`agencyIds`, #askAgency). The AI's search by days (`byDays`, stage 10, part 33): the days
+   * between its windows have no departure, a group of the agency's hotels goes over them; a window
+   * that timed out or found the supplier unavailable is asked once more (#again).
    */
   async #askSupplier(
     plan: SupplierPlan,
@@ -1202,29 +1263,47 @@ export class SearchService {
     hotelIds?: readonly string[],
     agencyIds?: Promise<readonly string[] | undefined>,
     agencyDates?: DateWindow,
+    byDays = false,
   ): Promise<SupplierOutcome> {
     const asked = await Promise.all(
-      agencyGroups(windows).map(async (group) => {
-        const answers = await Promise.all(
-          group.map((checkIn) =>
-            this.#ask(plan, query, { checkIn, nights: query.nights }, spare, deadline, hotelIds),
-          ),
+      agencyGroups(windows, AGENCY_WINDOW_DAYS, byDays).map(async (group) => {
+        const ranges = group.map((checkIn) => ({ checkIn, nights: query.nights }));
+        const first = await Promise.all(
+          ranges.map((range) => this.#ask(plan, query, range, spare, deadline, hotelIds)),
         );
         const dates = { from: group[0]!.from, to: group.at(-1)!.to };
-        const agency =
+        // The repeats (stage 10, part 33) go beside the request of the agency's hotels, not before
+        // it: a repeat that waits to the deadline would leave it no time. They take the spare first.
+        const repeats = Promise.all(
+          first.map((got, at) =>
+            byDays
+              ? this.#again(plan, query, got, ranges[at]!, spare, deadline, hotelIds)
+              : Promise.resolve(got),
+          ),
+        );
+        const agencyAsked =
           agencyIds === undefined ||
           (agencyDates !== undefined &&
             (dates.to < agencyDates.from || dates.from > agencyDates.to))
-            ? undefined
-            : await this.#askAgency(
+            ? Promise.resolve(undefined)
+            : this.#askAgency(
                 plan,
                 query,
                 { checkIn: dates, nights: query.nights },
-                answers,
+                first,
                 spare,
                 deadline,
                 agencyIds,
               );
+        const [answers, asked] = await Promise.all([repeats, agencyAsked]);
+        // A repeat that found a hotel the agency's request asked for as well: its offer stays.
+        const priced = new Set(
+          answers.flatMap((one) => one.offers.map((offer) => offer.hotelExternalId)),
+        );
+        const agency =
+          asked === undefined
+            ? undefined
+            : { ...asked, offers: asked.offers.filter((o) => !priced.has(o.hotelExternalId)) };
         return { answers, agency };
       }),
     );
@@ -1310,6 +1389,22 @@ export class SearchService {
   }
 
   /**
+   * The night's calendars of the directions of `plans` (stage 10, part 33:
+   * SearchCatalog.departureCalendars), by the supplier's id. Unread — none: every day is asked.
+   */
+  async #calendarsOf(plans: readonly SupplierPlan[]): Promise<Map<string, DepartureCalendar>> {
+    try {
+      return await this.catalog.departureCalendars(plans);
+    } catch (error) {
+      this.logger.warn(
+        { err: error },
+        'the calendar of the departures was not read: every day is asked',
+      );
+      return new Map();
+    }
+  }
+
+  /**
    * One window at one supplier: the first page of its offers. A range refused as too wide is
    * asked once more, narrower, if the limit of requests has room left; any other failure is the
    * window's outcome.
@@ -1330,6 +1425,35 @@ export class SearchService {
     spare.left -= 1;
     const second = await this.#request(plan, query, narrower, deadline, hotelIds);
     return { ...second, requests: 2, narrowed: true };
+  }
+
+  /**
+   * A window of the AI's search by days that timed out or found the supplier unavailable
+   * (RETRIED_ERRORS), asked once more (stage 10, part 33), the range it was last asked (the narrower
+   * one after a narrow_range), while the limit has room and the search has time; any other failure,
+   * or the same twice, is the window's outcome.
+   */
+  async #again(
+    plan: SupplierPlan,
+    query: SearchQuery,
+    got: RequestOutcome,
+    range: RequestRange,
+    spare: { left: number },
+    deadline: AbortSignal,
+    hotelIds?: readonly string[],
+  ): Promise<RequestOutcome> {
+    if (
+      got.error === undefined ||
+      !RETRIED_ERRORS.has(got.error) ||
+      spare.left === 0 ||
+      deadline.aborted
+    ) {
+      return got;
+    }
+    spare.left -= 1;
+    const asked = got.narrowed ? (narrowRange(range) ?? range) : range;
+    const again = await this.#request(plan, query, asked, deadline, hotelIds);
+    return { ...again, requests: got.requests + 1, narrowed: got.narrowed, retried: true };
   }
 
   async #request(
