@@ -9,6 +9,7 @@ import { and, asc, between, desc, eq, getTableColumns, gt, inArray, sql } from '
 import type pg from 'pg';
 import { type Db, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
+import type { TripRank } from './holiday-direction.js';
 import {
   type NewOffer,
   type Offer,
@@ -224,7 +225,8 @@ export class SearchStore {
    * cheapest first; `rated` — the guests rate the hotel `score` tenths at least, by enough of them
    * (the rating the list of stage 6, part 5i put first). `alsoHotels` (stage 10, part 1: the hotels
    * of the agency's list, dearer than most) — the `perHotel` cheapest offers of these hotels too,
-   * beyond `max`; the order by price stays.
+   * beyond `max`; the order by price stays. `alsoRanks` (stage 10, part 34a: the trips that hold the
+   * holiday asked, heldRanks) — these offers too, beyond `max`.
    */
   async aiCandidates(
     searchId: string,
@@ -235,17 +237,48 @@ export class SearchStore {
       /** The reviews a rating needs (`search.minReviews`); none — MIN_RATING_REVIEWS. */
       minReviews?: number;
       alsoHotels?: readonly string[];
+      alsoRanks?: readonly number[];
     },
   ): Promise<(StoredOffer & { rated: boolean })[]> {
     const cheapest = await this.#candidates(searchId, options).limit(options.max);
     const also = options.alsoHotels ?? [];
-    if (also.length === 0) return cheapest;
-    const more = await this.#candidates(searchId, options).where(
-      and(this.#candidatesOf(searchId, options.perHotel), inArray(hotelKeyOfOffer, [...also])),
-    );
+    const ranks = options.alsoRanks ?? [];
+    if (also.length === 0 && ranks.length === 0) return cheapest;
+    const more = [
+      ...(also.length === 0
+        ? []
+        : await this.#candidates(searchId, options).where(
+            and(
+              this.#candidatesOf(searchId, options.perHotel),
+              inArray(hotelKeyOfOffer, [...also]),
+            ),
+          )),
+      ...(ranks.length === 0
+        ? []
+        : await this.#candidates(searchId, options).where(
+            and(eq(offers.searchId, searchId), inArray(offers.rank, [...ranks])),
+          )),
+    ];
     const byId = new Map(cheapest.map((offer) => [offer.id, offer]));
     for (const offer of more) byId.set(offer.id, offer);
     return [...byId.values()].sort((one, other) => one.rank - other.rank);
+  }
+
+  /**
+   * Every trip of a search by its rank, cheapest first (stage 10, part 34a: heldRanks): its hotel
+   * (`hotel_key`, else the supplier's own), its departure and nights.
+   */
+  async trips(searchId: string): Promise<TripRank[]> {
+    return this.db
+      .select({
+        rank: offers.rank,
+        hotel: hotelKeyOfOffer,
+        checkIn: offers.checkIn,
+        nights: offers.nights,
+      })
+      .from(offers)
+      .where(eq(offers.searchId, searchId))
+      .orderBy(asc(offers.rank));
   }
 
   /**

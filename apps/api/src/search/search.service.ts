@@ -72,6 +72,7 @@ import {
   departureWindows,
   spanOf,
 } from './search-calendar.js';
+import { heldRanks } from './holiday-direction.js';
 import { dropRegularBesideCharter } from './flight-kind.js';
 import {
   compareOffers,
@@ -1748,12 +1749,28 @@ export class SearchService {
     const beforeShare = (100 - beforeNewYear) / 100;
     // «Показать дешевле» (stage 10, part 4): the agency's hotels get no places of their own.
     const agencyPlaces = asked.cheaper === true ? 0 : priorityPlaces;
+    // The trips that hold the holiday asked (stage 10, part 34a: «Пхукет из Алматы на Новый год»,
+    // 17.12–07.01 — the three cheapest of every hotel were back before it, and the list said none
+    // held the 31st, though 57 of 159 offers did): the cheapest of each hotel among them are
+    // candidates too, before the scope keeps those that hold it.
+    const heldDays =
+      asked.occasion !== undefined &&
+      canHoldOccasion(search.query.checkIn, search.query.nights, asked.occasion)
+        ? asked.occasion
+        : undefined;
+    const overNewYear =
+      asked.newYear === true && canSpanNewYear(search.query.checkIn, search.query.nights);
+    const held =
+      heldDays === undefined && !overNewYear
+        ? []
+        : heldRanks(await this.store.trips(search.id), heldDays ?? null, AI_OFFERS_PER_HOTEL);
     const candidates = await this.store.aiCandidates(search.id, {
       perHotel: AI_OFFERS_PER_HOTEL,
       max: AI_CANDIDATES_MAX,
       score,
       minReviews,
       alsoHotels: [...marks.keys()],
+      alsoRanks: held,
     });
     const keyOf = (offer: StoredOffer) =>
       offer.hotelKey ?? `${offer.supplierId}:${offer.hotelExternalId}`;

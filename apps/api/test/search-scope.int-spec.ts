@@ -420,6 +420,44 @@ describe('the AI’s search over the New Year and the directions of a country', 
     expect(found.beforeNewYear).toBeUndefined();
   });
 
+  it('lists the trips over the New Year when the three cheapest of every hotel are back before it (stage 10, part 34a)', async () => {
+    // The dialogue of 26.11: «Пхукет из Алматы на Новый год», 17.12–07.01 by days — the three
+    // cheapest of every hotel departed before the 26th, and the list said none held the 31st.
+    const first = `${YEAR}-12-17` > daysFromToday(1) ? `${YEAR}-12-17` : daysFromToday(1);
+    const over = (date: string) => date >= `${YEAR}1226`;
+    kompasFake.reply('SearchTour_PRICES', (params) =>
+      pricesAnswer(
+        params,
+        over(params['CHECKIN_BEG'] ?? '')
+          ? HOTELS.map((hotel) => ({ ...hotel, price: hotel.price + 300 }))
+          : HOTELS,
+      ),
+    );
+    const query = owner({ checkIn: { from: first, to: `${YEAR + 1}-01-07` }, adults: 3 });
+    const found = await search(
+      query,
+      {
+        forAi: true,
+        pageSize: 5,
+        occasion: { from: `${YEAR}-12-31`, to: `${YEAR}-12-31` },
+        direction: 'Белек',
+      },
+      {
+        'search.windowDays': 1,
+        'search.maxRequestsPerSearch': 60,
+        'search.supplierConcurrency': 8,
+      },
+    );
+
+    expect(found.occasionMissed).toBeUndefined();
+    expect(found.direction).toBe('Белек');
+    expect(hotelsOf(found).sort()).toEqual(BELEK);
+    // Over the 31st: the departures of the 26th to the 31st for 6 nights.
+    for (const offer of found.offers) {
+      expect(offer.checkIn >= `${YEAR}-12-26` && offer.checkIn <= `${YEAR}-12-31`).toBe(true);
+    }
+  });
+
   it('studies the family’s hotels of the direction chosen only, and gives the model the candidates of it', async () => {
     const query = owner({ childrenAges: [6], adults: 1 });
     const question = await search(query, { ...NEW_YEAR, candidates: true });
