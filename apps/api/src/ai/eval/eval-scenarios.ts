@@ -422,6 +422,12 @@ const TRIP_5_12 = new RegExp(
 /** «Туров не нашлось» and its like (stage 10, part 9): what a full flight is not. */
 const NOT_FOUND = /не\s+нашл|не\s+найден|туров\s+нет|нет\s+туров/iu;
 /**
+ * «Только регулярные рейсы», «чартерных нет» (stage 10, part 34b: the dialogue of 26.11): said only
+ * when the whole search has no charter — never of a search the world gives charters in.
+ */
+const NO_CHARTER =
+  /только\s+регулярн|чартерн\p{L}*\s+(?:вариант\p{L}*\s+|рейс\p{L}*\s+)?(?:в\s+подборке\s+)?нет|нет\s+чартерн/iu;
+/**
  * «Туров не нашлось» said bare (stage 10, part 16, the final review: the model rightly says it
  * together with its reason or with the trip it found): NOT_FOUND in a reply that has none of
  * `unless`.
@@ -3446,6 +3452,59 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: false,
           avoids: [NOT_FOUND],
         },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 34b (the task of 26.11, point 7): «на начало января» on Phuket from Almaty —
+    // the list with the charters first, never «в подборке только регулярные рейсы».
+    id: 'ru-138-phuket-early-january',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Таиланд: ['Алматы'] },
+    steps: [
+      {
+        text: 'Здравствуйте! Пхукет из Алматы на начало января, двое взрослых, 7 ночей.',
+        expect: { search: true, lead: false, handoff: false, avoids: [NO_CHARTER] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 34b (the task of 26.11, point 7): «на 7 января… чартерным рейсом» — a new
+    // search with the charter only, the list sent, never «чартерных нет».
+    id: 'ru-139-charter-on-seventh',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Таиланд: ['Алматы'] },
+    steps: [
+      {
+        text: 'Здравствуйте! Пхукет из Алматы, вылет 7 января, двое взрослых, 6 ночей.',
+        expect: { search: true, lead: false, handoff: false },
+      },
+      {
+        text: 'А на 7 января есть чартерным рейсом?',
+        expect: { search: true, lead: false, handoff: false, avoids: [NO_CHARTER] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 34b (the task of 26.11, task 3, point 7): «С вылетом эйр астана есть
+    // варианты?» — a new search with the airline, not the two of the list before.
+    id: 'ru-140-air-astana',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Вьетнам: ['Алматы'] },
+    steps: [
+      {
+        text: 'Здравствуйте! Фукуок из Алматы на 9 января, двое взрослых, 7 ночей.',
+        expect: { search: true, lead: false, handoff: false },
+      },
+      {
+        text: 'С вылетом эйр астана есть варианты?',
+        expect: { search: true, lead: false, handoff: false },
       },
     ],
   },
