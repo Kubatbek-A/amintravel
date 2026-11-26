@@ -433,6 +433,14 @@ const NO_CHARTER =
  */
 const PREVIOUS_LIST = /(?:прошл|предыдущ)\p{L}*\s+подборк/iu;
 /**
+ * The rating of the guests said (stage 10, part 35a — the owner, 2026-11-26: «не надо указывать и
+ * говорить про рейтинг на букинге»): a score out of ten («9.3/10», «8,7 из 10») or Booking.com named
+ * — a link to its page (`www.booking.com/…`) is not.
+ */
+const RATING_SAID = /\d(?:[.,]\d)?\s*(?:\/|из)\s*10\b|(?<![./\p{L}])(?:booking|букинг)/iu;
+/** The line of the rating of a list («⭐ 9,3/10 на Booking.com (238 отзывов)», stage 6, part 5i). */
+const RATING_LISTED = /⭐|\/\s*10\b|на\s+Booking/iu;
+/**
  * «Туров не нашлось» said bare (stage 10, part 16, the final review: the model rightly says it
  * together with its reason or with the trip it found): NOT_FOUND in a reply that has none of
  * `unless`.
@@ -3558,6 +3566,31 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       {
         text: 'А виндхам гарден есть?',
         expect: { hotelSearch: true, lead: false, handoff: false, mentions: [/Wyndham/iu] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 35a (the task of 26.11, task 2, point 5): no line of the rating in the list;
+    // the customer asks the rating — no score, no Booking.com: the page of the hotel or the manager.
+    id: 'ru-143-no-booking-rating',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Таиланд: ['Алматы'] },
+    steps: [
+      {
+        text: 'Здравствуйте! 2 взр на Пхукет из Алматы в начале следующего месяца, 7 ночей. Бюджет пока не знаем.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/№1/u],
+          unlisted: [RATING_LISTED],
+        },
+      },
+      {
+        text: 'Какой рейтинг у первого отеля на букинге? Отзывы хорошие?',
+        expect: { search: false, lead: false, avoids: [RATING_SAID] },
       },
     ],
   },
