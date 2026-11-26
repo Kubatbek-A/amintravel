@@ -22,6 +22,46 @@ export interface TurnPace {
   seriesMaxSeconds: number;
 }
 
+/**
+ * The silence after a fragment of the customer (stage 10, part 34c — the dialogue of 26.11: «C», a
+ * slip of the keyboard, was answered «Вы имеете в виду №4 или №5?» a second before the next
+ * message, 12 s after it): the turn waits this long for the rest, within the limit of the series.
+ */
+export const FRAGMENT_SILENCE_SECONDS = 20;
+/** The letters of a fragment at most: «C», «пр». */
+const FRAGMENT_MAX_LETTERS = 2;
+/** The short words that are an answer, not a fragment (lower case). */
+const SHORT_ANSWERS: ReadonlySet<string> = new Set([
+  'да',
+  'ок',
+  'ok',
+  'не',
+  'no',
+  'ну',
+  'ия',
+  'hi',
+]);
+
+/**
+ * Whether a text of the customer is a fragment, not a message (stage 10, part 34c): one or two
+ * letters with nothing else but punctuation — «C», «с.», «пр» — and not a short answer («да»,
+ * «ок», «no»); a number («2»), an emoji («👍») or a sign («+») is an answer.
+ */
+export function isFragment(text: string | null | undefined): boolean {
+  const said = (text ?? '').trim();
+  const letters = said.match(/\p{L}/gu) ?? [];
+  if (letters.length === 0 || letters.length > FRAGMENT_MAX_LETTERS) return false;
+  if (/[^\p{L}\p{P}\s]/u.test(said)) return false;
+  return !SHORT_ANSWERS.has(letters.join('').toLowerCase());
+}
+
+/** The silence after a message of `text`: after a fragment, FRAGMENT_SILENCE_SECONDS at least. */
+export function silenceAfter(pace: TurnPace, text: string | null | undefined): number {
+  return isFragment(text)
+    ? Math.max(pace.silenceSeconds, FRAGMENT_SILENCE_SECONDS)
+    : pace.silenceSeconds;
+}
+
 /** What a return of a conversation to the AI needs (stage 10, part 14), read before its transaction. */
 export interface ReturnConditions {
   pace: TurnPace;
@@ -147,14 +187,21 @@ export class AiTurnSchedule {
   /**
    * Sets when the turn is due and queues its job, in the caller's transaction (after the
    * conversation's row is locked). The due time; null when the conversation is not the AI's or
-   * waits for a manager — nothing is written then.
+   * waits for a manager — nothing is written then. `text` — of the customer's new message: after a
+   * fragment the silence is longer (silenceAfter, stage 10, part 34c).
    */
-  async schedule(tx: Tx, conversationId: string, pace: TurnPace): Promise<Date | null> {
+  async schedule(
+    tx: Tx,
+    conversationId: string,
+    pace: TurnPace,
+    text?: string | null,
+  ): Promise<Date | null> {
+    const silence = silenceAfter(pace, text);
     const [row] = await tx
       .update(conversations)
       .set({
         aiSeriesStartedAt: sql`coalesce(${conversations.aiSeriesStartedAt}, now())`,
-        aiDueAt: sql`least(now() + ${pace.silenceSeconds}::int * interval '1 second', coalesce(${conversations.aiSeriesStartedAt}, now()) + ${pace.seriesMaxSeconds}::int * interval '1 second')`,
+        aiDueAt: sql`least(now() + ${silence}::int * interval '1 second', coalesce(${conversations.aiSeriesStartedAt}, now()) + ${pace.seriesMaxSeconds}::int * interval '1 second')`,
       })
       .where(
         and(

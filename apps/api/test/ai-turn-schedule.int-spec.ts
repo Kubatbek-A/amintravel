@@ -157,6 +157,29 @@ describe('the due time of the AI turn', () => {
     );
   });
 
+  it('waits longer after a fragment of a letter or two, not after a number or «да» (stage 10, part 34c)', async () => {
+    const phone = numberOf();
+    const store = storeFor(phone);
+    const before = Date.now();
+
+    const first = await record(store, fromNumber(phone, { text: 'C' }));
+    const fragment = await conversationOf(first.conversationId);
+    expect(fragment.aiDueAt!.getTime()).toBeGreaterThanOrEqual(before + 19_000);
+    expect(fragment.aiDueAt!.getTime()).toBeLessThanOrEqual(Date.now() + 21_000);
+
+    // The rest came: the silence after it, as after any message.
+    await record(store, fromNumber(phone, { text: 'А виндхам гарден есть?' }));
+    const rest = await conversationOf(first.conversationId);
+    expect(rest.aiDueAt!.getTime()).toBeLessThanOrEqual(Date.now() + 9_000);
+
+    for (const text of ['2', 'да', 'ок', '👍']) {
+      const other = numberOf();
+      const said = await record(storeFor(other), fromNumber(other, { text }));
+      const due = (await conversationOf(said.conversationId)).aiDueAt!.getTime();
+      expect([text, due <= Date.now() + 9_000]).toEqual([text, true]);
+    }
+  });
+
   it('starts no turn while the AI is off: no due time, no job', async () => {
     const phone = numberOf();
 
