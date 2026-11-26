@@ -271,6 +271,20 @@ describe('the list the model chooses from the candidates of the code (stage 9, p
     expect(candidates[4]).toMatchObject({ departure_time: '10:15' });
   });
 
+  it('tells the model no rating of the guests of a candidate: the best rated reads as «more» (stage 10, part 35a)', async () => {
+    const rated: AiSearchResults = {
+      ...RESULTS,
+      picks: { ...RESULTS.picks, [id(3)]: 'top_rated' },
+    };
+    const result = await toolsWith(rated, new Shown()).call('search_tours', SEARCH, {
+      conversationId: CONVERSATION,
+    });
+    const candidates = result.output['candidates'] as Record<string, unknown>[];
+    expect(candidates[2]).toMatchObject({ hotel: 'Hotel 3', why: 'more' });
+    for (const one of candidates) expect(one).not.toHaveProperty('guest_rating');
+    expect(JSON.stringify(candidates)).not.toContain('top_rated');
+  });
+
   it('takes the model’s choice: a list of its own, by price, numbered from №1 and sent', async () => {
     const shown = new Shown();
     const context: ToolContext = { conversationId: CONVERSATION };

@@ -390,6 +390,53 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     );
   });
 
+  it('heads a list of several resorts with the direction found, never with one resort of it the model passed (stage 10, part 35b)', async () => {
+    const sanya = { ...OFFER, resort: 'Дадунхай' };
+    const bay = { ...OFFER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', resort: 'Санья бэй' };
+    const china = JSON.stringify({
+      ...SEARCH,
+      country: 'Китай',
+      budget_max: null,
+      budget_currency: null,
+      direction: 'Санья бэй',
+    });
+    // The task of 26.11: the direction found is Kompas's region «о. Хайнань», the model passed
+    // «Санья бэй» — the list of the island was headed «Санья бэй из Алматы».
+    const island: AiSearchResults = { ...resultsOf([sanya, bay]), direction: 'о. Хайнань' };
+
+    const found = await toolsFinding(island).call('search_tours', china, context);
+    const none = await toolsFinding(resultsOf([sanya, bay])).call('search_tours', china, context);
+    const one = await toolsFinding(resultsOf([bay])).call('search_tours', china, context);
+
+    expect(found.list!.text.split('\n')[1]).toBe('Хайнань из Бишкека');
+    // No direction found: one resort of the list heads it not — the country does.
+    expect(none.list!.text.split('\n')[1]).toBe('Китай из Бишкека');
+    // Every offer of that resort: it heads the list, as before.
+    expect(one.list!.text.split('\n')[1]).toBe('Санья бэй из Бишкека');
+  });
+
+  it('cuts the mark of an island only as a word, not the start of «Островной» (stage 10, part 35)', async () => {
+    const sanya = { ...OFFER, resort: 'Дадунхай' };
+    const bay = { ...OFFER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', resort: 'Санья бэй' };
+    const china = JSON.stringify({
+      ...SEARCH,
+      country: 'Китай',
+      budget_max: null,
+      budget_currency: null,
+      destination: 'Хайнань',
+    });
+    for (const [direction, head] of [
+      ['Островной', 'Островной из Бишкека'],
+      ['остров Хайнань', 'Хайнань из Бишкека'],
+      ['о-в Хайнань', 'Хайнань из Бишкека'],
+      ['о.Хайнань', 'Хайнань из Бишкека'],
+    ] as const) {
+      const results: AiSearchResults = { ...resultsOf([sanya, bay]), direction };
+      const found = await toolsFinding(results).call('search_tours', china, context);
+      expect([direction, found.list!.text.split('\n')[1]]).toEqual([direction, head]);
+    }
+  });
+
   it('sends no list the customer already has — the same hotels, dates, rooms and prices (part 5h)', async () => {
     const offers = [
       OFFER,
@@ -587,7 +634,9 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(JSON.stringify(definition.parameters)).toContain('только в этом поиске');
   });
 
-  it('gives the model the airline, the rating of the guests and the prices of the dates of a month (part 5i)', async () => {
+  it('gives the model the airline and the prices of the dates of a month, never the rating of the guests a hotel has (part 5i; stage 10, part 35a)', async () => {
+    // Stage 10, part 35a (the owner, 2026-11-26: «не надо указывать и говорить про рейтинг на
+    // букинге»): the rating is known, yet neither the model nor the customer's list gets it.
     const links = {
       linkFor: unused,
       ratingsFor: () => Promise.resolve(new Map([[OFFER.id, { score: 9.3, reviews: 1321 }]])),
@@ -609,12 +658,13 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     );
 
     expect(result.output).toMatchObject({
-      offers: [
-        { offer: '№1', airline: 'Flydubai', guest_rating: '9.3/10 на Booking.com, отзывов: 1 321' },
-      ],
+      offers: [{ offer: '№1', airline: 'Flydubai' }],
       dates: ['2026-12-05: от 1 633 USD', '2026-12-12: от 1 499 USD'],
     });
-    expect(result.list!.text).toContain('⭐ 9,3/10 на Booking.com (1 321 отзыв)');
+    const [listedOffer] = result.output['offers'] as Record<string, unknown>[];
+    expect(listedOffer).not.toHaveProperty('guest_rating');
+    expect(JSON.stringify(result.output)).not.toMatch(/\/10\b|на Booking/u);
+    expect(result.list!.text).not.toMatch(/⭐|\/10\b|на Booking|отзыв/u);
 
     const week = await toolsFinding(resultsOf([OFFER]), { links, datePrices }).call(
       'search_tours',
@@ -722,18 +772,34 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     }).call('search_tours', search, context);
 
     const offers = result.output['offers'] as Record<string, unknown>[];
+    // Stage 10, part 35a: the place of the best rated stays, but the model is told no rating.
     expect(offers.map((offer) => [offer['offer'], offer['why']])).toEqual([
       ['№1', 'cheapest'],
-      ['№2', 'top_rated'],
+      ['№2', 'more'],
     ]);
     const description = toolsFinding(resultsOf([])).definitions.find(
       (definition) => definition.name === 'search_tours',
     )!.description;
     expect(description).toContain(
-      'Список уже собран кодом: самые дешёвые, отели, которые советует турфирма, лучшие по оценке гостей, пакет с местами на блоке, семейный номер для больших составов. Не пересортировывай',
+      'Список уже собран кодом: самые дешёвые, отели, которые советует турфирма, пакет с местами на блоке, семейный номер для больших составов. Не пересортировывай',
     );
     expect(description).toContain('why —');
     expect(description).not.toContain('сначала отели с оценкой гостей');
+  });
+
+  it('tells the model of no rating of the guests in any tool (stage 10, part 35a)', () => {
+    const definitions = toolsFinding(resultsOf([])).definitions;
+    for (const definition of definitions) {
+      expect([
+        definition.name,
+        /оценк|guest_rating|top_rated|\/10\b|страница на Booking/u.test(
+          definition.description ?? '',
+        ),
+      ]).toEqual([definition.name, false]);
+    }
+    expect(
+      definitions.find((definition) => definition.name === 'get_offer_details')!.description,
+    ).toContain('booking — страница отеля с отзывами гостей (название сайта и цифры не называй)');
   });
 
   it('gives the reason agency_pick and the note of the agency, and tells the model how to speak of them (stage 10, part 1)', async () => {

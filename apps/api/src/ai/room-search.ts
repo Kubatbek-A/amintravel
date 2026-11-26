@@ -151,7 +151,9 @@ function combinedOffer(parts: readonly StoredOffer[], party: RoomParty): StoredO
 /**
  * The hotels where every room is found, one variant a hotel — the cheapest — by the sum, cheapest
  * first. `offersOf` — the offers of each party's search by partyKey; `party` — the whole company;
- * the budget applies to the sum.
+ * the budget applies to the sum. `sameTour` false (stage 10, part 35b: compare_departures — the
+ * task of 26.11, Almaty's two rooms of Pullman of two tours): the rooms of any tours of the
+ * supplier put together, whether they can be booked together is the manager's.
  */
 export function combineRooms(
   rooms: readonly RoomParty[],
@@ -159,12 +161,14 @@ export function combineRooms(
   party: RoomParty,
   budget: Budget | undefined,
   rates: KgsRates,
+  sameTour = true,
 ): StoredOffer[] {
   const keys = rooms.map(partyKey);
   const groups = new Map<string, Map<string, StoredOffer[]>>();
   for (const [key, offers] of offersOf) {
     for (const offer of offers) {
-      const at = `${offer.supplierId}|${hotelOf(offer)}|${offer.checkIn}|${offer.nights}|${offer.currency}|${readOfferRaw(offer.raw).tour ?? ''}`;
+      const tour = sameTour ? (readOfferRaw(offer.raw).tour ?? '') : '';
+      const at = `${offer.supplierId}|${hotelOf(offer)}|${offer.checkIn}|${offer.nights}|${offer.currency}|${tour}`;
       const group = groups.get(at) ?? new Map<string, StoredOffer[]>();
       groups.set(at, group);
       group.set(key, [...(group.get(key) ?? []), offer]);

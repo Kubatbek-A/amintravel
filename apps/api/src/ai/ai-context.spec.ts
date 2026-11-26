@@ -696,3 +696,25 @@ describe('a list of the offers the customer did not get whole (stage 9, part 3)'
     expect(lines(null)).not.toContain('Список вариантов');
   });
 });
+
+describe('no rating of the guests in the rules (stage 10, part 35a)', () => {
+  it('names no field of the rating and tells the model to name none, the link or the manager instead', () => {
+    expect(AI_RULES).not.toContain('guest_rating');
+    expect(AI_RULES).not.toContain('оценка гостей, время вылета');
+    expect(AI_RULES).toContain(
+      '- Рейтинга отеля и оценки гостей у тебя нет: цифру оценки, «/10», число отзывов и Booking.com как рейтинг не называй и не придумывай. Клиент спрашивает о рейтинге или отзывах — предложи посмотреть отзывы на странице отеля по ссылке или уточнить у менеджера.',
+    );
+  });
+});
+
+describe('«откуда дешевле» in the rules (stage 10, part 35b)', () => {
+  it('compares the cities instead of a new list, a search from another city when asked for one', () => {
+    expect(AI_RULES).not.toContain('или спросил сам');
+    expect(AI_RULES).toContain(
+      'Клиент сказал, что график или варианты из его города не подходят, или просит искать из другого города, — не переспрашивай: сразу вызови search_tours с этим departure',
+    );
+    expect(AI_RULES).toContain(
+      'спрашивает, откуда дешевле, или «а из Алматы?» — не новая подборка: compare_departures (об отеле, о котором говорили, — с ним);',
+    );
+  });
+});

@@ -16,7 +16,6 @@ import {
   offerList,
   offerListText,
   partyWords,
-  ratingLine,
   PRICE_LINE,
   roomForWords,
 } from './offer-list.js';
@@ -239,8 +238,8 @@ describe('the list of the offers a customer gets (stage 6, part 5g)', () => {
   });
 });
 
-describe('the rating of the guests and the airline of each hotel (stage 6, part 5i)', () => {
-  it('writes the rating at Booking.com under the price, and the airline of a tour when the airlines differ', () => {
+describe('the airline of each hotel, and no rating of the guests (stage 6, part 5i; stage 10, part 35a)', () => {
+  it('writes the airline of a tour when the airlines differ, the link and no rating at Booking.com', () => {
     const scat = offer({
       id: 'scat',
       index: 2,
@@ -253,21 +252,14 @@ describe('the rating of the guests and the airline of each hotel (stage 6, part 
       links: LINKS,
       place: 'Хайнань',
       departure: 'Бишкек',
-      ratings: new Map([['ssaw', { score: 9.3, reviews: 1321 }]]),
     });
     const lines = text.split('\n');
 
     expect(lines).not.toContain('✈️ авиаперелёт');
     expect(lines).toContain('✈️ Air Astana');
     expect(lines).toContain('✈️ SCAT');
-    expect(lines).toContain('⭐ 9,3/10 на Booking.com (1 321 отзыв)');
-    expect(text.match(/⭐/gu)).toHaveLength(1);
-  });
-
-  it('says the number of the reviews in words', () => {
-    expect(ratingLine({ score: 8, reviews: 2 })).toBe('⭐ 8,0/10 на Booking.com (2 отзыва)');
-    expect(ratingLine({ score: 8.6, reviews: 12 })).toBe('⭐ 8,6/10 на Booking.com (12 отзывов)');
-    expect(ratingLine({ score: 7.1, reviews: null })).toBe('⭐ 7,1/10 на Booking.com');
+    expect(lines).toContain(customerLink(LINKS.get('ssaw'))!);
+    expect(text).not.toMatch(/⭐|\/10\b|на Booking|отзыв/u);
   });
 });
 
@@ -1081,12 +1073,11 @@ describe('the list of the variants of several rooms (stage 10, part 13)', () => 
     expect(text).not.toContain('Deluxe Twin bed Room');
   });
 
-  it('writes them short in Instagram, the sum before the rating and the link', () => {
+  it('writes them short in Instagram, the sum before the link', () => {
     const list = offerList({
       kind: 'hotels',
       offers: [rooms],
       links: LINKS,
-      ratings: new Map([['ssaw', { score: 9.1, reviews: 10 }]]),
       place: 'хайнань',
       departure: 'Алматы',
       channel: 'instagram',
@@ -1100,7 +1091,6 @@ describe('the list of the variants of several rooms (stage 10, part 13)', () => 
         '🛏 2 взр.: Standard Room - 1 000 USD',
         '🛏 2 взр.: Superior Room - 1 100 USD',
         '💰 Всего за 2 номера: 2 100 USD',
-        '⭐ 9,1/10 на Booking',
         `🔗 ${customerLink(LINKS.get('ssaw'))!}`,
       ].join('\n'),
     );

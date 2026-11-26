@@ -206,8 +206,9 @@ describe('the context of a turn', () => {
       'system.role': 4,
       // Migrations 0051 (stage 9, part 3), 0056 (stage 10, part 9), 0058, 0059 (part 19), 0061
       // (part 22), 0063 (part 24), 0064 (part 25) and 0066 (part 27).
-      // And 0069 (part 31), 0071 (part 32c), 0072 (part 34b), 0073 (part 34c).
-      'system.sales': 14,
+      // And 0069 (part 31), 0071 (part 32c), 0072 (part 34b), 0073 (part 34c), 0074 (part 35a),
+      // 0075 (part 35b).
+      'system.sales': 16,
       // Migration 0068 (stage 10, part 30): Kyrgyz, the handoff and the time.
       'system.handoff': 3,
       'system.style': 4,

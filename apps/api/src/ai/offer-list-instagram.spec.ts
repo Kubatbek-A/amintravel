@@ -72,7 +72,6 @@ describe('the list of the hotels of Instagram in blocks (stage 10, part 32b)', (
     const list = offerList({
       ...base,
       offers: [offer(), PATONG],
-      ratings: new Map([['ramada', { score: 7.6, reviews: 1_200 }]]),
       includes: {
         ramada: ['перелёт', 'групповой трансфер', 'страховка'],
         patong: ['перелёт', 'групповой трансфер', 'страховка'],
@@ -88,7 +87,6 @@ describe('the list of the hotels of Instagram in blocks (stage 10, part 32b)', (
           '📅 26.01, вылет 00:30, 7 ночей',
           '🍽 питание на базе завтрака, номер Deluxe',
           '💰 2 242 USD',
-          '⭐ 7,6/10 на Booking',
           '🔗 https://www.booking.com/hotel/th/ramada-phuket-deevana.html',
         ].join('\n'),
         [
@@ -149,7 +147,6 @@ describe('the list of the hotels of Instagram in blocks (stage 10, part 32b)', (
       links: new Map(
         eight.map((one) => [one.id, `https://www.booking.com/hotel/th/${one.id}.html`]),
       ),
-      ratings: new Map(eight.map((one) => [one.id, { score: 8.1, reviews: null }])),
     })!;
 
     expect(list.parts!.length).toBeGreaterThan(1);
