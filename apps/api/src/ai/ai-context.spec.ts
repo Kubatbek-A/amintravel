@@ -696,3 +696,13 @@ describe('a list of the offers the customer did not get whole (stage 9, part 3)'
     expect(lines(null)).not.toContain('Список вариантов');
   });
 });
+
+describe('no rating of the guests in the rules (stage 10, part 35a)', () => {
+  it('names no field of the rating and tells the model to name none, the link or the manager instead', () => {
+    expect(AI_RULES).not.toContain('guest_rating');
+    expect(AI_RULES).not.toContain('оценка гостей, время вылета');
+    expect(AI_RULES).toContain(
+      '- Рейтинга отеля и оценки гостей у тебя нет: цифру оценки, «/10», число отзывов и Booking.com как рейтинг не называй и не придумывай. Клиент спрашивает о рейтинге или отзывах — предложи посмотреть отзывы на странице отеля по ссылке или уточнить у менеджера.',
+    );
+  });
+});

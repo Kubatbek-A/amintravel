@@ -174,7 +174,6 @@ describe('what the tour of each variant includes, in the list (stage 10, part 32
       ...base,
       offers: [big, { ...offer(), id: 'other', index: 2 }],
       links: new Map([['big', `https://www.booking.com/hotel/th/${'a'.repeat(190)}.html`]]),
-      ratings: new Map([['big', { score: 8.1, reviews: 1200 }]]),
       includes: { big: KOMPAS_WORDS, other: KOMPAS_WORDS },
       channel: 'instagram',
     })!;
@@ -190,7 +189,6 @@ describe('what the tour of each variant includes, in the list (stage 10, part 32
       ...base,
       offers: [big, { ...offer(), id: 'other', index: 2 }],
       links: new Map([['big', `https://www.booking.com/hotel/th/${'a'.repeat(400)}.html`]]),
-      ratings: new Map([['big', { score: 8.1, reviews: 1200 }]]),
       includes: { big: KOMPAS_WORDS, other: KOMPAS_WORDS },
       channel: 'instagram',
     })!;

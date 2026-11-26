@@ -68,8 +68,9 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 26: the phone asked by the rules of the channel, the number written — to create_lead;
       // part 30: the handoff by the rules of the handoff, the term - reply_promise;
       // part 32c: the advice names the hotel, not its number, the other dates by the sales (and the review: three «варианта», «этот отель»);
-      // part 34b: no rule of cheaper_date; part 34c: the airline and the charter are new conditions.
-    ).toBe('06d43a780042d6350ccddb8f27d06fd5e6bc23de03ca64b8d0c9aadb4b2ce15e');
+      // part 34b: no rule of cheaper_date; part 34c: the airline and the charter are new conditions;
+      // part 35a: no rating of the guests, the rule of a question of the rating.
+    ).toBe('596651c5f16e0faca3f2275feb76973779082640114a9cbf7e57e80be01adb45');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {

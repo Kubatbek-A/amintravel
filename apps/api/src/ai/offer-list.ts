@@ -65,14 +65,16 @@ export interface OfferListInput {
   kind: ReplyList['kind'];
   /** The offers of the current list of the conversation. */
   offers: readonly ListedOffer[];
-  /** The link of the hotel of each offer, by its id: Booking.com, else the page at Kompas. */
+  /**
+   * The link of the hotel of each offer, by its id: Booking.com, else the page at Kompas. No rating
+   * of the guests is written (stage 10, part 35a — the owner, 2026-11-26: «не надо указывать и
+   * говорить про рейтинг на букинге»; the line «⭐ 9,3/10 на Booking.com» of part 5i is gone).
+   */
   links: ReadonlyMap<string, string | null>;
   /** Where to, in the head of the list (`Хайнань из Бишкека`); null — not said. */
   place: string | null;
   /** What the list is of (`ReplyList.key`) when not its kind and place: the destination searched. */
   key?: string;
-  /** The rating of the guests of each hotel at Booking.com, by the id of the offer (part 5i). */
-  ratings?: ReadonlyMap<string, { score: number; reviews: number | null }>;
   /** The city of the departure; null — not said. */
   departure: string | null;
   /**
@@ -553,8 +555,6 @@ export function offerListText(input: OfferListInput): string {
     const own = allInclude === undefined ? input.includes?.[offer.id] : undefined;
     if (own !== undefined) lines.push(includesLine(own));
     lines.push(parts === undefined ? listPrice(offer, alike) : roomsTotal(parts.length, offer));
-    const rating = input.kind === 'hotels' ? input.ratings?.get(offer.id) : undefined;
-    if (rating !== undefined) lines.push(ratingLine(rating));
     if (input.kind === 'hotels') {
       const link = customerLink(input.links.get(offer.id));
       if (link !== null) lines.push(link);
@@ -638,26 +638,6 @@ function hotelDatesText(
   return lines.join('\n');
 }
 
-/** «⭐ 9,3/10 на Booking.com (1 321 отзыв)»: the rating of the guests of a hotel (part 5i). */
-export function ratingLine(rating: { score: number; reviews: number | null }): string {
-  const score = rating.score.toFixed(1).replace('.', ',');
-  const reviews =
-    rating.reviews === null
-      ? ''
-      : ` (${rating.reviews.toLocaleString('ru-RU').replace(/\s/gu, ' ')} ${reviewsWord(rating.reviews)})`;
-  return `⭐ ${score}/10 на Booking.com${reviews}`;
-}
-
-/** «отзыв», «отзыва», «отзывов» by the number. */
-function reviewsWord(count: number): string {
-  const tens = count % 100;
-  const ones = count % 10;
-  if (tens >= 11 && tens <= 14) return 'отзывов';
-  if (ones === 1) return 'отзыв';
-  if (ones >= 2 && ones <= 4) return 'отзыва';
-  return 'отзывов';
-}
-
 const bytesOf = (text: string): number => Buffer.byteLength(text, 'utf8');
 
 /** A piece of a list of Instagram a part is cut before (stage 10, part 32b). */
@@ -729,7 +709,8 @@ function listUnits(text: string): ListUnit[] {
  * hotel a block, a fact a line with its mark
  * (stage 10, part 32b: the draft of the task of 25.11 — «№1 Name 4★», «📍 resort», «📅 date, the
  * time of the flight, nights», «🍽 meal, room», its own airline, the landing, the beach, a family's
- * choice, what it includes, on request, «💰 price», «⭐ rating», «🔗 link»); the last block — the
+ * choice, what it includes, on request, «💰 price», «🔗 link»; no rating since stage 10, part 35a);
+ * the last block — the
  * line of the prices and the question alone (INSTAGRAM_LIST_QUESTION). The parts
  * cut between the blocks only; when three parts cannot hold them all, the last places go — the
  * dearest, the list being by price — and `count` says how many are listed. An offer chosen for a
@@ -781,7 +762,6 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
     const stars = offer.stars === null ? '' : ` ${offer.stars}★`;
     const resort = plain(offer.resortName);
     const room = roomForAi(offer.room);
-    const rating = input.ratings?.get(offer.id);
     const link = customerLink(input.links.get(offer.id));
     const choice = withChoice ? input.choices?.[offer.id] : undefined;
     const told = choice === undefined ? null : choiceLine(offer, choice, texts.ownBedFrom);
@@ -827,9 +807,6 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
       // The hotel on request (stage 10, part 17).
       ...(!allOnRequest && input.onRequest?.has(offer.id) === true ? [ON_REQUEST_LINE] : []),
       `${PRICE_MARK} ${parts === undefined ? listPrice(offer, alike) : roomsTotal(parts.length, offer)}`,
-      ...(rating === undefined
-        ? []
-        : [`⭐ ${rating.score.toFixed(1).replace('.', ',')}/10 на Booking`]),
       ...(link === null ? [] : [`${LINK_MARK} ${link}`]),
     ].join('\n');
   };

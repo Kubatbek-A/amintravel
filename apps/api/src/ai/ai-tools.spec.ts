@@ -587,7 +587,9 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(JSON.stringify(definition.parameters)).toContain('только в этом поиске');
   });
 
-  it('gives the model the airline, the rating of the guests and the prices of the dates of a month (part 5i)', async () => {
+  it('gives the model the airline and the prices of the dates of a month, never the rating of the guests a hotel has (part 5i; stage 10, part 35a)', async () => {
+    // Stage 10, part 35a (the owner, 2026-11-26: «не надо указывать и говорить про рейтинг на
+    // букинге»): the rating is known, yet neither the model nor the customer's list gets it.
     const links = {
       linkFor: unused,
       ratingsFor: () => Promise.resolve(new Map([[OFFER.id, { score: 9.3, reviews: 1321 }]])),
@@ -609,12 +611,13 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     );
 
     expect(result.output).toMatchObject({
-      offers: [
-        { offer: '№1', airline: 'Flydubai', guest_rating: '9.3/10 на Booking.com, отзывов: 1 321' },
-      ],
+      offers: [{ offer: '№1', airline: 'Flydubai' }],
       dates: ['2026-12-05: от 1 633 USD', '2026-12-12: от 1 499 USD'],
     });
-    expect(result.list!.text).toContain('⭐ 9,3/10 на Booking.com (1 321 отзыв)');
+    const [listedOffer] = result.output['offers'] as Record<string, unknown>[];
+    expect(listedOffer).not.toHaveProperty('guest_rating');
+    expect(JSON.stringify(result.output)).not.toMatch(/\/10\b|на Booking/u);
+    expect(result.list!.text).not.toMatch(/⭐|\/10\b|на Booking|отзыв/u);
 
     const week = await toolsFinding(resultsOf([OFFER]), { links, datePrices }).call(
       'search_tours',
@@ -722,18 +725,34 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     }).call('search_tours', search, context);
 
     const offers = result.output['offers'] as Record<string, unknown>[];
+    // Stage 10, part 35a: the place of the best rated stays, but the model is told no rating.
     expect(offers.map((offer) => [offer['offer'], offer['why']])).toEqual([
       ['№1', 'cheapest'],
-      ['№2', 'top_rated'],
+      ['№2', 'more'],
     ]);
     const description = toolsFinding(resultsOf([])).definitions.find(
       (definition) => definition.name === 'search_tours',
     )!.description;
     expect(description).toContain(
-      'Список уже собран кодом: самые дешёвые, отели, которые советует турфирма, лучшие по оценке гостей, пакет с местами на блоке, семейный номер для больших составов. Не пересортировывай',
+      'Список уже собран кодом: самые дешёвые, отели, которые советует турфирма, пакет с местами на блоке, семейный номер для больших составов. Не пересортировывай',
     );
     expect(description).toContain('why —');
     expect(description).not.toContain('сначала отели с оценкой гостей');
+  });
+
+  it('tells the model of no rating of the guests in any tool (stage 10, part 35a)', () => {
+    const definitions = toolsFinding(resultsOf([])).definitions;
+    for (const definition of definitions) {
+      expect([
+        definition.name,
+        /оценк|guest_rating|top_rated|\/10\b|страница на Booking/u.test(
+          definition.description ?? '',
+        ),
+      ]).toEqual([definition.name, false]);
+    }
+    expect(
+      definitions.find((definition) => definition.name === 'get_offer_details')!.description,
+    ).toContain('booking — страница отеля с отзывами гостей (название сайта и цифры не называй)');
   });
 
   it('gives the reason agency_pick and the note of the agency, and tells the model how to speak of them (stage 10, part 1)', async () => {
