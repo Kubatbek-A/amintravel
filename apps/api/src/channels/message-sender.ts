@@ -440,7 +440,10 @@ export class MessageSender {
       // The channel cannot take it now: it waits, without a job, for the watchdog to give it back.
       const held = await holdOf(tx, conversation.channel, owner.conversationId, now);
       if (held !== null) {
-        await tx.update(messages).set({ heldAt: now }).where(eq(messages.id, messageId));
+        await tx
+          .update(messages)
+          .set({ heldAt: now, deferredUntil: null })
+          .where(eq(messages.id, messageId));
         return { held };
       }
     }

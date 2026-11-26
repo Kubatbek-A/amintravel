@@ -1367,7 +1367,7 @@ export const ru = {
       held: 'Ждёт канала: уйдёт, когда WhatsApp снова примет сообщения.',
       // Stage 10, part 36: MessageView.deferredUntil and cancelReason `stale`.
       deferred: 'Отложено до {{time}}: лимит сообщений контакту в час',
-      stale: 'Не отправлено: устарело — клиент написал снова, бот ответит заново',
+      stale: 'Не отправлено: устарело — клиент написал снова',
       reason: 'Причина: {{reason}}',
       // By the status of a message (MESSAGE_STATUSES, @amin/contracts).
       statuses: {

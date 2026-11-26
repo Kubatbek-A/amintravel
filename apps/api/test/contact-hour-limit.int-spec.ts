@@ -290,19 +290,23 @@ describe('the limit of messages to a contact in an hour (stage 10, part 36)', ()
     expect((await messageOf(next)).deferredUntil).not.toBeNull();
   });
 
-  it('cancels the replies of the AI held back by the hour, the list whole, once the customer writes again: the turn that comes answers once', async () => {
+  it('cancels the replies without a list held back by the hour once the customer writes again, and leaves the reply with a list: the turn that comes answers once', async () => {
     const phone = numberOf();
     const conversationId = await conversationWith(phone);
     await goneOut(conversationId, 1, 'ai');
+    const plain = await reply(phone, conversationId);
     const rows = await replyWithList(phone, conversationId);
-    const ids = rows.map((row) => row.id);
+    const listed = rows.filter((row) => row.id !== plain).map((row) => row.id);
+    expect(listed).toHaveLength(3);
     const pace = paceOf(1);
-    await sender([phone], pace).send(ids[0]!, false);
-    await sender([phone], pace).send(ids[1]!, false, false, undefined, 0, true);
-    expect((await messageOf(ids[0]!)).deferredUntil).not.toBeNull();
-    // The part behind the reply waits for the same hour, and the panel sees it too.
-    expect((await messageOf(ids[1]!)).deferredUntil).toEqual(
-      (await messageOf(ids[0]!)).deferredUntil,
+    await sender([phone], pace).send(plain, false);
+    await sender([phone], pace).send(listed[0]!, false);
+    await sender([phone], pace).send(listed[1]!, false);
+    await sender([phone], pace).send(listed[2]!, false, false, undefined, 0, true);
+    expect((await messageOf(plain)).deferredUntil).not.toBeNull();
+    // The parts behind the reply wait for the same hour, and the panel sees it too.
+    expect((await messageOf(listed[2]!)).deferredUntil).toEqual(
+      (await messageOf(listed[0]!)).deferredUntil,
     );
 
     await store([phone]).recordInbound({
@@ -314,33 +318,35 @@ describe('the limit of messages to a contact in an hour (stage 10, part 36)', ()
       occurredAt: new Date(),
     });
 
-    for (const id of ids) {
-      expect(await messageOf(id)).toMatchObject({
-        status: 'cancelled',
-        cancelReason: 'stale',
-        deferredUntil: null,
-      });
+    // The reply with its list stays: its numbers are the current list the next turn reads.
+    for (const id of listed) {
+      expect(await messageOf(id)).toMatchObject({ status: 'queued', cancelReason: null });
     }
+    expect(await messageOf(plain)).toMatchObject({
+      status: 'cancelled',
+      cancelReason: 'stale',
+      deferredUntil: null,
+    });
     const [row] = await db
       .select({ dueAt: conversations.aiDueAt })
       .from(conversations)
       .where(eq(conversations.id, conversationId));
     expect(row!.dueAt).not.toBeNull();
-    // The turn reads them as never said.
+    // The turn reads the cancelled one as never said.
     const said = await db
       .select({ id: messages.id })
       .from(messages)
       .where(and(eq(messages.conversationId, conversationId), SAID));
-    expect(said.map((message) => message.id)).not.toEqual(expect.arrayContaining([ids[0]]));
+    expect(said.map((message) => message.id)).not.toEqual(expect.arrayContaining([plain]));
     const page = await reader([phone]).messages(conversationId);
-    expect(page!.messages.find((message) => message.id === ids[0])).toMatchObject({
+    expect(page!.messages.find((message) => message.id === plain)).toMatchObject({
       status: 'cancelled',
       cancelReason: 'stale',
       deferredUntil: null,
     });
     // Its job comes at its time: nothing goes.
-    await sender([phone], pace).send(ids[0]!, false);
-    expect(channel.attempts).toEqual([]);
+    await sender([phone], pace).send(plain, false);
+    expect(channel.sent.map((message) => message.messageId)).not.toContain(plain);
   });
 
   it('cancels nothing when no reply waits for the hour', async () => {

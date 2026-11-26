@@ -80,9 +80,7 @@ describe('a message that waits for the limit of a contact in an hour', () => {
 
     const [stale, short] = await screen.findAllByRole('article');
     expect(
-      within(stale!).getByText(
-        'Не отправлено: устарело — клиент написал снова, бот ответит заново',
-      ),
+      within(stale!).getByText('Не отправлено: устарело — клиент написал снова'),
     ).toBeInTheDocument();
     expect(
       within(short!).getByText(

@@ -2,7 +2,7 @@
 
 > Порядок — `docs/superpowers/PROCESS.md`, «Облегчённый порядок». Часть меняет отправку сообщений клиентам и схему базы (миграция 0076): после неё — одна итоговая проверка (opus). Полный `pnpm check` не запускается (задание координатора: он — на слитом `main`).
 
-**Источник.** `.claude/tasks/task-2.md`, «Задача 4» (диалог `01a21119-…` 26.11: два ответа бота ждали полчаса лимита «30 сообщений одному контакту в час», 15 мест из 30 заняли сообщения менеджера), пункты 1–5. Решения координатора за владельца (рекомендация задачи принята): лимит по умолчанию — 60; сообщения менеджера в лимит бота не считаются и им не задерживаются; список из нескольких частей — одно сообщение лимита; у отложенного сообщения в панели — «отложено до ЧЧ:ММ: лимит сообщений контакту в час»; ответ бота, отложенный лимитом надолго, — предупреждение менеджеру, а при новом сообщении клиента устаревшие отложенные ответы отменяются (подборка целиком), бот отвечает один раз свежим ходом.
+**Источник.** `.claude/tasks/task-2.md`, «Задача 4» (диалог `01a21119-…` 26.11: два ответа бота ждали полчаса лимита «30 сообщений одному контакту в час», 15 мест из 30 заняли сообщения менеджера), пункты 1–5. Решения координатора за владельца (рекомендация задачи принята): лимит по умолчанию — 60; сообщения менеджера в лимит бота не считаются и им не задерживаются; список из нескольких частей — одно сообщение лимита; у отложенного сообщения в панели — «отложено до ЧЧ:ММ: лимит сообщений контакту в час»; ответ бота, отложенный лимитом надолго, — предупреждение менеджеру, а при новом сообщении клиента устаревшие отложенные ответы отменяются (подборка со списком не отменяется), бот отвечает один раз свежим ходом.
 
 **Откуда взят код плана.** Текст написан сразу с полным кодом; код отдельно не собирался. План применён один раз к ветке `stage-10-part-36` от `main` (`e04d2664`; новые файлы — `apply-step.mjs`, правки — `apply-edits.mjs` по блокам «Было/Стало», миграция — `db:generate` и замена SQL, счётчики миграций — командами шага), коммит на задачу; настоящие выводы — в конце плана.
 
@@ -24,9 +24,9 @@
 3. **Лимит по умолчанию** — 60 (контракт и `SEND_PACE`). Миграцию данных настроек не делаю: на сервере 30 задано в админке, его меняет координатор в разделе «Настройки» → «WhatsApp» (без выкладки). Подсказка настройки переписана: что считается и что нет.
 4. **Время и причина отсрочки** (п. 1). Новое поле `messages.deferred_until`: `#deferTo` пишет время, когда отсрочку решил лимит часа (`paceWait` называет предел, `PaceLimit`: `minute`, `contact_hour`, `pause`), и стирает его при отсрочке по другой причине, при «печатает» и при отправке. Сообщение за отложенным лимитом (порядок записи) получает то же поле, если его время решил лимит часа. Пишется, только когда значение меняется (каждая запись — событие панели). Журнал: `message deferred` с `limit: 'contact_hour'`. Триггер `notify_message_change` (0076) сообщает панели и об изменении `deferred_until`. Контракт: `MessageView.deferredUntil` (только у `queued`), в панели — оранжевая строка «Отложено до 12:35: лимит сообщений контакту в час».
 5. **Предупреждение менеджеру** (п. 2а). Отметку внимания не ставлю (она остановила бы бота). В шапке диалога — оранжевая строка `Notice`, пока у ответа бота отсрочка лимитом больше `LONG_DEFERRAL_MINUTES` = 5 минут от времени, когда он написан (константа контракта; считает админка по загруженным сообщениям): «Ответ бота отложен до ЧЧ:ММ…; если клиент напишет снова — отложенные отменятся и бот ответит заново; ваш ответ отменит их и передаст диалог вам».
-6. **Устаревшие ответы** (п. 2б). `cancelStaleAiReplies` (`conversation-modes.ts`): новое сообщение клиента, на которое назначен ход (`schedule` вернул время), — если у диалога есть ответ бота, ждущий лимита часа (`deferred_until`), отменяются все ответы бота, ещё не начавшие «печатать», кроме последнего перед менеджером (`handoff_final`), — группами целиком и только группы, ни одна часть которых не начала уходить. Статус `cancelled`, новое поле `messages.cancel_reason = 'stale'` (контракт `MessageView.cancelReason`; панель: «Не отправлено: устарело — клиент написал снова, бот ответит заново»). Задание отменённого сообщения приходит в своё время и ничего не шлёт (`#claim` шлёт только `queued`). Ответ, отложенный меньше чем на 5 минут, тоже отменяется: свежий ответ на всё сказанное лучше старого (стоимость — один ход модели). Без ответа, ждущего лимита часа, новое сообщение клиента ничего не отменяет — обычный порядок не меняется.
+6. **Устаревшие ответы** (п. 2б). `cancelStaleAiReplies` (`conversation-modes.ts`): новое сообщение клиента, на которое назначен ход (`schedule` вернул время), — если у диалога есть ответ бота, ждущий лимита часа (`deferred_until`), отменяются все ответы бота, ещё не начавшие «печатать», кроме последнего перед менеджером (`handoff_final`), — группами целиком и только группы без списка вариантов (номера списка — текущие для следующего хода, он уйдёт позже), ни одна часть которых не начала уходить. Статус `cancelled`, новое поле `messages.cancel_reason = 'stale'` (контракт `MessageView.cancelReason`; панель: «Не отправлено: устарело — клиент написал снова»). Задание отменённого сообщения приходит в своё время и ничего не шлёт (`#claim` шлёт только `queued`). Ответ, отложенный меньше чем на 5 минут, тоже отменяется: свежий ответ на всё сказанное лучше старого (стоимость — один ход модели). Без ответа, ждущего лимита часа, новое сообщение клиента ничего не отменяет — обычный порядок не меняется.
 7. **История свежего хода.** Отменённые ответы история не берёт (что выяснено, п. 4), отмена — в транзакции сообщения клиента, до хода: модель не считает их сказанными и отвечает на оба сообщения клиента. Отдельной отметки для модели не нужно. Свежий ответ сам подчиняется лимиту часа: окно отмена не освобождает (считается ушедшее), он может быть отложен — тогда при следующем сообщении клиента отменится и он.
-8. **Тесты** (п. 5). Новый файл с базой `contact-hour-limit.int-spec.ts`: 30 за час — 31-й откладывается до часа после самого старого из 30, время в базе, в журнале и в API диалога; 29 — 30-й уходит; 30 сообщений менеджера не задерживают ответ бота; 30 ответов бота не задерживают сообщение менеджера; ответ со списком из двух частей и фото — одно место; устаревшие отменяются подборкой целиком при новом сообщении клиента, ход назначен; без отсрочки ничего не отменяется. `change-notifications.int-spec` — событие панели об отсрочке. Админка: `conversation-deferred.spec.tsx`.
+8. **Тесты** (п. 5). Новый файл с базой `contact-hour-limit.int-spec.ts`: 30 за час — 31-й откладывается до часа после самого старого из 30, время в базе, в журнале и в API диалога; 29 — 30-й уходит; 30 сообщений менеджера не задерживают ответ бота; 30 ответов бота не задерживают сообщение менеджера; ответ со списком из двух частей и фото — одно место; устаревшие ответы без списка отменяются при новом сообщении клиента, ход назначен, ответ со списком остаётся; без отсрочки ничего не отменяется. `change-notifications.int-spec` — событие панели об отсрочке. Админка: `conversation-deferred.spec.tsx`.
 
 ## Global Constraints
 
@@ -704,19 +704,23 @@ describe('the limit of messages to a contact in an hour (stage 10, part 36)', ()
     expect((await messageOf(next)).deferredUntil).not.toBeNull();
   });
 
-  it('cancels the replies of the AI held back by the hour, the list whole, once the customer writes again: the turn that comes answers once', async () => {
+  it('cancels the replies without a list held back by the hour once the customer writes again, and leaves the reply with a list: the turn that comes answers once', async () => {
     const phone = numberOf();
     const conversationId = await conversationWith(phone);
     await goneOut(conversationId, 1, 'ai');
+    const plain = await reply(phone, conversationId);
     const rows = await replyWithList(phone, conversationId);
-    const ids = rows.map((row) => row.id);
+    const listed = rows.filter((row) => row.id !== plain).map((row) => row.id);
+    expect(listed).toHaveLength(3);
     const pace = paceOf(1);
-    await sender([phone], pace).send(ids[0]!, false);
-    await sender([phone], pace).send(ids[1]!, false, false, undefined, 0, true);
-    expect((await messageOf(ids[0]!)).deferredUntil).not.toBeNull();
-    // The part behind the reply waits for the same hour, and the panel sees it too.
-    expect((await messageOf(ids[1]!)).deferredUntil).toEqual(
-      (await messageOf(ids[0]!)).deferredUntil,
+    await sender([phone], pace).send(plain, false);
+    await sender([phone], pace).send(listed[0]!, false);
+    await sender([phone], pace).send(listed[1]!, false);
+    await sender([phone], pace).send(listed[2]!, false, false, undefined, 0, true);
+    expect((await messageOf(plain)).deferredUntil).not.toBeNull();
+    // The parts behind the reply wait for the same hour, and the panel sees it too.
+    expect((await messageOf(listed[2]!)).deferredUntil).toEqual(
+      (await messageOf(listed[0]!)).deferredUntil,
     );
 
     await store([phone]).recordInbound({
@@ -728,33 +732,35 @@ describe('the limit of messages to a contact in an hour (stage 10, part 36)', ()
       occurredAt: new Date(),
     });
 
-    for (const id of ids) {
-      expect(await messageOf(id)).toMatchObject({
-        status: 'cancelled',
-        cancelReason: 'stale',
-        deferredUntil: null,
-      });
+    // The reply with its list stays: its numbers are the current list the next turn reads.
+    for (const id of listed) {
+      expect(await messageOf(id)).toMatchObject({ status: 'queued', cancelReason: null });
     }
+    expect(await messageOf(plain)).toMatchObject({
+      status: 'cancelled',
+      cancelReason: 'stale',
+      deferredUntil: null,
+    });
     const [row] = await db
       .select({ dueAt: conversations.aiDueAt })
       .from(conversations)
       .where(eq(conversations.id, conversationId));
     expect(row!.dueAt).not.toBeNull();
-    // The turn reads them as never said.
+    // The turn reads the cancelled one as never said.
     const said = await db
       .select({ id: messages.id })
       .from(messages)
       .where(and(eq(messages.conversationId, conversationId), SAID));
-    expect(said.map((message) => message.id)).not.toEqual(expect.arrayContaining([ids[0]]));
+    expect(said.map((message) => message.id)).not.toEqual(expect.arrayContaining([plain]));
     const page = await reader([phone]).messages(conversationId);
-    expect(page!.messages.find((message) => message.id === ids[0])).toMatchObject({
+    expect(page!.messages.find((message) => message.id === plain)).toMatchObject({
       status: 'cancelled',
       cancelReason: 'stale',
       deferredUntil: null,
     });
     // Its job comes at its time: nothing goes.
-    await sender([phone], pace).send(ids[0]!, false);
-    expect(channel.attempts).toEqual([]);
+    await sender([phone], pace).send(plain, false);
+    expect(channel.sent.map((message) => message.messageId)).not.toContain(plain);
   });
 
   it('cancels nothing when no reply waits for the hour', async () => {
@@ -1612,8 +1618,9 @@ import { and, eq, isNotNull, isNull, notInArray, type SQL, sql } from 'drizzle-o
  * part 36 — the dialogue of 26.11: two replies waited half an hour for the limit of messages to a
  * contact in an hour and would have gone out of their time). Only while one of them waits for that
  * limit (`deferred_until`): then every reply of the AI not typed yet is cancelled, marked `stale`
- * for the panel — with the parts of its list and its photos whole (`part_of`), and only a reply
- * none of whose messages has begun to go; never the AI's last reply before a manager
+ * for the panel — whole with its photos, and only a reply none of whose messages has begun to go
+ * and with no list (its numbers are the current list the next turn reads: it goes later); never
+ * the AI's last reply before a manager
  * (`handoff_final`). The turn the new message sets answers once: its history leaves the cancelled
  * out. In the caller's transaction, after the conversation's row is locked (the order of
  * message.send, which sends only a message still `queued`); the number cancelled.
@@ -1644,6 +1651,8 @@ export async function cancelStaleAiReplies(tx: Tx, conversationId: string): Prom
         isNull(messages.typingUntil),
         isNull(messages.sendingUntil),
         sql`not exists (select 1 from messages g where g.conversation_id = messages.conversation_id and coalesce(g.part_of, g.id) = coalesce(messages.part_of, messages.id) and (g.status in ('sent', 'delivered', 'read') or (g.status = 'queued' and g.typing_until is not null)))`,
+        // A reply with a list stays (its numbers are the current list the next turn reads).
+        sql`not exists (select 1 from messages l where l.conversation_id = messages.conversation_id and l.part_of = coalesce(messages.part_of, messages.id) and l.type = 'text')`,
       ),
     )
     .returning({ id: messages.id });
@@ -1829,7 +1838,7 @@ describe('a message that waits for the limit of a contact in an hour', () => {
     const [stale, short] = await screen.findAllByRole('article');
     expect(
       within(stale!).getByText(
-        'Не отправлено: устарело — клиент написал снова, бот ответит заново',
+        'Не отправлено: устарело — клиент написал снова',
       ),
     ).toBeInTheDocument();
     expect(
@@ -2092,7 +2101,7 @@ function DeferredNotice({ conversationId }: { conversationId: string }) {
       held: 'Ждёт канала: уйдёт, когда WhatsApp снова примет сообщения.',
       // Stage 10, part 36: MessageView.deferredUntil and cancelReason `stale`.
       deferred: 'Отложено до {{time}}: лимит сообщений контакту в час',
-      stale: 'Не отправлено: устарело — клиент написал снова, бот ответит заново',
+      stale: 'Не отправлено: устарело — клиент написал снова',
       reason: 'Причина: {{reason}}',
 ```
 
@@ -2189,7 +2198,7 @@ Eval ru-144, ru-145 | `stage-10-part-35` |
 
 ```markdown
 Eval ru-144, ru-145 | `stage-10-part-35` |
-| 36 | `36-whatsapp-contact-limit.md` | Задача 4 (26.11: два ответа бота ждали полчаса лимита «30 сообщений контакту в час», 15 мест заняли сообщения менеджера), пункты 1–5; решения координатора за владельца. Лимит часа (`paceWait`, `contactHourAt`) считает только ответы бота, группами: ответ с частями списка и фото — одно место (`messages.part_of`); группа, начавшая уходить, лимитом не держится; сообщения менеджера не считаются и не ждут часа (минута номера, пауза, порядок, удержание канала — как раньше). По умолчанию 60 (на сервере 30 задано в админке — менять там). Отсрочку лимитом часа `message.send` пишет в `messages.deferred_until` (журнал `limit: contact_hour`, триггер панели 0076), `MessageView.deferredUntil` — «Отложено до ЧЧ:ММ: лимит сообщений контакту в час»; ответ бота, отложенный больше 5 минут (`LONG_DEFERRAL_MINUTES`), — оранжевая строка в шапке диалога. Новое сообщение клиента с назначенным ходом отменяет ещё не печатавшиеся ответы бота, пока один из них ждёт часа (`cancelStaleAiReplies`, подборка целиком, `cancel_reason: stale`, «Не отправлено: устарело»); история хода их не берёт. Миграция 0076 | `stage-10-part-36` |
+| 36 | `36-whatsapp-contact-limit.md` | Задача 4 (26.11: два ответа бота ждали полчаса лимита «30 сообщений контакту в час», 15 мест заняли сообщения менеджера), пункты 1–5; решения координатора за владельца. Лимит часа (`paceWait`, `contactHourAt`) считает только ответы бота, группами: ответ с частями списка и фото — одно место (`messages.part_of`); группа, начавшая уходить, лимитом не держится; сообщения менеджера не считаются и не ждут часа (минута номера, пауза, порядок, удержание канала — как раньше). По умолчанию 60 (на сервере 30 задано в админке — менять там). Отсрочку лимитом часа `message.send` пишет в `messages.deferred_until` (журнал `limit: contact_hour`, триггер панели 0076), `MessageView.deferredUntil` — «Отложено до ЧЧ:ММ: лимит сообщений контакту в час»; ответ бота, отложенный больше 5 минут (`LONG_DEFERRAL_MINUTES`), — оранжевая строка в шапке диалога. Новое сообщение клиента с назначенным ходом отменяет ещё не печатавшиеся ответы бота, пока один из них ждёт часа (`cancelStaleAiReplies`, ответ со списком остаётся, `cancel_reason: stale`, «Не отправлено: устарело»); история хода их не берёт. Миграция 0076 | `stage-10-part-36` |
 
 ## Итоги частей
 ```
@@ -2261,3 +2270,20 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 **Задача 3.** Тест падает: `conversation-deferred.spec` — 2 из 2 (`formatTime is not a function`, нет строки «устарело»). После: `types-ok`; `conversation-deferred`, `conversations-page`, `conversation-ticks`, `conversation-attention`, `settings` — 9 файлов, 123/123.
 
 **Задача 4.** `pnpm typecheck` — Done (contracts, admin, api); eslint — чисто; prettier — переносы в `conversation-deferred.spec.tsx` (импорт, строка «устарело») и `contact-hour-limit.int-spec.ts` (`Array.from`) — в плане и коде. `apps/api/src/channels` + `conversations` + `packages/contracts` + `apps/admin/src/pages/conversation*` + `settings` — 95 файлов, 937/937. С базой: `contact-hour-limit` 7/7, `today` 58/58, `alerts-api` 15/15, `whatsapp-watchdog` 30/30, `customer-erase-api` 14/14, `test-chat-runner` 12/12. `pnpm build` — Done (admin, api; `check-no-eval: 46 chunks`). `e2e-smoke.sh` — 4 passed, error lines 0. `check-files.mjs` — 4 файла, 0 расхождений. Полный `pnpm check` не запускался (задание координатора).
+
+## Исправления итоговой проверки
+
+**1. Номера вариантов после отмены.** `ConversationOffers.number` делает список текущим ещё во время хода, без связи с доставкой: отменённый ответ со списком оставил бы следующему ходу номера, которых клиент не видел.
+
+Было: `cancelStaleAiReplies` отменял и ответ со списком, группой целиком.
+Стало: в `where` добавлено `not exists (select 1 from messages l where l.conversation_id = messages.conversation_id and l.part_of = coalesce(messages.part_of, messages.id) and l.type = 'text')` — часть-список (`part_of` не пуст, `type = 'text'`; фото — `image`, сам ответ — `part_of` пуст) оставляет всю группу в очереди, она уйдёт позже, номера верны. Ответы без списка отменяются как раньше. Тест в `contact-hour-limit.int-spec.ts` переписан: ответ без списка -> `cancelled`/`stale`, ответ со списком и его части -> `queued`. Тест падал на старом коде (`expected ... to match object { status, cancelReason }`), с исправлением проходит.
+
+**2. `deferred_until` после удержания каналом.**
+Было: `.set({ heldAt: now })` в ветке `held` метода `#claim`.
+Стало: `.set({ heldAt: now, deferredUntil: null })` — удержанное каналом сообщение не считается ждущим часа и не вызывает отмену. Тест `clears the wait for the hour of a message the channel holds` в `message-hold.int-spec.ts` падал, теперь проходит.
+
+**3. Надпись.**
+Было: «Не отправлено: устарело — клиент написал снова, бот ответит заново».
+Стало: «Не отправлено: устарело — клиент написал снова» (бот может не ответить: бюджет, постоянный клиент, нет ключа). `ru.ts` и `conversation-deferred.spec.tsx` изменены.
+
+Проверки: `pnpm typecheck` — Done; eslint чисто; prettier применён. С базой по одному файлу: `contact-hour-limit` 7/7, `message-sender` 28/28, `message-sender-pace` 9/9, `message-hold` 12/12, `send-pace` 8/8; `conversation-deferred.spec` 2/2. Полный `pnpm check` не запускался.

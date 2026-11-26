@@ -57,8 +57,9 @@ export async function cancelQueuedAiReplies(tx: Tx, conversationId: string): Pro
  * part 36 — the dialogue of 26.11: two replies waited half an hour for the limit of messages to a
  * contact in an hour and would have gone out of their time). Only while one of them waits for that
  * limit (`deferred_until`): then every reply of the AI not typed yet is cancelled, marked `stale`
- * for the panel — with the parts of its list and its photos whole (`part_of`), and only a reply
- * none of whose messages has begun to go; never the AI's last reply before a manager
+ * for the panel — whole with its photos, and only a reply none of whose messages has begun to go
+ * and with no list (its numbers are the current list the next turn reads: it goes later); never
+ * the AI's last reply before a manager
  * (`handoff_final`). The turn the new message sets answers once: its history leaves the cancelled
  * out. In the caller's transaction, after the conversation's row is locked (the order of
  * message.send, which sends only a message still `queued`); the number cancelled.
@@ -89,6 +90,8 @@ export async function cancelStaleAiReplies(tx: Tx, conversationId: string): Prom
         isNull(messages.typingUntil),
         isNull(messages.sendingUntil),
         sql`not exists (select 1 from messages g where g.conversation_id = messages.conversation_id and coalesce(g.part_of, g.id) = coalesce(messages.part_of, messages.id) and (g.status in ('sent', 'delivered', 'read') or (g.status = 'queued' and g.typing_until is not null)))`,
+        // A reply with a list stays (its numbers are the current list the next turn reads).
+        sql`not exists (select 1 from messages l where l.conversation_id = messages.conversation_id and l.part_of = coalesce(messages.part_of, messages.id) and l.type = 'text')`,
       ),
     )
     .returning({ id: messages.id });
