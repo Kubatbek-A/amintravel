@@ -1,16 +1,20 @@
-import { and, desc, eq, gt, inArray, isNotNull, max, or } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, max, ne, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client.js';
 import { type Channel, messages } from '../db/schema.js';
 import type { SettingsService } from '../settings/settings.service.js';
 
 /**
  * How fast the number sends (spec, section 8; stage 3 plan, section 7 «Темп»): all outgoing
- * messages of the number in a minute, those to one contact in an hour, and the pause between two
- * messages of one conversation with a random part. A message over a limit is not dropped: its job
- * starts again when the limit allows (`startAfter`), the worker never sleeps.
+ * messages of the number in a minute, the AI's replies to one contact in an hour, and the pause
+ * between two messages of one conversation with a random part. A message over a limit is not
+ * dropped: its job starts again when the limit allows (`startAfter`), the worker never sleeps.
  */
 export interface SendPace {
   perMinute: number;
+  /**
+   * The AI's replies to one contact in an hour (stage 10, part 36): a reply with the parts of its
+   * list and its photos is one; a manager's messages do not count, nor wait for it.
+   */
   perContactHour: number;
   /** The shortest pause between two outgoing messages of one conversation. */
   gapMs: number;
@@ -35,11 +39,12 @@ export interface TypingPace {
  * The starting values, cautious (spec, question 7: WAHA advises 30–60 s between the first and the
  * second message and no more than 4 an hour to a contact who answered, too few for a dialog; the
  * values are tried on the test number). The defaults of the settings of the «WhatsApp» group
- * (stage 3, part 6) are these; paceOfSettings reads them.
+ * (stage 3, part 6) are these; paceOfSettings reads them. 60 replies an hour (stage 10, part 36:
+ * 30 were spent in 25 minutes of a live dialogue, the owner's choice of the task of 26.11).
  */
 export const SEND_PACE: SendPace = {
   perMinute: 6,
-  perContactHour: 20,
+  perContactHour: 60,
   gapMs: 5_000,
   gapJitterMs: 5_000,
   // 2 s for a word, 8 s for a paragraph or more, and up to 1.5 s more at random.
@@ -145,9 +150,36 @@ export function typingTime(
  * replies typed at once would both pass the pace and go out together.
  */
 const TAKEN = ['sent', 'delivered', 'read'] as const;
+const GONE_OUT = and(
+  eq(messages.direction, 'out'),
+  or(
+    inArray(messages.status, [...TAKEN]),
+    and(eq(messages.status, 'queued'), isNotNull(messages.typingUntil)),
+  ),
+);
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DEFER_TOLERANCE_MS = 1_000;
+
+/** The limit that holds a message back (stage 10, part 36): the panel names the contact's hour. */
+export type PaceLimit = 'minute' | 'contact_hour' | 'pause';
+
+/** When a message may go, and which limit says so. */
+export interface PaceWait {
+  at: Date;
+  limit: PaceLimit;
+}
+
+/**
+ * The message whose time is asked (stage 10, part 36). `manager` — a manager's message: the limit
+ * of a contact in an hour does not hold it back. `group` — the AI's reply it goes with
+ * (`part_of`), or its own id: once a message of the group has gone out within the hour, the rest
+ * of it waits for no hourly limit — a list never stops half sent.
+ */
+export interface PacedMessage {
+  manager: boolean;
+  group: string;
+}
 
 /**
  * When the next message of the conversation may go out, at `now` or later: the latest of the
@@ -162,49 +194,101 @@ export async function nextSendAt(
   pace: SendPace,
   now: Date,
   random: () => number = Math.random,
+  message?: PacedMessage,
 ): Promise<Date | null> {
-  const goneOut = and(
-    eq(messages.direction, 'out'),
-    or(
-      inArray(messages.status, [...TAKEN]),
-      and(eq(messages.status, 'queued'), isNotNull(messages.typingUntil)),
-    ),
-  );
-  /** The time of the `limit`-th latest message gone out since `from`, or undefined. */
-  const nthLatest = async (limit: number, from: Date, conversation?: string) => {
-    const [row] = await executor
-      .select({ at: messages.occurredAt })
-      .from(messages)
-      .where(
-        and(
-          goneOut,
-          gt(messages.occurredAt, from),
-          conversation === undefined ? undefined : eq(messages.conversationId, conversation),
-        ),
-      )
-      .orderBy(desc(messages.occurredAt))
-      .offset(limit - 1)
-      .limit(1);
-    return row?.at;
-  };
-  const allowed: number[] = [];
-  const minute = await nthLatest(pace.perMinute, new Date(now.getTime() - MINUTE_MS));
-  if (minute !== undefined) allowed.push(minute.getTime() + MINUTE_MS);
-  const hour = await nthLatest(
-    pace.perContactHour,
-    new Date(now.getTime() - HOUR_MS),
-    conversationId,
-  );
-  if (hour !== undefined) allowed.push(hour.getTime() + HOUR_MS);
+  return (await paceWait(executor, conversationId, pace, now, random, message))?.at ?? null;
+}
+
+/**
+ * nextSendAt with the limit that decides it (stage 10, part 36): message.send writes the wait for
+ * the contact's hour for the panel. The hour counts the AI's messages to the conversation by
+ * groups (contactHourAt); `message` — the one asked about: a manager's skips the hour, one of a
+ * group gone out already too. Of equal moments the limit named first wins: the minute, the hour,
+ * the pause.
+ */
+export async function paceWait(
+  executor: Db | Tx,
+  conversationId: string,
+  pace: SendPace,
+  now: Date,
+  random: () => number = Math.random,
+  message?: PacedMessage,
+): Promise<PaceWait | null> {
+  const allowed: { at: number; limit: PaceLimit }[] = [];
+  const [minute] = await executor
+    .select({ at: messages.occurredAt })
+    .from(messages)
+    .where(and(GONE_OUT, gt(messages.occurredAt, new Date(now.getTime() - MINUTE_MS))))
+    .orderBy(desc(messages.occurredAt))
+    .offset(pace.perMinute - 1)
+    .limit(1);
+  if (minute !== undefined) allowed.push({ at: minute.at.getTime() + MINUTE_MS, limit: 'minute' });
+  if (message?.manager !== true) {
+    const hour = await contactHourAt(
+      executor,
+      conversationId,
+      pace.perContactHour,
+      new Date(now.getTime() - HOUR_MS),
+      message?.group,
+    );
+    if (hour !== undefined) allowed.push({ at: hour.getTime() + HOUR_MS, limit: 'contact_hour' });
+  }
   const [latest] = await executor
     .select({ at: max(messages.occurredAt) })
     .from(messages)
-    .where(and(goneOut, eq(messages.conversationId, conversationId)));
+    .where(and(GONE_OUT, eq(messages.conversationId, conversationId)));
   if (latest?.at != null) {
-    allowed.push(latest.at.getTime() + pace.gapMs + Math.floor(random() * pace.gapJitterMs));
+    allowed.push({
+      at: latest.at.getTime() + pace.gapMs + Math.floor(random() * pace.gapJitterMs),
+      limit: 'pause',
+    });
   }
-  const at = Math.max(...allowed, now.getTime());
+  let first: { at: number; limit: PaceLimit } = { at: now.getTime(), limit: 'pause' };
+  for (const one of allowed) if (one.at > first.at) first = one;
   // A job that waited for its time finds the random part of the pause drawn again: a second or
   // less of it is not worth another wait (and another `message deferred` line).
-  return at - now.getTime() > DEFER_TOLERANCE_MS ? new Date(at) : null;
+  return first.at - now.getTime() > DEFER_TOLERANCE_MS
+    ? { at: new Date(first.at), limit: first.limit }
+    : null;
+}
+
+/**
+ * The time after which the contact's hour has room for one more (less an hour), or undefined
+ * while it has room (stage 10, part 36): of the AI's messages gone out to the conversation since
+ * `from` — not a manager's — the groups (a reply with the parts of its list and its photos, by
+ * `part_of`), each at its latest message; the `limit`-th latest of them. Undefined as well when a
+ * message of `group` has gone out since `from`: the rest of that reply follows it.
+ */
+async function contactHourAt(
+  executor: Db | Tx,
+  conversationId: string,
+  limit: number,
+  from: Date,
+  group: string | undefined,
+): Promise<Date | undefined> {
+  const groupOf = sql`coalesce(${messages.partOf}, ${messages.id})`;
+  const within = and(
+    GONE_OUT,
+    eq(messages.conversationId, conversationId),
+    gt(messages.occurredAt, from),
+    ne(messages.author, 'manager'),
+  );
+  if (group !== undefined) {
+    const [own] = await executor
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(within, sql`${groupOf} = ${group}::uuid`))
+      .limit(1);
+    if (own !== undefined) return undefined;
+  }
+  const at = max(messages.occurredAt);
+  const [row] = await executor
+    .select({ at })
+    .from(messages)
+    .where(within)
+    .groupBy(groupOf)
+    .orderBy(desc(at))
+    .offset(limit - 1)
+    .limit(1);
+  return row?.at ?? undefined;
 }

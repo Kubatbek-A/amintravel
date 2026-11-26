@@ -1,5 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { and, eq, isNull, notInArray, type SQL, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, notInArray, type SQL, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
@@ -46,6 +46,49 @@ export async function cancelQueuedAiReplies(tx: Tx, conversationId: string): Pro
         eq(messages.conversationId, conversationId),
         eq(messages.author, 'ai'),
         eq(messages.status, 'queued'),
+      ),
+    )
+    .returning({ id: messages.id });
+  return cancelled.length;
+}
+
+/**
+ * Cancels the AI's replies of a conversation the customer's new message made stale (stage 10,
+ * part 36 — the dialogue of 26.11: two replies waited half an hour for the limit of messages to a
+ * contact in an hour and would have gone out of their time). Only while one of them waits for that
+ * limit (`deferred_until`): then every reply of the AI not typed yet is cancelled, marked `stale`
+ * for the panel — with the parts of its list and its photos whole (`part_of`), and only a reply
+ * none of whose messages has begun to go; never the AI's last reply before a manager
+ * (`handoff_final`). The turn the new message sets answers once: its history leaves the cancelled
+ * out. In the caller's transaction, after the conversation's row is locked (the order of
+ * message.send, which sends only a message still `queued`); the number cancelled.
+ */
+export async function cancelStaleAiReplies(tx: Tx, conversationId: string): Promise<number> {
+  const [waiting] = await tx
+    .select({ id: messages.id })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.conversationId, conversationId),
+        eq(messages.author, 'ai'),
+        eq(messages.status, 'queued'),
+        isNotNull(messages.deferredUntil),
+      ),
+    )
+    .limit(1);
+  if (waiting === undefined) return 0;
+  const cancelled = await tx
+    .update(messages)
+    .set({ status: 'cancelled', cancelReason: 'stale', deferredUntil: null, heldAt: null })
+    .where(
+      and(
+        eq(messages.conversationId, conversationId),
+        eq(messages.author, 'ai'),
+        eq(messages.status, 'queued'),
+        eq(messages.handoffFinal, false),
+        isNull(messages.typingUntil),
+        isNull(messages.sendingUntil),
+        sql`not exists (select 1 from messages g where g.conversation_id = messages.conversation_id and coalesce(g.part_of, g.id) = coalesce(messages.part_of, messages.id) and (g.status in ('sent', 'delivered', 'read') or (g.status = 'queued' and g.typing_until is not null)))`,
       ),
     )
     .returning({ id: messages.id });
