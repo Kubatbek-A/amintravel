@@ -461,8 +461,8 @@ describe('the tables of the AI and the leads', () => {
               'system.role': 4,
               // 0066 (stage 10, part 27): the sales' tenth; 0069: the eleventh; 0071: the twelfth;
               // 0072 (part 34b): the thirteenth; 0073 (part 34c): the fourteenth; 0074 (part 35a):
-              // the fifteenth.
-              'system.sales': 15,
+              // the fifteenth; 0075 (part 35b): the sixteenth.
+              'system.sales': 16,
               // 0068 (stage 10, part 30): Kyrgyz, the handoff and the time.
               'system.handoff': 3,
               'system.style': 4,

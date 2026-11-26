@@ -243,12 +243,13 @@ describe('the tables of the hotels', () => {
     // part 31: the charters first (0069); part 32b: the look of Instagram (0070); part 32c: the
     // first message with a list (0071); part 34b: the tours of the calendar, the charter and the
     // airline of the sales (0072); part 34c: the new condition of the sales (0073); part 35a: no
-    // rating of the guests in the sales (0074).
-    expect(reopened).toBe(35);
+    // rating of the guests in the sales (0074); part 35b: «отлично» is no consent, the cities
+    // compared (0075).
+    expect(reopened).toBe(36);
 
     const again = await runMigrations(url);
 
-    expect(again).toEqual({ applied: 35 });
+    expect(again).toEqual({ applied: 36 });
     const { rows } = await client.query<{ count: string }>(
       'SELECT count(*) FROM hotel_links WHERE booking_status = $1',
       ['manual'],
