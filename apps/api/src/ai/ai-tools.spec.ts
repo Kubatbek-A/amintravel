@@ -415,6 +415,28 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(one.list!.text.split('\n')[1]).toBe('Санья бэй из Бишкека');
   });
 
+  it('cuts the mark of an island only as a word, not the start of «Островной» (stage 10, part 35)', async () => {
+    const sanya = { ...OFFER, resort: 'Дадунхай' };
+    const bay = { ...OFFER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', resort: 'Санья бэй' };
+    const china = JSON.stringify({
+      ...SEARCH,
+      country: 'Китай',
+      budget_max: null,
+      budget_currency: null,
+      destination: 'Хайнань',
+    });
+    for (const [direction, head] of [
+      ['Островной', 'Островной из Бишкека'],
+      ['остров Хайнань', 'Хайнань из Бишкека'],
+      ['о-в Хайнань', 'Хайнань из Бишкека'],
+      ['о.Хайнань', 'Хайнань из Бишкека'],
+    ] as const) {
+      const results: AiSearchResults = { ...resultsOf([sanya, bay]), direction };
+      const found = await toolsFinding(results).call('search_tours', china, context);
+      expect([direction, found.list!.text.split('\n')[1]]).toEqual([direction, head]);
+    }
+  });
+
   it('sends no list the customer already has — the same hotels, dates, rooms and prices (part 5h)', async () => {
     const offers = [
       OFFER,

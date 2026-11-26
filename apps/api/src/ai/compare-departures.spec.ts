@@ -119,6 +119,22 @@ describe('the variants of one hotel from two cities compared (stage 10, part 35b
     });
   });
 
+  it('chooses the common placement by the som price when the offers are of different currencies', () => {
+    // By the price alone (USD 1000 + 900 vs EUR 800 + 950 as numbers) the Family room would win.
+    const almaty = [
+      offer({ price: 1000, currency: 'USD', priceKgs: 87000 }),
+      offer({ room: 'Family Room', price: 900, currency: 'EUR', priceKgs: 90000 }),
+    ];
+    const bishkek = [
+      offer({ price: 1000, currency: 'USD', priceKgs: 87000 }),
+      offer({ room: 'Family Room', price: 950, currency: 'EUR', priceKgs: 95000 }),
+    ];
+    expect(comparePlacements([almaty, bishkek]).picked.map((one) => one?.room)).toEqual([
+      'Garden View Room',
+      'Garden View Room',
+    ]);
+  });
+
   it('tells the city cheaper and by how much, only of one currency and a difference', () => {
     expect(
       cheaperCity([

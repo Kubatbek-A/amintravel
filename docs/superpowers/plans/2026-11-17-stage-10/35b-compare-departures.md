@@ -2741,3 +2741,24 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 **Задача 2.** Тест падает: `prompt-additions-compare.spec` — `ENOENT` (нет `0075_sales_compare_departures.sql`). Команды счётчиков: `4`, `6`, `2`. При применении: `migrate.int-spec` — 2 падения: новая строка п. 9 сама говорит «Не спрашивай, что смущает» — проверка «нет «что смущает»» заменена на «нет «спроси одним вопросом, что смущает»» (в плане и коде); prettier — перенос в `prompt-additions-compare.spec`. После: `types-ok`; `prompt-additions-*` 3/3, 3/3, 14/14; с базой `migrate` 29/29, `hotel-tables` 7/7, `prompts-store` 11/11, `prompts-api` 9/9, `prompts-edit-api` 5/5, `ai-context` 10/10, `ai-tables` 14/14, `schema` 12/12, `deals-transfer` 22/22; `drizzle-kit check` — «Everything's fine».
 
 **Задача 3.** Имя `NAME_ASKED` уже было (часть 26, `/имя/`) — новое названо `LEAD_NAME_ASKED` (в плане и коде). `apps/api/src/ai/eval` — 16 файлов, 186/186 (сценариев 163, предел 180). `pnpm typecheck` — Done (contracts, admin, api); eslint и prettier по изменённым с `ed4fe6ce` — чисто. `apps/api/src/ai` + `search` + `conversations` + `hotels` — 117 файлов, 1159/1159. С базой, по одному (кроме прогнанных в задачах 1–2): `ai-turn-lead` 5/5, `ai-leads` 14/14, `search-conversation` 3/3, `eval-runs-api` 7/7. `pnpm build` — Done (admin, api; `check-no-eval: 46 chunks`). `check-files.mjs` — 6 файлов, 0 расхождений. Полный `pnpm check` не запускался (задание координатора).
+
+## Исправления итоговой проверки
+
+Внесено и в код ветки, и в этот текст (тест падает, код, проходит).
+
+**1. Компания в нескольких номерах при нескольких датах окна.** Падало: `ai-compare-departures-tool.spec` «compares a company in two rooms on the same date when the window has several» — `expected { status: 'compared', …(4) } to match object { same_placement: true, …(3) }`.
+
+Было (`#cityOffers`): `const together = combineRooms(ask.rooms, offersOf, ask.party, undefined, ask.rates);` и `const apart = combineRooms(ask.rooms, offersOf, ask.party, undefined, ask.rates, false);` — один вариант на отель, самая дешёвая дата своя у города.
+Стало: локальная `combine(sameTour)`: без отеля — как было; с отелем — `combineRooms` отдельно по каждой паре «дата|ночи» и объединение; `together = combine(true)`, `apart = combine(false)`. В тест-файле `Row.checkIn?`, `offerOf`: `checkIn: row.checkIn ?? DATE`.
+
+**2. Лимит времени между номерами города.** Было: `ROOMS_SEARCH_LIMIT_MS` проверялся только между городами. Стало: `CityAsk.startedAt`; в цикле `for (const one of ask.parties)` первой строкой `if (offersOf.size > 0 && Date.now() - ask.startedAt > ROOMS_SEARCH_LIMIT_MS) return { city, status: 'failed' };`. Тест «tells a city not answered when the time of the search is out between the rooms of one city» (подмена `Date.now`): поиск один, оба города `failed`. До правки тест падал (searches 2).
+
+**3. Что говорить про `failed` и `partial`.** Было в `COMPARED`: «Город без туров (nothing_found, not_sold, rooms_not_matched) назови прямо: оттуда на эти даты туров нет.» Стало: «Город без туров назови прямо: nothing_found — оттуда на эти даты туров нет (с partial: true — поставщик ответил не полностью, туры могут быть); not_sold — из этого города направление не продаётся; rooms_not_matched — всех номеров сразу оттуда нет; failed — поставщик сейчас не ответил: так и скажи, не «туров нет».» Тесты и хеши этот текст не сверяют (`COMPARED` не в `AI_RULES`), менять нечего.
+
+**4. Общее размещение при разных валютах.** Падало: `compare-departures.spec` «chooses the common placement by the som price…» — `expected [ 'Family Room', 'Family Room' ] to deeply equal [ 'Garden View Room', …(1) ]`. Было: `total` суммировал `cents(map.get(key)!.price)`. Стало: `cents(one.priceKgs ?? one.price)` (как `cheaper`).
+
+**5. `ISLAND_MARK`.** Падало: `ai-tools.spec` «cuts the mark of an island only as a word…» — `expected [ 'Островной', 'Ной из Бишкека' ]`. Было: `/^(?:о\.|о-в|остров)\s*/iu`. Стало: `/^(?:о\.\s*|о-в\s+|остров\s+)/iu`.
+
+**6. ru-144.** Не тронут: ожидания `TurnExpectation` не умеют «вызван `compare_departures`» (нужен новый код в `eval-checks`); сценарий уже требует `search: false`, `hotelSearch: false` и оба города в ответе.
+
+**Выводы после правок.** `pnpm typecheck` — Done (contracts, admin, api); eslint, prettier по изменённым — чисто. `ai-compare-departures-tool.spec` 7/7, `compare-departures.spec` 6/6, `ai-tools.spec` 48/48, `offer-list.spec` 54/54; `apps/api/src/ai` целиком — 78 файлов, 735/735; `ai-tools.int-spec` 19/19.

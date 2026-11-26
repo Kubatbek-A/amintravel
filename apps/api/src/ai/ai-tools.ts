@@ -760,7 +760,7 @@ const hotelView = (hotel: HotelCandidate) => ({
 /** A destination for the head of a list: Cyrillic words (stage 6, part 5h — «China из Бишкека»). */
 const CYRILLIC_PLACE = /^\p{Script=Cyrillic}[\p{Script=Cyrillic}\s-]{0,39}$/u;
 /** The mark of an island before its name (Kompas's region «о. Хайнань»): not in the head of a list. */
-const ISLAND_MARK = /^(?:о\.|о-в|остров)\s*/iu;
+const ISLAND_MARK = /^(?:о\.\s*|о-в\s+|остров\s+)/iu;
 
 /**
  * Where a list of hotels goes, in its head (stage 6, part 5h; the owner's test of 2026-11-02:
@@ -1450,7 +1450,7 @@ const COMPARE_DESCRIPTION =
   'Сравнивает цены из двух-трёх городов вылета. Вызывай вместо search_tours и find_hotel_tours, когда клиент спрашивает, откуда дешевле («Алматы или Бишкек?»), или «а из Алматы?» об отеле, о котором уже говорили. hotel - этот отель; null - отеля нет: сравниваются самые дешёвые туры по условиям прошлого поиска (country, direction, stars). departures - города: названные клиентом; назван один - он и город прошлого поиска. Даты, ночи, состав и номера (rooms) - те же, что в прошлом поиске. По каждому городу (departures): found - price за всех (несколько номеров - сумма, rooms - каждый номер), check_in, nights, room, meal, airline; без отеля - price_from и hotels (самые дешёвые); nothing_found - из этого города туров на эти даты нет; not_sold - из этого города это направление не продаётся; rooms_not_matched - всех номеров сразу нет; unknown_city - такого города вылета нет (options - какие есть); failed - поставщик не ответил. same_placement: false - одного и того же номера и даты во всех городах нет, показаны самые дешёвые. tours_differ: true - номера из разных туров поставщика: можно ли оформить их вместе, подтвердит менеджер. cheaper_departure, difference - какой город дешевле и на сколько. Список клиенту не отправляется, номеров у вариантов нет. Цены - только из ответа.';
 /** What the model is told with the prices of the cities (stage 10, part 35b). */
 const COMPARED =
-  'Список клиенту не отправлен. Ответь одним сообщением: по строке на город - город и цена (price; без отеля - «от» price_from), затем какой дешевле (cheaper_departure, difference). Город без туров (nothing_found, not_sold, rooms_not_matched) назови прямо: оттуда на эти даты туров нет. same_placement: false - скажи, что номера или даты в городах разные, и назови room каждого. tours_differ: true - скажи, что номера из разных туров и оформить их вместе подтвердит менеджер. Другие отели не предлагай и не пиши «в подборке нет». Клиент выбрал город: отель в одном номере - find_hotel_tours с этим отелем и departure; без отеля - search_tours с этим departure (и rooms, если они есть); отель в нескольких номерах - предложи оформить через менеджера (handoff_to_human: отель, город, даты, номера и цена).';
+  'Список клиенту не отправлен. Ответь одним сообщением: по строке на город - город и цена (price; без отеля - «от» price_from), затем какой дешевле (cheaper_departure, difference). Город без туров назови прямо: nothing_found — оттуда на эти даты туров нет (с partial: true — поставщик ответил не полностью, туры могут быть); not_sold — из этого города направление не продаётся; rooms_not_matched — всех номеров сразу оттуда нет; failed — поставщик сейчас не ответил: так и скажи, не «туров нет». same_placement: false - скажи, что номера или даты в городах разные, и назови room каждого. tours_differ: true - скажи, что номера из разных туров и оформить их вместе подтвердит менеджер. Другие отели не предлагай и не пиши «в подборке нет». Клиент выбрал город: отель в одном номере - find_hotel_tours с этим отелем и departure; без отеля - search_tours с этим departure (и rooms, если они есть); отель в нескольких номерах - предложи оформить через менеджера (handoff_to_human: отель, город, даты, номера и цена).';
 const COMPARE_CITIES = 'Two or three different cities of departure';
 const COMPARE_COUNTRY = 'The hotel, or the country of the search without one';
 
@@ -1504,6 +1504,8 @@ interface CityAsk {
   conversationId: string;
   pageSize: number;
   rates: KgsRates;
+  /** When the comparison began (Date.now()): the limit of the search is checked against it. */
+  startedAt: number;
 }
 
 /** What the model is told of the variants of a hotel found (stage 6, part 5e). */
@@ -4477,6 +4479,7 @@ export class AiTools {
           const issue = checked.error.issues[0]!;
           return badRequest(searchField(issue.path), issue.message);
         }
+        const startedAt = Date.now();
         const ask: CityAsk = {
           parties,
           rooms,
@@ -4489,9 +4492,9 @@ export class AiTools {
           conversationId: context.conversationId,
           pageSize,
           rates,
+          startedAt,
         };
         const found: CityFound[] = [];
-        const startedAt = Date.now();
         try {
           for (const city of cities) {
             // Past the limit no city is begun (the turn has 240 s): told as not answered.
@@ -4576,6 +4579,10 @@ export class AiTools {
     const direction = ask.scope?.direction ?? null;
     let partial = false;
     for (const one of ask.parties) {
+      // Past the limit no room is searched: the city is told as not answered (the final review of part 35).
+      if (offersOf.size > 0 && Date.now() - ask.startedAt > ROOMS_SEARCH_LIMIT_MS) {
+        return { city, status: 'failed' };
+      }
       const got = await this.search.search(SearchQuerySchema.parse(ask.request(city, one)), {
         conversationId: ask.conversationId,
         pageSize: ask.pageSize,
@@ -4600,13 +4607,38 @@ export class AiTools {
         ? { city, status: 'nothing_found', ...(partial ? { partial } : {}) }
         : { city, status: 'found', offers, partial, toursDiffer: false };
     }
-    const together = combineRooms(ask.rooms, offersOf, ask.party, undefined, ask.rates);
+    const rooms = ask.rooms;
+    // Of one hotel — each date and nights of its own: combineRooms keeps one variant a hotel, and
+    // comparePlacements compares the cities by the date (the final review of part 35).
+    const combine = (sameTour: boolean): StoredOffer[] => {
+      if (ask.hotel === undefined) {
+        return combineRooms(rooms, offersOf, ask.party, undefined, ask.rates, sameTour);
+      }
+      const dateOf = (offer: StoredOffer) => `${offer.checkIn}|${offer.nights}`;
+      const dates = new Set([...offersOf.values()].flat().map(dateOf));
+      return [...dates].flatMap((date) =>
+        combineRooms(
+          rooms,
+          new Map(
+            [...offersOf].map(([key, offers]) => [
+              key,
+              offers.filter((offer) => dateOf(offer) === date),
+            ]),
+          ),
+          ask.party,
+          undefined,
+          ask.rates,
+          sameTour,
+        ),
+      );
+    };
+    const together = combine(true);
     if (together.length > 0) {
       return { city, status: 'found', offers: together, partial, toursDiffer: false };
     }
     // The rooms of no one tour (the task of 26.11: Almaty's two rooms of Pullman — «Санья из
     // Алматы (BLOCK)» and «Санья из Алматы + Лечение (BLOCK)»): across the tours, told so.
-    const apart = combineRooms(ask.rooms, offersOf, ask.party, undefined, ask.rates, false);
+    const apart = combine(false);
     return apart.length > 0
       ? { city, status: 'found', offers: apart, partial, toursDiffer: true }
       : { city, status: 'rooms_not_matched', ...(partial ? { partial } : {}) };

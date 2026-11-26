@@ -78,7 +78,11 @@ export function comparePlacements(cities: readonly (readonly StoredOffer[])[]): 
   if (withAny.length < 2) return { picked: placed.map(cheapestOf), samePlacement: true };
   const common = [...withAny[0]!.keys()].filter((key) => withAny.every((map) => map.has(key)));
   if (common.length === 0) return { picked: placed.map(cheapestOf), samePlacement: false };
-  const total = (key: string) => withAny.reduce((sum, map) => sum + cents(map.get(key)!.price), 0);
+  const total = (key: string) =>
+    withAny.reduce((sum, map) => {
+      const one = map.get(key)!;
+      return sum + cents(one.priceKgs ?? one.price);
+    }, 0);
   const best = common.reduce((one, other) => (total(other) < total(one) ? other : one));
   return { picked: placed.map((map) => map.get(best)), samePlacement: true };
 }

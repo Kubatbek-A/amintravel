@@ -4,7 +4,7 @@ import {
   type SettingKey,
   settingDefinition,
 } from '@amin/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { HotelCandidate } from '../search/hotel-finder.js';
 import { addDays, dateIn, SEARCH_TIME_ZONE } from '../search/search-plan.js';
 import { type StoredOffer, toOfferSummary } from '../search/search-store.js';
@@ -41,6 +41,7 @@ interface Row {
   tour: string;
   price: number;
   hotel?: string;
+  checkIn?: string;
 }
 
 let made = 0;
@@ -63,7 +64,7 @@ const offerOf = (searchId: string, row: Row): StoredOffer => {
     category: '5*',
     room: row.room,
     meal: 'BB',
-    checkIn: DATE,
+    checkIn: row.checkIn ?? DATE,
     nights: 7,
     adults: row.adults,
     childrenAges: row.childrenAges,
@@ -460,6 +461,82 @@ describe('the tool compare_departures (stage 10, part 35b)', () => {
       cheaper_departure: 'Алматы',
       difference: '500 USD',
     });
+  });
+
+  it('compares a company in two rooms on the same date when the window has several', async () => {
+    const LATER = addDays(DATE, 2);
+    const two = { adults: 2, childrenAges: [], room: 'Superior' };
+    const one = { adults: 1, childrenAges: [], room: 'Superior' };
+    const { tools } = world([
+      { ...two, departure: 'Алматы', tour: ALMATY, price: 1000 },
+      { ...one, departure: 'Алматы', tour: ALMATY, price: 600 },
+      { ...two, departure: 'Алматы', tour: ALMATY, price: 900, checkIn: LATER },
+      { ...one, departure: 'Алматы', tour: ALMATY, price: 500, checkIn: LATER },
+      { ...two, departure: 'Бишкек', tour: BISHKEK, price: 1100 },
+      { ...one, departure: 'Бишкек', tour: BISHKEK, price: 700 },
+    ]);
+    const result = await ask(tools, {
+      adults: 3,
+      check_in_to: LATER,
+      rooms: [
+        { adults: 2, children_ages: [] },
+        { adults: 1, children_ages: [] },
+      ],
+    });
+    expect(result.output).toMatchObject({
+      same_placement: true,
+      departures: [
+        { departure: 'Алматы', check_in: DATE, price: '1 600 USD' },
+        { departure: 'Бишкек', check_in: DATE, price: '1 800 USD' },
+      ],
+      cheaper_departure: 'Алматы',
+      difference: '200 USD',
+    });
+  });
+
+  it('tells a city not answered when the time of the search is out between the rooms of one city', async () => {
+    const now = vi.spyOn(Date, 'now');
+    try {
+      const { tools, searches } = world([
+        {
+          adults: 2,
+          childrenAges: [],
+          room: 'Superior',
+          departure: 'Алматы',
+          tour: ALMATY,
+          price: 1000,
+        },
+        {
+          adults: 1,
+          childrenAges: [],
+          room: 'Superior',
+          departure: 'Алматы',
+          tour: ALMATY,
+          price: 600,
+        },
+      ]);
+      let calls = 0;
+      // The clock jumps past the limit right after the search began.
+      now.mockImplementation(() => (calls++ < 1 ? 1_000_000 : 1_000_000 + 200_000));
+      const result = await ask(tools, {
+        departures: ['Алматы', 'Бишкек'],
+        adults: 3,
+        rooms: [
+          { adults: 2, children_ages: [] },
+          { adults: 1, children_ages: [] },
+        ],
+      });
+      // The second room of the first city is not searched: the limit is checked between the rooms.
+      expect(searches).toHaveLength(1);
+      expect(result.output).toMatchObject({
+        departures: [
+          { departure: 'Алматы', status: 'failed' },
+          { departure: 'Бишкек', status: 'failed' },
+        ],
+      });
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it('asks two different cities, and a hotel or a country; is the last tool', async () => {
