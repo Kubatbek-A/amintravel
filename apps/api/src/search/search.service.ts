@@ -73,6 +73,13 @@ import {
   spanOf,
 } from './search-calendar.js';
 import { heldRanks, townsKey } from './holiday-direction.js';
+import {
+  LATER_PAGES_KEEP,
+  LATER_PAGES_SHARE,
+  type PageLane,
+  type PageLeave,
+  PageTurns,
+} from './search-pages.js';
 import { dropRegularBesideCharter } from './flight-kind.js';
 import {
   compareOffers,
@@ -208,6 +215,11 @@ interface RequestOutcome {
   busy?: boolean;
   /** Asked once more after a timeout or the supplier unavailable (stage 10, part 33). */
   retried?: boolean;
+  /**
+   * The pages of the window as the supplier counts them (stage 10, part 34a): the last read
+   * (`current`) of `total`; absent — it counts none, one page.
+   */
+  pages?: { current: number; total: number };
 }
 
 /**
@@ -259,6 +271,8 @@ interface PlanAsks {
   occasion: DateWindow | undefined;
   hotelIds: Map<SupplierPlan, string[]>;
   deadline: AbortSignal;
+  /** When no later page of a window starts any more (stage 10, part 34a: LATER_PAGES_SHARE). */
+  pagesUntil: number;
 }
 /**
  * The search of tours (spec, section 6): checks the request against the catalogs, picks the
@@ -653,6 +667,7 @@ export class SearchService {
         occasion,
         hotelIds,
         deadline: AbortSignal.timeout(this.deadlineMs),
+        pagesUntil: performance.now() + this.deadlineMs * LATER_PAGES_SHARE,
       };
       const outcomes = await this.#askPlans(first, query, options, asks);
       let found = this.#recordsOf(outcomes, hotelIds, query, rates);
@@ -790,6 +805,8 @@ export class SearchService {
         ...(retried === 0 ? {} : { retried }),
         // The towns of the direction asked of the suppliers (stage 10, part 34a).
         ...(towns.size === 0 ? {} : { towns: [...towns.values()].flat().length }),
+        // The pages of the windows read and left unread, by supplier (stage 10, part 34a).
+        ...(byDays ? { pages: outcomes.map(pagesOf) } : {}),
       },
       'search done',
     );
@@ -1225,6 +1242,7 @@ export class SearchService {
           agencyIds?.then((ids) => ids.get(one.supplier.id)),
           agencyDates,
           asks.byDays,
+          asks.byDays ? { most: asks.concurrency, until: asks.pagesUntil } : undefined,
         );
         const days = own[at]!.days;
         return days === undefined ? outcome : { ...outcome, calendarDays: days.length };
@@ -1294,7 +1312,10 @@ export class SearchService {
    * week is a group of its own) answered, the hotels of the agency's list of its dates apart
    * (`agencyIds`, #askAgency). The AI's search by days (`byDays`, stage 10, part 33): the days
    * between its windows have no departure, a group of the agency's hotels goes over them; a window
-   * that timed out or found the supplier unavailable is asked once more (#again).
+   * that timed out or found the supplier unavailable is asked once more (#again). Stage 10, part
+   * 34a (`paging`): then the later pages of each window (#more, PageTurns) — `paging.most` at a
+   * time, the lowest page first, none started after `paging.until`; the requests of the agency's
+   * hotels of the groups not yet decided are kept from them.
    */
   async #askSupplier(
     plan: SupplierPlan,
@@ -1306,22 +1327,42 @@ export class SearchService {
     agencyIds?: Promise<readonly string[] | undefined>,
     agencyDates?: DateWindow,
     byDays = false,
+    paging?: { most: number; until: number },
   ): Promise<SupplierOutcome> {
+    const groups = agencyGroups(windows, AGENCY_WINDOW_DAYS, byDays);
+    // The requests of the agency's hotels whose group has not decided yet: kept from the later
+    // pages (stage 10, part 34a).
+    let reserved = agencyIds === undefined ? 0 : groups.length;
+    const until = paging?.until ?? 0;
+    const leave = (lower: number): PageLeave => {
+      if (deadline.aborted || performance.now() >= until || spare.left <= LATER_PAGES_KEEP) {
+        return 'stop';
+      }
+      return spare.left - reserved - lower > LATER_PAGES_KEEP ? 'go' : 'wait';
+    };
+    const take = () => {
+      spare.left -= 1;
+    };
+    const turns = paging === undefined ? undefined : new PageTurns(paging.most, leave, take);
     const asked = await Promise.all(
-      agencyGroups(windows, AGENCY_WINDOW_DAYS, byDays).map(async (group) => {
+      groups.map(async (group) => {
         const ranges = group.map((checkIn) => ({ checkIn, nights: query.nights }));
+        // A lane of the later pages of each window, before any answer (stage 10, part 34a).
+        const lanes = ranges.map(() => turns?.lane());
         const first = await Promise.all(
           ranges.map((range) => this.#ask(plan, query, range, spare, deadline, hotelIds)),
         );
         const dates = { from: group[0]!.from, to: group.at(-1)!.to };
         // The repeats (stage 10, part 33) go beside the request of the agency's hotels, not before
         // it: a repeat that waits to the deadline would leave it no time. They take the spare first.
+        // Then the later pages of the window (stage 10, part 34a).
         const repeats = Promise.all(
-          first.map((got, at) =>
-            byDays
-              ? this.#again(plan, query, got, ranges[at]!, spare, deadline, hotelIds)
-              : Promise.resolve(got),
-          ),
+          first.map(async (got, at) => {
+            const answer = byDays
+              ? await this.#again(plan, query, got, ranges[at]!, spare, deadline, hotelIds)
+              : got;
+            return this.#more(plan, query, answer, ranges[at]!, lanes[at], deadline, hotelIds);
+          }),
         );
         const agencyAsked =
           agencyIds === undefined ||
@@ -1337,7 +1378,12 @@ export class SearchService {
                 deadline,
                 agencyIds,
               );
-        const [answers, asked] = await Promise.all([repeats, agencyAsked]);
+        // Decided: its request is no longer kept from the later pages (stage 10, part 34a).
+        const decided = agencyAsked.finally(() => {
+          reserved -= 1;
+          turns?.pump();
+        });
+        const [answers, asked] = await Promise.all([repeats, decided]);
         // A repeat that found a hotel the agency's request asked for as well: its offer stays.
         const priced = new Set(
           answers.flatMap((one) => one.offers.map((offer) => offer.hotelExternalId)),
@@ -1498,6 +1544,57 @@ export class SearchService {
     return { ...again, requests: got.requests + 1, narrowed: got.narrowed, retried: true };
   }
 
+  /**
+   * The later pages of a window of the AI's search by days (stage 10, part 34a: the dialogue of
+   * 26.11 — Kompas had 570 offers of Thailand on 07.01 in 6 pages, the search read the first
+   * hundred): page 2 to the last the supplier counts (`pages`), each when its turn comes (`lane`,
+   * PageTurns: the lowest page of the supplier's windows first), of the range the window was last
+   * asked; a page failed or empty, or no turn — the window keeps what it read. No lane (the panel's
+   * search, that of one hotel) — the first page only.
+   */
+  async #more(
+    plan: SupplierPlan,
+    query: SearchQuery,
+    got: RequestOutcome,
+    range: RequestRange,
+    lane: PageLane | undefined,
+    deadline: AbortSignal,
+    hotelIds?: readonly string[],
+  ): Promise<RequestOutcome> {
+    if (lane === undefined) return got;
+    const total = got.error === undefined ? (got.pages?.total ?? 1) : 1;
+    const asked = got.narrowed ? (narrowRange(range) ?? range) : range;
+    let outcome = got;
+    try {
+      for (let page = 2; page <= total; page += 1) {
+        if (!(await lane.turn())) break;
+        const next = await this.#request(
+          plan,
+          query,
+          asked,
+          deadline,
+          hotelIds,
+          false,
+          false,
+          false,
+          page,
+        );
+        lane.done();
+        outcome = { ...outcome, requests: outcome.requests + 1 };
+        if (next.error !== undefined) break;
+        outcome = {
+          ...outcome,
+          offers: [...outcome.offers, ...next.offers],
+          pages: { current: page, total },
+        };
+        if (next.offers.length === 0) break;
+      }
+    } finally {
+      lane.end();
+    }
+    return outcome;
+  }
+
   async #request(
     plan: SupplierPlan,
     query: SearchQuery,
@@ -1507,7 +1604,13 @@ export class SearchService {
     cheapestOfHotel = false,
     withoutSeats = false,
     byDate = false,
-  ): Promise<{ offers: SupplierOffer[]; error?: SupplierErrorKind; busy?: boolean }> {
+    page = 1,
+  ): Promise<{
+    offers: SupplierOffer[];
+    error?: SupplierErrorKind;
+    busy?: boolean;
+    pages?: { current: number; total: number };
+  }> {
     try {
       const listing = await plan.adapter.searchOffers(
         {
@@ -1525,10 +1628,13 @@ export class SearchService {
           ...(withoutSeats ? { withoutSeats: true } : {}),
           ...(byDate ? { byDate: true } : {}),
         },
-        1,
+        page,
         { signal: deadline },
       );
-      return { offers: listing.items };
+      // The pages the supplier counts (stage 10, part 34a: #more reads the later ones).
+      return listing.pages === undefined
+        ? { offers: listing.items }
+        : { offers: listing.items, pages: listing.pages };
     } catch (error) {
       if (error instanceof SupplierError) {
         // An adapter answers "nothing matches" with no offers; one that throws it is no failure.
@@ -2125,6 +2231,22 @@ function requestsOf(outcome: SupplierOutcome): number {
   return (
     outcome.requests.reduce((sum, request) => sum + request.requests, 0) + outcome.agency.length
   );
+}
+
+/**
+ * The pages of the windows of one supplier read and left unread (stage 10, part 34a: the log of
+ * `search done`): a window that failed read none; one the supplier counts no pages of — one.
+ */
+function pagesOf(outcome: SupplierOutcome): { supplier: string; read: number; unread: number } {
+  let read = 0;
+  let unread = 0;
+  for (const request of outcome.requests) {
+    if (request.error !== undefined && request.pages === undefined) continue;
+    const current = request.pages?.current ?? 1;
+    read += current;
+    unread += Math.max(0, (request.pages?.total ?? current) - current);
+  }
+  return { supplier: outcome.plan.supplier.code, read, unread };
 }
 
 /**
