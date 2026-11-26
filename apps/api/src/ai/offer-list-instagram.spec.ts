@@ -81,7 +81,7 @@ describe('the list of the hotels of Instagram in blocks (stage 10, part 32b)', (
 
     expect(list.text).toBe(
       [
-        'Пхукет из Алматы, 2 взрослых\n✈️ Air Astana, эконом',
+        'Пхукет из Алматы, 2 взрослых\n✈️ Air Astana, эконом\n✅ Во все варианты входит: перелёт, групповой трансфер, страховка',
         [
           '№1 Ramada Phuket Deevana 4★',
           '📍 Пхукет',
@@ -99,7 +99,7 @@ describe('the list of the hotels of Instagram in blocks (stage 10, part 32b)', (
           '💰 2 461 USD',
           '🔗 https://www.booking.com/hotel/th/patong-palm.html',
         ].join('\n'),
-        `✅ Во все варианты входит: перелёт, групповой трансфер, страховка\n${PRICE_LINE}`,
+        PRICE_LINE,
         INSTAGRAM_LIST_QUESTION,
       ].join('\n\n'),
     );

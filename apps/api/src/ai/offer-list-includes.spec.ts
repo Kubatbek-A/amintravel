@@ -45,17 +45,21 @@ const base = {
 };
 
 describe('what the tour of each variant includes, in the list (stage 10, part 32a)', () => {
-  it('writes one line under the list when every variant includes the same, never the lines of a setting', () => {
+  it('writes one line in the head after the airline when every variant includes the same, never the lines of a setting', () => {
     const text = offerListText({
       ...base,
       offers: [offer(), { ...offer(), id: 'other', index: 2 }],
       includes: { kompas: KOMPAS_WORDS, other: KOMPAS_WORDS },
     });
 
-    expect(text.split('\n').slice(-2)).toEqual([
-      '',
+    // Stage 10, part 33: in the head, after the airline and before the prices — not under the list.
+    const lines = text.split('\n');
+    expect(lines[lines.indexOf('✈️ Air Astana') + 1]).toBe(
       '✅ Во все варианты входит: перелёт, групповой трансфер, страховка, экскурсия, проживание',
-    ]);
+    );
+    expect(lines.indexOf(PRICE_LINE)).toBeGreaterThan(lines.indexOf('✈️ Air Astana') + 1);
+    expect(lines.filter((line) => line.startsWith('✅'))).toHaveLength(1);
+    expect(lines.at(-1)).not.toMatch(/^✅/u);
     expect(text).not.toMatch(/В стоимость входит|медицинская страховка|авиаперелёт/u);
     expect(text.split('\n')).toContain('✈️ Air Astana');
   });
@@ -116,10 +120,25 @@ describe('what the tour of each variant includes, in the list (stage 10, part 32
       offers: [offer(), { ...offer(), id: 'suite', index: 2, room: 'Suite' }],
       includes: { kompas: ['перелёт', 'проживание'], suite: ['перелёт', 'проживание'] },
     }).split('\n');
-    expect(variants.at(-1)).toBe('✅ Во все варианты входит: перелёт, проживание');
+    expect(variants[variants.indexOf('✈️ Air Astana') + 1]).toBe(
+      '✅ Во все варианты входит: перелёт, проживание',
+    );
+    expect(variants.at(-1)).not.toMatch(/^✅/u);
+
+    // The dates of a hotel that all include the same (stage 10, part 33): in the head too.
+    const same = offerListText({
+      ...base,
+      kind: 'hotel_dates',
+      offers: [offer(), { ...offer(), id: 'late', index: 2, checkIn: '2027-01-14' }],
+      includes: { kompas: ['перелёт', 'проживание'], late: ['перелёт', 'проживание'] },
+    }).split('\n');
+    expect(same[same.indexOf('✈️ Air Astana') + 1]).toBe(
+      '✅ Во все варианты входит: перелёт, проживание',
+    );
+    expect(same.at(-1)).toBe('№2 14.01 - 6 ночей - 2 400 USD');
   });
 
-  it('writes the airline under the head and what all include before the line of the prices in Instagram', () => {
+  it('writes the airline and what all include in the first block of Instagram, the prices in the last', () => {
     const same = offerList({
       ...base,
       offers: [offer(), { ...offer(), id: 'other', index: 2 }],
@@ -127,11 +146,10 @@ describe('what the tour of each variant includes, in the list (stage 10, part 32
       channel: 'instagram',
     })!;
     const blocks = same.text.split('\n\n');
-    expect(blocks[0]).toBe('Пхукет из Алматы, 2 взрослых\n✈️ Air Astana');
-    expect(blocks.slice(-2)).toEqual([
-      `✅ Во все варианты входит: перелёт, групповой трансфер, страховка, экскурсия, проживание\n${PRICE_LINE}`,
-      INSTAGRAM_LIST_QUESTION,
-    ]);
+    expect(blocks[0]).toBe(
+      'Пхукет из Алматы, 2 взрослых\n✈️ Air Astana\n✅ Во все варианты входит: перелёт, групповой трансфер, страховка, экскурсия, проживание',
+    );
+    expect(blocks.slice(-2)).toEqual([PRICE_LINE, INSTAGRAM_LIST_QUESTION]);
 
     const differ = offerList({
       ...base,
@@ -143,5 +161,21 @@ describe('what the tour of each variant includes, in the list (stage 10, part 32
     expect(differ.text.split('\n\n').slice(-2)).toEqual([PRICE_LINE, INSTAGRAM_LIST_QUESTION]);
     // No time of the flight of the scheduled one.
     expect(differ.text).toContain('📅 07.01, 6 ночей\n🍽 питание на базе завтрака, номер Deluxe\n');
+  });
+
+  it('writes what all include in the head of the variants of a hotel in Instagram too', () => {
+    const list = offerList({
+      ...base,
+      kind: 'variants',
+      offers: [offer(), { ...offer(), id: 'suite', index: 2, room: 'Suite' }],
+      includes: { kompas: ['перелёт', 'проживание'], suite: ['перелёт', 'проживание'] },
+      channel: 'instagram',
+    })!;
+    const head = list.parts![0]!.split('\n\n')[0]!.split('\n');
+
+    expect(head[head.indexOf('✈️ Air Astana') + 1]).toBe(
+      '✅ Во все варианты входит: перелёт, проживание',
+    );
+    expect(list.text.split('\n').at(-1)).not.toMatch(/^✅/u);
   });
 });
