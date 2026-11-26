@@ -9,6 +9,7 @@ import { and, asc, between, desc, eq, getTableColumns, gt, inArray, sql } from '
 import type pg from 'pg';
 import { type Db, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
+import type { TourGroup } from './flight-filter.js';
 import type { TripRank } from './holiday-direction.js';
 import {
   type NewOffer,
@@ -279,6 +280,21 @@ export class SearchStore {
       .from(offers)
       .where(eq(offers.searchId, searchId))
       .orderBy(asc(offers.rank));
+  }
+
+  /**
+   * The tours of a search's offers (stage 10, part 34b: flightsOfGroups — the charters of the whole
+   * search, not of its list): each name of a tour with the mark of a scheduled flight (`raw`), and
+   * the hotels of its offers.
+   */
+  async tourGroups(searchId: string): Promise<TourGroup[]> {
+    const tour = sql<string | null>`${offers.raw}->>'tour'`;
+    const regular = sql<boolean | null>`(${offers.raw}->>'regularFlight')::boolean`;
+    return this.db
+      .select({ tour, regular, hotels: sql<string[]>`array_agg(distinct ${hotelKeyOfOffer})` })
+      .from(offers)
+      .where(eq(offers.searchId, searchId))
+      .groupBy(tour, regular);
   }
 
   /**

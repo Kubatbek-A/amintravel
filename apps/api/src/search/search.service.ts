@@ -82,6 +82,20 @@ import {
 } from './search-pages.js';
 import { dropRegularBesideCharter } from './flight-kind.js';
 import {
+  askedTourIds,
+  charterDatesNear,
+  charterTourIds,
+  detailsFit,
+  type FlightAsk,
+  flightAskOf,
+  flightKey,
+  flightName,
+  flightsOfGroups,
+  freshBlockDates,
+  freshTours,
+  hasCharterDay,
+} from './flight-filter.js';
+import {
   compareOffers,
   dropTwinOffers,
   hotelKeyOf,
@@ -202,6 +216,17 @@ export interface SearchOptions {
    * not «дешевле»; pickByLevels); kept off by a budget of the request and by `cheaper`.
    */
   levels?: boolean;
+  /**
+   * Charters only (stage 10, part 34b: `search_tours.charter_only`): each supplier asked for the
+   * tours of a charter of its night's calendar (`TOURS`), else for a row a hotel and tour; an offer
+   * on a scheduled flight is dropped.
+   */
+  charterOnly?: boolean;
+  /**
+   * The airline the customer named (stage 10, part 34b: `search_tours.airline`, airlineAsked): the
+   * tours whose name names it, their scheduled flights too.
+   */
+  airline?: string | null;
 }
 
 /** What one request to a supplier ended with. */
@@ -239,6 +264,12 @@ interface SupplierOutcome {
   /** The requests of the hotels of the agency's list (stage 10, part 2), one a group at most. */
   agency: AgencyOutcome[];
   /**
+   * The requests of the tours of a charter of the supplier's calendar (stage 10, part 34b), one a
+   * group of windows at most: Kompas gives a hotel's cheapest row only, and its charter dearer than
+   * a scheduled flight of the date is in no page of a window.
+   */
+  charters: AgencyOutcome[];
+  /**
    * The days of departure its calendar gave the AI's search (stage 10, part 33: calendarDays); 0 —
    * none in the dates, asked once as a whole; absent — no calendar to go by, every day.
    */
@@ -273,6 +304,8 @@ interface PlanAsks {
   deadline: AbortSignal;
   /** When no later page of a window starts any more (stage 10, part 34a: LATER_PAGES_SHARE). */
   pagesUntil: number;
+  /** The flight the customer asked for (stage 10, part 34b); none — any. */
+  flight: FlightAsk | undefined;
 }
 /**
  * The search of tours (spec, section 6): checks the request against the catalogs, picks the
@@ -359,6 +392,18 @@ export interface BeforeNewYear {
   nights: number;
 }
 
+/**
+ * What the whole search has of the flights (stage 10, part 34b — the dialogue of 26.11: «в подборке
+ * только регулярные рейсы» of a list of five while the search had charters): the hotels on a
+ * charter; none — the days of the charters of the calendars beside the dates (charterDatesNear);
+ * the flight asked and its hotels.
+ */
+export interface FlightsTold {
+  charterHotels: number;
+  charterDates?: string[];
+  asked?: { name: string; hotels: number };
+}
+
 /** What the AI is told of what its list is made of (stage 10, part 3: AiSearchResults). */
 interface ScopeTold {
   directions?: AiDirection[];
@@ -404,6 +449,8 @@ export type AiSearchResults = SearchResults &
     priceLevels?: Record<string, PriceLevel>;
     candidates?: AiCandidates;
     cheapestOther?: CheapestOther;
+    /** What the whole search has of the flights (stage 10, part 34b); none — not read. */
+    flights?: FlightsTold;
   };
 
 /** A direction of the AI's search as the results give it (stage 10, part 3). */
@@ -465,6 +512,8 @@ export interface NearDatesAsk {
   destination?: string | null;
   /** The requests of the limit left to the search: the flights of its list (stage 10, part 6). */
   reserve?: number;
+  /** The flight asked (stage 10, part 34b): the dates of its tours only. */
+  flight?: FlightAsk;
 }
 
 /**
@@ -573,6 +622,10 @@ export class SearchService {
     // asked of the whole of Thailand, the first page of a day the cheapest hundred hotels of
     // Pattaya and Bangkok): the AI's search asks the suppliers for them; read before the cache,
     // they are a part of its key — the search of the country is not that of the direction.
+    // The flight the customer asked for (stage 10, part 34b): a key of its own.
+    const flight = agencyAsked
+      ? flightAskOf(options.charterOnly === true, options.airline)
+      : undefined;
     const direction =
       agencyAsked && query.resorts.length === 0 ? (options.direction?.trim() ?? '') : '';
     const early =
@@ -594,6 +647,7 @@ export class SearchService {
       agencyAsked,
       occasion ?? newYear,
       townsKey(towns),
+      flightKey(flight),
     );
     const cacheMinutes = await this.settings.get('search.cacheMinutes');
     if (cacheMinutes > 0) {
@@ -668,6 +722,7 @@ export class SearchService {
         hotelIds,
         deadline: AbortSignal.timeout(this.deadlineMs),
         pagesUntil: performance.now() + this.deadlineMs * LATER_PAGES_SHARE,
+        flight,
       };
       const outcomes = await this.#askPlans(first, query, options, asks);
       let found = this.#recordsOf(outcomes, hotelIds, query, rates);
@@ -764,6 +819,15 @@ export class SearchService {
         offers: outcome.agency.reduce((sum, one) => sum + one.offers.length, 0),
         failed: outcome.agency.filter((one) => one.error !== undefined).length,
       }));
+    // The requests of the tours of a charter, in numbers (stage 10, part 34b).
+    const charterLog = outcomes
+      .filter((outcome) => outcome.charters.length > 0)
+      .map((outcome) => ({
+        supplier: outcome.plan.supplier.code,
+        requests: outcome.charters.length,
+        offers: outcome.charters.reduce((sum, one) => sum + one.offers.length, 0),
+        failed: outcome.charters.filter((one) => one.error !== undefined).length,
+      }));
     // The days of departure the calendar gave each supplier, and the windows asked again (stage 10,
     // part 33).
     const calendarLog = outcomes.flatMap((outcome) =>
@@ -805,6 +869,9 @@ export class SearchService {
         ...(retried === 0 ? {} : { retried }),
         // The towns of the direction asked of the suppliers (stage 10, part 34a).
         ...(towns.size === 0 ? {} : { towns: [...towns.values()].flat().length }),
+        // The flight asked, the requests of the charters (stage 10, part 34b).
+        ...(flight === undefined ? {} : { flight: flightKey(flight) }),
+        ...(charterLog.length === 0 ? {} : { charters: charterLog }),
         // The pages of the windows read and left unread, by supplier (stage 10, part 34a).
         ...(byDays ? { pages: outcomes.map(pagesOf) } : {}),
       },
@@ -968,6 +1035,43 @@ export class SearchService {
   }
 
   /**
+   * What the whole search has of the flights (stage 10, part 34b — the dialogue of 26.11: «в
+   * подборке только регулярные рейсы» of a list of five while the search had charters): the hotels
+   * on a charter and of the flight asked (SearchStore.tourGroups, flightsOfGroups); none on a
+   * charter — the days of the charters of the night's calendars of the direction beside the dates
+   * (charterDatesNear, no request). Unread — nothing is told.
+   */
+  async #flightsTold(search: Search, options: SearchOptions): Promise<FlightsTold | undefined> {
+    const flight = flightAskOf(options.charterOnly === true, options.airline);
+    try {
+      const counted = flightsOfGroups(await this.store.tourGroups(search.id), flight);
+      const told: FlightsTold = {
+        charterHotels: counted.charterHotels,
+        ...(flight === undefined
+          ? {}
+          : { asked: { name: flightName(flight), hotels: counted.askedHotels ?? 0 } }),
+      };
+      if (counted.charterHotels > 0) return told;
+      const match = await this.catalog.match(search.query, await this.suppliers.searchable());
+      if (match.kind !== 'matched') return told;
+      const now = new Date();
+      const calendars = await this.#calendarsOf(match.plans);
+      const days = charterDatesNear(
+        [...calendars.values()].flatMap((calendar) => freshBlockDates(calendar, now)),
+        search.query.checkIn,
+        dateIn(SEARCH_TIME_ZONE, now),
+      );
+      return days.length === 0 ? told : { ...told, charterDates: days };
+    } catch (error) {
+      this.logger.warn(
+        { err: error },
+        'the flights of the search were not read: nothing is told of them',
+      );
+      return undefined;
+    }
+  }
+
+  /**
    * The cheapest price of each date of departure near the AI's search `query` (stage 10, part 15:
    * near-dates.ts): ONE request of each supplier that answered the search without a failure
    * (`searched` — its statuses), by date (SAMO `PARTITION_PRICE=128`), over the window of
@@ -1004,6 +1108,7 @@ export class SearchService {
       'near',
       meals.join(','),
       placeKeyOf(ask),
+      flightKey(ask.flight).join(','),
     ].join('|');
     const now = Date.now();
     for (const [old, kept] of this.#nears) {
@@ -1022,6 +1127,12 @@ export class SearchService {
     if (towns === null) return undefined;
     const mealIds =
       meals.length === 0 ? undefined : await this.catalog.mealIdsOfClasses(meals, match.plans);
+    // The flight asked (stage 10, part 34b): the tours of it of the night's calendars.
+    const calendars =
+      ask.flight === undefined
+        ? new Map<string, DepartureCalendar>()
+        : await this.#calendarsOf(match.plans);
+    const readAt = new Date();
     const deadline = AbortSignal.timeout(Math.min(this.deadlineMs, NEAR_DATES_MS));
     const asks: Promise<{ plan: SupplierPlan; offers: SupplierOffer[]; failed: boolean }>[] = [];
     for (const found of match.plans) {
@@ -1039,6 +1150,14 @@ export class SearchService {
         if (ids === undefined || ids.length === 0) continue;
         plan = { ...plan, mealIds: ids };
       }
+      if (ask.flight !== undefined) {
+        // The tours of the flight asked (stage 10, part 34b); none known — a row a date and tour;
+        // known and none of the flight — the supplier has none of it.
+        const tours = freshTours(calendars.get(found.supplier.id), readAt);
+        const ids = tours === undefined ? undefined : askedTourIds(tours, ask.flight);
+        if (ids !== undefined && ids.length === 0) continue;
+        plan = ids === undefined ? { ...plan, byTour: true } : { ...plan, tourIds: ids };
+      }
       spare -= 1;
       asks.push(
         this.#request(plan, query, range, deadline, undefined, false, false, true).then((got) => ({
@@ -1054,6 +1173,8 @@ export class SearchService {
     const sellable: OfferRecord[] = [];
     for (const answer of answers) {
       for (const offer of answer.offers) {
+        // The flight asked (stage 10, part 34b): each row checked by its tour.
+        if (ask.flight !== undefined && !detailsFit(offer.details, ask.flight)) continue;
         const record = toOfferRecord(offer, answer.plan.supplier.id, query, rates);
         if (keepsOffer(offer, record, query, rates)) sellable.push(record);
       }
@@ -1216,16 +1337,40 @@ export class SearchService {
     const ranges = given ?? [query.checkIn];
     const now = new Date();
     const own = searched.map((plan) => {
-      const days =
-        asks.byDays && ranges.length > 0
-          ? calendarDays(spanOf(ranges), calendars.get(plan.supplier.id), now)
+      const calendar = calendars.get(plan.supplier.id);
+      // The tours of the night's calendar (stage 10, part 34b): of the flight asked — the supplier
+      // is asked for them only (`TOURS`); not known — for a row a hotel and tour; known and none of
+      // the flight — the dates once as a whole, a row a hotel and tour (a tour put on sale since the
+      // night is not missed). No flight asked — the tours of a charter beside the windows.
+      const tours = freshTours(calendar, now);
+      const flightTours =
+        asks.flight === undefined || tours === undefined
+          ? undefined
+          : askedTourIds(tours, asks.flight);
+      if (asks.flight !== undefined) {
+        plan.flight = asks.flight;
+        if (flightTours !== undefined && flightTours.length > 0) plan.tourIds = flightTours;
+        else plan.byTour = true;
+      }
+      if (flightTours !== undefined && flightTours.length === 0) {
+        return { windows: [...ranges], days: undefined, charters: undefined };
+      }
+      const charterIds =
+        asks.flight === undefined && asks.byDays && tours !== undefined
+          ? charterTourIds(tours)
           : undefined;
-      if (days === undefined) return { windows, days };
+      const charters =
+        charterIds === undefined
+          ? undefined
+          : { ids: charterIds, dates: freshBlockDates(calendar, now) };
+      const days =
+        asks.byDays && ranges.length > 0 ? calendarDays(spanOf(ranges), calendar, now) : undefined;
+      if (days === undefined) return { windows, days, charters };
       const found = departureWindows(ranges, days, windowDays, most);
       // The calendar knows the dates and has no departure in them: they are asked once as a whole
       // (the windows of an occasion as they are) — a tour put on sale since the night is not missed,
       // and «no offer» of the main supplier, which sends the search to the others, is its own.
-      return { windows: found.length > 0 ? found : [...ranges], days };
+      return { windows: found.length > 0 ? found : [...ranges], days, charters };
     });
     const spare = {
       left: Math.max(0, limit - own.reduce((sum, one) => sum + one.windows.length, 0)),
@@ -1243,6 +1388,7 @@ export class SearchService {
           agencyDates,
           asks.byDays,
           asks.byDays ? { most: asks.concurrency, until: asks.pagesUntil } : undefined,
+          own[at]!.charters,
         );
         const days = own[at]!.days;
         return days === undefined ? outcome : { ...outcome, calendarDays: days.length };
@@ -1263,12 +1409,16 @@ export class SearchService {
     const records: OfferRecord[] = [];
     const kept = new Map<string, number>();
     for (const outcome of outcomes) {
-      // The windows' offers and those of the agency's hotels asked apart (stage 10, part 2) alike.
-      for (const request of [...outcome.requests, ...outcome.agency]) {
+      // The windows' offers and those of the agency's hotels asked apart (stage 10, part 2) alike,
+      // and those of the tours of a charter (part 34b).
+      for (const request of [...outcome.requests, ...outcome.agency, ...outcome.charters]) {
         for (const offer of request.offers) {
           // A supplier may answer a search of one hotel with others too: they are not asked for.
           const own = hotelIds.get(outcome.plan);
           if (own !== undefined && !own.includes(offer.hotelExternalId)) continue;
+          // The flight the customer asked for (stage 10, part 34b): each offer by its tour.
+          const flight = outcome.plan.flight;
+          if (flight !== undefined && !detailsFit(offer.details, flight)) continue;
           const record = toOfferRecord(offer, outcome.plan.supplier.id, query, rates);
           if (!keepsOffer(offer, record, query, rates)) continue;
           records.push(record);
@@ -1328,11 +1478,13 @@ export class SearchService {
     agencyDates?: DateWindow,
     byDays = false,
     paging?: { most: number; until: number },
+    charters?: { ids: readonly string[]; dates: readonly string[] },
   ): Promise<SupplierOutcome> {
     const groups = agencyGroups(windows, AGENCY_WINDOW_DAYS, byDays);
     // The requests of the agency's hotels whose group has not decided yet: kept from the later
-    // pages (stage 10, part 34a).
-    let reserved = agencyIds === undefined ? 0 : groups.length;
+    // pages (stage 10, part 34a); those of the tours of a charter too (part 34b).
+    let reserved =
+      (agencyIds === undefined ? 0 : groups.length) + (charters === undefined ? 0 : groups.length);
     const until = paging?.until ?? 0;
     const leave = (lower: number): PageLeave => {
       if (deadline.aborted || performance.now() >= until || spare.left <= LATER_PAGES_KEEP) {
@@ -1383,7 +1535,30 @@ export class SearchService {
           reserved -= 1;
           turns?.pump();
         });
-        const [answers, asked] = await Promise.all([repeats, decided]);
+        // The tours of a charter of the group (stage 10, part 34b), beside the agency's hotels: when
+        // the calendar has a charter in its dates or tells none of their days; over an occasion — of
+        // the window of its departures only, as the agency's hotels.
+        const outside =
+          agencyDates !== undefined && (dates.to < agencyDates.from || dates.from > agencyDates.to);
+        const chartered =
+          charters === undefined
+            ? Promise.resolve(undefined)
+            : (outside || !hasCharterDay(charters.dates, dates)
+                ? Promise.resolve(undefined)
+                : this.#askCharters(
+                    plan,
+                    query,
+                    { checkIn: dates, nights: query.nights },
+                    first,
+                    spare,
+                    deadline,
+                    charters.ids,
+                  )
+              ).finally(() => {
+                reserved -= 1;
+                turns?.pump();
+              });
+        const [answers, asked, charter] = await Promise.all([repeats, decided, chartered]);
         // A repeat that found a hotel the agency's request asked for as well: its offer stays.
         const priced = new Set(
           answers.flatMap((one) => one.offers.map((offer) => offer.hotelExternalId)),
@@ -1392,13 +1567,14 @@ export class SearchService {
           asked === undefined
             ? undefined
             : { ...asked, offers: asked.offers.filter((o) => !priced.has(o.hotelExternalId)) };
-        return { answers, agency };
+        return { answers, agency, charter };
       }),
     );
     return {
       plan,
       requests: asked.flatMap((one) => one.answers),
       agency: asked.flatMap((one) => (one.agency === undefined ? [] : [one.agency])),
+      charters: asked.flatMap((one) => (one.charter === undefined ? [] : [one.charter])),
     };
   }
 
@@ -1444,6 +1620,36 @@ export class SearchService {
       offers: got.offers.filter((offer) => own.has(offer.hotelExternalId)),
       ...(got.error === undefined ? {} : { error: got.error }),
     };
+  }
+
+  /**
+   * The tours of a charter of one group of windows at one supplier (stage 10, part 34b — the owner,
+   * 2026-11-26: «чартер первым всегда, в том числе когда он дороже регулярного»; Kompas gives a
+   * hotel's cheapest row only): as the agency's hotels — after the windows answered and one of them
+   * with offers, within the limit of requests and a share of the deadline (AGENCY_WAIT_SHARE), the
+   * cheapest row of each hotel of these tours over the dates of the group (`range`). A failure is the
+   * request's own: the search goes on as if it was not asked.
+   */
+  async #askCharters(
+    plan: SupplierPlan,
+    query: SearchQuery,
+    range: RequestRange,
+    windows: readonly RequestOutcome[],
+    spare: { left: number },
+    deadline: AbortSignal,
+    tourIds: readonly string[],
+  ): Promise<AgencyOutcome | undefined> {
+    const answered = windows.some(
+      (window) => window.error === undefined && !window.narrowed && window.offers.length > 0,
+    );
+    if (!answered || spare.left === 0 || deadline.aborted) return undefined;
+    spare.left -= 1;
+    const wait = AbortSignal.any([
+      deadline,
+      AbortSignal.timeout(Math.round(this.deadlineMs * AGENCY_WAIT_SHARE)),
+    ]);
+    const got = await this.#request({ ...plan, tourIds: [...tourIds] }, query, range, wait);
+    return { offers: got.offers, ...(got.error === undefined ? {} : { error: got.error }) };
   }
 
   /**
@@ -1627,6 +1833,11 @@ export class SearchService {
           ...(cheapestOfHotel ? { cheapestOfHotel: true } : {}),
           ...(withoutSeats ? { withoutSeats: true } : {}),
           ...(byDate ? { byDate: true } : {}),
+          // The tours of the flight asked, or a row a hotel and tour (stage 10, part 34b).
+          ...(plan.tourIds === undefined || plan.tourIds.length === 0
+            ? {}
+            : { tourIds: plan.tourIds }),
+          ...(plan.byTour === true ? { byTour: true } : {}),
         },
         page,
         { signal: deadline },
@@ -1681,6 +1892,11 @@ export class SearchService {
             })),
       this.#missingRates(search),
     ]);
+    // What the whole search has of the flights (stage 10, part 34b): of the AI's list only.
+    const flights =
+      options.hotel === undefined && options.forAi === true
+        ? await this.#flightsTold(search, options)
+        : undefined;
     const {
       offers,
       picks,
@@ -1714,6 +1930,7 @@ export class SearchService {
       ...(missing.length > 0 ? { budgetMissingRates: missing } : {}),
       // What the list is made of (stage 10, part 3): the directions to choose, the New Year.
       ...told,
+      ...(flights === undefined ? {} : { flights }),
       ...(picks === undefined ? {} : { picks }),
       ...(agencyNotes === undefined || Object.keys(agencyNotes).length === 0
         ? {}
@@ -2229,7 +2446,9 @@ export class SearchService {
 /** The requests a supplier's outcome sent: its windows, their repeats, the agency's hotels. */
 function requestsOf(outcome: SupplierOutcome): number {
   return (
-    outcome.requests.reduce((sum, request) => sum + request.requests, 0) + outcome.agency.length
+    outcome.requests.reduce((sum, request) => sum + request.requests, 0) +
+    outcome.agency.length +
+    outcome.charters.length
   );
 }
 
