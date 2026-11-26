@@ -128,6 +128,15 @@ describe('the versions of the prompts', () => {
     store.invalidate();
   };
 
+  // Stage 10, part 34c: a new search on a new condition.
+  const run0073 = async () => {
+    const sql = (
+      await readFile(new URL('../drizzle/0073_sales_new_condition.sql', import.meta.url), 'utf8')
+    ).split('--> statement-breakpoint');
+    for (const statement of sql) await pool.query(statement);
+    store.invalidate();
+  };
+
   const versionsOf = async (key: (typeof PROMPT_KEYS)[number]) =>
     (await store.versions(key)).map((row) => ({ version: row.version, active: row.active }));
 
@@ -152,8 +161,8 @@ describe('the versions of the prompts', () => {
           'system.role': 4,
           // Migration 0066 (stage 10, part 27): the sales' tenth.
           // Migration 0069 (stage 10, part 31): the eleventh; 0071 (part 32c): the twelfth; 0072
-          // (part 34b): the thirteenth.
-          'system.sales': 13,
+          // (part 34b): the thirteenth; 0073 (part 34c): the fourteenth.
+          'system.sales': 14,
           // Migration 0068 (stage 10, part 30): Kyrgyz, the handoff and the time.
           'system.handoff': 3,
           'system.style': 4,
@@ -200,8 +209,10 @@ describe('the versions of the prompts', () => {
       { version: 1, active: false },
     ]);
     expect(await versionsOf('system.sales')).toEqual([
+      // Migration 0073 (stage 10, part 34c).
+      { version: 14, active: true },
       // Migration 0072 (stage 10, part 34b).
-      { version: 13, active: true },
+      { version: 13, active: false },
       // Migration 0071 (stage 10, part 32c).
       { version: 12, active: false },
       // Migration 0069 (stage 10, part 31).
@@ -291,6 +302,8 @@ describe('the versions of the prompts', () => {
     expect((await sales()).version).toBe(12);
     await run0072();
     expect((await sales()).version).toBe(13);
+    await run0073();
+    expect((await sales()).version).toBe(14);
   });
 
   it('gives the sales a version that asks the budget before the search over the active text with the old phrase only (migration 0056)', async () => {
@@ -325,8 +338,10 @@ describe('the versions of the prompts', () => {
         .startsWith('\n\nПорядок вопросов и поиска (дополнение к правилам выше).\n'),
     ).toBe(true);
     expect(await versionsOf('system.sales')).toEqual([
+      // Migration 0073 (stage 10, part 34c).
+      { version: 14, active: true },
       // Migration 0072 (stage 10, part 34b).
-      { version: 13, active: true },
+      { version: 13, active: false },
       // Migration 0071 (stage 10, part 32c).
       { version: 12, active: false },
       // Migration 0069 (stage 10, part 31).
@@ -355,7 +370,8 @@ describe('the versions of the prompts', () => {
     await run0069();
     await run0071();
     await run0072();
-    expect(await versionsOf('system.sales')).toHaveLength(13);
+    await run0073();
+    expect(await versionsOf('system.sales')).toHaveLength(14);
     // An administrator's text without the phrase active: left as it is.
     const own = await store.addVersion('system.sales', 'Свои правила продаж.', adminId);
     await run0056();
@@ -425,9 +441,10 @@ describe('the versions of the prompts', () => {
     ]);
 
     // The sales have eleven versions since migration 0069 (stage 10, part 31), twelve since 0071
-    // (part 32c), thirteen since 0072 (part 34b).
+    // (part 32c), thirteen since 0072 (part 34b), fourteen since 0073 (part 34c).
     expect(await versionsOf('system.sales')).toEqual([
-      { version: 15, active: true },
+      { version: 16, active: true },
+      { version: 15, active: false },
       { version: 14, active: false },
       { version: 13, active: false },
       { version: 12, active: false },

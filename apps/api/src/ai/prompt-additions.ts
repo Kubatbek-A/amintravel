@@ -181,6 +181,24 @@ export const SALES_CHARTER_AIRLINE: readonly [string, string] = [
 /** The title of the lines of SALES_CHARTER_AIRLINE added to a text without the line of 0069. */
 export const SALES_CHARTER_AIRLINE_TITLE = 'Чартер и авиакомпания (дополнение к правилам выше).';
 
+/**
+ * The block «Новое условие клиента» migration 0073 adds at the end of the active `system.sales`
+ * (stage 10, part 34c — the dialogue of 26.11, Phu Quoc: «эйр астаной подборку отправьте» was
+ * answered «в прошлой подборке были №4 и №5», «А виндхам гарден есть?» after Air Astana by №1 of
+ * another flight): a new condition is a new search and a new list; the old list only when asked of
+ * its variants; the hotel of the airline of the dialogue; the same variants said. The charter and
+ * the airline asked — the lines of 0072 (SALES_CHARTER_AIRLINE), not repeated. The text of the
+ * migration, word for word (prompt-additions-new-condition.spec.ts).
+ */
+export const SALES_NEW_CONDITION = `Новое условие клиента (дополнение к правилам выше).
+- Клиент назвал новое условие - отель, даты, ночи, состав, питание, звёзды, бюджет, курорт - или просит «другие варианты», «подборку отправьте»: сразу новый поиск с этим условием и прежними остальными (search_tours; отель - find_hotel_tours) и новый список. Чартер и авиакомпания - по правилу выше.
+- Авиакомпанию или чартер, названные раньше в диалоге, передавай и в следующие поиски (airline, charter_only), пока клиент их не снимет.
+- На прежний список ссылайся, только когда клиент спрашивает о его вариантах (номер, «а у первого что входит?»); «в прошлой подборке были №4 и №5» вместо нового поиска не пиши.
+- Клиент спрашивает об отеле («а Wyndham Garden есть?»), а в диалоге названа авиакомпания или чартер - find_hotel_tours с этим отелем, теми же датами и airline или charter_only, даже если отель был в показанной подборке с другим перелётом.
+- find_hotel_tours с перелётом: found - отель есть с этим перелётом, назови цену; found_other_flight - на эти даты отель только с другими авиакомпаниями: скажи прямо («На 09.01 этот отель только с Sunday Airlines»), назови даты из flight_dates с ценой «от» и предложи их или другие отели этой авиакомпании (search_tours с airline); found_other_dates - на даты клиента нет, это ближайшие даты отеля с этим перелётом.
+- list_unchanged или shown_before - новый поиск дал те же варианты, что клиент уже видел: скажи это прямо и назови, сколько их всего (flight_asked_found, иначе сколько вариантов в списке).
+- Авиакомпанию варианта называй так, как в его airline: так она написана в списке клиента.`;
+
 export const SALES_DATES_SHORT: readonly [string, string] = [
   '- Список на одну дату, а в dates есть другие - назови дату списка и одной строкой другие даты из dates с ценой «от».',
   '- Список на одну дату, а в dates есть другие - назови дату списка и 2-3 другие самые дешёвые даты из cheapest_dates с ценой «от».\n- Остальные даты не перечисляй: скажи «есть и другие даты января», а все даты называй, только если клиент попросит.',
