@@ -224,7 +224,8 @@ export interface SearchOptions {
   charterOnly?: boolean;
   /**
    * The airline the customer named (stage 10, part 34b: `search_tours.airline`, airlineAsked): the
-   * tours whose name names it, their scheduled flights too.
+   * tours whose name names it, their scheduled flights too. Stage 10, part 34c: the AI's search of
+   * one hotel too (`find_hotel_tours`) — a row a date and tour, each checked by its tour.
    */
   airline?: string | null;
 }
@@ -622,10 +623,13 @@ export class SearchService {
     // asked of the whole of Thailand, the first page of a day the cheapest hundred hotels of
     // Pattaya and Bangkok): the AI's search asks the suppliers for them; read before the cache,
     // they are a part of its key — the search of the country is not that of the direction.
-    // The flight the customer asked for (stage 10, part 34b): a key of its own.
-    const flight = agencyAsked
-      ? flightAskOf(options.charterOnly === true, options.airline)
-      : undefined;
+    // The flight the customer asked for (stage 10, part 34b): a key of its own. Of the AI's search
+    // of one hotel too (part 34c: «а Wyndham Garden есть?» after Air Astana — the hotel of that
+    // airline, a row a date and tour, not its cheapest row of another flight).
+    const flight =
+      options.forAi === true
+        ? flightAskOf(options.charterOnly === true, options.airline)
+        : undefined;
     const direction =
       agencyAsked && query.resorts.length === 0 ? (options.direction?.trim() ?? '') : '';
     const early =

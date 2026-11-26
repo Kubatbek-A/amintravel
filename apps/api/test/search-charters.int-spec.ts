@@ -357,4 +357,37 @@ describe('the charters and the airline of the AI’s search (stage 10, part 34b)
     expect(asked[0]!.params).toMatchObject({ TOURS: '11', PARTITION_PRICE: '128' });
     expect(near?.rows.map((row) => row.price)).toEqual([1_200]);
   });
+
+  it('asks one hotel a row a date and tour with the airline asked, and keeps its offer of that airline only (stage 10, part 34c)', async () => {
+    // The dialogue of 26.11: «А виндхам гарден есть?» after Air Astana — Kompas gave the hotel's
+    // cheapest row of a date only, on another flight.
+    const query = queryOn(92, 1);
+    kompasFake.reply('SearchTour_PRICES', (params) =>
+      pricesAnswer(params, [
+        REGULAR[0]!,
+        ...(params['PARTITION_PRICE'] === '168' ? [charterOf(params)] : []),
+      ]),
+    );
+    const found = await search(query, {
+      forAi: true,
+      pageSize: 5,
+      hotel: {
+        key: `${ids.kompas}:1001`,
+        at: [{ supplierId: ids.kompas, hotelExternalId: '1001' }],
+      },
+      airline: 'эйр астана',
+    });
+
+    const asked = priceRequests();
+    expect(asked.length).toBeGreaterThan(0);
+    expect(
+      asked.every(
+        (one) => one.params['HOTELS'] === '1001' && one.params['PARTITION_PRICE'] === '168',
+      ),
+    ).toBe(true);
+    expect(found.offers.map((offer) => [offer.hotel, offer.price])).toEqual([
+      ['Kompas Five', 1_200],
+    ]);
+    expect(searchDone()).toMatchObject({ flight: ['airline', 'airastana'] });
+  });
 });

@@ -15,6 +15,7 @@ import { SettingsService } from '../settings/settings.service.js';
 import { SupplierError } from '../suppliers/supplier-error.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
 import type { SupplierOffer } from '../suppliers/travel-supplier.js';
+import { detailsFit, type FlightAsk, flightKey } from './flight-filter.js';
 import { normalizeName } from './search-plan.js';
 import { compareOffers, hotelKeyOf, keepsOffer, toOfferRecord } from './search-results.js';
 import { type OfferRecord, SearchStore, type StoredOffer, toOfferSummary } from './search-store.js';
@@ -47,6 +48,11 @@ export interface HotelVariantsOptions {
    * Stored with the search that runs; a search the cache gives back stays the earlier one's.
    */
   conversationId?: string;
+  /**
+   * The flight the customer asked for (stage 10, part 34c: `get_hotel_variants.airline`): only the
+   * rows of its tours (detailsFit), under a key of their own.
+   */
+  flight?: FlightAsk;
 }
 
 /** The key of the variants of a hotel: one search per supplier, hotel, date, nights and party. */
@@ -59,6 +65,8 @@ export interface HotelVariantsKey {
   nights: number;
   adults: number;
   childrenAges: readonly number[];
+  /** The flight asked (flightKey; stage 10, part 34c); none — the key as before. */
+  flight?: readonly string[];
 }
 
 /**
@@ -110,6 +118,8 @@ export function variantsHash(key: HotelVariantsKey): string {
     key.nights,
     key.adults,
     [...key.childrenAges].sort((a, b) => a - b),
+    // The flight asked (stage 10, part 34c); none — the hash of before.
+    ...(key.flight === undefined || key.flight.length === 0 ? [] : [['flight', ...key.flight]]),
   ]);
   return createHash('sha256').update(canonical).digest('hex');
 }
@@ -211,6 +221,7 @@ export class HotelVariants {
       nights: offer.nights,
       adults: offer.adults,
       childrenAges: offer.childrenAges,
+      ...(options.flight === undefined ? {} : { flight: flightKey(options.flight) }),
     });
     const cacheMinutes = await this.settings.get('search.cacheMinutes');
     if (cacheMinutes > 0) {
@@ -259,6 +270,8 @@ export class HotelVariants {
     const records: OfferRecord[] = [];
     for (const row of rows) {
       if (row.hotelExternalId !== offer.hotelExternalId) continue;
+      // The flight asked (stage 10, part 34c): a row of another tour is no variant of it.
+      if (options.flight !== undefined && !detailsFit(row.details, options.flight)) continue;
       const record = toOfferRecord(row, offer.supplierId, query, rates);
       if (keepsOffer(row, record, query, rates)) records.push(record);
     }

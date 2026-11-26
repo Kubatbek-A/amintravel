@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { SupplierOffer } from '../suppliers/travel-supplier.js';
 import { HotelVariants, uniqueVariants, variantsHash, variantsQuery } from './hotel-variants.js';
 import type { OfferRecord, SearchStore, StoredOffer } from './search-store.js';
 
@@ -42,6 +43,94 @@ const record = (room: string, price: number, extra: Partial<OfferRecord> = {}): 
 });
 
 describe('the variants of a hotel (stage 6, part 5e)', () => {
+  it('keeps the variants of the flight asked only, under a key of their own (stage 10, part 34c)', async () => {
+    const saved: { queryHash: string; offers: OfferRecord[] }[] = [];
+    const store = {
+      findReusable: () => Promise.resolve(undefined),
+      save: (input: { queryHash: string; offers: OfferRecord[] }) => {
+        saved.push(input);
+        return Promise.resolve({ id: `s${saved.length}`, query: {} });
+      },
+    } as unknown as SearchStore;
+    const row = (room: string, price: number, tour: string): SupplierOffer => ({
+      externalId: `0x${room}-${price}`,
+      hotelExternalId: KEY.hotelExternalId,
+      hotelName: 'Wyndham Garden Grandworld Phu Quoc',
+      resortExternalId: '7',
+      resortName: 'Фукуок',
+      category: '****',
+      room,
+      meal: 'BB',
+      checkIn: KEY.checkIn,
+      nights: 7,
+      price,
+      currency: 'USD',
+      hotelAvailability: 'yes',
+      flightThere: 'yes',
+      flightBack: 'yes',
+      stopSale: false,
+      request: {},
+      details: { tour },
+    });
+    const adapter = {
+      capabilities: new Set(['hotelVariants']),
+      listHotelVariants: () =>
+        Promise.resolve({
+          items: [
+            row('DELUXE', 2_569, 'VN: Фукуок из Алматы (BLOCK: Scat)'),
+            row('DELUXE', 2_890, 'VN: Фукуок из Алматы (BLOCK: Air Astana)'),
+            row('SUITE', 3_400, 'VN: Фукуок из Алматы (BLOCK: Air Astana)'),
+          ],
+        }),
+    };
+    const variants = new HotelVariants(
+      store,
+      {
+        findById: () =>
+          Promise.resolve({ id: KEY.supplierId, code: 'kompas', name: 'Kompas', enabled: true }),
+        adapterFor: () => adapter,
+      } as never,
+      { get: (key: string) => Promise.resolve(key === 'search.cacheMinutes' ? 5 : {}) } as never,
+      { info: () => undefined },
+      5_000,
+      { linksFor: () => Promise.resolve(new Map()) },
+    );
+    const offer = {
+      id: 'o-1',
+      supplierId: KEY.supplierId,
+      supplierCode: 'kompas',
+      hotelExternalId: KEY.hotelExternalId,
+      hotelKey: null,
+      externalOfferId: '0x1',
+      checkIn: KEY.checkIn,
+      nights: KEY.nights,
+      adults: KEY.adults,
+      childrenAges: KEY.childrenAges,
+      price: 2_569,
+      currency: 'USD',
+      request: {},
+    } as unknown as StoredOffer;
+    const parent = { query: { departure: 'Алматы', country: 'Вьетнам' } } as never;
+
+    await variants.storedVariants(offer, parent);
+    await variants.storedVariants(offer, parent, {
+      flight: { charter: false, airline: { name: 'Air Astana', keys: ['airastana'] } },
+    });
+
+    expect(saved.map((one) => one.offers.map((record) => [record.room, record.price]))).toEqual([
+      [
+        ['DELUXE', 2_569],
+        ['SUITE', 3_400],
+      ],
+      [
+        ['DELUXE', 2_890],
+        ['SUITE', 3_400],
+      ],
+    ]);
+    expect(saved[1]!.queryHash).not.toBe(saved[0]!.queryHash);
+    expect(variantsHash({ ...KEY, flight: [] })).toBe(variantsHash(KEY));
+  });
+
   it('hashes the key of the variants apart from any request, the ages in any order', () => {
     const hash = variantsHash(KEY);
 
