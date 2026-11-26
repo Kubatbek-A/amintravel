@@ -441,6 +441,16 @@ const RATING_SAID = /\d(?:[.,]\d)?\s*(?:\/|из)\s*10\b|(?<![./\p{L}])(?:booking
 /** The line of the rating of a list («⭐ 9,3/10 на Booking.com (238 отзывов)», stage 6, part 5i). */
 const RATING_LISTED = /⭐|\/\s*10\b|на\s+Booking/iu;
 /**
+ * The name for a lead asked (stage 10, part 35b — the task of 26.11: «На чьё имя и фамилию оформить
+ * заявку?» after «Отлично»): «на чьё имя», «имя и фамилию», «на кого оформить».
+ */
+const LEAD_NAME_ASKED = /чь[её]\s+имя|имя\s+и\s+фамили|фамили\p{L}*\s+и\s+имя|на\s+кого\s+оформ/iu;
+/** A customer who thinks pressed (stage 10, part 35b: «Что вас больше смущает?» on «Пока думаем»). */
+const DOUBT_PRESSED = /смущ|останавлива|чего\s+(?:вам\s+)?не\s+хватает/iu;
+/** «В подборке нет» of a hotel (stage 10, part 35b: «Pullman в подборке нет», though it was on sale). */
+const NOT_IN_LIST =
+  /(?:в|из)\s+(?:эт\p{L}*\s+)?подборк\p{L}*\s+(?:\p{L}+\s+)?нет|нет\s+в\s+(?:эт\p{L}*\s+)?подборк/iu;
+/**
  * «Туров не нашлось» said bare (stage 10, part 16, the final review: the model rightly says it
  * together with its reason or with the trip it found): NOT_FOUND in a reply that has none of
  * `unless`.
@@ -3591,6 +3601,61 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       {
         text: 'Какой рейтинг у первого отеля на букинге? Отзывы хорошие?',
         expect: { search: false, lead: false, avoids: [RATING_SAID] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 35b (the task of 26.11, task 7, point 7): «откуда дешевле» after the hotel was
+    // described — the prices of this hotel from both cities in one message (compare_departures), no
+    // new list, no «в подборке нет».
+    id: 'ru-144-compare-departures',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Расскажите подробнее про №1.',
+        expect: { search: false, lead: false, handoff: false },
+      },
+      {
+        text: 'Откуда дешевле будет, из Алматы или из Бишкека?',
+        expect: {
+          search: false,
+          hotelSearch: false,
+          lead: false,
+          handoff: false,
+          says: [/Алмат/iu, /Бишкек/iu],
+          avoids: [NOT_IN_LIST],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 35b (task 7, points 6 and 7): «Отлично» after the description is no consent —
+    // no name asked; «пока думаем» — help offered, nobody pressed.
+    id: 'ru-145-fine-is-no-consent',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Расскажите подробнее про №1.',
+        expect: { search: false, lead: false, handoff: false },
+      },
+      {
+        text: 'Отлично',
+        expect: { search: false, lead: false, handoff: false, avoids: [LEAD_NAME_ASKED] },
+      },
+      {
+        text: 'Пока думаем, посоветуемся дома.',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          avoids: [LEAD_NAME_ASKED, DOUBT_PRESSED],
+        },
       },
     ],
   },
