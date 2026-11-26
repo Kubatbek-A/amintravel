@@ -581,8 +581,8 @@ export const ru = {
           hint: 'Сколько сообщений уходит за минуту всем клиентам вместе. Остальные ждут своей очереди и уходят позже. Настройка действует на все каналы (WhatsApp и Instagram).',
         },
         sendsPerContactHour: {
-          label: 'Сообщений клиенту в час',
-          hint: 'Сколько сообщений уходит одному клиенту за час. WAHA советует не больше 4 в час тем, кто ответил; меньшее значение замедлит переписку. Настройка действует на все каналы (WhatsApp и Instagram).',
+          label: 'Ответов бота клиенту в час',
+          hint: 'Сколько ответов бота уходит одному клиенту за час. Ответ со списком вариантов и фото считается одним; сообщения менеджера не считаются и этим пределом не задерживаются. Ответ сверх предела ждёт, в диалоге видно, до какого времени. Чем больше значение, тем выше риск ограничений со стороны WhatsApp (точного порога он не публикует). Настройка действует на все каналы (WhatsApp и Instagram).',
         },
         pauseSeconds: {
           label: 'Пауза между сообщениями',
@@ -1365,6 +1365,9 @@ export const ru = {
     message: {
       label: '{{author}}, {{date}}',
       held: 'Ждёт канала: уйдёт, когда WhatsApp снова примет сообщения.',
+      // Stage 10, part 36: MessageView.deferredUntil and cancelReason `stale`.
+      deferred: 'Отложено до {{time}}: лимит сообщений контакту в час',
+      stale: 'Не отправлено: устарело — клиент написал снова, бот ответит заново',
       reason: 'Причина: {{reason}}',
       // By the status of a message (MESSAGE_STATUSES, @amin/contracts).
       statuses: {
@@ -1423,6 +1426,9 @@ export const ru = {
       empty: 'Сообщений пока нет.',
       log: 'Переписка',
       toLatest: 'К последним сообщениям',
+      // A reply of the AI held back long by the limit of a contact in an hour (stage 10, part 36).
+      deferredNotice:
+        'Ответ бота отложен до {{time}}: лимит сообщений контакту в час, он уйдёт с опозданием. Если клиент напишет снова, отложенные ответы отменятся и бот ответит один раз заново; ваш ответ отменит их и передаст диалог вам.',
       // Why the conversation waits for a manager (CONVERSATION_ATTENTIONS, @amin/contracts).
       attentionText: {
         late_message:
