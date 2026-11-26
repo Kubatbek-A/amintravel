@@ -759,6 +759,31 @@ describe('the AI’s search by the days of the calendar, a day asked again (stag
     expect(firstDayOf(down)).toHaveLength(2);
   }, 20_000);
 
+  it('asks the agency’s hotels beside the repeat of a day, not after it: a repeat running to the deadline leaves them time', async () => {
+    // A request has 3 s, the search 5 s: the first day takes 3.5 s twice — its repeat (from the
+    // third second) would run to the deadline, the agency's hotels of the week go at the third second.
+    await db
+      .insert(settings)
+      .values({ key: 'search.supplierTimeoutSeconds', value: 3 })
+      .onConflictDoUpdate({ target: settings.key, set: { value: 3 } });
+    app.get(SettingsService).invalidate();
+    try {
+      const query = queryOn(170, 3);
+      failFirstDay(query, 2, (params) => ({ ...kompasAnswer(params), delayMs: 3_500 }));
+      const found = await search(query);
+
+      const agency = priceRequests(kompasFake).filter((one) => one.params['HOTELS'] !== undefined);
+      expect(agency).toHaveLength(1);
+      expect(firstDayOf(query).filter((one) => one.params['HOTELS'] === undefined)).toHaveLength(2);
+      expect(found.partial).toBe(true);
+      expect(searchDone()).toMatchObject({ retried: 1 });
+      expect(JSON.stringify(found)).toContain('Kompas Calendar Palace');
+    } finally {
+      await db.delete(settings).where(eq(settings.key, 'search.supplierTimeoutSeconds'));
+      app.get(SettingsService).invalidate();
+    }
+  }, 20_000);
+
   it('leaves the search partial when the repeat fails too, asking no third time; the panel asks none', async () => {
     const query = queryOn(160, 3);
     failFirstDay(query, 5, () => ({ status: 503 }));
@@ -1128,7 +1153,10 @@ const RETRIED_ERRORS: ReadonlySet<SupplierErrorKind> = new Set(['timeout', 'unav
     const ranges = given ?? [query.checkIn];
     const now = new Date();
     const own = searched.map((plan) => {
-      const days = calendarDays(spanOf(ranges), calendars.get(plan.supplier.id), now);
+      const days =
+        asks.byDays && ranges.length > 0
+          ? calendarDays(spanOf(ranges), calendars.get(plan.supplier.id), now)
+          : undefined;
       if (days === undefined) return { windows, days };
       const found = departureWindows(ranges, days, windowDays, most);
       // The calendar knows the dates and has no departure in them: they are asked once as a whole
@@ -1183,6 +1211,22 @@ const RETRIED_ERRORS: ReadonlySet<SupplierErrorKind> = new Set(['timeout', 'unav
             this.#ask(plan, query, { checkIn, nights: query.nights }, spare, deadline, hotelIds),
           ),
         );
+        const dates = { from: group[0]!.from, to: group.at(-1)!.to };
+        const agency =
+          agencyIds === undefined ||
+          (agencyDates !== undefined &&
+            (dates.to < agencyDates.from || dates.from > agencyDates.to))
+            ? undefined
+            : await this.#askAgency(
+                plan,
+                query,
+                { checkIn: dates, nights: query.nights },
+                answers,
+                spare,
+                deadline,
+                agencyIds,
+              );
+        return { answers, agency };
 ```
 
 Стало:
@@ -1190,7 +1234,7 @@ const RETRIED_ERRORS: ReadonlySet<SupplierErrorKind> = new Set(['timeout', 'unav
 ```ts
    * (`agencyIds`, #askAgency). The AI's search by days (`byDays`, stage 10, part 33): the days
    * between its windows have no departure, a group of the agency's hotels goes over them; a window
-   * that timed out or found the supplier unavailable is asked once more (#ask).
+   * that timed out or found the supplier unavailable is asked once more (#again).
    */
   async #askSupplier(
     plan: SupplierPlan,
@@ -1205,19 +1249,44 @@ const RETRIED_ERRORS: ReadonlySet<SupplierErrorKind> = new Set(['timeout', 'unav
   ): Promise<SupplierOutcome> {
     const asked = await Promise.all(
       agencyGroups(windows, AGENCY_WINDOW_DAYS, byDays).map(async (group) => {
-        const answers = await Promise.all(
-          group.map((checkIn) =>
-            this.#ask(
-              plan,
-              query,
-              { checkIn, nights: query.nights },
-              spare,
-              deadline,
-              hotelIds,
-              byDays,
-            ),
+        const ranges = group.map((checkIn) => ({ checkIn, nights: query.nights }));
+        const first = await Promise.all(
+          ranges.map((range) => this.#ask(plan, query, range, spare, deadline, hotelIds)),
+        );
+        const dates = { from: group[0]!.from, to: group.at(-1)!.to };
+        // The repeats (stage 10, part 33) go beside the request of the agency's hotels, not before
+        // it: a repeat that waits to the deadline would leave it no time. They take the spare first.
+        const repeats = Promise.all(
+          first.map((got, at) =>
+            byDays
+              ? this.#again(plan, query, got, ranges[at]!, spare, deadline, hotelIds)
+              : Promise.resolve(got),
           ),
         );
+        const agencyAsked =
+          agencyIds === undefined ||
+          (agencyDates !== undefined &&
+            (dates.to < agencyDates.from || dates.from > agencyDates.to))
+            ? Promise.resolve(undefined)
+            : this.#askAgency(
+                plan,
+                query,
+                { checkIn: dates, nights: query.nights },
+                first,
+                spare,
+                deadline,
+                agencyIds,
+              );
+        const [answers, asked] = await Promise.all([repeats, agencyAsked]);
+        // A repeat that found a hotel the agency's request asked for as well: its offer stays.
+        const priced = new Set(
+          answers.flatMap((one) => one.offers.map((offer) => offer.hotelExternalId)),
+        );
+        const agency =
+          asked === undefined
+            ? undefined
+            : { ...asked, offers: asked.offers.filter((o) => !priced.has(o.hotelExternalId)) };
+        return { answers, agency };
 ```
 
 #### Правка `apps/api/src/search/search.service.ts`
@@ -1263,26 +1332,6 @@ const RETRIED_ERRORS: ReadonlySet<SupplierErrorKind> = new Set(['timeout', 'unav
 Было:
 
 ```ts
-  /**
-   * One window at one supplier: the first page of its offers. A range refused as too wide is
-   * asked once more, narrower, if the limit of requests has room left; any other failure is the
-   * window's outcome.
-   */
-  async #ask(
-    plan: SupplierPlan,
-    query: SearchQuery,
-    range: RequestRange,
-    spare: { left: number },
-    deadline: AbortSignal,
-    hotelIds?: readonly string[],
-  ): Promise<RequestOutcome> {
-    const first = await this.#request(plan, query, range, deadline, hotelIds);
-    if (first.error !== 'narrow_range') return { ...first, requests: 1, narrowed: false };
-    const narrower = narrowRange(range);
-    if (narrower === undefined || spare.left === 0)
-      return { ...first, requests: 1, narrowed: false };
-    spare.left -= 1;
-    const second = await this.#request(plan, query, narrower, deadline, hotelIds);
     return { ...second, requests: 2, narrowed: true };
   }
 ```
@@ -1290,48 +1339,36 @@ const RETRIED_ERRORS: ReadonlySet<SupplierErrorKind> = new Set(['timeout', 'unav
 Стало:
 
 ```ts
+    return { ...second, requests: 2, narrowed: true };
+  }
+
   /**
-   * One window at one supplier: the first page of its offers. A range refused as too wide is
-   * asked once more, narrower, if the limit of requests has room left; with `again` (the AI's search
-   * by days, stage 10, part 33) a request that timed out or found the supplier unavailable
-   * (RETRIED_ERRORS) is asked once more too, while the limit has room and the search has time; any
-   * other failure, or the same twice, is the window's outcome.
+   * A window of the AI's search by days that timed out or found the supplier unavailable
+   * (RETRIED_ERRORS), asked once more (stage 10, part 33), the range it was last asked (the narrower
+   * one after a narrow_range), while the limit has room and the search has time; any other failure,
+   * or the same twice, is the window's outcome.
    */
-  async #ask(
+  async #again(
     plan: SupplierPlan,
     query: SearchQuery,
+    got: RequestOutcome,
     range: RequestRange,
     spare: { left: number },
     deadline: AbortSignal,
     hotelIds?: readonly string[],
-    again = false,
   ): Promise<RequestOutcome> {
-    let asked = range;
-    let got = await this.#request(plan, query, asked, deadline, hotelIds);
-    let requests = 1;
-    let narrowed = false;
-    if (got.error === 'narrow_range') {
-      const narrower = narrowRange(range);
-      if (narrower !== undefined && spare.left > 0) {
-        spare.left -= 1;
-        asked = narrower;
-        got = await this.#request(plan, query, asked, deadline, hotelIds);
-        requests += 1;
-        narrowed = true;
-      }
-    }
     if (
-      again &&
-      got.error !== undefined &&
-      RETRIED_ERRORS.has(got.error) &&
-      spare.left > 0 &&
-      !deadline.aborted
+      got.error === undefined ||
+      !RETRIED_ERRORS.has(got.error) ||
+      spare.left === 0 ||
+      deadline.aborted
     ) {
-      spare.left -= 1;
-      got = await this.#request(plan, query, asked, deadline, hotelIds);
-      return { ...got, requests: requests + 1, narrowed, retried: true };
+      return got;
     }
-    return { ...got, requests, narrowed };
+    spare.left -= 1;
+    const asked = got.narrowed ? (narrowRange(range) ?? range) : range;
+    const again = await this.#request(plan, query, asked, deadline, hotelIds);
+    return { ...again, requests: got.requests + 1, narrowed: got.narrowed, retried: true };
   }
 ```
 
@@ -1363,7 +1400,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ### Task 3: Строка «Во все варианты входит» — в шапке списка во всех видах и каналах
 
 **Files:**
-- Modify: `apps/api/src/ai/offer-list.ts`, `apps/api/src/ai/list-includes.ts` (описание), `apps/api/src/ai/offer-list-includes.spec.ts`, `apps/api/src/ai/offer-list-instagram.spec.ts`
+- Modify: `apps/api/src/ai/offer-list.ts`, `apps/api/src/ai/list-includes.ts` (описание), `apps/api/src/ai/offer-list-includes.spec.ts`, `apps/api/src/ai/offer-list-instagram.spec.ts`, `apps/api/src/ai/eval/eval-scenarios.ts` (комментарий)
 
 - [ ] **Step 1: Тесты**
 
@@ -1533,6 +1570,71 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ```ts
         PRICE_LINE,
+```
+
+#### Правка `apps/api/src/ai/eval/eval-scenarios.ts`
+
+Было:
+
+```ts
+    // line under the list for all; «что входит?» by it.
+```
+
+Стало:
+
+```ts
+    // line in the head, after the airline, for all (stage 10, part 33); «что входит?» by it.
+```
+
+#### Правка `apps/api/src/ai/offer-list-includes.spec.ts`
+
+Было:
+
+```ts
+  it('writes what all include in the head of the variants of a hotel in Instagram too', () => {
+```
+
+Стало:
+
+```ts
+  it('keeps the head with the first block when the head is long: no part of the head alone', () => {
+    const big = offer({
+      id: 'big',
+      hotelName: 'Ж'.repeat(60),
+      room: 'Д'.repeat(60),
+      meal: 'Ф'.repeat(60),
+    });
+    const list = offerList({
+      ...base,
+      offers: [big, { ...offer(), id: 'other', index: 2 }],
+      links: new Map([['big', `https://www.booking.com/hotel/th/${'a'.repeat(190)}.html`]]),
+      ratings: new Map([['big', { score: 8.1, reviews: 1200 }]]),
+      includes: { big: KOMPAS_WORDS, other: KOMPAS_WORDS },
+      channel: 'instagram',
+    })!;
+
+    expect(Buffer.byteLength(list.text.split('\n\n')[1]!, 'utf8')).toBeGreaterThan(650);
+    expect(list.parts![0]).toMatch(/^Пхукет из Алматы[\s\S]*✅ Во все варианты входит[\s\S]*№1 /u);
+    for (const part of list.parts!) {
+      expect(Buffer.byteLength(part, 'utf8')).toBeLessThanOrEqual(950);
+    }
+
+    // The head and the first block together over a part: the head goes first alone, no part over it.
+    const huge = offerList({
+      ...base,
+      offers: [big, { ...offer(), id: 'other', index: 2 }],
+      links: new Map([['big', `https://www.booking.com/hotel/th/${'a'.repeat(400)}.html`]]),
+      ratings: new Map([['big', { score: 8.1, reviews: 1200 }]]),
+      includes: { big: KOMPAS_WORDS, other: KOMPAS_WORDS },
+      channel: 'instagram',
+    })!;
+    expect(huge.parts![0]).not.toContain('№1 ');
+    for (const part of huge.parts!) {
+      expect(Buffer.byteLength(part, 'utf8')).toBeLessThanOrEqual(950);
+    }
+  });
+
+  it('writes what all include in the head of the variants of a hotel in Instagram too', () => {
 ```
 
 - [ ] **Step 2: Тесты падают**

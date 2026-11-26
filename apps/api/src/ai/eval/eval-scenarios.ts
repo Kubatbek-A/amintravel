@@ -3312,7 +3312,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
   },
   {
     // Stage 10, part 32a (the task of 25.11, B): what the block tour includes, by its package — one
-    // line under the list for all; «что входит?» by it.
+    // line in the head, after the airline, for all (stage 10, part 33); «что входит?» by it.
     id: 'ru-133-list-includes',
     language: 'ru',
     supply: 'found',

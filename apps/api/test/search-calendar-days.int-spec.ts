@@ -370,6 +370,31 @@ describe('the AI’s search by the days of the calendar, a day asked again (stag
     expect(firstDayOf(down)).toHaveLength(2);
   }, 20_000);
 
+  it('asks the agency’s hotels beside the repeat of a day, not after it: a repeat running to the deadline leaves them time', async () => {
+    // A request has 3 s, the search 5 s: the first day takes 3.5 s twice — its repeat (from the
+    // third second) would run to the deadline, the agency's hotels of the week go at the third second.
+    await db
+      .insert(settings)
+      .values({ key: 'search.supplierTimeoutSeconds', value: 3 })
+      .onConflictDoUpdate({ target: settings.key, set: { value: 3 } });
+    app.get(SettingsService).invalidate();
+    try {
+      const query = queryOn(170, 3);
+      failFirstDay(query, 2, (params) => ({ ...kompasAnswer(params), delayMs: 3_500 }));
+      const found = await search(query);
+
+      const agency = priceRequests(kompasFake).filter((one) => one.params['HOTELS'] !== undefined);
+      expect(agency).toHaveLength(1);
+      expect(firstDayOf(query).filter((one) => one.params['HOTELS'] === undefined)).toHaveLength(2);
+      expect(found.partial).toBe(true);
+      expect(searchDone()).toMatchObject({ retried: 1 });
+      expect(JSON.stringify(found)).toContain('Kompas Calendar Palace');
+    } finally {
+      await db.delete(settings).where(eq(settings.key, 'search.supplierTimeoutSeconds'));
+      app.get(SettingsService).invalidate();
+    }
+  }, 20_000);
+
   it('leaves the search partial when the repeat fails too, asking no third time; the panel asks none', async () => {
     const query = queryOn(160, 3);
     failFirstDay(query, 5, () => ({ status: 503 }));

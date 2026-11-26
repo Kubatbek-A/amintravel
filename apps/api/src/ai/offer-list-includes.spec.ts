@@ -163,6 +163,43 @@ describe('what the tour of each variant includes, in the list (stage 10, part 32
     expect(differ.text).toContain('📅 07.01, 6 ночей\n🍽 питание на базе завтрака, номер Deluxe\n');
   });
 
+  it('keeps the head with the first block when the head is long: no part of the head alone', () => {
+    const big = offer({
+      id: 'big',
+      hotelName: 'Ж'.repeat(60),
+      room: 'Д'.repeat(60),
+      meal: 'Ф'.repeat(60),
+    });
+    const list = offerList({
+      ...base,
+      offers: [big, { ...offer(), id: 'other', index: 2 }],
+      links: new Map([['big', `https://www.booking.com/hotel/th/${'a'.repeat(190)}.html`]]),
+      ratings: new Map([['big', { score: 8.1, reviews: 1200 }]]),
+      includes: { big: KOMPAS_WORDS, other: KOMPAS_WORDS },
+      channel: 'instagram',
+    })!;
+
+    expect(Buffer.byteLength(list.text.split('\n\n')[1]!, 'utf8')).toBeGreaterThan(650);
+    expect(list.parts![0]).toMatch(/^Пхукет из Алматы[\s\S]*✅ Во все варианты входит[\s\S]*№1 /u);
+    for (const part of list.parts!) {
+      expect(Buffer.byteLength(part, 'utf8')).toBeLessThanOrEqual(950);
+    }
+
+    // The head and the first block together over a part: the head goes first alone, no part over it.
+    const huge = offerList({
+      ...base,
+      offers: [big, { ...offer(), id: 'other', index: 2 }],
+      links: new Map([['big', `https://www.booking.com/hotel/th/${'a'.repeat(400)}.html`]]),
+      ratings: new Map([['big', { score: 8.1, reviews: 1200 }]]),
+      includes: { big: KOMPAS_WORDS, other: KOMPAS_WORDS },
+      channel: 'instagram',
+    })!;
+    expect(huge.parts![0]).not.toContain('№1 ');
+    for (const part of huge.parts!) {
+      expect(Buffer.byteLength(part, 'utf8')).toBeLessThanOrEqual(950);
+    }
+  });
+
   it('writes what all include in the head of the variants of a hotel in Instagram too', () => {
     const list = offerList({
       ...base,

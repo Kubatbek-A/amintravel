@@ -1157,7 +1157,10 @@ export class SearchService {
     const ranges = given ?? [query.checkIn];
     const now = new Date();
     const own = searched.map((plan) => {
-      const days = calendarDays(spanOf(ranges), calendars.get(plan.supplier.id), now);
+      const days =
+        asks.byDays && ranges.length > 0
+          ? calendarDays(spanOf(ranges), calendars.get(plan.supplier.id), now)
+          : undefined;
       if (days === undefined) return { windows, days };
       const found = departureWindows(ranges, days, windowDays, most);
       // The calendar knows the dates and has no departure in them: they are asked once as a whole
@@ -1249,7 +1252,7 @@ export class SearchService {
    * week is a group of its own) answered, the hotels of the agency's list of its dates apart
    * (`agencyIds`, #askAgency). The AI's search by days (`byDays`, stage 10, part 33): the days
    * between its windows have no departure, a group of the agency's hotels goes over them; a window
-   * that timed out or found the supplier unavailable is asked once more (#ask).
+   * that timed out or found the supplier unavailable is asked once more (#again).
    */
   async #askSupplier(
     plan: SupplierPlan,
@@ -1264,34 +1267,43 @@ export class SearchService {
   ): Promise<SupplierOutcome> {
     const asked = await Promise.all(
       agencyGroups(windows, AGENCY_WINDOW_DAYS, byDays).map(async (group) => {
-        const answers = await Promise.all(
-          group.map((checkIn) =>
-            this.#ask(
-              plan,
-              query,
-              { checkIn, nights: query.nights },
-              spare,
-              deadline,
-              hotelIds,
-              byDays,
-            ),
-          ),
+        const ranges = group.map((checkIn) => ({ checkIn, nights: query.nights }));
+        const first = await Promise.all(
+          ranges.map((range) => this.#ask(plan, query, range, spare, deadline, hotelIds)),
         );
         const dates = { from: group[0]!.from, to: group.at(-1)!.to };
-        const agency =
+        // The repeats (stage 10, part 33) go beside the request of the agency's hotels, not before
+        // it: a repeat that waits to the deadline would leave it no time. They take the spare first.
+        const repeats = Promise.all(
+          first.map((got, at) =>
+            byDays
+              ? this.#again(plan, query, got, ranges[at]!, spare, deadline, hotelIds)
+              : Promise.resolve(got),
+          ),
+        );
+        const agencyAsked =
           agencyIds === undefined ||
           (agencyDates !== undefined &&
             (dates.to < agencyDates.from || dates.from > agencyDates.to))
-            ? undefined
-            : await this.#askAgency(
+            ? Promise.resolve(undefined)
+            : this.#askAgency(
                 plan,
                 query,
                 { checkIn: dates, nights: query.nights },
-                answers,
+                first,
                 spare,
                 deadline,
                 agencyIds,
               );
+        const [answers, asked] = await Promise.all([repeats, agencyAsked]);
+        // A repeat that found a hotel the agency's request asked for as well: its offer stays.
+        const priced = new Set(
+          answers.flatMap((one) => one.offers.map((offer) => offer.hotelExternalId)),
+        );
+        const agency =
+          asked === undefined
+            ? undefined
+            : { ...asked, offers: asked.offers.filter((o) => !priced.has(o.hotelExternalId)) };
         return { answers, agency };
       }),
     );
@@ -1394,10 +1406,8 @@ export class SearchService {
 
   /**
    * One window at one supplier: the first page of its offers. A range refused as too wide is
-   * asked once more, narrower, if the limit of requests has room left; with `again` (the AI's search
-   * by days, stage 10, part 33) a request that timed out or found the supplier unavailable
-   * (RETRIED_ERRORS) is asked once more too, while the limit has room and the search has time; any
-   * other failure, or the same twice, is the window's outcome.
+   * asked once more, narrower, if the limit of requests has room left; any other failure is the
+   * window's outcome.
    */
   async #ask(
     plan: SupplierPlan,
@@ -1406,34 +1416,44 @@ export class SearchService {
     spare: { left: number },
     deadline: AbortSignal,
     hotelIds?: readonly string[],
-    again = false,
   ): Promise<RequestOutcome> {
-    let asked = range;
-    let got = await this.#request(plan, query, asked, deadline, hotelIds);
-    let requests = 1;
-    let narrowed = false;
-    if (got.error === 'narrow_range') {
-      const narrower = narrowRange(range);
-      if (narrower !== undefined && spare.left > 0) {
-        spare.left -= 1;
-        asked = narrower;
-        got = await this.#request(plan, query, asked, deadline, hotelIds);
-        requests += 1;
-        narrowed = true;
-      }
-    }
+    const first = await this.#request(plan, query, range, deadline, hotelIds);
+    if (first.error !== 'narrow_range') return { ...first, requests: 1, narrowed: false };
+    const narrower = narrowRange(range);
+    if (narrower === undefined || spare.left === 0)
+      return { ...first, requests: 1, narrowed: false };
+    spare.left -= 1;
+    const second = await this.#request(plan, query, narrower, deadline, hotelIds);
+    return { ...second, requests: 2, narrowed: true };
+  }
+
+  /**
+   * A window of the AI's search by days that timed out or found the supplier unavailable
+   * (RETRIED_ERRORS), asked once more (stage 10, part 33), the range it was last asked (the narrower
+   * one after a narrow_range), while the limit has room and the search has time; any other failure,
+   * or the same twice, is the window's outcome.
+   */
+  async #again(
+    plan: SupplierPlan,
+    query: SearchQuery,
+    got: RequestOutcome,
+    range: RequestRange,
+    spare: { left: number },
+    deadline: AbortSignal,
+    hotelIds?: readonly string[],
+  ): Promise<RequestOutcome> {
     if (
-      again &&
-      got.error !== undefined &&
-      RETRIED_ERRORS.has(got.error) &&
-      spare.left > 0 &&
-      !deadline.aborted
+      got.error === undefined ||
+      !RETRIED_ERRORS.has(got.error) ||
+      spare.left === 0 ||
+      deadline.aborted
     ) {
-      spare.left -= 1;
-      got = await this.#request(plan, query, asked, deadline, hotelIds);
-      return { ...got, requests: requests + 1, narrowed, retried: true };
+      return got;
     }
-    return { ...got, requests, narrowed };
+    spare.left -= 1;
+    const asked = got.narrowed ? (narrowRange(range) ?? range) : range;
+    const again = await this.#request(plan, query, asked, deadline, hotelIds);
+    return { ...again, requests: got.requests + 1, narrowed: got.narrowed, retried: true };
   }
 
   async #request(
