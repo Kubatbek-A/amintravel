@@ -1,7 +1,14 @@
 import { screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatTime } from '../format.js';
-import { AT, conversation, ID, message, signedIn, withConversation } from '../test/conversations.js';
+import {
+  AT,
+  conversation,
+  ID,
+  message,
+  signedIn,
+  withConversation,
+} from '../test/conversations.js';
 import { renderApp } from '../test/render-app.js';
 
 const later = (minutes: number) => new Date(Date.parse(AT) + minutes * 60_000).toISOString();
@@ -73,7 +80,9 @@ describe('a message that waits for the limit of a contact in an hour', () => {
 
     const [stale, short] = await screen.findAllByRole('article');
     expect(
-      within(stale!).getByText('Не отправлено: устарело — клиент написал снова, бот ответит заново'),
+      within(stale!).getByText(
+        'Не отправлено: устарело — клиент написал снова, бот ответит заново',
+      ),
     ).toBeInTheDocument();
     expect(
       within(short!).getByText(

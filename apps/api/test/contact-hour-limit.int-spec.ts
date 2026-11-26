@@ -97,7 +97,10 @@ describe('the limit of messages to a contact in an hour (stage 10, part 36)', ()
    * times, latest first.
    */
   const goneOut = async (conversationId: string, count: number, author: 'ai' | 'manager') => {
-    const times = Array.from({ length: count }, (_, at) => new Date(Date.now() - (2 + at) * MINUTE));
+    const times = Array.from(
+      { length: count },
+      (_, at) => new Date(Date.now() - (2 + at) * MINUTE),
+    );
     await db.insert(messages).values(
       times.map((occurredAt) => ({
         conversationId,
