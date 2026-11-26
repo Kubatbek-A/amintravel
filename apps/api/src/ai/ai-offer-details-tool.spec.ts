@@ -911,3 +911,21 @@ describe('the tool get_offer_details: a tour that lands in another city (stage 1
     expect(result.output['includes']).not.toMatch(PROMISED_TRANSFER);
   });
 });
+
+describe('the airline of the offer by its flights (stage 10, part 34c)', () => {
+  it('names the airline of the flights of a charter whose tour names another, as the list does', async () => {
+    // The dialogue of 26.11: the tour «BLOCK: Scat», the flights VSV of Sunday Airlines.
+    const scat = { ...OFFER, raw: { ...OFFER.raw, tour: 'VN: Фукуок из Алматы (BLOCK: Scat)' } };
+    const sunday: OfferContentsResponse = {
+      ...BLOCK,
+      there: BLOCK.there!.map((leg) => ({ ...leg, number: 'VSV5316', airline: 'SUNDAY AIRLINES' })),
+    };
+
+    const charter = await details(toolsWith({ status: 'none' }, scat, undefined, sunday).tools);
+    // A scheduled flight keeps the airline its tour names: its flights may be the supplier's stand-ins.
+    const regular = await details(toolsWith({ status: 'none' }, OFFER, undefined, sunday).tools);
+
+    expect(charter.output['airline']).toBe('Sunday Airlines');
+    expect(regular.output['airline']).toBe('Flydubai');
+  });
+});

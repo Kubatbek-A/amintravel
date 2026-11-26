@@ -30,7 +30,8 @@ export interface FlightAsk {
  * The airlines of the agency's directions as the tours name them (`keys`) and as the customer says
  * them (`stems`: the beginnings of its words, lower case, without spaces — «эйр астаной» is
  * «эйрастаной»). SCAT flies its charters as Sunday Airlines (the dialogue of 26.11: the tour «BLOCK:
- * Scat», the flights VSV of Sunday Airlines): one carrier for the customer.
+ * Scat», the flights VSV of Sunday Airlines): one carrier for the customer, named as its flights are
+ * (stage 10, part 34c: the list and the model say «Sunday Airlines»).
  */
 const AIRLINES: readonly { name: string; keys: readonly string[]; stems: readonly string[] }[] = [
   {
@@ -38,7 +39,11 @@ const AIRLINES: readonly { name: string; keys: readonly string[]; stems: readonl
     keys: ['airastana'],
     stems: ['эйрастан', 'айрастан', 'аирастан', 'эирастан'],
   },
-  { name: 'SCAT', keys: ['scat', 'sunday'], stems: ['скат', 'санди', 'сандей', 'сандэй'] },
+  {
+    name: 'Sunday Airlines',
+    keys: ['scat', 'sunday'],
+    stems: ['скат', 'санди', 'сандей', 'сандэй'],
+  },
   { name: 'FlyArystan', keys: ['flyarystan'], stems: ['флайарыстан', 'арыстан'] },
   { name: 'Flydubai', keys: ['flydubai'], stems: ['флайдубай', 'флайдубаи'] },
   { name: 'Air Arabia', keys: ['airarabia'], stems: ['эйрараби', 'айрараби'] },

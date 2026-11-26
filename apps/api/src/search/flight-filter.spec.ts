@@ -27,7 +27,8 @@ describe('the airline the customer names (stage 10, part 34b)', () => {
     for (const said of ['эйр астана', 'Эйр Астаной', 'Air Astana', 'AirAstana', 'air astana kc']) {
       expect([said, airlineAsked(said)]).toEqual([said, AIR_ASTANA]);
     }
-    const scat = { name: 'SCAT', keys: ['scat', 'sunday'] };
+    // Stage 10, part 34c: named as its flights are (the list and the model say «Sunday Airlines»).
+    const scat = { name: 'Sunday Airlines', keys: ['scat', 'sunday'] };
     for (const said of ['скат', 'Скатом', 'SCAT', 'Sunday Airlines']) {
       expect([said, airlineAsked(said)]).toEqual([said, scat]);
     }

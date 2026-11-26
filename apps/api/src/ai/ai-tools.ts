@@ -1710,7 +1710,10 @@ function flightAirlinesOf(group: ListFlights): string[] {
  * The airline each offer of a list has in it (stage 10, part 32a): the model's, checked
  * (`chosen`), else — its tour naming none (airlineOf) — the one airline of the flights of its group
  * read (stage 10, part 24); their names are remembered for the tours that name an airline in
- * brackets without a tag (airlines.ts).
+ * brackets without a tag (airlines.ts). Stage 10, part 34c (the dialogue of 26.11: the list said
+ * «Scat» of the tour «BLOCK: Scat», the model «Sunday Airlines» of its flights VSV): the airline of
+ * the flights read first; of a scheduled flight whose tour names one — its tour's, as before (its
+ * flights may be the supplier's stand-ins, part 32).
  */
 function listAirlines(
   listed: readonly ShownOffer[],
@@ -1721,11 +1724,12 @@ function listAirlines(
   const airlines: Record<string, string> = {};
   for (const offer of listed) {
     const group = flightsOf.get(offer.id);
+    const tourNames = airlineOf(readOfferRaw(offer.raw).tour) !== undefined;
     const byFlights =
-      group === undefined || airlineOf(readOfferRaw(offer.raw).tour) !== undefined
+      group === undefined || (tourNames && isRegularOffer(offer.raw))
         ? undefined
         : flightsAirline(group.flights);
-    const airline = chosen(offer) ?? byFlights;
+    const airline = byFlights ?? chosen(offer);
     if (airline !== undefined) airlines[offer.id] = airline;
   }
   return airlines;
@@ -3334,7 +3338,14 @@ export class AiTools {
             ...hotelDatesForAi(offer.checkIn, raw, contents.items),
             paid_extras: paidExtrasForAi(contents.extras),
             flight: text(raw.flight, FLIGHT_FOR_AI),
-            airline: airlineOf(raw.tour) ?? null,
+            // By its flights, as the list (stage 10, part 34c: listAirlines); a scheduled flight
+            // whose tour names one — its tour's.
+            airline:
+              (isRegularOffer(offer.raw) && airlineOf(raw.tour) !== undefined
+                ? undefined
+                : flightsAirline(contents)) ??
+              airlineOf(raw.tour) ??
+              null,
             hotel_features: (raw.hotelAttributes ?? [])
               .filter((name) => !isSupplierMark(name))
               .map((name) => plain(name)),
