@@ -17,6 +17,8 @@ import {
   INSTAGRAM_LOOK,
   INSTAGRAM_PHONE,
   SALES_CHARTER,
+  SALES_CHARTER_AIRLINE,
+  SALES_CHARTER_AIRLINE_TITLE,
   SALES_DATES_AIRLINE,
   SALES_DATES_SHORT,
   SALES_FIRST_LIST,
@@ -247,7 +249,9 @@ describe('runMigrations', () => {
       // Migration 0069 (stage 10, part 31): a charter before a scheduled flight.
       { key: 'system.sales', version: 11, active: false },
       // Migration 0071 (stage 10, part 32c): the first message with a list.
-      { key: 'system.sales', version: 12, active: true },
+      { key: 'system.sales', version: 12, active: false },
+      // Migration 0072 (stage 10, part 34b): the charter and the airline asked, a new search.
+      { key: 'system.sales', version: 13, active: true },
       { key: 'system.style', version: 1, active: false },
       // Migration 0058: the active text and the language of a reply.
       { key: 'system.style', version: 2, active: false },
@@ -626,12 +630,18 @@ describe('runMigrations', () => {
       "SELECT version, active, content FROM prompts WHERE key = 'system.sales' ORDER BY version",
     );
     // 0069 (stage 10, part 31): the text of 0066 and the block of the charters; 0071 (part 32c):
-    // that text and the block of the first message; before them — as was.
-    expect(all.at(-1)).toMatchObject({ version: 16, active: true });
-    expect(all.at(-1)!.content).toBe(`${all.at(-2)!.content}\n\n${SALES_FIRST_LIST}`);
-    expect(all.at(-2)).toMatchObject({ version: 15, active: false });
-    expect(all.at(-2)!.content).toBe(`${all.at(-3)!.content}\n\n${SALES_CHARTER}`);
-    const sales = all.slice(0, -2);
+    // that text and the block of the first message; 0072 (part 34b): that text, the line of the
+    // airline asked replaced; before them — as was.
+    expect(all.at(-1)).toMatchObject({ version: 17, active: true });
+    expect(all.at(-1)!.content).toBe(
+      all.at(-2)!.content.replace(SALES_CHARTER_AIRLINE[0], SALES_CHARTER_AIRLINE[1]),
+    );
+    expect(all.at(-1)!.content).not.toBe(all.at(-2)!.content);
+    expect(all.at(-2)).toMatchObject({ version: 16, active: false });
+    expect(all.at(-2)!.content).toBe(`${all.at(-3)!.content}\n\n${SALES_FIRST_LIST}`);
+    expect(all.at(-3)).toMatchObject({ version: 15, active: false });
+    expect(all.at(-3)!.content).toBe(`${all.at(-4)!.content}\n\n${SALES_CHARTER}`);
+    const sales = all.slice(0, -3);
     expect(sales.map(({ version, active }) => ({ version, active }))).toEqual([
       { version: 1, active: false },
       { version: 2, active: false },
@@ -733,7 +743,9 @@ describe('runMigrations', () => {
       // 0069 (stage 10, part 31).
       'system.sales 11 false',
       // 0071 (stage 10, part 32c).
-      'system.sales 12 true',
+      'system.sales 12 false',
+      // 0072 (stage 10, part 34b).
+      'system.sales 13 true',
       'system.style 1 false',
       'system.style 2 false',
       'system.style 3 false',
@@ -1520,6 +1532,72 @@ describe('runMigrations', () => {
     }
     expect((await sales()).filter((row) => row.active)).toEqual([
       { version: 51, active: true, content: `Свои правила продаж.\n\n${SALES_FIRST_LIST}` },
+    ]);
+  });
+
+  it('replaces the line of the airline asked in the active sales once, adds the tours of the calendar: 0072 run again changes nothing, an owner’s text gets the lines (stage 10, part 34b)', async () => {
+    const url = await freshDatabase();
+    const before = await migrationsUpTo('0071_sales_first_list');
+    try {
+      await runMigrations(url, { migrationsFolder: before.folder });
+    } finally {
+      await before.remove();
+    }
+    const sales = () =>
+      query<{ version: number; active: boolean; content: string }>(
+        url,
+        "SELECT version, active, content FROM prompts WHERE key = 'system.sales' ORDER BY version",
+      );
+    const [was, now] = SALES_CHARTER_AIRLINE;
+    const of0071 = (await sales()).find((row) => row.active)!;
+    expect(of0071.content).toContain(was);
+
+    const upTo0072 = await migrationsUpTo('0072_charter_airline');
+    try {
+      expect(await runMigrations(url, { migrationsFolder: upTo0072.folder })).toEqual({
+        applied: 1,
+      });
+    } finally {
+      await upTo0072.remove();
+    }
+
+    const after = await sales();
+    expect(after.filter((row) => row.active)).toEqual([
+      { version: of0071.version + 1, active: true, content: of0071.content.replace(was, now) },
+    ]);
+    expect(
+      await query(
+        url,
+        "SELECT column_default, is_nullable FROM information_schema.columns WHERE table_name = 'destination_calendar' AND column_name = 'tours'",
+      ),
+    ).toEqual([{ column_default: "'[]'::jsonb", is_nullable: 'NO' }]);
+    const sql = await readFile(join(MIGRATIONS_FOLDER, '0072_charter_airline.sql'), 'utf8');
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+      const run0072 = async () => {
+        for (const statement of sql.split('--> statement-breakpoint')) {
+          await client.query(statement);
+        }
+      };
+      await run0072();
+      expect(await sales()).toEqual(after);
+      // An administrator's text without the line gets the new lines at its end under their title, once.
+      await client.query("UPDATE prompts SET active = false WHERE key = 'system.sales'");
+      await client.query(
+        "INSERT INTO prompts (key, version, content, active) VALUES ('system.sales', 50, 'Свои правила продаж.', true)",
+      );
+      await run0072();
+      await run0072();
+    } finally {
+      await client.end();
+    }
+    expect((await sales()).filter((row) => row.active)).toEqual([
+      {
+        version: 51,
+        active: true,
+        content: `Свои правила продаж.\n\n${SALES_CHARTER_AIRLINE_TITLE}\n${now}`,
+      },
     ]);
   });
 });

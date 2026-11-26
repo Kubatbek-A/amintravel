@@ -158,6 +158,29 @@ export const SALES_FIRST_LIST = `Первое сообщение со списк
 - Вылет из другого города (departure_changed): скажи об этом первой строкой и не спрашивай, подходит ли он - список уходит сразу.
 - Дальше в диалоге, когда клиент уже видел список, называй варианты номерами, как обычно.`;
 
+/**
+ * What migration 0072 replaces in the active `system.sales` (stage 10, part 34b — the dialogue of
+ * 26.11: «на 7 января… чартерным рейсом» was told «чартерных вариантов в подборке нет… подберёт
+ * менеджер» though the search had 9 hotels on «Air Astana block»; «С вылетом эйр астана есть
+ * варианты?» was answered by the two of five shown): [the last line of SALES_CHARTER (0069), its
+ * replacement] — a charter or an airline asked is a new search with its condition, the manager only
+ * when it found nothing, «чартерных нет» only when the whole search has none. A text without that
+ * line (an administrator's) gets the replacement at its end under SALES_CHARTER_AIRLINE_TITLE; one
+ * with it already — nothing. The texts of the migration, word for word
+ * (prompt-additions-charter.spec.ts).
+ */
+export const SALES_CHARTER_AIRLINE: readonly [string, string] = [
+  '- Клиент просит конкретную авиакомпанию или именно регулярный рейс, а в списке такого нет - скажи, что такой перелёт подберёт менеджер, и предложи передать запрос менеджеру.',
+  `- Клиент просит чартер («чартерным рейсом», «чартером») - сразу новый search_tours с теми же условиями и charter_only: true; называет авиакомпанию («эйр астана», «Air Astana», «скат») - новый search_tours с airline латиницей, как в названиях туров. Не отвечай по прежнему списку.
+- Поиск с этим условием нашёл варианты (flight_asked_found больше 0) - список уходит клиенту: скажи, что это варианты на чартере или на этой авиакомпании.
+- Ничего не нашёл: есть flight_dates - назови эти даты с ценой «от» и предложи посмотреть; flight_dates пустой - скажи, что на эти даты такого перелёта нет, и предложи передать запрос менеджеру.
+- Клиент просит именно регулярный рейс, а в списке такого нет - предложи передать запрос менеджеру.
+- «Чартерных нет», «в подборке только регулярные рейсы» пиши, только когда charter_hotels: 0 - чартеров нет во всём поиске; есть charter_dates - назови эти даты чартера. charter_hotels больше 0, а в списке есть regular_flight: true - чартеров меньше, чем мест в списке: не говори, что чартеров нет.`,
+];
+
+/** The title of the lines of SALES_CHARTER_AIRLINE added to a text without the line of 0069. */
+export const SALES_CHARTER_AIRLINE_TITLE = 'Чартер и авиакомпания (дополнение к правилам выше).';
+
 export const SALES_DATES_SHORT: readonly [string, string] = [
   '- Список на одну дату, а в dates есть другие - назови дату списка и одной строкой другие даты из dates с ценой «от».',
   '- Список на одну дату, а в dates есть другие - назови дату списка и 2-3 другие самые дешёвые даты из cheapest_dates с ценой «от».\n- Остальные даты не перечисляй: скажи «есть и другие даты января», а все даты называй, только если клиент попросит.',
