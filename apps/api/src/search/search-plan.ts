@@ -80,6 +80,7 @@ export function queryHash(
   agency = false,
   newYear: boolean | DateWindow = false,
   towns: readonly string[] = [],
+  flights: readonly string[] = [],
 ): string {
   const normalized = normalizeQuery(query);
   const canonical = JSON.stringify([
@@ -87,6 +88,8 @@ export function queryHash(
     ...(agency ? ['agency'] : []),
     // The towns of the direction chosen asked of the suppliers (stage 10, part 34a: townsKey).
     ...(towns.length > 0 ? ['towns', ...towns] : []),
+    // The flight the customer asked for (stage 10, part 34b: flightKey).
+    ...(flights.length > 0 ? ['flight', ...flights] : []),
     // The AI's search «на Новый год»: its windows are not those of the same request (part 3).
     // Stage 10, part 16: the days of an occasion (`search_tours.must_include`).
     ...(newYear === true ? ['new_year'] : []),

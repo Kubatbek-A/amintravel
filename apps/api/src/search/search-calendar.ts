@@ -1,3 +1,4 @@
+import type { CalendarTour } from '../db/schema.js';
 import { addDays, type DateWindow } from './search-plan.js';
 
 /*
@@ -22,6 +23,10 @@ export interface DepartureCalendar {
   /** The days of departure of any tour and of those on a block of seats, `YYYY-MM-DD`. */
   dates: readonly string[];
   checkedAt: Date;
+  /** The days of departure of the tours on a block of seats (stage 10, part 34b); none — not read. */
+  blockDates?: readonly string[];
+  /** The tours of the direction (stage 10, part 34b); none or empty — not known. */
+  tours?: readonly CalendarTour[];
 }
 
 /** The dates from the first of `windows` to the last, whatever their order. */
