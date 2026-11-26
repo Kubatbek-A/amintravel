@@ -151,6 +151,11 @@ describe('DestinationCalendar', () => {
       .where(eq(destinationCalendar.countryExternalId, '5'));
     expect(egypt).toMatchObject([
       {
+        // The tours with their ids (stage 10, part 34b): the search asks them by `TOURS`.
+        tours: [
+          { id: '21', name: 'EG: Шарм-Эль-Шейх из Бишкека (BLOCK: Red Sea Airlines)' },
+          { id: '22', name: 'EG: Шарм-Эль-Шейх из Бишкека (GDS)' },
+        ],
         blockTours: ['EG: Шарм-Эль-Шейх из Бишкека (BLOCK: Red Sea Airlines)'],
         otherTours: ['EG: Шарм-Эль-Шейх из Бишкека (GDS)'],
         blockDates: ['2026-12-04', '2026-12-11'],

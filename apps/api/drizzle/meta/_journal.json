@@ -505,6 +505,20 @@
       "when": 1795610000000,
       "tag": "0071_sales_first_list",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1795681798121,
+      "tag": "0072_charter_airline",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1795684000000,
+      "tag": "0073_sales_new_condition",
+      "breakpoints": true
     }
   ]
 }

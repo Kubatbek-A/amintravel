@@ -259,7 +259,13 @@ export class ConversationsStore {
               );
           }
           if (pace !== null && this.turns !== undefined) {
-            await this.turns.schedule(tx, conversation, pace);
+            // A fragment («C») waits longer for the rest (stage 10, part 34c).
+            await this.turns.schedule(
+              tx,
+              conversation,
+              pace,
+              message.type === 'text' ? message.text : null,
+            );
           }
         } else {
           // The manager's decision of this moment, unless the mode changed after it.

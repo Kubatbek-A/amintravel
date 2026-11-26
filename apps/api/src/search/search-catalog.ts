@@ -21,6 +21,7 @@ import {
 } from '../db/schema.js';
 import type { SearchableSupplier } from '../suppliers/suppliers.service.js';
 import { namesPlaceStrictly, type ResortRegion } from './ai-scope.js';
+import type { FlightAsk } from './flight-filter.js';
 import type { DepartureCalendar } from './search-calendar.js';
 import { distinctNames } from './search-names.js';
 import { normalizeName } from './search-plan.js';
@@ -36,6 +37,12 @@ export interface SupplierPlan extends SearchableSupplier {
   starGroupIds: string[];
   /** Set when this supplier has none of the resorts or meal groups asked for: it is not asked. */
   skipReason?: Extract<SearchSkipReason, 'resorts' | 'meals'>;
+  /** The tours asked (SAMO `TOURS`; stage 10, part 34b): those of the flight asked. */
+  tourIds?: string[];
+  /** A row a hotel and tour (stage 10, part 34b): the flight asked, its tours not known. */
+  byTour?: boolean;
+  /** The flight the customer asked for (stage 10, part 34b): an offer not of it is dropped. */
+  flight?: FlightAsk;
 }
 
 /** The request matched: a plan per supplier that sells the country from the departure city. */
@@ -334,6 +341,41 @@ export class SearchCatalog {
   }
 
   /**
+   * The towns of the direction `place` the AI's search asks a supplier for (stage 10, part 34a):
+   * resortsOfPlace of a supplier whose towns of the country have regions — without them the name
+   * of an island («Пхукет») is its town of the name, not the direction; a supplier with none of
+   * them, or without regions, has no entry and is asked for the whole country.
+   */
+  async directionResorts(
+    place: string | readonly string[],
+    plans: readonly SupplierPlan[],
+  ): Promise<Map<string, string[]>> {
+    const found = await this.resortsOfPlace(place, plans);
+    if (found.size === 0) return found;
+    const regioned = await this.db
+      .selectDistinct({ supplierId: supplierResorts.supplierId })
+      .from(supplierResorts)
+      .where(
+        and(
+          or(
+            ...plans
+              .filter((plan) => found.has(plan.supplier.id))
+              .map((plan) =>
+                and(
+                  eq(supplierResorts.supplierId, plan.supplier.id),
+                  eq(supplierResorts.countryExternalId, plan.countryId),
+                ),
+              ),
+          ),
+          isNotNull(supplierResorts.regionName),
+          sql`${supplierResorts.active}`,
+        ),
+      );
+    const kept = new Set(regioned.map((row) => row.supplierId));
+    return new Map([...found].filter(([supplierId]) => kept.has(supplierId)));
+  }
+
+  /**
    * The regions of resorts in their suppliers' catalogs (stage 10, part 3: the directions of the
    * AI's search), by resortKey; a resort without one — the supplier gives none, or the catalog has
    * not been synced since migration 0054 — is not in the map.
@@ -384,6 +426,7 @@ export class SearchCatalog {
         supplierId: destinationCalendar.supplierId,
         dates: destinationCalendar.dates,
         blockDates: destinationCalendar.blockDates,
+        tours: destinationCalendar.tours,
         checkedAt: destinationCalendar.checkedAt,
       })
       .from(destinationCalendar)
@@ -402,6 +445,9 @@ export class SearchCatalog {
       calendars.set(row.supplierId, {
         dates: [...row.dates, ...row.blockDates],
         checkedAt: row.checkedAt,
+        // The days of the charters and the tours (stage 10, part 34b).
+        blockDates: row.blockDates,
+        tours: row.tours,
       });
     }
     return calendars;

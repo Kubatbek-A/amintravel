@@ -43,15 +43,22 @@ describe('the airlines of the tours (stage 10, part 24)', () => {
   });
 
   it('takes a name the flights of a supplier gave, remembered, and forgets it', () => {
-    const tour = 'XX: Город из Бишкека (Sunday Airlines)';
+    // Stage 10, part 34c: Sunday Airlines is a known one now — a name of the flights only here.
+    const tour = 'XX: Город из Бишкека (Almaty Avia)';
     expect(airlineOf(tour)).toBeUndefined();
 
-    rememberAirlines({ there: [leg('SUNDAY AIRLINES LLC')], back: null });
+    rememberAirlines({ there: [leg('ALMATY AVIA JSC')], back: null });
 
-    expect(airlineOf(tour)).toBe('Sunday Airlines');
-    expect(knownAirline('Sun')).toBeUndefined();
+    expect(airlineOf(tour)).toBe('Almaty Avia');
+    expect(knownAirline('Alm')).toBeUndefined();
     forgetAirlines();
     expect(airlineOf(tour)).toBeUndefined();
+  });
+
+  it('names the flights of SCAT as the customer reads them: Sunday Airlines (stage 10, part 34c)', () => {
+    expect(flightAirline('SUNDAY AIRLINES LLC')).toBe('Sunday Airlines');
+    expect(flightAirline('SUNDAY AIRLINES')).toBe('Sunday Airlines');
+    expect(airlineOf('XX: Город из Алматы (Sunday Airlines)')).toBe('Sunday Airlines');
   });
 
   it('names the airline of the flights there as the customer reads it — one, else none', () => {

@@ -16,6 +16,7 @@ import {
   SAMO_HOTEL_DATES_GROUPING,
   SAMO_DATES_GROUPING,
   SAMO_SEARCH_GROUPING,
+  SAMO_TOUR_GROUPING,
   type SamoOfferRequest,
   type SamoPriceContext,
   searchParams,
@@ -603,6 +604,23 @@ describe('the parameters of a price request', () => {
 
     expect(params).toMatchObject({ HOTELS: '123,456', PARTITION_PRICE: SAMO_SEARCH_GROUPING });
     expect(SAMO_SEARCH_GROUPING).toBe(32);
+  });
+
+  it('asks the tours of the flight asked, or a row a hotel and tour (stage 10, part 34b)', () => {
+    expect(SAMO_TOUR_GROUPING).toBe(8);
+    expect(searchParams({ ...QUERY, tourIds: ['11', '13'] }, 1, '2')).toMatchObject({
+      TOURS: '11,13',
+      PARTITION_PRICE: 32,
+    });
+    expect(searchParams({ ...QUERY, tourIds: [] }, 1, '2')).not.toHaveProperty('TOURS');
+    expect(searchParams(QUERY, 1, '2')).not.toHaveProperty('TOURS');
+    expect(searchParams({ ...QUERY, byTour: true }, 1, '2')).toMatchObject({ PARTITION_PRICE: 40 });
+    expect(searchParams({ ...QUERY, byTour: true, byDate: true }, 1, '2')).toMatchObject({
+      PARTITION_PRICE: 136,
+    });
+    expect(
+      searchParams({ ...QUERY, hotelIds: ['123'], cheapestOfHotel: true, byTour: true }, 1, '2'),
+    ).toMatchObject({ HOTELS: '123', PARTITION_PRICE: 40 });
   });
 
   it('rechecks an offer on its own date, nights, hotel and party, grouped by its variants', () => {

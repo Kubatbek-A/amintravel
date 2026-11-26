@@ -348,7 +348,7 @@ describe('the AI’s search over the New Year and the directions of a country', 
     expect(studied).toEqual([]);
   });
 
-  it('the owner’s case: «Белек» lists the agency hotels of Belek over the New Year from the cache of the search — no other resort, no request more', async () => {
+  it('the owner’s case: «Белек» lists the agency hotels of Belek over the New Year, asking the towns of Belek — no other resort', async () => {
     await agencyHotels([
       { country: 'Турция', name: 'Kompas Belek Palace', first: true },
       { country: 'Турция', name: 'Kompas Belek Royal', first: true },
@@ -363,8 +363,11 @@ describe('the AI’s search over the New Year and the directions of a country', 
 
       const chosen = await search(query, { ...NEW_YEAR, direction: 'Белек' }, cache);
 
-      expect(priceRequests(kompasFake.requests)).toHaveLength(requests);
-      expect(chosen.cached).toBe(true);
+      // Stage 10, part 34a: the towns of Belek are asked — a search of its own, not the country's.
+      const belek = priceRequests(kompasFake.requests).slice(requests);
+      expect(belek.length).toBeGreaterThan(0);
+      expect(belek.every((request) => request.params['TOWNS'] === '54')).toBe(true);
+      expect(chosen.cached).toBe(false);
       expect(chosen.directions).toBeUndefined();
       expect(chosen.direction).toBe('Белек');
       expect(listed(chosen)).toEqual([
@@ -407,6 +410,22 @@ describe('the AI’s search over the New Year and the directions of a country', 
     expect(names(found)).toEqual(TURKEY);
   });
 
+  it('asks the suppliers for the towns of the direction chosen, and the whole country without them (stage 10, part 34a)', async () => {
+    const towns = () => [
+      ...new Set(
+        priceRequests(kompasFake.requests).map((request) => request.params['TOWNS'] ?? ''),
+      ),
+    ];
+    const found = await search(owner({ adults: 12 }), { ...NEW_YEAR, direction: 'Belek' });
+    expect(towns()).toEqual(['54']);
+    expect(found.direction).toBe('Белек');
+
+    kompasFake.reset();
+    answerAll();
+    await search(owner({ adults: 12 }), { ...NEW_YEAR, direction: 'на море' });
+    expect(towns()).toEqual(['']);
+  });
+
   it('lists the trips back before the holiday when none holds the New Year, and says so', async () => {
     kompasFake.reply('SearchTour_PRICES', (params) => kompasPrices(params, []));
 
@@ -418,6 +437,44 @@ describe('the AI’s search over the New Year and the directions of a country', 
     expect(listed(found)).toEqual([['Kompas Kemer Beach', `${YEAR}-12-24`, 6]]);
     expect(found.newYearMissed).toBe(true);
     expect(found.beforeNewYear).toBeUndefined();
+  });
+
+  it('lists the trips over the New Year when the three cheapest of every hotel are back before it (stage 10, part 34a)', async () => {
+    // The dialogue of 26.11: «Пхукет из Алматы на Новый год», 17.12–07.01 by days — the three
+    // cheapest of every hotel departed before the 26th, and the list said none held the 31st.
+    const first = `${YEAR}-12-17` > daysFromToday(1) ? `${YEAR}-12-17` : daysFromToday(1);
+    const over = (date: string) => date >= `${YEAR}1226`;
+    kompasFake.reply('SearchTour_PRICES', (params) =>
+      pricesAnswer(
+        params,
+        over(params['CHECKIN_BEG'] ?? '')
+          ? HOTELS.map((hotel) => ({ ...hotel, price: hotel.price + 300 }))
+          : HOTELS,
+      ),
+    );
+    const query = owner({ checkIn: { from: first, to: `${YEAR + 1}-01-07` }, adults: 3 });
+    const found = await search(
+      query,
+      {
+        forAi: true,
+        pageSize: 5,
+        occasion: { from: `${YEAR}-12-31`, to: `${YEAR}-12-31` },
+        direction: 'Белек',
+      },
+      {
+        'search.windowDays': 1,
+        'search.maxRequestsPerSearch': 60,
+        'search.supplierConcurrency': 8,
+      },
+    );
+
+    expect(found.occasionMissed).toBeUndefined();
+    expect(found.direction).toBe('Белек');
+    expect(hotelsOf(found).sort()).toEqual(BELEK);
+    // Over the 31st: the departures of the 26th to the 31st for 6 nights.
+    for (const offer of found.offers) {
+      expect(offer.checkIn >= `${YEAR}-12-26` && offer.checkIn <= `${YEAR}-12-31`).toBe(true);
+    }
   });
 
   it('studies the family’s hotels of the direction chosen only, and gives the model the candidates of it', async () => {

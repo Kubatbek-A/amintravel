@@ -207,7 +207,7 @@ describe('the dates of a trip (the agency’s task 7)', () => {
 });
 
 describe('a near date cheaper (the agency’s task 6)', () => {
-  it('tells the near date at least 5 % cheaper of the same nights, the difference by the code', async () => {
+  it('asks no near date beside a date named exactly (stage 10, part 34b: the owner, 2026-11-26 — «да надо убрать»)', async () => {
     const { tools, asks } = toolsWith(resultsOf([OFFER], { defaultMeal: ['breakfast'] }), [
       row('2027-01-02', 3_200),
       row('2027-01-05', 3_089),
@@ -216,21 +216,8 @@ describe('a near date cheaper (the agency’s task 6)', () => {
 
     const result = await call(tools);
 
-    expect(result.output['cheaper_date']).toEqual({
-      check_in: '2027-01-07',
-      nights: 7,
-      price: formatMoney(2_540, 'USD'),
-      cheaper_by: formatMoney(549, 'USD'),
-    });
-    expect(asks).toHaveLength(1);
-    expect(asks[0]!.ask).toEqual({
-      days: 3,
-      nights: { from: 7, to: 7 },
-      meals: ['breakfast'],
-      direction: null,
-      destination: 'Фукуок',
-      reserve: 1,
-    });
+    expect(result.output).not.toHaveProperty('cheaper_date');
+    expect(asks).toHaveLength(0);
     expect(result.output).not.toHaveProperty('dates');
   });
 
@@ -399,13 +386,15 @@ describe('the words of the model of the dates (stage 10, part 15)', () => {
     expect(description).not.toContain('а не одна дата');
     expect(description).toContain('две даты без ночей («05.01-12.01»');
     expect(description).toContain('неясно — один вопрос («5-го вылет, 12-го обратно - верно?»)');
-    for (const field of ['other_lengths', 'cheaper_date', 'dates_read_as_trip']) {
+    for (const field of ['other_lengths', 'dates_read_as_trip']) {
       expect(description).toContain(field);
     }
     expect(AI_RULES).toContain('other_lengths — первой строкой: на эти ночи туров нет');
-    expect(AI_RULES).toContain('cheaper_date — одной строкой после совета');
     expect(AI_RULES).toContain('dates_read_as_trip — первой строкой назови, как понял даты');
-    expect(description).toContain('на cheaper_by дешевле самого дешёвого тура на дату клиента');
+    // Stage 10, part 34b: no cheaper date beside a date named exactly (the owner, 2026-11-26).
+    expect(AI_RULES).not.toContain('cheaper_date');
+    expect(description).not.toContain('cheaper_date');
+    expect(description).not.toContain('cheaper_by');
     expect(AI_RULES).toContain('первой строкой скажи, на какую дату он');
   });
 });

@@ -196,6 +196,13 @@ export interface SupplierSearchQuery {
    * stage 10, part 9: the nearest dates of an empty search). The range is at most 31 days.
    */
   byDate?: boolean;
+  /** Only the tours of these ids (SAMO: `TOURS`; stage 10, part 34b: the tours of the flight asked). */
+  tourIds?: readonly string[];
+  /**
+   * The cheapest price of each tour too (SAMO: `PARTITION_PRICE` + 8; stage 10, part 34b): the
+   * flight asked of tours not known — the other tours of a hotel do not hide it.
+   */
+  byTour?: boolean;
   /** Departure dates, ISO `YYYY-MM-DD`, both ends included. */
   checkIn: { from: string; to: string };
   nights: { from: number; to: number };

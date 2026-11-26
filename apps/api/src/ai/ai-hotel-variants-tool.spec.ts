@@ -135,6 +135,54 @@ function toolsWith(
 const ask = (tools: AiTools, offer = '№1', list: number | null = null) =>
   tools.call('get_hotel_variants', JSON.stringify({ offer, list }), CONTEXT);
 
+describe('get_hotel_variants with the flight asked (stage 10, part 34c)', () => {
+  const flightOf = (airline: string) =>
+    JSON.stringify({ offer: '№1', list: null, charter_only: null, airline });
+
+  it('asks nothing of an offer of another flight: find_hotel_tours finds the hotel of the one asked', async () => {
+    const asked: Record<string, unknown>[] = [];
+    const scat = { ...OFFER, raw: { tour: 'VN: Фукуок из Алматы (BLOCK: Scat)' } } as typeof OFFER;
+
+    const result = await toolsWith(FOUND, asked, scat).call(
+      'get_hotel_variants',
+      flightOf('Air Astana'),
+      CONTEXT,
+    );
+
+    expect(asked).toEqual([]);
+    expect(result.output).toMatchObject({
+      status: 'other_flight',
+      flight_asked: 'Air Astana',
+      offer_airline: 'Sunday Airlines',
+    });
+    expect(String(result.output['message'])).toContain('find_hotel_tours');
+    expect(result.list).toBeUndefined();
+  });
+
+  it('asks the variants of the flight asked of an offer of that flight', async () => {
+    const asked: Record<string, unknown>[] = [];
+    const astana = {
+      ...OFFER,
+      raw: { tour: 'VN: Фукуок из Алматы (BLOCK: Air Astana)' },
+    } as typeof OFFER;
+
+    const result = await toolsWith(FOUND, asked, astana).call(
+      'get_hotel_variants',
+      flightOf('эйр астана'),
+      CONTEXT,
+    );
+
+    expect(asked).toEqual([
+      {
+        offerId: OFFER.id,
+        conversationId: CONTEXT.conversationId,
+        flight: { charter: false, airline: { name: 'Air Astana', keys: ['airastana'] } },
+      },
+    ]);
+    expect(result.output).toMatchObject({ status: 'found' });
+  });
+});
+
 describe('the tool get_hotel_variants (stage 6, part 5e)', () => {
   it('asks the service for the variants of the offer shown and gives them as a new list, №1, №2, …, with prices written out', async () => {
     const asked: Record<string, unknown>[] = [];

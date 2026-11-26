@@ -34,6 +34,11 @@ export interface PickCandidate {
   rated: boolean;
   /** A package on a block of seats of the operator. */
   block: boolean;
+  /**
+   * It flies a scheduled flight (stage 10, part 34b: isRegularOffer); none — a charter or not
+   * known. The charters are listed first (pickChartersFirst).
+   */
+  regular?: boolean;
   /** The agency's mark of the hotel (stage 10, part 1); none — not in its list. */
   agency?: PriorityHotelMark | null;
   /** The hotel takes adults only, from this age (the agency's list); none — anyone. */
@@ -102,9 +107,16 @@ export type PutBackReason = (typeof PUT_BACK_REASONS)[number];
 /**
  * Why a candidate of the AI's list is in it whatever the model chooses (stage 9, part 7): the
  * cheapest hotel, a hotel the agency advises in its places, the family room of a party of four or
- * more, the variant where each child has a bed of its own.
+ * more, the variant where each child has a bed of its own. Stage 10, part 34b: a charter of a list
+ * with fewer charters than places (pickCandidatesChartersFirst).
  */
-export const REQUIRED_REASONS = ['cheapest', 'agency_pick', 'family_room', 'child_bed'] as const;
+export const REQUIRED_REASONS = [
+  'cheapest',
+  'agency_pick',
+  'family_room',
+  'child_bed',
+  'charter',
+] as const;
 export type RequiredReason = (typeof REQUIRED_REASONS)[number];
 
 /**
@@ -634,4 +646,86 @@ export function refuseChoice(
   const leftOut = candidates.some((one) => one.putBack === null && !taken.has(one.offer.id));
   const putBackIn = candidates.some((one) => one.putBack !== null && taken.has(one.offer.id));
   return leftOut && putBackIn ? 'put_back' : null;
+}
+
+/**
+ * The list with the charters first (stage 10, part 34b — the owner, 2026-11-26: «чартер первым
+ * всегда, в том числе когда он дороже регулярного»; «сначала варианты на чартере (среди них отели
+ * турфирмы — раньше остальных), регулярные рейсы — только когда чартеров… нет или мест списка
+ * больше, чем чартерных вариантов»): pickOffers of the offers not on a scheduled flight (`regular`)
+ * in every place — the agency's hotels among them in their places; the places left — pickOffers of
+ * the hotels on a scheduled flight, after them. No charter, or no scheduled flight — pickOffers.
+ */
+export function pickChartersFirst<T extends PickCandidate>(
+  offers: readonly T[],
+  options: PickOptions,
+): { offer: T; why: PickReason; level?: PriceLevel }[] {
+  const charters = offers.filter((offer) => offer.regular !== true);
+  if (charters.length === 0 || charters.length === offers.length) {
+    return pickOffers(offers, options);
+  }
+  const first = pickOffers(charters, options);
+  if (first.length >= options.limit) return first;
+  const taken = new Set(first.map(({ offer }) => offer.hotel));
+  const rest = pickOffers(
+    offers.filter((offer) => offer.regular === true && !taken.has(offer.hotel)),
+    { ...options, limit: options.limit - first.length },
+  );
+  return [...first, ...rest];
+}
+
+/**
+ * The candidates of the AI's list with the charters first (stage 10, part 34b; pickChartersFirst):
+ * as many hotels on a charter as places — the candidates of the charters only; fewer — every one of
+ * them stays in the list whatever the model chooses (`charter`, unless required already or put
+ * back), the places left are of the hotels on a scheduled flight, their candidates after them. No
+ * charter, or no scheduled flight — pickCandidates.
+ */
+export function pickCandidatesChartersFirst<T extends PickCandidate>(
+  offers: readonly T[],
+  options: PickOptions,
+  size: number,
+): {
+  list: { offer: T; why: PickReason; level?: PriceLevel }[];
+  candidates: PickedCandidate<T>[];
+} {
+  const charters = offers.filter((offer) => offer.regular !== true);
+  if (charters.length === 0 || charters.length === offers.length) {
+    return pickCandidates(offers, options, size);
+  }
+  const first = pickCandidates(charters, options, size);
+  if (first.list.length >= options.limit) return first;
+  const count = first.list.length;
+  const taken = new Set(first.candidates.map(({ offer }) => offer.hotel));
+  const rest = pickCandidates(
+    offers.filter((offer) => offer.regular === true && !taken.has(offer.hotel)),
+    { ...options, limit: options.limit - count },
+    Math.max(options.limit, size) - count,
+  );
+  const charterCandidates = first.candidates.map((one) => ({
+    ...one,
+    required: one.required ?? (one.putBack === null ? ('charter' as const) : null),
+  }));
+  // The places the rules of the scheduled flights' share may keep (the final review of part 34): the
+  // charters take theirs, a child's bed is kept by a charter already, and no more are required than
+  // places are left — else the model's choice is always refused (refuseChoice).
+  const bedHeld = charterCandidates.some(
+    (one) => one.required !== null && one.offer.childBed === 'yes',
+  );
+  let places = options.limit - count;
+  return {
+    list: [...first.list, ...rest.list],
+    candidates: [
+      ...charterCandidates,
+      ...rest.candidates.map((one) => {
+        if (one.required === 'child_bed' && bedHeld) return { ...one, required: null };
+        if (one.required === null) return one;
+        if (places > 0) {
+          places -= 1;
+          return one;
+        }
+        return { ...one, required: null };
+      }),
+    ],
+  };
 }

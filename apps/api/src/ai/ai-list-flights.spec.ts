@@ -489,8 +489,11 @@ describe('the flights of every group and what each variant includes (stage 10, p
     line('fee', 'Туркод'),
   ];
 
-  /** The tools whose contents read `facts` of a list. */
-  function factsTools(facts: ListFacts) {
+  /** The tools whose contents read `facts` of a list; the offers listed as `shownAs` gives them. */
+  function factsTools(
+    facts: ListFacts,
+    shownAs: (offer: OfferSummary, at: number) => ShownOffer = phuket,
+  ) {
     const asked: { ids: string[]; waitMs: number; ask: boolean }[] = [];
     const contents: Pick<OfferContents, 'forOffer' | 'listFacts'> = {
       forOffer: unused,
@@ -509,7 +512,7 @@ describe('the flights of every group and what each variant includes (stage 10, p
           return Promise.resolve(new Map(ids.map((id, index) => [id, index + 1])));
         },
         find: unused,
-        current: () => Promise.resolve(numbered ? OFFERS.map((one, at) => phuket(one, at)) : []),
+        current: () => Promise.resolve(numbered ? OFFERS.map((one, at) => shownAs(one, at)) : []),
       },
       settings,
       { create: unused },
@@ -570,5 +573,34 @@ describe('the flights of every group and what each variant includes (stage 10, p
     expect(offers.map((one) => one['includes'])).toEqual([null, null, null]);
     expect(offers.map((one) => one['airline'])).toEqual([null, null, 'Air Astana']);
     expect(result.list!.text).not.toMatch(/✅|В стоимость входит/u);
+  });
+
+  it('names the airline of the flights of a charter whose tour names another: one name in the list and for the model (stage 10, part 34c)', async () => {
+    // The dialogue of 26.11: the tour «BLOCK: Scat», the flights VSV of Sunday Airlines.
+    const scat = (offer: OfferSummary, at: number): ShownOffer => {
+      const one = shownOf(offer, at);
+      return { ...one, raw: { ...one.raw, tour: 'VN: Фукуок из Алматы (BLOCK: Scat)' } };
+    };
+    const sunday: ListFlights = {
+      ...DAY,
+      offerIds: OFFERS.map((offer) => offer.id),
+      flights: {
+        there: [{ ...DAY.flights.there![0]!, number: 'VSV 5316', airline: 'SUNDAY AIRLINES' }],
+        back: [{ ...DAY.flights.back![0]!, number: 'VSV 5325', airline: 'SUNDAY AIRLINES' }],
+      },
+    };
+    const { tools } = factsTools({ groups: [sunday], items: new Map() }, scat);
+
+    const result = await tools.call('search_tours', HAINAN, CONTEXT);
+
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers.map((one) => one['airline'])).toEqual([
+      'Sunday Airlines',
+      'Sunday Airlines',
+      'Sunday Airlines',
+    ]);
+    const lines = result.list!.text.split('\n');
+    expect(lines.filter((one) => one.startsWith('✈️'))).toEqual(['✈️ Sunday Airlines']);
+    expect(result.list!.text).not.toMatch(/Scat/u);
   });
 });

@@ -2820,6 +2820,12 @@ export type NewHotelLink = typeof hotelLinks.$inferInsert;
  * days of departure (`SearchTour_CHECKIN`); a direction it could not read keeps its row of the
  * night before. Supplier data only: nothing of a customer.
  */
+/** A tour of a direction as the night's calendar keeps it (stage 10, part 34b): SAMO's id and name. */
+export interface CalendarTour {
+  id: string;
+  name: string;
+}
+
 export const destinationCalendar = pgTable(
   'destination_calendar',
   {
@@ -2851,6 +2857,14 @@ export const destinationCalendar = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::date[]`),
+    /**
+     * The tours of the direction, SAMO's ids and names (stage 10, part 34b): the AI's search asks
+     * the supplier for the tours of a charter or of an airline by them (`TOURS`).
+     */
+    tours: jsonb('tours')
+      .$type<CalendarTour[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     checkedAt: timestamp('checked_at', { withTimezone: true }).notNull(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

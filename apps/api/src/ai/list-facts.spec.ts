@@ -138,10 +138,10 @@ describe('the airline the model names for a variant (stage 10, part 32a)', () =>
   });
 
   it('leaves an unknown airline of the tour to the code: the list shows it all the same', () => {
-    const tour =
-      'TH: Курорты Андаманского моря из Алматы (прилет Пхукет) а/к Sunday Airlines block';
-    expect(airlineNamedIn('Sunday Airlines', [tour])).toBeUndefined();
-    expect(airlineOf(tour)).toBe('Sunday Airlines');
+    // Stage 10, part 34c: Sunday Airlines is a known one now.
+    const tour = 'TH: Курорты Андаманского моря из Алматы (прилет Пхукет) а/к Almaty Avia block';
+    expect(airlineNamedIn('Almaty Avia', [tour])).toBeUndefined();
+    expect(airlineOf(tour)).toBe('Almaty Avia');
   });
 
   it('is not taken when nothing of the variant names it, or it is too short to tell', () => {

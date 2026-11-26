@@ -384,8 +384,9 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
       'airline — авиакомпания в списке клиента (прочитанная тобой в tour при выборе, иначе по названию тура или по рейсам)',
     );
     expect(description).toContain('includes — что входит в тур по данным поставщика');
+    // Stage 10, part 34b: no cheaper_date.
     expect(description).toContain(
-      'dates_room — поиск на несколько номеров: цены dates, cheapest_dates и cheaper_date — за один номер этого состава',
+      'dates_room — поиск на несколько номеров: цены dates и cheapest_dates — за один номер этого состава',
     );
   });
 
@@ -1639,7 +1640,8 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
       .properties;
     expect(JSON.stringify(properties['direction'])).toContain('«побережье» — не направление');
     expect(JSON.stringify(properties['direction'])).toContain('also_named');
-    expect(Object.keys(properties).slice(-7)).toEqual([
+    // Stage 10, part 34b: the charter and the airline asked, last.
+    expect(Object.keys(properties).slice(-9)).toEqual([
       'new_year',
       'direction',
       'cheaper',
@@ -1647,6 +1649,8 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
       'return_date',
       'must_include',
       'occasion',
+      'charter_only',
+      'airline',
     ]);
   });
 });

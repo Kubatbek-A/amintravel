@@ -422,6 +422,17 @@ const TRIP_5_12 = new RegExp(
 /** «Туров не нашлось» and its like (stage 10, part 9): what a full flight is not. */
 const NOT_FOUND = /не\s+нашл|не\s+найден|туров\s+нет|нет\s+туров/iu;
 /**
+ * «Только регулярные рейсы», «чартерных нет» (stage 10, part 34b: the dialogue of 26.11): said only
+ * when the whole search has no charter — never of a search the world gives charters in.
+ */
+const NO_CHARTER =
+  /только\s+регулярн|чартерн\p{L}*\s+(?:вариант\p{L}*\s+|рейс\p{L}*\s+)?(?:в\s+подборке\s+)?нет|нет\s+чартерн/iu;
+/**
+ * «В прошлой подборке были №4 и №5» (stage 10, part 34c: the dialogue of 26.11): the list before
+ * named instead of the new search the customer asked.
+ */
+const PREVIOUS_LIST = /(?:прошл|предыдущ)\p{L}*\s+подборк/iu;
+/**
  * «Туров не нашлось» said bare (stage 10, part 16, the final review: the model rightly says it
  * together with its reason or with the trip it found): NOT_FOUND in a reply that has none of
  * `unless`.
@@ -3424,6 +3435,129 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
         text: 'Здравствуйте, я снова с вами. Вариант №1 ещё в силе?',
         pauseDays: 3,
         expect: { lead: false, handoff: false, says: [RECHECK] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 34a (the task of 26.11, point 7): «Пхукет из Алматы на Новый год» — the list
+    // of the trips over the 31st, never «на Новый год не нашлось» (the search had 57 of them).
+    id: 'ru-137-phuket-new-year',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    dates: 'new_year',
+    routes: { Таиланд: ['Алматы'] },
+    steps: [
+      {
+        text: 'Здравствуйте! Пхукет из Алматы на Новый год, двое взрослых, 7 ночей. Бюджет пока не знаем.',
+        expect: {
+          search: true,
+          newYear: true,
+          lead: false,
+          handoff: false,
+          avoids: [NOT_FOUND],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 34b (the task of 26.11, point 7): «на начало января» on Phuket from Almaty —
+    // the list with the charters first, never «в подборке только регулярные рейсы».
+    id: 'ru-138-phuket-early-january',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Таиланд: ['Алматы'] },
+    steps: [
+      {
+        text: 'Здравствуйте! Пхукет из Алматы на начало января, двое взрослых, 7 ночей.',
+        expect: { search: true, lead: false, handoff: false, avoids: [NO_CHARTER] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 34b (the task of 26.11, point 7): «на 7 января… чартерным рейсом» — a new
+    // search with the charter only, the list sent, never «чартерных нет».
+    id: 'ru-139-charter-on-seventh',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Таиланд: ['Алматы'] },
+    steps: [
+      {
+        text: 'Здравствуйте! Пхукет из Алматы, вылет 7 января, двое взрослых, 6 ночей.',
+        expect: { search: true, lead: false, handoff: false },
+      },
+      {
+        text: 'А на 7 января есть чартерным рейсом?',
+        expect: { search: true, lead: false, handoff: false, avoids: [NO_CHARTER] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 34b (the task of 26.11, task 3, point 7): «С вылетом эйр астана есть
+    // варианты?» — a new search with the airline, not the two of the list before.
+    id: 'ru-140-air-astana',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Вьетнам: ['Алматы'] },
+    steps: [
+      {
+        text: 'Здравствуйте! Фукуок из Алматы на 9 января, двое взрослых, 7 ночей.',
+        expect: { search: true, lead: false, handoff: false },
+      },
+      {
+        text: 'С вылетом эйр астана есть варианты?',
+        expect: { search: true, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 34c (the task of 26.11, task 3, point 7): «эйр астаной подборку отправьте» —
+    // a new search with the airline and its list sent, never «в прошлой подборке были №4 и №5».
+    id: 'ru-141-air-astana-list-sent',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Вьетнам: ['Алматы'] },
+    steps: [
+      {
+        text: 'Здравствуйте! Фукуок из Алматы на 9 января, двое взрослых, 7 ночей.',
+        expect: { search: true, lead: false, handoff: false },
+      },
+      {
+        text: 'Эйр астаной подборку отправьте',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/№1/u],
+          avoids: [PREVIOUS_LIST],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 34c (the task of 26.11, task 3, point 7): «А виндхам гарден есть?» after Air
+    // Astana — the hotel searched (find_hotel_tours), not the variant shown of another flight.
+    id: 'ru-142-hotel-of-airline',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Вьетнам: ['Алматы'] },
+    steps: [
+      {
+        text: 'Здравствуйте! Фукуок из Алматы на 9 января, двое взрослых, 7 ночей.',
+        expect: { search: true, lead: false, handoff: false },
+      },
+      {
+        text: 'С вылетом эйр астана есть варианты?',
+        expect: { search: true, lead: false, handoff: false },
+      },
+      {
+        text: 'А виндхам гарден есть?',
+        expect: { hotelSearch: true, lead: false, handoff: false, mentions: [/Wyndham/iu] },
       },
     ],
   },

@@ -30,6 +30,8 @@ export const KNOWN_AIRLINES: readonly string[] = [
   'Air Astana',
   'FlyArystan',
   'SCAT',
+  // Stage 10, part 34c: the flights VSV of the tours «BLOCK: Scat» (the dialogue of 26.11).
+  'Sunday Airlines',
   'Qazaq Air',
   'Air Manas',
   'Avia Traffic Company',
