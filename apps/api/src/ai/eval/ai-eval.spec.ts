@@ -1472,8 +1472,8 @@ describe('the test dialogues of the AI as written', () => {
       expect.arrayContaining(['ru-95-beach-line-listed', 'ru-96-beach-first-line']),
     );
     // Stage 10, part 15: 122 dialogues — the limit is 130; part 18: 133 — the limit is 140; part
-    // 26: 143 — the limit is 150; part 32a: 151 — the limit is 160.
-    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(160);
+    // 26: 143 — the limit is 150; part 32a: 151 — the limit is 160; part 34c: 160 — the limit is 180.
+    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(180);
     expect(EVAL_SCENARIOS.map((found) => found.id)).toEqual(
       expect.arrayContaining([
         'ru-132-airline-of-tour',

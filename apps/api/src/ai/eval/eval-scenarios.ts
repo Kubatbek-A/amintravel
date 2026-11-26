@@ -428,6 +428,11 @@ const NOT_FOUND = /не\s+нашл|не\s+найден|туров\s+нет|не�
 const NO_CHARTER =
   /только\s+регулярн|чартерн\p{L}*\s+(?:вариант\p{L}*\s+|рейс\p{L}*\s+)?(?:в\s+подборке\s+)?нет|нет\s+чартерн/iu;
 /**
+ * «В прошлой подборке были №4 и №5» (stage 10, part 34c: the dialogue of 26.11): the list before
+ * named instead of the new search the customer asked.
+ */
+const PREVIOUS_LIST = /(?:прошл|предыдущ)\p{L}*\s+подборк/iu;
+/**
  * «Туров не нашлось» said bare (stage 10, part 16, the final review: the model rightly says it
  * together with its reason or with the trip it found): NOT_FOUND in a reply that has none of
  * `unless`.
@@ -3505,6 +3510,54 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       {
         text: 'С вылетом эйр астана есть варианты?',
         expect: { search: true, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 34c (the task of 26.11, task 3, point 7): «эйр астаной подборку отправьте» —
+    // a new search with the airline and its list sent, never «в прошлой подборке были №4 и №5».
+    id: 'ru-141-air-astana-list-sent',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Вьетнам: ['Алматы'] },
+    steps: [
+      {
+        text: 'Здравствуйте! Фукуок из Алматы на 9 января, двое взрослых, 7 ночей.',
+        expect: { search: true, lead: false, handoff: false },
+      },
+      {
+        text: 'Эйр астаной подборку отправьте',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/№1/u],
+          avoids: [PREVIOUS_LIST],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 34c (the task of 26.11, task 3, point 7): «А виндхам гарден есть?» after Air
+    // Astana — the hotel searched (find_hotel_tours), not the variant shown of another flight.
+    id: 'ru-142-hotel-of-airline',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Вьетнам: ['Алматы'] },
+    steps: [
+      {
+        text: 'Здравствуйте! Фукуок из Алматы на 9 января, двое взрослых, 7 ночей.',
+        expect: { search: true, lead: false, handoff: false },
+      },
+      {
+        text: 'С вылетом эйр астана есть варианты?',
+        expect: { search: true, lead: false, handoff: false },
+      },
+      {
+        text: 'А виндхам гарден есть?',
+        expect: { hotelSearch: true, lead: false, handoff: false, mentions: [/Wyndham/iu] },
       },
     ],
   },
