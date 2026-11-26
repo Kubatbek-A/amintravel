@@ -33,9 +33,8 @@ describe('the texts the code writes to the customer (stage 10, part 25)', () => 
 
   it('gives the model the samples of phrases it repeats with a short hyphen', () => {
     expect(AI_RULES).toContain('(«05.01-12.01, 7 ночей»)');
-    expect(AI_RULES).toContain(
-      '«<дата> (<nights> ночей) туры от <price> - на <cheaper_by> дешевле, чем на вашу дату»',
-    );
+    // Stage 10, part 34b: the sample of the cheaper date went with it (the owner, 2026-11-26).
+    expect(AI_RULES).not.toContain('<cheaper_by>');
     expect(AI_RULES).toContain('(«На майские, 1-9 мая, нашлись варианты…»)');
   });
 
