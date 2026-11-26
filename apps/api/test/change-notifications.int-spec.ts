@@ -173,6 +173,25 @@ describe('the notifications of changes', () => {
     expect(await announced()).toEqual([...held, ...held]);
   });
 
+  it('tells the panel when a message waits for the limit of a contact in an hour, and when the wait changes (stage 10, part 36)', async () => {
+    const conversationId = await conversation();
+    const messageId = await outgoing(conversationId, {});
+    await announced();
+
+    await db
+      .update(messages)
+      .set({ deferredUntil: new Date('2026-10-10T09:00:00Z') })
+      .where(eq(messages.id, messageId));
+    await db
+      .update(messages)
+      .set({ deferredUntil: new Date('2026-10-10T09:00:00Z') })
+      .where(eq(messages.id, messageId));
+    await db.update(messages).set({ deferredUntil: null }).where(eq(messages.id, messageId));
+
+    const updated = { type: 'message.updated', conversationId, messageId, author: 'ai' };
+    expect(await announced()).toEqual([updated, updated]);
+  });
+
   it('announces a file of a message once it is stored, and not when it is added', async () => {
     const conversationId = await conversation();
     const messageId = await outgoing(conversationId, {

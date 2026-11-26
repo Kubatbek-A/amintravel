@@ -68,6 +68,8 @@ export const message = (overrides: Partial<MessageView> = {}): MessageView => ({
   status: 'received',
   error: null,
   heldAt: null,
+  deferredUntil: null,
+  cancelReason: null,
   reaction: null,
   occurredAt: AT,
   attachments: [],

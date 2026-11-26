@@ -49,6 +49,18 @@ export const MESSAGE_STATUSES = [
 ] as const;
 export type MessageStatus = (typeof MESSAGE_STATUSES)[number];
 /**
+ * Why an outgoing message was cancelled, when it is not the usual reason (a manager took the
+ * conversation): `stale` — an AI reply that waited for the limit of messages to a contact in an
+ * hour, cancelled when the customer wrote again; the AI answers once more (stage 10, part 36).
+ */
+export const MESSAGE_CANCEL_REASONS = ['stale'] as const;
+export type MessageCancelReason = (typeof MESSAGE_CANCEL_REASONS)[number];
+/**
+ * An AI reply held back by the limit of messages to a contact in an hour longer than this after it
+ * was written is told to the manager (stage 10, part 36): it would go late, out of its time.
+ */
+export const LONG_DEFERRAL_MINUTES = 5;
+/**
  * `expired` — the file went (stage 6, part 4): past the time files are kept, or with the customer's
  * data erased; the message stays.
  */
@@ -263,6 +275,13 @@ export const MessageViewSchema = z.object({
   error: z.string().nullable(),
   /** It waits for the channel (the session does not work, or WhatsApp restricts the number). */
   heldAt: Iso.nullable(),
+  /**
+   * A message still to go that waits for the limit of messages to a contact in an hour: when it may
+   * go (stage 10, part 36). Null for any other.
+   */
+  deferredUntil: Iso.nullable(),
+  /** A cancelled message: why, when not the usual reason (a manager took the conversation). */
+  cancelReason: z.enum(MESSAGE_CANCEL_REASONS).nullable(),
   /** The customer's reaction (an emoji). */
   reaction: z.string().nullable(),
   /** When it was written, or when it goes out (an outgoing message). */
