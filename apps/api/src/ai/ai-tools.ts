@@ -1527,6 +1527,8 @@ const REQUIRED_FOR_AI: Record<RequiredReason, string> = {
   agency_pick: 'отель, который советует турфирма, — обязательно в списке',
   family_room: 'номер для большой семьи — обязательно в списке',
   child_bed: 'подходящий вариант для семьи (room_choice) — обязательно в списке',
+  // Stage 10, part 34b: the charters first.
+  charter: 'чартерный рейс — обязательно в списке, раньше регулярных',
 };
 /** Why a candidate goes last, in words for the model (stage 9, part 7). */
 const PUT_BACK_FOR_AI: Record<PutBackReason, string> = {
@@ -2451,7 +2453,10 @@ export class AiTools {
       ids: readonly string[],
       airlines?: ReadonlyMap<string, string>,
     ): Promise<ShownList> => {
-      const offers = ids.map((id) => byId.get(id)!);
+      // Charters first, whatever the order of the labels (stage 10, part 34b); stable within each.
+      const offers = ids
+        .map((id) => byId.get(id)!)
+        .sort((one, other) => Number(isRegularOffer(one.raw)) - Number(isRegularOffer(other.raw)));
       const listed = await this.search.aiList!(found.searchId, offers, {
         conversationId: setup.conversationId,
         own: !sameIds(ids, pool.list),

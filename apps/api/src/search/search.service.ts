@@ -80,7 +80,7 @@ import {
   type PageLeave,
   PageTurns,
 } from './search-pages.js';
-import { dropRegularBesideCharter } from './flight-kind.js';
+import { dropRegularBesideCharter, isRegularOffer } from './flight-kind.js';
 import {
   askedTourIds,
   charterDatesNear,
@@ -122,9 +122,9 @@ import {
   FAMILY_PARTY,
   FAMILY_ROOM,
   type PickCandidate,
-  pickCandidates,
+  pickCandidatesChartersFirst,
+  pickChartersFirst,
   type PickOptions,
-  pickOffers,
   type PriceLevel,
   type PutBackReason,
   type RequiredReason,
@@ -2150,6 +2150,8 @@ export class SearchService {
       price: inSom ? (offer.priceKgs ?? Number.MAX_SAFE_INTEGER) : offer.price,
       rated,
       block: isBlockTour(readOfferRaw(offer.raw).tour ?? ''),
+      // Charters first (stage 10, part 34b).
+      regular: isRegularOffer(offer.raw),
       agency: marks.get(keyOf(offer))?.mark ?? null,
       adultsFrom: marks.get(keyOf(offer))?.adultsOnlyFrom ?? null,
       beachLine: marks.get(keyOf(offer))?.beachLine ?? null,
@@ -2239,7 +2241,12 @@ export class SearchService {
           )
         : all;
     if (withCandidates) {
-      const { list, candidates } = pickCandidates(pool, options, Math.max(limit, studyHotels));
+      // Charters first (stage 10, part 34b): the agency's hotels first among them.
+      const { list, candidates } = pickCandidatesChartersFirst(
+        pool,
+        options,
+        Math.max(limit, studyHotels),
+      );
       const picks: Record<string, OfferPickReason> = {};
       const agencyNotes: Record<string, string> = {};
       const beachLines: Record<string, number> = {};
@@ -2276,7 +2283,8 @@ export class SearchService {
         },
       };
     }
-    const picked = pickOffers(pool, options);
+    // Charters first (stage 10, part 34b): the agency's hotels first among them.
+    const picked = pickChartersFirst(pool, options);
     // A variant studied is an offer of a search of its own, and a list is the offers of one search
     // (ConversationOffers): a list with a variant is stored as one.
     const offers = picked.some(({ offer }) => offer.stored.searchId !== search.id)
@@ -2330,7 +2338,8 @@ export class SearchService {
     conversationId: string | undefined,
     ruled?: ReadonlyMap<string, readonly MealClass[]>,
   ): Promise<AiCandidate[]> {
-    const short = pickOffers(all, shortlist);
+    // The hotels on a charter studied first (stage 10, part 34b).
+    const short = pickChartersFirst(all, shortlist);
     const [studied, rates, ownBedFrom, nightUntil] = await Promise.all([
       this.study
         .study(

@@ -247,6 +247,8 @@ describe('the charters and the airline of the AI’s search (stage 10, part 34b)
     expect(searchDone()).toMatchObject({
       charters: [{ supplier: 'kompas', requests: 1, offers: 1, failed: 0 }],
     });
+    // The charter first, dearer as it is (stage 10, part 34b — the owner's decision 1).
+    expect(found.offers.map((offer) => offer.hotel)).toEqual(['Kompas Five', 'Kompas Four']);
   });
 
   it('asks no tours of a charter without a day of a charter in the dates, nor of a calendar of one kind', async () => {
