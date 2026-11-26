@@ -334,6 +334,41 @@ export class SearchCatalog {
   }
 
   /**
+   * The towns of the direction `place` the AI's search asks a supplier for (stage 10, part 34a):
+   * resortsOfPlace of a supplier whose towns of the country have regions — without them the name
+   * of an island («Пхукет») is its town of the name, not the direction; a supplier with none of
+   * them, or without regions, has no entry and is asked for the whole country.
+   */
+  async directionResorts(
+    place: string | readonly string[],
+    plans: readonly SupplierPlan[],
+  ): Promise<Map<string, string[]>> {
+    const found = await this.resortsOfPlace(place, plans);
+    if (found.size === 0) return found;
+    const regioned = await this.db
+      .selectDistinct({ supplierId: supplierResorts.supplierId })
+      .from(supplierResorts)
+      .where(
+        and(
+          or(
+            ...plans
+              .filter((plan) => found.has(plan.supplier.id))
+              .map((plan) =>
+                and(
+                  eq(supplierResorts.supplierId, plan.supplier.id),
+                  eq(supplierResorts.countryExternalId, plan.countryId),
+                ),
+              ),
+          ),
+          isNotNull(supplierResorts.regionName),
+          sql`${supplierResorts.active}`,
+        ),
+      );
+    const kept = new Set(regioned.map((row) => row.supplierId));
+    return new Map([...found].filter(([supplierId]) => kept.has(supplierId)));
+  }
+
+  /**
    * The regions of resorts in their suppliers' catalogs (stage 10, part 3: the directions of the
    * AI's search), by resortKey; a resort without one — the supplier gives none, or the catalog has
    * not been synced since migration 0054 — is not in the map.

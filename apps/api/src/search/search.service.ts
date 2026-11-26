@@ -72,7 +72,7 @@ import {
   departureWindows,
   spanOf,
 } from './search-calendar.js';
-import { heldRanks } from './holiday-direction.js';
+import { heldRanks, townsKey } from './holiday-direction.js';
 import { dropRegularBesideCharter } from './flight-kind.js';
 import {
   compareOffers,
@@ -555,6 +555,20 @@ export class SearchService {
       canHoldOccasion(query.checkIn, query.nights, options.occasion)
         ? options.occasion
         : undefined;
+    // The towns of the direction chosen (stage 10, part 34a: the dialogue of 26.11 — «Пхукет»
+    // asked of the whole of Thailand, the first page of a day the cheapest hundred hotels of
+    // Pattaya and Bangkok): the AI's search asks the suppliers for them; read before the cache,
+    // they are a part of its key — the search of the country is not that of the direction.
+    const direction =
+      agencyAsked && query.resorts.length === 0 ? (options.direction?.trim() ?? '') : '';
+    const early =
+      direction === ''
+        ? undefined
+        : await this.catalog.match(query, await this.suppliers.searchable());
+    const towns =
+      early?.kind === 'matched'
+        ? await this.#directionTowns(direction, early.plans)
+        : new Map<string, string[]>();
     const hash = queryHash(
       query,
       options.hotel === undefined
@@ -565,6 +579,7 @@ export class SearchService {
           },
       agencyAsked,
       occasion ?? newYear,
+      townsKey(towns),
     );
     const cacheMinutes = await this.settings.get('search.cacheMinutes');
     if (cacheMinutes > 0) {
@@ -572,8 +587,12 @@ export class SearchService {
       if (earlier) return this.#results(earlier, true, pageSize, options);
     }
 
-    const match = await this.catalog.match(query, await this.suppliers.searchable());
+    const match = early ?? (await this.catalog.match(query, await this.suppliers.searchable()));
     if (match.kind !== 'matched') return match;
+    for (const plan of match.plans) {
+      const ids = towns.get(plan.supplier.id);
+      if (ids !== undefined) plan.resortIds = ids;
+    }
     const [limitSet, concurrencySet, rates] = await Promise.all([
       this.settings.get('search.maxRequestsPerSearch'),
       this.settings.get('search.supplierConcurrency'),
@@ -769,6 +788,8 @@ export class SearchService {
         ...(agencyLog.length === 0 ? {} : { agency: agencyLog }),
         ...(calendarLog.length === 0 ? {} : { calendar: calendarLog }),
         ...(retried === 0 ? {} : { retried }),
+        // The towns of the direction asked of the suppliers (stage 10, part 34a).
+        ...(towns.size === 0 ? {} : { towns: [...towns.values()].flat().length }),
       },
       'search done',
     );
@@ -907,6 +928,26 @@ export class SearchService {
     const towns = await this.catalog.resortsOfPlace(await this.#placesSaid(placeKey), [...plans]);
     if (towns.size > 0) return towns;
     return (place.direction?.trim() ?? '') !== '' ? null : undefined;
+  }
+
+  /**
+   * The towns of the direction chosen the AI's search asks each supplier for (stage 10, part 34a:
+   * SearchCatalog.directionResorts of the names of `direction`, placesSaid), by the supplier's id.
+   * Unread — none: the whole country is asked, as before.
+   */
+  async #directionTowns(
+    direction: string,
+    plans: readonly SupplierPlan[],
+  ): Promise<Map<string, string[]>> {
+    try {
+      return await this.catalog.directionResorts(await this.#placesSaid(direction), plans);
+    } catch (error) {
+      this.logger.warn(
+        { err: error },
+        'the towns of the direction were not read: the whole country is asked',
+      );
+      return new Map();
+    }
   }
 
   /**

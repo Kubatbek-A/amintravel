@@ -79,11 +79,14 @@ export function queryHash(
   hotel?: { key: string; windows?: readonly DateWindow[] },
   agency = false,
   newYear: boolean | DateWindow = false,
+  towns: readonly string[] = [],
 ): string {
   const normalized = normalizeQuery(query);
   const canonical = JSON.stringify([
     // The AI's search that asks for the hotels of the agency's list apart (stage 10, part 2).
     ...(agency ? ['agency'] : []),
+    // The towns of the direction chosen asked of the suppliers (stage 10, part 34a: townsKey).
+    ...(towns.length > 0 ? ['towns', ...towns] : []),
     // The AI's search «на Новый год»: its windows are not those of the same request (part 3).
     // Stage 10, part 16: the days of an occasion (`search_tours.must_include`).
     ...(newYear === true ? ['new_year'] : []),

@@ -1,5 +1,7 @@
+import type { SearchQuery } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
-import { heldRanks } from './holiday-direction.js';
+import { heldRanks, resortsBeyondDirection, townsKey } from './holiday-direction.js';
+import { queryHash } from './search-plan.js';
 
 const trip = (rank: number, hotel: string, checkIn: string, nights = 6) => ({
   rank,
@@ -35,5 +37,49 @@ describe('the trips of a holiday among the candidates (stage 10, part 34a)', () 
       trip(1, 'a', '2027-05-02'),
     ];
     expect(heldRanks(trips, may, 3)).toEqual([1, 3]);
+  });
+});
+
+describe('the resorts beside the direction chosen (stage 10, part 34a)', () => {
+  it('drops the direction itself from the resorts, by its name or a supplier’s name of it', () => {
+    expect(resortsBeyondDirection(['Пхукет'], 'Пхукет', [])).toEqual([]);
+    expect(resortsBeyondDirection(['пхукет', 'Патонг'], 'Пхукет', [])).toEqual(['Патонг']);
+    expect(
+      resortsBeyondDirection(['Phu Quoc'], 'Фукуок', [
+        { supplier: 'Phu Quoc', customer: 'Фукуок' },
+      ]),
+    ).toEqual([]);
+  });
+
+  it('keeps the resorts of a search without a direction', () => {
+    expect(resortsBeyondDirection(['Пхукет'], null, [])).toEqual(['Пхукет']);
+    expect(resortsBeyondDirection(['Пхукет'], '  ', [])).toEqual(['Пхукет']);
+  });
+});
+
+describe('the towns of the direction in the key of the cache (stage 10, part 34a)', () => {
+  const QUERY: SearchQuery = {
+    departure: 'Алматы',
+    country: 'Таиланд',
+    resorts: [],
+    checkIn: { from: '2027-01-07', to: '2027-01-07' },
+    nights: { from: 6, to: 7 },
+    adults: 2,
+    childrenAges: [],
+    meals: [],
+    stars: [],
+  };
+
+  it('writes the towns of each supplier in order, and makes them a part of the key', () => {
+    const towns = new Map([
+      ['s2', ['9', '10']],
+      ['s1', ['5']],
+    ]);
+    expect(townsKey(towns)).toEqual(['s1:5', 's2:10,9']);
+    expect(townsKey(new Map())).toEqual([]);
+    expect(queryHash(QUERY, undefined, true, false, townsKey(towns))).not.toBe(
+      queryHash(QUERY, undefined, true),
+    );
+    expect(queryHash(QUERY, undefined, true, false, [])).toBe(queryHash(QUERY, undefined, true));
   });
 });

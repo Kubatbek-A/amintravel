@@ -348,7 +348,7 @@ describe('the AI’s search over the New Year and the directions of a country', 
     expect(studied).toEqual([]);
   });
 
-  it('the owner’s case: «Белек» lists the agency hotels of Belek over the New Year from the cache of the search — no other resort, no request more', async () => {
+  it('the owner’s case: «Белек» lists the agency hotels of Belek over the New Year, asking the towns of Belek — no other resort', async () => {
     await agencyHotels([
       { country: 'Турция', name: 'Kompas Belek Palace', first: true },
       { country: 'Турция', name: 'Kompas Belek Royal', first: true },
@@ -363,8 +363,11 @@ describe('the AI’s search over the New Year and the directions of a country', 
 
       const chosen = await search(query, { ...NEW_YEAR, direction: 'Белек' }, cache);
 
-      expect(priceRequests(kompasFake.requests)).toHaveLength(requests);
-      expect(chosen.cached).toBe(true);
+      // Stage 10, part 34a: the towns of Belek are asked — a search of its own, not the country's.
+      const belek = priceRequests(kompasFake.requests).slice(requests);
+      expect(belek.length).toBeGreaterThan(0);
+      expect(belek.every((request) => request.params['TOWNS'] === '54')).toBe(true);
+      expect(chosen.cached).toBe(false);
       expect(chosen.directions).toBeUndefined();
       expect(chosen.direction).toBe('Белек');
       expect(listed(chosen)).toEqual([
@@ -405,6 +408,22 @@ describe('the AI’s search over the New Year and the directions of a country', 
     expect(found.offers).toEqual([]);
     expect(found.directionUnknown).toBe(true);
     expect(names(found)).toEqual(TURKEY);
+  });
+
+  it('asks the suppliers for the towns of the direction chosen, and the whole country without them (stage 10, part 34a)', async () => {
+    const towns = () => [
+      ...new Set(
+        priceRequests(kompasFake.requests).map((request) => request.params['TOWNS'] ?? ''),
+      ),
+    ];
+    const found = await search(owner({ adults: 12 }), { ...NEW_YEAR, direction: 'Belek' });
+    expect(towns()).toEqual(['54']);
+    expect(found.direction).toBe('Белек');
+
+    kompasFake.reset();
+    answerAll();
+    await search(owner({ adults: 12 }), { ...NEW_YEAR, direction: 'на море' });
+    expect(towns()).toEqual(['']);
   });
 
   it('lists the trips back before the holiday when none holds the New Year, and says so', async () => {

@@ -10,6 +10,7 @@ import {
   normalizePhoneNumber,
   type OfferChoice,
   type OfferPickReason,
+  parseDirectionNames,
   SEARCH_MAX_ADULTS,
   SEARCH_MAX_CHILD_AGE,
   SEARCH_MAX_CHILDREN,
@@ -46,6 +47,7 @@ import {
 } from '../destinations/destination-calendar.js';
 import { isStopped, type StopList, stopList } from '../destinations/stopped-destinations.js';
 import { isRegularOffer } from '../search/flight-kind.js';
+import { resortsBeyondDirection } from '../search/holiday-direction.js';
 import { HotelLinkSearch, NO_LINK_SEARCH } from '../hotels/hotel-link-search.js';
 import { type HotelRating, HotelLinks, NO_HOTEL_LINKS } from '../hotels/hotel-links.js';
 import { matchRoom } from '../hotels/room-match.js';
@@ -1943,6 +1945,24 @@ export class AiTools {
     return (await settingOf(this.settings, 'search.defaultDeparture')).city;
   }
 
+  /**
+   * The resorts of a search (stage 10, part 34a): those the model passed, without the direction
+   * chosen itself (resortsBeyondDirection: `resorts: ["Пхукет"]` beside `direction: "Пхукет"` is
+   * the whole of the direction, not its town of the name).
+   */
+  async #resortsOf(input: {
+    resorts: readonly string[];
+    direction: string | null;
+  }): Promise<string[]> {
+    if (input.direction === null || input.resorts.length === 0) return [...input.resorts];
+    const names = await settingOf(this.settings, 'search.directionNames');
+    return resortsBeyondDirection(
+      input.resorts,
+      input.direction,
+      parseDirectionNames(names.names).names,
+    );
+  }
+
   /** The times of the flights that lose a day of rest (stage 10, part 11). */
   async #flightLimits(): Promise<FlightLimits> {
     const [late, early] = await Promise.all([
@@ -2684,7 +2704,7 @@ export class AiTools {
         const request: SearchQueryInput = {
           departure: input.departure?.trim() || (await this.#departure()),
           country: input.country,
-          resorts: input.resorts,
+          resorts: await this.#resortsOf(input),
           checkIn: trip.checkIn,
           nights: trip.nights,
           adults: firstRoom?.adults ?? input.adults,
