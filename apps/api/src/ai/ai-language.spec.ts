@@ -7,6 +7,7 @@ import {
   type HistoryMessage,
   languageOf,
   languageOfText,
+  languageOfTurn,
   RUSSIAN_MIN_LETTERS,
 } from './ai-context.js';
 import { STYLE_ADDITION } from './prompt-additions.js';
@@ -26,6 +27,15 @@ const said = (id: string, minute: number, text: string): HistoryMessage => ({
 const written = (id: string, minute: number, text: string): HistoryMessage => ({
   id,
   author: 'customer',
+  type: 'text',
+  text,
+  occurredAt: at(minute),
+  editedAt: null,
+});
+/** A reply of the AI: the customer's messages after it are those of the turn (stage 10, part 38). */
+const replied = (id: string, minute: number, text: string): HistoryMessage => ({
+  id,
+  author: 'ai',
   type: 'text',
   text,
   occurredAt: at(minute),
@@ -127,7 +137,9 @@ describe('the language of the customer', () => {
     });
 
     expect(context.language).toBe('ru');
-    expect(context.input.at(-1)!.content).toContain('Язык клиента, по оценке системы: русский.');
+    expect(context.input.at(-1)!.content).toContain(
+      '- Последнее сообщение клиента - на русском (определила система)',
+    );
   });
 
   it('keeps Kyrgyz after a Latin transcript, and keeps the stored language when nothing tells one', () => {
@@ -148,12 +160,22 @@ describe('the language of the reply, picked by the model', () => {
   const turnOf = (source: Partial<ContextSource>, history: HistoryMessage[]) =>
     assembleContext({ ...SOURCE, ...source, history }).input.at(-1)!.content as string;
 
-  it('gives the code’s reading as a hint, and the rule of the last message', () => {
+  it('tells the language of the last message firmly, the reading of an earlier one as a hint (stage 10, part 38)', () => {
     expect(turnOf({}, [written('m1', 1, 'Түркияга тур канча турат?')])).toContain(
-      '- Язык клиента, по оценке системы: кыргызский. Это подсказка: отвечай на языке последнего содержательного сообщения клиента.',
+      '- Последнее сообщение клиента - на кыргызском (определила система): отвечай по-кыргызски, даже если раньше диалог шёл на другом языке.',
     );
     expect(
       turnOf({ language: null }, [written('m1', 1, 'Нужен тур в Турцию на неделю')]),
+    ).toContain(
+      '- Последнее сообщение клиента - на русском (определила система): отвечай по-русски, даже если раньше диалог шёл на другом языке.',
+    );
+    // «ок» after the AI's reply tells nothing: the earlier message decides, as a hint.
+    expect(
+      turnOf({ language: null }, [
+        written('m3', 3, 'ок'),
+        replied('m2', 2, 'Куда смотрим?'),
+        written('m1', 1, 'Нужен тур в Турцию на неделю'),
+      ]),
     ).toContain(
       '- Язык клиента, по оценке системы: русский. Это подсказка: отвечай на языке последнего содержательного сообщения клиента.',
     );
@@ -162,6 +184,85 @@ describe('the language of the reply, picked by the model', () => {
     ).toContain(
       '- Язык клиента система не определила: отвечай на языке последнего содержательного сообщения клиента.',
     );
+  });
+
+  it('answers «ребёнку 8» after a Kyrgyz message in Russian, firmly (ai-eval ru-150, 28.11)', () => {
+    const turn = turnOf({}, [
+      written('m3', 3, 'ребёнку 8'),
+      replied('m2', 2, 'Балаңыз нече жашта?'),
+      written('m1', 1, 'Саламатсызбы! Түркияга барабыз, эки чоң киши жана бир бала.'),
+    ]);
+
+    expect(turn).toContain(
+      '- Последнее сообщение клиента - на русском (определила система): отвечай по-русски',
+    );
+    expect(turn).not.toContain('по оценке системы');
+  });
+
+  it('reads the newest message of a series that tells a language: «ок» after «детям 1, 8, 10»', () => {
+    const turn = turnOf({}, [
+      written('m4', 4, 'ок'),
+      written('m3', 3, 'детям 1, 8, 10'),
+      replied('m2', 2, 'Балдар нече жашта?'),
+      written('m1', 1, 'Хайнанга барабыз, 4 чоң киши'),
+    ]);
+
+    expect(turn).toContain('- Последнее сообщение клиента - на русском (определила система)');
+  });
+
+  it('keeps an English message after a Kyrgyz one a hint, never an order of Kyrgyz or Russian', () => {
+    const turn = turnOf({ language: null }, [
+      written('m3', 3, 'Hello, how much is it for two?'),
+      replied('m2', 2, 'Кайсы айда барасыз?'),
+      written('m1', 1, 'Түркияга тур канча турат?'),
+    ]);
+
+    expect(turn).toContain('- Язык клиента, по оценке системы: кыргызский. Это подсказка:');
+    expect(turn).not.toContain('Последнее сообщение клиента - на');
+  });
+
+  it('tells a language the customer asked for as the customer’s request', () => {
+    expect(
+      turnOf({}, [
+        written('m3', 3, 'ок'),
+        replied('m2', 2, 'Кайсы айда барасыз?'),
+        written('m1', 1, 'Отвечайте, пожалуйста, на русском'),
+      ]),
+    ).toContain(
+      '- Клиент просил отвечать на русском (определила система): отвечай по-русски, пока он не попросит другой язык.',
+    );
+  });
+
+  it('reads the language of the turn: the last message, an earlier one or the customer’s request', () => {
+    expect(languageOfTurn(['ребёнку 8', 'Саламатсызбы! Түркияга барабыз'], 1)).toEqual({
+      language: 'ru',
+      by: 'last',
+    });
+    expect(languageOfTurn(['ок', 'детям 1, 8, 10', 'Түркияга барабыз'], 2)).toEqual({
+      language: 'ru',
+      by: 'last',
+    });
+    expect(languageOfTurn(['ок', 'Түркияга барабыз'], 1)).toEqual({
+      language: 'ky',
+      by: 'earlier',
+    });
+    // A message edited after the AI's reply: no message after it, the newest is read.
+    expect(languageOfTurn(['Түркияга барабыз'], 0)).toEqual({ language: 'ky', by: 'last' });
+    expect(languageOfTurn(['ок', 'Отвечайте на русском', 'Түркияга барабыз'], 1)).toEqual({
+      language: 'ru',
+      by: 'asked',
+    });
+    expect(languageOfTurn(['да', 'ok'], 2)).toBeNull();
+  });
+
+  it('never takes English or another Latin text for the language of the last message', () => {
+    for (const text of ['Hello, how much is it for two?', 'Turkiyaga tur barby', 'ok', '👍']) {
+      expect([text, languageOfText(text)]).toEqual([text, null]);
+      expect([text, languageOfTurn([text, 'Түркияга тур канча турат?'], 1)]).toEqual([
+        text,
+        { language: 'ky', by: 'earlier' },
+      ]);
+    }
   });
 
   it('keeps the language of the customer to Russian, Kyrgyz or none: an English one is none', () => {

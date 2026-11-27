@@ -156,7 +156,10 @@ describe('the handoff later, the greeting once, the language of the last message
     ]);
 
     expect(russian.violations).toEqual([]);
-    expect(sent(russian.requests.slice(-1))).toContain('Язык клиента, по оценке системы: русский.');
+    // Stage 10, part 38: the language of the last message is no hint.
+    expect(sent(russian.requests.slice(-1))).toContain(
+      'Последнее сообщение клиента - на русском (определила система)',
+    );
     expect(stayed.violations).toContain('language');
   });
 

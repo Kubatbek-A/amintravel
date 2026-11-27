@@ -86,7 +86,7 @@ describe('the context of a turn, assembled', () => {
     const turn = context.input.at(-1)!;
     expect(turn.role).toBe('developer');
     expect(turn.content).toContain('Сегодня 2026-10-14, среда (время Бишкека).');
-    expect(turn.content).toContain('Язык клиента, по оценке системы: русский.');
+    expect(turn.content).toContain('Последнее сообщение клиента - на русском (определила система)');
     expect(turn.content).toContain('известен из WhatsApp');
     expect(turn.content).toMatch(/Приветствие турфирмы$/);
     // ai-eval en-01, en-02 (stage 9, part 1): the greeting in the customer's language.
@@ -114,7 +114,10 @@ describe('the context of a turn, assembled', () => {
       { role: 'user', content: `${EDITED_MARK} Түркияга барам` },
     ]);
     const turn = context.input.at(-1)!;
-    expect(turn.content).toContain('Язык клиента, по оценке системы: кыргызский.');
+    // The message edited after the reply is the newest of the customer: its language is firm.
+    expect(turn.content).toContain(
+      'Последнее сообщение клиента - на кыргызском (определила система)',
+    );
     expect(turn.content).toContain('Клиент исправил сообщение после твоего ответа');
     expect(turn.content).not.toContain('Приветствие турфирмы');
     expect(context.promptVersions).not.toHaveProperty('service.greeting');

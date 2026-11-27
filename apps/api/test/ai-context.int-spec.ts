@@ -229,7 +229,7 @@ describe('the context of a turn', () => {
 
     const turn = turnOf(context);
     expect(turn).toContain('Сегодня 2026-10-14, среда (время Бишкека).');
-    expect(turn).toContain('Язык клиента, по оценке системы: кыргызский.');
+    expect(turn).toContain('Последнее сообщение клиента - на кыргызском (определила система)');
     expect(turn).toContain('Номер телефона клиента известен из WhatsApp');
     expect(turn).toContain('Это первый ответ клиенту');
     expect(context).toMatchObject({ language: 'ky', firstReply: true });
