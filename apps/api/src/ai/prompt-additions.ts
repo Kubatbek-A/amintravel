@@ -519,3 +519,15 @@ export const STYLE_ONCE_MIXED = `Приветствие, два языка и г
 - Расшифровка неясна или противоречит тому, что клиент уже сказал, - не додумывай возраст, даты и числа.
 - Переспроси одним вопросом: «Правильно ли я поняла: …?» или попроси написать это текстом.
 - Это главнее правила о допущении возраста: допущение - только для слов клиента, понятых верно.`;
+
+/**
+ * What migration 0078 replaces in the active `system.style` (stage 10, part 38; the live `ai-eval`
+ * ru-150 of 28.11: «ребёнку 8» after a Kyrgyz message answered in Kyrgyz — the line of 0077 made the
+ * line of the turn «only a hint»): [the line of STYLE_ONCE_MIXED; the firm line of the turn named,
+ * the hint kept for a last message that told no language]. The texts of the migration, word for
+ * word (prompt-additions-language-line.spec.ts).
+ */
+export const STYLE_LANGUAGE_LINE: readonly [string, string] = [
+  '- Строка «Язык клиента, по оценке системы» - только подсказка: язык последнего сообщения клиента главнее.',
+  '- Строка хода «Последнее сообщение клиента - на …» - не подсказка: отвечай на этом языке. Строка «Язык клиента, по оценке системы» - подсказка, когда последнее сообщение язык не показало.',
+];
