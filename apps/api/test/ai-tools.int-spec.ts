@@ -223,6 +223,8 @@ describe('the tools of the AI', () => {
       'find_hotel_tours',
       'choose_offers',
       'compare_departures',
+      // Stage 10, part 37a.
+      'note_for_manager',
     ]);
     for (const definition of tools.definitions) {
       expect(definition).toMatchObject({ type: 'function', strict: true });

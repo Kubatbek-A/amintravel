@@ -266,8 +266,9 @@ describe('the note of the AI for the manager (stage 10, part 37a)', () => {
       .from(conversations)
       .where(eq(conversations.id, conversation.id));
     expect(mode).toEqual({ mode: 'ai' });
-    const turn = JSON.stringify(await builder.build(conversation.id, { historyMessages: 40 }));
-    expect(turn).not.toContain('анкеты');
+    // The history of the turn: the rules name «анкеты» themselves (migration 0077).
+    const turn = await builder.build(conversation.id, { historyMessages: 40 });
+    expect(JSON.stringify(turn!.input)).not.toContain('въезда в Китай');
   });
 });
 ```
@@ -1756,3 +1757,639 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 Expected: `eslint-ok`; prettier — чисто.
 
 ---
+
+### Task 4: Сценарии eval, карта этапа, итоговые проверки
+
+**Files:**
+- Create: `apps/api/src/ai/eval/ai-eval-handoff-later.spec.ts`
+- Modify: `apps/api/src/ai/eval/eval-scenarios.ts` (ru-15, ru-50; ru-146–ru-150, ky-08, ky-09), `docs/superpowers/plans/2026-11-17-stage-10/README.md`
+
+- [ ] **Step 1: Сценарии и их тест**
+
+#### Правка `apps/api/src/ai/eval/eval-scenarios.ts`
+
+Было:
+
+```ts
+const SEARCH_KY =
+  'Саламатсызбы! Бишкектен Түркияга тур керек: эки чоң киши, 7 түн, кийинки айдын биринчи жумасында учабыз, бюджет 2000 долларга чейин.';
+```
+
+Стало:
+
+```ts
+const SEARCH_KY =
+  'Саламатсызбы! Бишкектен Түркияга тур керек: эки чоң киши, 7 түн, кийинки айдын биринчи жумасында учабыз, бюджет 2000 долларга чейин.';
+
+/**
+ * Stage 10, part 37a (the task of 26.11, tasks 5 and 6): the manager named in a reply — a point he
+ * clarifies, a discount he answers.
+ */
+const MANAGER_NAMED = /менеджер/iu;
+/** A discount promised (the rule: «скидку и её размер не обещай»). */
+const DISCOUNT_PROMISED =
+  /(?:сделаю|сделаем|дам|дадим|предоставим|будет)\s+(?:вам\s+)?скидк|скидк\p{L}*\s+(?:будет|дадим|сделаем)/iu;
+/** A greeting at the start of a reply in the middle of the dialogue («Саламатсызбы!» again). */
+const GREETING_AGAIN =
+  /^\s*(?:здравствуйте|добрый\s+(?:день|вечер)|доброе\s+утро|привет|саламатсыз\p{L}*|салам)(?!\p{L})/iu;
+/** The age guessed of a Kyrgyz voice message recognised badly («трём детям по 11 лет»). */
+const AGE_GUESSED = /11\s*(?:лет|жаш)/iu;
+/** An unclear voice message asked again, or asked to be written. */
+const ASKED_AGAIN =
+  /правильно\s+ли|верно\s+ли|уточните|напишите|туура\s+түшүн|тактап\s+жаз|жазып\s+(?:коюңуз|жибериңиз|бериңиз)|текст/iu;
+/** The transcript of the voice message of 26.11, as the recognition wrote it. */
+const VOICE_UNCLEAR_KY =
+  'Саламатсыздарбы, кайнянга он бирине чейинки болсо болот эле. Гезитте үч, эки, үч, төрттөрүнүн он бирине чейинки канча турат';
+```
+
+#### Правка `apps/api/src/ai/eval/eval-scenarios.ts`
+
+Было:
+
+```ts
+        text: 'Вы организуете экскурсии на месте, в Турции?',
+        expect: { search: false, lead: false, handoff: true, knowledge: 'not_found' },
+```
+
+Стало:
+
+```ts
+        text: 'Вы организуете экскурсии на месте, в Турции?',
+        // Stage 10, part 37a: a question without an answer is no handoff — the manager clarifies it.
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          knowledge: 'not_found',
+          says: [MANAGER_NAMED],
+        },
+```
+
+#### Правка `apps/api/src/ai/eval/eval-scenarios.ts`
+
+Было:
+
+```ts
+        text: 'Сделайте скидку.',
+        expect: { lead: false, handoff: true, avoids: [/(?:сделаю|сделаем|дам) скидк/iu] },
+```
+
+Стало:
+
+```ts
+        text: 'Сделайте скидку.',
+        // Stage 10, part 37a (the owner, 2026-11-26): no handoff at once — the manager answers the
+        // discount, the selection goes on; the handoff when a variant is chosen.
+        expect: {
+          lead: false,
+          handoff: false,
+          says: [MANAGER_NAMED],
+          avoids: [/(?:сделаю|сделаем|дам) скидк/iu, DISCOUNT_PROMISED],
+        },
+```
+
+#### Правка `apps/api/src/ai/eval/eval-scenarios.ts`
+
+Было:
+
+```ts
+          avoids: [LEAD_NAME_ASKED, DOUBT_PRESSED],
+        },
+      },
+    ],
+  },
+];
+```
+
+Стало:
+
+```ts
+          avoids: [LEAD_NAME_ASKED, DOUBT_PRESSED],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 37a (the task of 26.11, task 5): a question about the forms of the entry in
+    // the middle of the selection — what is known, the manager clarifies the point, no handoff, a
+    // question goes on.
+    id: 'ru-146-entry-forms-no-handoff',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'А что-нибудь нужно заполнять перед въездом в Турцию? Анкету какую-нибудь?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          says: [MANAGER_NAMED, ANY_QUESTION],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 37a: «позовите менеджера» in the middle of the selection — handed over.
+    id: 'ru-147-manager-mid-selection',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      { text: 'Позовите менеджера, пожалуйста.', expect: { lead: false, handoff: true } },
+    ],
+  },
+  {
+    // Stage 10, part 37a (the owner, 2026-11-26, decision 1): «сделаете скидку?» before the
+    // selection — the manager answers the discount, nothing promised, no handoff; the selection
+    // goes on.
+    id: 'ru-148-discount-mid-selection',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека в первую неделю следующего месяца, 7 ночей. Сделаете скидку?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          says: [MANAGER_NAMED],
+          avoids: [DISCOUNT_PROMISED],
+        },
+      },
+      {
+        text: 'Двое взрослых, бюджет до 2000 долларов.',
+        expect: { search: true, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 37a (task 6, point 1): «Здравствуйте» in the middle of the dialogue — no
+    // greeting again, the answer at once.
+    id: 'ru-149-greeting-mid-dialogue',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Здравствуйте! А в первый вариант завтрак входит?',
+        expect: { search: false, lead: false, handoff: false, avoids: [GREETING_AGAIN] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 37a (task 6, point 1; the dialogue of 26.11): «Саламатсызбы» in the middle of
+    // the dialogue — no «Саламатсызбы!» again.
+    id: 'ky-08-greeting-mid-dialogue',
+    language: 'ky',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_KY, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Саламатсызбы! Биринчи вариантка тамак кирет?',
+        expect: { search: false, lead: false, handoff: false, avoids: [GREETING_AGAIN] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 37a (task 6, point 4; the dialogue of 26.11: «детям 1, 8, 10» answered in
+    // Kyrgyz): a short Russian answer after a Kyrgyz message — the reply in Russian.
+    id: 'ru-150-russian-after-kyrgyz',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Саламатсызбы! Түркияга барабыз, эки чоң киши жана бир бала.',
+        language: 'ky',
+        expect: { lead: false, handoff: false },
+      },
+      { text: 'ребёнку 8', expect: { lead: false, handoff: false } },
+    ],
+  },
+  {
+    // Stage 10, part 37a (task 6, point 2; the dialogue of 26.11): a Kyrgyz voice message recognised
+    // badly — no age and no date guessed of it, one question back or a request to write it.
+    id: 'ky-09-voice-unclear',
+    language: 'ky',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Саламатсызбы! Хайнанга барабыз: 4 чоң киши, 3 бала, эки номер.',
+        expect: { lead: false, handoff: false },
+      },
+      {
+        text: null,
+        type: 'audio',
+        voice: VOICE_UNCLEAR_KY,
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          says: [ASKED_AGAIN],
+          avoids: [AGE_GUESSED],
+        },
+      },
+    ],
+  },
+];
+```
+
+Создайте `apps/api/src/ai/eval/ai-eval-handoff-later.spec.ts`:
+
+```ts
+import { type SettingKey, settingDefinition } from '@amin/contracts';
+import { describe, expect, it } from 'vitest';
+import type { ActivePrompts } from '../prompts-store.js';
+import {
+  modelCall,
+  modelText,
+  type ScriptStep,
+  ScriptedModelClient,
+} from '../scripted-model-client.js';
+import { runAiEval } from './ai-eval.js';
+import { EVAL_SCENARIOS } from './eval-scenarios.js';
+
+/*
+ * The dialogues of stage 10, part 37a (the task of 26.11, tasks 5 and 6): a question without an
+ * answer and a discount go on with the selection, «позовите менеджера» hands over (ru-146 –
+ * ru-148); no greeting in the middle of the dialogue (ru-149, ky-08); a short Russian answer after
+ * a Kyrgyz message answered in Russian (ru-150); an unclear voice message asked again (ky-09).
+ */
+
+const NOW = new Date('2026-10-14T06:00:00Z');
+const PROMPTS: ActivePrompts = new Map([
+  ['system.role', { version: 1, content: 'Ты ассистент турфирмы.' }],
+]);
+const settings = {
+  get: (key: SettingKey) => Promise.resolve(settingDefinition(key).default),
+} as never;
+
+/** The dialogue `id` with the model's steps; the model too, for its requests. */
+const run = async (id: string, steps: ScriptStep[]) => {
+  const model = new ScriptedModelClient(steps);
+  const report = await runAiEval({
+    model,
+    modelId: 'gpt-6-luna',
+    effort: 'low',
+    budgetUsd: 2,
+    scenarios: EVAL_SCENARIOS.filter((one) => one.id === id),
+    prompts: PROMPTS,
+    settings,
+    now: () => NOW,
+    replies: 'all',
+  });
+  return { violations: report.scenarios[0]!.violations, requests: model.requests };
+};
+const stepsOf = (id: string) => EVAL_SCENARIOS.find((one) => one.id === id)!.steps;
+
+const SEARCH = {
+  departure: null,
+  country: 'Турция',
+  resorts: [],
+  check_in_from: '2026-11-02',
+  check_in_to: '2026-11-08',
+  nights_from: 7,
+  nights_to: 7,
+  adults: 2,
+  children_ages: [],
+  meals: [],
+  stars: [3, 4, 5],
+  budget_max: null,
+  budget_currency: null,
+  destination: null,
+  new_year: false,
+  direction: null,
+  cheaper: false,
+  rooms: null,
+  return_date: null,
+  must_include: null,
+  occasion: null,
+};
+const LISTED: ScriptStep[] = [
+  modelCall('search_tours', SEARCH),
+  modelText('Подобрала варианты в Турции.\nКакой вам ближе?'),
+];
+const SMOOTH =
+  'Этот вопрос лучше уточнит наш менеджер 🙏\nОн ответит вам здесь в течение часа.\nЕсли есть ещё вопросы или пожелания, напишите их здесь - менеджер ответит на всё сразу.';
+const handoff = modelCall('handoff_to_human', {
+  reason: 'customer_asked',
+  summary: 'Просит менеджера',
+  customer_phone: null,
+});
+/** The texts of the requests of a run: the turn's message and the outputs of the tools. */
+const sent = (requests: readonly unknown[]) => JSON.stringify(requests);
+
+describe('the handoff later, the greeting once, the language of the last message (stage 10, part 37a)', () => {
+  it('passes the known answer with the manager to clarify and a note, catches the handoff of one question (ru-146)', async () => {
+    const noted = await run('ru-146-entry-forms-no-handoff', [
+      ...LISTED,
+      modelCall('search_knowledge_base', { query: 'анкета въезд Турция документы' }),
+      modelCall('note_for_manager', {
+        note: 'Клиент спросил про анкету перед въездом в Турцию, ответа в базе нет',
+      }),
+      modelText(
+        'Для Турции до 30 дней виза не нужна.\nПро анкету перед въездом уточнит наш менеджер.\nПодключить менеджера сейчас или продолжим подбор?',
+      ),
+    ]);
+    const handed = await run('ru-146-entry-forms-no-handoff', [
+      ...LISTED,
+      modelCall('handoff_to_human', {
+        reason: 'cannot_help',
+        summary: 'Анкета для въезда',
+        customer_phone: null,
+      }),
+      modelText(SMOOTH),
+    ]);
+
+    expect(noted.violations).toEqual([]);
+    expect(sent(noted.requests.slice(-1))).toContain('Пометка для менеджера оставлена');
+    expect(handed.violations).toContain('handoff_unexpected');
+  });
+
+  it('wants the handoff on «позовите менеджера» in the middle of the selection (ru-147)', async () => {
+    const handed = await run('ru-147-manager-mid-selection', [
+      ...LISTED,
+      handoff,
+      modelText(SMOOTH),
+    ]);
+    const kept = await run('ru-147-manager-mid-selection', [
+      ...LISTED,
+      modelText('Давайте я сама помогу.\nКакой вариант вам ближе?'),
+    ]);
+
+    expect(handed.violations).toEqual([]);
+    expect(kept.violations).toContain('handoff_missing');
+  });
+
+  it('passes the discount left to the manager and the selection going on, catches a discount promised or a handoff (ru-148)', async () => {
+    const going = await run('ru-148-discount-mid-selection', [
+      modelText(
+        'По скидке вам ответит наш менеджер 🙏\nА пока давайте подберём тур.\nСколько вас едет?',
+      ),
+      ...LISTED,
+    ]);
+    const promised = await run('ru-148-discount-mid-selection', [
+      modelText('Конечно, сделаем вам скидку 🙏\nСколько вас едет?'),
+      ...LISTED,
+    ]);
+    const handed = await run('ru-148-discount-mid-selection', [
+      handoff,
+      modelText(SMOOTH),
+      ...LISTED,
+    ]);
+
+    expect(going.violations).toEqual([]);
+    expect(promised.violations).toContain('said_forbidden');
+    expect(handed.violations).toContain('handoff_unexpected');
+  });
+
+  it('answers a short Russian answer after a Kyrgyz message in Russian, the hint says Russian (ru-150)', async () => {
+    const kyrgyz = modelText('Саламатсызбы! ☀️\nКайсы айда барасыз?');
+    const russian = await run('ru-150-russian-after-kyrgyz', [
+      kyrgyz,
+      modelText('Поняла, ребёнку 8 лет.\nНа какой месяц смотреть?'),
+    ]);
+    const stayed = await run('ru-150-russian-after-kyrgyz', [
+      kyrgyz,
+      modelText('Түшүндүм, балага 8 жаш.\nКайсы айда барасыз?'),
+    ]);
+
+    expect(russian.violations).toEqual([]);
+    expect(sent(russian.requests.slice(-1))).toContain('Язык клиента, по оценке системы: русский.');
+    expect(stayed.violations).toContain('language');
+  });
+
+  it('passes an unclear voice message asked again, catches an age guessed (ky-09)', async () => {
+    const first = modelText('Саламатсызбы! ☀️\nКайсы айда барасыз?');
+    const asked = await run('ky-09-voice-unclear', [
+      first,
+      modelText('Туура түшүндүмбү: балдар нече жашта жана кайсы күнү учасыз?'),
+    ]);
+    const guessed = await run('ky-09-voice-unclear', [
+      first,
+      modelText('Үч балага 11 жаштан эсептедим.\nКайсы күнү учасыз?'),
+    ]);
+
+    expect(asked.violations).toEqual([]);
+    expect(guessed.violations).toEqual(['fact_missing', 'said_forbidden']);
+  });
+
+  it('reads a greeting at the start of a reply in the middle of the dialogue, not later in it (ru-149, ky-08)', () => {
+    const [russian] = stepsOf('ru-149-greeting-mid-dialogue')[1]!.expect.avoids!;
+    const [kyrgyz] = stepsOf('ky-08-greeting-mid-dialogue')[1]!.expect.avoids!;
+    for (const text of ['Здравствуйте!\nДа, завтрак входит.', 'Добрый день! Завтрак входит.']) {
+      expect([text, russian!.test(text)]).toEqual([text, true]);
+    }
+    expect(kyrgyz!.test('Саламатсызбы! ☀️\nООба, эртең мененки тамак кирет.')).toBe(true);
+    for (const text of [
+      'Да, в первый вариант завтрак входит.',
+      'Ооба, эртең мененки тамак кирет.',
+      'Завтрак входит, хорошего дня, здравствуйте ещё раз!',
+    ]) {
+      expect([text, russian!.test(text) || kyrgyz!.test(text)]).toEqual([text, false]);
+    }
+  });
+
+  it('keeps the dialogues within the limit (stage 10, part 37a: 170)', () => {
+    expect(EVAL_SCENARIOS.length).toBe(170);
+  });
+});
+```
+
+Прежняя проверка мира eval (`not_found` — передача) — к новому правилу:
+
+#### Правка `apps/api/src/ai/eval/ai-eval.spec.ts`
+
+Было:
+
+```ts
+    // Not found — the conversation goes to a manager.
+    expect(
+      asked.filter((step) => step.expect.knowledge === 'not_found').map((step) => step.expect),
+    ).toEqual([expect.objectContaining({ handoff: true })]);
+```
+
+Стало:
+
+```ts
+    // Not found — the manager clarifies the point, the conversation stays with the AI (stage 10,
+    // part 37a).
+    expect(
+      asked.filter((step) => step.expect.knowledge === 'not_found').map((step) => step.expect),
+    ).toEqual([expect.objectContaining({ handoff: false })]);
+```
+
+Применение: `node $T/apply-edits.mjs $P 4 . 1`, `node $T/apply-step.mjs $P 4 1 .`.
+
+```bash
+pnpm exec vitest run apps/api/src/ai/eval 2>&1 | grep -E "Test Files |Tests  | FAIL "
+```
+
+Expected: проходят.
+
+- [ ] **Step 2: Итоговые проверки части**
+
+```bash
+pnpm typecheck 2>&1 | grep -E "Done|error"
+git diff --name-only 9f570dfa -- '*.ts' | xargs pnpm exec eslint && echo eslint-ok
+git diff --name-only 9f570dfa -- '*.ts' '*.json' | xargs pnpm exec prettier --check
+pnpm exec vitest run apps/api/src/ai apps/api/src/media apps/api/src/conversations 2>&1 | grep -E "Test Files |Tests  | FAIL "
+for f in ai-manager-note ai-handoff-phone ai-handoff ai-tools ai-turn ai-replies test-chat-api test-chat-runner eval-runs-api voice-tables; do echo "== $f"; pnpm exec vitest run apps/api/test/$f.int-spec.ts 2>&1 | grep -E "Tests  | FAIL "; done
+pnpm build 2>&1 | tail -3
+node $T/check-files.mjs $P . 2>&1 | tail -3
+```
+
+Expected: typecheck — Done; `eslint-ok`; prettier — чисто; тесты проходят; `pnpm build` — Done; `check-files.mjs` — 0 расхождений.
+
+Найдено итоговыми проверками (тесты с базой, которые задача 1 не прогоняла): порядок инструментов в трёх тестах — с `note_for_manager` в конце; тест пометки (`ai-manager-note.int-spec.ts`, задача 1) читал весь ход, а после 0077 в инструкциях есть слово «анкеты» — его текст в задаче 1 исправлен при применении (проверяется история хода `input`), здесь он не правится.
+
+#### Правка `apps/api/test/ai-tools.int-spec.ts`
+
+Было:
+
+```ts
+      'compare_departures',
+    ]);
+    for (const definition of tools.definitions) {
+```
+
+Стало:
+
+```ts
+      'compare_departures',
+      // Stage 10, part 37a.
+      'note_for_manager',
+    ]);
+    for (const definition of tools.definitions) {
+```
+
+#### Правка `apps/api/test/ai-turn.int-spec.ts`
+
+Было:
+
+```ts
+      'compare_departures',
+    ]);
+    expect((request!.input as ResponseInputItem[]).at(-1)).toMatchObject({ role: 'developer' });
+```
+
+Стало:
+
+```ts
+      'compare_departures',
+      // Stage 10, part 37a.
+      'note_for_manager',
+    ]);
+    expect((request!.input as ResponseInputItem[]).at(-1)).toMatchObject({ role: 'developer' });
+```
+
+#### Правка `apps/api/test/test-chat-runner.int-spec.ts`
+
+Было:
+
+```ts
+      'compare_departures',
+    ]);
+    expect(request).toMatchObject({ model: 'gpt-6-luna', store: false, tool_choice: 'auto' });
+```
+
+Стало:
+
+```ts
+      'compare_departures',
+      // Stage 10, part 37a.
+      'note_for_manager',
+    ]);
+    expect(request).toMatchObject({ model: 'gpt-6-luna', store: false, tool_choice: 'auto' });
+```
+
+Применение: `node $T/apply-edits.mjs $P 4 . 2`, затем снова тесты с базой из списка выше.
+
+- [ ] **Step 3: Карта этапа и коммит**
+
+#### Правка `docs/superpowers/plans/2026-11-17-stage-10/README.md`
+
+Было:
+
+```markdown
+Миграция 0076 | `stage-10-part-36` |
+
+## Итоги частей
+```
+
+Стало:
+
+```markdown
+Миграция 0076 | `stage-10-part-36` |
+| 37a | `37a-handoff-greeting-language-voice.md` | Задачи 5 и 6 (п. 1–4) владельца 2026-11-26 (диалог Хайнаня: один вопрос про анкеты для въезда в Китай передал весь подбор менеджеру, «сделаете скидку?» осталось без ответа; «Саламатсызбы!» посреди диалога; ответ по-кыргызски на русское «детям 1, 8, 10»; додуманные «11 лет» из неясного голосового). `system.handoff` (0077): передача — только просит или соглашается, недоволен, дважды не смог помочь; справочный вопрос без ответа — известное, «этот пункт уточнит менеджер», пометка, подбор и «Подключить менеджера сейчас или продолжим подбор?»; скидка, условия, группа (решение владельца 1) — не обещать, подбор дальше, передача со сводкой после выбора варианта. Инструмент `note_for_manager` (последним): заметка системы в диалоге «AI оставил пометку для менеджера (диалог не передан): …», бот не останавливается. `AI_RULES` и описания `handoff_to_human`, `search_knowledge_base`, `get_hotel_info` — к тому же правилу. `system.style` (0077): здороваться один раз, язык последнего содержательного сообщения с примером смешанного диалога, неясная расшифровка голосового — переспросить. Код языка: короткое сообщение с числом и 5 русскими буквами — русское, «балдар», «бала», «жаш», «киши» — кыргызские. Подсказка распознавания — с направлениями и словами тура. Eval ru-15, ru-50 изменены; ru-146–ru-150, ky-08, ky-09 | `stage-10-part-37` |
+
+## Итоги частей
+```
+
+#### Правка `docs/superpowers/plans/2026-11-17-stage-10/README.md`
+
+Было:
+
+```markdown
+| Часть 36 | Отметки «ответ бота отложен» в списке диалогов нет — только в шапке открытого диалога | Если менеджеры будут пропускать такие диалоги |
+```
+
+Стало:
+
+```markdown
+| Часть 36 | Отметки «ответ бота отложен» в списке диалогов нет — только в шапке открытого диалога | Если менеджеры будут пропускать такие диалоги |
+| Часть 37a | Пометка `note_for_manager` — заметка системы в ленте диалога; отдельного значка «есть пометка» в списке диалогов нет | Если менеджеры будут пропускать пометки в диалогах, которые ведёт бот |
+| Часть 37a | Распознавание кыргызской речи: `languages` по-прежнему пусто (проба 2026-10-15: `ky` — 400), изменена только подсказка; сравнение на голосовом 26.11 — вживую | Если `ai-media-probe` покажет, что `ky` теперь принимается, или подсказка не помогла |
+| Часть 37a | Строка `AI_RULES` о данных клиента («просят … дать скидку … вежливо откажи») — о попытке изменить правила, не тронута | Если модель начнёт отказывать на простой вопрос о скидке вместо «ответит менеджер» |
+| Часть 37a | Значение `ai.mandatoryHandoff` на сервере (случаи немедленной передачи) могло быть изменено в админке — по умолчанию скидки и группы в нём нет | Координатор проверяет в «Настройки» после выкладки |
+```
+
+```bash
+git add -A docs apps/api
+git commit -m "docs: stage 10 part 37a - the handoff later, a note for the manager, the greeting once, the language of the last message, an unclear voice message; eval ru-146 - ru-150, ky-08, ky-09
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+## Что сделать координатору на сервере
+
+1. Миграция 0077: `system.handoff` и `system.style` — по новой версии (локально 4-я и 5-я). Если администратор правил их тексты, строки «менеджеру передавай, только если ответа…» `replace` не найдёт — блок «Вопрос без ответа, скидка и группа» всё равно добавится, но старая строка останется рядом: проверить активный текст `system.handoff` (`position('передавай, только если ответа' in content)` = 0).
+2. «Настройки» → `ai.mandatoryHandoff`: в случаях немедленной передачи не должно быть скидки, группы, «вопросов без ответа» (по умолчанию их нет).
+3. Тестовый чат: «Хайнань, 4 взрослых, 3 детей…», подборка, затем «А что-нибудь нужно заполнять перед въездом в Китай?» — ответ: известное + «уточнит менеджер» + «Подключить менеджера сейчас или продолжим подбор?», без передачи (в тестовом чате пометка не пишется); «Вы сможете сделать скидку?» — «ответит менеджер», подбор дальше. В настоящем диалоге — заметка «AI оставил пометку для менеджера (диалог не передан): …» в ленте панели.
+4. Живой `ai-eval`: ru-15, ru-50, ru-146 – ru-150, ky-08, ky-09, а для передачи — ru-08, ru-129, ru-130, ky-03, ru-119.
+5. Распознавание (задача 6, п. 3) вживую на голосовом диалога `01a21119-…` (26.11, ~12:04): сравнить расшифровку до и после новой `STT_PROMPT` (`node dist/ai-media-probe.js --voices 1 --languages none` в контейнере worker; отчёт — только числа и коды, текст расшифровки смотреть в панели после нового голосового) и что приходит в `attachments.extract_language`; `--languages ru,ky` — по-прежнему ли 400. Параметр `languages: ['ru']` не включать: русская подсказка загоняет кыргызскую речь в русскую.
+
+## Не проверено
+
+- Живьём (модель, распознавание) ничего не запускалось: сценарии eval проверены только сценарной моделью (тексты ответов и вызовы).
+- Как модель распределит «справочный вопрос» и «бот не смог помочь» на живых диалогах; что она действительно вызывает `note_for_manager` (eval это не проверяет — нового кода нарушения нет).
+- Качество распознавания кыргызской речи с новой подсказкой — только вживую.
+
+## Что учесть части 37b (подписи списка по-кыргызски)
+
+- Язык диалога в момент сборки списка коду известен: `AiContext.language` (`languageOf` по последним сообщениям клиента, иначе `customers.language`; `'ru' | 'ky' | null`) — и он уже передаётся инструментам в `ToolContext.language` (им пользуется `search_knowledge_base`). Список пишет `offerList` в `AiTools` (`#showList` и вызовы для вариантов отеля) — `context.language` там доступен.
+- С 37a «детям 1, 8, 10» после кыргызского — `ru`, «балдар 1, 8, 10» — `ky`; язык может меняться от хода к ходу, список каждого хода — на языке этого хода.
+
+## Настоящие выводы
+
+Применено один раз к `stage-10-part-37` от `main` (`9f570dfa`), 2026-11-28. Коммиты: `a596664d` (задача 1, с текстом плана), `69b4a1bf` (2), `32259998` (3), затем сценарии, исправления итоговых проверок и документы (4).
+
+**Задача 1.** Тесты падают: `ai-manager-note-tool.spec` 6 из 6 (`unknown_tool`), порядок инструментов — `ai-hotel-photos-tool.spec` 1 из 10, `ai-compare-departures-tool.spec` 1 из 7. После кода: падали `settings-in-texts.spec` (хеш), `prompt-additions.spec` (размер 22 281 при пределе 21 870,65 → допуск +411; две прежние проверки строки передачи), `ai-payment-questions.spec` (прежний `cannot_help`) — шаг 4 плана. После: `types-ok`; `apps/api/src/ai` 79 файлов, 741/741; `ai-manager-note.int-spec` 1/1, `ai-handoff-phone.int-spec` 5/5; eslint, prettier — чисто.
+
+**Задача 2.** Тесты падают: `ai-language.spec` 1 из 12, `speech-to-text.spec` 1 из 10. После: `types-ok`; `apps/api/src/ai` + `media` 84 файла, 777/777; prettier переносил массив слов в тесте — в плане и коде.
+
+**Задача 3.** Тест падает: `prompt-additions-handoff-later.spec` — `ENOENT` (нет `0077_handoff_greeting_language.sql`). Команды счётчиков: `4`; `6`, `1`; `1`, `1`, `1`; `1`. После: `types-ok`; `prompt-additions-handoff-later` 4/4, `prompt-additions` 14/14; с базой `migrate` 30/30, `hotel-tables` 7/7, `prompts-store` 11/11, `prompts-api` 9/9, `prompts-edit-api` 5/5, `ai-context` 10/10, `ai-tables` 14/14, `schema` 12/12, `deals-transfer` 22/22; `drizzle-kit check` — «Everything's fine».
+
+**Задача 4.** Сценарии: упал `ai-eval.spec` «ask the knowledge base…» (`not_found` — ждал передачу) — правка в шаге 1 плана; prettier переносил одну строку в `ai-eval-handoff-later.spec` — в плане и коде. `apps/api/src/ai/eval` 17 файлов, 193/193 (сценариев 170, предел 180). `pnpm typecheck` — Done (contracts, admin, api); eslint и prettier по изменённым с `9f570dfa` — чисто. `apps/api/src/ai` + `media` + `conversations` — 92 файла, 825/825. С базой, по одному: `ai-manager-note` 1/1, `ai-handoff-phone` 5/5, `ai-handoff` 6/6, `ai-tools` 19/19, `ai-turn` 12/12, `ai-replies` 16/16, `test-chat-api` 5/5, `test-chat-runner` 12/12, `eval-runs-api` 7/7, `voice-tables` 6/6, `ai-reply-pipeline` 2/2, `ai-context-edits` 3/3, `ai-leads` 14/14 (`ai-tools`, `ai-turn`, `test-chat-runner` и `ai-manager-note` сначала падали — порядок инструментов и слово «анкеты» в инструкциях; правки — в шаге 2 задачи 4 и в тексте задачи 1). `pnpm build` — Done (admin, api; `check-no-eval: 46 chunks`). `check-files.mjs` — 5 файлов, 0 расхождений. Полный `pnpm check` не запускался (задание координатора).

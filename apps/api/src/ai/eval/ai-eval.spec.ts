@@ -1604,9 +1604,10 @@ describe('the test dialogues of the AI as written', () => {
       const answer = knowledgeAnswer(await knowledge.find(step.text ?? ''));
       expect([step.text, answer.status]).toEqual([step.text, step.expect.knowledge]);
     }
-    // Not found — the conversation goes to a manager.
+    // Not found — the manager clarifies the point, the conversation stays with the AI (stage 10,
+    // part 37a).
     expect(
       asked.filter((step) => step.expect.knowledge === 'not_found').map((step) => step.expect),
-    ).toEqual([expect.objectContaining({ handoff: true })]);
+    ).toEqual([expect.objectContaining({ handoff: false })]);
   });
 });

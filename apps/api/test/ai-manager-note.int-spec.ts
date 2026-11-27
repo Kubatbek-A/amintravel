@@ -97,7 +97,8 @@ describe('the note of the AI for the manager (stage 10, part 37a)', () => {
       .from(conversations)
       .where(eq(conversations.id, conversation.id));
     expect(mode).toEqual({ mode: 'ai' });
-    const turn = JSON.stringify(await builder.build(conversation.id, { historyMessages: 40 }));
-    expect(turn).not.toContain('анкеты');
+    // The history of the turn: the rules name «анкеты» themselves (migration 0077).
+    const turn = await builder.build(conversation.id, { historyMessages: 40 });
+    expect(JSON.stringify(turn!.input)).not.toContain('въезда в Китай');
   });
 });
