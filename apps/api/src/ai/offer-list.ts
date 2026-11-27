@@ -24,6 +24,13 @@ import {
 import { knownAirline } from './airlines.js';
 import { offerLabel, type ShownOffer } from './conversation-offers.js';
 import { allIncludeLine, commonIncludes, includesLine } from './list-includes.js';
+import {
+  type ChoiceWords,
+  type FamilyRoom,
+  KY_LIST_WORDS,
+  type ListLanguage,
+  type ListWords,
+} from './list-words.js';
 import { partyKey, type RoomPart, roomsOf, sameRoomsOf } from './room-search.js';
 import { INSTAGRAM_TEXT_MAX_BYTES } from '../channels/instagram/instagram-text.js';
 
@@ -117,6 +124,11 @@ export interface OfferListInput {
   includes?: Readonly<Record<string, readonly string[]>>;
   /** What of the list the settings say (stage 10, part 11); none — their defaults. */
   texts?: ListTexts;
+  /**
+   * The language of the turn (stage 10, part 37b: ToolContext.language): Kyrgyz — the words of the
+   * list in Kyrgyz (KY_LIST_WORDS); none or another — in Russian, as before.
+   */
+  language?: ListLanguage | null;
 }
 
 /** What of the list the settings say (stage 10, part 11). */
@@ -350,16 +362,20 @@ function roomLine(
 const ROOM_MARK = '🛏';
 
 /** «🛏 2 взрослых: Standard Room, BB — 1 000 USD»: a room of a variant of several rooms. */
-function roomPartLine(part: RoomPart): string {
+function roomPartLine(part: RoomPart, words: ListWords): string {
   const stay = [roomForAi(part.room), supplierCase(plain(part.meal, 40))]
     .filter((one) => one !== '')
     .join(', ');
-  return `${ROOM_MARK} ${partyWords(part.adults, part.childrenAges)}: ${stay} - ${formatMoney(part.price, part.currency)}`;
+  return `${ROOM_MARK} ${words.party(part.adults, part.childrenAges)}: ${stay} - ${formatMoney(part.price, part.currency)}`;
 }
 
 /** «Всего за 2 номера: 2 100 USD»: the price of a variant of several rooms, the code's sum. */
-function roomsTotal(count: number, offer: Pick<ListedOffer, 'price' | 'currency'>): string {
-  return `Всего за ${count} ${plural(count, 'номер', 'номера', 'номеров')}: ${formatMoney(offer.price, offer.currency)}`;
+function roomsTotal(
+  count: number,
+  offer: Pick<ListedOffer, 'price' | 'currency'>,
+  words: ListWords,
+): string {
+  return words.roomsTotal(count, formatMoney(offer.price, offer.currency));
 }
 
 /** «2 взрослых и ребёнка 7 лет»: whom the price of one room of a list of rooms alike is for. */
@@ -401,11 +417,11 @@ function alikeRooms(offers: readonly ListedOffer[]): AlikeRooms | undefined {
 }
 
 /** «цена за один номер на 2 взрослых»: the head of a list of rooms alike. */
-const alikeWords = (alike: AlikeRooms): string =>
-  `цена за один номер на ${roomForWords(alike.room.adults, alike.room.childrenAges)}`;
+const alikeWords = (alike: AlikeRooms, words: ListWords): string =>
+  words.roomPrice(alike.room.adults, alike.room.childrenAges);
 
 /** «Номеров нужно: 3»: the rooms of a list of rooms alike. */
-const roomsNeeded = (alike: AlikeRooms): string => `Номеров нужно: ${alike.count}`;
+const roomsNeeded = (alike: AlikeRooms, words: ListWords): string => words.roomsNeeded(alike.count);
 
 /** The price under an offer: of one room in a list of rooms alike, else the offer's. */
 function listPrice(offer: ListedOffer, alike: AlikeRooms | undefined): string {
@@ -442,6 +458,8 @@ export function offerListText(input: OfferListInput): string {
   const first = offers[0];
   if (first === undefined) return '';
   const texts = input.texts ?? DEFAULT_LIST_TEXTS;
+  // The words of the list in the language of the turn (stage 10, part 37b).
+  const words = listWordsOf(input.language);
   const raws = offers.map((offer) => readOfferRaw(offer.raw));
   if (input.kind === 'hotel_dates') return hotelDatesText(input, offers, raws);
   const stays = offers.map((offer, at): Stay => {
@@ -464,7 +482,7 @@ export function offerListText(input: OfferListInput): string {
         .flatMap((offer) => roomsOf(offer.raw)?.map((part) => part.meal) ?? [offer.meal])
         .map((meal) => supplierCase(plain(meal, 40))),
     ).size === 1;
-  const departure = input.departure?.trim() ? fromCity(input.departure) : null;
+  const departure = input.departure?.trim() ? words.departure(input.departure) : null;
   // Rooms alike (stage 10, part 18): the list of one room.
   const alike = input.kind === 'hotels' ? alikeRooms(offers) : undefined;
 
@@ -473,19 +491,19 @@ export function offerListText(input: OfferListInput): string {
     lines.push(datesOf(stays[0]!));
   } else {
     const days = stays.map((stay) => stay.from).sort();
-    lines.push(`Вылет с ${dayOf(days[0]!)} по ${dayOf(days.at(-1)!)}`);
+    lines.push(words.departuresBetween(dayOf(days[0]!), dayOf(days.at(-1)!)));
   }
   if (input.kind === 'variants') {
-    lines.push(`${hotelTitle(first, texts)}${departure === null ? '' : `, вылет ${departure}`}`);
+    lines.push(words.hotelFrom(hotelTitle(first, texts), departure));
     // One hotel: its link once, under its name.
     const link = offers
       .map((offer) => customerLink(input.links.get(offer.id)))
       .find((found) => found !== null);
     if (link !== undefined && link !== null) lines.push(link);
   } else if (input.place?.trim()) {
-    lines.push(`${capitalize(plain(input.place, 60))}${departure === null ? '' : ` ${departure}`}`);
+    lines.push(words.placeFrom(capitalize(plain(input.place, 60)), departure));
   } else if (departure !== null) {
-    lines.push(`Вылет ${departure}`);
+    lines.push(words.fromAlone(departure));
   }
   const airlines = offers.map((offer, at) => airlineOfOffer(input, offer, raws[at]!.tour));
   const airline = common(airlines);
@@ -501,19 +519,19 @@ export function offerListText(input: OfferListInput): string {
   // supplier's package of each offer, in the head or under its offers — never a setting's text.
   lines.push(
     ...(flight === '' ? [] : [`✈️ ${flight}`]),
-    ...(allInclude === undefined ? [] : [allIncludeLine(allInclude)]),
-    oneMeal ? `🍽️ ${mealWords(first.meal, texts.meals)}` : MEALS_DIFFER,
+    ...(allInclude === undefined ? [] : [words.allIncludes(allInclude)]),
+    oneMeal ? `🍽️ ${words.meal(first.meal, texts.meals)}` : words.mealsDiffer,
   );
-  if (oneStay) lines.push(`📆 ${nightsWords(stays[0]!.nights, stays[0]!.hotelNights)}`);
+  if (oneStay) lines.push(`📆 ${words.tourNights(stays[0]!.nights, stays[0]!.hotelNights)}`);
   lines.push(
     ...(alike === undefined
-      ? [`👫 ${partyWords(first.adults, first.childrenAges)}`]
-      : [`👫 ${alikeWords(alike)}`, roomsNeeded(alike)]),
-    texts.priceLine,
+      ? [`👫 ${words.party(first.adults, first.childrenAges)}`]
+      : [`👫 ${alikeWords(alike, words)}`, roomsNeeded(alike, words)]),
+    words.priceLine(texts.priceLine),
   );
   // Every hotel of the list on request (stage 10, part 17): one line here, none under the offers.
   const allOnRequest = allHotelsOnRequest(input, offers);
-  if (allOnRequest) lines.push(ON_REQUEST_ALL_LINE);
+  if (allOnRequest) lines.push(words.onRequestAll);
 
   for (const [at, offer] of offers.entries()) {
     const room = roomLine(offer, raws[at]!.placement);
@@ -526,35 +544,38 @@ export function offerListText(input: OfferListInput): string {
     } else {
       lines.push(
         `${offerLabel(offer.index)} ${hotelTitle(offer, texts)}`,
-        ...(parts === undefined ? [room] : parts.map(roomPartLine)),
+        ...(parts === undefined ? [room] : parts.map((part) => roomPartLine(part, words))),
       );
       // Why the variant suits a family, and the cheaper one of the hotel (stage 9, part 6b).
       const choice = input.choices?.[offer.id];
-      const told = choice === undefined ? null : choiceLine(offer, choice, texts.ownBedFrom);
+      const told =
+        choice === undefined ? null : choiceLine(offer, choice, texts.ownBedFrom, words.choice);
       if (told !== null) lines.push(told);
       // The first or the second line of the beach (stage 10, part 7).
-      const beach = beachLineText(input.beachLines?.[offer.id]);
+      const beach = words.beach(input.beachLines?.[offer.id]);
       if (beach !== null) lines.push(beach);
       // Where the tour lands, away from the city of the hotel, and the hotel on request (part 17).
       const arrival = input.arrivals?.[offer.id];
       if (arrival !== undefined) lines.push(arrivalLineText(arrival));
-      if (!allOnRequest && input.onRequest?.has(offer.id) === true) lines.push(ON_REQUEST_LINE);
+      if (!allOnRequest && input.onRequest?.has(offer.id) === true) lines.push(words.onRequest);
     }
     if (!oneStay) {
       const stay = stays[at]!;
-      lines.push(`📅 ${datesOf(stay)}, ${nightsWords(stay.nights, stay.hotelNights)}`);
+      lines.push(`📅 ${datesOf(stay)}, ${words.tourNights(stay.nights, stay.hotelNights)}`);
     }
     // The time of the flight there, when the data of the tour has it (stage 9, part 3).
     // Not of a scheduled flight (stage 10, part 32a): the supplier's flight is a stand-in.
     const time = isRegularOffer(offer.raw) ? undefined : raws[at]!.departureTimes?.[0];
-    if (time !== undefined) lines.push(`🕐 вылет ${shortDayOf(offer.checkIn)} в ${time}`);
+    if (time !== undefined) lines.push(`🕐 ${words.flightAt(shortDayOf(offer.checkIn), time)}`);
     // The airline of each tour when they differ (part 5i — the owner: «сразу указывал перелёты»).
     const ownAirline = airline === undefined ? airlines[at] : undefined;
     if (ownAirline !== undefined) lines.push(`✈️ ${ownAirline}`);
     // What its tour includes, when the offers differ in it (stage 10, part 32a).
     const own = allInclude === undefined ? input.includes?.[offer.id] : undefined;
-    if (own !== undefined) lines.push(includesLine(own));
-    lines.push(parts === undefined ? listPrice(offer, alike) : roomsTotal(parts.length, offer));
+    if (own !== undefined) lines.push(words.includes(own));
+    lines.push(
+      parts === undefined ? listPrice(offer, alike) : roomsTotal(parts.length, offer, words),
+    );
     if (input.kind === 'hotels') {
       const link = customerLink(input.links.get(offer.id));
       if (link !== null) lines.push(link);
@@ -566,10 +587,10 @@ export function offerListText(input: OfferListInput): string {
 /** `2026-01-12` → `12.01`: a date of a list of one hotel, its year in the head. */
 const shortDayOf = (iso: string): string => dayOf(iso).slice(0, 5);
 /** «вылет 01:40» of an offer whose tour gives the time of the flight there (stage 9, part 3). */
-const timeWords = (offer: ListedOffer): string[] => {
+const timeWords = (offer: ListedOffer, words: ListWords): string[] => {
   // Not of a scheduled flight (stage 10, part 32a): the supplier's flight is a stand-in.
   const time = isRegularOffer(offer.raw) ? undefined : readOfferRaw(offer.raw).departureTimes?.[0];
-  return time === undefined ? [] : [`вылет ${time}`];
+  return time === undefined ? [] : [words.flightTime(time)];
 };
 
 /**
@@ -586,7 +607,8 @@ function hotelDatesText(
 ): string {
   const first = offers[0]!;
   const texts = input.texts ?? DEFAULT_LIST_TEXTS;
-  const departure = input.departure?.trim() ? fromCity(input.departure) : null;
+  const words = listWordsOf(input.language);
+  const departure = input.departure?.trim() ? words.departure(input.departure) : null;
   const meals = offers.map((offer) => supplierCase(plain(offer.meal, 40)));
   const rooms = offers.map((offer, at) => roomLine({ ...offer, meal: '' }, raws[at]!.placement));
   const oneMeal = new Set(meals).size === 1;
@@ -595,9 +617,7 @@ function hotelDatesText(
   const airline = common(airlines);
   const flightClass = common(raws.map((raw) => flightClassWords(raw.flightClass)));
   const flight = [airline, flightClass].filter((part) => part !== undefined).join(', ');
-  const lines: string[] = [
-    `${hotelTitle(first, texts)}${departure === null ? '' : `, вылет ${departure}`}`,
-  ];
+  const lines: string[] = [words.hotelFrom(hotelTitle(first, texts), departure)];
   const link = offers
     .map((offer) => customerLink(input.links.get(offer.id)))
     .find((found) => found !== null);
@@ -610,14 +630,18 @@ function hotelDatesText(
   // The airline of every date (stage 10, part 32a); what is included — by the supplier's package.
   lines.push(
     ...(flight === '' ? [] : [`✈️ ${flight}`]),
-    ...(allInclude === undefined ? [] : [allIncludeLine(allInclude)]),
-    oneMeal ? `🍽️ ${mealWords(first.meal, texts.meals)}` : MEALS_DIFFER,
+    ...(allInclude === undefined ? [] : [words.allIncludes(allInclude)]),
+    oneMeal ? `🍽️ ${words.meal(first.meal, texts.meals)}` : words.mealsDiffer,
   );
   if (oneRoom) lines.push(`🛏️ ${rooms[0]!}`);
-  lines.push(`👫 ${partyWords(first.adults, first.childrenAges)}`, texts.priceLine, '');
+  lines.push(
+    `👫 ${words.party(first.adults, first.childrenAges)}`,
+    words.priceLine(texts.priceLine),
+    '',
+  );
   for (const [at, offer] of offers.entries()) {
     const stay = [
-      `${offer.nights} ${plural(offer.nights, 'ночь', 'ночи', 'ночей')}`,
+      words.nights(offer.nights),
       ...(oneMeal ? [] : [meals[at]!]),
       ...(oneRoom || rooms[at] === '' ? [] : [rooms[at]!]),
     ].join(', ');
@@ -625,7 +649,7 @@ function hotelDatesText(
     const own = airline === undefined ? airlines[at] : undefined;
     const when = [
       shortDayOf(offer.checkIn),
-      ...timeWords(offer),
+      ...timeWords(offer, words),
       ...(own === undefined ? [] : [`✈️ ${own}`]),
     ];
     lines.push(
@@ -633,7 +657,7 @@ function hotelDatesText(
     );
     // What its tour includes, when the dates differ in it (stage 10, part 32a).
     const included = allInclude === undefined ? input.includes?.[offer.id] : undefined;
-    if (included !== undefined) lines.push(includesLine(included));
+    if (included !== undefined) lines.push(words.includes(included));
   }
   return lines.join('\n');
 }
@@ -721,16 +745,18 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
   const first = offers[0]!;
   const texts = input.texts ?? DEFAULT_LIST_TEXTS;
   const raws = offers.map((offer) => readOfferRaw(offer.raw));
-  const departure = input.departure?.trim() ? fromCity(input.departure) : null;
-  const where = [input.place?.trim() ? capitalize(plain(input.place, 60)) : null, departure ?? null]
-    .filter((part) => part !== null)
-    .join(' ');
+  const words = listWordsOf(input.language);
+  const departure = input.departure?.trim() ? words.departure(input.departure) : null;
+  const where = words.placeFrom(
+    input.place?.trim() ? capitalize(plain(input.place, 60)) : null,
+    departure,
+  );
   // Rooms alike (stage 10, part 18): the list of one room.
   const alike = alikeRooms(offers);
   const party =
     alike === undefined
-      ? partyWords(first.adults, first.childrenAges)
-      : `${alikeWords(alike)}, ${roomsNeeded(alike).toLowerCase()}`;
+      ? words.party(first.adults, first.childrenAges)
+      : `${alikeWords(alike, words)}, ${roomsNeeded(alike, words).toLowerCase()}`;
   const top = [where, party].filter((part) => part !== '').join(', ');
   const airlines = new Map(
     offers.map((offer, at) => [offer.id, airlineOfOffer(input, offer, raws[at]!.tour)]),
@@ -748,15 +774,15 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
   const head = [
     top,
     ...(flight === '' ? [] : [`✈️ ${flight}`]),
-    ...(allInclude === undefined ? [] : [allIncludeLine(allInclude)]),
+    ...(allInclude === undefined ? [] : [words.allIncludes(allInclude)]),
   ].join('\n');
   // Every hotel of the list on request (stage 10, part 17): one line after the prices.
   const allOnRequest = allHotelsOnRequest(input, offers);
   // The last block (stage 10, part 32b): the prices, all on request — and the question alone after
   // a blank line.
   const tail = [
-    [texts.priceLine, ...(allOnRequest ? [ON_REQUEST_ALL_LINE] : [])].join('\n'),
-    INSTAGRAM_LIST_QUESTION,
+    [words.priceLine(texts.priceLine), ...(allOnRequest ? [words.onRequestAll] : [])].join('\n'),
+    words.question,
   ].join('\n\n');
   const blockOf = (offer: ListedOffer, withChoice: boolean): string => {
     const stars = offer.stars === null ? '' : ` ${offer.stars}★`;
@@ -764,8 +790,9 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
     const room = roomForAi(offer.room);
     const link = customerLink(input.links.get(offer.id));
     const choice = withChoice ? input.choices?.[offer.id] : undefined;
-    const told = choice === undefined ? null : choiceLine(offer, choice, texts.ownBedFrom);
-    const beach = beachLineText(input.beachLines?.[offer.id]);
+    const told =
+      choice === undefined ? null : choiceLine(offer, choice, texts.ownBedFrom, words.choice);
+    const beach = words.beach(input.beachLines?.[offer.id]);
     const arrival = input.arrivals?.[offer.id];
     // The airline of each hotel when they differ (stage 10, part 24: the agency's task 8).
     const ownAirline = airline === undefined ? airlines.get(offer.id) : undefined;
@@ -775,16 +802,15 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
     const oneMeal = parts === undefined || new Set(parts.map((part) => part.meal)).size === 1;
     const partLine = (part: RoomPart): string => {
       const stay = [
-        ...(oneMeal ? [] : [mealWords(part.meal, texts.meals)]),
+        ...(oneMeal ? [] : [words.meal(part.meal, texts.meals)]),
         roomForAi(part.room),
       ].filter((one) => one !== '');
-      const kids = part.childrenAges.length === 0 ? '' : ` + ${part.childrenAges.length} реб.`;
-      return `${ROOM_MARK} ${part.adults} взр.${kids}: ${stay.join(', ')} - ${formatMoney(part.price, part.currency)}`;
+      return `${ROOM_MARK} ${words.partyShort(part.adults, part.childrenAges.length)}: ${stay.join(', ')} - ${formatMoney(part.price, part.currency)}`;
     };
     // The meal and the room of the variant (stage 10, part 32b); of several rooms — a line a room.
     const stay = [
-      ...(oneMeal ? [mealWords(offer.meal, texts.meals)] : []),
-      ...(room === '' || parts !== undefined ? [] : [`номер ${room}`]),
+      ...(oneMeal ? [words.meal(offer.meal, texts.meals)] : []),
+      ...(room === '' || parts !== undefined ? [] : [words.room(room)]),
     ];
     // What its tour includes, when the hotels differ in it (stage 10, part 32a).
     const included = allInclude === undefined ? input.includes?.[offer.id] : undefined;
@@ -793,8 +819,8 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
       ...(resort === '' ? [] : [`${PLACE_MARK} ${resortWords(resort, texts)}`]),
       `${DATE_MARK} ${[
         shortDayOf(offer.checkIn),
-        ...timeWords(offer),
-        `${offer.nights} ${plural(offer.nights, 'ночь', 'ночи', 'ночей')}`,
+        ...timeWords(offer, words),
+        words.nights(offer.nights),
       ].join(', ')}`,
       ...(stay.length === 0 ? [] : [`${MEAL_MARK} ${stay.join(', ')}`]),
       ...(parts === undefined ? [] : parts.map(partLine)),
@@ -803,10 +829,10 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
       ...(arrival === undefined ? [] : [arrivalLineText(arrival)]),
       ...(beach === null ? [] : [beach]),
       ...(told === null ? [] : [told]),
-      ...(included === undefined ? [] : [includesLine(included)]),
+      ...(included === undefined ? [] : [words.includes(included)]),
       // The hotel on request (stage 10, part 17).
-      ...(!allOnRequest && input.onRequest?.has(offer.id) === true ? [ON_REQUEST_LINE] : []),
-      `${PRICE_MARK} ${parts === undefined ? listPrice(offer, alike) : roomsTotal(parts.length, offer)}`,
+      ...(!allOnRequest && input.onRequest?.has(offer.id) === true ? [words.onRequest] : []),
+      `${PRICE_MARK} ${parts === undefined ? listPrice(offer, alike) : roomsTotal(parts.length, offer, words)}`,
       ...(link === null ? [] : [`${LINK_MARK} ${link}`]),
     ].join('\n');
   };
@@ -892,15 +918,24 @@ const CHEAPER_WORDS: Record<OfferChoice['why'][number], string> = {
  * connecting rooms; null — a room of two or three bedrooms or beds, a junior suite: its name in the
  * line tells.
  */
-function familyRoomWords(room: string): string | null {
-  if (/family|семейн/iu.test(room)) return 'семейный номер';
-  if (/villa|вилла/iu.test(room)) return 'вилла';
+function familyRoomKind(room: string): FamilyRoom | null {
+  if (/family|семейн/iu.test(room)) return 'family';
+  if (/villa|вилла/iu.test(room)) return 'villa';
   // A junior suite is a half-suite: «люкс» would promise more than the supplier writes.
   if (/junior|полулюкс/iu.test(room)) return null;
-  if (/suite|люкс/iu.test(room)) return 'люкс';
-  if (/connect/iu.test(room)) return 'смежные номера';
+  if (/suite|люкс/iu.test(room)) return 'suite';
+  if (/connect/iu.test(room)) return 'connecting';
   return null;
 }
+
+/** The words of the line of a family's choice in Russian: the line of before stage 10, part 37b. */
+const RU_CHOICE_WORDS: ChoiceWords = {
+  rooms: { family: 'семейный номер', villa: 'вилла', suite: 'люкс', connecting: 'смежные номера' },
+  bed: (each) => `у ${each ? 'каждого ребёнка' : 'ребёнка'} своё спальное место`,
+  lacks: CHEAPER_WORDS,
+  other: 'другой вариант этого отеля',
+  cheaper: (what, price) => `дешевле ${what} - ${price}`,
+};
 
 /**
  * One adult and a child have the two places of a room for two — perhaps one double bed (`DBL`,
@@ -925,22 +960,24 @@ export function choiceLine(
   offer: Pick<ListedOffer, 'room' | 'price' | 'currency' | 'adults' | 'childrenAges'>,
   choice: OfferChoice,
   ownBedFrom = OWN_BED_FROM_AGE,
+  words: ChoiceWords = RU_CHOICE_WORDS,
 ): string | null {
   const suits: string[] = [];
-  const room = choice.familyRoom === true ? familyRoomWords(offer.room) : null;
+  const kind = choice.familyRoom === true ? familyRoomKind(offer.room) : null;
+  const room = kind === null ? null : words.rooms[kind];
   if (room !== null) suits.push(room);
   if (choice.childBed === 'yes' && !twoInRoom(offer)) {
     const beds = offer.childrenAges.filter((age) => age >= ownBedFrom).length;
-    suits.push(`у ${beds > 1 ? 'каждого ребёнка' : 'ребёнка'} своё спальное место`);
+    suits.push(words.bed(beds > 1));
   }
   const said = suits.length === 0 ? [] : [suits.join(', ')];
   const cheaper = choice.cheaper;
   if (cheaper !== null && cheaper.currency === offer.currency && cheaper.price < offer.price) {
     const lacks = choice.why
       .filter((reason) => reason !== 'child_bed' || choice.childBed === 'yes')
-      .map((reason) => CHEAPER_WORDS[reason]);
-    const what = lacks.length === 0 ? 'другой вариант этого отеля' : lacks.join(', ');
-    said.push(`дешевле ${what} - ${formatMoney(cheaper.price, cheaper.currency)}`);
+      .map((reason) => words.lacks[reason]);
+    const what = lacks.length === 0 ? words.other : lacks.join(', ');
+    said.push(words.cheaper(what, formatMoney(cheaper.price, cheaper.currency)));
   }
   // The kind of the room alone, with nothing cheaper, repeats the room named in the line above.
   const onlyRoom = room !== null && suits.length === 1 && said.length === 1;
@@ -956,12 +993,52 @@ export function listedChoiceLine(
   offer: Pick<ListedOffer, 'index' | 'room' | 'price' | 'currency' | 'adults' | 'childrenAges'>,
   choice: OfferChoice,
   texts: ListTexts = DEFAULT_LIST_TEXTS,
+  language?: ListLanguage | null,
 ): string | null {
-  const line = choiceLine(offer, choice, texts.ownBedFrom);
+  const line = choiceLine(offer, choice, texts.ownBedFrom, listWordsOf(language).choice);
   if (line === null) return null;
   const label = `${offerLabel(offer.index)} `;
   const block = list.text.split('\n\n').find((one) => one.startsWith(label));
   return block?.split('\n').includes(line) === true ? line : null;
+}
+
+/**
+ * The words of the list in Russian (stage 10, part 37b): the very lines of before, each written
+ * where it was; KY_LIST_WORDS (list-words.ts) — the same in Kyrgyz.
+ */
+const RU_LIST_WORDS: ListWords = {
+  departure: fromCity,
+  hotelFrom: (title, departure) => `${title}${departure === null ? '' : `, вылет ${departure}`}`,
+  placeFrom: (place, departure) => [place, departure].filter((part) => part !== null).join(' '),
+  fromAlone: (departure) => `Вылет ${departure}`,
+  departuresBetween: (first, last) => `Вылет с ${first} по ${last}`,
+  meal: mealWords,
+  mealsDiffer: MEALS_DIFFER,
+  tourNights: nightsWords,
+  nights: (nights) => `${nights} ${plural(nights, 'ночь', 'ночи', 'ночей')}`,
+  party: partyWords,
+  roomPrice: (adults, childrenAges) =>
+    `цена за один номер на ${roomForWords(adults, childrenAges)}`,
+  roomsNeeded: (count) => `Номеров нужно: ${count}`,
+  roomsTotal: (count, price) =>
+    `Всего за ${count} ${plural(count, 'номер', 'номера', 'номеров')}: ${price}`,
+  priceLine: (setting) => setting,
+  onRequest: ON_REQUEST_LINE,
+  onRequestAll: ON_REQUEST_ALL_LINE,
+  beach: beachLineText,
+  flightAt: (day, time) => `вылет ${day} в ${time}`,
+  flightTime: (time) => `вылет ${time}`,
+  includes: includesLine,
+  allIncludes: allIncludeLine,
+  partyShort: (adults, children) => `${adults} взр.${children === 0 ? '' : ` + ${children} реб.`}`,
+  room: (room) => `номер ${room}`,
+  question: INSTAGRAM_LIST_QUESTION,
+  choice: RU_CHOICE_WORDS,
+};
+
+/** The words of a list in `language`: Kyrgyz, else Russian (none, or a language not known). */
+export function listWordsOf(language: ListLanguage | null | undefined): ListWords {
+  return language === 'ky' ? KY_LIST_WORDS : RU_LIST_WORDS;
 }
 
 /** The list a reply comes with (ReplyList); null for no offers. */
