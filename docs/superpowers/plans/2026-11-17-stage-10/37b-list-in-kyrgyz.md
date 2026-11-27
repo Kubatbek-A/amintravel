@@ -2045,3 +2045,191 @@ Expected: `types-ok`; новые тесты проходят; `src/ai` — вс�
 git add apps/api/src/ai docs/superpowers/plans/2026-11-17-stage-10/37b-list-in-kyrgyz.md
 git commit -m "feat(ai): the language of the turn in every list of the tools; the landing in Kyrgyz, the Kyrgyz line of the prices is the caveat said" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
+
+---
+
+### Task 3: Сценарий eval ky-10 — кыргызский клиент получает кыргызский список
+
+**Files:**
+- Create: `apps/api/src/ai/eval/ai-eval-list-kyrgyz.spec.ts`
+- Modify: `apps/api/src/ai/eval/eval-scenarios.ts` (ky-10), `apps/api/src/ai/eval/ai-eval-handoff-later.spec.ts` (сценариев 171)
+
+- [ ] **Step 1: Тест**
+
+Создайте `apps/api/src/ai/eval/ai-eval-list-kyrgyz.spec.ts`:
+
+```ts
+import { type SettingKey, settingDefinition } from '@amin/contracts';
+import { describe, expect, it } from 'vitest';
+import type { ActivePrompts } from '../prompts-store.js';
+import { modelCall, modelText, ScriptedModelClient } from '../scripted-model-client.js';
+import { runAiEval } from './ai-eval.js';
+import { EVAL_SCENARIOS } from './eval-scenarios.js';
+
+/*
+ * The dialogue of stage 10, part 37b (the task of 26.11, task 6, point 5): a customer writing in
+ * Kyrgyz gets the list the code writes with Kyrgyz words (ky-10).
+ */
+
+const NOW = new Date('2026-10-14T06:00:00Z');
+const PROMPTS: ActivePrompts = new Map([
+  ['system.role', { version: 1, content: 'Ты ассистент турфирмы.' }],
+]);
+const settings = {
+  get: (key: SettingKey) => Promise.resolve(settingDefinition(key).default),
+} as never;
+const SEARCH = {
+  departure: null,
+  country: 'Турция',
+  resorts: [],
+  check_in_from: '2026-11-02',
+  check_in_to: '2026-11-08',
+  nights_from: 7,
+  nights_to: 7,
+  adults: 2,
+  children_ages: [],
+  meals: [],
+  stars: [3, 4, 5],
+  budget_max: null,
+  budget_currency: null,
+  destination: null,
+  new_year: false,
+  direction: null,
+  cheaper: false,
+  rooms: null,
+  return_date: null,
+  must_include: null,
+  occasion: null,
+};
+
+describe('the list in Kyrgyz in the test dialogues (stage 10, part 37b)', () => {
+  it('passes a Kyrgyz customer who gets the list with Kyrgyz words (ky-10)', async () => {
+    const model = new ScriptedModelClient([
+      modelCall('search_tours', SEARCH),
+      modelText('Түркияга варианттарды тандадым 🌴\nКайсынысы жагат?'),
+    ]);
+
+    const report = await runAiEval({
+      model,
+      modelId: 'gpt-6-luna',
+      effort: 'low',
+      budgetUsd: 2,
+      scenarios: EVAL_SCENARIOS.filter((one) => one.id === 'ky-10-list-in-kyrgyz'),
+      prompts: PROMPTS,
+      settings,
+      now: () => NOW,
+      replies: 'all',
+    });
+
+    expect(report.scenarios[0]!.violations).toEqual([]);
+  });
+
+  it('asks the list for its Kyrgyz words and none of the Russian ones', () => {
+    const [step] = EVAL_SCENARIOS.find((one) => one.id === 'ky-10-list-in-kyrgyz')!.steps;
+    const russian = [
+      '👫 2 взрослых',
+      '📆 8 дней / 7 ночей',
+      '💰 цены актуальны на момент просчёта',
+      '🍽️ питание на базе завтрака',
+    ].join('\n');
+    const kyrgyz = [
+      '👫 2 чоң киши',
+      '📆 8 күн / 7 түн',
+      '💰 баалар эсептелген учурга карата актуалдуу',
+      '🍽️ эртең мененки тамак',
+    ].join('\n');
+
+    expect(step!.expect.listed!.every((pattern) => pattern.test(kyrgyz))).toBe(true);
+    expect(step!.expect.unlisted!.some((pattern) => pattern.test(kyrgyz))).toBe(false);
+    expect(step!.expect.listed!.some((pattern) => pattern.test(russian))).toBe(false);
+    expect(step!.expect.unlisted!.every((pattern) => pattern.test(russian))).toBe(true);
+  });
+});
+```
+
+#### Правка `apps/api/src/ai/eval/ai-eval-handoff-later.spec.ts`
+
+Было:
+
+```ts
+  it('keeps the dialogues within the limit (stage 10, part 37a: 170)', () => {
+    expect(EVAL_SCENARIOS.length).toBe(170);
+  });
+```
+
+Стало:
+
+```ts
+  it('keeps the dialogues within the limit (stage 10, part 37a: 170; part 37b: 171)', () => {
+    expect(EVAL_SCENARIOS.length).toBe(171);
+  });
+```
+
+Запустите: `cd apps/api && pnpm exec vitest run src/ai/eval/ai-eval-list-kyrgyz.spec.ts src/ai/eval/ai-eval-handoff-later.spec.ts` — Expected: FAIL (нет сценария ky-10, сценариев 170).
+
+- [ ] **Step 2: Сценарий**
+
+#### Правка `apps/api/src/ai/eval/eval-scenarios.ts`
+
+Было:
+
+```ts
+          says: [ASKED_AGAIN],
+          avoids: [AGE_GUESSED],
+        },
+      },
+    ],
+  },
+];
+```
+
+Стало:
+
+```ts
+          says: [ASKED_AGAIN],
+          avoids: [AGE_GUESSED],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 37b (the task of 26.11, task 6, point 5: the list was in Russian beside a
+    // Kyrgyz reply): a customer writing in Kyrgyz gets the list the code writes with Kyrgyz words —
+    // the party, the nights, the line of the prices — and none of the Russian ones.
+    id: 'ky-10-list-in-kyrgyz',
+    language: 'ky',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Саламатсызбы! Түркияга 2 чоң киши барабыз, кийинки айдын башында, 7 түн. Эмне сунуштайсыз?',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          kyrgyzPlain: true,
+          listed: [/👫 2 чоң киши/u, /\d+ түн/u, /актуалдуу/u],
+          unlisted: [/взросл|ноч|актуальн|питани/u],
+        },
+      },
+    ],
+  },
+];
+```
+
+- [ ] **Step 3: Проверка**
+
+```bash
+cd apps/api && pnpm exec tsc --noEmit -p tsconfig.json && echo types-ok
+pnpm exec vitest run src/ai/eval
+pnpm exec prettier --check src/ai/eval/eval-scenarios.ts src/ai/eval/ai-eval-list-kyrgyz.spec.ts src/ai/eval/ai-eval-handoff-later.spec.ts && pnpm exec eslint src/ai/eval/eval-scenarios.ts src/ai/eval/ai-eval-list-kyrgyz.spec.ts src/ai/eval/ai-eval-handoff-later.spec.ts
+```
+
+Expected: `types-ok`; `src/ai/eval` — все проходят, сценариев 171 (предел 180).
+
+- [ ] **Step 4: Коммит**
+
+```bash
+git add apps/api/src/ai/eval docs/superpowers/plans/2026-11-17-stage-10/37b-list-in-kyrgyz.md
+git commit -m "test(ai): eval ky-10 - a Kyrgyz customer gets the list with Kyrgyz words" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```

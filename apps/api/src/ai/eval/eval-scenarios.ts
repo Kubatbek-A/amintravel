@@ -3827,4 +3827,26 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       },
     ],
   },
+  {
+    // Stage 10, part 37b (the task of 26.11, task 6, point 5: the list was in Russian beside a
+    // Kyrgyz reply): a customer writing in Kyrgyz gets the list the code writes with Kyrgyz words —
+    // the party, the nights, the line of the prices — and none of the Russian ones.
+    id: 'ky-10-list-in-kyrgyz',
+    language: 'ky',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Саламатсызбы! Түркияга 2 чоң киши барабыз, кийинки айдын башында, 7 түн. Эмне сунуштайсыз?',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          kyrgyzPlain: true,
+          listed: [/👫 2 чоң киши/u, /\d+ түн/u, /актуалдуу/u],
+          unlisted: [/взросл|ноч|актуальн|питани/u],
+        },
+      },
+    ],
+  },
 ];

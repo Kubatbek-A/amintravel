@@ -191,7 +191,7 @@ describe('the handoff later, the greeting once, the language of the last message
     }
   });
 
-  it('keeps the dialogues within the limit (stage 10, part 37a: 170)', () => {
-    expect(EVAL_SCENARIOS.length).toBe(170);
+  it('keeps the dialogues within the limit (stage 10, part 37a: 170; part 37b: 171)', () => {
+    expect(EVAL_SCENARIOS.length).toBe(171);
   });
 });
