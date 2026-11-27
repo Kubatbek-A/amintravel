@@ -253,6 +253,8 @@ describe("the AI's turn", () => {
       'find_hotel_tours',
       'choose_offers',
       'compare_departures',
+      // Stage 10, part 37a.
+      'note_for_manager',
     ]);
     expect((request!.input as ResponseInputItem[]).at(-1)).toMatchObject({ role: 'developer' });
     expect(await runOf(reply.runId)).toMatchObject({

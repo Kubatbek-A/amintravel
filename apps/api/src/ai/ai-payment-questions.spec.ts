@@ -24,10 +24,12 @@ describe('the questions of payment and booking', () => {
     const handoff = definitionOf('handoff_to_human');
 
     expect(handoff).not.toContain('(скидка, оплата');
+    // Stage 10, part 37a: what only the agency decides — once the customer chose a variant; one
+    // question without an answer is a note, not a handoff.
     expect(handoff).toContain(
-      'cannot_help — нужно то, чего ты сделать не можешь (принять оплату, дать скидку, оформить документы, особые условия)',
+      'cannot_help — ты дважды подряд не смог помочь клиенту, или он выбрал вариант, а нужно то, что решает только турфирма (скидка, особые условия, оплата, документы)',
     );
-    expect(handoff).toContain('ни в правилах турфирмы, ни в get_hotel_info, ни в базе знаний');
+    expect(handoff).toContain('Один вопрос без ответа в базе — не причина');
   });
 
   it('are answered by the rules of the agency and the knowledge base, the prompt of the handoff says (stage 10, part 12)', () => {

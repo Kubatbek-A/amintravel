@@ -463,9 +463,9 @@ describe('the tables of the AI and the leads', () => {
               // 0072 (part 34b): the thirteenth; 0073 (part 34c): the fourteenth; 0074 (part 35a):
               // the fifteenth; 0075 (part 35b): the sixteenth.
               'system.sales': 16,
-              // 0068 (stage 10, part 30): Kyrgyz, the handoff and the time.
-              'system.handoff': 3,
-              'system.style': 4,
+              // 0068 (stage 10, part 30): Kyrgyz, the handoff and the time; 0077 (part 37a): the handoff later, the greeting once.
+              'system.handoff': 4,
+              'system.style': 5,
               'system.channel.whatsapp': 5,
               // 0070 (stage 10, part 32b): the look of Instagram.
               'system.channel.instagram': 4,

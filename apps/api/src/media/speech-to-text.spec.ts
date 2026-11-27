@@ -100,6 +100,15 @@ describe('a voice message made ready for the recognition of speech', () => {
     expect(STT_PROMPT).not.toMatch(/[a-z]/i);
     expect(STT_LANGUAGES).toEqual([]);
   });
+
+  it('hints at the words of a tour in both languages: the directions, the children, the ages (stage 10, part 37a)', () => {
+    for (const word of ['Хайнань', 'Санья', 'Дадунхай', 'Пхукет', 'балдар', 'жаш', 'чоң киши']) {
+      expect([word, STT_PROMPT.includes(word)]).toEqual([word, true]);
+    }
+    // No order to write the numbers in digits: a word heard badly would come back a sure number.
+    expect(STT_PROMPT).not.toContain('цифр');
+    expect(STT_PROMPT.length).toBeLessThanOrEqual(400);
+  });
 });
 
 describe('the scripted recognition of speech', () => {

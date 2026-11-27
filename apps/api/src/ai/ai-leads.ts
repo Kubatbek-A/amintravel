@@ -1,6 +1,6 @@
 import { LEAD_NOTE_MAX, type RecheckResponse } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { InjectPinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
@@ -13,7 +13,9 @@ import {
   type LeadStatus,
   leadEvents,
   leads,
+  messages,
 } from '../db/schema.js';
+import { aiNoteText } from '../conversations/system-notes.js';
 import { OfferRecheck } from '../search/offer-recheck.service.js';
 import { formatMoney } from './ai-format.js';
 import { ConversationOffers, type ShownOffer } from './conversation-offers.js';
@@ -433,6 +435,38 @@ export class AiLeads {
         conversation.phone;
       if (known !== null) return known === phone ? 'kept' : 'other';
       return keepWrittenPhone(tx, conversation.customerId, phone);
+    });
+  }
+
+  /**
+   * The note the AI leaves the manager without a handoff (stage 10, part 37a): a note of the system
+   * in the conversation (`received`, never sent, not read by the AI), as a note of a change of the
+   * mode is (addModeNote); the same words a second time — nothing. The mode is not touched: the AI
+   * goes on. No log: the note has the customer's question.
+   */
+  async noteForManager(conversationId: string, note: string): Promise<void> {
+    const text = aiNoteText(note);
+    const [before] = await this.db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(
+        and(
+          eq(messages.conversationId, conversationId),
+          eq(messages.author, 'system'),
+          eq(messages.text, text),
+        ),
+      )
+      .limit(1);
+    if (before !== undefined) return;
+    await this.db.insert(messages).values({
+      conversationId,
+      channel: sql`(select ${conversations.channel} from ${conversations} where ${conversations.id} = ${conversationId})`,
+      direction: 'out',
+      author: 'system',
+      type: 'text',
+      text,
+      status: 'received',
+      occurredAt: sql`now()`,
     });
   }
 }

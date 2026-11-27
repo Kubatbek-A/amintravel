@@ -146,8 +146,9 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     expect(AI_RULES).toContain('и не складывай её с ценой тура');
     expect(AI_RULES).toContain('Питание по его коду называй словами (');
     // Stage 10, part 30: the manner of the handoff is the prompt's, the term - reply_promise.
+    // Stage 10, part 37a: a discount, special terms, a payment, documents are no handoff at once.
     expect(AI_RULES).toContain(
-      '- Клиент просит менеджера, недоволен или нужно то, чего ты сделать не можешь (принять оплату, дать скидку, оформить документы, обещать особые условия), — вызови handoff_to_human и скажи о передаче по правилам передачи, срок - reply_promise.',
+      '- Клиент просит менеджера или соглашается на твоё предложение подключить менеджера, недоволен или ты дважды подряд не смог помочь — вызови handoff_to_human и скажи о передаче по правилам передачи, срок - reply_promise.',
     );
     expect(AI_RULES).not.toContain('скоро ответит здесь');
     expect(AI_RULES).toContain('Сразу передавай менеджеру: нужно больше пяти номеров');
@@ -155,7 +156,7 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
 
   it('keeps the three guarantees returned to AI_RULES by the final review', () => {
     expect(AI_RULES).toContain(
-      'Клиент просит менеджера, недоволен или нужно то, чего ты сделать не можешь',
+      'Принять оплату, дать скидку, оформить документы, обещать особые условия ты не можешь: не обещай их, скажи, что это решит менеджер, и продолжай подбор',
     );
     expect(AI_RULES).toContain(
       '(перед отправкой перечитай: одно предложение в строке, вопрос — отдельной строкой)',
@@ -209,6 +210,7 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // Stage 10, part 32 (review): «варианта» for «номера» in three places, the hotel for «№2», +14.
     // Stage 10, part 35a: no rating of the guests named, a question of the rating, +211.
     // Stage 10, part 35b: «откуда дешевле» — compare_departures, a search from another city when asked, +148.
+    // Stage 10, part 37a: the handoff later, the note for the manager, a voice message unclear, +411.
     expect(now).toBeLessThanOrEqual(
       AI_RULES_BEFORE * 1.05 +
         242 +
@@ -223,7 +225,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
         116 +
         14 +
         211 +
-        148,
+        148 +
+        411,
     );
   });
 

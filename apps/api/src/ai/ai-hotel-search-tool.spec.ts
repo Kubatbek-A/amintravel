@@ -191,7 +191,11 @@ function world(hotels: HotelCandidate[], supply: Supply, stopped = '') {
 }
 
 const CHECK_IN = { from: addDays(TODAY, 40), to: addDays(TODAY, 40) };
-const ask = (tools: AiTools, extra: Record<string, unknown> = {}) =>
+const ask = (
+  tools: AiTools,
+  extra: Record<string, unknown> = {},
+  context: { conversationId: string; language?: 'ru' | 'ky' } = CONTEXT,
+) =>
   tools.call(
     'find_hotel_tours',
     JSON.stringify({
@@ -207,7 +211,7 @@ const ask = (tools: AiTools, extra: Record<string, unknown> = {}) =>
       children_ages: [],
       ...extra,
     }),
-    CONTEXT,
+    context,
   );
 
 describe('the tool find_hotel_tours (stage 9, part 1)', () => {
@@ -261,6 +265,18 @@ describe('the tool find_hotel_tours (stage 9, part 1)', () => {
 
     const offers = result.output['offers'] as Record<string, unknown>[];
     expect(offers.map((offer) => offer['over_new_year'])).toEqual([true, true]);
+  });
+
+  it('writes the dates of the hotel in Kyrgyz when the turn is (stage 10, part 37b)', async () => {
+    const { tools } = world([WYNDHAM], 'found');
+
+    const result = await ask(tools, { country: 'ОАЭ' }, { ...CONTEXT, language: 'ky' });
+
+    const text = result.list!.text;
+    expect(text.split('\n')[0]).toMatch(/, Бишкектен учуу$/u);
+    expect(text).toContain('\n👫 2 чоң киши\n');
+    expect(text).toContain(' - 7 түн - ');
+    expect(text).not.toMatch(/взросл|ноч|вылет/u);
   });
 
   it('searches the hotel from the city of the setting when the customer’s does not sell its country (stage 9, part 3)', async () => {

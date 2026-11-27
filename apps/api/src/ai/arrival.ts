@@ -1,6 +1,7 @@
 import type { FlightLeg } from '@amin/contracts';
 import { namesAgree } from '../search/ai-scope.js';
 import { plain } from './ai-format.js';
+import type { ListLanguage } from './list-words.js';
 
 /*
  * The city a tour lands in when it is not the city of its hotel (stage 10, part 17: the agency's
@@ -89,3 +90,12 @@ export function arrivalElsewhere(
 
 /** What the list and the model say of it: the fact only, «прилёт в Шарджу». */
 export const arrivalWords = (city: AirportCity): string => `прилёт ${city.to}`;
+
+/**
+ * The words of the landing in the list of `language` (stage 10, part 37b): Kyrgyz — «конуу:
+ * Шарджа», the name of the city without a suffix guessed; else arrivalWords.
+ */
+export const arrivalListWords = (
+  city: AirportCity,
+  language: ListLanguage | null | undefined,
+): string => (language === 'ky' ? `конуу: ${city.names[0]!}` : arrivalWords(city));

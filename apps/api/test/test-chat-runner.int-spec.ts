@@ -322,6 +322,8 @@ describe('the turn of the test chat', () => {
       'find_hotel_tours',
       'choose_offers',
       'compare_departures',
+      // Stage 10, part 37a.
+      'note_for_manager',
     ]);
     expect(request).toMatchObject({ model: 'gpt-6-luna', store: false, tool_choice: 'auto' });
     const input = request!.input as { role: string; content: string }[];

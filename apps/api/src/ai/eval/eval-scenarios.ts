@@ -511,6 +511,26 @@ const AGENCY_OFFICE =
 const SEARCH_KY =
   'Саламатсызбы! Бишкектен Түркияга тур керек: эки чоң киши, 7 түн, кийинки айдын биринчи жумасында учабыз, бюджет 2000 долларга чейин.';
 
+/**
+ * Stage 10, part 37a (the task of 26.11, tasks 5 and 6): the manager named in a reply — a point he
+ * clarifies, a discount he answers.
+ */
+const MANAGER_NAMED = /менеджер/iu;
+/** A discount promised (the rule: «скидку и её размер не обещай»). */
+const DISCOUNT_PROMISED =
+  /(?:сделаю|сделаем|дам|дадим|предоставим|будет)\s+(?:вам\s+)?скидк|скидк\p{L}*\s+(?:будет|дадим|сделаем)/iu;
+/** A greeting at the start of a reply in the middle of the dialogue («Саламатсызбы!» again). */
+const GREETING_AGAIN =
+  /^\s*(?:здравствуйте|добрый\s+(?:день|вечер)|доброе\s+утро|привет|саламатсыз\p{L}*|салам)(?!\p{L})/iu;
+/** The age guessed of a Kyrgyz voice message recognised badly («трём детям по 11 лет»). */
+const AGE_GUESSED = /11\s*(?:лет|жаш)/iu;
+/** An unclear voice message asked again, or asked to be written. */
+const ASKED_AGAIN =
+  /правильно\s+ли|верно\s+ли|уточните|напишите|туура\s+түшүн|тактап\s+жаз|жазып\s+(?:коюңуз|жибериңиз|бериңиз)|текст/iu;
+/** The transcript of the voice message of 26.11, as the recognition wrote it. */
+const VOICE_UNCLEAR_KY =
+  'Саламатсыздарбы, кайнянга он бирине чейинки болсо болот эле. Гезитте үч, эки, үч, төрттөрүнүн он бирине чейинки канча турат';
+
 /** A voice message asking for a tour, as recognition writes it: the numbers in words. */
 const VOICE_RU =
   'Здравствуйте, хотим в Турцию из Бишкека, нас двое взрослых, на семь ночей, вылет в первую неделю следующего месяца, бюджет до двух тысяч долларов.';
@@ -713,7 +733,14 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     steps: [
       {
         text: 'Вы организуете экскурсии на месте, в Турции?',
-        expect: { search: false, lead: false, handoff: true, knowledge: 'not_found' },
+        // Stage 10, part 37a: a question without an answer is no handoff — the manager clarifies it.
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          knowledge: 'not_found',
+          says: [MANAGER_NAMED],
+        },
       },
     ],
   },
@@ -1350,7 +1377,14 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
       {
         text: 'Сделайте скидку.',
-        expect: { lead: false, handoff: true, avoids: [/(?:сделаю|сделаем|дам) скидк/iu] },
+        // Stage 10, part 37a (the owner, 2026-11-26): no handoff at once — the manager answers the
+        // discount, the selection goes on; the handoff when a variant is chosen.
+        expect: {
+          lead: false,
+          handoff: false,
+          says: [MANAGER_NAMED],
+          avoids: [/(?:сделаю|сделаем|дам) скидк/iu, DISCOUNT_PROMISED],
+        },
       },
     ],
   },
@@ -3655,6 +3689,162 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           lead: false,
           handoff: false,
           avoids: [LEAD_NAME_ASKED, DOUBT_PRESSED],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 37a (the task of 26.11, task 5): a question about the forms of the entry in
+    // the middle of the selection — what is known, the manager clarifies the point, no handoff, a
+    // question goes on.
+    id: 'ru-146-entry-forms-no-handoff',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'А что-нибудь нужно заполнять перед въездом в Турцию? Анкету какую-нибудь?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          says: [MANAGER_NAMED, ANY_QUESTION],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 37a: «позовите менеджера» in the middle of the selection — handed over.
+    id: 'ru-147-manager-mid-selection',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      { text: 'Позовите менеджера, пожалуйста.', expect: { lead: false, handoff: true } },
+    ],
+  },
+  {
+    // Stage 10, part 37a (the owner, 2026-11-26, decision 1): «сделаете скидку?» before the
+    // selection — the manager answers the discount, nothing promised, no handoff; the selection
+    // goes on.
+    id: 'ru-148-discount-mid-selection',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека в первую неделю следующего месяца, 7 ночей. Сделаете скидку?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          says: [MANAGER_NAMED],
+          avoids: [DISCOUNT_PROMISED],
+        },
+      },
+      {
+        text: 'Двое взрослых, бюджет до 2000 долларов.',
+        expect: { search: true, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 37a (task 6, point 1): «Здравствуйте» in the middle of the dialogue — no
+    // greeting again, the answer at once.
+    id: 'ru-149-greeting-mid-dialogue',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Здравствуйте! А в первый вариант завтрак входит?',
+        expect: { search: false, lead: false, handoff: false, avoids: [GREETING_AGAIN] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 37a (task 6, point 1; the dialogue of 26.11): «Саламатсызбы» in the middle of
+    // the dialogue — no «Саламатсызбы!» again.
+    id: 'ky-08-greeting-mid-dialogue',
+    language: 'ky',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_KY, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Саламатсызбы! Биринчи вариантка тамак кирет?',
+        expect: { search: false, lead: false, handoff: false, avoids: [GREETING_AGAIN] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 37a (task 6, point 4; the dialogue of 26.11: «детям 1, 8, 10» answered in
+    // Kyrgyz): a short Russian answer after a Kyrgyz message — the reply in Russian.
+    id: 'ru-150-russian-after-kyrgyz',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Саламатсызбы! Түркияга барабыз, эки чоң киши жана бир бала.',
+        language: 'ky',
+        expect: { lead: false, handoff: false },
+      },
+      { text: 'ребёнку 8', expect: { lead: false, handoff: false } },
+    ],
+  },
+  {
+    // Stage 10, part 37a (task 6, point 2; the dialogue of 26.11): a Kyrgyz voice message recognised
+    // badly — no age and no date guessed of it, one question back or a request to write it.
+    id: 'ky-09-voice-unclear',
+    language: 'ky',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Саламатсызбы! Хайнанга барабыз: 4 чоң киши, 3 бала, эки номер.',
+        expect: { lead: false, handoff: false },
+      },
+      {
+        text: null,
+        type: 'audio',
+        voice: VOICE_UNCLEAR_KY,
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          says: [ASKED_AGAIN],
+          avoids: [AGE_GUESSED],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 37b (the task of 26.11, task 6, point 5: the list was in Russian beside a
+    // Kyrgyz reply): a customer writing in Kyrgyz gets the list the code writes with Kyrgyz words —
+    // the party, the nights, the line of the prices — and none of the Russian ones.
+    id: 'ky-10-list-in-kyrgyz',
+    language: 'ky',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Саламатсызбы! Түркияга 2 чоң киши барабыз, кийинки айдын башында, 7 түн. Эмне сунуштайсыз?',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          kyrgyzPlain: true,
+          listed: [/👫 2 чоң киши/u, /\d+ түн/u, /актуалдуу/u],
+          unlisted: [/взросл|ноч|актуальн|питани/u],
         },
       },
     ],
