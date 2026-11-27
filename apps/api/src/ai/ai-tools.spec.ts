@@ -321,6 +321,20 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(description).not.toContain('по-русски');
   });
 
+  it('writes the list in Kyrgyz when the turn is in Kyrgyz (stage 10, part 37b)', async () => {
+    const result = await toolsFinding(resultsOf([OFFER])).call('search_tours', search, {
+      ...context,
+      language: 'ky',
+    });
+
+    const lines = result.list!.text.split('\n');
+    expect(lines[1]).toBe('Шарджа, Бишкектен учуу');
+    expect(lines).toContain('✈️ Flydubai');
+    expect(lines).toContain('№1 Red Castle Hotel 4* (Шарджа)');
+    expect(lines).toContain('💰 баалар эсептелген учурга карата актуалдуу');
+    expect(result.list!.text).not.toMatch(/взросл|ноч|цены/u);
+  });
+
   it('heads the list with the destination as the customer names it, never a name in Latin letters (part 5h)', async () => {
     const sanya = { ...OFFER, resort: 'Дадунхай' };
     const bay = { ...OFFER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', resort: 'Санья бэй' };

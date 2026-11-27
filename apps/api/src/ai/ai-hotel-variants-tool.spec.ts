@@ -268,6 +268,19 @@ describe('the tool get_hotel_variants (stage 6, part 5e)', () => {
     expect(asked).toEqual([]);
   });
 
+  it('writes the list of the variants in Kyrgyz when the turn is (stage 10, part 37b)', async () => {
+    const result = await toolsWith(FOUND).call(
+      'get_hotel_variants',
+      JSON.stringify({ offer: '№1', list: null }),
+      { ...CONTEXT, language: 'ky' },
+    );
+
+    const text = result.list!.text;
+    expect(text).toContain('\nMilana Beach Resort & Spa 4* (Фукуок), Бишкектен учуу\n');
+    expect(text).toContain('\n👫 2 чоң киши, 1 бала (4 жаш)\n');
+    expect(text).not.toMatch(/взросл|ноч|вылет/u);
+  });
+
   it('comes after send_hotel_photos, before suggest_destinations (the cache of the prompt resets once each)', () => {
     const names = toolsWith(FOUND).definitions.map((definition) => definition.name);
     // Stage 10, part 37a: note_for_manager last.

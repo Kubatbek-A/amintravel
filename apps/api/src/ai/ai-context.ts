@@ -185,7 +185,8 @@ export const SHOWN_OFFERS_IN_CONTEXT = 24;
  * The AI said once that the prices hold at the moment of the search (AI_RULES): said in a reply,
  * the turn's message tells the model not to repeat it (the owner, 2026-10-28: once per conversation).
  */
-export const PRICE_DISCLAIMER = /актуальн/iu;
+// The Kyrgyz line of the prices too (stage 10, part 37b: KY_PRICE_LINE, «… актуалдуу»).
+export const PRICE_DISCLAIMER = /актуальн|актуалдуу/iu;
 /** The customer's latest messages the language is read from. */
 const LANGUAGE_MESSAGES = 5;
 /** Kyrgyz letters Russian has not. */

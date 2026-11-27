@@ -1587,3 +1587,461 @@ Expected: `types-ok`; новый тест проходит; прежние те�
 git add apps/api/src/ai/list-words.ts apps/api/src/ai/offer-list.ts apps/api/src/ai/offer-list-kyrgyz.spec.ts docs/superpowers/plans/2026-11-17-stage-10/37b-list-in-kyrgyz.md
 git commit -m "feat(ai): the list in the language of the turn - the words of a Kyrgyz list in Kyrgyz, the Russian list as before" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
+
+---
+
+### Task 2: Язык хода — во все списки инструментов; прилёт и оговорка о цене
+
+**Files:**
+- Create: `apps/api/src/ai/list-language.spec.ts`
+- Modify: `apps/api/src/ai/ai-tools.ts` (`ListSetup.language`, язык в четырёх списках и в `listedChoiceLine`, прилёт по-кыргызски), `apps/api/src/ai/arrival.ts` (`arrivalListWords`), `apps/api/src/ai/ai-context.ts` (`PRICE_DISCLAIMER`)
+- Test: `apps/api/src/ai/ai-tools.spec.ts`, `apps/api/src/ai/ai-hotel-variants-tool.spec.ts`, `apps/api/src/ai/ai-hotel-search-tool.spec.ts`
+
+- [ ] **Step 1: Тесты**
+
+Создайте `apps/api/src/ai/list-language.spec.ts`:
+
+```ts
+import { describe, expect, it } from 'vitest';
+import { PRICE_DISCLAIMER } from './ai-context.js';
+import { arrivalCity, arrivalListWords, arrivalWords } from './arrival.js';
+import { KY_PRICE_LINE } from './list-words.js';
+import { PRICE_LINE } from './offer-list.js';
+
+/*
+ * What reads or writes the list beside offer-list in the language of the turn (stage 10, part
+ * 37b): the caveat of the price said once — by the Russian or the Kyrgyz line of the prices; the
+ * landing in another city — in Kyrgyz by the name of the city, the model reads the Russian words.
+ */
+describe('what reads the list in Kyrgyz (stage 10, part 37b)', () => {
+  it('takes the Kyrgyz line of the prices for the caveat said, as the Russian one', () => {
+    expect(PRICE_DISCLAIMER.test(PRICE_LINE)).toBe(true);
+    expect(PRICE_DISCLAIMER.test(KY_PRICE_LINE)).toBe(true);
+    expect(PRICE_DISCLAIMER.test('Баасы 1 200 USD')).toBe(false);
+  });
+
+  it('writes the landing in Kyrgyz by the name of the city, else the Russian words', () => {
+    const sharjah = arrivalCity(null, 'AE: Шарджа из Бишкека (Air Arabia)')!;
+
+    expect(arrivalWords(sharjah)).toBe('прилёт в Шарджу');
+    expect(arrivalListWords(sharjah, 'ky')).toBe('конуу: Шарджа');
+    expect(arrivalListWords(sharjah, 'ru')).toBe('прилёт в Шарджу');
+    expect(arrivalListWords(sharjah, null)).toBe('прилёт в Шарджу');
+  });
+});
+```
+
+#### Правка `apps/api/src/ai/ai-tools.spec.ts`
+
+Было:
+
+```ts
+  it('heads the list with the destination as the customer names it, never a name in Latin letters (part 5h)', async () => {
+```
+
+Стало:
+
+```ts
+  it('writes the list in Kyrgyz when the turn is in Kyrgyz (stage 10, part 37b)', async () => {
+    const result = await toolsFinding(resultsOf([OFFER])).call('search_tours', search, {
+      ...context,
+      language: 'ky',
+    });
+
+    const lines = result.list!.text.split('\n');
+    expect(lines[1]).toBe('Шарджа, Бишкектен учуу');
+    expect(lines).toContain('✈️ Flydubai');
+    expect(lines).toContain('№1 Red Castle Hotel 4* (Шарджа)');
+    expect(lines).toContain('💰 баалар эсептелген учурга карата актуалдуу');
+    expect(result.list!.text).not.toMatch(/взросл|ноч|цены/u);
+  });
+
+  it('heads the list with the destination as the customer names it, never a name in Latin letters (part 5h)', async () => {
+```
+
+#### Правка `apps/api/src/ai/ai-hotel-variants-tool.spec.ts`
+
+Было:
+
+```ts
+  it('comes after send_hotel_photos, before suggest_destinations (the cache of the prompt resets once each)', () => {
+```
+
+Стало:
+
+```ts
+  it('writes the list of the variants in Kyrgyz when the turn is (stage 10, part 37b)', async () => {
+    const result = await toolsWith(FOUND).call(
+      'get_hotel_variants',
+      JSON.stringify({ offer: '№1', list: null }),
+      { ...CONTEXT, language: 'ky' },
+    );
+
+    const text = result.list!.text;
+    expect(text).toContain('\nMilana Beach Resort & Spa 4* (Фукуок), Бишкектен учуу\n');
+    expect(text).toContain('\n👫 2 чоң киши, 1 бала (4 жаш)\n');
+    expect(text).not.toMatch(/взросл|ноч|вылет/u);
+  });
+
+  it('comes after send_hotel_photos, before suggest_destinations (the cache of the prompt resets once each)', () => {
+```
+
+#### Правка `apps/api/src/ai/ai-hotel-search-tool.spec.ts`
+
+Было:
+
+```ts
+const ask = (tools: AiTools, extra: Record<string, unknown> = {}) =>
+  tools.call(
+```
+
+Стало:
+
+```ts
+const ask = (
+  tools: AiTools,
+  extra: Record<string, unknown> = {},
+  context: { conversationId: string; language?: 'ru' | 'ky' } = CONTEXT,
+) =>
+  tools.call(
+```
+
+#### Правка `apps/api/src/ai/ai-hotel-search-tool.spec.ts`
+
+Было:
+
+```ts
+      ...extra,
+    }),
+    CONTEXT,
+  );
+```
+
+Стало:
+
+```ts
+      ...extra,
+    }),
+    context,
+  );
+```
+
+#### Правка `apps/api/src/ai/ai-hotel-search-tool.spec.ts`
+
+Было:
+
+```ts
+  it('searches the hotel from the city of the setting when the customer’s does not sell its country (stage 9, part 3)', async () => {
+```
+
+Стало:
+
+```ts
+  it('writes the dates of the hotel in Kyrgyz when the turn is (stage 10, part 37b)', async () => {
+    const { tools } = world([WYNDHAM], 'found');
+
+    const result = await ask(tools, { country: 'ОАЭ' }, { ...CONTEXT, language: 'ky' });
+
+    const text = result.list!.text;
+    expect(text.split('\n')[0]).toMatch(/, Бишкектен учуу$/u);
+    expect(text).toContain('\n👫 2 чоң киши\n');
+    expect(text).toContain(' - 7 түн - ');
+    expect(text).not.toMatch(/взросл|ноч|вылет/u);
+  });
+
+  it('searches the hotel from the city of the setting when the customer’s does not sell its country (stage 9, part 3)', async () => {
+```
+
+Запустите: `cd apps/api && pnpm exec vitest run src/ai/list-language.spec.ts src/ai/ai-tools.spec.ts src/ai/ai-hotel-variants-tool.spec.ts src/ai/ai-hotel-search-tool.spec.ts` — Expected: FAIL (нет `arrivalListWords`; списки инструментов русские).
+
+- [ ] **Step 2: Код**
+
+#### Правка `apps/api/src/ai/arrival.ts`
+
+Было:
+
+```ts
+import { plain } from './ai-format.js';
+```
+
+Стало:
+
+```ts
+import { plain } from './ai-format.js';
+import type { ListLanguage } from './list-words.js';
+```
+
+#### Правка `apps/api/src/ai/arrival.ts`
+
+Было:
+
+```ts
+export const arrivalWords = (city: AirportCity): string => `прилёт ${city.to}`;
+```
+
+Стало:
+
+```ts
+export const arrivalWords = (city: AirportCity): string => `прилёт ${city.to}`;
+
+/**
+ * The words of the landing in the list of `language` (stage 10, part 37b): Kyrgyz — «конуу:
+ * Шарджа», the name of the city without a suffix guessed; else arrivalWords.
+ */
+export const arrivalListWords = (
+  city: AirportCity,
+  language: ListLanguage | null | undefined,
+): string => (language === 'ky' ? `конуу: ${city.names[0]!}` : arrivalWords(city));
+```
+
+#### Правка `apps/api/src/ai/ai-context.ts`
+
+Было:
+
+```ts
+export const PRICE_DISCLAIMER = /актуальн/iu;
+```
+
+Стало:
+
+```ts
+// The Kyrgyz line of the prices too (stage 10, part 37b: KY_PRICE_LINE, «… актуалдуу»).
+export const PRICE_DISCLAIMER = /актуальн|актуалдуу/iu;
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+import { arrivalCity, arrivalElsewhere, arrivalWords } from './arrival.js';
+```
+
+Стало:
+
+```ts
+import { arrivalCity, arrivalElsewhere, arrivalListWords, arrivalWords } from './arrival.js';
+import type { ListLanguage } from './list-words.js';
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+interface ListSetup {
+  conversationId: string;
+  channel?: Channel;
+```
+
+Стало:
+
+```ts
+interface ListSetup {
+  conversationId: string;
+  channel?: Channel;
+  /** The language of the turn: the words of the list (stage 10, part 37b). */
+  language?: ListLanguage | null;
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+                listedChoiceLine(list, offer, choice, input.texts) !== null &&
+                listedChoiceLine(again, offer, choice, input.texts) === null
+```
+
+Стало:
+
+```ts
+                listedChoiceLine(list, offer, choice, input.texts, input.language) !== null &&
+                listedChoiceLine(again, offer, choice, input.texts, input.language) === null
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+    const arrivals: Record<string, string> = {};
+    for (const offer of listed) {
+      const there = flightsOf.get(offer.id)?.flights.there ?? null;
+      const city = arrivalElsewhere(
+        [offer.resortName, place],
+        arrivalCity(there, readOfferRaw(offer.raw).tour),
+      );
+      if (city !== undefined) arrivals[offer.id] = arrivalWords(city);
+    }
+```
+
+Стало:
+
+```ts
+    const arrivals: Record<string, string> = {};
+    // The line of the list in its language (stage 10, part 37b); the model reads the Russian words.
+    const listArrivals: Record<string, string> = {};
+    for (const offer of listed) {
+      const there = flightsOf.get(offer.id)?.flights.there ?? null;
+      const city = arrivalElsewhere(
+        [offer.resortName, place],
+        arrivalCity(there, readOfferRaw(offer.raw).tour),
+      );
+      if (city !== undefined) {
+        arrivals[offer.id] = arrivalWords(city);
+        listArrivals[offer.id] = arrivalListWords(city, setup.language);
+      }
+    }
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+      ...(Object.keys(arrivals).length === 0 ? {} : { arrivals }),
+```
+
+Стало:
+
+```ts
+      ...(Object.keys(arrivals).length === 0 ? {} : { arrivals: listArrivals }),
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+      ...(setup.channel === undefined ? {} : { channel: setup.channel }),
+      texts: await this.#listTexts(),
+    };
+```
+
+Стало:
+
+```ts
+      ...(setup.channel === undefined ? {} : { channel: setup.channel }),
+      texts: await this.#listTexts(),
+      language: setup.language ?? null,
+    };
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+        : listedChoiceLine(shownList, offer, choice, listInput.texts);
+```
+
+Стало:
+
+```ts
+        : listedChoiceLine(shownList, offer, choice, listInput.texts, listInput.language);
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+        const setup: ListSetup = {
+          conversationId: context.conversationId,
+          ...(context.channel === undefined ? {} : { channel: context.channel }),
+```
+
+Стало:
+
+```ts
+        const setup: ListSetup = {
+          conversationId: context.conversationId,
+          ...(context.channel === undefined ? {} : { channel: context.channel }),
+          language: context.language ?? null,
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+        conversationId: context.conversationId,
+        ...(context.channel === undefined ? {} : { channel: context.channel }),
+        places: [first.direction ?? null, input.direction, input.destination],
+```
+
+Стало:
+
+```ts
+        conversationId: context.conversationId,
+        ...(context.channel === undefined ? {} : { channel: context.channel }),
+        language: context.language ?? null,
+        places: [first.direction ?? null, input.direction, input.destination],
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+          departure: found.departure ?? null,
+          ...(context.channel === undefined ? {} : { channel: context.channel }),
+          ...(Object.keys(airlines).length === 0 ? {} : { airlines }),
+          ...(Object.keys(includes).length === 0 ? {} : { includes }),
+          texts: await this.#listTexts(),
+        });
+```
+
+Стало:
+
+```ts
+          departure: found.departure ?? null,
+          ...(context.channel === undefined ? {} : { channel: context.channel }),
+          ...(Object.keys(airlines).length === 0 ? {} : { airlines }),
+          ...(Object.keys(includes).length === 0 ? {} : { includes }),
+          texts: await this.#listTexts(),
+          language: context.language ?? null,
+        });
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+          key: `hotel_dates:${first.key}`,
+          departure: base.departure,
+          ...(context.channel === undefined ? {} : { channel: context.channel }),
+          texts: await this.#listTexts(),
+        };
+```
+
+Стало:
+
+```ts
+          key: `hotel_dates:${first.key}`,
+          departure: base.departure,
+          ...(context.channel === undefined ? {} : { channel: context.channel }),
+          texts: await this.#listTexts(),
+          language: context.language ?? null,
+        };
+```
+
+- [ ] **Step 3: Проверка**
+
+```bash
+cd apps/api && pnpm exec tsc --noEmit -p tsconfig.json && echo types-ok
+pnpm exec vitest run src/ai/list-language.spec.ts src/ai/ai-tools.spec.ts src/ai/ai-hotel-variants-tool.spec.ts src/ai/ai-hotel-search-tool.spec.ts
+pnpm exec vitest run src/ai
+pnpm exec prettier --check src/ai/ai-tools.ts src/ai/arrival.ts src/ai/ai-context.ts src/ai/list-language.spec.ts src/ai/ai-tools.spec.ts src/ai/ai-hotel-variants-tool.spec.ts src/ai/ai-hotel-search-tool.spec.ts && pnpm exec eslint src/ai/ai-tools.ts src/ai/arrival.ts src/ai/ai-context.ts src/ai/list-language.spec.ts
+```
+
+Expected: `types-ok`; новые тесты проходят; `src/ai` — все проходят.
+
+- [ ] **Step 4: Коммит**
+
+```bash
+git add apps/api/src/ai docs/superpowers/plans/2026-11-17-stage-10/37b-list-in-kyrgyz.md
+git commit -m "feat(ai): the language of the turn in every list of the tools; the landing in Kyrgyz, the Kyrgyz line of the prices is the caveat said" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```

@@ -140,7 +140,8 @@ import {
 import { type FlightLimits, lostDaysForAi } from './flight-days.js';
 import { airlineNamedIn, flightAirline, flightsAirline, rememberAirlines } from './airlines.js';
 import { includesWords } from './list-includes.js';
-import { arrivalCity, arrivalElsewhere, arrivalWords } from './arrival.js';
+import { arrivalCity, arrivalElsewhere, arrivalListWords, arrivalWords } from './arrival.js';
+import type { ListLanguage } from './list-words.js';
 import {
   airlineOf,
   fromCity,
@@ -435,6 +436,8 @@ interface ListData {
 interface ListSetup {
   conversationId: string;
   channel?: Channel;
+  /** The language of the turn: the words of the list (stage 10, part 37b). */
+  language?: ListLanguage | null;
   /**
    * The names of the place of the list, the first in Russian heading it (listPlace): the direction
    * the search found, the direction and the destination the model passed (stage 10, part 24).
@@ -2438,8 +2441,8 @@ export class AiTools {
               const choice = input.choices?.[offer.id];
               return (
                 choice !== undefined &&
-                listedChoiceLine(list, offer, choice, input.texts) !== null &&
-                listedChoiceLine(again, offer, choice, input.texts) === null
+                listedChoiceLine(list, offer, choice, input.texts, input.language) !== null &&
+                listedChoiceLine(again, offer, choice, input.texts, input.language) === null
               );
             });
           return lost ? null : again;
@@ -2631,13 +2634,18 @@ export class AiTools {
     // hotels on request.
     const place = listPlace(setup.places, query, listed);
     const arrivals: Record<string, string> = {};
+    // The line of the list in its language (stage 10, part 37b); the model reads the Russian words.
+    const listArrivals: Record<string, string> = {};
     for (const offer of listed) {
       const there = flightsOf.get(offer.id)?.flights.there ?? null;
       const city = arrivalElsewhere(
         [offer.resortName, place],
         arrivalCity(there, readOfferRaw(offer.raw).tour),
       );
-      if (city !== undefined) arrivals[offer.id] = arrivalWords(city);
+      if (city !== undefined) {
+        arrivals[offer.id] = arrivalWords(city);
+        listArrivals[offer.id] = arrivalListWords(city, setup.language);
+      }
     }
     // The airline of each offer (stage 10, part 32a): the model's read in its tour, else of the
     // flights of its group when its tour names none (stage 10, part 24: the agency's task 8).
@@ -2652,7 +2660,7 @@ export class AiTools {
       // Why each variant suits a family, under its room (stage 9, part 6b).
       ...(Object.keys(choices).length === 0 ? {} : { choices }),
       ...(Object.keys(beachLines).length === 0 ? {} : { beachLines }),
-      ...(Object.keys(arrivals).length === 0 ? {} : { arrivals }),
+      ...(Object.keys(arrivals).length === 0 ? {} : { arrivals: listArrivals }),
       ...(Object.keys(airlines).length === 0 ? {} : { airlines }),
       ...(Object.keys(includes).length === 0 ? {} : { includes }),
       ...(onRequest.size === 0 ? {} : { onRequest }),
@@ -2661,6 +2669,7 @@ export class AiTools {
       departure: setup.departure,
       ...(setup.channel === undefined ? {} : { channel: setup.channel }),
       texts: await this.#listTexts(),
+      language: setup.language ?? null,
     };
     const list = unchanged ? null : offerList(listInput);
     // Instagram's list may hold fewer (stage 9, part 3): the model reads the offers listed.
@@ -2675,7 +2684,7 @@ export class AiTools {
       if (choice === undefined) return null;
       return shownList === null
         ? null
-        : listedChoiceLine(shownList, offer, choice, listInput.texts);
+        : listedChoiceLine(shownList, offer, choice, listInput.texts, listInput.language);
     };
     return {
       offers: inList.map((offer) => {
@@ -3264,6 +3273,7 @@ export class AiTools {
         const setup: ListSetup = {
           conversationId: context.conversationId,
           ...(context.channel === undefined ? {} : { channel: context.channel }),
+          language: context.language ?? null,
           // The direction chosen heads the list (stage 10, part 3); its name not in Russian — the
           // model's (stage 10, part 24).
           places: [found.direction ?? null, input.direction, input.destination],
@@ -3495,6 +3505,7 @@ export class AiTools {
       {
         conversationId: context.conversationId,
         ...(context.channel === undefined ? {} : { channel: context.channel }),
+        language: context.language ?? null,
         places: [first.direction ?? null, input.direction, input.destination],
         query,
         departure: query.departure,
@@ -4059,6 +4070,7 @@ export class AiTools {
           ...(Object.keys(airlines).length === 0 ? {} : { airlines }),
           ...(Object.keys(includes).length === 0 ? {} : { includes }),
           texts: await this.#listTexts(),
+          language: context.language ?? null,
         });
         return {
           output: {
@@ -4349,6 +4361,7 @@ export class AiTools {
           departure: base.departure,
           ...(context.channel === undefined ? {} : { channel: context.channel }),
           texts: await this.#listTexts(),
+          language: context.language ?? null,
         };
         const list = offerList(listInput);
         return {
