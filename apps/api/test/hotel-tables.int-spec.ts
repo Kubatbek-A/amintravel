@@ -244,12 +244,12 @@ describe('the tables of the hotels', () => {
     // first message with a list (0071); part 34b: the tours of the calendar, the charter and the
     // airline of the sales (0072); part 34c: the new condition of the sales (0073); part 35a: no
     // rating of the guests in the sales (0074); part 35b: «отлично» is no consent, the cities
-    // compared (0075); part 36: the limit of a contact in an hour (0076).
-    expect(reopened).toBe(37);
+    // compared (0075); part 36: the limit of a contact in an hour (0076); part 37a: the handoff later, the greeting once (0077).
+    expect(reopened).toBe(38);
 
     const again = await runMigrations(url);
 
-    expect(again).toEqual({ applied: 37 });
+    expect(again).toEqual({ applied: 38 });
     const { rows } = await client.query<{ count: string }>(
       'SELECT count(*) FROM hotel_links WHERE booking_status = $1',
       ['manual'],

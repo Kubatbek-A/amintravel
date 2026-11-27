@@ -1069,3 +1069,690 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 Expected: `types-ok`; тесты проходят; `eslint-ok`; prettier — чисто.
 
 ---
+
+### Task 3: Тексты `system.handoff` и `system.style` (миграция 0077)
+
+**Files:**
+- Create: `apps/api/drizzle/0077_handoff_greeting_language.sql`, `apps/api/drizzle/meta/0077_snapshot.json` (копия `0076_snapshot.json` с новыми `id`/`prevId`), `apps/api/src/ai/prompt-additions-handoff-later.spec.ts`
+- Modify: `apps/api/drizzle/meta/_journal.json`, `apps/api/src/ai/prompt-additions.ts` (`HANDOFF_LATER_LINES`, `HANDOFF_LATER`, `STYLE_ONCE_MIXED`), `apps/api/test/migrate.int-spec.ts`, `apps/api/test/prompts-store.int-spec.ts`, `apps/api/test/prompts-edit-api.int-spec.ts`, `apps/api/test/ai-context.int-spec.ts`, `apps/api/test/ai-tables.int-spec.ts`, `apps/api/test/hotel-tables.int-spec.ts`, `apps/api/test/deals-transfer.int-spec.ts`
+
+- [ ] **Step 1: Тесты**
+
+Создайте `apps/api/src/ai/prompt-additions-handoff-later.spec.ts`:
+
+```ts
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { HANDOFF_LATER, HANDOFF_LATER_LINES, STYLE_ONCE_MIXED } from './prompt-additions.js';
+
+const MIGRATION_0077 = readFileSync(
+  join(import.meta.dirname, '../../drizzle/0077_handoff_greeting_language.sql'),
+  'utf8',
+);
+/** The texts of a migration between `$prompt$`, in their order. */
+const quotedIn = (sql: string) =>
+  [...sql.matchAll(/\$prompt\$([\s\S]*?)\$prompt\$/g)].map((one) => one[1]);
+const firstLine = (text: string) => text.split('\n')[0]!;
+
+describe('the handoff later, the greeting once, the language of the last message (stage 10, part 37a)', () => {
+  it('is the text of migration 0077, word for word: two lines of the handoff changed, a block of each added to the active text once', () => {
+    expect(quotedIn(MIGRATION_0077)).toEqual([
+      ...HANDOFF_LATER_LINES.flat(),
+      firstLine(HANDOFF_LATER),
+      HANDOFF_LATER,
+      firstLine(STYLE_ONCE_MIXED),
+      STYLE_ONCE_MIXED,
+    ]);
+    expect(MIGRATION_0077).toContain(`"key" IN ('system.handoff', 'system.style')`);
+  });
+
+  it('hands over in three cases only; a question without an answer, a discount, a group go on with the selection', () => {
+    const [noAnswer, office] = HANDOFF_LATER_LINES;
+    expect(noAnswer![0]).toContain('Менеджеру передавай, только если ответа нет нигде');
+    expect(office![0]).toContain('менеджеру передавай, только если ответа там нет');
+    for (const [, now] of HANDOFF_LATER_LINES) {
+      expect(now).toContain('«Вопрос без ответа, скидка и группа»');
+      expect(now).not.toMatch(/передавай, только если/u);
+    }
+    for (const words of [
+      'клиент сам просит менеджера или соглашается на твоё предложение',
+      'клиент недоволен',
+      'дважды подряд не смог помочь',
+      'документы, анкеты, правила въезда, детали отеля',
+      'этот пункт уточнит менеджер',
+      'note_for_manager',
+      '«Подключить менеджера сейчас или продолжим подбор?»',
+      'По скидке вам ответит наш менеджер',
+      'Скидку и её размер не обещай',
+      'Когда клиент выбрал вариант, передай диалог менеджеру со сводкой в summary',
+    ]) {
+      expect([words, HANDOFF_LATER.includes(words)]).toEqual([words, true]);
+    }
+  });
+
+  it('greets once, answers in the language of the last message with a mixed sample, asks again of an unclear voice message', () => {
+    for (const words of [
+      'Здоровайся один раз за диалог',
+      'не здоровайся заново, сразу отвечай по делу',
+      'на языке его последнего содержательного сообщения',
+      '«детям 1, 8, 10» - ответ по-русски',
+      '[голосовое сообщение, расшифровка]',
+      'не додумывай возраст, даты и числа',
+      '«Правильно ли я поняла: …?»',
+      'главнее правила о допущении возраста',
+    ]) {
+      expect([words, STYLE_ONCE_MIXED.includes(words)]).toEqual([words, true]);
+    }
+  });
+
+  it('writes the blocks with short hyphens, a line a point', () => {
+    for (const text of [HANDOFF_LATER, STYLE_ONCE_MIXED, ...HANDOFF_LATER_LINES.flat()]) {
+      expect(text).not.toMatch(/[—–]/u);
+    }
+    for (const block of [HANDOFF_LATER, STYLE_ONCE_MIXED]) {
+      expect(firstLine(block)).toMatch(/\(дополнение к правилам выше\)\.$/u);
+    }
+  });
+});
+```
+
+Счётчики миграций и версий (0077 — 78-я миграция; `system.handoff` — 4-я версия, `system.style` — 5-я):
+
+```bash
+sed -i '' \
+  -e "s/{ count: '77' }/{ count: '78' }/" \
+  -e 's/{ applied: 77 }/{ applied: 78 }/' \
+  -e 's/part 36: 0076\.$/part 36: 0076; part 37a: 0077./' \
+  -e 's/toEqual({ applied: 26 })/toEqual({ applied: 27 })/' \
+  -e 's/toEqual({ applied: 23 })/toEqual({ applied: 24 })/' \
+  -e 's/toEqual({ applied: 22 })/toEqual({ applied: 23 })/' \
+  -e 's/toEqual({ applied: 17 })/toEqual({ applied: 18 })/' \
+  -e 's/toEqual({ applied: 15 })/toEqual({ applied: 16 })/' \
+  apps/api/test/migrate.int-spec.ts
+sed -i '' \
+  -e 's/part 36: 0076\.$/part 36: 0076; part 37a: 0077./' \
+  -e 's/toEqual({ applied: 31 })/toEqual({ applied: 32 })/' \
+  apps/api/test/deals-transfer.int-spec.ts
+sed -i '' \
+  -e 's/part 36: the limit of a contact in an hour (0076)\.$/part 36: the limit of a contact in an hour (0076); part 37a: the handoff later, the greeting once (0077)./' \
+  -e 's/toBe(37);/toBe(38);/' \
+  -e 's/{ applied: 37 }/{ applied: 38 }/' \
+  apps/api/test/hotel-tables.int-spec.ts
+sed -i '' \
+  -e 's/Kyrgyz, the handoff and the time\.$/Kyrgyz, the handoff and the time; 0077 (part 37a): the handoff later, the greeting once./' \
+  -e "s/'system.handoff': 3,/'system.handoff': 4,/" \
+  -e "s/'system.style': 4,/'system.style': 5,/" \
+  apps/api/test/ai-context.int-spec.ts apps/api/test/ai-tables.int-spec.ts apps/api/test/prompts-store.int-spec.ts
+grep -c "count: '78'" apps/api/test/migrate.int-spec.ts; grep -c "part 37a: 0077" apps/api/test/migrate.int-spec.ts apps/api/test/deals-transfer.int-spec.ts; grep -c "'system.style': 5," apps/api/test/ai-context.int-spec.ts apps/api/test/ai-tables.int-spec.ts apps/api/test/prompts-store.int-spec.ts; grep -c "(0077)" apps/api/test/hotel-tables.int-spec.ts
+```
+
+Expected: `4`; `6`, `1`; `1`, `1`, `1`; `1`.
+
+#### Правка `apps/api/test/migrate.int-spec.ts`
+
+Было:
+
+```ts
+  GREETING_KYRGYZ,
+  HANDOFF_LINE,
+```
+
+Стало:
+
+```ts
+  GREETING_KYRGYZ,
+  HANDOFF_LATER,
+  HANDOFF_LATER_LINES,
+  HANDOFF_LINE,
+```
+
+#### Правка `apps/api/test/migrate.int-spec.ts`
+
+Было:
+
+```ts
+  STYLE_KYRGYZ_LINE,
+  STYLE_TIME,
+```
+
+Стало:
+
+```ts
+  STYLE_KYRGYZ_LINE,
+  STYLE_ONCE_MIXED,
+  STYLE_TIME,
+```
+
+#### Правка `apps/api/test/migrate.int-spec.ts`
+
+Было:
+
+```ts
+      // Migration 0068: the handoff smooth.
+      { key: 'system.handoff', version: 3, active: true },
+```
+
+Стало:
+
+```ts
+      // Migration 0068: the handoff smooth.
+      { key: 'system.handoff', version: 3, active: false },
+      // Migration 0077 (stage 10, part 37a): the handoff later, not for one question.
+      { key: 'system.handoff', version: 4, active: true },
+```
+
+#### Правка `apps/api/test/migrate.int-spec.ts`
+
+Было:
+
+```ts
+      // Migration 0068: plain Kyrgyz, the time and a pause of the conversation.
+      { key: 'system.style', version: 4, active: true },
+```
+
+Стало:
+
+```ts
+      // Migration 0068: plain Kyrgyz, the time and a pause of the conversation.
+      { key: 'system.style', version: 4, active: false },
+      // Migration 0077 (stage 10, part 37a): the greeting once, two languages, a voice message.
+      { key: 'system.style', version: 5, active: true },
+```
+
+#### Правка `apps/api/test/migrate.int-spec.ts`
+
+Было:
+
+```ts
+      // The style's third version is of 0064 (stage 10, part 25), its fourth of 0068 (part 30).
+      await client.query(
+        "INSERT INTO prompts (key, version, content, active) VALUES ('system.style', 5, 'Свой стиль', true)",
+      );
+```
+
+Стало:
+
+```ts
+      // The style's third version is of 0064 (stage 10, part 25), its fourth of 0068 (part 30),
+      // its fifth of 0077 (part 37a).
+      await client.query(
+        "INSERT INTO prompts (key, version, content, active) VALUES ('system.style', 6, 'Свой стиль', true)",
+      );
+```
+
+#### Правка `apps/api/test/migrate.int-spec.ts`
+
+Было:
+
+```ts
+      'system.handoff 1 false',
+      'system.handoff 2 false',
+      'system.handoff 3 true',
+```
+
+Стало:
+
+```ts
+      'system.handoff 1 false',
+      'system.handoff 2 false',
+      'system.handoff 3 false',
+      // 0077 (stage 10, part 37a).
+      'system.handoff 4 true',
+```
+
+#### Правка `apps/api/test/migrate.int-spec.ts`
+
+Было:
+
+```ts
+      'system.style 4 false',
+      'system.style 5 false',
+      'system.style 6 true',
+    ]);
+```
+
+Стало:
+
+```ts
+      'system.style 4 false',
+      // 0077 (stage 10, part 37a).
+      'system.style 5 false',
+      'system.style 6 false',
+      'system.style 7 true',
+    ]);
+```
+
+#### Правка `apps/api/test/migrate.int-spec.ts`
+
+Было:
+
+```ts
+    expect((await sales()).filter((row) => row.active)).toEqual([
+      { version: 51, active: true, content: `Свои правила продаж.\n\n${SALES_COMPARE}` },
+    ]);
+  });
+});
+```
+
+Стало:
+
+```ts
+    expect((await sales()).filter((row) => row.active)).toEqual([
+      { version: 51, active: true, content: `Свои правила продаж.\n\n${SALES_COMPARE}` },
+    ]);
+  });
+
+  it('hands over later, greets once, answers in the language of the last message, once: 0077 run again changes nothing, an owner’s text gets the blocks (stage 10, part 37a)', async () => {
+    const url = await freshDatabase();
+    const before = await migrationsUpTo('0076_message_deferral');
+    try {
+      await runMigrations(url, { migrationsFolder: before.folder });
+    } finally {
+      await before.remove();
+    }
+    const active = () =>
+      query<{ key: string; version: number; content: string }>(
+        url,
+        'SELECT key, version, content FROM prompts WHERE active ORDER BY key',
+      );
+    const versions = () =>
+      query<{ key: string; version: number; active: boolean; content: string }>(
+        url,
+        "SELECT key, version, active, content FROM prompts WHERE key IN ('system.handoff', 'system.style') ORDER BY key, version",
+      );
+    const of0076 = await active();
+    // The text of the dialogue of 26.11: a manager when no answer is anywhere.
+    const handoffOf0076 = of0076.find((row) => row.key === 'system.handoff')!.content;
+    for (const [was] of HANDOFF_LATER_LINES) expect(handoffOf0076).toContain(was);
+
+    // 0077 alone: a migration after it may change other texts.
+    const upTo0077 = await migrationsUpTo('0077_handoff_greeting_language');
+    try {
+      expect(await runMigrations(url, { migrationsFolder: upTo0077.folder })).toEqual({
+        applied: 1,
+      });
+    } finally {
+      await upTo0077.remove();
+    }
+
+    // The two keys, a version each; the others as they were.
+    const expected = of0076.map((row) => {
+      const next = (content: string) => ({ ...row, version: row.version + 1, content });
+      switch (row.key) {
+        case 'system.handoff':
+          return next(
+            `${HANDOFF_LATER_LINES.reduce((text, [was, now]) => text.replace(was, now), row.content)}\n\n${HANDOFF_LATER}`,
+          );
+        case 'system.style':
+          return next(`${row.content}\n\n${STYLE_ONCE_MIXED}`);
+        default:
+          return row;
+      }
+    });
+    expect(await active()).toEqual(expected);
+    const handoff = expected.find((row) => row.key === 'system.handoff')!.content;
+    expect(handoff).not.toMatch(/передавай, только если ответа/u);
+    // The manner of the handoff of part 30 stays: after it the AI says nothing.
+    expect(handoff).toContain(HANDOFF_SMOOTH);
+
+    const sql = await readFile(
+      join(MIGRATIONS_FOLDER, '0077_handoff_greeting_language.sql'),
+      'utf8',
+    );
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+      const run0077 = async () => {
+        for (const statement of sql.split('--> statement-breakpoint')) {
+          await client.query(statement);
+        }
+      };
+      // Run again: nothing new.
+      const once = await versions();
+      await run0077();
+      expect(await versions()).toEqual(once);
+      // An administrator's texts without the lines: each gets its block, once.
+      await client.query(
+        "UPDATE prompts SET active = false WHERE key IN ('system.handoff', 'system.style')",
+      );
+      await client.query(
+        "INSERT INTO prompts (key, version, content, active) VALUES ('system.handoff', 10, 'Свои правила передачи.', true), ('system.style', 10, 'Свой стиль.', true)",
+      );
+      await run0077();
+      await run0077();
+    } finally {
+      await client.end();
+    }
+    expect(
+      (await active()).filter((row) => ['system.handoff', 'system.style'].includes(row.key)),
+    ).toEqual([
+      {
+        key: 'system.handoff',
+        version: 11,
+        content: `Свои правила передачи.\n\n${HANDOFF_LATER}`,
+      },
+      { key: 'system.style', version: 11, content: `Свой стиль.\n\n${STYLE_ONCE_MIXED}` },
+    ]);
+  });
+});
+```
+
+#### Правка `apps/api/test/prompts-edit-api.int-spec.ts`
+
+Было:
+
+```ts
+    // The style's second version is of migration 0058 (stage 10, part 12), the third of 0064
+    // (part 25), the fourth of 0068 (part 30).
+    const first = await edit('system.style', { content: 'Сначала спроси бюджет.', baseVersion: 4 });
+    expect(first.statusCode).toBe(201);
+    expect(PromptVersionSchema.parse(first.json())).toMatchObject({ version: 5, active: true });
+
+    // The other administrator opened the text at version 4 too.
+    const second = await edit(
+      'system.style',
+      { content: 'Сначала спроси даты.', baseVersion: 4 },
+      other,
+    );
+```
+
+Стало:
+
+```ts
+    // The style's second version is of migration 0058 (stage 10, part 12), the third of 0064
+    // (part 25), the fourth of 0068 (part 30), the fifth of 0077 (part 37a).
+    const first = await edit('system.style', { content: 'Сначала спроси бюджет.', baseVersion: 5 });
+    expect(first.statusCode).toBe(201);
+    expect(PromptVersionSchema.parse(first.json())).toMatchObject({ version: 6, active: true });
+
+    // The other administrator opened the text at version 5 too.
+    const second = await edit(
+      'system.style',
+      { content: 'Сначала спроси даты.', baseVersion: 5 },
+      other,
+    );
+```
+
+#### Правка `apps/api/test/prompts-edit-api.int-spec.ts`
+
+Было:
+
+```ts
+      [3, false],
+      [4, false],
+      [5, true],
+    ]);
+    expect(await activeText('system.style')).toBe('Сначала спроси бюджет.');
+```
+
+Стало:
+
+```ts
+      [3, false],
+      [4, false],
+      [5, false],
+      [6, true],
+    ]);
+    expect(await activeText('system.style')).toBe('Сначала спроси бюджет.');
+```
+
+#### Правка `apps/api/test/prompts-edit-api.int-spec.ts`
+
+Было:
+
+```ts
+      reason: 'PromptConflictError',
+      baseVersion: 4,
+    });
+    expect(JSON.stringify(log.entries())).not.toContain('спроси даты');
+```
+
+Стало:
+
+```ts
+      reason: 'PromptConflictError',
+      baseVersion: 5,
+    });
+    expect(JSON.stringify(log.entries())).not.toContain('спроси даты');
+```
+
+Применение: `node $T/apply-step.mjs $P 3 1 .`, команды счётчиков выше, `node $T/apply-edits.mjs $P 3 . 1`.
+
+- [ ] **Step 2: Тесты падают**
+
+```bash
+pnpm exec vitest run apps/api/src/ai/prompt-additions-handoff-later.spec.ts 2>&1 | grep -E "Tests |FAIL|Error" | head -4
+```
+
+Expected: не собирается — нет файла `0077_handoff_greeting_language.sql` (`ENOENT`).
+
+- [ ] **Step 3: Код**
+
+#### Правка `apps/api/src/ai/prompt-additions.ts`
+
+Было:
+
+```ts
+  `Извините, сейчас я не могу ответить.\nВаш вопрос передан менеджеру.\n${REPLY_PROMISE_MARK}\nЕсли есть ещё вопросы или пожелания, напишите их здесь - менеджер ответит на всё сразу.`,
+];
+```
+
+Стало:
+
+```ts
+  `Извините, сейчас я не могу ответить.\nВаш вопрос передан менеджеру.\n${REPLY_PROMISE_MARK}\nЕсли есть ещё вопросы или пожелания, напишите их здесь - менеджер ответит на всё сразу.`,
+];
+
+/**
+ * What migration 0077 replaces in the active `system.handoff` (stage 10, part 37a; the task of
+ * 26.11, task 5: one question about the forms of the entry to China, no article — the whole
+ * selection went to a manager, and the bot said nothing to «Вы сможете сделать скидку?»): [the
+ * lines of HANDOFF_PROMPT as 0064 left them, their dashes short; a reference to HANDOFF_LATER]. The
+ * texts of the migration, word for word (prompt-additions-handoff-later.spec.ts).
+ */
+export const HANDOFF_LATER_LINES: readonly (readonly [string, string])[] = [
+  [
+    '- Менеджеру передавай, только если ответа нет нигде, и коротко скажи об этом клиенту.',
+    '- Ответа нет нигде - диалог из-за этого не передавай: как ответить, сказано в блоке «Вопрос без ответа, скидка и группа» ниже.',
+  ],
+  [
+    '- На вопросы, как оплатить или забронировать тур, где офис и когда он работает, отвечай по правилам агентства и статьям базы знаний (search_knowledge_base); менеджеру передавай, только если ответа там нет.',
+    '- На вопросы, как оплатить или забронировать тур, где офис и когда он работает, отвечай по правилам агентства и статьям базы знаний (search_knowledge_base); ответа там нет - как в блоке «Вопрос без ответа, скидка и группа» ниже.',
+  ],
+];
+
+/**
+ * The block migration 0077 adds to the end of the active `system.handoff` (stage 10, part 37a; the
+ * owner, 2026-11-26: «может спросить у него, нужен ли менеджер или есть ещё вопросы»; a discount and
+ * a big group are no handoff at once, the manager gets them later with a summary): the three cases
+ * of a handoff; a question without an answer — what is known, the manager clarifies the point, a
+ * note (note_for_manager), the selection goes on; a discount — not promised, the selection goes on,
+ * the handoff when a variant is chosen. Only when the text has not its first line.
+ */
+export const HANDOFF_LATER = `Вопрос без ответа, скидка и группа (дополнение к правилам выше).
+- После передачи (handoff_to_human) ты в диалоге не отвечаешь, поэтому передавай только в трёх случаях.
+- Первый: клиент сам просит менеджера или соглашается на твоё предложение подключить менеджера.
+- Второй: клиент недоволен или жалуется.
+- Третий: ты дважды подряд не смог помочь клиенту с тем, что ему нужно.
+- Справочный вопрос без ответа (документы, анкеты, правила въезда, детали отеля) - не повод передавать диалог.
+- Тогда скажи, что знаешь из базы знаний и данных тура, и честно напиши, что этот пункт уточнит менеджер.
+- В том же ходе оставь менеджеру пометку note_for_manager: о чём спросил клиент и что ответа в базе нет.
+- Затем продолжай подбор и спроси одним вопросом, например: «Подключить менеджера сейчас или продолжим подбор?»
+- Клиент выбрал менеджера - передай диалог; выбрал продолжить - продолжай подбор.
+- Скидка, особые условия, большая группа - тоже не повод передавать диалог сразу.
+- Скидку и её размер не обещай: скажи, что по скидке ответит менеджер, а пока подберём тур.
+- Продолжай как обычно: состав, даты, направление, подборка.
+- Когда клиент выбрал вариант, передай диалог менеджеру со сводкой в summary: кто едет, даты, выбранный вариант, просьба о скидке или условиях.
+- Клиент берёт вариант и называет имя - оформи заявку, а просьбу о скидке перед этим оставь в note_for_manager.
+- Больше пяти номеров поиск не считает: собери состав и даты и передай менеджеру со сводкой.
+- Образец ответа на скидку посреди подбора:
+По скидке вам ответит наш менеджер 🙏
+А пока давайте подберём тур.
+На какие даты планируете поездку?`;
+
+/**
+ * The block migration 0077 adds to the end of the active `system.style` (stage 10, part 37a; the
+ * task of 26.11, task 6, points 1, 2, 4: «Саламатсызбы!» again in the middle of the dialogue; a
+ * Russian «детям 1, 8, 10» answered in Kyrgyz; «трём детям по 11 лет» made up of a Kyrgyz voice
+ * message recognised badly): the greeting once; the language of the last message, with a sample of
+ * a mixed dialogue; an unclear transcript asked again, never guessed. Only when the text has not
+ * its first line.
+ */
+export const STYLE_ONCE_MIXED = `Приветствие, два языка и голосовые (дополнение к правилам выше).
+- Здоровайся один раз за диалог: в первом ответе.
+- Клиент посреди разговора пишет «Здравствуйте», «Саламатсызбы» или начинает с приветствия голосовое - не здоровайся заново, сразу отвечай по делу.
+- Тогда первая строка ответа - ответ клиенту, а не «Здравствуйте!» или «Саламатсызбы!».
+- Клиент пишет то по-русски, то по-кыргызски - отвечай на языке его последнего содержательного сообщения, а не первого и не большинства.
+- Строка «Язык клиента, по оценке системы» - только подсказка: язык последнего сообщения клиента главнее.
+- Пример смешанного диалога:
+- клиент по-кыргызски «Хайнанга 4 чоң киши, 3 бала барабыз» - ответ по-кыргызски;
+- клиент по-русски «детям 1, 8, 10» - ответ по-русски;
+- клиент «ок» - язык не меняется, ответ по-русски.
+- Голосовое приходит расшифровкой с пометкой «[голосовое сообщение, расшифровка]», и в ней бывают ошибки, особенно по-кыргызски.
+- Расшифровка неясна или противоречит тому, что клиент уже сказал, - не додумывай возраст, даты и числа.
+- Переспроси одним вопросом: «Правильно ли я поняла: …?» или попроси написать это текстом.
+- Это главнее правила о допущении возраста: допущение - только для слов клиента, понятых верно.`;
+```
+
+Создайте `apps/api/drizzle/0077_handoff_greeting_language.sql`:
+
+```sql
+-- By hand (stage 10, part 37a; the task of 26.11, tasks 5 and 6: one question about the forms of
+-- the entry to China handed the whole selection to a manager; «Саламатсызбы!» again in the middle
+-- of the dialogue; a Russian answer answered in Kyrgyz; a Kyrgyz voice message recognised badly
+-- and guessed): new versions of the ACTIVE `system.handoff` and `system.style`
+-- (src/ai/prompt-additions.ts: HANDOFF_LATER_LINES, HANDOFF_LATER, STYLE_ONCE_MIXED - the same
+-- texts, a test compares them). The handoff: its two lines of «a manager when no answer is
+-- anywhere» replaced, the block «Вопрос без ответа, скидка и группа» added at its end; the style:
+-- the block «Приветствие, два языка и голосовые» added at its end; each block only while the text
+-- has not its first line. A text an administrator wrote without the lines gets the block alone; a
+-- key whose text stays the same gets no version: run again, it changes nothing. The active
+-- versions off first (the partial unique index of one active version allows no moment with two);
+-- the versions before stay in the history. No change of the schema.
+CREATE TEMPORARY TABLE "prompts_0077" AS
+SELECT "key",
+  CASE "key"
+    WHEN 'system.handoff' THEN
+      replace(replace("content",
+        $prompt$- Менеджеру передавай, только если ответа нет нигде, и коротко скажи об этом клиенту.$prompt$,
+        $prompt$- Ответа нет нигде - диалог из-за этого не передавай: как ответить, сказано в блоке «Вопрос без ответа, скидка и группа» ниже.$prompt$),
+        $prompt$- На вопросы, как оплатить или забронировать тур, где офис и когда он работает, отвечай по правилам агентства и статьям базы знаний (search_knowledge_base); менеджеру передавай, только если ответа там нет.$prompt$,
+        $prompt$- На вопросы, как оплатить или забронировать тур, где офис и когда он работает, отвечай по правилам агентства и статьям базы знаний (search_knowledge_base); ответа там нет - как в блоке «Вопрос без ответа, скидка и группа» ниже.$prompt$)
+      || CASE WHEN position($prompt$Вопрос без ответа, скидка и группа (дополнение к правилам выше).$prompt$ IN "content") = 0
+        THEN E'\n\n' || $prompt$Вопрос без ответа, скидка и группа (дополнение к правилам выше).
+- После передачи (handoff_to_human) ты в диалоге не отвечаешь, поэтому передавай только в трёх случаях.
+- Первый: клиент сам просит менеджера или соглашается на твоё предложение подключить менеджера.
+- Второй: клиент недоволен или жалуется.
+- Третий: ты дважды подряд не смог помочь клиенту с тем, что ему нужно.
+- Справочный вопрос без ответа (документы, анкеты, правила въезда, детали отеля) - не повод передавать диалог.
+- Тогда скажи, что знаешь из базы знаний и данных тура, и честно напиши, что этот пункт уточнит менеджер.
+- В том же ходе оставь менеджеру пометку note_for_manager: о чём спросил клиент и что ответа в базе нет.
+- Затем продолжай подбор и спроси одним вопросом, например: «Подключить менеджера сейчас или продолжим подбор?»
+- Клиент выбрал менеджера - передай диалог; выбрал продолжить - продолжай подбор.
+- Скидка, особые условия, большая группа - тоже не повод передавать диалог сразу.
+- Скидку и её размер не обещай: скажи, что по скидке ответит менеджер, а пока подберём тур.
+- Продолжай как обычно: состав, даты, направление, подборка.
+- Когда клиент выбрал вариант, передай диалог менеджеру со сводкой в summary: кто едет, даты, выбранный вариант, просьба о скидке или условиях.
+- Клиент берёт вариант и называет имя - оформи заявку, а просьбу о скидке перед этим оставь в note_for_manager.
+- Больше пяти номеров поиск не считает: собери состав и даты и передай менеджеру со сводкой.
+- Образец ответа на скидку посреди подбора:
+По скидке вам ответит наш менеджер 🙏
+А пока давайте подберём тур.
+На какие даты планируете поездку?$prompt$
+        ELSE '' END
+    ELSE
+      "content"
+      || CASE WHEN position($prompt$Приветствие, два языка и голосовые (дополнение к правилам выше).$prompt$ IN "content") = 0
+        THEN E'\n\n' || $prompt$Приветствие, два языка и голосовые (дополнение к правилам выше).
+- Здоровайся один раз за диалог: в первом ответе.
+- Клиент посреди разговора пишет «Здравствуйте», «Саламатсызбы» или начинает с приветствия голосовое - не здоровайся заново, сразу отвечай по делу.
+- Тогда первая строка ответа - ответ клиенту, а не «Здравствуйте!» или «Саламатсызбы!».
+- Клиент пишет то по-русски, то по-кыргызски - отвечай на языке его последнего содержательного сообщения, а не первого и не большинства.
+- Строка «Язык клиента, по оценке системы» - только подсказка: язык последнего сообщения клиента главнее.
+- Пример смешанного диалога:
+- клиент по-кыргызски «Хайнанга 4 чоң киши, 3 бала барабыз» - ответ по-кыргызски;
+- клиент по-русски «детям 1, 8, 10» - ответ по-русски;
+- клиент «ок» - язык не меняется, ответ по-русски.
+- Голосовое приходит расшифровкой с пометкой «[голосовое сообщение, расшифровка]», и в ней бывают ошибки, особенно по-кыргызски.
+- Расшифровка неясна или противоречит тому, что клиент уже сказал, - не додумывай возраст, даты и числа.
+- Переспроси одним вопросом: «Правильно ли я поняла: …?» или попроси написать это текстом.
+- Это главнее правила о допущении возраста: допущение - только для слов клиента, понятых верно.$prompt$
+        ELSE '' END
+  END AS "content"
+FROM "prompts"
+WHERE "active" AND "key" IN ('system.handoff', 'system.style');--> statement-breakpoint
+DELETE FROM "prompts_0077"
+USING "prompts"
+WHERE "prompts"."key" = "prompts_0077"."key" AND "prompts"."active"
+  AND "prompts"."content" = "prompts_0077"."content";--> statement-breakpoint
+UPDATE "prompts" SET "active" = false
+WHERE "active" AND "key" IN (SELECT "key" FROM "prompts_0077");--> statement-breakpoint
+INSERT INTO "prompts" ("key", "version", "content", "active")
+SELECT "next"."key",
+  (SELECT coalesce(max("version"), 0) + 1 FROM "prompts" WHERE "prompts"."key" = "next"."key"),
+  "next"."content", true
+FROM "prompts_0077" AS "next";--> statement-breakpoint
+DROP TABLE "prompts_0077";
+```
+
+#### Правка `apps/api/drizzle/meta/_journal.json`
+
+Было:
+
+```json
+      "tag": "0076_message_deferral",
+      "breakpoints": true
+    }
+  ]
+```
+
+Стало:
+
+```json
+      "tag": "0076_message_deferral",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1795739000000,
+      "tag": "0077_handoff_greeting_language",
+      "breakpoints": true
+    }
+  ]
+```
+
+Снимок схемы (схема не меняется) — копия последнего с новыми `id` и `prevId`, как он записан (без перевода строки в конце):
+
+```bash
+node -e "const fs=require('fs');const d=JSON.parse(fs.readFileSync('apps/api/drizzle/meta/0076_snapshot.json','utf8'));d.prevId=d.id;d.id='5b7e2d41-9c3a-4f60-a8d2-0077c1e4f5a6';fs.writeFileSync('apps/api/drizzle/meta/0077_snapshot.json',JSON.stringify(d,null,2))"
+```
+
+Применение: `node $T/apply-edits.mjs $P 3 . 3`, `node $T/apply-step.mjs $P 3 3 .`, затем команда снимка.
+
+- [ ] **Step 4: Тесты проходят, типы**
+
+```bash
+pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok
+for f in apps/api/src/ai/prompt-additions-handoff-later.spec.ts apps/api/src/ai/prompt-additions.spec.ts; do echo "$f"; pnpm exec vitest run "$f" 2>&1 | grep -E "Tests |FAIL" | head -4; done
+for f in migrate hotel-tables prompts-store prompts-api prompts-edit-api ai-context ai-tables schema deals-transfer; do echo "== $f"; pnpm exec vitest run apps/api/test/$f.int-spec.ts 2>&1 | grep -E "Tests |FAIL|Expected|Received" | head -6; done
+(cd apps/api && pnpm exec drizzle-kit check 2>&1 | tail -2)
+```
+
+Expected: `types-ok`; все проходят; `drizzle-kit check` — «Everything's fine».
+
+- [ ] **Step 5: Линтер, prettier, коммит**
+
+```bash
+(git diff --name-only HEAD -- '*.ts'; git ls-files --others --exclude-standard -- '*.ts') | xargs pnpm exec eslint && echo eslint-ok
+(git diff --name-only HEAD -- '*.ts' '*.json'; git ls-files --others --exclude-standard -- '*.ts' '*.json') | xargs pnpm exec prettier --check
+git add -A apps/api docs
+git commit -m "feat(ai): migration 0077 - the handoff in three cases, a question without an answer and a discount go on with the selection; the greeting once, the language of the last message, an unclear voice message asked again
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+Expected: `eslint-ok`; prettier — чисто.
+
+---

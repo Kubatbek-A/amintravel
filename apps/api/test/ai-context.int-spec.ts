@@ -209,9 +209,9 @@ describe('the context of a turn', () => {
       // And 0069 (part 31), 0071 (part 32c), 0072 (part 34b), 0073 (part 34c), 0074 (part 35a),
       // 0075 (part 35b).
       'system.sales': 16,
-      // Migration 0068 (stage 10, part 30): Kyrgyz, the handoff and the time.
-      'system.handoff': 3,
-      'system.style': 4,
+      // Migration 0068 (stage 10, part 30): Kyrgyz, the handoff and the time; 0077 (part 37a): the handoff later, the greeting once.
+      'system.handoff': 4,
+      'system.style': 5,
       'system.channel.whatsapp': 5,
     });
     expect(first!.promptVersions).not.toHaveProperty('system.channel.instagram');
