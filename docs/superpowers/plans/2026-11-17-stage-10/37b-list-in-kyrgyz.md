@@ -466,7 +466,7 @@ describe('the list in Kyrgyz (stage 10, part 37b)', () => {
         '№1 SSAW Boutique Hotel 4* (Дадунхай)',
         '🛏 2 чоң киши: Standard Room, BB - 1 000 USD',
         '🛏 2 чоң киши: Superior Room, BB - 1 100 USD',
-        'Жалпысынан 2 номер: 2 100 USD',
+        'Жалпы 2 номер үчүн: 2 100 USD',
       ].join('\n'),
     );
     const instagram = offerList({ ...input, channel: 'instagram' })!.text;
@@ -475,7 +475,7 @@ describe('the list in Kyrgyz (stage 10, part 37b)', () => {
       [
         '🛏 2 чоң киши: Standard Room - 1 000 USD',
         '🛏 2 чоң киши: Superior Room - 1 100 USD',
-        '💰 Жалпысынан 2 номер: 2 100 USD',
+        '💰 Жалпы 2 номер үчүн: 2 100 USD',
       ].join('\n'),
     );
 
@@ -784,7 +784,7 @@ export const KY_LIST_WORDS: ListWords = {
   party: kyParty,
   roomPrice: (adults, childrenAges) => `бир номердин баасы: ${kyParty(adults, childrenAges)}`,
   roomsNeeded: (count) => `Номер саны: ${count}`,
-  roomsTotal: (count, price) => `Жалпысынан ${count} номер: ${price}`,
+  roomsTotal: (count, price) => `Жалпы ${count} номер үчүн: ${price}`,
   priceLine: () => KY_PRICE_LINE,
   onRequest: '🏨 отель запрос боюнча - менеджер тактап берет',
   onRequestAll: '🏨 отелдер запрос боюнча - орун барын менеджер тактап берет',
@@ -2273,7 +2273,7 @@ git commit -m "test(ai): eval ky-10 - a Kyrgyz customer gets the list with Kyrgy
 | Несколько детей | 2 взрослых, 3 ребёнка (3, 5 и 11 лет) | 2 чоң киши, 3 бала (3, 5 жана 11 жаш) |
 | Номера одинаковые | цена за один номер на 2 взрослых | бир номердин баасы: 2 чоң киши |
 | Сколько номеров | Номеров нужно: 3 | Номер саны: 3 |
-| Сумма номеров | Всего за 2 номера: 2 100 USD | Жалпысынан 2 номер: 2 100 USD |
+| Сумма номеров | Всего за 2 номера: 2 100 USD | Жалпы 2 номер үчүн: 2 100 USD |
 | Номер в Instagram | 🛏 2 взр. + 1 реб.: Standard Room - 1 000 USD | 🛏 2 чоң киши + 1 бала: Standard Room - 1 000 USD |
 | Строка цен | 💰 цены актуальны на момент просчёта (настройка) | 💰 баалар эсептелген учурга карата актуалдуу |
 | Под запрос (вариант) | 🏨 отель под запрос - менеджер подтвердит | 🏨 отель запрос боюнча - менеджер тактап берет |
@@ -2303,3 +2303,7 @@ git commit -m "test(ai): eval ky-10 - a Kyrgyz customer gets the list with Kyrgy
 **Задача 3.** Тесты падают: 3 из 9 (нет сценария ky-10; сценариев 170). После: `types-ok`; `apps/api/src/ai/eval` 18 файлов, 195/195 (сценариев 171, предел 180); prettier, eslint — чисто.
 
 **Задача 4.** `pnpm typecheck` — Done (contracts, admin, api). `apps/api/src` `ai` + `channels` + `conversations` + `search` + `media` — 154 файла, 1504/1504. С базой, по одному: `ai-tools` 19/19, `ai-turn` 12/12, `test-chat-runner` 12/12, `ai-replies` 16/16, `ai-turns` 25/25, `instagram-pipeline` 1/1. `pnpm build` — Done (admin, api; `check-no-eval: 46 chunks`). `check-files.mjs` — 4 файла, 0 расхождений. Полный `pnpm check` не запускался (задание координатора).
+
+## Исправления итоговой проверки
+
+Кыргызский `roomsTotal` (`list-words.ts`): было `Жалпысынан ${count} номер: ${price}`, стало `Жалпы ${count} номер үчүн: ${price}`; в тестах списка — «Жалпы 2 номер үчүн: 2 100 USD» (и в таблице примеров части — тот же текст). Выводы: `offer-list-kyrgyz.spec` 9/9; `apps/api/src/ai` 84 файла, 769/769 (подробнее — в плане 37a).

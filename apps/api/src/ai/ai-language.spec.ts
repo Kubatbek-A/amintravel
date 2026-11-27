@@ -80,6 +80,11 @@ describe('the language of the customer', () => {
     // The dialogue of 26.11: «детям 1, 8, 10» after a Kyrgyz voice message was read as Kyrgyz.
     expect(languageOf(['детям 1, 8, 10', 'Саламатсыздарбы, Хайнанга барабыз'])).toBe('ru');
     expect(languageOfText('детям 1, 8, 10')).toBe('ru');
+    expect(languageOfText('Детям 1, 8, 10')).toBe('ru');
+    // A short Kyrgyz answer with a number is not Russian (review of part 37).
+    for (const text of ['Дубайга 7', 'Санья 10', '15-февраль', '10-январда', 'Нячанг 5']) {
+      expect([text, languageOfText(text)]).toEqual([text, null]);
+    }
     expect(languageOfText('балдар 1, 8, 10')).toBe('ky');
     expect(languageOfText('3 бала, 11 жашта')).toBe('ky');
     expect(languageOfText('4 чоң киши')).toBe('ky');

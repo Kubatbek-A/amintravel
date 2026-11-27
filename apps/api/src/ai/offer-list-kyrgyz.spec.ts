@@ -414,7 +414,7 @@ describe('the list in Kyrgyz (stage 10, part 37b)', () => {
         '№1 SSAW Boutique Hotel 4* (Дадунхай)',
         '🛏 2 чоң киши: Standard Room, BB - 1 000 USD',
         '🛏 2 чоң киши: Superior Room, BB - 1 100 USD',
-        'Жалпысынан 2 номер: 2 100 USD',
+        'Жалпы 2 номер үчүн: 2 100 USD',
       ].join('\n'),
     );
     const instagram = offerList({ ...input, channel: 'instagram' })!.text;
@@ -423,7 +423,7 @@ describe('the list in Kyrgyz (stage 10, part 37b)', () => {
       [
         '🛏 2 чоң киши: Standard Room - 1 000 USD',
         '🛏 2 чоң киши: Superior Room - 1 100 USD',
-        '💰 Жалпысынан 2 номер: 2 100 USD',
+        '💰 Жалпы 2 номер үчүн: 2 100 USD',
       ].join('\n'),
     );
 

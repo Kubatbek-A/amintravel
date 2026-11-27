@@ -42,7 +42,7 @@ describe('the handoff later, the greeting once, the language of the last message
       '«Подключить менеджера сейчас или продолжим подбор?»',
       'По скидке вам ответит наш менеджер',
       'Скидку и её размер не обещай',
-      'Когда клиент выбрал вариант, передай диалог менеджеру со сводкой в summary',
+      'Когда клиент выбрал вариант, оформляй заявку как обычно (create_lead)',
     ]) {
       expect([words, HANDOFF_LATER.includes(words)]).toEqual([words, true]);
     }

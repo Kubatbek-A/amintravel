@@ -205,11 +205,12 @@ const CYRILLIC_LETTERS = /[а-яё]/giu;
  */
 export const RUSSIAN_MIN_LETTERS = 8;
 /**
- * The Russian letters of a message with a number that tell Russian (stage 10, part 37a: «детям 1, 8,
- * 10» after a Kyrgyz voice message was read as Kyrgyz, and the reply went in Kyrgyz): an answer of
- * substance; «3 ночи» still tells nothing.
+ * Russian words of a short answer with numbers (stage 10, part 37a: «детям 1, 8, 10» after a Kyrgyz
+ * voice message was read as Kyrgyz, and the reply went in Kyrgyz): the words of a party and a stay;
+ * «Дубайга 7», «15-февраль», «3 ночи» still tell nothing.
  */
-export const RUSSIAN_WITH_NUMBER_MIN_LETTERS = 5;
+const RUSSIAN_WITH_NUMBER =
+  /(?<!\p{L})(?:дет\p{L}*|реб[её]н\p{L}*|взросл\p{L}*|лет|года?|человек\p{L}*|дней|дня)(?!\p{L})/iu;
 /** The verbs of a request to be answered in a language: «отвечайте», «пишите», «можно» … */
 const ASK = String.raw`(?<!\p{L})(?:отвеча\p{L}*|ответь\p{L}*|пиши\p{L}*|напиши\p{L}*|давай\p{L}*|можно)[\s,]+(?:(?:мне|нам|пожалуйста|лучше)[\s,]+)*`;
 /** The customer asks, in Russian or in Kyrgyz, to be answered in Russian. */
@@ -466,7 +467,7 @@ export function languageOfText(
   if (KYRGYZ_LETTERS.test(text) || KYRGYZ_WORDS.test(text)) return 'ky';
   const letters = text.match(CYRILLIC_LETTERS)?.length ?? 0;
   if (letters >= russianLetters) return 'ru';
-  return /\p{N}/u.test(text) && letters >= RUSSIAN_WITH_NUMBER_MIN_LETTERS ? 'ru' : null;
+  return /\p{N}/u.test(text) && RUSSIAN_WITH_NUMBER.test(text) ? 'ru' : null;
 }
 
 /**

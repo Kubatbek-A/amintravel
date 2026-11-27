@@ -202,7 +202,7 @@ export const KY_LIST_WORDS: ListWords = {
   party: kyParty,
   roomPrice: (adults, childrenAges) => `бир номердин баасы: ${kyParty(adults, childrenAges)}`,
   roomsNeeded: (count) => `Номер саны: ${count}`,
-  roomsTotal: (count, price) => `Жалпысынан ${count} номер: ${price}`,
+  roomsTotal: (count, price) => `Жалпы ${count} номер үчүн: ${price}`,
   priceLine: () => KY_PRICE_LINE,
   onRequest: '🏨 отель запрос боюнча - менеджер тактап берет',
   onRequestAll: '🏨 отелдер запрос боюнча - орун барын менеджер тактап берет',
