@@ -550,7 +550,8 @@ describe('the tool compare_departures (stage 10, part 35b)', () => {
       field: 'country',
     });
     expect(searches).toHaveLength(0);
-    const definition = tools.definitions.at(-1)!;
+    // Stage 10, part 37a: note_for_manager after it.
+    const definition = tools.definitions.at(-2)!;
     expect(definition.name).toBe('compare_departures');
     expect(definition.description).toContain('откуда дешевле');
     expect(definition.description).toContain('Список клиенту не отправляется');

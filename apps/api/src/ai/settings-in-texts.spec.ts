@@ -70,8 +70,9 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 32c: the advice names the hotel, not its number, the other dates by the sales (and the review: three «варианта», «этот отель»);
       // part 34b: no rule of cheaper_date; part 34c: the airline and the charter are new conditions;
       // part 35a: no rating of the guests, the rule of a question of the rating;
-      // part 35b: «откуда дешевле» — compare_departures, a search from another city when asked.
-    ).toBe('8a9f10b0f701e72c021a14776a1b4b659f36b2a2c30844ed2e19fba737f7acf0');
+      // part 35b: «откуда дешевле» — compare_departures, a search from another city when asked;
+      // part 37a: the handoff when asked, agreed, displeased or twice not helped, a note otherwise; a voice message unclear.
+    ).toBe('d1d311af059143a19a4395cae69efeaa160368370d3707578151f628b242e7d9');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {
