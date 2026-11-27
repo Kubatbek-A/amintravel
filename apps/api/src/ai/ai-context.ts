@@ -489,6 +489,33 @@ export function languageOf(texts: readonly string[]): CustomerLanguage | null {
 }
 
 /**
+ * How the language of the turn was read (stage 10, part 38): `asked` — the customer asked for it;
+ * `last` — a message of the turn told it; `earlier` — an earlier message, or none and the language
+ * stored for the customer.
+ */
+export type LanguageBy = 'asked' | 'last' | 'earlier';
+
+/**
+ * The language of the turn — that of languageOf — and how it was read (stage 10, part 38; the live
+ * `ai-eval` ru-150 of 28.11: «ребёнку 8» after a Kyrgyz message was read as Russian, the hint said
+ * so, and the reply went in Kyrgyz). `texts` — what the customer said, newest first; `fresh` — how
+ * many of them are of the turn (after the latest reply), at least the newest: a message edited after
+ * the reply is a turn without a new one. Of a series, the newest message that tells a language.
+ */
+export function languageOfTurn(
+  texts: readonly string[],
+  fresh: number,
+): { language: CustomerLanguage; by: LanguageBy } | null {
+  const language = languageOf(texts);
+  if (language === null) return null;
+  if (texts.some((text) => askedLanguageOf(text) !== null)) return { language, by: 'asked' };
+  const told = texts
+    .slice(0, Math.min(Math.max(fresh, 1), LANGUAGE_MESSAGES))
+    .some((text) => languageOfText(text) !== null);
+  return { language, by: told ? 'last' : 'earlier' };
+}
+
+/**
  * The text of a message as the model reads it: marks for files — a voice message of the customer as
  * its transcript, a photo of the customer as its description (its caption after it, marked), or
  * the mark of why there is none — cut to its length.
@@ -787,7 +814,13 @@ export function assembleContext(source: ContextSource): AiContext {
     if (text !== undefined) input.push({ role: 'user', content: `${EDITED_MARK} ${text}` });
   }
   const fromCustomer = history.filter((message) => message.author === 'customer');
-  const language = languageOf(fromCustomer.map(saidIn)) ?? source.language;
+  // The customer's messages of the turn: those after the latest message of the AI or a manager.
+  const answered = history.findIndex((message) => message.author !== 'customer');
+  const read = languageOfTurn(
+    fromCustomer.map(saidIn),
+    answered === -1 ? history.length : answered,
+  );
+  const language = read?.language ?? source.language;
   const firstReply = !source.aiReplied && source.consentAt === null;
   const greeting = firstReply ? prompts.get('service.greeting') : undefined;
   if (greeting !== undefined) promptVersions['service.greeting'] = greeting.version;
@@ -800,7 +833,7 @@ export function assembleContext(source: ContextSource): AiContext {
     // Stage 10, part 30: the time now, the time of work or not; a pause of the conversation.
     timeLine(source.now, source.workHours),
     ...breakLine(history, source.now),
-    languageLine(language),
+    languageLine(language, read?.by ?? 'earlier'),
     `- Номер телефона клиента ${phoneLine(source)}.`,
     ...(edited.length === 0
       ? []
@@ -838,14 +871,29 @@ export function assembleContext(source: ContextSource): AiContext {
   };
 }
 
+/** The words of a language in the line of the turn. */
+const LANGUAGE_WORDS = {
+  ru: { name: 'русский', of: 'русском', how: 'по-русски' },
+  ky: { name: 'кыргызский', of: 'кыргызском', how: 'по-кыргызски' },
+} as const;
+
 /**
- * The language of the customer as the code reads it — a hint (stage 9, part 1): the model picks the
- * language of its reply (AI_RULES), English or Kazakh too, which the code does not tell.
+ * The language of the customer as the code reads it (stage 9, part 1; stage 10, part 38): told by
+ * the last message of the turn, or asked for — firm, the reply goes in it even when the dialogue
+ * went in another (the block of the style, migration 0078, names the line); read of an earlier
+ * message — a hint: the model picks the language of its reply (AI_RULES), English or Kazakh too,
+ * which the code does not tell. The hyphen short: the style quotes the line word for word.
  */
-function languageLine(language: CustomerLanguage | null): string {
+function languageLine(language: CustomerLanguage | null, by: LanguageBy): string {
   const rule = 'отвечай на языке последнего содержательного сообщения клиента.';
   if (language === null) return `- Язык клиента система не определила: ${rule}`;
-  const name = language === 'ky' ? 'кыргызский' : 'русский';
+  const { name, of, how } = LANGUAGE_WORDS[language];
+  if (by === 'asked') {
+    return `- Клиент просил отвечать на ${of} (определила система): отвечай ${how}, пока он не попросит другой язык.`;
+  }
+  if (by === 'last') {
+    return `- Последнее сообщение клиента - на ${of} (определила система): отвечай ${how}, даже если раньше диалог шёл на другом языке.`;
+  }
   return `- Язык клиента, по оценке системы: ${name}. Это подсказка: ${rule}`;
 }
 
