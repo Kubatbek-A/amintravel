@@ -196,13 +196,19 @@ const KYRGYZ_LETTERS = /[ңөүҢӨҮ]/;
  * «барам» is Russian too («к барам»).
  */
 const KYRGYZ_WORDS =
-  /(?<!\p{L})(?:барбы|канча|керек|жакшы|кандай|эмне|качан|кайда|ооба|жок|менен|болобу|турат|саламатсызбы|сураныч|сиз|биз)(?!\p{L})/iu;
+  /(?<!\p{L})(?:барбы|канча|керек|жакшы|кандай|эмне|качан|кайда|ооба|жок|менен|болобу|турат|саламатсызбы|сураныч|сиз|биз|балдар|бала|жаш|жашта|киши)(?!\p{L})/iu;
 const CYRILLIC_LETTERS = /[а-яё]/giu;
 /**
  * The Russian letters a message needs to tell Russian (stage 5, part 6c): a shorter one — «ок»,
  * «да», «3 ночи» — tells nothing, and the message before it decides.
  */
 export const RUSSIAN_MIN_LETTERS = 8;
+/**
+ * The Russian letters of a message with a number that tell Russian (stage 10, part 37a: «детям 1, 8,
+ * 10» after a Kyrgyz voice message was read as Kyrgyz, and the reply went in Kyrgyz): an answer of
+ * substance; «3 ночи» still tells nothing.
+ */
+export const RUSSIAN_WITH_NUMBER_MIN_LETTERS = 5;
 /** The verbs of a request to be answered in a language: «отвечайте», «пишите», «можно» … */
 const ASK = String.raw`(?<!\p{L})(?:отвеча\p{L}*|ответь\p{L}*|пиши\p{L}*|напиши\p{L}*|давай\p{L}*|можно)[\s,]+(?:(?:мне|нам|пожалуйста|лучше)[\s,]+)*`;
 /** The customer asks, in Russian or in Kyrgyz, to be answered in Russian. */
@@ -457,7 +463,9 @@ export function languageOfText(
   russianLetters = RUSSIAN_MIN_LETTERS,
 ): CustomerLanguage | null {
   if (KYRGYZ_LETTERS.test(text) || KYRGYZ_WORDS.test(text)) return 'ky';
-  return (text.match(CYRILLIC_LETTERS)?.length ?? 0) >= russianLetters ? 'ru' : null;
+  const letters = text.match(CYRILLIC_LETTERS)?.length ?? 0;
+  if (letters >= russianLetters) return 'ru';
+  return /\p{N}/u.test(text) && letters >= RUSSIAN_WITH_NUMBER_MIN_LETTERS ? 'ru' : null;
 }
 
 /**

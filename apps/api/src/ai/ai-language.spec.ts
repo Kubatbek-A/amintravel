@@ -76,6 +76,19 @@ describe('the language of the customer', () => {
     expect(languageOfText('Хорошо', 1)).toBe('ru');
   });
 
+  it('reads a short Russian answer with numbers as Russian, a Kyrgyz one as Kyrgyz (stage 10, part 37a)', () => {
+    // The dialogue of 26.11: «детям 1, 8, 10» after a Kyrgyz voice message was read as Kyrgyz.
+    expect(languageOf(['детям 1, 8, 10', 'Саламатсыздарбы, Хайнанга барабыз'])).toBe('ru');
+    expect(languageOfText('детям 1, 8, 10')).toBe('ru');
+    expect(languageOfText('балдар 1, 8, 10')).toBe('ky');
+    expect(languageOfText('3 бала, 11 жашта')).toBe('ky');
+    expect(languageOfText('4 чоң киши')).toBe('ky');
+    // Still too short to tell: a number with a word of four letters, a word alone.
+    expect(languageOfText('3 ночи')).toBeNull();
+    expect(languageOfText('Хорошо')).toBeNull();
+    expect(languageOf(['спасибо', 'Түркияга тур канча турат?'])).toBe('ky');
+  });
+
   it('reads the five newest messages only', () => {
     expect(languageOf(['ок', 'ок', 'ок', 'ок', 'ок', 'Түркияга барам'])).toBeNull();
   });

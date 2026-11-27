@@ -901,3 +901,171 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 Expected: `types-ok`; тесты проходят; `eslint-ok`; prettier — чисто.
 
 ---
+
+### Task 2: Язык короткого сообщения с числами и подсказка распознавания
+
+**Files:**
+- Modify: `apps/api/src/ai/ai-context.ts` (`KYRGYZ_WORDS`, `RUSSIAN_WITH_NUMBER_MIN_LETTERS`, `languageOfText`), `apps/api/src/media/speech-to-text.ts` (`STT_PROMPT`)
+- Test: `apps/api/src/ai/ai-language.spec.ts`, `apps/api/src/media/speech-to-text.spec.ts`
+
+- [ ] **Step 1: Тесты**
+
+#### Правка `apps/api/src/ai/ai-language.spec.ts`
+
+Было:
+
+```ts
+  it('reads the five newest messages only', () => {
+```
+
+Стало:
+
+```ts
+  it('reads a short Russian answer with numbers as Russian, a Kyrgyz one as Kyrgyz (stage 10, part 37a)', () => {
+    // The dialogue of 26.11: «детям 1, 8, 10» after a Kyrgyz voice message was read as Kyrgyz.
+    expect(languageOf(['детям 1, 8, 10', 'Саламатсыздарбы, Хайнанга барабыз'])).toBe('ru');
+    expect(languageOfText('детям 1, 8, 10')).toBe('ru');
+    expect(languageOfText('балдар 1, 8, 10')).toBe('ky');
+    expect(languageOfText('3 бала, 11 жашта')).toBe('ky');
+    expect(languageOfText('4 чоң киши')).toBe('ky');
+    // Still too short to tell: a number with a word of four letters, a word alone.
+    expect(languageOfText('3 ночи')).toBeNull();
+    expect(languageOfText('Хорошо')).toBeNull();
+    expect(languageOf(['спасибо', 'Түркияга тур канча турат?'])).toBe('ky');
+  });
+
+  it('reads the five newest messages only', () => {
+```
+
+#### Правка `apps/api/src/media/speech-to-text.spec.ts`
+
+Было:
+
+```ts
+    expect(STT_PROMPT).not.toMatch(/[a-z]/i);
+    expect(STT_LANGUAGES).toEqual([]);
+  });
+```
+
+Стало:
+
+```ts
+    expect(STT_PROMPT).not.toMatch(/[a-z]/i);
+    expect(STT_LANGUAGES).toEqual([]);
+  });
+
+  it('hints at the words of a tour in both languages: the directions, the children, the ages, the months (stage 10, part 37a)', () => {
+    for (const word of [
+      'Хайнань',
+      'Санья',
+      'Дадунхай',
+      'Пхукет',
+      'балдар',
+      'жаш',
+      'чоң киши',
+      'январь',
+    ]) {
+      expect([word, STT_PROMPT.includes(word)]).toEqual([word, true]);
+    }
+    // No order to write the numbers in digits: a word heard badly would come back a sure number.
+    expect(STT_PROMPT).not.toContain('цифр');
+    expect(STT_PROMPT.length).toBeLessThanOrEqual(400);
+  });
+```
+
+Применение: `node $T/apply-edits.mjs $P 2 . 1`.
+
+- [ ] **Step 2: Тесты падают**
+
+```bash
+for f in apps/api/src/ai/ai-language.spec.ts apps/api/src/media/speech-to-text.spec.ts; do echo "== $f"; pnpm exec vitest run "$f" 2>&1 | grep -E "Tests  | FAIL " | head -4; done
+```
+
+Expected: по одному падающему тесту в каждом файле.
+
+- [ ] **Step 3: Код**
+
+#### Правка `apps/api/src/ai/ai-context.ts`
+
+Было:
+
+```ts
+  /(?<!\p{L})(?:барбы|канча|керек|жакшы|кандай|эмне|качан|кайда|ооба|жок|менен|болобу|турат|саламатсызбы|сураныч|сиз|биз)(?!\p{L})/iu;
+```
+
+Стало:
+
+```ts
+  /(?<!\p{L})(?:барбы|канча|керек|жакшы|кандай|эмне|качан|кайда|ооба|жок|менен|болобу|турат|саламатсызбы|сураныч|сиз|биз|балдар|бала|жаш|жашта|киши)(?!\p{L})/iu;
+```
+
+#### Правка `apps/api/src/ai/ai-context.ts`
+
+Было:
+
+```ts
+export const RUSSIAN_MIN_LETTERS = 8;
+```
+
+Стало:
+
+```ts
+export const RUSSIAN_MIN_LETTERS = 8;
+/**
+ * The Russian letters of a message with a number that tell Russian (stage 10, part 37a: «детям 1, 8,
+ * 10» after a Kyrgyz voice message was read as Kyrgyz, and the reply went in Kyrgyz): an answer of
+ * substance; «3 ночи» still tells nothing.
+ */
+export const RUSSIAN_WITH_NUMBER_MIN_LETTERS = 5;
+```
+
+#### Правка `apps/api/src/ai/ai-context.ts`
+
+Было:
+
+```ts
+  if (KYRGYZ_LETTERS.test(text) || KYRGYZ_WORDS.test(text)) return 'ky';
+  return (text.match(CYRILLIC_LETTERS)?.length ?? 0) >= russianLetters ? 'ru' : null;
+```
+
+Стало:
+
+```ts
+  if (KYRGYZ_LETTERS.test(text) || KYRGYZ_WORDS.test(text)) return 'ky';
+  const letters = text.match(CYRILLIC_LETTERS)?.length ?? 0;
+  if (letters >= russianLetters) return 'ru';
+  return /\p{N}/u.test(text) && letters >= RUSSIAN_WITH_NUMBER_MIN_LETTERS ? 'ru' : null;
+```
+
+#### Правка `apps/api/src/media/speech-to-text.ts`
+
+Было:
+
+```ts
+  'Голосовое сообщение клиента турфирме на русском или кыргызском языке. Записывай кириллицей, как сказано, без перевода. Туры, курорты, отели, перелёт, даты, ночи, цены; Түркия, Ысык-Көл, мейманкана, түн, баа.';
+```
+
+Стало:
+
+```ts
+  'Голосовое сообщение клиента турфирме на русском или кыргызском языке. Записывай кириллицей, как сказано, без перевода. Туры, курорты, отели, перелёт, даты, ночи, цены, взрослые, дети; Хайнань, Санья, Дадунхай, Пхукет, Нячанг, Анталия, Дубай; Түркия, Ысык-Көл, мейманкана, түн, баа, балдар, бала, жаш, чоң киши, январь, февраль.';
+```
+
+Применение: `node $T/apply-edits.mjs $P 2 . 3`.
+
+- [ ] **Step 4: Тесты проходят, типы, линтер, коммит**
+
+```bash
+pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok
+pnpm exec vitest run apps/api/src/ai apps/api/src/media 2>&1 | grep -E "Test Files |Tests  | FAIL "
+git diff --name-only HEAD -- '*.ts' | xargs pnpm exec eslint && echo eslint-ok
+git diff --name-only HEAD -- '*.ts' | xargs pnpm exec prettier --check
+git add -A apps/api docs
+git commit -m "feat(ai): a short Russian answer with numbers is Russian, the Kyrgyz words of children and ages are Kyrgyz; the hint of the recognition with the words of a tour in both languages
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+Expected: `types-ok`; тесты проходят; `eslint-ok`; prettier — чисто.
+
+---
