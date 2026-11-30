@@ -5,6 +5,7 @@ import {
   chargesForAi,
   chargesForContext,
   chargesNote,
+  finalPriceNote,
   requiredSum,
 } from './list-charges.js';
 import { ROOMS_RAW_KEY } from './room-search.js';
@@ -176,5 +177,24 @@ describe('the charges as the model reads them (stage 10, part 41)', () => {
     );
     // No commission anywhere.
     expect(chargesNote(ROOMS, 3_437.68, 'EUR')).not.toMatch(/комисс/iu);
+  });
+
+  it('tells the manager of the draft of the supplier: its price, or why the total is of the search', () => {
+    const base = { currency: 'USD', listTotal: 2_402.3 };
+    expect(finalPriceNote({ ...base, total: 2_401.87, source: 'calc' })).toBe(
+      'Расчёт поставщика: 2 402 USD (2401.87), итог списка 2 402 USD',
+    );
+    expect(finalPriceNote({ ...base, total: 2_402.3, source: 'sum', reason: 'failed' })).toBe(
+      'Расчёт поставщика не получен: итог по цене поиска и обязательным доплатам',
+    );
+    expect(finalPriceNote({ ...base, total: 2_402.3, source: 'sum', reason: 'gds' })).toBe(
+      'Расчёт поставщика без перелёта (рейс GDS): итог по цене поиска и обязательным доплатам',
+    );
+    expect(finalPriceNote({ ...base, total: 2_402.3, source: 'sum', reason: 'off' })).toBe(
+      'Расчёт поставщика недоступен (бронирование через API у него не включено): итог по цене поиска и обязательным доплатам',
+    );
+    expect(finalPriceNote({ ...base, total: 2_402.3, source: 'sum', reason: 'disabled' })).toBe(
+      undefined,
+    );
   });
 });

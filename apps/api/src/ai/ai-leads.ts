@@ -18,9 +18,10 @@ import {
 import { aiNoteText } from '../conversations/system-notes.js';
 import { OfferRecheck } from '../search/offer-recheck.service.js';
 import { toCents } from '../money/money.js';
+import type { FinalPrice } from '../search/final-price.js';
 import type { OfferCharges } from '../search/offer-charges.js';
 import { formatMoney } from './ai-format.js';
-import { chargesNote, requiredSum } from './list-charges.js';
+import { chargesNote, finalPriceNote, requiredSum } from './list-charges.js';
 import { ConversationOffers, type ShownOffer } from './conversation-offers.js';
 import { channelPhoneOf, keepWrittenPhone, type WrittenPhoneOutcome } from './customer-phone.js';
 import { partyWords, plural } from './offer-list.js';
@@ -57,6 +58,11 @@ export interface AiLeadRequest {
    * the manager the price of the tour, the extras and the total; none — not known.
    */
   charges?: OfferCharges;
+  /**
+   * The final price of the variant (stage 10, part 41: the draft of the supplier, or the search and
+   * the extras, and why): a line of the note; the draft's price is the total of the lead.
+   */
+  finalPrice?: FinalPrice;
 }
 
 /**
@@ -225,13 +231,16 @@ export class AiLeads {
         assumed.length === 0 ? undefined : assumedAgesNote(assumed),
         rooms,
         charged,
+        request.finalPrice === undefined ? undefined : finalPriceNote(request.finalPrice),
       ].filter((line): line is string => line !== undefined);
       const note = lines.length === 0 ? undefined : lines.join('\n').slice(0, LEAD_NOTE_MAX);
       const stored = await this.#store(request, offer, checked, note);
       const extra = requiredSum(request.charges);
+      // The draft of the supplier, when it priced every room, is the total (stage 10, part 41).
+      const drafted = request.finalPrice?.source === 'calc' ? request.finalPrice.total : undefined;
       const outcome =
-        stored.kind === 'created' && extra > 0
-          ? { ...stored, total: toCents(stored.price + extra) }
+        stored.kind === 'created' && (drafted !== undefined || extra > 0)
+          ? { ...stored, total: drafted ?? toCents(stored.price + extra) }
           : stored;
       if (outcome.kind === 'created') {
         this.logger.info(

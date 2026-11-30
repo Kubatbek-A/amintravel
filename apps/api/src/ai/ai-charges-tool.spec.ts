@@ -1,5 +1,6 @@
 import { type OfferContentsResponse, type SettingKey, settingDefinition } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
+import type { FinalPrice, OfferFinalPrice } from '../search/final-price.js';
 import type { OfferCharges } from '../search/offer-charges.js';
 import type { ChargesOffer, OfferContents } from '../search/offer-contents.js';
 import type { AiLeadOutcome, AiLeadRequest } from './ai-leads.js';
@@ -90,9 +91,21 @@ const NOT_ASKED: OfferContentsResponse = {
   extras: null,
 };
 
-function toolsWith() {
+function toolsWith(final?: FinalPrice) {
   const priced: string[] = [];
   const leads: AiLeadRequest[] = [];
+  const finalPrice: Pick<OfferFinalPrice, 'forOffer'> = {
+    forOffer: (_offer, charges) =>
+      Promise.resolve(
+        final ?? {
+          total: charges.total,
+          currency: charges.currency,
+          source: 'sum',
+          reason: 'off',
+          listTotal: charges.total,
+        },
+      ),
+  };
   const contents: Pick<OfferContents, 'forOffer' | 'chargesFor'> = {
     forOffer: () => Promise.resolve(NOT_ASKED),
     chargesFor: (offers: readonly ChargesOffer[]) => {
@@ -129,6 +142,8 @@ function toolsWith() {
     undefined,
     undefined,
     contents,
+    undefined,
+    finalPrice,
   );
   return { tools, priced, leads };
 }
@@ -152,6 +167,44 @@ describe('the required extras of every room in the details and the lead (stage 1
     expect(result.output).not.toHaveProperty('paid_extras');
   });
 
+  it('tells the new price of the draft of the supplier and why, when it is not the price of the list', async () => {
+    const { tools } = toolsWith({
+      total: 3_801.4,
+      currency: 'EUR',
+      source: 'calc',
+      listTotal: 3_787.68,
+    });
+
+    const result = await tools.call('get_offer_details', '{"offer":"№1","list":null}', CONTEXT);
+
+    expect(result.output).toMatchObject({
+      price: '3 801 EUR',
+      final_price: 'supplier_draft',
+      price_changed_by_supplier: {
+        list_price: '3 788 EUR',
+        price: '3 801 EUR',
+      },
+    });
+  });
+
+  it('says nothing new when the draft is the price of the list to a unit, and tells a price not drafted', async () => {
+    const same = await toolsWith({
+      total: 3_787.6,
+      currency: 'EUR',
+      source: 'calc',
+      listTotal: 3_787.68,
+    }).tools.call('get_offer_details', '{"offer":"№1","list":null}', CONTEXT);
+    expect(same.output).toMatchObject({ price: '3 788 EUR', final_price: 'supplier_draft' });
+    expect(same.output).not.toHaveProperty('price_changed_by_supplier');
+
+    const sum = await toolsWith().tools.call(
+      'get_offer_details',
+      '{"offer":"№1","list":null}',
+      CONTEXT,
+    );
+    expect(sum.output).toMatchObject({ price: '3 788 EUR', final_price: 'search_and_extras' });
+  });
+
   it('passes the extras to the lead and names the total of it', async () => {
     const { tools, leads } = toolsWith();
 
@@ -169,6 +222,8 @@ describe('the required extras of every room in the details and the lead (stage 1
     );
 
     expect(leads[0]?.charges).toEqual(CHARGES);
+    // The final price goes with it (stage 10, part 41): the note tells the manager of the draft.
+    expect(leads[0]?.finalPrice).toMatchObject({ source: 'sum', reason: 'off' });
     expect(result.output).toMatchObject({
       status: 'created',
       price: '3 438 EUR',

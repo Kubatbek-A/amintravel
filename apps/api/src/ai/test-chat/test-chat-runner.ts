@@ -13,6 +13,7 @@ import { HotelLinks } from '../../hotels/hotel-links.js';
 import { HotelDetails } from '../../search/hotel-details.js';
 import { HotelFinder, NO_HOTEL_FINDER } from '../../search/hotel-finder.js';
 import { HotelVariants, NO_HOTEL_VARIANTS } from '../../search/hotel-variants.js';
+import { NO_FINAL_PRICE, OfferFinalPrice } from '../../search/final-price.js';
 import { NO_OFFER_CONTENTS, OfferContents } from '../../search/offer-contents.js';
 import { SearchOptionsService } from '../../search/search-options.js';
 import { SearchService } from '../../search/search.service.js';
@@ -86,6 +87,9 @@ export class TestChatRunner {
     /** The agency's word on a hotel (stage 10, part 1: `agency_advice`): the worker's own. */
     @Inject(PriorityHotels)
     private readonly priority: TurnToolDeps['priority'] = NO_PRIORITY_HOTELS,
+    /** The final price by the draft of a claim (stage 10, part 41): the worker's own. */
+    @Inject(OfferFinalPrice)
+    private readonly finalPrice: TurnToolDeps['finalPrice'] = NO_FINAL_PRICE,
   ) {}
 
   async run(turnId: string, jobSignal?: AbortSignal, now = new Date()): Promise<TestChatOutcome> {
@@ -159,6 +163,7 @@ export class TestChatRunner {
         hotelFinder: this.hotelFinder,
         contents: this.contents,
         priority: this.priority,
+        finalPrice: this.finalPrice,
       },
       world,
     );

@@ -25,6 +25,8 @@ export interface TurnToolDeps {
   hotelFinder: NonNullable<ToolArgs[12]>;
   contents: NonNullable<ToolArgs[13]>;
   priority: NonNullable<ToolArgs[14]>;
+  /** The final price by the draft of a claim (stage 10, part 41). */
+  finalPrice: NonNullable<ToolArgs[15]>;
 }
 
 /** The world of the test (TestChatWorld): the offers it showed, and the leads it only describes. */
@@ -89,5 +91,6 @@ export function testChatTools(deps: TurnToolDeps, world: TestChatToolWorld): AiT
     deps.hotelFinder,
     deps.contents,
     deps.priority,
+    deps.finalPrice,
   );
 }

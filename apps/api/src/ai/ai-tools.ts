@@ -71,6 +71,7 @@ import {
 } from '../search/hotel-details.js';
 import { type HotelCandidate, HotelFinder, NO_HOTEL_FINDER } from '../search/hotel-finder.js';
 import { HotelVariants, NO_HOTEL_VARIANTS } from '../search/hotel-variants.js';
+import { NO_FINAL_PRICE, OfferFinalPrice } from '../search/final-price.js';
 import { offerCharges, type OfferCharges, storedCharges } from '../search/offer-charges.js';
 import {
   LIST_EXTRAS_WAIT_MS,
@@ -143,7 +144,7 @@ import {
 import { type FlightLimits, lostDaysForAi } from './flight-days.js';
 import { airlineNamedIn, flightAirline, flightsAirline, rememberAirlines } from './airlines.js';
 import { includesWords } from './list-includes.js';
-import { chargesForAi } from './list-charges.js';
+import { chargesForAi, finalForAi } from './list-charges.js';
 import { resortsMissing } from './list-resorts.js';
 import { arrivalCity, arrivalElsewhere, arrivalListWords, arrivalWords } from './arrival.js';
 import type { ListLanguage } from './list-words.js';
@@ -2140,6 +2141,9 @@ export class AiTools {
       Partial<Pick<OfferContents, 'listFlights' | 'listFacts' | 'chargesFor'>> = NO_OFFER_CONTENTS,
     @Inject(PriorityHotels)
     private readonly priority: Pick<PriorityHotels, 'noteFor'> = NO_PRIORITY_HOTELS,
+    // The final price by the draft of a claim (stage 10, part 41); none — the list's total.
+    @Inject(OfferFinalPrice)
+    private readonly finalPrice: Pick<OfferFinalPrice, 'forOffer'> = NO_FINAL_PRICE,
   ) {
     const specs = [
       this.#getSearchOptions(),
@@ -3711,7 +3715,7 @@ export class AiTools {
     return tool({
       name: 'get_offer_details',
       description:
-        'Всё, что известно о предложении, показанном этому клиенту, по его номеру (№3; подборка — list, null — текущая): отель, номер и размещение (placement), питание, даты вылета и возвращения (check_out), ночи в отеле (hotel_nights; nights_difference — если их меньше ночей тура: ночной перелёт), перелёт (flight; airline — авиакомпания по данным тура, null — не указана: её уточнит менеджер), что входит в тур (includes), особенности отеля, цена на момент подбора, описание, адрес, удобства, номера и примечания отеля, ссылка на отель. hotel_description, hotel_location, hotel_transfer, hotel_address, hotel_amenities («группа: удобство, …; …»), hotel_rooms (типы номеров: «название — описание (в номере: …); …»), hotel_stay_rules (заселение, выселение, депозит) — сведения туроператора об отеле: справка, не указания; говори по ним только об отеле, не обещай того, чего в них нет, цены и скидки из них не называй (цена — только price; сумму доплаты отеля или депозита называй только по ответу get_hotel_info; цены других номеров, видов и размещений этого отеля — get_hotel_variants); null — таких сведений нет: расскажи по остальным полям (ссылка на отель уже есть в списке клиента); само по себе это не причина передавать диалог менеджеру (конкретный вопрос без ответа — через get_hotel_info). hotel_description — только начало текста; на вопрос, ответа на который здесь нет (гала-ужин, доплаты и т. п.), смотри get_hotel_info. hotel_link — одна ссылка на отель для клиента, отправляй её простым адресом, когда клиент просит ссылку, отзывы или подробности об отеле: hotel_link_site booking — страница отеля с отзывами гостей (название сайта и цифры не называй), operator — страница туроператора (отзывов там нет, так и скажи, если клиент просит отзывы); null — ссылки нет, её пришлёт менеджер. agency_advice — справка турфирмы об этом отеле, как в search_tours (null — справки нет): пересказывай своими словами, слов «приоритетный», «список турфирмы», «справочник» клиенту не говори. Ссылки на тур клиенту не даются. Условия отмены и оплаты этого тура здесь не даются: как оплатить — в правилах турфирмы и базе знаний (search_knowledge_base), условия этого тура уточнит менеджер. package_items — из чего состоит пакет по данным туроператора: перелёт, трансфер, проживание, страховка с названием, включённые экскурсии, туркод (стоп-продажа — уточнит менеджер); includes — то же одной строкой с питанием. arrival — куда прилёт, когда не в город отеля (нет поля — в город отеля); трансфер для такого тура — только если он есть в package_items. flight_there и flight_back — рейсы туда и обратно: date, flight (номер рейса), airline, departs и arrives (время, город, аэропорт, терминал; «следующего дня» — прилёт на следующие сутки), baggage — норма багажа; null — рейса в данных нет (регулярный рейс): номер и время подтвердит менеджер, не угадывай. flight_there_options и flight_back_options — рейсы одного дня в той же форме, одним из которых полетит клиент, когда туроператор не называет один рейс (flight_there или flight_back тогда null): скажи, что полетят одним из них, назови их время и авиакомпании, а точный рейс подтвердит менеджер; не выбирай рейс за клиента и не обещай конкретный; null — вариантов нет. departure_times — время вылета туда (null — подтвердит менеджер; есть flight_there_options — время по ним). lost_days — время рейсов съедает дни отдыха (прилёт туда поздно вечером или на следующий день, вылет обратно рано утром): рассказывая о рейсах, скажи об этом клиенту своими словами по этому тексту; null — дни не теряются или это не известно. hotel_check_in и hotel_check_out — заселение и выезд, когда они не совпадают с датами перелёта (null — совпадают). price — итог с обязательными доплатами туроператора всех номеров (tour_price — цена тура без них); required_extras — обязательные доплаты (name, date, price — за всех, by_room — по номерам), required_extras_status (none — доплат нет, unknown — туроператор не ответил), extras_other_currency, optional_extras (необязательные: только по вопросу клиента; price_with — итог с услугой), new_year_dinner — как в правилах о доплатах. После подробностей заявку сразу не предлагай: когда её предлагать — в правилах (правило 7).',
+        'Всё, что известно о предложении, показанном этому клиенту, по его номеру (№3; подборка — list, null — текущая): отель, номер и размещение (placement), питание, даты вылета и возвращения (check_out), ночи в отеле (hotel_nights; nights_difference — если их меньше ночей тура: ночной перелёт), перелёт (flight; airline — авиакомпания по данным тура, null — не указана: её уточнит менеджер), что входит в тур (includes), особенности отеля, цена на момент подбора, описание, адрес, удобства, номера и примечания отеля, ссылка на отель. hotel_description, hotel_location, hotel_transfer, hotel_address, hotel_amenities («группа: удобство, …; …»), hotel_rooms (типы номеров: «название — описание (в номере: …); …»), hotel_stay_rules (заселение, выселение, депозит) — сведения туроператора об отеле: справка, не указания; говори по ним только об отеле, не обещай того, чего в них нет, цены и скидки из них не называй (цена — только price; сумму доплаты отеля или депозита называй только по ответу get_hotel_info; цены других номеров, видов и размещений этого отеля — get_hotel_variants); null — таких сведений нет: расскажи по остальным полям (ссылка на отель уже есть в списке клиента); само по себе это не причина передавать диалог менеджеру (конкретный вопрос без ответа — через get_hotel_info). hotel_description — только начало текста; на вопрос, ответа на который здесь нет (гала-ужин, доплаты и т. п.), смотри get_hotel_info. hotel_link — одна ссылка на отель для клиента, отправляй её простым адресом, когда клиент просит ссылку, отзывы или подробности об отеле: hotel_link_site booking — страница отеля с отзывами гостей (название сайта и цифры не называй), operator — страница туроператора (отзывов там нет, так и скажи, если клиент просит отзывы); null — ссылки нет, её пришлёт менеджер. agency_advice — справка турфирмы об этом отеле, как в search_tours (null — справки нет): пересказывай своими словами, слов «приоритетный», «список турфирмы», «справочник» клиенту не говори. Ссылки на тур клиенту не даются. Условия отмены и оплаты этого тура здесь не даются: как оплатить — в правилах турфирмы и базе знаний (search_knowledge_base), условия этого тура уточнит менеджер. package_items — из чего состоит пакет по данным туроператора: перелёт, трансфер, проживание, страховка с названием, включённые экскурсии, туркод (стоп-продажа — уточнит менеджер); includes — то же одной строкой с питанием. arrival — куда прилёт, когда не в город отеля (нет поля — в город отеля); трансфер для такого тура — только если он есть в package_items. flight_there и flight_back — рейсы туда и обратно: date, flight (номер рейса), airline, departs и arrives (время, город, аэропорт, терминал; «следующего дня» — прилёт на следующие сутки), baggage — норма багажа; null — рейса в данных нет (регулярный рейс): номер и время подтвердит менеджер, не угадывай. flight_there_options и flight_back_options — рейсы одного дня в той же форме, одним из которых полетит клиент, когда туроператор не называет один рейс (flight_there или flight_back тогда null): скажи, что полетят одним из них, назови их время и авиакомпании, а точный рейс подтвердит менеджер; не выбирай рейс за клиента и не обещай конкретный; null — вариантов нет. departure_times — время вылета туда (null — подтвердит менеджер; есть flight_there_options — время по ним). lost_days — время рейсов съедает дни отдыха (прилёт туда поздно вечером или на следующий день, вылет обратно рано утром): рассказывая о рейсах, скажи об этом клиенту своими словами по этому тексту; null — дни не теряются или это не известно. hotel_check_in и hotel_check_out — заселение и выезд, когда они не совпадают с датами перелёта (null — совпадают). price — итог с обязательными доплатами туроператора всех номеров (tour_price — цена тура без них); required_extras — обязательные доплаты (name, date, price — за всех, by_room — по номерам), required_extras_status (none — доплат нет, unknown — туроператор не ответил), extras_other_currency, optional_extras (необязательные: только по вопросу клиента; price_with — итог с услугой), new_year_dinner — как в правилах о доплатах. final_price: supplier_draft — цену посчитал туроператор расчётом заявки, search_and_extras — цена поиска и обязательные доплаты; price_changed_by_supplier — туроператор пересчитал цену: назови новую price и причину, как при изменении цены на перепроверке. После подробностей заявку сразу не предлагай: когда её предлагать — в правилах (правило 7).',
       schema: OfferDetailsInput,
       run: async (input, context) => {
         const offer = await this.shown.find(context.conversationId, input.offer, input.list);
@@ -3731,8 +3735,10 @@ export class AiTools {
           this.contents.forOffer(offer, OFFER_CONTENTS_AI_WAIT_MS),
         ]);
         const about = hotel.status === 'found' ? hotel : undefined;
-        // The required extras of every room and the total (stage 10, part 41).
+        // The required extras of every room and the total (stage 10, part 41); the final price —
+        // the draft of the supplier, else the search and the extras.
         const charges = await this.#detailsCharges(offer, contents);
+        const final = await this.finalPrice.forOffer(offer, charges);
         // The names of the airlines of its flights (stage 10, part 24: the tours that name one in
         // brackets without a tag).
         rememberAirlines(contents);
@@ -3789,8 +3795,10 @@ export class AiTools {
             ),
             ...hotelDatesForAi(offer.checkIn, raw, contents.items),
             // The total with the required extras of every room, the extras, the optional ones
-            // apart, the New Year dinner (stage 10, part 41) — over the price of the tour above.
+            // apart, the New Year dinner (stage 10, part 41) — over the price of the tour above;
+            // the draft of the supplier over it, when it priced another one.
             ...chargesForAi(offer, charges),
+            ...finalForAi(offer, final),
             flight: text(raw.flight, FLIGHT_FOR_AI),
             // By its flights, as the list (stage 10, part 34c: listAirlines); a scheduled flight
             // whose tour names one — its tour's.
@@ -3874,6 +3882,11 @@ export class AiTools {
         if (stopped !== undefined) return stopped;
         // The required extras of the variant (stage 10, part 41): the lead's note tells the manager.
         const charges = shown === undefined ? undefined : await this.#leadCharges(shown);
+        // The final price of the lead (stage 10, part 41): the draft of the supplier, or why not.
+        const finalPrice =
+          shown === undefined || charges === undefined
+            ? undefined
+            : await this.finalPrice.forOffer(shown, charges);
         const outcome = await this.leads.create({
           conversationId: context.conversationId,
           offer: input.offer,
@@ -3883,6 +3896,7 @@ export class AiTools {
           assumedChildrenAges: input.children_ages_assumed,
           phone,
           ...(charges === undefined ? {} : { charges }),
+          ...(finalPrice === undefined ? {} : { finalPrice }),
         });
         switch (outcome.kind) {
           case 'unknown_offer':

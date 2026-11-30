@@ -4897,3 +4897,1229 @@ Expected: `eslint-ok`; prettier — чисто.
 
 ---
 
+### Task 6: (41b) Окончательная цена расчётом брони — `OfferFinalPrice`, настройка `search.bookingCalc`, подробности и заявка
+
+**Files:**
+- Create: `apps/api/src/search/final-price.ts`, `apps/api/src/search/final-price.spec.ts`
+- Modify: `packages/contracts/src/settings.ts` (`search.bookingCalc`), `packages/contracts/src/settings.spec.ts`, `apps/admin/src/i18n/ru.ts`, `apps/api/src/search/search-core.module.ts` (провайдер и экспорт), `apps/api/src/ai/list-charges.ts` (`finalForAi`, `finalPriceNote`), `apps/api/src/ai/ai-tools.ts` (`OfferFinalPrice` — последним аргументом; `get_offer_details`, `create_lead`), `apps/api/src/ai/ai-leads.ts` (`finalPrice`: строка примечания, `total` — расчёта), `apps/api/src/ai/test-chat/test-chat-tools.ts`, `apps/api/src/ai/test-chat/test-chat-runner.ts` (тестовый чат — тот же расчёт)
+- Test: `apps/api/src/search/final-price.spec.ts`, `apps/api/src/ai/test-chat/test-chat-tools.spec.ts`, `apps/api/src/ai/ai-charges-tool.spec.ts`, `apps/api/src/ai/list-charges.spec.ts`, `packages/contracts/src/settings.spec.ts`
+
+- [ ] **Step 1: Тесты**
+
+Создайте `apps/api/src/search/final-price.spec.ts`:
+
+```ts
+import { type SettingKey, settingDefinition } from '@amin/contracts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { SuppliersService } from '../suppliers/suppliers.service.js';
+import type { SupplierBookingCalc, TravelSupplier } from '../suppliers/travel-supplier.js';
+import { BOOKING_CALC_WAIT_MS, OfferFinalPrice } from './final-price.js';
+import type { OfferCharges } from './offer-charges.js';
+import type { ChargesOffer } from './offer-contents.js';
+import type { StoredOffer } from './search-store.js';
+
+const SUPPLIER = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e01';
+/** The block tour of Phuket over the New Year (reference, section 15): 2 223,30 USD and 179. */
+const offerOf = (n: number, fields: Partial<ChargesOffer> = {}): ChargesOffer => ({
+  id: `019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f${String(n).padStart(2, '0')}`,
+  supplierId: SUPPLIER,
+  externalOfferId: `0x${n}`,
+  currency: 'USD',
+  fxRate: null,
+  request: { currencyId: '2' },
+  raw: { currencyId: '2' },
+  checkIn: '2026-12-26',
+  nights: 6,
+  price: 2_223.3,
+  ...fields,
+});
+const charges = (tour: number, total: number): OfferCharges => ({
+  status: 'found',
+  complete: true,
+  tour,
+  currency: 'USD',
+  total,
+  required: [],
+  otherCurrency: [],
+  optional: [],
+  dinner: 'required',
+});
+const LIST = charges(2_223.3, 2_402.3);
+
+function serviceWith(
+  calc: (externalId: string, signal: AbortSignal | undefined) => Promise<SupplierBookingCalc>,
+  options: { enabled?: boolean; rooms?: ChargesOffer[] } = {},
+) {
+  const asked: [string, string][] = [];
+  const adapter = {
+    capabilities: new Set(['offerContents', 'bookingCalc']),
+    calcOffer: (
+      query: { externalId: string; currencyId: string },
+      call?: { signal?: AbortSignal },
+    ) => {
+      asked.push([query.externalId, query.currencyId]);
+      return calc(query.externalId, call?.signal);
+    },
+  } as unknown as TravelSupplier;
+  const suppliers = {
+    findById: (id: string) => Promise.resolve(id === SUPPLIER ? { id, enabled: true } : undefined),
+    adapterFor: () => adapter,
+  } as unknown as Pick<SuppliersService, 'findById' | 'adapterFor'>;
+  const settings = {
+    get: (key: SettingKey) =>
+      Promise.resolve(
+        key === 'search.bookingCalc' ? (options.enabled ?? true) : settingDefinition(key).default,
+      ),
+  } as never;
+  const store = {
+    findOffer: (id: string) =>
+      Promise.resolve(options.rooms?.find((one) => one.id === id) as StoredOffer | undefined),
+  };
+  const warned: Record<string, unknown>[] = [];
+  const service = new OfferFinalPrice(
+    suppliers,
+    settings,
+    { warn: (fields) => warned.push(fields) },
+    store,
+  );
+  return { service, asked, warned };
+}
+const priced = (price: number, currency = 'USD', gdsFlight = false): SupplierBookingCalc => ({
+  status: 'priced',
+  price,
+  currency,
+  currencyId: currency === 'EUR' ? '3' : '2',
+  gdsFlight,
+});
+
+describe('the final price of an offer by the price of a draft of a claim (stage 10, part 41)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('takes the price of the draft of a tour on a block of seats, in the currency of the price: 2 401,87 USD', async () => {
+    const { service, asked } = serviceWith(() => Promise.resolve(priced(2_401.87)));
+
+    expect(await service.forOffer(offerOf(1), LIST)).toEqual({
+      total: 2_401.87,
+      currency: 'USD',
+      source: 'calc',
+      listTotal: 2_402.3,
+    });
+    expect(asked).toEqual([['0x1', '2']]);
+  });
+
+  it('never takes the price of a draft of a scheduled flight sold apart: it has no flight — the search and the extras', async () => {
+    const { service } = serviceWith(() => Promise.resolve(priced(1_151.66, 'EUR', true)));
+
+    expect(
+      await service.forOffer(offerOf(2, { currency: 'EUR', raw: { currencyId: '3' } }), {
+        ...LIST,
+        currency: 'EUR',
+        total: 2_065.66,
+      }),
+    ).toEqual({
+      total: 2_065.66,
+      currency: 'EUR',
+      source: 'sum',
+      reason: 'gds',
+      listTotal: 2_065.66,
+    });
+  });
+
+  it('never takes a draft in another currency', async () => {
+    const { service } = serviceWith(() => Promise.resolve(priced(1_263.11, 'EUR')));
+    expect(await service.forOffer(offerOf(3), LIST)).toMatchObject({
+      source: 'sum',
+      reason: 'other_currency',
+      total: 2_402.3,
+    });
+  });
+
+  it('tells a supplier whose API has no booking, and a failure', async () => {
+    const off = serviceWith(() => Promise.resolve({ status: 'off' }));
+    expect(await off.service.forOffer(offerOf(4), LIST)).toMatchObject({
+      source: 'sum',
+      reason: 'off',
+    });
+    const failing = serviceWith(() => Promise.reject(new Error('unavailable')));
+    expect(await failing.service.forOffer(offerOf(5), LIST)).toMatchObject({
+      source: 'sum',
+      reason: 'failed',
+      total: 2_402.3,
+    });
+    expect(failing.warned).toHaveLength(1);
+  });
+
+  it('waits for the draft BOOKING_CALC_WAIT_MS at most, then gives it up: not received', async () => {
+    vi.useFakeTimers();
+    const { service } = serviceWith(
+      (_id, signal) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    );
+
+    const final = service.forOffer(offerOf(6), LIST);
+    await vi.advanceTimersByTimeAsync(BOOKING_CALC_WAIT_MS);
+
+    expect(await final).toMatchObject({ source: 'sum', reason: 'failed' });
+    expect(BOOKING_CALC_WAIT_MS).toBe(9_000);
+  });
+
+  it('prices each room of a variant of several rooms apart, and takes the sum only when every room is priced', async () => {
+    const one = offerOf(7, { price: 1_000 });
+    const two = offerOf(8, { price: 900 });
+    const rooms = offerOf(9, {
+      externalOfferId: '0x7',
+      price: 1_900,
+      raw: { currencyId: '2', aminRooms: [{ offerId: one.id }, { offerId: two.id }] },
+    });
+    const both = serviceWith((id) => Promise.resolve(priced(id === '0x7' ? 1_100 : 950)), {
+      rooms: [one, two],
+    });
+    expect(await both.service.forOffer(rooms, charges(1_900, 2_050))).toEqual({
+      total: 2_050,
+      currency: 'USD',
+      source: 'calc',
+      listTotal: 2_050,
+    });
+    expect(both.asked.map(([id]) => id)).toEqual(['0x7', '0x8']);
+
+    const half = serviceWith(
+      (id) => Promise.resolve(id === '0x7' ? priced(1_100) : priced(500, 'USD', true)),
+      { rooms: [one, two] },
+    );
+    expect(await half.service.forOffer(rooms, charges(1_900, 2_050))).toMatchObject({
+      source: 'sum',
+      reason: 'gds',
+      total: 2_050,
+    });
+  });
+
+  it('asks nothing while the setting is off, and asks a price once in ten minutes', async () => {
+    const off = serviceWith(() => Promise.resolve(priced(1)), { enabled: false });
+    expect(await off.service.forOffer(offerOf(10), LIST)).toMatchObject({
+      source: 'sum',
+      reason: 'disabled',
+    });
+    expect(off.asked).toHaveLength(0);
+
+    const { service, asked } = serviceWith(() => Promise.resolve(priced(2_401.87)));
+    await service.forOffer(offerOf(11), LIST);
+    await service.forOffer(offerOf(11), LIST);
+    expect(asked).toHaveLength(1);
+  });
+});
+```
+
+#### Правка `apps/api/src/ai/ai-charges-tool.spec.ts`
+
+Было:
+
+```ts
+import type { OfferCharges } from '../search/offer-charges.js';
+```
+
+Стало:
+
+```ts
+import type { FinalPrice, OfferFinalPrice } from '../search/final-price.js';
+import type { OfferCharges } from '../search/offer-charges.js';
+```
+
+#### Правка `apps/api/src/ai/ai-charges-tool.spec.ts`
+
+Было:
+
+```ts
+function toolsWith() {
+  const priced: string[] = [];
+  const leads: AiLeadRequest[] = [];
+```
+
+Стало:
+
+```ts
+function toolsWith(final?: FinalPrice) {
+  const priced: string[] = [];
+  const leads: AiLeadRequest[] = [];
+  const finalPrice: Pick<OfferFinalPrice, 'forOffer'> = {
+    forOffer: (_offer, charges) =>
+      Promise.resolve(
+        final ?? {
+          total: charges.total,
+          currency: charges.currency,
+          source: 'sum',
+          reason: 'off',
+          listTotal: charges.total,
+        },
+      ),
+  };
+```
+
+#### Правка `apps/api/src/ai/ai-charges-tool.spec.ts`
+
+Было:
+
+```ts
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    contents,
+  );
+  return { tools, priced, leads };
+}
+```
+
+Стало:
+
+```ts
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    contents,
+    undefined,
+    finalPrice,
+  );
+  return { tools, priced, leads };
+}
+```
+
+#### Правка `apps/api/src/ai/ai-charges-tool.spec.ts`
+
+Было:
+
+```ts
+  it('passes the extras to the lead and names the total of it', async () => {
+```
+
+Стало:
+
+```ts
+  it('tells the new price of the draft of the supplier and why, when it is not the price of the list', async () => {
+    const { tools } = toolsWith({
+      total: 3_801.4,
+      currency: 'EUR',
+      source: 'calc',
+      listTotal: 3_787.68,
+    });
+
+    const result = await tools.call('get_offer_details', '{"offer":"№1","list":null}', CONTEXT);
+
+    expect(result.output).toMatchObject({
+      price: '3 801 EUR',
+      final_price: 'supplier_draft',
+      price_changed_by_supplier: {
+        list_price: '3 788 EUR',
+        price: '3 801 EUR',
+      },
+    });
+  });
+
+  it('says nothing new when the draft is the price of the list to a unit, and tells a price not drafted', async () => {
+    const same = await toolsWith({
+      total: 3_787.6,
+      currency: 'EUR',
+      source: 'calc',
+      listTotal: 3_787.68,
+    }).tools.call('get_offer_details', '{"offer":"№1","list":null}', CONTEXT);
+    expect(same.output).toMatchObject({ price: '3 788 EUR', final_price: 'supplier_draft' });
+    expect(same.output).not.toHaveProperty('price_changed_by_supplier');
+
+    const sum = await toolsWith().tools.call(
+      'get_offer_details',
+      '{"offer":"№1","list":null}',
+      CONTEXT,
+    );
+    expect(sum.output).toMatchObject({ price: '3 788 EUR', final_price: 'search_and_extras' });
+  });
+
+  it('passes the extras to the lead and names the total of it', async () => {
+```
+
+#### Правка `apps/api/src/ai/ai-charges-tool.spec.ts`
+
+Было:
+
+```ts
+    expect(leads[0]?.charges).toEqual(CHARGES);
+```
+
+Стало:
+
+```ts
+    expect(leads[0]?.charges).toEqual(CHARGES);
+    // The final price goes with it (stage 10, part 41): the note tells the manager of the draft.
+    expect(leads[0]?.finalPrice).toMatchObject({ source: 'sum', reason: 'off' });
+```
+
+#### Правка `apps/api/src/ai/test-chat/test-chat-tools.spec.ts`
+
+Было:
+
+```ts
+  contents: NO_OFFER_CONTENTS,
+  priority: NO_PRIORITY_HOTELS,
+});
+```
+
+Стало:
+
+```ts
+  contents: NO_OFFER_CONTENTS,
+  priority: NO_PRIORITY_HOTELS,
+  finalPrice: NO_FINAL_PRICE,
+});
+```
+
+#### Правка `apps/api/src/ai/test-chat/test-chat-tools.spec.ts`
+
+Было:
+
+```ts
+    deps.contents,
+    deps.priority,
+  );
+```
+
+Стало:
+
+```ts
+    deps.contents,
+    deps.priority,
+    deps.finalPrice,
+  );
+```
+
+#### Правка `apps/api/src/ai/test-chat/test-chat-tools.spec.ts`
+
+Было:
+
+```ts
+import { NO_OFFER_CONTENTS } from '../../search/offer-contents.js';
+```
+
+Стало:
+
+```ts
+import { NO_FINAL_PRICE } from '../../search/final-price.js';
+import { NO_OFFER_CONTENTS } from '../../search/offer-contents.js';
+```
+
+#### Правка `apps/api/src/ai/list-charges.spec.ts`
+
+Было:
+
+```ts
+import {
+  chargeName,
+  chargesForAi,
+  chargesForContext,
+  chargesNote,
+  requiredSum,
+} from './list-charges.js';
+```
+
+Стало:
+
+```ts
+import {
+  chargeName,
+  chargesForAi,
+  chargesForContext,
+  chargesNote,
+  finalPriceNote,
+  requiredSum,
+} from './list-charges.js';
+```
+
+#### Правка `apps/api/src/ai/list-charges.spec.ts`
+
+Было:
+
+```ts
+    // No commission anywhere.
+    expect(chargesNote(ROOMS, 3_437.68, 'EUR')).not.toMatch(/комисс/iu);
+  });
+```
+
+Стало:
+
+```ts
+    // No commission anywhere.
+    expect(chargesNote(ROOMS, 3_437.68, 'EUR')).not.toMatch(/комисс/iu);
+  });
+
+  it('tells the manager of the draft of the supplier: its price, or why the total is of the search', () => {
+    const base = { currency: 'USD', listTotal: 2_402.3 };
+    expect(finalPriceNote({ ...base, total: 2_401.87, source: 'calc' })).toBe(
+      'Расчёт поставщика: 2 402 USD (2401.87), итог списка 2 402 USD',
+    );
+    expect(finalPriceNote({ ...base, total: 2_402.3, source: 'sum', reason: 'failed' })).toBe(
+      'Расчёт поставщика не получен: итог по цене поиска и обязательным доплатам',
+    );
+    expect(finalPriceNote({ ...base, total: 2_402.3, source: 'sum', reason: 'gds' })).toBe(
+      'Расчёт поставщика без перелёта (рейс GDS): итог по цене поиска и обязательным доплатам',
+    );
+    expect(finalPriceNote({ ...base, total: 2_402.3, source: 'sum', reason: 'off' })).toBe(
+      'Расчёт поставщика недоступен (бронирование через API у него не включено): итог по цене поиска и обязательным доплатам',
+    );
+    expect(finalPriceNote({ ...base, total: 2_402.3, source: 'sum', reason: 'disabled' })).toBe(
+      undefined,
+    );
+  });
+```
+
+#### Правка `packages/contracts/src/settings.spec.ts`
+
+Было:
+
+```ts
+      'search.supplierHedgeSeconds': 7,
+      'search.supplierConcurrency': 8,
+```
+
+Стало:
+
+```ts
+      'search.supplierHedgeSeconds': 7,
+      'search.bookingCalc': true,
+      'search.supplierConcurrency': 8,
+```
+
+#### Правка `packages/contracts/src/settings.spec.ts`
+
+Было:
+
+```ts
+      'search.supplierHedgeSeconds': { kind: 'integer', min: 0, max: 60, unit: 'seconds' },
+      'search.supplierConcurrency': { kind: 'integer', min: 1, max: 10, unit: 'count' },
+```
+
+Стало:
+
+```ts
+      'search.supplierHedgeSeconds': { kind: 'integer', min: 0, max: 60, unit: 'seconds' },
+      'search.bookingCalc': { kind: 'switch' },
+      'search.supplierConcurrency': { kind: 'integer', min: 1, max: 10, unit: 'count' },
+```
+
+Применение: `node $T/apply-step.mjs $P 6 1 .`, затем `node $T/apply-edits.mjs $P 6 . 1`.
+
+- [ ] **Step 2: Тесты падают**
+
+```bash
+pnpm exec vitest run apps/api/src/search/final-price.spec.ts 2>&1 | grep -E "Tests |FAIL|Error" | head -4
+pnpm exec vitest run apps/api/src/ai/ai-charges-tool.spec.ts apps/api/src/ai/list-charges.spec.ts 2>&1 | grep -E "Tests |FAIL|Error" | head -4
+pnpm exec vitest run packages/contracts/src/settings.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4
+```
+
+Expected: нет модуля `./final-price.js`, `finalPriceNote`; настройки `search.bookingCalc` нет.
+
+- [ ] **Step 3: Код**
+
+#### Правка `packages/contracts/src/settings.ts`
+
+Было:
+
+```ts
+  'search.supplierHedgeSeconds': integerSetting('search', { min: 0, max: 60, unit: 'seconds' }, 7),
+```
+
+Стало:
+
+```ts
+  'search.supplierHedgeSeconds': integerSetting('search', { min: 0, max: 60, unit: 'seconds' }, 7),
+  /**
+   * The final price of a variant the customer chose by the price of a draft of a claim of the
+   * supplier (stage 10, part 41: SAMO's `Booking_Init`, `Booking_GetClaimInfo`, `Booking_CalcClaim`
+   * — nothing is booked): on — asked in the details of a variant and at the lead; off — the price
+   * of the search and the required extras, as for a supplier without it.
+   */
+  'search.bookingCalc': switchSetting('search', true),
+```
+
+#### Правка `apps/admin/src/i18n/ru.ts`
+
+Было:
+
+```ts
+        supplierHedgeSeconds: {
+          label: 'Повтор запроса без ответа',
+```
+
+Стало:
+
+```ts
+        bookingCalc: {
+          label: 'Окончательная цена расчётом брони',
+          hint: 'Когда клиент выбрал вариант, бот спрашивает у поставщика расчёт черновика заявки — та же цена, что кнопка «Пересчитать» на сайте поставщика, с обязательными доплатами. Ничего не бронируется, данные туристов не передаются. Выключено — цена поиска и обязательные доплаты.',
+        },
+        supplierHedgeSeconds: {
+          label: 'Повтор запроса без ответа',
+```
+
+Создайте `apps/api/src/search/final-price.ts`:
+
+```ts
+import { Inject, Injectable, Optional } from '@nestjs/common';
+import { InjectPinoLogger } from 'nestjs-pino';
+import { toCents } from '../money/money.js';
+import { SettingsService } from '../settings/settings.service.js';
+import { SupplierError } from '../suppliers/supplier-error.js';
+import { SuppliersService } from '../suppliers/suppliers.service.js';
+import { type OfferCharges, roomOfferIds } from './offer-charges.js';
+import { type ChargesOffer, type ContentsOffer, contentsCurrencyOf } from './offer-contents.js';
+import { SearchStore } from './search-store.js';
+
+/*
+ * The final price of a variant the customer chose (stage 10, part 41 — the owner, 2026-12-01: «на
+ * сайте у них есть кнопка пересчитать. можно ли у нас по api узнавать окончательную прям цену?»;
+ * the probe, reference, section 15): the price of a draft of a claim of each room's offer
+ * (`calcOffer` of the adapter: the supplier adds the required extras itself), taken only when every
+ * room's draft is of a flight on a block of seats (`is_gds_freight` false — a scheduled flight is
+ * not in it) and in the currency of the price; else the price of the search and the required extras
+ * (OfferCharges.total). Asked in the details of a variant and at its lead, never for a list (2–3
+ * requests a room). Kept in the memory of the process FINAL_PRICE_TTL_MS. No commission is read.
+ */
+
+/** How long the draft of a room is waited for: its chain took 0.9–2.2 s at Kompas (2026-12-01). */
+export const BOOKING_CALC_WAIT_MS = 9_000;
+/** How long the price of a draft is used. */
+export const FINAL_PRICE_TTL_MS = 10 * 60 * 1_000;
+/** Prices of drafts kept at most; the oldest is forgotten first. */
+const FINAL_PRICES_KEPT = 500;
+
+/**
+ * Why a room's draft was not taken: `gds` — a scheduled flight sold apart (the draft has no flight);
+ * `other_currency` — another currency than the price's; `off` — the supplier's API has no booking,
+ * or the adapter none; `failed` — a failure, or no answer in time; `disabled` — `search.bookingCalc`.
+ */
+export type FinalPriceReason = 'gds' | 'other_currency' | 'off' | 'failed' | 'disabled';
+
+/**
+ * The price the customer pays: `calc` — of the drafts of every room; `sum` — of the search and the
+ * required extras (`reason` — why); `listTotal` — the total of the list, to tell a change.
+ */
+export interface FinalPrice {
+  total: number;
+  currency: string;
+  source: 'calc' | 'sum';
+  reason?: FinalPriceReason;
+  listTotal: number;
+}
+
+/** A room's draft: its price, or why there is none. */
+type RoomDraft = { price: number } | { reason: FinalPriceReason };
+
+/** Where the service writes its line of a failure (an id and a code). PinoLogger fits it. */
+export interface FinalPriceLogger {
+  warn(fields: Record<string, unknown>, message: string): void;
+}
+
+/** No final price: what the tools get where there is no service (tests) — the list's total. */
+export const NO_FINAL_PRICE: Pick<OfferFinalPrice, 'forOffer'> = {
+  forOffer: (_offer, charges) =>
+    Promise.resolve({
+      total: charges.total,
+      currency: charges.currency,
+      source: 'sum',
+      reason: 'off',
+      listTotal: charges.total,
+    }),
+};
+
+@Injectable()
+export class OfferFinalPrice {
+  /** The drafts of the prices, by the supplier, the id of the price and its currency. */
+  readonly #kept = new Map<string, { until: number; value: number }>();
+
+  constructor(
+    @Inject(SuppliersService)
+    private readonly suppliers: Pick<SuppliersService, 'findById' | 'adapterFor'>,
+    @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
+    @InjectPinoLogger(OfferFinalPrice.name) private readonly logger: FinalPriceLogger,
+    @Optional()
+    @Inject(SearchStore)
+    private readonly store?: Pick<SearchStore, 'findOffer'>,
+  ) {}
+
+  /**
+   * The final price of `offer` whose list total is `charges.total`: the drafts of every room, all
+   * at once, each waited BOOKING_CALC_WAIT_MS at most; any room not taken — the list's total.
+   */
+  async forOffer(offer: ChargesOffer, charges: OfferCharges): Promise<FinalPrice> {
+    const sum = (reason: FinalPriceReason): FinalPrice => ({
+      total: charges.total,
+      currency: charges.currency,
+      source: 'sum',
+      reason,
+      listTotal: charges.total,
+    });
+    if (!(await this.settings.get('search.bookingCalc'))) return sum('disabled');
+    const ids = roomOfferIds(offer.raw);
+    const rooms: (ContentsOffer | undefined)[] =
+      ids === undefined
+        ? [offer]
+        : await Promise.all(
+            ids.map(async (id) => this.store?.findOffer(id).catch(() => undefined)),
+          );
+    const drafts = await Promise.all(
+      rooms.map((room): Promise<RoomDraft> =>
+        room === undefined ? Promise.resolve({ reason: 'failed' }) : this.#draftOf(room),
+      ),
+    );
+    const missing = drafts.find((draft) => 'reason' in draft);
+    if (missing !== undefined && 'reason' in missing) return sum(missing.reason);
+    const total = drafts.reduce(
+      (all, draft) => toCents(all + ('price' in draft ? draft.price : 0)),
+      0,
+    );
+    return { total, currency: charges.currency, source: 'calc', listTotal: charges.total };
+  }
+
+  /** The draft of one room's offer: kept, else asked within BOOKING_CALC_WAIT_MS; never throws. */
+  async #draftOf(room: ContentsOffer): Promise<RoomDraft> {
+    const currencyId = contentsCurrencyOf(room);
+    if (currencyId === undefined) return { reason: 'other_currency' };
+    const key = JSON.stringify([room.supplierId, room.externalOfferId, currencyId]);
+    const kept = this.#kept.get(key);
+    if (kept !== undefined && kept.until > Date.now()) return { price: kept.value };
+    const late = new AbortController();
+    const timer = setTimeout(() => {
+      late.abort(new Error('the draft was not priced in time'));
+    }, BOOKING_CALC_WAIT_MS);
+    try {
+      const supplier = await this.suppliers.findById(room.supplierId);
+      const adapter = supplier?.enabled === true ? this.suppliers.adapterFor(supplier) : undefined;
+      if (adapter?.calcOffer === undefined || !adapter.capabilities.has('bookingCalc')) {
+        return { reason: 'off' };
+      }
+      const said = await adapter.calcOffer(
+        { externalId: room.externalOfferId, currencyId },
+        { signal: late.signal },
+      );
+      if (said.status === 'off') return { reason: 'off' };
+      if (said.gdsFlight) return { reason: 'gds' };
+      if (said.currency !== room.currency.trim().toUpperCase()) return { reason: 'other_currency' };
+      this.#keep(key, said.price);
+      return { price: said.price };
+    } catch (error) {
+      this.logger.warn(
+        {
+          offerId: room.id,
+          code: late.signal.aborted
+            ? 'timeout'
+            : error instanceof SupplierError
+              ? error.code
+              : 'internal',
+        },
+        'the draft of the offer was not priced',
+      );
+      return { reason: 'failed' };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  #keep(key: string, price: number): void {
+    this.#kept.delete(key);
+    if (this.#kept.size >= FINAL_PRICES_KEPT) {
+      const [oldest] = this.#kept.keys();
+      if (oldest !== undefined) this.#kept.delete(oldest);
+    }
+    this.#kept.set(key, { until: Date.now() + FINAL_PRICE_TTL_MS, value: price });
+  }
+}
+```
+
+#### Правка `apps/api/src/search/search-core.module.ts`
+
+Было:
+
+```ts
+import { OfferContents } from './offer-contents.js';
+```
+
+Стало:
+
+```ts
+import { OfferFinalPrice } from './final-price.js';
+import { OfferContents } from './offer-contents.js';
+```
+
+#### Правка `apps/api/src/search/search-core.module.ts`
+
+Было:
+
+```ts
+    OfferContents,
+    PriorityHotels,
+    OfferStudy,
+```
+
+Стало:
+
+```ts
+    OfferContents,
+    // The final price by the draft of a claim (stage 10, part 41): `get_offer_details`, the lead.
+    OfferFinalPrice,
+    PriorityHotels,
+    OfferStudy,
+```
+
+#### Правка `apps/api/src/search/search-core.module.ts`
+
+Было:
+
+```ts
+    OfferContents,
+    HotelsModule,
+```
+
+Стало:
+
+```ts
+    OfferContents,
+    OfferFinalPrice,
+    HotelsModule,
+```
+
+#### Правка `apps/api/src/ai/list-charges.ts`
+
+Было:
+
+```ts
+/** The New Year dinner in the words of «Сведения хода». */
+```
+
+Стало:
+
+```ts
+/** The words of the reason of a price not of the draft, for the manager (stage 10, part 41). */
+const FINAL_REASONS: Readonly<Record<Exclude<FinalPriceReason, 'disabled'>, string>> = {
+  failed: 'Расчёт поставщика не получен',
+  gds: 'Расчёт поставщика без перелёта (рейс GDS)',
+  off: 'Расчёт поставщика недоступен (бронирование через API у него не включено)',
+  other_currency: 'Расчёт поставщика в другой валюте',
+};
+
+/**
+ * What the model reads of the final price (stage 10, part 41): `final_price` — `supplier_draft`
+ * (the supplier priced the draft of the claim) or `search_and_extras`; a draft whose price, in
+ * whole units, is not the price of the list — `price` the new one and `price_changed_by_supplier`
+ * (was, is, why), told as a price changed at a recheck. Rooms alike — of one room.
+ */
+export function finalForAi(
+  offer: { currency: string; fxRate: number | null; raw: unknown },
+  final: FinalPrice,
+): Record<string, unknown> {
+  const same = sameRoomsOf(offer.raw);
+  const one = (amount: number): number =>
+    same === undefined ? amount : perRoom(amount, same.count);
+  const price = formatMoney(one(final.total), offer.currency);
+  const listed = formatMoney(one(final.listTotal), offer.currency);
+  if (final.source !== 'calc' || price === listed) {
+    return { final_price: final.source === 'calc' ? 'supplier_draft' : 'search_and_extras' };
+  }
+  return {
+    price,
+    price_kgs: offer.fxRate === null ? null : formatKgs(kgsPriceOf(one(final.total), offer.fxRate)),
+    ...(same === undefined ? {} : { total_all_rooms: formatMoney(final.total, offer.currency) }),
+    final_price: 'supplier_draft',
+    price_changed_by_supplier: {
+      list_price: listed,
+      price,
+      reason: 'туроператор пересчитал заявку с обязательными доплатами',
+      message:
+        'Цена изменилась по расчёту туроператора: назови клиенту новую цену price и причину, как при изменении цены на перепроверке; прежнюю цену больше не называй.',
+    },
+  };
+}
+
+/**
+ * The line of the note of a lead of the final price (stage 10, part 41): the draft's price and the
+ * list's total, or why the total is of the search (no answer in time — «расчёт поставщика не
+ * получен»); none while the setting is off.
+ */
+export function finalPriceNote(final: FinalPrice): string | undefined {
+  if (final.source === 'calc') {
+    return `Расчёт поставщика: ${formatMoney(final.total, final.currency)} (${final.total}), итог списка ${formatMoney(final.listTotal, final.currency)}`;
+  }
+  if (final.reason === undefined || final.reason === 'disabled') return undefined;
+  return `${FINAL_REASONS[final.reason]}: итог по цене поиска и обязательным доплатам`;
+}
+
+/** The New Year dinner in the words of «Сведения хода». */
+```
+
+#### Правка `apps/api/src/ai/list-charges.ts`
+
+Было:
+
+```ts
+import { toCents } from '../money/money.js';
+```
+
+Стало:
+
+```ts
+import { toCents } from '../money/money.js';
+import type { FinalPrice, FinalPriceReason } from '../search/final-price.js';
+```
+
+#### Правка `apps/api/src/ai/ai-leads.ts`
+
+Было:
+
+```ts
+  charges?: OfferCharges;
+}
+```
+
+Стало:
+
+```ts
+  charges?: OfferCharges;
+  /**
+   * The final price of the variant (stage 10, part 41: the draft of the supplier, or the search and
+   * the extras, and why): a line of the note; the draft's price is the total of the lead.
+   */
+  finalPrice?: FinalPrice;
+}
+```
+
+#### Правка `apps/api/src/ai/ai-leads.ts`
+
+Было:
+
+```ts
+import type { OfferCharges } from '../search/offer-charges.js';
+```
+
+Стало:
+
+```ts
+import type { FinalPrice } from '../search/final-price.js';
+import type { OfferCharges } from '../search/offer-charges.js';
+```
+
+#### Правка `apps/api/src/ai/ai-leads.ts`
+
+Было:
+
+```ts
+import { chargesNote, requiredSum } from './list-charges.js';
+```
+
+Стало:
+
+```ts
+import { chargesNote, finalPriceNote, requiredSum } from './list-charges.js';
+```
+
+#### Правка `apps/api/src/ai/ai-leads.ts`
+
+Было:
+
+```ts
+      const lines = [
+        assumed.length === 0 ? undefined : assumedAgesNote(assumed),
+        rooms,
+        charged,
+      ].filter((line): line is string => line !== undefined);
+```
+
+Стало:
+
+```ts
+      const lines = [
+        assumed.length === 0 ? undefined : assumedAgesNote(assumed),
+        rooms,
+        charged,
+        request.finalPrice === undefined ? undefined : finalPriceNote(request.finalPrice),
+      ].filter((line): line is string => line !== undefined);
+```
+
+#### Правка `apps/api/src/ai/ai-leads.ts`
+
+Было:
+
+```ts
+      const outcome =
+        stored.kind === 'created' && extra > 0
+          ? { ...stored, total: toCents(stored.price + extra) }
+          : stored;
+```
+
+Стало:
+
+```ts
+      // The draft of the supplier, when it priced every room, is the total (stage 10, part 41).
+      const drafted = request.finalPrice?.source === 'calc' ? request.finalPrice.total : undefined;
+      const outcome =
+        stored.kind === 'created' && (drafted !== undefined || extra > 0)
+          ? { ...stored, total: drafted ?? toCents(stored.price + extra) }
+          : stored;
+```
+
+#### Правка `apps/api/src/ai/test-chat/test-chat-tools.ts`
+
+Было:
+
+```ts
+  priority: NonNullable<ToolArgs[14]>;
+}
+```
+
+Стало:
+
+```ts
+  priority: NonNullable<ToolArgs[14]>;
+  /** The final price by the draft of a claim (stage 10, part 41). */
+  finalPrice: NonNullable<ToolArgs[15]>;
+}
+```
+
+#### Правка `apps/api/src/ai/test-chat/test-chat-tools.ts`
+
+Было:
+
+```ts
+    deps.contents,
+    deps.priority,
+  );
+}
+```
+
+Стало:
+
+```ts
+    deps.contents,
+    deps.priority,
+    deps.finalPrice,
+  );
+}
+```
+
+#### Правка `apps/api/src/ai/test-chat/test-chat-runner.ts`
+
+Было:
+
+```ts
+import { NO_OFFER_CONTENTS, OfferContents } from '../../search/offer-contents.js';
+```
+
+Стало:
+
+```ts
+import { NO_FINAL_PRICE, OfferFinalPrice } from '../../search/final-price.js';
+import { NO_OFFER_CONTENTS, OfferContents } from '../../search/offer-contents.js';
+```
+
+#### Правка `apps/api/src/ai/test-chat/test-chat-runner.ts`
+
+Было:
+
+```ts
+    private readonly priority: TurnToolDeps['priority'] = NO_PRIORITY_HOTELS,
+  ) {}
+```
+
+Стало:
+
+```ts
+    private readonly priority: TurnToolDeps['priority'] = NO_PRIORITY_HOTELS,
+    /** The final price by the draft of a claim (stage 10, part 41): the worker's own. */
+    @Inject(OfferFinalPrice)
+    private readonly finalPrice: TurnToolDeps['finalPrice'] = NO_FINAL_PRICE,
+  ) {}
+```
+
+#### Правка `apps/api/src/ai/test-chat/test-chat-runner.ts`
+
+Было:
+
+```ts
+        priority: this.priority,
+      },
+```
+
+Стало:
+
+```ts
+        priority: this.priority,
+        finalPrice: this.finalPrice,
+      },
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+import { offerCharges, type OfferCharges, storedCharges } from '../search/offer-charges.js';
+```
+
+Стало:
+
+```ts
+import { NO_FINAL_PRICE, OfferFinalPrice } from '../search/final-price.js';
+import { offerCharges, type OfferCharges, storedCharges } from '../search/offer-charges.js';
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+import { chargesForAi } from './list-charges.js';
+```
+
+Стало:
+
+```ts
+import { chargesForAi, finalForAi } from './list-charges.js';
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+    @Inject(PriorityHotels)
+    private readonly priority: Pick<PriorityHotels, 'noteFor'> = NO_PRIORITY_HOTELS,
+  ) {
+```
+
+Стало:
+
+```ts
+    @Inject(PriorityHotels)
+    private readonly priority: Pick<PriorityHotels, 'noteFor'> = NO_PRIORITY_HOTELS,
+    // The final price by the draft of a claim (stage 10, part 41); none — the list's total.
+    @Inject(OfferFinalPrice)
+    private readonly finalPrice: Pick<OfferFinalPrice, 'forOffer'> = NO_FINAL_PRICE,
+  ) {
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+        // The required extras of every room and the total (stage 10, part 41).
+        const charges = await this.#detailsCharges(offer, contents);
+```
+
+Стало:
+
+```ts
+        // The required extras of every room and the total (stage 10, part 41); the final price —
+        // the draft of the supplier, else the search and the extras.
+        const charges = await this.#detailsCharges(offer, contents);
+        const final = await this.finalPrice.forOffer(offer, charges);
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+            // The total with the required extras of every room, the extras, the optional ones
+            // apart, the New Year dinner (stage 10, part 41) — over the price of the tour above.
+            ...chargesForAi(offer, charges),
+```
+
+Стало:
+
+```ts
+            // The total with the required extras of every room, the extras, the optional ones
+            // apart, the New Year dinner (stage 10, part 41) — over the price of the tour above;
+            // the draft of the supplier over it, when it priced another one.
+            ...chargesForAi(offer, charges),
+            ...finalForAi(offer, final),
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+        const charges = shown === undefined ? undefined : await this.#leadCharges(shown);
+```
+
+Стало:
+
+```ts
+        const charges = shown === undefined ? undefined : await this.#leadCharges(shown);
+        // The final price of the lead (stage 10, part 41): the draft of the supplier, or why not.
+        const finalPrice =
+          shown === undefined || charges === undefined
+            ? undefined
+            : await this.finalPrice.forOffer(shown, charges);
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+          ...(charges === undefined ? {} : { charges }),
+        });
+```
+
+Стало:
+
+```ts
+          ...(charges === undefined ? {} : { charges }),
+          ...(finalPrice === undefined ? {} : { finalPrice }),
+        });
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+new_year_dinner — как в правилах о доплатах.
+```
+
+Стало:
+
+```ts
+new_year_dinner — как в правилах о доплатах. final_price: supplier_draft — цену посчитал туроператор расчётом заявки, search_and_extras — цена поиска и обязательные доплаты; price_changed_by_supplier — туроператор пересчитал цену: назови новую price и причину, как при изменении цены на перепроверке.
+```
+
+Применение: `node $T/apply-step.mjs $P 6 3 .`, затем `node $T/apply-edits.mjs $P 6 . 3`.
+
+- [ ] **Step 4: Тесты проходят, типы**
+
+```bash
+pnpm --filter @amin/contracts exec tsc --noEmit -p tsconfig.json && pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && pnpm --filter @amin/admin exec tsc --noEmit -p tsconfig.json && echo types-ok
+pnpm exec vitest run packages/contracts/src/settings.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4
+for f in src/search/final-price src/ai/ai-charges-tool src/ai/list-charges src/ai/ai-offer-details-tool src/ai/ai-lead-ages src/ai/ai-lead-phone src/ai/test-chat/test-chat-tools src/settings/settings.service src/settings/setting-text; do echo "== $f"; pnpm exec vitest run apps/api/$f.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4; done
+pnpm exec vitest run apps/admin/src/pages/settings-page.spec.tsx 2>&1 | grep -E "Tests |FAIL" | head -4
+for f in ai-leads settings-api settings-service test-chat-runner; do echo "== $f"; pnpm exec vitest run apps/api/test/$f.int-spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4; done
+```
+
+Expected: `types-ok`; все проходят.
+
+- [ ] **Step 5: Линтер, prettier, коммит**
+
+```bash
+(git diff --name-only HEAD -- '*.ts' '*.tsx'; git ls-files --others --exclude-standard -- '*.ts' '*.tsx') | xargs pnpm exec eslint && echo eslint-ok
+(git diff --name-only HEAD -- '*.ts' '*.tsx'; git ls-files --others --exclude-standard -- '*.ts' '*.tsx') | xargs pnpm exec prettier --check
+git add -A apps packages docs
+git commit -m "feat(ai): the final price of a variant chosen by the draft of a claim of the supplier, taken only on a block flight in the currency of the price, else the search and the required extras; the setting search.bookingCalc; the lead tells the manager «расчёт поставщика не получен»
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+Expected: `eslint-ok`; prettier — чисто.
+
+---
+

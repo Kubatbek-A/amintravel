@@ -1,4 +1,5 @@
 import { toCents } from '../money/money.js';
+import type { FinalPrice, FinalPriceReason } from '../search/final-price.js';
 import type { Charge, DinnerState, OfferCharges } from '../search/offer-charges.js';
 import { kgsPriceOf } from '../search/search-results.js';
 import { formatKgs, formatMoney, plain, supplierCase } from './ai-format.js';
@@ -112,6 +113,60 @@ export function chargesForAi(
         }),
     ...(charges.dinner === null ? {} : { new_year_dinner: charges.dinner }),
   };
+}
+
+/** The words of the reason of a price not of the draft, for the manager (stage 10, part 41). */
+const FINAL_REASONS: Readonly<Record<Exclude<FinalPriceReason, 'disabled'>, string>> = {
+  failed: 'Расчёт поставщика не получен',
+  gds: 'Расчёт поставщика без перелёта (рейс GDS)',
+  off: 'Расчёт поставщика недоступен (бронирование через API у него не включено)',
+  other_currency: 'Расчёт поставщика в другой валюте',
+};
+
+/**
+ * What the model reads of the final price (stage 10, part 41): `final_price` — `supplier_draft`
+ * (the supplier priced the draft of the claim) or `search_and_extras`; a draft whose price, in
+ * whole units, is not the price of the list — `price` the new one and `price_changed_by_supplier`
+ * (was, is, why), told as a price changed at a recheck. Rooms alike — of one room.
+ */
+export function finalForAi(
+  offer: { currency: string; fxRate: number | null; raw: unknown },
+  final: FinalPrice,
+): Record<string, unknown> {
+  const same = sameRoomsOf(offer.raw);
+  const one = (amount: number): number =>
+    same === undefined ? amount : perRoom(amount, same.count);
+  const price = formatMoney(one(final.total), offer.currency);
+  const listed = formatMoney(one(final.listTotal), offer.currency);
+  if (final.source !== 'calc' || price === listed) {
+    return { final_price: final.source === 'calc' ? 'supplier_draft' : 'search_and_extras' };
+  }
+  return {
+    price,
+    price_kgs: offer.fxRate === null ? null : formatKgs(kgsPriceOf(one(final.total), offer.fxRate)),
+    ...(same === undefined ? {} : { total_all_rooms: formatMoney(final.total, offer.currency) }),
+    final_price: 'supplier_draft',
+    price_changed_by_supplier: {
+      list_price: listed,
+      price,
+      reason: 'туроператор пересчитал заявку с обязательными доплатами',
+      message:
+        'Цена изменилась по расчёту туроператора: назови клиенту новую цену price и причину, как при изменении цены на перепроверке; прежнюю цену больше не называй.',
+    },
+  };
+}
+
+/**
+ * The line of the note of a lead of the final price (stage 10, part 41): the draft's price and the
+ * list's total, or why the total is of the search (no answer in time — «расчёт поставщика не
+ * получен»); none while the setting is off.
+ */
+export function finalPriceNote(final: FinalPrice): string | undefined {
+  if (final.source === 'calc') {
+    return `Расчёт поставщика: ${formatMoney(final.total, final.currency)} (${final.total}), итог списка ${formatMoney(final.listTotal, final.currency)}`;
+  }
+  if (final.reason === undefined || final.reason === 'disabled') return undefined;
+  return `${FINAL_REASONS[final.reason]}: итог по цене поиска и обязательным доплатам`;
 }
 
 /** The New Year dinner in the words of «Сведения хода». */

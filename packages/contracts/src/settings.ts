@@ -619,6 +619,13 @@ export const SETTINGS = {
    */
   'search.supplierHedgeSeconds': integerSetting('search', { min: 0, max: 60, unit: 'seconds' }, 7),
   /**
+   * The final price of a variant the customer chose by the price of a draft of a claim of the
+   * supplier (stage 10, part 41: SAMO's `Booking_Init`, `Booking_GetClaimInfo`, `Booking_CalcClaim`
+   * — nothing is booked): on — asked in the details of a variant and at the lead; off — the price
+   * of the search and the required extras, as for a supplier without it.
+   */
+  'search.bookingCalc': switchSetting('search', true),
+  /**
    * Requests to one supplier at a time, per process (web and worker each). Stage 10, part 31: 8 —
    * the AI's search asks a request a day of departure (`search.windowDays`); 31 of them at Kompas,
    * 8 at a time, took 9.9 s on 2026-11-25 (2 at a time would take about 32 s).
