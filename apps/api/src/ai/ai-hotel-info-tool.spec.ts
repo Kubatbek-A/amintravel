@@ -29,8 +29,10 @@ const FOUND: HotelInfo = {
   notes: 'Есть депозит',
 };
 
-function toolsWith(info: HotelInfo) {
-  const hotels: Pick<HotelDetails, 'forOffer'> = { forOffer: () => Promise.resolve(info) };
+function toolsWith(info: HotelInfo | (() => HotelInfo)) {
+  const hotels: Pick<HotelDetails, 'forOffer'> = {
+    forOffer: () => Promise.resolve(typeof info === 'function' ? info() : info),
+  };
   return new AiTools(
     { search: unused },
     { options: unused },
@@ -75,13 +77,31 @@ describe('the tool get_hotel_info (stage 6, part 5l)', () => {
   });
 
   it('says no_info when nothing is known, and unknown_offer for a number not shown', async () => {
-    for (const status of ['none', 'off', 'unavailable'] as const) {
+    for (const status of ['none', 'off'] as const) {
       const result = await info(toolsWith({ status }));
       expect(result.output).toMatchObject({ status: 'no_info' });
       expect(result.output['message']).toContain('search_knowledge_base');
     }
     const unknown = await info(toolsWith(FOUND), '№9');
     expect(unknown.error).toBe('unknown_offer');
+  });
+
+  it('waits once more for a text still being read, and says it is loading, not that there is none (stage 10, part 40)', async () => {
+    // Radisson Kata, 30.11: «no_info» at 15:36, the text at 15:42.
+    let asked = 0;
+    const late = await info(
+      toolsWith(() => {
+        asked += 1;
+        return asked === 1 ? { status: 'unavailable' } : FOUND;
+      }),
+    );
+    expect(asked).toBe(2);
+    expect(late.output).toMatchObject({ status: 'found', hotel: 'Sunny Bay Resort' });
+
+    const still = await info(toolsWith({ status: 'unavailable' }));
+    expect(still.output).toMatchObject({ status: 'loading' });
+    expect(still.output['message']).toContain('не говори клиенту, что сведений нет');
+    expect(still.output['message']).toContain('note_for_manager');
   });
 
   it('comes last but find_hotel_tours of stage 9 (the cache of the prompt resets once each)', () => {

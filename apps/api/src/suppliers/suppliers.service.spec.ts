@@ -21,7 +21,11 @@ describe('supplierLimits', () => {
       timeoutMs: SETTINGS['search.supplierTimeoutSeconds'].default * 1_000,
       maxConcurrency: SETTINGS['search.supplierConcurrency'].default,
       maxResponseBytes: SETTINGS['search.supplierMaxResponseMebibytes'].default * 1_048_576,
+      hedgeMs: SETTINGS['search.supplierHedgeSeconds'].default * 1_000,
     });
+    // Stage 10, part 40: a request is not cut before the search's deadline, a repeat after 7 s.
+    expect(SAMO_TRANSPORT_DEFAULTS.timeoutMs).toBe(90_000);
+    expect(SAMO_TRANSPORT_DEFAULTS.hedgeMs).toBe(7_000);
   });
 
   it('turns the settings into the units of the transport', async () => {
@@ -30,9 +34,15 @@ describe('supplierLimits', () => {
         'search.supplierTimeoutSeconds': 40,
         'search.supplierConcurrency': 1,
         'search.supplierMaxResponseMebibytes': 4,
+        'search.supplierHedgeSeconds': 5,
       }),
     );
 
-    expect(limits).toEqual({ timeoutMs: 40_000, maxConcurrency: 1, maxResponseBytes: 4_194_304 });
+    expect(limits).toEqual({
+      timeoutMs: 40_000,
+      maxConcurrency: 1,
+      maxResponseBytes: 4_194_304,
+      hedgeMs: 5_000,
+    });
   });
 });

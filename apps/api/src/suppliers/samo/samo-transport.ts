@@ -3,6 +3,7 @@ import { SETTINGS } from '@amin/contracts';
 import type * as z from 'zod';
 import type { SupplierCredentials } from '../../config/config.js';
 import { ConcurrencyLimit } from '../concurrency-limit.js';
+import { countHedge } from '../request-tally.js';
 import {
   revealsSecret,
   sanitizeDetail,
@@ -31,7 +32,18 @@ export interface SamoTransportLimits {
   maxConcurrency: number;
   /** Longest answer read, in bytes; a longer one is cut off and fails. */
   maxResponseBytes: number;
+  /**
+   * A read whose answer has not begun this long is sent once more beside it (stage 10, part 40:
+   * SamoTransport.#send); 0 — never.
+   */
+  hedgeMs: number;
 }
+
+/**
+ * Methods never sent twice: they write at the supplier (SAMO's booking). Every other method the
+ * code calls reads (`SearchTour_*`, `Hotels_*`, `Permissions_*`).
+ */
+const NEVER_REPEATED = /^Booking_/;
 
 /** Bytes in a mebibyte, the unit of the answer-size setting. */
 export const MEBIBYTE = 1024 * 1024;
@@ -48,6 +60,7 @@ export const SAMO_TRANSPORT_DEFAULTS: Readonly<SamoTransportLimits> = Object.fre
   timeoutMs: SETTINGS['search.supplierTimeoutSeconds'].default * 1_000,
   maxConcurrency: SETTINGS['search.supplierConcurrency'].default,
   maxResponseBytes: SETTINGS['search.supplierMaxResponseMebibytes'].default * MEBIBYTE,
+  hedgeMs: SETTINGS['search.supplierHedgeSeconds'].default * 1_000,
 });
 
 /** Where the transport writes its one line per request. PinoLogger fits it. */
@@ -171,13 +184,24 @@ export class SamoTransport {
       this.#limit.setMax(limits.maxConcurrency);
       // Nobody waits while a slot is free: the call waits exactly when every slot is taken now.
       if (this.#limit.active >= this.#limit.max) queuedAt = performance.now();
-      const value = await this.#limit.run(() => {
-        sentAt = performance.now();
-        return this.#request(url, action, signal, limits.maxResponseBytes);
-      }, signal);
-      const parsed = schema.safeParse(value);
+      // A read only, and not one known to be slow (stage 10, part 40).
+      const hedgeMs =
+        options.minTimeoutMs === undefined && !NEVER_REPEATED.test(action) ? limits.hedgeMs : 0;
+      const got = await this.#send(url, action, signal, limits.maxResponseBytes, hedgeMs, () => {
+        sentAt ??= performance.now();
+      });
+      const parsed = schema.safeParse(got.value);
       if (!parsed.success) throw this.#unexpected(action, parsed.error);
-      this.#logger.debug({ ...fields(), outcome: 'ok' }, 'supplier request');
+      this.#logger.debug(
+        {
+          ...fields(),
+          outcome: 'ok',
+          // Sent once more (stage 10, part 40), and the answer taken that of the repeat.
+          ...(got.repeated ? { repeated: true } : {}),
+          ...(got.hedged ? { hedged: true } : {}),
+        },
+        'supplier request',
+      );
       return parsed.data;
     } catch (error) {
       if (options.signal?.aborted) {
@@ -246,11 +270,89 @@ export class SamoTransport {
     }
   }
 
+  /**
+   * The request in a slot of the limit. With `hedgeMs` (stage 10, part 40 — Crystal Bay, the live
+   * requests of 2026-12-01: about one request of prices in three gets no answer at all, not even its
+   * headers, while the same request sent again at once answers in 0.25–1.3 s; light requests and
+   * the connection are fine): a request whose answer has not begun within `hedgeMs` is sent once
+   * more beside it, in a slot of its own (it waits for one like any request), the first left
+   * running; the first answer that comes is taken and the other request cancelled. One failing —
+   * the other is waited for; both failing — the first one's failure. `onSent` — the first is sent.
+   */
+  #send(
+    url: string,
+    action: string,
+    signal: AbortSignal,
+    maxResponseBytes: number,
+    hedgeMs: number,
+    onSent: () => void,
+  ): Promise<{ value: unknown; repeated: boolean; hedged: boolean }> {
+    if (hedgeMs <= 0) {
+      return this.#limit
+        .run(() => {
+          onSent();
+          return this.#request(url, action, signal, maxResponseBytes);
+        }, signal)
+        .then((value) => ({ value, repeated: false, hedged: false }));
+    }
+    return new Promise((resolve, reject) => {
+      const own = { first: new AbortController(), repeat: new AbortController() };
+      let settled = false;
+      let repeated = false;
+      let running = 1;
+      let timer: NodeJS.Timeout | undefined;
+      // The failures are the transport's own (SupplierError) or a signal's reason.
+      const failures: { first?: Error; repeat?: Error } = {};
+      const attempt = (which: 'first' | 'repeat'): void => {
+        const attemptSignal = AbortSignal.any([signal, own[which].signal]);
+        this.#limit
+          .run(() => {
+            if (which === 'first') {
+              onSent();
+              timer = setTimeout(repeat, hedgeMs);
+            }
+            return this.#request(url, action, attemptSignal, maxResponseBytes, () => {
+              // The answer of the first has begun: no repeat for a body that is only slow.
+              if (which === 'first') clearTimeout(timer);
+            });
+          }, attemptSignal)
+          .then(
+            (value) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              own[which === 'first' ? 'repeat' : 'first'].abort();
+              if (which === 'repeat') countHedge(true);
+              resolve({ value, repeated, hedged: which === 'repeat' });
+            },
+            (error: unknown) => {
+              if (settled) return;
+              failures[which] = error as Error;
+              running -= 1;
+              if (which === 'first') clearTimeout(timer);
+              if (running > 0) return;
+              settled = true;
+              reject(failures.first ?? failures.repeat ?? new Error('no answer'));
+            },
+          );
+      };
+      const repeat = (): void => {
+        if (settled || signal.aborted) return;
+        repeated = true;
+        running += 1;
+        countHedge(false);
+        attempt('repeat');
+      };
+      attempt('first');
+    });
+  }
+
   async #request(
     url: string,
     action: string,
     signal: AbortSignal,
     maxResponseBytes: number,
+    onHeaders?: () => void,
   ): Promise<unknown> {
     const response = await fetch(url, {
       headers: { accept: 'application/json' },
@@ -258,6 +360,7 @@ export class SamoTransport {
       redirect: 'manual',
       signal,
     });
+    onHeaders?.();
     const status = response.status;
     if (status >= 300 && status < 400) {
       await response.body?.cancel();

@@ -139,7 +139,7 @@ describe('the «Настройки» section', () => {
     const timeout = await waitFor(() => settingRow('Поиск', 'Время на запрос к поставщику'));
     expect(within(timeout).getByText('20 с')).toBeInTheDocument();
     // The default is in the tip of the value, not in a column of its own.
-    expect(within(timeout).getByTitle('По умолчанию: 15 с')).toBeInTheDocument();
+    expect(within(timeout).getByTitle('По умолчанию: 90 с')).toBeInTheDocument();
     expect(within(timeout).getByText('Изменена')).toBeInTheDocument();
     const concurrency = settingRow('Поиск', 'Одновременных запросов к поставщику');
     expect(within(concurrency).getAllByText('8')).toHaveLength(1);

@@ -28,10 +28,12 @@ export const TYPING_REFRESH_MS = 20_000;
 /** The longest one call of the chat's presence may take: a courtesy, the turn does not wait for it. */
 const PRESENCE_TIMEOUT_MS = 5_000;
 /**
- * The longest a turn may run: within the five minutes of the job (`expireInSeconds` of ai.reply).
- * The worst pass is 12 requests to the model of 25 s each and searches of 30 s; a longer one fails.
+ * The longest a turn may run: within the ten minutes of the job (`expireInSeconds` of ai.reply,
+ * AI_TURN_EXPIRE_SECONDS). Stage 10, part 40: a search waits for its suppliers 90 s
+ * (`search.deadlineSeconds`), a company in two rooms is two searches one after another (3 minutes),
+ * and the model's steps come on top; a longer turn fails.
  */
-export const TURN_DEADLINE_MS = 4 * 60_000;
+export const TURN_DEADLINE_MS = 8 * 60_000;
 /** A failed turn is tried once more this much later (spec, section 10: «1 повтор»). */
 export const AI_RETRY_DELAY_MS = 10_000;
 /** A turn the worker's stop interrupted is due again this much later: the worker of the next release. */

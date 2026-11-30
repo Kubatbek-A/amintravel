@@ -30,10 +30,10 @@ import { testChatTools, type TurnSearch, type TurnToolDeps } from './test-chat-t
 import { TestChatWorld } from './test-chat-world.js';
 
 /**
- * The longest a turn of the test may run: within the five minutes of the job (`expireInSeconds` of
- * ai.test-turn), as a customer's turn (TURN_DEADLINE_MS of AiReplies).
+ * The longest a turn of the test may run: within the ten minutes of the job (`expireInSeconds` of
+ * ai.test-turn), as a customer's turn (TURN_DEADLINE_MS of AiReplies; stage 10, part 40).
  */
-export const TEST_CHAT_DEADLINE_MS = 4 * 60_000;
+export const TEST_CHAT_DEADLINE_MS = 8 * 60_000;
 /** The longest error code `ai_test_turns` keeps (its check). */
 const TEST_CHAT_ERROR_MAX = 100;
 

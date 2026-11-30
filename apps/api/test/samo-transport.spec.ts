@@ -9,6 +9,7 @@ import {
   type SupplierLogger,
 } from '../src/suppliers/samo/samo-transport.js';
 import { UNDOCUMENTED_AUTH_TEXT } from '../src/suppliers/samo/samo-errors.js';
+import { type RequestTally, tallyRequests } from '../src/suppliers/request-tally.js';
 import { SupplierError } from '../src/suppliers/supplier-error.js';
 import { FakeSamoServer } from './support/fake-samo-server.js';
 
@@ -96,9 +97,148 @@ describe('SamoTransport against the fake SAMO server', () => {
 
   it('starts from the defaults of the stage plan', () => {
     expect(SAMO_TRANSPORT_DEFAULTS).toEqual({
-      timeoutMs: 15_000,
+      timeoutMs: 90_000,
       maxConcurrency: 8,
       maxResponseBytes: 32 * 1024 * 1024,
+      hedgeMs: 7_000,
+    });
+  });
+
+  describe('a read not answered in time, sent once more (stage 10, part 40)', () => {
+    /** The answer of each request of the method in turn; the last one for the rest. */
+    const inTurn = (...replies: Parameters<FakeSamoServer['reply']>[1][]) => {
+      let at = 0;
+      return () => {
+        const reply = replies[Math.min(at, replies.length - 1)]!;
+        at += 1;
+        return typeof reply === 'function' ? reply({}) : reply;
+      };
+    };
+    const tally = (): RequestTally => ({ hedges: 0, hedgesAnswered: 0 });
+
+    it('takes the answer of the repeat when the first one stays silent, and cancels the first', async () => {
+      fake.reply(
+        'SearchTour_PRICES',
+        inTurn(
+          { delayMs: 3_000, json: { SearchTour_PRICES: { from: 'first' } } },
+          { json: { SearchTour_PRICES: { from: 'repeat' } } },
+        ),
+      );
+      const counted = tally();
+      const started = performance.now();
+
+      const value = await tallyRequests(counted, () =>
+        transport({ hedgeMs: 200 }).call('SearchTour_PRICES', z.unknown()),
+      );
+
+      expect(value).toEqual({ from: 'repeat' });
+      expect(performance.now() - started).toBeLessThan(1_500);
+      expect(fake.requests).toHaveLength(2);
+      expect(await eventually(() => fake.requests[0]!.closed, 1_000)).toBe(true);
+      expect(fake.requests[0]!.finished).toBe(false);
+      expect(counted).toEqual({ hedges: 1, hedgesAnswered: 1 });
+      expect(logger.lines).toHaveLength(1);
+      expect(logger.lines[0]).toMatchObject({
+        level: 'debug',
+        message: 'supplier request',
+        fields: { outcome: 'ok', repeated: true, hedged: true },
+      });
+    });
+
+    it('takes the first answer when it comes while the repeat waits, and cancels the repeat', async () => {
+      fake.reply(
+        'SearchTour_PRICES',
+        inTurn(
+          { delayMs: 400, json: { SearchTour_PRICES: { from: 'first' } } },
+          { delayMs: 3_000, json: { SearchTour_PRICES: { from: 'repeat' } } },
+        ),
+      );
+      const counted = tally();
+
+      const value = await tallyRequests(counted, () =>
+        transport({ hedgeMs: 100 }).call('SearchTour_PRICES', z.unknown()),
+      );
+
+      expect(value).toEqual({ from: 'first' });
+      expect(fake.requests).toHaveLength(2);
+      expect(await eventually(() => fake.requests[1]!.closed, 1_000)).toBe(true);
+      expect(counted).toEqual({ hedges: 1, hedgesAnswered: 0 });
+      expect(logger.lines[0]!.fields).toMatchObject({ outcome: 'ok', repeated: true });
+      expect(logger.lines[0]!.fields).not.toHaveProperty('hedged');
+    });
+
+    it('sends no repeat when the answer begins in time, for a call of a least time of its own, or with the repeat off', async () => {
+      fake.reply('SearchTour_PRICES', { delayMs: 300, json: { SearchTour_PRICES: [] } });
+      const counted = tally();
+
+      await tallyRequests(counted, async () => {
+        await transport({ hedgeMs: 1_000 }).call('SearchTour_PRICES', z.unknown());
+        await transport({ hedgeMs: 100 }).call(
+          'SearchTour_PRICES',
+          z.unknown(),
+          {},
+          { minTimeoutMs: 2_000 },
+        );
+        await transport({ hedgeMs: 0 }).call('SearchTour_PRICES', z.unknown());
+      });
+
+      expect(fake.requests).toHaveLength(3);
+      expect(counted).toEqual({ hedges: 0, hedgesAnswered: 0 });
+      expect(logger.lines.every((line) => line.fields.repeated === undefined)).toBe(true);
+    });
+
+    it('sends no repeat of a booking, nor of an answer whose body is slow once it began', async () => {
+      fake.reply('Booking_Init', { delayMs: 300, json: { Booking_Init: {} } });
+      fake.reply('SearchTour_HOTELS', {
+        raw: JSON.stringify({ SearchTour_HOTELS: [] }),
+        contentType: 'application/json',
+        chunkBytes: 4,
+        chunkDelayMs: 40,
+      });
+
+      await transport({ hedgeMs: 100 }).call('Booking_Init', z.unknown());
+      await transport({ hedgeMs: 100 }).call('SearchTour_HOTELS', z.unknown());
+
+      expect(fake.requests.map((request) => request.action)).toEqual([
+        'Booking_Init',
+        'SearchTour_HOTELS',
+      ]);
+    });
+
+    it('waits for the other one when one fails, and fails with the first one’s failure when both do', async () => {
+      fake.reply(
+        'SearchTour_PRICES',
+        inTurn(
+          { delayMs: 400, samoError: 5000001, message: 'first failed' },
+          { samoError: 5000001, message: 'repeat failed' },
+        ),
+      );
+
+      const error = await supplierError(
+        transport({ hedgeMs: 100 }).call('SearchTour_PRICES', z.unknown()),
+      );
+
+      expect(fake.requests).toHaveLength(2);
+      expect(error.detail).toBe('first failed');
+    });
+
+    it('takes a place of the limit for the repeat: none free — the repeat waits, the first answer is taken', async () => {
+      fake.reply(
+        'SearchTour_PRICES',
+        inTurn(
+          { delayMs: 500, json: { SearchTour_PRICES: { from: 'first' } } },
+          { json: { SearchTour_PRICES: { from: 'repeat' } } },
+        ),
+      );
+
+      const value = await transport({ hedgeMs: 100, maxConcurrency: 1 }).call(
+        'SearchTour_PRICES',
+        z.unknown(),
+      );
+
+      expect(value).toEqual({ from: 'first' });
+      expect(fake.requests).toHaveLength(1);
+      expect(fake.maxInFlight).toBe(1);
     });
   });
 

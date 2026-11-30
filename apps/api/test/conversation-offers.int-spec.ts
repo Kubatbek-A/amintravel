@@ -6,7 +6,14 @@ import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vi
 import { ConversationOffers } from '../src/ai/conversation-offers.js';
 import { loadConfig } from '../src/config/config.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
-import { conversations, customers, offers, searches, suppliers } from '../src/db/schema.js';
+import {
+  conversations,
+  customers,
+  messages,
+  offers,
+  searches,
+  suppliers,
+} from '../src/db/schema.js';
 
 const runId = randomBytes(3).toString('hex');
 const HASH_PREFIX = `test-conversation-offers-${runId}-`;
@@ -239,5 +246,43 @@ describe('the numbers of the offers a conversation was shown', () => {
 
     expect(numbers.get(fresh.offerIds[0]!)).toBe(2);
     expect(await store.find(conversationId, 'T3')).toBeUndefined();
+  });
+
+  it('gives the parts of the list the conversation got last: of the latest reply with one, not failed (stage 10, part 40)', async () => {
+    const conversationId = await newConversation();
+    expect(await store.sentList(conversationId)).toBeNull();
+    let minute = 0;
+    const message = async (text: string, extra: Partial<typeof messages.$inferInsert> = {}) => {
+      minute += 1;
+      const [row] = await db
+        .insert(messages)
+        .values({
+          conversationId,
+          channel: 'whatsapp',
+          direction: 'out',
+          author: 'ai',
+          type: 'text',
+          text,
+          status: 'sent',
+          occurredAt: new Date(Date.UTC(2026, 10, 30, 10, minute)),
+          ...extra,
+        })
+        .returning({ id: messages.id });
+      return row!.id;
+    };
+    const first = await message('Вот варианты.');
+    await message('№1 Old', { partOf: first });
+    const second = await message('Вот новые.');
+    await message('№1 New, part 1', { partOf: second });
+    await message('№2 New, part 2', { partOf: second });
+    // A reply without a list after them, and the photo of a reply: no list.
+    const third = await message('Расскажу подробнее.');
+    await message('', { partOf: third, type: 'image' });
+    expect(await store.sentList(conversationId)).toEqual(['№1 New, part 1', '№2 New, part 2']);
+
+    // A list that failed to go: the one before it.
+    const fourth = await message('Ещё варианты.');
+    await message('№1 Failed', { partOf: fourth, status: 'failed' });
+    expect(await store.sentList(conversationId)).toEqual(['№1 New, part 1', '№2 New, part 2']);
   });
 });

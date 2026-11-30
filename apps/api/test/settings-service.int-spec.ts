@@ -39,7 +39,7 @@ describe('SettingsService in the web process', () => {
     await db.update(settings).set({ value: 7 }).where(eq(settings.key, 'search.offersForAi'));
 
     expect(await service.get('search.offersForAi')).toBe(5);
-    expect(await service.get('search.supplierTimeoutSeconds')).toBe(15);
+    expect(await service.get('search.supplierTimeoutSeconds')).toBe(90);
   });
 
   it('gives the default for a stored value that does not pass, logging it once', async () => {

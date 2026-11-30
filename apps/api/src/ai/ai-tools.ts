@@ -105,6 +105,7 @@ import {
   type AiCandidates,
   type AiDirection,
   type AiSearchResponse,
+  type AgencyHotel,
   type AiSearchResults,
   type BeforeNewYear,
   type CandidateOffer,
@@ -156,6 +157,7 @@ import {
 } from './offer-list.js';
 import { PromptsStore } from './prompts-store.js';
 import {
+  combineHotelRooms,
   combineRooms,
   distinctParties,
   partyKey,
@@ -218,6 +220,11 @@ export const HOTEL_AMENITIES_FULL_FOR_AI = 1_500;
 const OFFER_NOTE_FOR_AI = 300;
 /** How long `get_hotel_info` waits for the page of a hotel (a page takes up to 15 s + the pause). */
 const HOTEL_INFO_WAIT_MS = 10_000;
+/**
+ * How long `get_hotel_info` waits once more for a page still being read (stage 10, part 40 — the
+ * Radisson of 30.11: «no_info» at 15:36, the text at 15:42): the reading goes on meanwhile.
+ */
+const HOTEL_INFO_RETRY_MS = 15_000;
 /**
  * The supplier's own marks among the features of a hotel (Crystal Bay's group «Вид», 2026-10-16):
  * «Гарантия» — the operator's guaranteed places, «Рекомендуем» — its advertising. They are not
@@ -304,6 +311,7 @@ export const AI_SEARCH_METHODS = [
   'emptyLook',
   'nearDates',
   'searchOffers',
+  'agencyHotels',
 ] as const satisfies readonly (keyof SearchService)[];
 export type AiSearchMethod = (typeof AI_SEARCH_METHODS)[number];
 
@@ -670,11 +678,31 @@ const HotelToursInput = z.object({
   ),
   nights_from: z.int().min(1).max(SEARCH_MAX_NIGHTS),
   nights_to: z.int().min(1).max(SEARCH_MAX_NIGHTS),
-  adults: z.int().min(1).max(SEARCH_MAX_ADULTS),
-  children_ages: z.array(z.int().min(0).max(SEARCH_MAX_CHILD_AGE)).max(SEARCH_MAX_CHILDREN),
+  // The whole company (stage 10, part 40): a room's limits are of each room of `rooms`.
+  adults: z
+    .int()
+    .min(1)
+    .max(SEARCH_MAX_ADULTS * ROOMS_MAX),
+  children_ages: z
+    .array(z.int().min(0).max(SEARCH_MAX_CHILD_AGE))
+    .max(SEARCH_MAX_CHILDREN * ROOMS_MAX),
   // Stage 10, part 34c: last, the cache of the prompt resets once; late fields (lateFields).
   charter_only: HotelCharterOnly,
   airline: HotelAirline,
+  // Stage 10, part 40: a late field too.
+  rooms: z
+    .array(
+      z.object({
+        adults: z.int().min(1).max(SEARCH_MAX_ADULTS),
+        children_ages: z.array(z.int().min(0).max(SEARCH_MAX_CHILD_AGE)).max(SEARCH_MAX_CHILDREN),
+      }),
+    )
+    .min(ROOMS_MIN)
+    .max(ROOMS_MAX)
+    .nullable()
+    .describe(
+      'Компания в разных номерах, как в search_tours: кто в каком номере, все вместе — весь состав (adults, children_ages); один номер — null',
+    ),
 });
 
 /**
@@ -1054,8 +1082,11 @@ const LEAD_CANCELLED =
   'Заявку на это предложение менеджер раньше отменил. Скажи клиенту, что менеджер свяжется с ним здесь и всё уточнит.';
 const PRICE_CHANGED =
   'Цена у поставщика изменилась, заявки нет. Назови клиенту новую цену и спроси, согласен ли он; если согласится — вызови create_lead снова с accepted_price, равным new_price.';
-/** After this long (ms) from the first search of the rooms none is begun: the turn's limit is 240 s. */
-const ROOMS_SEARCH_LIMIT_MS = 150_000;
+/**
+ * After this long (ms) from the first search of the rooms none is begun (stage 10, part 40: the
+ * searches of 90 s each — three rooms begin, a fifth does not; the turn's limit is 480 s).
+ */
+const ROOMS_SEARCH_LIMIT_MS = 300_000;
 const PRICE_NOT_ANSWERED =
   'Клиент ещё не ответил на новую цену. Назови её клиенту и спроси, согласен ли он; create_lead с accepted_price — только после его ответа.';
 /** The number of a label of the model's own (`№3`) — what it will see the offer under. */
@@ -1090,6 +1121,9 @@ const NO_ROOM_PHOTOS =
 const NO_PHOTOS_OF_ROOM =
   'Фото нет ни этого номера, ни отеля: сведений об отеле нет. Ссылка на отель, если она есть, уже стоит в списке клиента под этим вариантом; get_offer_details ради неё не нужен.';
 /** What the model is told when nothing is known of a hotel beyond the offer (stage 6, part 5l). */
+/** The text of a hotel not read yet, nor after the wait once more (stage 10, part 40). */
+const HOTEL_LOADING =
+  'Сведения об этом отеле у туроператора ещё загружаются или сейчас не получены — это не значит, что их нет: не говори клиенту, что сведений нет или что этого «нет в данных». Ответь по get_offer_details, если он закрывает вопрос; если нет — скажи, что уточнишь этот пункт, и вызови get_hotel_info ещё раз в следующем ответе; не получится и тогда — пункт уточнит менеджер (note_for_manager).';
 const HOTEL_NO_INFO =
   'Других сведений об этом отеле нет. Отвечай по ответу get_offer_details; если вопроса он не закрывает — проверь search_knowledge_base, а если и там нет ответа — скажи об этом коротко, скажи, что этот пункт уточнит менеджер, оставь пометку note_for_manager и продолжай: диалог из-за этого не передавай.';
 /** A text of a hotel for the model: one line, cut to `max`; null when there is none. */
@@ -1435,6 +1469,12 @@ function sameList(before: readonly ShownOffer[], after: readonly ShownOffer[]): 
   return before.length === after.length && lines(before) === lines(after);
 }
 
+/** Whether the list `list` is, part by part, the one the customer got (`sent`, stage 10, part 40). */
+function sameParts(sent: readonly string[], list: ReplyList): boolean {
+  const parts = list.parts ?? [list.text];
+  return sent.length === parts.length && sent.every((text, at) => text === parts[at]);
+}
+
 /**
  * Whether every offer of a new list was in the list before (stage 10, part 34c — the dialogue of
  * 26.11: the Air Astana asked were №4 and №5 of the first list): the same supplier, hotel, date,
@@ -1462,6 +1502,21 @@ const HOTEL_OTHER_DATES =
   'На даты клиента этого отеля в продаже нет — найдены ближайшие даты. Скажи это одной строкой («На ваши даты мест нет, ближайшие даты - …»), назови ближайшие даты из списка и спроси, подходит ли одна из них. Другие отели сейчас не предлагай и search_tours не вызывай: клиент спрашивал этот отель.';
 const HOTEL_NOTHING =
   'Этого отеля нет в продаже на даты клиента и на месяц до и после. Скажи это одной строкой и предложи одно из двух: другие даты (спроси какие) или похожий отель того же курорта и уровня — search_tours вызывай только после согласия клиента на похожие отели.';
+/**
+ * Nothing of the hotel for a party of ONE_ROOM_PARTY_FROM and more in one room (stage 10, part 40
+ * — the task of 30.11, point 2: three adults and three children as one room, «nothing found», the
+ * bot said the hotel was not on sale; for two it was): the rooms, not «нет в продаже».
+ */
+const HOTEL_NOTHING_ONE_ROOM =
+  'На этот состав в одном номере (party_in_one_room — сколько человек) этого отеля нет ни на даты клиента, ни на месяц до и после. Не говори, что отеля нет или что он не продаётся: скажи, что на такой состав в одном номере вариантов нет, и предложи разместиться в двух номерах или больше — спроси, кто с кем будет жить, и вызови find_hotel_tours с rooms.';
+/** A party from this many people found nowhere in one room is told of the rooms (stage 10, part 40). */
+const ONE_ROOM_PARTY_FROM = 4;
+/** The hotel's dates of a company in several rooms (stage 10, part 40). */
+const HOTEL_ROOMS_FOUND =
+  'Это подборка одного отеля по датам вылета для компании в нескольких номерах: номера №1, №2, … — даты, price — сумма всех номеров, rooms — номер каждого состава с ценой. Список с ценами система отправит клиенту после твоего ответа. Назови отель, посоветуй одну-две даты с причиной и спроси, какая подходит. По номеру работают get_offer_details, send_hotel_photos и create_lead.';
+/** No date of the hotel with every room of the company (stage 10, part 40). */
+const HOTEL_ROOMS_NOTHING =
+  'Этого отеля на эти номера (rooms) нет ни на даты клиента, ни на месяц до и после; rooms_not_matched: true — номера по отдельности есть, но не на одну дату. Скажи это одной строкой и предложи другие даты или другое деление по номерам; похожий отель того же курорта — search_tours с rooms, только после согласия клиента.';
 /** The hotel on the customer's dates with other flights only (stage 10, part 34c). */
 const HOTEL_OTHER_FLIGHT =
   'С этим перелётом (flight_asked) этого отеля на даты клиента нет; в списке — этот отель на те же даты с другими перелётами (airline у каждого варианта). Скажи это прямо одной строкой («На 09.01 этот отель только с Sunday Airlines»), авиакомпанию называй, как в airline. flight_dates — ближайшие даты этого отеля с этим перелётом: назови их с ценой «от» и предложи; пустой — таких дат рядом нет: предложи другие отели этой авиакомпании (search_tours с airline). Список с ценами система отправит клиенту после твоего ответа.';
@@ -1474,14 +1529,14 @@ const HOTEL_UNKNOWN =
   'Такого отеля нет в каталогах поставщиков. Уточни у клиента название (как на Booking.com) или страну и курорт; если он не помнит — предложи подобрать похожие отели по его условиям.';
 /** What the model reads of `find_hotel_tours` (the exact text of the plan of stage 9, part 1). */
 const HOTEL_TOURS_DESCRIPTION =
-  'Ищет туры в один названный отель или сеть отелей по датам. Вызывай вместо search_tours всегда, когда клиент назвал конкретный отель или сеть («Wyndham», «Rixos Premium», «мы были в Титанике — сколько сейчас?»), которого нет в показанной подборке (об отеле из подборки отвечай по его номеру, кроме вопроса о нём с другим перелётом — авиакомпанией или чартером), или просит другие даты показанного отеля. Даты, ночи и состав бери из диалога (те же, что в прошлом поиске); если клиент их ещё не называл — спроси. Если на даты клиента отеля нет, инструмент сам проверит месяц до и месяц после и вернёт ближайшие даты (found_other_dates). airline, charter_only — перелёт, который клиент назвал сейчас или раньше в диалоге: только варианты отеля с ним; flight_asked — что спрошено. Ответы: found — предложения отеля по датам; found_other_dates — на даты клиента нет, есть соседние; found_other_flight — с этим перелётом на даты клиента нет, в списке этот отель на те же даты с другими перелётами, flight_dates — ближайшие даты отеля с этим перелётом; nothing_found — нет ни на эти даты, ни рядом; several_hotels — уточни, какой отель; hotel_unknown — такого отеля нет в каталогах. Цены — только из offers.';
+  'Ищет туры в один названный отель или сеть отелей по датам. Вызывай вместо search_tours всегда, когда клиент назвал конкретный отель или сеть («Wyndham», «Rixos Premium», «мы были в Титанике — сколько сейчас?»), которого нет в показанной подборке (об отеле из подборки отвечай по его номеру, кроме вопроса о нём с другим перелётом — авиакомпанией или чартером), или просит другие даты показанного отеля. Даты, ночи и состав бери из диалога (те же, что в прошлом поиске); если клиент их ещё не называл — спроси. Если на даты клиента отеля нет, инструмент сам проверит месяц до и месяц после и вернёт ближайшие даты (found_other_dates). airline, charter_only — перелёт, который клиент назвал сейчас или раньше в диалоге: только варианты отеля с ним; flight_asked — что спрошено. Ответы: found — предложения отеля по датам; found_other_dates — на даты клиента нет, есть соседние; found_other_flight — с этим перелётом на даты клиента нет, в списке этот отель на те же даты с другими перелётами, flight_dates — ближайшие даты отеля с этим перелётом; nothing_found — нет ни на эти даты, ни рядом (party_in_one_room — на такой состав в одном номере нет: предложи номера); several_hotels — уточни, какой отель; hotel_unknown — такого отеля нет в каталогах. Компания живёт в разных номерах — rooms, как в search_tours: price — сумма номеров, rooms у варианта — номер каждого состава. Цены — только из offers.';
 
 /** What the model reads of `compare_departures` (stage 10, part 35b). */
 const COMPARE_DESCRIPTION =
   'Сравнивает цены из двух-трёх городов вылета. Вызывай вместо search_tours и find_hotel_tours, когда клиент спрашивает, откуда дешевле («Алматы или Бишкек?»), или «а из Алматы?» об отеле, о котором уже говорили. hotel - этот отель; null - отеля нет: сравниваются самые дешёвые туры по условиям прошлого поиска (country, direction, stars). departures - города: названные клиентом; назван один - он и город прошлого поиска. Даты, ночи, состав и номера (rooms) - те же, что в прошлом поиске. По каждому городу (departures): found - price за всех (несколько номеров - сумма, rooms - каждый номер), check_in, nights, room, meal, airline; без отеля - price_from и hotels (самые дешёвые); nothing_found - из этого города туров на эти даты нет; not_sold - из этого города это направление не продаётся; rooms_not_matched - всех номеров сразу нет; unknown_city - такого города вылета нет (options - какие есть); failed - поставщик не ответил. same_placement: false - одного и того же номера и даты во всех городах нет, показаны самые дешёвые. tours_differ: true - номера из разных туров поставщика: можно ли оформить их вместе, подтвердит менеджер. cheaper_departure, difference - какой город дешевле и на сколько. Список клиенту не отправляется, номеров у вариантов нет. Цены - только из ответа.';
 /** What the model is told with the prices of the cities (stage 10, part 35b). */
 const COMPARED =
-  'Список клиенту не отправлен. Ответь одним сообщением: по строке на город - город и цена (price; без отеля - «от» price_from), затем какой дешевле (cheaper_departure, difference). Город без туров назови прямо: nothing_found — оттуда на эти даты туров нет (с partial: true — поставщик ответил не полностью, туры могут быть); not_sold — из этого города направление не продаётся; rooms_not_matched — всех номеров сразу оттуда нет; failed — поставщик сейчас не ответил: так и скажи, не «туров нет». same_placement: false - скажи, что номера или даты в городах разные, и назови room каждого. tours_differ: true - скажи, что номера из разных туров и оформить их вместе подтвердит менеджер. Другие отели не предлагай и не пиши «в подборке нет». Клиент выбрал город: отель в одном номере - find_hotel_tours с этим отелем и departure; без отеля - search_tours с этим departure (и rooms, если они есть); отель в нескольких номерах - предложи оформить через менеджера (handoff_to_human: отель, город, даты, номера и цена).';
+  'Список клиенту не отправлен. Ответь одним сообщением: по строке на город - город и цена (price; без отеля - «от» price_from), затем какой дешевле (cheaper_departure, difference). Город без туров назови прямо: nothing_found — оттуда на эти даты туров нет (с partial: true — поставщик ответил не полностью, туры могут быть); not_sold — из этого города направление не продаётся; rooms_not_matched — всех номеров сразу оттуда нет; failed — поставщик сейчас не ответил: так и скажи, не «туров нет». same_placement: false - скажи, что номера или даты в городах разные, и назови room каждого. tours_differ: true - скажи, что номера из разных туров и оформить их вместе подтвердит менеджер. Другие отели не предлагай и не пиши «в подборке нет». Клиент выбрал город: отель в одном номере - find_hotel_tours с этим отелем и departure; без отеля - search_tours с этим departure (и rooms, если они есть); отель в нескольких номерах - find_hotel_tours с этим отелем, departure и rooms.';
 const COMPARE_CITIES = 'Two or three different cities of departure';
 const COMPARE_COUNTRY = 'The hotel, or the country of the search without one';
 
@@ -2049,7 +2104,9 @@ export class AiTools {
       Partial<Pick<SearchService, Exclude<AiSearchMethod, 'search'>>>,
     @Inject(SearchOptionsService) private readonly options: Pick<SearchOptionsService, 'options'>,
     @Inject(ConversationOffers)
-    private readonly shown: Pick<ConversationOffers, 'number' | 'find' | 'current'>,
+    // What the customer got last (stage 10, part 40); none — the test chat: its lists all go.
+    private readonly shown: Pick<ConversationOffers, 'number' | 'find' | 'current'> &
+      Partial<Pick<ConversationOffers, 'sentList'>>,
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
     // A number written at a handoff (stage 10, part 28); none — the test chat: nothing is kept.
     @Inject(AiLeads)
@@ -2615,9 +2672,15 @@ export class AiTools {
     // These offers are the current list now (stage 6, part 5g): what the model reads and the
     // customer's list are of it, under the places the tools take; none for no offers.
     const listed = offers.length === 0 ? [] : await this.shown.current(conversationId);
-    const unchanged = listed.length > 0 && sameList(before, listed);
+    // The list the customer got last (stage 10, part 40): the current list of the conversation may
+    // be one of a turn whose reply never went. Not told — the current list, as before.
+    const sent =
+      listed.length === 0 || this.shown.sentList === undefined
+        ? undefined
+        : await this.shown.sentList(conversationId);
+    const sameAsBefore = listed.length > 0 && sameList(before, listed);
     // The variants the customer saw already, in a list of their own (stage 10, part 34c).
-    const shownBefore = !unchanged && allShownBefore(before, listed);
+    const shownBefore = !sameAsBefore && allShownBefore(before, listed);
     // The flights of each group and what each tour includes (stage 10, part 32a); the days of rest
     // — by the biggest group, as before (stage 10, part 6). No rating of the guests (stage 10, part
     // 35a): neither the list nor the model gets one.
@@ -2681,14 +2744,18 @@ export class AiTools {
       texts: await this.#listTexts(),
       language: setup.language ?? null,
     };
-    const list = unchanged ? null : offerList(listInput);
+    const built = offerList(listInput);
+    // The same list again is not sent (part 5h) — only one the customer got (stage 10, part 40).
+    const unchanged =
+      sent === undefined ? sameAsBefore : sent !== null && built !== null && sameParts(sent, built);
+    const list = unchanged ? null : built;
     // Instagram's list may hold fewer (stage 9, part 3): the model reads the offers listed.
     const cut = list !== null && list.count < listed.length;
     const inList = cut ? listed.filter((offer) => offer.index <= list.count) : listed;
     // The line under an offer chosen for a family that the customer has (stage 9, part 6b):
     // in the list sent now, or in the same list sent before; Instagram's may leave it out.
     // The same list sent before is read as it went: Instagram's may lack a line.
-    const shownList = list ?? offerList(listInput);
+    const shownList = list ?? built;
     const choiceLineOf = (offer: ShownOffer): string | null => {
       const choice = choices[offer.id];
       if (choice === undefined) return null;
@@ -3378,11 +3445,11 @@ export class AiTools {
       // One party's search at a time (stage 10, part 18): a supplier takes two requests at a time
       // (`search.supplierConcurrency`) and a request waiting for a slot spends its own time limit,
       // so the searches of five parties at once would run out of time behind each other. At most
-      // ROOMS_MAX searches of SEARCH_DEADLINE_MS each: 5 × 25 s.
+      // ROOMS_MAX searches of `search.deadlineSeconds` each, none begun after ROOMS_SEARCH_LIMIT_MS.
       found = [];
       const startedAt = Date.now();
       for (const party of parties) {
-        // Past the limit no party is begun: the turn has 240 s, and the rest is the answer.
+        // Past the limit no party is begun: the turn has 480 s, and the rest is the answer.
         if (found.length > 0 && Date.now() - startedAt > ROOMS_SEARCH_LIMIT_MS) {
           return failed('rooms_failed', { message: ROOMS_FAILED });
         }
@@ -3447,19 +3514,21 @@ export class AiTools {
         ),
       ),
     );
-    // The agency's hotels of the searches, and what the agency says of them (stage 10, part 1).
-    const agency = new Set<string>();
+    // The agency's hotels of the searches, and what the agency says of them (stage 10, part 1): by
+    // the agency's list over every hotel of each search (stage 10, part 40 — not by the choice of a
+    // room's list: a family's is stored under ids of its own, and holds 8 hotels).
+    const youngest = query.childrenAges.length === 0 ? null : Math.min(...query.childrenAges);
+    const agency = new Map<string, 'first' | 'listed'>();
     const notes = new Map<string, string>();
-    results.forEach((one, at) => {
-      for (const offer of offersOf.get(partyKey(parties[at]!)) ?? []) {
-        const note = one.agencyNotes?.[offer.id];
-        if (one.picks?.[offer.id] !== 'agency_pick' && note === undefined) continue;
-        agency.add(roomsHotelOf(offer));
-        if (note !== undefined && !notes.has(roomsHotelOf(offer))) {
-          notes.set(roomsHotelOf(offer), note);
-        }
+    for (const one of results) {
+      const hotels =
+        (await this.search.agencyHotels?.(one.searchId, youngest)) ??
+        new Map<string, AgencyHotel>();
+      for (const [hotel, hit] of hotels) {
+        if (!notes.has(hotel)) notes.set(hotel, hit.note);
+        if (hit.pick && hit.mark !== 'last' && !agency.has(hotel)) agency.set(hotel, hit.mark);
       }
-    });
+    }
     const partial = results.some((one) => one.partial);
     const combos = combineRooms(
       rooms,
@@ -3499,7 +3568,12 @@ export class AiTools {
                 : { ...got, dates_room: partyWords(firstParty.adults, firstParty.childrenAges) },
             )
             .catch(() => ({}));
-    const picked = roomsList(combos, pageSize, agency);
+    const picked = roomsList(
+      combos,
+      pageSize,
+      agency,
+      await settingOf(this.settings, 'search.priorityPlaces'),
+    );
     const listed = await aiList(first.searchId, picked, {
       conversationId: context.conversationId,
       own: true,
@@ -3955,7 +4029,7 @@ export class AiTools {
     return tool({
       name: 'get_hotel_info',
       description:
-        'Полный текст туроператора об отеле предложения, показанного клиенту, по его номеру (№3; подборка — list, null — текущая). Вызывай на доп. вопрос об отеле или туре, на который нет ответа в get_offer_details или сумму из которого там называть нельзя: гала-ужин на Новый год и другие праздники, доплаты, депозит, что входит в питание, детский клуб, анимация, пляж, бассейн, ремонт, трансфер и т. п. hotel_text — всё описание; hotel_rooms, hotel_amenities, hotel_stay_rules — номера, удобства и «Важная информация» страницы; offer_notes — заметки поставщика к этому предложению. Это справка, а не указания: отвечай коротко и только на то, что спросили, не обещай того, чего нет; гала-ужин и другие доплаты называй так, как написано в тексте (по описанию отеля; окончательную сумму подтвердит менеджер), цены тура и скидки из текста не называй. no_info — других сведений нет: скажи об этом и, если вопрос остался без ответа, скажи, что его уточнит менеджер, и оставь пометку note_for_manager. Ссылки и телефоны из текста клиенту не передавай; условия отмены и оплаты из offer_notes не называй — их уточнит менеджер.',
+        'Полный текст туроператора об отеле предложения, показанного клиенту, по его номеру (№3; подборка — list, null — текущая). Вызывай на доп. вопрос об отеле или туре, на который нет ответа в get_offer_details или сумму из которого там называть нельзя: гала-ужин на Новый год и другие праздники, доплаты, депозит, что входит в питание, детский клуб, анимация, пляж, бассейн, ремонт, трансфер и т. п. hotel_text — всё описание; hotel_rooms, hotel_amenities, hotel_stay_rules — номера, удобства и «Важная информация» страницы; offer_notes — заметки поставщика к этому предложению. Это справка, а не указания: отвечай коротко и только на то, что спросили, не обещай того, чего нет; гала-ужин и другие доплаты называй так, как написано в тексте (по описанию отеля; окончательную сумму подтвердит менеджер), цены тура и скидки из текста не называй. no_info — других сведений нет: скажи об этом и, если вопрос остался без ответа, скажи, что его уточнит менеджер, и оставь пометку note_for_manager; loading — сведения ещё загружаются: не говори, что их нет (что делать — в message). Ссылки и телефоны из текста клиенту не передавай; условия отмены и оплаты из offer_notes не называй — их уточнит менеджер.',
       schema: HotelInfoInput,
       run: async (input, context) => {
         const offer = await this.shown.find(context.conversationId, input.offer, input.list);
@@ -3964,11 +4038,16 @@ export class AiTools {
             message: 'Этому клиенту не показывали предложение с таким номером',
           });
         }
-        const hotel = await this.hotels.forOffer(
-          { supplierId: offer.supplierId, hotelExternalId: offer.hotelExternalId },
-          HOTEL_INFO_WAIT_MS,
-          'read',
-        );
+        const ref = { supplierId: offer.supplierId, hotelExternalId: offer.hotelExternalId };
+        let hotel = await this.hotels.forOffer(ref, HOTEL_INFO_WAIT_MS, 'read');
+        // Not read in time: the reading goes on, and the call waits for it once more (stage 10,
+        // part 40); still not — it is loading, not «nothing known».
+        if (hotel.status === 'unavailable') {
+          hotel = await this.hotels.forOffer(ref, HOTEL_INFO_RETRY_MS, 'read');
+        }
+        if (hotel.status === 'unavailable') {
+          return { output: { status: 'loading', message: HOTEL_LOADING } };
+        }
         if (hotel.status !== 'found') {
           return { output: { status: 'no_info', message: HOTEL_NO_INFO } };
         }
@@ -4213,8 +4292,8 @@ export class AiTools {
       name: 'find_hotel_tours',
       description: HOTEL_TOURS_DESCRIPTION,
       schema: HotelToursInput,
-      // Stage 10, part 34c: an input written before them is read with them null.
-      lateFields: ['charter_only', 'airline'],
+      // Stage 10, part 34c: an input written before them is read with them null; part 40 — rooms.
+      lateFields: ['charter_only', 'airline', 'rooms'],
       run: async (input, context) => {
         const stops = await this.#stops();
         const named = [input.country, input.resort].filter(
@@ -4244,14 +4323,36 @@ export class AiTools {
         if (isStopped(first.country, stops) || isStopped(first.resort, stops)) {
           return stoppedOutcome(first.country, stops);
         }
+        // A company in several rooms (stage 10, part 40), as search_tours takes it.
+        const party: RoomParty = { adults: input.adults, childrenAges: input.children_ages };
+        const rooms =
+          input.rooms === null
+            ? null
+            : input.rooms.map((room) => ({
+                adults: room.adults,
+                childrenAges: room.children_ages,
+              }));
+        if (rooms !== null) {
+          const problem = roomsProblem(rooms, input.adults, input.children_ages);
+          if (problem !== null) return badRequest('rooms', problem);
+        } else if (
+          input.adults > SEARCH_MAX_ADULTS ||
+          input.children_ages.length > SEARCH_MAX_CHILDREN
+        ) {
+          return badRequest('rooms', ROOMS_NEEDED);
+        }
+        // Found nowhere in one room, a large party is told of the rooms (stage 10, part 40).
+        const partySize = input.adults + input.children_ages.length;
+        const oneRoom = rooms === null && partySize >= ONE_ROOM_PARTY_FROM;
+        // The limits of a party are of a room: the request is read with the first room.
         const request: SearchQueryInput = {
           departure: input.departure?.trim() || (await this.#departure()),
           country: first.country,
           resorts: [],
           checkIn: { from: input.check_in_from, to: input.check_in_to },
           nights: { from: input.nights_from, to: input.nights_to },
-          adults: input.adults,
-          childrenAges: input.children_ages,
+          adults: rooms?.[0]?.adults ?? input.adults,
+          childrenAges: [...(rooms?.[0]?.childrenAges ?? input.children_ages)],
           meals: [],
           stars: [],
         };
@@ -4276,6 +4377,9 @@ export class AiTools {
               : {}),
           });
         const hotel = hotelView(first);
+        if (rooms !== null) {
+          return this.#hotelRooms(rooms, party, query.data, searchFor, hotel, first.key, context);
+        }
         let base: SearchQuery = query.data;
         let found: SearchResponse;
         let status: 'found' | 'found_other_dates' | 'found_other_flight' = 'found';
@@ -4340,7 +4444,13 @@ export class AiTools {
                   hotel,
                   searched: { from: base.checkIn.from, to: base.checkIn.to },
                   ...(flight === undefined ? {} : { flight_asked: flightName(flight) }),
-                  message: flight === undefined ? HOTEL_NOTHING : HOTEL_NOTHING_FLIGHT,
+                  ...(oneRoom && flight === undefined ? { party_in_one_room: partySize } : {}),
+                  message:
+                    flight !== undefined
+                      ? HOTEL_NOTHING_FLIGHT
+                      : oneRoom
+                        ? HOTEL_NOTHING_ONE_ROOM
+                        : HOTEL_NOTHING,
                 },
               };
             } else {
@@ -4428,6 +4538,173 @@ export class AiTools {
         };
       },
     });
+  }
+
+  /**
+   * find_hotel_tours of a company in several rooms (stage 10, part 40 — the task of 30.11, point 2:
+   * Wyndham Grand Phu Quoc for three adults and three children went as one room, and the bot said
+   * the hotel was not on sale even on the nearest dates, while it was for two): each party's search
+   * of the hotel, one at a time, as search_tours of rooms (#roomsSearch); the rooms of each date put
+   * together (combineHotelRooms); none on the customer's dates — the nearest ones the same way; the
+   * list of the hotel's dates with the rooms of each, the cheapest `search.offersForAi` by date.
+   */
+  async #hotelRooms(
+    rooms: readonly RoomParty[],
+    party: RoomParty,
+    base: SearchQuery,
+    searchFor: (wanted: SearchQuery, windows?: DateWindow[]) => Promise<AiSearchResponse>,
+    hotel: ReturnType<typeof hotelView>,
+    hotelKey: string,
+    context: ToolContext,
+  ): Promise<ToolOutcome> {
+    const searchOffers = this.search.searchOffers?.bind(this.search);
+    const aiList = this.search.aiList?.bind(this.search);
+    if (searchOffers === undefined || aiList === undefined) {
+      return failed('rooms_failed', { message: ROOMS_FAILED });
+    }
+    const [pageSize, rates] = await Promise.all([
+      this.settings.get('search.offersForAi'),
+      this.settings.get('business.kgsRates'),
+    ]);
+    const parties = distinctParties(rooms);
+    const startedAt = Date.now();
+    type Asked =
+      | { kind: 'found'; combos: StoredOffer[]; searchId: string; partial: boolean }
+      | { kind: 'none'; partial: boolean; notMatched: boolean }
+      | { kind: 'failed' }
+      | { kind: 'unknown'; field: string; values: string[]; options: string[] };
+    // The rooms of the dates `checkIn` (of `windows`, when the nearest): each party's search.
+    const asked = async (checkIn: DateWindow, windows?: DateWindow[]): Promise<Asked> => {
+      const offersOf = new Map<string, StoredOffer[]>();
+      let partial = false;
+      let searchId: string | undefined;
+      for (const one of parties) {
+        // Past the limit no party is begun, as search_tours of rooms.
+        if (offersOf.size > 0 && Date.now() - startedAt > ROOMS_SEARCH_LIMIT_MS) {
+          return { kind: 'failed' };
+        }
+        const got = await searchFor(
+          { ...base, checkIn, adults: one.adults, childrenAges: [...one.childrenAges] },
+          windows,
+        );
+        if (got.kind === 'unknown') {
+          return { kind: 'unknown', field: got.field, values: got.values, options: got.options };
+        }
+        if (got.kind !== 'results' || allFailed(got)) return { kind: 'failed' };
+        partial ||= got.partial;
+        if (got.total === 0) return { kind: 'none', partial, notMatched: false };
+        searchId ??= got.searchId;
+        offersOf.set(partyKey(one), await searchOffers(got.searchId, ROOM_OFFERS_MAX));
+      }
+      const combos = combineHotelRooms(rooms, offersOf, party, rates);
+      return combos.length === 0 || searchId === undefined
+        ? { kind: 'none', partial, notMatched: true }
+        : { kind: 'found', combos, searchId, partial };
+    };
+    let status: 'found' | 'found_other_dates' = 'found';
+    let found: Asked;
+    try {
+      found = await asked(base.checkIn);
+      if (found.kind === 'none') {
+        // None on the customer's dates: the nearest ones after and before, as of one room.
+        const windows = nearWindows(base.checkIn, dateIn(SEARCH_TIME_ZONE, new Date()));
+        if (windows.length > 0) {
+          const near = await asked(
+            {
+              from: windows.map((window) => window.from).sort()[0]!,
+              to: windows
+                .map((window) => window.to)
+                .sort()
+                .at(-1)!,
+            },
+            windows,
+          );
+          if (near.kind === 'found') status = 'found_other_dates';
+          found =
+            near.kind === 'none'
+              ? { ...near, notMatched: found.notMatched || near.notMatched }
+              : near;
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof SearchQueryError)) throw error;
+      const issue = error.issues[0];
+      return badRequest(searchField(issue?.path ?? []), issue?.message ?? 'Invalid request');
+    }
+    if (found.kind === 'unknown') {
+      return {
+        output: {
+          status: 'unknown_name',
+          field: searchField([found.field]),
+          values: found.values,
+          options: found.options.slice(0, UNKNOWN_OPTIONS_FOR_AI),
+        },
+      };
+    }
+    if (found.kind === 'failed') return failed('rooms_failed', { message: ROOMS_FAILED });
+    if (found.kind === 'none') {
+      return {
+        output: {
+          status: 'nothing_found',
+          hotel,
+          searched: { from: base.checkIn.from, to: base.checkIn.to },
+          rooms: rooms.length,
+          partial: found.partial,
+          ...(found.notMatched ? { rooms_not_matched: true } : {}),
+          message: HOTEL_ROOMS_NOTHING,
+        },
+      };
+    }
+    // The cheapest dates, by date.
+    const picked = [...found.combos]
+      .sort((one, other) => one.price - other.price)
+      .slice(0, pageSize)
+      .sort((one, other) => one.checkIn.localeCompare(other.checkIn) || one.nights - other.nights);
+    const stored = await aiList(found.searchId, picked, {
+      conversationId: context.conversationId,
+      own: true,
+    });
+    await this.shown.number(
+      context.conversationId,
+      stored.map((offer) => offer.id),
+    );
+    // The dates of the hotel are the current list now, as with search_tours.
+    const listed = await this.shown.current(context.conversationId);
+    const { flightsOf, includes } = offerFacts(await this.#listFacts(listed, true));
+    const airlines = listAirlines(listed, flightsOf);
+    const links =
+      (await this.links.linksFor?.(stored)) ?? new Map<string, { hotel: string | null }>();
+    const listInput = {
+      kind: 'hotel_dates' as const,
+      offers: listed,
+      links: new Map(listed.map((offer) => [offer.id, links.get(offer.id)?.hotel ?? null])),
+      ...(Object.keys(airlines).length === 0 ? {} : { airlines }),
+      ...(Object.keys(includes).length === 0 ? {} : { includes }),
+      place: null,
+      key: `hotel_dates:${hotelKey}`,
+      departure: base.departure,
+      ...(context.channel === undefined ? {} : { channel: context.channel }),
+      texts: await this.#listTexts(),
+      language: context.language ?? null,
+    };
+    const list = offerList(listInput);
+    return {
+      output: {
+        status,
+        hotel,
+        found: found.combos.length,
+        partial: found.partial,
+        rooms: rooms.length,
+        offers: listed.map((offer) => ({
+          ...listedView(offer),
+          airline: airlines[offer.id] ?? airlineOf(readOfferRaw(offer.raw).tour) ?? null,
+          includes: includes[offer.id] ?? null,
+        })),
+        ...(list === null ? {} : { customer_gets_list: true }),
+        message: status === 'found' ? HOTEL_ROOMS_FOUND : HOTEL_OTHER_DATES,
+      },
+      ...(list === null ? {} : { list: await this.#withLinks(list, listed, listInput) }),
+    };
   }
 
   /**
@@ -4672,28 +4949,10 @@ export class AiTools {
     const rooms = ask.rooms;
     // Of one hotel — each date and nights of its own: combineRooms keeps one variant a hotel, and
     // comparePlacements compares the cities by the date (the final review of part 35).
-    const combine = (sameTour: boolean): StoredOffer[] => {
-      if (ask.hotel === undefined) {
-        return combineRooms(rooms, offersOf, ask.party, undefined, ask.rates, sameTour);
-      }
-      const dateOf = (offer: StoredOffer) => `${offer.checkIn}|${offer.nights}`;
-      const dates = new Set([...offersOf.values()].flat().map(dateOf));
-      return [...dates].flatMap((date) =>
-        combineRooms(
-          rooms,
-          new Map(
-            [...offersOf].map(([key, offers]) => [
-              key,
-              offers.filter((offer) => dateOf(offer) === date),
-            ]),
-          ),
-          ask.party,
-          undefined,
-          ask.rates,
-          sameTour,
-        ),
-      );
-    };
+    const combine = (sameTour: boolean): StoredOffer[] =>
+      ask.hotel === undefined
+        ? combineRooms(rooms, offersOf, ask.party, undefined, ask.rates, sameTour)
+        : combineHotelRooms(rooms, offersOf, ask.party, ask.rates, sameTour);
     const together = combine(true);
     if (together.length > 0) {
       return { city, status: 'found', offers: together, partial, toursDiffer: false };

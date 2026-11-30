@@ -177,7 +177,8 @@ export class HotelVariants {
     private readonly suppliers: Pick<SuppliersService, 'findById' | 'adapterFor'>,
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
     @InjectPinoLogger(HotelVariants.name) private readonly logger: HotelVariantsLogger,
-    @Inject(SEARCH_DEADLINE) private readonly deadlineMs: number,
+    // Null — the setting `search.deadlineSeconds` (stage 10, part 40); a test's number.
+    @Inject(SEARCH_DEADLINE) private readonly deadlineMs: number | null,
     @Inject(HotelLinks) private readonly links: Pick<HotelLinks, 'linksFor'>,
   ) {}
 
@@ -241,7 +242,9 @@ export class HotelVariants {
       );
       return { kind: 'failed', error: 'unavailable' };
     }
-    const own = AbortSignal.timeout(this.deadlineMs);
+    const own = AbortSignal.timeout(
+      this.deadlineMs ?? (await this.settings.get('search.deadlineSeconds')) * 1_000,
+    );
     const deadline = options.signal === undefined ? own : AbortSignal.any([own, options.signal]);
     let rows: SupplierOffer[];
     try {

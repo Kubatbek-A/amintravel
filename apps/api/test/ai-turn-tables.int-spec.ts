@@ -77,7 +77,8 @@ describe('the data of the start of a turn', () => {
     );
 
     expect(rows).toEqual([
-      { policy: 'stately', retry_limit: 3, expire_seconds: 300, dead_letter: DEAD_LETTER_QUEUE },
+      // Stage 10, part 40: ten minutes (AI_TURN_EXPIRE_SECONDS).
+      { policy: 'stately', retry_limit: 3, expire_seconds: 600, dead_letter: DEAD_LETTER_QUEUE },
     ]);
   });
 });

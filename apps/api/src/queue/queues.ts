@@ -364,6 +364,11 @@ export const AI_REPLY_CONCURRENCY = 4;
  * queue (`stately`) for the five minutes of the job, when the turn's lease is free in one.
  */
 export const AI_REPLY_HEARTBEAT_SECONDS = 60;
+/**
+ * How long a job of a turn of the AI may run (stage 10, part 40): longer than the eight minutes of
+ * the turn itself (TURN_DEADLINE_MS) — a search of 90 s a room, and the model.
+ */
+export const AI_TURN_EXPIRE_SECONDS = 600;
 export interface AiReplyJob {
   /** `conversations.id`. */
   conversationId: string;
@@ -372,6 +377,7 @@ export const aiReplyQueue: QueueDefinition<AiReplyJob> = {
   ...defineQueue<AiReplyJob>(AI_REPLY_QUEUE, {
     policy: 'stately',
     heartbeatSeconds: AI_REPLY_HEARTBEAT_SECONDS,
+    expireInSeconds: AI_TURN_EXPIRE_SECONDS,
   }),
   concurrency: AI_REPLY_CONCURRENCY,
 };
@@ -392,6 +398,7 @@ export interface AiTestTurnJob {
 export const aiTestTurnQueue = defineQueue<AiTestTurnJob>(AI_TEST_TURN_QUEUE, {
   retryLimit: 0,
   deleteAfterSeconds: 60 * 60,
+  expireInSeconds: AI_TURN_EXPIRE_SECONDS,
 });
 
 /**

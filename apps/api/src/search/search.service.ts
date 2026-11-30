@@ -7,6 +7,7 @@ import {
   type OfferChoice,
   type OfferPickReason,
   parseDirectionNames,
+  type PriorityHotelMark,
   SEARCH_MAX_DAYS_AHEAD,
   SEARCH_PAGE_SIZE,
   type SearchOffersResponse,
@@ -131,7 +132,8 @@ import {
   type RequiredReason,
 } from './offer-pick.js';
 import { fitsSearch, OfferStudy, offerChoiceOf, studiedVariant } from './offer-study.js';
-import { SEARCH_DEADLINE } from './search-deadline.js';
+import { SEARCH_DEADLINE, SEARCH_DEADLINE_MS } from './search-deadline.js';
+import { type RequestTally, tallyRequests } from '../suppliers/request-tally.js';
 import {
   offerRecordOf,
   type OfferRecord,
@@ -325,7 +327,8 @@ interface PlanAsks {
 export const PREFERRED_REVIEW_SCORE = SETTINGS['search.preferredScore'].default;
 /**
  * The share of the search's deadline the request of the agency's hotels of a window may take
- * (stage 10, part 2): the window has answered — 7,5 s of 25 s; a later answer is a failure.
+ * (stage 10, part 2): the window has answered — 7,5 s of 25 s (stage 10, part 40: 27 s of 90); a
+ * later answer is a failure.
  */
 export const AGENCY_WAIT_SHARE = 0.3;
 /** The cheapest offers of a hotel the AI's list is picked from (stage 9, part 3). */
@@ -341,6 +344,17 @@ interface AiCandidate extends PickCandidate {
 
 /** A candidate of the AI's list (stage 9, part 7): the offer and the link of its hotel for the list. */
 export type CandidateOffer = StoredOffer & { hotelLink: string | null };
+
+/**
+ * A hotel of a search the agency's list knows (stage 10, part 40: SearchService.agencyHotels): its
+ * mark and its note; `pick` — it takes a place of the agency (not advised last, and not for adults
+ * only from an age above the youngest child).
+ */
+export interface AgencyHotel {
+  mark: PriorityHotelMark;
+  note: string;
+  pick: boolean;
+}
 
 /**
  * The candidates of the AI's list the model chooses from (stage 9, part 7): one offer of a hotel,
@@ -537,7 +551,8 @@ export class SearchService {
     private readonly store: SearchStore,
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
     @InjectPinoLogger(SearchService.name) private readonly logger: SearchLogger,
-    @Inject(SEARCH_DEADLINE) private readonly deadlineMs: number,
+    // Null — the setting `search.deadlineSeconds` (stage 10, part 40); a test's number.
+    @Inject(SEARCH_DEADLINE) private readonly deadlineMs: number | null,
     @Inject(HotelMatches) private readonly hotels: Pick<HotelMatches, 'canonicalMany'>,
     @Inject(KompasPages) private readonly pages: Pick<KompasPages, 'rememberPages'>,
     @Inject(HotelLinks) private readonly links: Pick<HotelLinks, 'linksFor'>,
@@ -549,6 +564,25 @@ export class SearchService {
 
   /** What empty searches were looked into (stage 10, part 9), by their request, for the cache. */
   readonly #looks = new Map<string, { at: number; look: EmptyLook }>();
+  /** The length of each deadline of a search, by its signal: the shares of it (#shareOf). */
+  readonly #deadlines = new WeakMap<AbortSignal, number>();
+
+  /** The deadline of a search now: a test's, else the setting (stage 10, part 40). */
+  async #deadlineMs(): Promise<number> {
+    return this.deadlineMs ?? (await this.settings.get('search.deadlineSeconds')) * 1_000;
+  }
+
+  /** A signal that aborts `ms` from now; its length is kept for the shares of it. */
+  #deadline(ms: number): AbortSignal {
+    const signal = AbortSignal.timeout(ms);
+    this.#deadlines.set(signal, ms);
+    return signal;
+  }
+
+  /** `share` of the length of `deadline`, in ms (of the default, for a signal made elsewhere). */
+  #shareOf(deadline: AbortSignal, share: number): number {
+    return Math.round((this.#deadlines.get(deadline) ?? SEARCH_DEADLINE_MS) * share);
+  }
   /** The searches by days of the process, one at a time (the queue of a supplier is shared). */
   readonly #byDaysSearches = new ConcurrencyLimit(1);
 
@@ -709,6 +743,9 @@ export class SearchService {
         : asked.filter((plan) => isSupplierNamed(plan.supplier, mainName));
     const first = main.length > 0 ? main : asked;
     const later = asked.filter((plan) => !first.includes(plan));
+    const deadlineMs = await this.#deadlineMs();
+    // The requests sent once more (stage 10, part 40: SamoTransport), for `search done`.
+    const tally: RequestTally = { hedges: 0, hedgesAnswered: 0 };
     // The suppliers asked (the main one first, the others when it has no offer of the request).
     const poll = async (): Promise<{
       outcomes: SupplierOutcome[];
@@ -725,8 +762,8 @@ export class SearchService {
         newYear,
         occasion,
         hotelIds,
-        deadline: AbortSignal.timeout(this.deadlineMs),
-        pagesUntil: performance.now() + this.deadlineMs * LATER_PAGES_SHARE,
+        deadline: this.#deadline(deadlineMs),
+        pagesUntil: performance.now() + deadlineMs * LATER_PAGES_SHARE,
         flight,
       };
       const outcomes = await this.#askPlans(first, query, options, asks);
@@ -752,9 +789,10 @@ export class SearchService {
     // (8 places) is shared by every search, and the wait for a place counts into the time of a
     // request — two months asked at once would lose the tails of their dates. The time of the
     // search starts when its turn comes.
+    const tallied = () => tallyRequests(tally, poll);
     const { outcomes, found, othersSkipped } = byDays
-      ? await this.#byDaysSearches.run(poll)
-      : await poll();
+      ? await this.#byDaysSearches.run(tallied)
+      : await tallied();
     const { records, kept } = found;
     // The hotel each offer stands for (stage 6, part 5c): its twin at Kompas, or itself; then the
     // twins of the same tour at the other supplier go — the cheapest of each stays.
@@ -872,6 +910,10 @@ export class SearchService {
         ...(agencyLog.length === 0 ? {} : { agency: agencyLog }),
         ...(calendarLog.length === 0 ? {} : { calendar: calendarLog }),
         ...(retried === 0 ? {} : { retried }),
+        // The requests sent once more, and those answered so (stage 10, part 40).
+        ...(tally.hedges === 0
+          ? {}
+          : { hedges: tally.hedges, hedgesAnswered: tally.hedgesAnswered }),
         // The towns of the direction asked of the suppliers (stage 10, part 34a).
         ...(towns.size === 0 ? {} : { towns: [...towns.values()].flat().length }),
         // The flight asked, the requests of the charters (stage 10, part 34b).
@@ -927,7 +969,7 @@ export class SearchService {
     const today = dateIn(SEARCH_TIME_ZONE, new Date());
     const near = nearestWindow(query.checkIn, today, addDays(today, SEARCH_MAX_DAYS_AHEAD));
     const chunks = near === undefined ? [] : windowChunks(near);
-    const deadline = AbortSignal.timeout(Math.min(this.deadlineMs, EMPTY_LOOK_MS));
+    const deadline = AbortSignal.timeout(Math.min(await this.#deadlineMs(), EMPTY_LOOK_MS));
     const asks: Promise<{
       plan: SupplierPlan;
       full: boolean;
@@ -1138,7 +1180,7 @@ export class SearchService {
         ? new Map<string, DepartureCalendar>()
         : await this.#calendarsOf(match.plans);
     const readAt = new Date();
-    const deadline = AbortSignal.timeout(Math.min(this.deadlineMs, NEAR_DATES_MS));
+    const deadline = AbortSignal.timeout(Math.min(await this.#deadlineMs(), NEAR_DATES_MS));
     const asks: Promise<{ plan: SupplierPlan; offers: SupplierOffer[]; failed: boolean }>[] = [];
     for (const found of match.plans) {
       if (found.skipReason !== undefined || !answered.has(found.supplier.code)) continue;
@@ -1280,6 +1322,42 @@ export class SearchService {
     const search = await this.store.findSearch(searchId);
     if (search === undefined) return [...offers];
     return this.#storedList(search, offers, options.conversationId, performance.now());
+  }
+
+  /**
+   * The agency's hotels of the search `searchId`, by their hotel keys (stage 10, part 40 — Phu
+   * Quoc in two rooms, 30.11: none of the agency's hotels in the list of the rooms, though seven had
+   * both): what the agency's list says of every hotel of the search, as the AI's list reads it
+   * (#aiPage) — not of the hotels of a list, which holds 8 and, a family's, is stored under ids of
+   * its own. `youngestChild` — of the whole company: a hotel for adults only above it takes no place.
+   * Unread, or no search — none.
+   */
+  async agencyHotels(
+    searchId: string,
+    youngestChild: number | null,
+  ): Promise<Map<string, AgencyHotel>> {
+    const hotels = new Map<string, AgencyHotel>();
+    const search = await this.store.findSearch(searchId);
+    if (search === undefined) return hotels;
+    let marks: Map<string, PriorityHit>;
+    try {
+      marks = await this.priority.marksFor(
+        search.query.country,
+        await this.store.hotelNames(searchId),
+      );
+    } catch (error) {
+      this.logger.warn(
+        { err: error },
+        'the agency hotels were not read: the list goes without them',
+      );
+      return hotels;
+    }
+    for (const [key, hit] of marks) {
+      const adultsOnly =
+        youngestChild !== null && hit.adultsOnlyFrom !== null && youngestChild < hit.adultsOnlyFrom;
+      hotels.set(key, { mark: hit.mark, note: hit.note, pick: hit.mark !== 'last' && !adultsOnly });
+    }
+    return hotels;
   }
 
   /**
@@ -1643,7 +1721,7 @@ export class SearchService {
     // The windows have answered: the agency's hotels hold the list a share of the deadline at most.
     const wait = AbortSignal.any([
       deadline,
-      AbortSignal.timeout(Math.round(this.deadlineMs * AGENCY_WAIT_SHARE)),
+      AbortSignal.timeout(this.#shareOf(deadline, AGENCY_WAIT_SHARE)),
     ]);
     const got = await this.#request(plan, query, range, wait, ids, true);
     const own = new Set(ids);
@@ -1677,7 +1755,7 @@ export class SearchService {
     spare.left -= 1;
     const wait = AbortSignal.any([
       deadline,
-      AbortSignal.timeout(Math.round(this.deadlineMs * AGENCY_WAIT_SHARE)),
+      AbortSignal.timeout(this.#shareOf(deadline, AGENCY_WAIT_SHARE)),
     ]);
     const got = await this.#request({ ...plan, tourIds: [...tourIds] }, query, range, wait);
     return { offers: got.offers, ...(got.error === undefined ? {} : { error: got.error }) };

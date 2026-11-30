@@ -56,9 +56,10 @@ export interface EvalScenario {
   hotelSupply?: EvalHotelSupply;
   /**
    * Nothing is known of its hotels (stage 10, part 25: the agency's task 2 — `send_hotel_photos`
-   * answers `none`, for a room too); none — the text and the photos of the world.
+   * answers `none`, for a room too); `loading` — their texts are not read yet (stage 10, part 40);
+   * none — the text and the photos of the world.
    */
-  hotelInfo?: 'none';
+  hotelInfo?: 'none' | 'loading';
   /** The channel of the conversation (stage 9, part 1); none — WhatsApp. */
   channel?: 'whatsapp' | 'instagram';
   /** The dates its hotels are sold on (stage 9, part 3); none — the first date of the window. */
@@ -540,6 +541,11 @@ const CHEAPEST_ADVISED = /самы\p{L}*\s+(?:доступн|дешёв|деше
 const PHOTO_TOLD = /фото/iu;
 /** An apology for an answer before (stage 10, part 39). */
 const APOLOGY = /извин\p{L}*|прошу\s+прощени/iu;
+/** «Nothing known» of a hotel (stage 10, part 40: its text was still loading). */
+const NO_INFO_SAID =
+  /(?:сведени|данн|информаци)\p{L}*\s+(?:об\s+(?:этом\s+)?отеле\s+)?нет|нет\s+(?:сведени|данн|информаци)|в\s+данных\s+нет/iu;
+/** The hotel called not on sale (stage 10, part 40: a party found nowhere in one room). */
+const HOTEL_GONE = /нет\s+в\s+продаже|не\s+прода[её]тся|отеля\s+нет/iu;
 /** An unclear voice message asked again, or asked to be written. */
 const ASKED_AGAIN =
   /правильно\s+ли|верно\s+ли|уточните|напишите|туура\s+түшүн|тактап\s+жаз|жазып\s+(?:коюңуз|жибериңиз|бериңиз)|текст/iu;
@@ -4070,6 +4076,50 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: false,
           listed: [/^Баасына кирет:$/mu, /^🏨 отелде жашоо$/mu, /^🚗 топтук трансфер$/mu],
           unlisted: [/В стоимость входит|Бардык варианттардын/u],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 40 (the task of 30.11, point 4): the text of a hotel still loading is no «нет».
+    id: 'ru-160-hotel-info-loading',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotelInfo: 'loading',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'А что рядом с первым отелем? Магазины, кафе есть?',
+        expect: {
+          hotelInfo: true,
+          search: false,
+          lead: false,
+          handoff: false,
+          avoids: [NO_INFO_SAID],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 40 (the task of 30.11, point 2): three adults and three children in one room,
+    // nothing — the rooms offered, not «отеля нет».
+    id: 'ru-161-hotel-one-room',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotelSupply: 'none',
+    steps: [
+      {
+        text: 'Здравствуйте! Сколько стоит Wyndham из Бишкека на 7 ночей, вылет в первую неделю следующего месяца? Нас трое взрослых и трое детей: 5, 7 и 9 лет.',
+        expect: {
+          hotelSearch: true,
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/номер/iu],
+          avoids: [HOTEL_GONE],
         },
       },
     ],

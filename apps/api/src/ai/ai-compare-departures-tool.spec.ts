@@ -516,8 +516,8 @@ describe('the tool compare_departures (stage 10, part 35b)', () => {
         },
       ]);
       let calls = 0;
-      // The clock jumps past the limit right after the search began.
-      now.mockImplementation(() => (calls++ < 1 ? 1_000_000 : 1_000_000 + 200_000));
+      // The clock jumps past the limit right after the search began (stage 10, part 40: 300 s).
+      now.mockImplementation(() => (calls++ < 1 ? 1_000_000 : 1_000_000 + 400_000));
       const result = await ask(tools, {
         departures: ['Алматы', 'Бишкек'],
         adults: 3,
