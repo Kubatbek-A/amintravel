@@ -155,11 +155,12 @@ describe('the prompts of the «AI» section', () => {
     );
 
     expect(first.versions.map((version) => version.version)).toEqual(
-      Array.from({ length: PROMPT_VERSIONS_PAGE_SIZE }, (_, index) => 37 - index),
+      // 0081 (stage 10, part 41): the eighteenth version of the migrations.
+      Array.from({ length: PROMPT_VERSIONS_PAGE_SIZE }, (_, index) => 38 - index),
     );
     expect(first.versions[0]).toMatchObject({ active: true, length: 'Версия 21'.length });
     expect(first.versions[0]!.createdBy).toBe(admin.manager.name);
-    expect(first.nextBefore).toBe(18);
+    expect(first.nextBefore).toBe(19);
     // The first version, the second of migration 0050 (stage 9, part 1), the third of 0051 (part 3),
     // the fourth of 0056 (stage 10, part 9), the fifth of 0058 (stage 10, part 12), the sixth of
     // 0059 (stage 10, part 19), the seventh of 0061 (part 22), the eighth of 0063 (part 24), the
@@ -169,6 +170,7 @@ describe('the prompts of the «AI» section', () => {
     // 0079 (part 39).
     expect(second).toEqual({
       versions: [
+        expect.objectContaining({ version: 18, active: false }),
         expect.objectContaining({ version: 17, active: false }),
         expect.objectContaining({ version: 16, active: false }),
         expect.objectContaining({ version: 15, active: false }),

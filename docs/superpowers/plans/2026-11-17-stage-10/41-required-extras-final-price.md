@@ -6123,3 +6123,547 @@ Expected: `eslint-ok`; prettier — чисто.
 
 ---
 
+### Task 7: Тексты `system.sales` — миграция 0081 (доплаты, необязательные услуги, новогодний ужин)
+
+**Files:**
+- Create: `apps/api/drizzle/0081_sales_extras.sql`, `apps/api/drizzle/meta/0081_snapshot.json` (копия `0080_snapshot.json` с новыми `id`/`prevId`), `apps/api/src/ai/prompt-additions-extras.spec.ts`
+- Modify: `apps/api/drizzle/meta/_journal.json`, `apps/api/src/ai/prompt-additions.ts` (`SALES_EXTRAS_LINES`, `SALES_EXTRAS`), `apps/api/test/migrate.int-spec.ts`; версии `system.sales` и счётчики миграций — `migrate`, `prompts-store`, `prompts-api`, `ai-context`, `ai-tables`, `deals-transfer`, `hotel-tables`
+
+- [ ] **Step 1: Тесты**
+
+Создайте `apps/api/src/ai/prompt-additions-extras.spec.ts`:
+
+```ts
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { SALES_ADDITION, SALES_EXTRAS, SALES_EXTRAS_LINES } from './prompt-additions.js';
+
+const MIGRATION_0081 = readFileSync(
+  join(import.meta.dirname, '../../drizzle/0081_sales_extras.sql'),
+  'utf8',
+);
+/** The texts of a migration between `$prompt$`, in their order. */
+const quotedIn = (sql: string) =>
+  [...sql.matchAll(/\$prompt\$([\s\S]*?)\$prompt\$/g)].map((one) => one[1]);
+const firstLine = (text: string) => text.split('\n')[0]!;
+
+describe('the extras of the sales: the total, the optional ones asked, the New Year dinner (stage 10, part 41)', () => {
+  it('is the text of migration 0081, word for word: a line changed, the block added to the active text once', () => {
+    expect(quotedIn(MIGRATION_0081)).toEqual([
+      ...SALES_EXTRAS_LINES.flat(),
+      firstLine(SALES_EXTRAS),
+      SALES_EXTRAS,
+    ]);
+    expect(MIGRATION_0081).toContain(`WHERE "key" = 'system.sales' AND "active"`);
+  });
+
+  it('replaces the line of 0058 that offered the extras «к месту»', () => {
+    const [[was, now]] = SALES_EXTRAS_LINES as [[string, string]];
+    // Migration 0064 wrote the short hyphen at the start of the lines of the active text.
+    expect(SALES_ADDITION.split('\n')).toContain(was.replace(/^- /u, '— '));
+    expect(was).toContain('предложи одну-две к месту');
+    expect(now).toContain('сам не предлагай');
+    expect(now).toContain('Об обязательных доплатах говори всегда');
+    expect(now.slice(0, 2)).toBe(was.slice(0, 2));
+  });
+
+  it('tells the total, the extras always, the optional ones asked, the sum asked, the dinner not known, the dinner of the list', () => {
+    for (const words of [
+      'Цена клиенту - окончательная, со всеми обязательными расходами',
+      'следующей строкой',
+      'Об обязательных доплатах говори всегда',
+      'сам не предлагай и не перечисляй',
+      'назови итог одной суммой',
+      '«считайте её непроверенной»',
+      'new_year_dinner unknown',
+      'note_for_manager',
+      '«ужина нет» не говори',
+      'по каждому отелю списка одним сообщением',
+    ]) {
+      expect([words, SALES_EXTRAS.includes(words)]).toEqual([words, true]);
+    }
+  });
+
+  it('writes the texts with short hyphens, the block a line a point', () => {
+    expect(SALES_EXTRAS).not.toMatch(/[—–]/u);
+    expect(SALES_EXTRAS_LINES[0]![1]).not.toMatch(/[—–]/u);
+    expect(firstLine(SALES_EXTRAS)).toMatch(/\(дополнение к правилам выше\)\.$/u);
+  });
+});
+```
+
+#### Правка `apps/api/test/migrate.int-spec.ts`
+
+Было:
+
+```ts
+    expect(await stored()).toEqual([{ value: 120 }]);
+    expect(await history()).toHaveLength(1);
+  });
+});
+```
+
+Стало:
+
+```ts
+    expect(await stored()).toEqual([{ value: 120 }]);
+    expect(await history()).toHaveLength(1);
+  });
+
+  it('tells the total, the extras always, the optional ones asked, the dinner not known: 0081 run again changes nothing, an owner’s text gets the block (stage 10, part 41)', async () => {
+    const url = await freshDatabase();
+    const before = await migrationsUpTo('0080_search_request_time');
+    try {
+      await runMigrations(url, { migrationsFolder: before.folder });
+    } finally {
+      await before.remove();
+    }
+    const active = () =>
+      query<{ key: string; version: number; content: string }>(
+        url,
+        'SELECT key, version, content FROM prompts WHERE active ORDER BY key',
+      );
+    const sales = () =>
+      query<{ version: number; active: boolean; content: string }>(
+        url,
+        "SELECT version, active, content FROM prompts WHERE key = 'system.sales' ORDER BY version",
+      );
+    const of0080 = await active();
+    const salesOf0080 = of0080.find((row) => row.key === 'system.sales')!.content;
+    for (const [was] of SALES_EXTRAS_LINES) {
+      expect([was, salesOf0080.includes(was)]).toEqual([was, true]);
+    }
+
+    const upTo0081 = await migrationsUpTo('0081_sales_extras');
+    try {
+      expect(await runMigrations(url, { migrationsFolder: upTo0081.folder })).toEqual({
+        applied: 1,
+      });
+    } finally {
+      await upTo0081.remove();
+    }
+
+    expect(await active()).toEqual(
+      of0080.map((row) =>
+        row.key === 'system.sales'
+          ? {
+              ...row,
+              version: row.version + 1,
+              content: `${SALES_EXTRAS_LINES.reduce((text, [was, now]) => text.replace(was, now), row.content)}\n\n${SALES_EXTRAS}`,
+            }
+          : row,
+      ),
+    );
+    const text = (await active()).find((row) => row.key === 'system.sales')!.content;
+    expect(text).not.toContain('предложи одну-две к месту');
+
+    const sql = await readFile(join(MIGRATIONS_FOLDER, '0081_sales_extras.sql'), 'utf8');
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+      const run0081 = async () => {
+        for (const statement of sql.split('--> statement-breakpoint')) {
+          await client.query(statement);
+        }
+      };
+      // Run again: nothing new.
+      const once = await sales();
+      await run0081();
+      expect(await sales()).toEqual(once);
+      // An administrator's text without the line: the block, once.
+      await client.query("UPDATE prompts SET active = false WHERE key = 'system.sales'");
+      await client.query(
+        "INSERT INTO prompts (key, version, content, active) VALUES ('system.sales', 40, 'Свои правила продаж.', true)",
+      );
+      await run0081();
+      await run0081();
+    } finally {
+      await client.end();
+    }
+    expect((await sales()).filter((row) => row.active)).toEqual([
+      { version: 41, active: true, content: `Свои правила продаж.\n\n${SALES_EXTRAS}` },
+    ]);
+  });
+});
+```
+
+#### Правка `apps/api/test/migrate.int-spec.ts`
+
+Было:
+
+```ts
+  SALES_DATES_SHORT,
+```
+
+Стало:
+
+```ts
+  SALES_DATES_SHORT,
+  SALES_EXTRAS,
+  SALES_EXTRAS_LINES,
+```
+
+#### Правка `apps/api/test/migrate.int-spec.ts`
+
+Было:
+
+```ts
+      // Migration 0079 (stage 10, part 39): the question, the lead, the advice, the pause.
+      { key: 'system.sales', version: 17, active: true },
+```
+
+Стало:
+
+```ts
+      // Migration 0079 (stage 10, part 39): the question, the lead, the advice, the pause.
+      { key: 'system.sales', version: 17, active: false },
+      // Migration 0081 (stage 10, part 41): the total with the extras, the optional ones asked.
+      { key: 'system.sales', version: 18, active: true },
+```
+
+#### Правка `apps/api/test/migrate.int-spec.ts`
+
+Было:
+
+```ts
+    const manner = all.pop()!;
+    expect(manner).toMatchObject({ version: 21, active: true });
+```
+
+Стало:
+
+```ts
+    // 0081 (part 41): that text, the line of the extras changed, and the block of the extras.
+    const extras = all.pop()!;
+    expect(extras).toMatchObject({ version: 22, active: true });
+    expect(extras.content).toBe(
+      `${SALES_EXTRAS_LINES.reduce((text, [was, now]) => text.replace(was, now), all.at(-1)!.content)}\n\n${SALES_EXTRAS}`,
+    );
+    const manner = all.pop()!;
+    expect(manner).toMatchObject({ version: 21, active: false });
+```
+
+#### Правка `apps/api/test/migrate.int-spec.ts`
+
+Было:
+
+```ts
+      // 0079 (stage 10, part 39).
+      'system.sales 17 true',
+```
+
+Стало:
+
+```ts
+      // 0079 (stage 10, part 39).
+      'system.sales 17 false',
+      // 0081 (stage 10, part 41).
+      'system.sales 18 true',
+```
+
+#### Правка `apps/api/test/prompts-store.int-spec.ts`
+
+Было:
+
+```ts
+          // fifteenth; 0075 (part 35b): the sixteenth.
+          'system.sales': 17,
+```
+
+Стало:
+
+```ts
+          // fifteenth; 0075 (part 35b): the sixteenth; 0079 (part 39): the seventeenth; 0081
+          // (part 41): the eighteenth.
+          'system.sales': 18,
+```
+
+#### Правка `apps/api/test/prompts-store.int-spec.ts`
+
+Было:
+
+```ts
+      { version: 1, active: false },
+    ]);
+    expect(await versionsOf('system.sales')).toEqual([
+      // Migration 0079 (stage 10, part 39).
+      { version: 17, active: true },
+```
+
+Стало:
+
+```ts
+      { version: 1, active: false },
+    ]);
+    expect(await versionsOf('system.sales')).toEqual([
+      // Migration 0081 (stage 10, part 41).
+      { version: 18, active: true },
+      // Migration 0079 (stage 10, part 39).
+      { version: 17, active: false },
+```
+
+#### Правка `apps/api/test/prompts-api.int-spec.ts`
+
+Было:
+
+```ts
+      Array.from({ length: PROMPT_VERSIONS_PAGE_SIZE }, (_, index) => 37 - index),
+```
+
+Стало:
+
+```ts
+      // 0081 (stage 10, part 41): the eighteenth version of the migrations.
+      Array.from({ length: PROMPT_VERSIONS_PAGE_SIZE }, (_, index) => 38 - index),
+```
+
+#### Правка `apps/api/test/prompts-api.int-spec.ts`
+
+Было:
+
+```ts
+    expect(first.nextBefore).toBe(18);
+```
+
+Стало:
+
+```ts
+    expect(first.nextBefore).toBe(19);
+```
+
+#### Правка `apps/api/test/prompts-api.int-spec.ts`
+
+Было:
+
+```ts
+    expect(second).toEqual({
+      versions: [
+        expect.objectContaining({ version: 17, active: false }),
+```
+
+Стало:
+
+```ts
+    expect(second).toEqual({
+      versions: [
+        expect.objectContaining({ version: 18, active: false }),
+        expect.objectContaining({ version: 17, active: false }),
+```
+
+#### Правка `apps/api/test/ai-context.int-spec.ts`
+
+Было:
+
+```ts
+      // 0075 (part 35b).
+      'system.sales': 17,
+```
+
+Стало:
+
+```ts
+      // 0075 (part 35b), 0079 (part 39), 0081 (part 41).
+      'system.sales': 18,
+```
+
+#### Правка `apps/api/test/ai-tables.int-spec.ts`
+
+Было:
+
+```ts
+              // the fifteenth; 0075 (part 35b): the sixteenth.
+              'system.sales': 17,
+```
+
+Стало:
+
+```ts
+              // the fifteenth; 0075 (part 35b): the sixteenth; 0079 (part 39): the seventeenth;
+              // 0081 (part 41): the eighteenth.
+              'system.sales': 18,
+```
+
+Счётчики миграций (0081 — 82-я миграция) — командой; версии `system.sales` в тестах, которые применяют все миграции, — правками ниже (найдены по падениям шага 4):
+
+```bash
+sed -i '' \
+  -e "s/{ count: '81' }/{ count: '82' }/" \
+  -e 's/{ applied: 81 }/{ applied: 82 }/' \
+  -e 's/part 39: 0079; part 40: 0080\.$/part 39: 0079; part 40: 0080; part 41: 0081./' \
+  -e 's/toEqual({ applied: 30 })/toEqual({ applied: 31 })/' \
+  -e 's/toEqual({ applied: 27 })/toEqual({ applied: 28 })/' \
+  -e 's/toEqual({ applied: 26 })/toEqual({ applied: 27 })/' \
+  -e 's/toEqual({ applied: 21 })/toEqual({ applied: 22 })/' \
+  -e 's/toEqual({ applied: 19 })/toEqual({ applied: 20 })/' \
+  apps/api/test/migrate.int-spec.ts
+sed -i '' \
+  -e 's/part 39: 0079; part 40: 0080\.$/part 39: 0079; part 40: 0080; part 41: 0081./' \
+  -e 's/toEqual({ applied: 35 })/toEqual({ applied: 36 })/' \
+  apps/api/test/deals-transfer.int-spec.ts
+sed -i '' \
+  -e 's/part 40: the time of a request (0080)\.$/part 40: the time of a request (0080); part 41: the extras of the sales (0081)./' \
+  -e 's/toBe(41);/toBe(42);/' \
+  -e 's/{ applied: 41 }/{ applied: 42 }/' \
+  apps/api/test/hotel-tables.int-spec.ts
+grep -c "count: '82'" apps/api/test/migrate.int-spec.ts; grep -c "part 41: 0081" apps/api/test/migrate.int-spec.ts apps/api/test/deals-transfer.int-spec.ts; grep -c "(0081)" apps/api/test/hotel-tables.int-spec.ts
+```
+
+Expected: `4`; `6`, `1`; `1`.
+
+Применение: `node $T/apply-step.mjs $P 7 1 .`, `node $T/apply-edits.mjs $P 7 . 1`, затем команды счётчиков.
+
+- [ ] **Step 2: Тесты падают**
+
+```bash
+pnpm exec vitest run apps/api/src/ai/prompt-additions-extras.spec.ts 2>&1 | grep -E "Tests |FAIL|Error" | head -4
+pnpm exec vitest run apps/api/test/migrate.int-spec.ts -t "stage 10, part 41" 2>&1 | grep -E "Tests |FAIL|Error" | head -4
+```
+
+Expected: нет файла `0081_sales_extras.sql` (`ENOENT`); нет миграции 0081.
+
+- [ ] **Step 3: Код**
+
+#### Правка `apps/api/src/ai/prompt-additions.ts`
+
+Было:
+
+```ts
+- Не извиняйся за прошлый ответ и не называй его ошибкой, если ошибки в нём не было: клиент переспрашивает - спокойно подтверди или уточни.`;
+```
+
+Стало:
+
+```ts
+- Не извиняйся за прошлый ответ и не называй его ошибкой, если ошибки в нём не было: клиент переспрашивает - спокойно подтверди или уточни.`;
+
+/**
+ * What migration 0081 replaces in the active `system.sales` (stage 10, part 41; the owner,
+ * 2026-12-01: «необязательные платные услуги бот не предлагает», «об обязательных доплатах бот
+ * оповещает всегда»), [what was, what it is now]: the line of 0058 (SALES_ADDITION) that offered
+ * the extras «к месту». The texts of the migration, word for word (prompt-additions-extras.spec.ts).
+ */
+export const SALES_EXTRAS_LINES: readonly (readonly [string, string])[] = [
+  [
+    '- Платные доп. услуги не перечисляй списком и не предлагай в каждом ответе: предложи одну-две к месту или когда клиент спросит.',
+    '- Необязательные платные услуги (индивидуальный трансфер, VIP, Fast Track, смена питания) сам не предлагай: называй их только на прямой вопрос клиента, с ценой. Об обязательных доплатах говори всегда, вместе с ценой.',
+  ],
+];
+
+/**
+ * The block migration 0081 adds to the end of the active `system.sales` (stage 10, part 41; the
+ * dialogue of 30.11: «считайте её непроверенной» of the gala dinner, no total; the owner,
+ * 2026-12-01: «давать окончательные цены со всеми обяз. расходами»): the total named and what it
+ * is made of; the required extras always; the optional ones only asked; the sum asked one sum; a
+ * New Year dinner not known — the manager, a note, never «нет»; the dinner of the list in one
+ * message. Only when the text has not its first line.
+ */
+export const SALES_EXTRAS = `Цена с доплатами и новогодний ужин (дополнение к правилам выше).
+- Цена клиенту - окончательная, со всеми обязательными расходами: называй итог price, а из чего он сложен (цена тура и обязательная доплата с названием) - следующей строкой.
+- Об обязательных доплатах говори всегда, даже если клиент о них не спросил.
+- Необязательные услуги (индивидуальный трансфер, VIP, Fast Track, смена питания) сам не предлагай и не перечисляй: называй их только на прямой вопрос клиента, с ценой за всех.
+- Клиент просит посчитать с обязательной доплатой («пересчитайте с гала-ужином») - назови итог одной суммой, без «считайте её непроверенной».
+- Поездка через Новый год, а об ужине в данных туроператора ничего (new_year_dinner unknown) - скажи, что ужин по этому отелю уточнит менеджер, и оставь пометку note_for_manager; «ужина нет» не говори.
+- Клиент спрашивает про гала-ужин по списку - ответь по каждому отелю списка одним сообщением, по данным списка.`;
+```
+
+Создайте `apps/api/drizzle/0081_sales_extras.sql`:
+
+```sql
+-- By hand (stage 10, part 41; the dialogue of 30.11 - the gala dinner of Innvista told «считайте
+-- её непроверенной», no total; the owner, 2026-12-01 - the optional extras not offered, the
+-- required ones always told, the final price): a new version of the ACTIVE `system.sales`
+-- (src/ai/prompt-additions.ts: SALES_EXTRAS_LINES, SALES_EXTRAS - the same texts, a test compares
+-- them): the line of 0058 of the extras replaced, the block «Цена с доплатами и новогодний ужин»
+-- added at its end only while the text has not its first line. An administrator's text without the
+-- line gets the block alone; the same text as the active one (the migration run again) - nothing
+-- changes; else the active version off (the partial unique index of one active version allows no
+-- moment with two) and the copy the next version, active. The version before stays in the history.
+-- No change of the schema.
+CREATE TEMPORARY TABLE "prompts_0081" AS
+SELECT replace("content",
+  $prompt$- Платные доп. услуги не перечисляй списком и не предлагай в каждом ответе: предложи одну-две к месту или когда клиент спросит.$prompt$,
+  $prompt$- Необязательные платные услуги (индивидуальный трансфер, VIP, Fast Track, смена питания) сам не предлагай: называй их только на прямой вопрос клиента, с ценой. Об обязательных доплатах говори всегда, вместе с ценой.$prompt$)
+  || CASE WHEN position($prompt$Цена с доплатами и новогодний ужин (дополнение к правилам выше).$prompt$ IN "content") = 0
+    THEN E'\n\n' || $prompt$Цена с доплатами и новогодний ужин (дополнение к правилам выше).
+- Цена клиенту - окончательная, со всеми обязательными расходами: называй итог price, а из чего он сложен (цена тура и обязательная доплата с названием) - следующей строкой.
+- Об обязательных доплатах говори всегда, даже если клиент о них не спросил.
+- Необязательные услуги (индивидуальный трансфер, VIP, Fast Track, смена питания) сам не предлагай и не перечисляй: называй их только на прямой вопрос клиента, с ценой за всех.
+- Клиент просит посчитать с обязательной доплатой («пересчитайте с гала-ужином») - назови итог одной суммой, без «считайте её непроверенной».
+- Поездка через Новый год, а об ужине в данных туроператора ничего (new_year_dinner unknown) - скажи, что ужин по этому отелю уточнит менеджер, и оставь пометку note_for_manager; «ужина нет» не говори.
+- Клиент спрашивает про гала-ужин по списку - ответь по каждому отелю списка одним сообщением, по данным списка.$prompt$
+    ELSE '' END AS "content"
+FROM "prompts"
+WHERE "key" = 'system.sales' AND "active";--> statement-breakpoint
+DELETE FROM "prompts_0081"
+WHERE "content" = (SELECT "content" FROM "prompts" WHERE "key" = 'system.sales' AND "active");--> statement-breakpoint
+UPDATE "prompts" SET "active" = false
+WHERE "key" = 'system.sales' AND "active" AND EXISTS (SELECT 1 FROM "prompts_0081");--> statement-breakpoint
+INSERT INTO "prompts" ("key", "version", "content", "active")
+SELECT 'system.sales', (SELECT coalesce(max("version"), 0) + 1 FROM "prompts" WHERE "key" = 'system.sales'), "content", true
+FROM "prompts_0081";--> statement-breakpoint
+DROP TABLE "prompts_0081";
+```
+
+#### Правка `apps/api/drizzle/meta/_journal.json`
+
+Было:
+
+```json
+      "tag": "0080_search_request_time",
+      "breakpoints": true
+    }
+  ]
+```
+
+Стало:
+
+```json
+      "tag": "0080_search_request_time",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1796050000000,
+      "tag": "0081_sales_extras",
+      "breakpoints": true
+    }
+  ]
+```
+
+Снимок схемы (схема не меняется) — копия последнего с новыми `id` и `prevId`:
+
+```bash
+node -e "const fs=require('fs');const d=JSON.parse(fs.readFileSync('apps/api/drizzle/meta/0080_snapshot.json','utf8'));d.prevId=d.id;d.id='5d1f0a9c-7b3e-4c62-9a8d-0081e4f2b6a7';fs.writeFileSync('apps/api/drizzle/meta/0081_snapshot.json',JSON.stringify(d,null,2)+'\n')"
+tail -c 80 apps/api/drizzle/meta/0081_snapshot.json; grep -c '"id": "5d1f0a9c' apps/api/drizzle/meta/0081_snapshot.json
+```
+
+Применение: `node $T/apply-edits.mjs $P 7 . 3`, `node $T/apply-step.mjs $P 7 3 .`, затем команда снимка.
+
+- [ ] **Step 4: Тесты проходят, типы**
+
+```bash
+pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok
+for f in prompt-additions-extras prompt-additions-manner prompt-additions; do echo "== $f"; pnpm exec vitest run apps/api/src/ai/$f.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4; done
+for f in migrate hotel-tables deals-transfer prompts-store prompts-store-outage prompts-api prompts-edit-api ai-context ai-tables schema; do echo "== $f"; pnpm exec vitest run apps/api/test/$f.int-spec.ts 2>&1 | grep -E "Tests |FAIL" | head -6; done
+(cd apps/api && pnpm exec drizzle-kit check 2>&1 | tail -2)
+```
+
+Expected: `types-ok`; все проходят; `drizzle-kit check` — «Everything's fine».
+
+- [ ] **Step 5: Линтер, prettier, коммит**
+
+```bash
+(git diff --name-only HEAD -- '*.ts'; git ls-files --others --exclude-standard -- '*.ts') | xargs pnpm exec eslint && echo eslint-ok
+(git diff --name-only HEAD -- '*.ts'; git ls-files --others --exclude-standard -- '*.ts') | xargs pnpm exec prettier --check
+git add -A apps docs
+git commit -m "feat(ai): migration 0081 - the price the total with the required extras, the required ones always told, the optional ones only asked, a New Year dinner not known the manager's, never «нет»
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+Expected: `eslint-ok`; prettier — чисто.
+
+---
+
