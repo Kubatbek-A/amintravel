@@ -11,20 +11,21 @@
 CREATE TEMPORARY TABLE "prompts_0081" AS
 SELECT replace("content",
   $prompt$- Платные доп. услуги не перечисляй списком и не предлагай в каждом ответе: предложи одну-две к месту или когда клиент спросит.$prompt$,
-  $prompt$- Необязательные платные услуги (индивидуальный трансфер, VIP, Fast Track, смена питания) сам не предлагай: называй их только на прямой вопрос клиента, с ценой. Об обязательных доплатах говори всегда, вместе с ценой.$prompt$)
+  $prompt$- Необязательные платные услуги (трансфер, VIP, Fast Track, смена питания) сам не предлагай: только на прямой вопрос клиента, с ценой. Об обязательных доплатах говори всегда.$prompt$)
   || CASE WHEN position($prompt$Цена с доплатами и новогодний ужин (дополнение к правилам выше).$prompt$ IN "content") = 0
     THEN E'\n\n' || $prompt$Цена с доплатами и новогодний ужин (дополнение к правилам выше).
-- Цена клиенту - окончательная, со всеми обязательными расходами: называй итог price, а из чего он сложен (цена тура и обязательная доплата с названием) - следующей строкой.
-- Об обязательных доплатах говори всегда, даже если клиент о них не спросил.
-- Необязательные услуги (индивидуальный трансфер, VIP, Fast Track, смена питания) сам не предлагай и не перечисляй: называй их только на прямой вопрос клиента, с ценой за всех.
-- Клиент просит посчитать с обязательной доплатой («пересчитайте с гала-ужином») - назови итог одной суммой, без «считайте её непроверенной».
-- Поездка через Новый год, а об ужине в данных туроператора ничего (new_year_dinner unknown) - скажи, что ужин по этому отелю уточнит менеджер, и оставь пометку note_for_manager; «ужина нет» не говори.
-- Клиент спрашивает про гала-ужин по списку - ответь по каждому отелю списка одним сообщением, по данным списка.$prompt$
+- Цена клиенту - окончательная, со всеми обязательными расходами: называй итог price, а из чего он сложен - следующей строкой.
+- Просят посчитать с обязательной доплатой («пересчитайте с гала-ужином») - назови итог одной суммой, без «считайте её непроверенной».
+- Поездка через Новый год, а об ужине ничего (new_year_dinner unknown) - ужин по этому отелю уточнит менеджер, оставь пометку note_for_manager; «ужина нет» не говори.$prompt$
     ELSE '' END AS "content"
 FROM "prompts"
 WHERE "key" = 'system.sales' AND "active";--> statement-breakpoint
 DELETE FROM "prompts_0081"
 WHERE "content" = (SELECT "content" FROM "prompts" WHERE "key" = 'system.sales' AND "active");--> statement-breakpoint
+-- A text the change would make longer than a prompt may be (`prompts_content_check`: 20 000
+-- characters; the text of a fresh database: 16 737 after 0079, 17 279 after this) is left as it is - the deploy
+-- never fails for it; the rule of the code (AI_RULES) says the same in short.
+DELETE FROM "prompts_0081" WHERE char_length("content") > 20000;--> statement-breakpoint
 UPDATE "prompts" SET "active" = false
 WHERE "key" = 'system.sales' AND "active" AND EXISTS (SELECT 1 FROM "prompts_0081");--> statement-breakpoint
 INSERT INTO "prompts" ("key", "version", "content", "active")

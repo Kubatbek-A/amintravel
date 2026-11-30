@@ -2244,4 +2244,36 @@ describe('runMigrations', () => {
       { version: 41, active: true, content: `Свои правила продаж.\n\n${SALES_EXTRAS}` },
     ]);
   });
+
+  it('leaves a text the block would make longer than 20 000 characters as it is: the deploy never fails for it (stage 10, part 41)', async () => {
+    const url = await freshDatabase();
+    const before = await migrationsUpTo('0080_search_request_time');
+    try {
+      await runMigrations(url, { migrationsFolder: before.folder });
+    } finally {
+      await before.remove();
+    }
+    const long = `Свои правила продаж.\n${'Строка правил. '.repeat(1_300)}`;
+    await query(url, "UPDATE prompts SET active = false WHERE key = 'system.sales'");
+    await query(
+      url,
+      `INSERT INTO prompts (key, version, content, active) VALUES ('system.sales', 40, '${long}', true)`,
+    );
+
+    const upTo0081 = await migrationsUpTo('0081_sales_extras');
+    try {
+      expect(await runMigrations(url, { migrationsFolder: upTo0081.folder })).toEqual({
+        applied: 1,
+      });
+    } finally {
+      await upTo0081.remove();
+    }
+
+    expect(
+      await query<{ version: number; content: string }>(
+        url,
+        "SELECT version, content FROM prompts WHERE key = 'system.sales' AND active",
+      ),
+    ).toEqual([{ version: 40, content: long }]);
+  });
 });

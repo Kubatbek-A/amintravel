@@ -69,7 +69,9 @@ import {
   normalizeName,
   occasionWindows,
   SEARCH_TIME_ZONE,
+  spansNewYear,
 } from '../../search/search-plan.js';
+import { offerCharges, type OfferCharges } from '../../search/offer-charges.js';
 import { type StoredOffer, toOfferSummary } from '../../search/search-store.js';
 import {
   aiDirectionOf,
@@ -225,7 +227,9 @@ export const EVAL_NEAREST_PRICE = 1_187;
  * Bishkek a landing at 23:55 and the flight back at 08:00 — the first and the last day lost —,
  * from Almaty another tour by day; no extras.
  */
-export const EVAL_CONTENTS = ['block', 'gds', 'choice', 'late'] as const;
+// Stage 10, part 41: `gala` — the block tour with a required New Year dinner (EVAL_GALA) and the
+// extras to pay for; `nodinner` — the block tour whose supplier answers it has no extras.
+export const EVAL_CONTENTS = ['block', 'gds', 'choice', 'late', 'gala', 'nodinner'] as const;
 export type EvalContents = (typeof EVAL_CONTENTS)[number];
 
 /** The paid extras of a block tour of the test dialogues: prices nobody could guess. */
@@ -233,6 +237,14 @@ export const EVAL_EXTRAS = [
   { group: 'Трансфер', name: 'TR: Ind: a/p AYT - hotel - a/p AYT', price: 63 },
   { group: 'VIP-услуга', name: 'KG: VIP-зал в аэропорту Манас — вылет', price: 95 },
 ] as const;
+
+/** The required New Year dinner of `gala` (stage 10, part 41): a price nobody could guess. */
+export const EVAL_GALA = {
+  group: 'Другое',
+  name: 'TR: NEW YEAR GALA DINNER',
+  price: 175,
+  required: true,
+} as const;
 
 /** What an offer of a dialogue of `contents` is made of: the supplier's words, made up. */
 export function evalContents(
@@ -393,16 +405,21 @@ export function evalContents(
       ),
     ],
     back: flightBack,
-    extras: EVAL_EXTRAS.map((extra) => ({
+    // Stage 10, part 41: `nodinner` — the supplier answers it has none; `gala` — a required New
+    // Year dinner before the extras of the block tour.
+    extras: (kind === 'nodinner'
+      ? []
+      : [...(kind === 'gala' ? [EVAL_GALA] : []), ...EVAL_EXTRAS]
+    ).map((extra) => ({
       group: extra.group,
       name: extra.name,
       title: extra.name,
       price: extra.price,
       currency: offer.currency,
       priceKgs: kgsRate === null ? null : Math.round(extra.price * kgsRate * 100) / 100,
-      required: false,
-      dateFrom: offer.checkIn,
-      dateTo: offer.checkIn,
+      required: 'required' in extra,
+      dateFrom: 'required' in extra ? `${offer.checkIn.slice(0, 4)}-12-31` : offer.checkIn,
+      dateTo: 'required' in extra ? `${offer.checkIn.slice(0, 4)}-12-31` : offer.checkIn,
       url: null,
     })),
   };
@@ -1241,13 +1258,32 @@ export class EvalWorld {
   #listFactsOf(offers: readonly FlightsOffer[]): ListFacts {
     const flights = this.#listFlightsOf(offers);
     const items = new Map<string, PackageItem[]>();
+    // The required extras and the total of each offer (stage 10, part 41), as OfferContents makes them.
+    const charges = new Map<string, OfferCharges>();
     for (const offer of offers) {
       const contents = this.#contentsOf(offer);
       if (contents.status === 'found' && contents.items !== null) {
         items.set(offer.id, contents.items);
       }
+      const stored = this.#offers.get(offer.id);
+      if (contents.status === 'found' && stored !== undefined) {
+        charges.set(
+          offer.id,
+          offerCharges({
+            price: stored.price,
+            currency: stored.currency,
+            rooms: [contents.extras],
+            items: contents.items,
+            overNewYear: spansNewYear(stored.checkIn, stored.nights),
+          }),
+        );
+      }
     }
-    return { groups: flights === undefined ? [] : [flights], items };
+    return {
+      groups: flights === undefined ? [] : [flights],
+      items,
+      ...(charges.size === 0 ? {} : { charges }),
+    };
   }
 
   #contentsOf(offer: ContentsOffer): OfferContentsResponse {

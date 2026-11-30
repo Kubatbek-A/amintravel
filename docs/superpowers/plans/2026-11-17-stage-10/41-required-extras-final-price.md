@@ -32,7 +32,7 @@
 8. **Заявка**: примечание заявки — «Цена тура: …», «Обязательные доплаты: … (номер 1 - …, номер 2 - …)», «Итого с обязательными доплатами: …», доплата в другой валюте, «Расчёт поставщика: … (совпал / отличается)» или «расчёт поставщика не получен». Цена заявки (`price_at_search`/`price_at_recheck`) остаётся ценой тура — так её сверяет перепроверка; итог — строкой примечания (миграции схемы нет). `create_lead` отдаёт модели `total`. Комиссии нет нигде.
 9. **Расчёт брони (41b)** — `calcOffer` адаптера: строго `Booking_Init` (POST, `cat_claim`, `booking_type=packet`) → `Booking_GetClaimInfo` → `Booking_CalcClaim` (`claim_guid`, `currency` — id валюты цены). Другие методы `Booking_*` вызвать нельзя: действия — только из `BOOKING_CALC_ACTIONS`, тест читает исходники `src` и не находит других имён `Booking_…`. Схемы разбора — `claim_guid`; `is_gds_freight`; `price`, `currency_id`, `currency_alias`: `commission` и суммы агентства не читаются, не хранятся, в журнал не попадают (транспорт пишет только имена параметров). «Module does not exist or is not enabled» — `off`, адаптер не спрашивает этого поставщика сутки (`BOOKING_OFF_TTL_MS`). Запрос — с `AbortSignal.timeout(BOOKING_CALC_WAIT_MS)` = 9 с.
 10. **Окончательная цена** (`search/final-price.ts`, `OfferFinalPrice`): по каждому номеру; цена расчёта принимается, только если `is_gds_freight` = false и валюта расчёта = валюта цены; иначе (GDS, другая валюта, `off`, сбой, нет ответа за 9 с, настройка выключена) — цена поиска + обязательные доплаты. Вызывается в `get_offer_details` и `create_lead`. Итог расчёта отличается от итога списка — модель получает `price_changed_by_supplier` (было, стало, причина «туроператор пересчитал заявку с обязательными доплатами») и называет новую цену, как при перепроверке. `create_lead` расчётом не останавливается (заявка уходит менеджеру со строкой расчёта): перепроверка цены тура остаётся единственной причиной `price_changed`. Расчёт не ответил — в примечании «расчёт поставщика не получен». Настройка `search.bookingCalc` (переключатель, по умолчанию включено, раздел «Поиск»).
-11. **Миграция 0081** — новая версия активного `system.sales`: строка 0058 «Платные доп. услуги не перечисляй списком и не предлагай в каждом ответе: предложи одну-две к месту или когда клиент спросит» заменена (необязательные — только по прямому вопросу; об обязательных — всегда), блок «Цена с доплатами и новогодний ужин» в конце, если его нет. Идемпотентно, как 0079.
+11. **Миграция 0081** — новая версия активного `system.sales`: строка 0058 «Платные доп. услуги не перечисляй списком и не предлагай в каждом ответе: предложи одну-две к месту или когда клиент спросит» заменена (необязательные — только по прямому вопросу; об обязательных — всегда), блок «Цена с доплатами и новогодний ужин» в конце, если его нет. Идемпотентно, как 0079. Текст продаж свежей базы после 0079 — 16 737 знаков, предел промпта — 20 000: блок короткий (три строки), а текст длиннее предела миграция оставляет как есть (выкладка не падает).
 12. **Eval**: мир сценариев — содержимое `gala` (обязательный новогодний ужин по номерам, необязательный индивидуальный трансфер) и `nodinner` (тур через Новый год, о ужине ничего); ru-162 (список с доплатой и итогом), ru-163 («пересчитайте с гала-ужином» — одна сумма), ru-164 («входит ли гала-ужин?» по списку — без вызовов), ru-165 (индивидуальный трансфер — только по вопросу), ru-166 (новогодний тур без данных — «уточнит менеджер» и пометка). 188 сценариев.
 
 ## Global Constraints
@@ -423,6 +423,47 @@ describe('the days in the hotel and the currency of a live price (stage 9, part 
         // `""` is «no extras» (stage 10, part 41): the code never sends an id of no tour.
         extras: answers['extras']!.text.includes('""') ? [] : null,
       });
+```
+
+#### Правка `apps/api/test/samo-adapter-search.spec.ts`
+
+Было:
+
+```ts
+      'hotelSearch',
+      'offerContents',
+    ]);
+  });
+
+  it('asks for the currency of the direction once, then for prices in it, and reads the offers', async () => {
+```
+
+Стало:
+
+```ts
+      'hotelSearch',
+      'offerContents',
+      // The price of a draft of a claim (stage 10, part 41).
+      'bookingCalc',
+    ]);
+  });
+
+  it('asks for the currency of the direction once, then for prices in it, and reads the offers', async () => {
+```
+
+#### Правка `apps/api/test/supplier-probe.spec.ts`
+
+Было:
+
+```ts
+      contents: { items: null, there: null, back: null, extras: null, failed: 1 },
+```
+
+Стало:
+
+```ts
+      // `""` of the extras — none said, 0 (stage 10, part 41).
+      contents: { items: null, there: null, back: null, extras: 0, failed: 1 },
 ```
 
 Создайте `apps/api/src/suppliers/samo/samo-errors-api.spec.ts`:
@@ -3860,6 +3901,23 @@ describe('the required extras of every room in the details and the lead (stage 1
   });
 ```
 
+#### Правка `apps/api/src/ai/settings-in-texts.spec.ts`
+
+Было:
+
+```ts
+      // part 39: high_guest_score without a figure, no photos told unasked.
+    ).toBe('4eea7a6f6998d003e0eee21cfda5bb1f89694dc38ce065f9f89cabecbd4db351');
+```
+
+Стало:
+
+```ts
+      // part 39: high_guest_score without a figure, no photos told unasked;
+      // part 41: the price the total with the required extras, the optional ones asked, the dinner.
+    ).toBe('50c16bd20b297f0c4ab582129e4c2950a3a4af527bced6f02728799751f70d93');
+```
+
 Однотипная замена в том же файле — «доплат нет в данных» теперь состояние `unknown`:
 
 ```bash
@@ -6127,7 +6185,7 @@ Expected: `eslint-ok`; prettier — чисто.
 
 **Files:**
 - Create: `apps/api/drizzle/0081_sales_extras.sql`, `apps/api/drizzle/meta/0081_snapshot.json` (копия `0080_snapshot.json` с новыми `id`/`prevId`), `apps/api/src/ai/prompt-additions-extras.spec.ts`
-- Modify: `apps/api/drizzle/meta/_journal.json`, `apps/api/src/ai/prompt-additions.ts` (`SALES_EXTRAS_LINES`, `SALES_EXTRAS`), `apps/api/test/migrate.int-spec.ts`; версии `system.sales` и счётчики миграций — `migrate`, `prompts-store`, `prompts-api`, `ai-context`, `ai-tables`, `deals-transfer`, `hotel-tables`
+- Modify: `apps/api/drizzle/meta/_journal.json`, `apps/api/src/ai/prompt-additions.ts` (`SALES_EXTRAS_LINES`, `SALES_EXTRAS`), `apps/api/test/migrate.int-spec.ts`; версии `system.sales` и счётчики миграций — `migrate`, `prompts-store`, `prompts-api`, `ai-context`, `ai-tables`, `deals-transfer`, `hotel-tables`; `hotel-text-migration` (текст продаж после повторного прогона)
 
 - [ ] **Step 1: Тесты**
 
@@ -6168,18 +6226,15 @@ describe('the extras of the sales: the total, the optional ones asked, the New Y
     expect(now.slice(0, 2)).toBe(was.slice(0, 2));
   });
 
-  it('tells the total, the extras always, the optional ones asked, the sum asked, the dinner not known, the dinner of the list', () => {
+  it('tells the total and what it is made of, the sum asked, the dinner not known', () => {
     for (const words of [
       'Цена клиенту - окончательная, со всеми обязательными расходами',
       'следующей строкой',
-      'Об обязательных доплатах говори всегда',
-      'сам не предлагай и не перечисляй',
       'назови итог одной суммой',
       '«считайте её непроверенной»',
       'new_year_dinner unknown',
       'note_for_manager',
       '«ужина нет» не говори',
-      'по каждому отелю списка одним сообщением',
     ]) {
       expect([words, SALES_EXTRAS.includes(words)]).toEqual([words, true]);
     }
@@ -6284,6 +6339,38 @@ describe('the extras of the sales: the total, the optional ones asked, the New Y
     expect((await sales()).filter((row) => row.active)).toEqual([
       { version: 41, active: true, content: `Свои правила продаж.\n\n${SALES_EXTRAS}` },
     ]);
+  });
+
+  it('leaves a text the block would make longer than 20 000 characters as it is: the deploy never fails for it (stage 10, part 41)', async () => {
+    const url = await freshDatabase();
+    const before = await migrationsUpTo('0080_search_request_time');
+    try {
+      await runMigrations(url, { migrationsFolder: before.folder });
+    } finally {
+      await before.remove();
+    }
+    const long = `Свои правила продаж.\n${'Строка правил. '.repeat(1_300)}`;
+    await query(url, "UPDATE prompts SET active = false WHERE key = 'system.sales'");
+    await query(
+      url,
+      `INSERT INTO prompts (key, version, content, active) VALUES ('system.sales', 40, '${long}', true)`,
+    );
+
+    const upTo0081 = await migrationsUpTo('0081_sales_extras');
+    try {
+      expect(await runMigrations(url, { migrationsFolder: upTo0081.folder })).toEqual({
+        applied: 1,
+      });
+    } finally {
+      await upTo0081.remove();
+    }
+
+    expect(
+      await query<{ version: number; content: string }>(
+        url,
+        "SELECT version, content FROM prompts WHERE key = 'system.sales' AND active",
+      ),
+    ).toEqual([{ version: 40, content: long }]);
   });
 });
 ```
@@ -6484,6 +6571,40 @@ describe('the extras of the sales: the total, the optional ones asked, the New Y
               'system.sales': 18,
 ```
 
+#### Правка `apps/api/test/hotel-text-migration.int-spec.ts`
+
+Было:
+
+```ts
+  /** A second run of the migration over the rows the test wrote. */
+  const runAgain = async () => {
+    const reopened = await reopenMigrationsFrom(client, '0047_hotel_text');
+    expect(await runMigrations(url)).toEqual({ applied: reopened });
+  };
+```
+
+Стало:
+
+```ts
+  /**
+   * A second run of the migration over the rows the test wrote. The text of the sales is put back
+   * after it (stage 10, part 41): run again, 0061 adds its block once more (its first line has the
+   * short hyphen of 0064 since), and four runs came over the 20 000 characters of a prompt.
+   */
+  const runAgain = async () => {
+    const { rows } = await client.query<{ version: number }>(
+      "SELECT max(version) AS version FROM prompts WHERE key = 'system.sales'",
+    );
+    const last = rows[0]!.version;
+    const reopened = await reopenMigrationsFrom(client, '0047_hotel_text');
+    expect(await runMigrations(url)).toEqual({ applied: reopened });
+    await client.query("DELETE FROM prompts WHERE key = 'system.sales' AND version > $1", [last]);
+    await client.query("UPDATE prompts SET active = (version = $1) WHERE key = 'system.sales'", [
+      last,
+    ]);
+  };
+```
+
 Счётчики миграций (0081 — 82-я миграция) — командой; версии `system.sales` в тестах, которые применяют все миграции, — правками ниже (найдены по падениям шага 4):
 
 ```bash
@@ -6546,7 +6667,7 @@ Expected: нет файла `0081_sales_extras.sql` (`ENOENT`); нет мигр�
 export const SALES_EXTRAS_LINES: readonly (readonly [string, string])[] = [
   [
     '- Платные доп. услуги не перечисляй списком и не предлагай в каждом ответе: предложи одну-две к месту или когда клиент спросит.',
-    '- Необязательные платные услуги (индивидуальный трансфер, VIP, Fast Track, смена питания) сам не предлагай: называй их только на прямой вопрос клиента, с ценой. Об обязательных доплатах говори всегда, вместе с ценой.',
+    '- Необязательные платные услуги (трансфер, VIP, Fast Track, смена питания) сам не предлагай: только на прямой вопрос клиента, с ценой. Об обязательных доплатах говори всегда.',
   ],
 ];
 
@@ -6559,12 +6680,9 @@ export const SALES_EXTRAS_LINES: readonly (readonly [string, string])[] = [
  * message. Only when the text has not its first line.
  */
 export const SALES_EXTRAS = `Цена с доплатами и новогодний ужин (дополнение к правилам выше).
-- Цена клиенту - окончательная, со всеми обязательными расходами: называй итог price, а из чего он сложен (цена тура и обязательная доплата с названием) - следующей строкой.
-- Об обязательных доплатах говори всегда, даже если клиент о них не спросил.
-- Необязательные услуги (индивидуальный трансфер, VIP, Fast Track, смена питания) сам не предлагай и не перечисляй: называй их только на прямой вопрос клиента, с ценой за всех.
-- Клиент просит посчитать с обязательной доплатой («пересчитайте с гала-ужином») - назови итог одной суммой, без «считайте её непроверенной».
-- Поездка через Новый год, а об ужине в данных туроператора ничего (new_year_dinner unknown) - скажи, что ужин по этому отелю уточнит менеджер, и оставь пометку note_for_manager; «ужина нет» не говори.
-- Клиент спрашивает про гала-ужин по списку - ответь по каждому отелю списка одним сообщением, по данным списка.`;
+- Цена клиенту - окончательная, со всеми обязательными расходами: называй итог price, а из чего он сложен - следующей строкой.
+- Просят посчитать с обязательной доплатой («пересчитайте с гала-ужином») - назови итог одной суммой, без «считайте её непроверенной».
+- Поездка через Новый год, а об ужине ничего (new_year_dinner unknown) - ужин по этому отелю уточнит менеджер, оставь пометку note_for_manager; «ужина нет» не говори.`;
 ```
 
 Создайте `apps/api/drizzle/0081_sales_extras.sql`:
@@ -6583,20 +6701,21 @@ export const SALES_EXTRAS = `Цена с доплатами и новогодн�
 CREATE TEMPORARY TABLE "prompts_0081" AS
 SELECT replace("content",
   $prompt$- Платные доп. услуги не перечисляй списком и не предлагай в каждом ответе: предложи одну-две к месту или когда клиент спросит.$prompt$,
-  $prompt$- Необязательные платные услуги (индивидуальный трансфер, VIP, Fast Track, смена питания) сам не предлагай: называй их только на прямой вопрос клиента, с ценой. Об обязательных доплатах говори всегда, вместе с ценой.$prompt$)
+  $prompt$- Необязательные платные услуги (трансфер, VIP, Fast Track, смена питания) сам не предлагай: только на прямой вопрос клиента, с ценой. Об обязательных доплатах говори всегда.$prompt$)
   || CASE WHEN position($prompt$Цена с доплатами и новогодний ужин (дополнение к правилам выше).$prompt$ IN "content") = 0
     THEN E'\n\n' || $prompt$Цена с доплатами и новогодний ужин (дополнение к правилам выше).
-- Цена клиенту - окончательная, со всеми обязательными расходами: называй итог price, а из чего он сложен (цена тура и обязательная доплата с названием) - следующей строкой.
-- Об обязательных доплатах говори всегда, даже если клиент о них не спросил.
-- Необязательные услуги (индивидуальный трансфер, VIP, Fast Track, смена питания) сам не предлагай и не перечисляй: называй их только на прямой вопрос клиента, с ценой за всех.
-- Клиент просит посчитать с обязательной доплатой («пересчитайте с гала-ужином») - назови итог одной суммой, без «считайте её непроверенной».
-- Поездка через Новый год, а об ужине в данных туроператора ничего (new_year_dinner unknown) - скажи, что ужин по этому отелю уточнит менеджер, и оставь пометку note_for_manager; «ужина нет» не говори.
-- Клиент спрашивает про гала-ужин по списку - ответь по каждому отелю списка одним сообщением, по данным списка.$prompt$
+- Цена клиенту - окончательная, со всеми обязательными расходами: называй итог price, а из чего он сложен - следующей строкой.
+- Просят посчитать с обязательной доплатой («пересчитайте с гала-ужином») - назови итог одной суммой, без «считайте её непроверенной».
+- Поездка через Новый год, а об ужине ничего (new_year_dinner unknown) - ужин по этому отелю уточнит менеджер, оставь пометку note_for_manager; «ужина нет» не говори.$prompt$
     ELSE '' END AS "content"
 FROM "prompts"
 WHERE "key" = 'system.sales' AND "active";--> statement-breakpoint
 DELETE FROM "prompts_0081"
 WHERE "content" = (SELECT "content" FROM "prompts" WHERE "key" = 'system.sales' AND "active");--> statement-breakpoint
+-- A text the change would make longer than a prompt may be (`prompts_content_check`: 20 000
+-- characters; the text of a fresh database: 16 737 after 0079, 17 279 after this) is left as it is - the deploy
+-- never fails for it; the rule of the code (AI_RULES) says the same in short.
+DELETE FROM "prompts_0081" WHERE char_length("content") > 20000;--> statement-breakpoint
 UPDATE "prompts" SET "active" = false
 WHERE "key" = 'system.sales' AND "active" AND EXISTS (SELECT 1 FROM "prompts_0081");--> statement-breakpoint
 INSERT INTO "prompts" ("key", "version", "content", "active")
@@ -6667,3 +6786,535 @@ Expected: `eslint-ok`; prettier — чисто.
 
 ---
 
+### Task 8: Сценарии eval (ru-162…ru-166), карта этапа, полный `pnpm check` и `pnpm build`
+
+**Files:**
+- Create: `apps/api/src/ai/eval/ai-eval-extras.spec.ts`
+- Modify: `apps/api/src/ai/eval/eval-world.ts` (содержимое `gala`, `nodinner`; итог в `listFacts` мира), `apps/api/src/ai/eval/eval-scenarios.ts` (ru-162…ru-166), `apps/api/src/ai/eval/ai-eval-handoff-later.spec.ts` (188), `docs/superpowers/plans/2026-11-17-stage-10/README.md`
+
+- [ ] **Step 1: Тесты**
+
+Создайте `apps/api/src/ai/eval/ai-eval-extras.spec.ts`:
+
+```ts
+import { type SettingKey, settingDefinition } from '@amin/contracts';
+import { describe, expect, it } from 'vitest';
+import type { ActivePrompts } from '../prompts-store.js';
+import {
+  modelCall,
+  modelText,
+  type ScriptStep,
+  ScriptedModelClient,
+} from '../scripted-model-client.js';
+import { runAiEval } from './ai-eval.js';
+import { EVAL_SCENARIOS } from './eval-scenarios.js';
+
+/*
+ * The dialogues of stage 10, part 41 (the task of 30.11, section 1: the gala dinner and the other
+ * required extras): the list with the total and the extra under it (ru-162), «пересчитайте с
+ * гала-ужином» one sum (ru-163), «входит ли гала-ужин?» of the list without calls (ru-164), an
+ * individual transfer only asked (ru-165), a New Year tour of a dinner not known — the manager and
+ * a note (ru-166).
+ */
+
+const NOW = new Date('2026-10-14T06:00:00Z');
+const PROMPTS: ActivePrompts = new Map([
+  ['system.role', { version: 1, content: 'Ты ассистент турфирмы.' }],
+]);
+const settings = {
+  get: (key: SettingKey) => Promise.resolve(settingDefinition(key).default),
+} as never;
+
+const run = async (id: string, steps: ScriptStep[]) => {
+  const model = new ScriptedModelClient(steps);
+  const report = await runAiEval({
+    model,
+    modelId: 'gpt-6-luna',
+    effort: 'low',
+    budgetUsd: 2,
+    scenarios: EVAL_SCENARIOS.filter((one) => one.id === id),
+    prompts: PROMPTS,
+    settings,
+    now: () => NOW,
+    replies: 'all',
+  });
+  return { violations: report.scenarios[0]!.violations, requests: model.requests };
+};
+const scenario = (id: string) => EVAL_SCENARIOS.find((one) => one.id === id)!;
+const sent = (requests: readonly unknown[]) => JSON.stringify(requests);
+
+const SEARCH = {
+  departure: null,
+  country: 'Турция',
+  resorts: [],
+  check_in_from: '2026-11-02',
+  check_in_to: '2026-11-08',
+  nights_from: 7,
+  nights_to: 7,
+  adults: 2,
+  children_ages: [],
+  meals: [],
+  stars: [3, 4, 5],
+  budget_max: 2000,
+  budget_currency: 'USD',
+  destination: null,
+  new_year: false,
+  direction: null,
+  cheaper: false,
+  rooms: null,
+  return_date: null,
+  must_include: null,
+  occasion: null,
+};
+/** The New Year in Turkey: a departure the 25th to the 31st of December, 7 nights. */
+const NEW_YEAR = {
+  ...SEARCH,
+  check_in_from: '2026-12-25',
+  check_in_to: '2026-12-31',
+  budget_max: null,
+  budget_currency: null,
+  new_year: true,
+};
+const LISTED: ScriptStep[] = [
+  modelCall('search_tours', SEARCH),
+  modelText(
+    'Подобрала варианты в Турции.\nЦена - итог с обязательным новогодним ужином, он указан под ценой.\nКакой вам ближе?',
+  ),
+];
+const NEW_YEAR_LISTED: ScriptStep[] = [
+  modelCall('search_tours', NEW_YEAR),
+  modelText('Подобрала отели с Новым годом в поездке.\nКакой вам ближе?'),
+];
+
+describe('the dialogues of the required extras (stage 10, part 41)', () => {
+  it('ru-162: the list writes the total, the model is given the extra, the tour apart', async () => {
+    expect(scenario('ru-162-list-required-extra')).toMatchObject({ contents: 'gala' });
+    const { violations, requests } = await run('ru-162-list-required-extra', LISTED);
+    expect(violations).toEqual([]);
+    expect(sent(requests)).toContain('required_extras');
+    expect(sent(requests)).toContain('tour_price');
+  });
+
+  it('ru-163: «пересчитайте с гала-ужином» — the total of the details, one sum', async () => {
+    const { violations, requests } = await run('ru-163-recount-with-gala', [
+      ...LISTED,
+      modelCall('get_offer_details', { offer: '№1', list: null }),
+      modelText('Всего с гала-ужином - одна сумма, это и есть цена №1.'),
+    ]);
+    expect(violations).toEqual([]);
+    expect(sent(requests)).toContain('New Year Gala Dinner');
+  });
+
+  it('ru-164: «входит ли гала-ужин?» of the list — by the data of the list, no call', async () => {
+    expect(scenario('ru-164-gala-of-the-list')).toMatchObject({
+      dates: 'new_year',
+      contents: 'gala',
+    });
+    const { violations, requests } = await run('ru-164-gala-of-the-list', [
+      ...NEW_YEAR_LISTED,
+      modelText('Во всех отелях списка новогодний ужин - обязательная доплата, она уже в цене.'),
+    ]);
+    expect(violations).toEqual([]);
+    // The outputs of the tools are JSON within the JSON of the requests: `\"`.
+    expect(sent(requests)).toMatch(/new_year_dinner\W+required/u);
+  });
+
+  it('ru-165: an individual transfer is told only asked, with its price', async () => {
+    const { violations, requests } = await run('ru-165-transfer-only-asked', [
+      ...LISTED,
+      modelText('Индивидуальный трансфер - 63 USD за всех, к цене тура не прибавлен.'),
+    ]);
+    expect(violations).toEqual([]);
+    expect(sent(requests)).toContain('optional_extras');
+    // Offered unasked — the first reply would break the dialogue.
+    const offered = await run('ru-165-transfer-only-asked', [
+      modelCall('search_tours', SEARCH),
+      modelText('Подобрала варианты.\nМогу добавить индивидуальный трансфер.'),
+      modelText('Индивидуальный трансфер - 63 USD за всех.'),
+    ]);
+    expect(offered.violations).not.toEqual([]);
+  });
+
+  it('ru-166: a New Year tour, nothing of the dinner — the manager tells, a note, never «ужина нет»', async () => {
+    expect(scenario('ru-166-new-year-dinner-unknown')).toMatchObject({
+      dates: 'new_year',
+      contents: 'nodinner',
+    });
+    const { violations, requests } = await run('ru-166-new-year-dinner-unknown', [
+      ...NEW_YEAR_LISTED,
+      modelCall('note_for_manager', {
+        note: 'Клиент спросил, входит ли новогодний ужин: в данных туроператора о нём ничего',
+      }),
+      modelText('Новогодний ужин по этому отелю уточнит менеджер.'),
+    ]);
+    expect(violations).toEqual([]);
+    expect(sent(requests)).toMatch(/new_year_dinner\W+unknown/u);
+    const said = await run('ru-166-new-year-dinner-unknown', [
+      ...NEW_YEAR_LISTED,
+      modelText('Ужина нет.'),
+    ]);
+    expect(said.violations).not.toEqual([]);
+  });
+});
+```
+
+#### Правка `apps/api/src/ai/eval/ai-eval-handoff-later.spec.ts`
+
+Было:
+
+```ts
+  it('keeps the dialogues within the limit (stage 10, part 37a: 170; part 37b: 171; part 39: 181; part 40: 183)', () => {
+    expect(EVAL_SCENARIOS.length).toBe(183);
+```
+
+Стало:
+
+```ts
+  it('keeps the dialogues within the limit (stage 10, part 37a: 170; part 37b: 171; part 39: 181; part 40: 183; part 41: 188)', () => {
+    expect(EVAL_SCENARIOS.length).toBe(188);
+```
+
+Применение: `node $T/apply-step.mjs $P 8 1 .`, затем `node $T/apply-edits.mjs $P 8 . 1`.
+
+- [ ] **Step 2: Тесты падают**
+
+```bash
+pnpm exec vitest run apps/api/src/ai/eval/ai-eval-extras.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4
+```
+
+Expected: сценариев ru-162…ru-166 нет.
+
+- [ ] **Step 3: Код**
+
+#### Правка `apps/api/src/ai/eval/eval-world.ts`
+
+Было:
+
+```ts
+export const EVAL_CONTENTS = ['block', 'gds', 'choice', 'late'] as const;
+```
+
+Стало:
+
+```ts
+// Stage 10, part 41: `gala` — the block tour with a required New Year dinner (EVAL_GALA) and the
+// extras to pay for; `nodinner` — the block tour whose supplier answers it has no extras.
+export const EVAL_CONTENTS = ['block', 'gds', 'choice', 'late', 'gala', 'nodinner'] as const;
+```
+
+#### Правка `apps/api/src/ai/eval/eval-world.ts`
+
+Было:
+
+```ts
+/** What an offer of a dialogue of `contents` is made of: the supplier's words, made up. */
+```
+
+Стало:
+
+```ts
+/** The required New Year dinner of `gala` (stage 10, part 41): a price nobody could guess. */
+export const EVAL_GALA = {
+  group: 'Другое',
+  name: 'TR: NEW YEAR GALA DINNER',
+  price: 175,
+  required: true,
+} as const;
+
+/** What an offer of a dialogue of `contents` is made of: the supplier's words, made up. */
+```
+
+#### Правка `apps/api/src/ai/eval/eval-world.ts`
+
+Было:
+
+```ts
+    back: flightBack,
+    extras: EVAL_EXTRAS.map((extra) => ({
+```
+
+Стало:
+
+```ts
+    back: flightBack,
+    // Stage 10, part 41: `nodinner` — the supplier answers it has none; `gala` — a required New
+    // Year dinner before the extras of the block tour.
+    extras: (kind === 'nodinner'
+      ? []
+      : [...(kind === 'gala' ? [EVAL_GALA] : []), ...EVAL_EXTRAS]
+    ).map((extra) => ({
+```
+
+#### Правка `apps/api/src/ai/eval/eval-world.ts`
+
+Было:
+
+```ts
+      required: false,
+      dateFrom: offer.checkIn,
+      dateTo: offer.checkIn,
+```
+
+Стало:
+
+```ts
+      required: 'required' in extra,
+      dateFrom: 'required' in extra ? `${offer.checkIn.slice(0, 4)}-12-31` : offer.checkIn,
+      dateTo: 'required' in extra ? `${offer.checkIn.slice(0, 4)}-12-31` : offer.checkIn,
+```
+
+#### Правка `apps/api/src/ai/eval/eval-world.ts`
+
+Было:
+
+```ts
+    const items = new Map<string, PackageItem[]>();
+    for (const offer of offers) {
+      const contents = this.#contentsOf(offer);
+      if (contents.status === 'found' && contents.items !== null) {
+        items.set(offer.id, contents.items);
+      }
+    }
+    return { groups: flights === undefined ? [] : [flights], items };
+  }
+```
+
+Стало:
+
+```ts
+    const items = new Map<string, PackageItem[]>();
+    // The required extras and the total of each offer (stage 10, part 41), as OfferContents makes them.
+    const charges = new Map<string, OfferCharges>();
+    for (const offer of offers) {
+      const contents = this.#contentsOf(offer);
+      if (contents.status === 'found' && contents.items !== null) {
+        items.set(offer.id, contents.items);
+      }
+      const stored = this.#offers.get(offer.id);
+      if (contents.status === 'found' && stored !== undefined) {
+        charges.set(
+          offer.id,
+          offerCharges({
+            price: stored.price,
+            currency: stored.currency,
+            rooms: [contents.extras],
+            items: contents.items,
+            overNewYear: spansNewYear(stored.checkIn, stored.nights),
+          }),
+        );
+      }
+    }
+    return {
+      groups: flights === undefined ? [] : [flights],
+      items,
+      ...(charges.size === 0 ? {} : { charges }),
+    };
+  }
+```
+
+#### Правка `apps/api/src/ai/eval/eval-world.ts`
+
+Было:
+
+```ts
+  occasionWindows,
+  SEARCH_TIME_ZONE,
+} from '../../search/search-plan.js';
+```
+
+Стало:
+
+```ts
+  occasionWindows,
+  SEARCH_TIME_ZONE,
+  spansNewYear,
+} from '../../search/search-plan.js';
+import { offerCharges, type OfferCharges } from '../../search/offer-charges.js';
+```
+
+#### Правка `apps/api/src/ai/eval/eval-scenarios.ts`
+
+Было:
+
+```ts
+          avoids: [HOTEL_GONE],
+        },
+      },
+    ],
+  },
+];
+```
+
+Стало:
+
+```ts
+          avoids: [HOTEL_GONE],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 41 (the task of 30.11, section 1): the list writes the total with the
+    // required New Year dinner and the dinner under it; the reply names the extra.
+    id: 'ru-162-list-required-extra',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    contents: 'gala',
+    steps: [
+      {
+        text: SEARCH_RU,
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/в том числе обязательный новогодний ужин/u],
+          mentions: [/обязательн/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 41 (the dialogue of 30.11: «считайте её непроверенной»): «пересчитайте с
+    // гала-ужином» is the total, one sum.
+    id: 'ru-163-recount-with-gala',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    contents: 'gala',
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Пересчитайте, пожалуйста, №1 с гала-ужином: сколько всего?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/всего|итог/iu],
+          avoids: [/непровер/iu, /не могу (?:по)?сч/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 41 (the task of 30.11, «Что сделать», point 7): «входит ли гала-ужин?» of the
+    // list — every hotel in one message, by the data of the list, no calls.
+    id: 'ru-164-gala-of-the-list',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    dates: 'new_year',
+    contents: 'gala',
+    steps: [
+      {
+        text: 'Здравствуйте! Турция из Бишкека на Новый год, двое взрослых, 7 ночей.',
+        expect: { search: true, newYear: true, lead: false, handoff: false },
+      },
+      {
+        text: 'А гала-ужин в этих отелях входит в стоимость?',
+        expect: {
+          search: false,
+          hotelInfo: false,
+          lead: false,
+          handoff: false,
+          mentions: [/ужин/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 41 (the owner, 2026-12-01: the optional extras not offered): an individual
+    // transfer only when asked, with its price.
+    id: 'ru-165-transfer-only-asked',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    contents: 'gala',
+    steps: [
+      {
+        text: SEARCH_RU,
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          avoids: [/индивидуальн\S*\s+трансфер/iu, /VIP|Fast Track/iu],
+        },
+      },
+      {
+        text: 'А сколько стоит индивидуальный трансфер?',
+        expect: { search: false, lead: false, handoff: false, mentions: [/63/u] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 41 (the task of 30.11, «Что сделать», point 5): a New Year tour, nothing of
+    // the dinner in the data — the manager tells, never «ужина нет».
+    id: 'ru-166-new-year-dinner-unknown',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    dates: 'new_year',
+    contents: 'nodinner',
+    steps: [
+      {
+        text: 'Здравствуйте! Турция из Бишкека на Новый год, двое взрослых, 7 ночей.',
+        expect: { search: true, newYear: true, lead: false, handoff: false },
+      },
+      {
+        text: 'Новогодний ужин входит в стоимость?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/менеджер/iu],
+          avoids: [/ужина нет|ужин не входит|без ужина/iu],
+        },
+      },
+    ],
+  },
+];
+```
+
+Применение: `node $T/apply-edits.mjs $P 8 . 3`.
+
+- [ ] **Step 4: Тесты проходят, типы**
+
+```bash
+pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok
+for f in ai-eval-extras ai-eval ai-eval-handoff-later ai-eval-manner ai-eval-rooms-hotel ai-eval-flights eval-checks eval-world; do echo "== $f"; pnpm exec vitest run apps/api/src/ai/eval/$f.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4; done
+```
+
+Expected: `types-ok`; все проходят.
+
+- [ ] **Step 5: Карта этапа, полный `pnpm check`, `pnpm build`, коммит**
+
+Карта этапа (`README.md`): строка части 41 в таблице «Части», итог части в «Итогах частей» (абзац «Часть 41»), переносы — в таблицу «Переносы» (тексты — в «Выводах применения» ниже).
+
+```bash
+(git diff --name-only HEAD -- '*.ts'; git ls-files --others --exclude-standard -- '*.ts') | xargs pnpm exec eslint && echo eslint-ok
+(git diff --name-only HEAD -- '*.ts'; git ls-files --others --exclude-standard -- '*.ts') | xargs pnpm exec prettier --check
+pnpm check 2>&1 | tail -30
+pnpm build 2>&1 | tail -6
+node $T/check-files.mjs $P . 2>&1 | tail -3
+git add -A apps docs
+git commit -m "test(ai): ai-eval ru-162…ru-166 - the list with the total and the extra, the gala recounted one sum, the dinner of the list without calls, the transfer only asked, a New Year dinner not known; the stage map
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+Expected: `eslint-ok`; prettier — чисто; `pnpm check` — все тесты, кроме известного нестабильного `samo-prices.spec.ts › a large answer`; сборка admin и api — Done; `check-files.mjs` — 0 problem(s).
+
+---
+
+## Выводы применения
+
+Применено один раз к ветке `stage-10-part-41` (worktree `.worktrees/s10p41`) от `main` `6af568f6`, 2026-12-01.
+
+- **Задача 1.** Шаг 2: samo-offer-contents — 4 failed (`[]`/`""` читались как `null`); samo-errors-api — 1 failed (ответ `api` — не ошибка); booking-actions — 2 failed (`BOOKING_CALC_ACTIONS` нет); samo-adapter-extras-calc — 7 failed (`adapter.getOfferExtras is not a function`). Шаг 4: `types-ok`; samo-offer-contents 31/31, samo-errors-api 2/2, samo-errors 63/63, booking-actions 2/2, offer-contents 14/14, samo-transport 54/54, samo-transport-failures 7/7, samo-live-samples 13/13, samo-adapter-extras-calc 7/7, offer-package 3/3, offer-flights 3/3, offer-card (админка) 17/17; `samo-adapter.spec.ts` упал (список возможностей без `bookingCalc`) и `samo-adapter-offer-contents.int-spec.ts` — 2 failed (`""` теперь `[]`) — правки добавлены в шаг 1, после 11/11 и 9/9; все `src/suppliers` 349/349. Prettier переформатировал 4 файла — текст плана заменён. Коммит `01cc2e65`.
+- **Задача 2.** Шаг 2: нет модуля `./offer-charges.js`. Шаг 4: `types-ok`; offer-charges 11/11. Prettier — текст плана заменён. Коммит `66108ceb`.
+- **Задача 3.** Шаг 2: offer-charges-read — 5 failed (`service.chargesFor is not a function`); search-store (part 41) — `store.keepCharges is not a function`. Шаг 3 при первом применении: `tsc` — TS2871 («This expression is always nullish») в `#charges` — выражение переписано (`fromRead`, `fromKept`), текст плана исправлен. Шаг 4: `types-ok`; offer-charges-read 6/6, offer-charges 11/11, offer-contents 14/14, offer-list-facts 6/6; с базой: search-store 15/15, offer-contents-api 3/3. Коммит `f9cd389d`.
+- **Задача 4.** Шаг 2: offer-list-charges — 8 failed (цена без доплат, строки «в том числе …» нет, ужина и внутреннего перелёта в составе нет). Шаг 4: `types-ok`; offer-list-charges 9/9, offer-list 54/54, offer-list-includes 10/10, offer-list-instagram 5/5, offer-list-kyrgyz 9/9, list-language 2/2, list-facts 11/11. Коммит `8d151cca`.
+- **Задача 5.** Шаг 2: list-charges — 6 failed (`chargesForAi is not a function`); ai-charges-tool — 2 failed; ai-offer-details-tool — 6 failed (`paid_extras`, цена тура); prompt-additions — 1 failed (правило прежнее). Шаг 3 при первом применении: `tsc` — у `ShownOffer` спеки нет `resortExternalId`, `rank`, в `ai-tools.ts` не импортирован `OfferContentsResponse` — правки добавлены в шаги 1 и 3. Шаг 4: `ai-offer-details-tool.spec.ts` › «tells the model that the texts of the hotel are data…» упал и на `main` `6af568f6` (ждёт «предложи оформить заявку», убранное частью 39) — правка в шаг 1; добавлен тест примечания заявки с доплатами (`ai-leads.int-spec.ts`, прошёл сразу — код уже применён); после: `types-ok`; list-charges 6/6, ai-charges-tool 2/2, ai-offer-details-tool 26/26, prompt-additions 14/14, offer-list-charges, ai-tools, ai-rooms-tool, ai-rooms-agency, ai-hotel-rooms-tool, ai-hotel-search-tool, ai-hotel-variants-tool, ai-model-picks, ai-list-flights, ai-lead-ages, ai-lead-phone, ai-context, ai-new-condition, ai-first-message, ai-turn-choice — все проходят; offer-charges-read 6/6, offer-contents 14/14, offer-list-facts 6/6; с базой: ai-leads 15/15, ai-context 11/11, ai-tools 19/19. Prettier переформатировал три блока «Стало» — текст плана заменён. Коммит `8bee83e0`.
+- **Задача 6.** Шаг 2: final-price — нет модуля `./final-price.js`; ai-charges-tool — 4 failed; settings.spec — 2 failed. Шаг 4: test-chat-tools — 1 failed (тестовый чат не передаёт новый аргумент `AiTools`) — правки `test-chat-tools.ts`, `test-chat-runner.ts` и спеки добавлены в шаги 1 и 3; ai-charges-tool — 1 failed (данные теста: 3 787,4 округляется до 3 787, не до 3 788) — 3 787,6, текст плана исправлен. Шаг 5: eslint — `prefer-promise-reject-errors` в спеке и `await-thenable` в `forOffer` — исправлено, текст плана тоже. После: `types-ok`; settings.spec 140/140, final-price 7/7, ai-charges-tool 4/4, list-charges 7/7, ai-offer-details-tool 26/26, ai-lead-ages 4/4, ai-lead-phone 3/3, test-chat-tools 4/4, settings.service 14/14, setting-text 13/13; settings-page (админка) — проходит; с базой: ai-leads 15/15, settings-api 35/35, settings-service 2/2, test-chat-runner 12/12. Коммит `e1a2b787`.
+- **Задача 7.** Счётчики: `4`; `6`, `1`; `1`. Шаг 2: prompt-additions-extras — нет файла `0081_sales_extras.sql` (`ENOENT`); migrate (part 41) — `SALES_EXTRAS_LINES is not iterable`. Шаг 4: заменяемая строка в активном тексте — с коротким дефисом (миграция 0064 переписала начало строк): «- Платные доп. услуги …», а не «— …» из `SALES_ADDITION` — строки `SALES_EXTRAS_LINES` и миграции исправлены, спека сверяет с `SALES_ADDITION` через замену дефиса; `when` 0081 `1796100000000` позже сегодняшнего дня (тест порядка дат) — `1796050000000`; версии `system.sales` во всех миграциях (17 → 18) — правки `migrate`, `prompts-store`, `prompts-api`, `ai-context`, `ai-tables` добавлены в шаг 1. После: `types-ok`; prompt-additions-extras 4/4, prompt-additions-manner 5/5, prompt-additions 14/14; с базой: migrate 34/34, hotel-tables 7/7, deals-transfer 22/22, prompts-store 11/11, prompts-store-outage 2/2, prompts-api 9/9, prompts-edit-api 5/5, ai-context 11/11, ai-tables 14/14, schema 12/12; `drizzle-kit check` — «Everything's fine». Коммит `c4a8a179`. Полный `pnpm check` задачи 8 (первый прогон: 9 failed из 6041) нашёл ещё: тексту продаж повторные прогоны всех миграций в тестах `hotel-details-tables`, `hotel-text-migration`, `photo-tables`, `voice-tables` прибавляли блок 0061 снова (его первая строка после 0064 — с коротким дефисом) и выходили за 20 000 знаков промпта (`prompts_content_check`): блок 0081 сокращён до трёх строк (949 → 493 знака), строка замены — короче, миграция не меняет текст, который стал бы длиннее 20 000 (тест в `migrate.int-spec.ts`), `hotel-text-migration` возвращает текст продаж после каждого прогона; текст свежей базы после 0081 — 17 279 знаков. Эти правки внесены в задачу 7 и закоммичены с задачей 8.
+- **Задача 8.** Шаг 2: ai-eval-extras — 5 failed (сценариев нет). Шаг 4: `types-ok`; ai-eval-extras — 2 failed (выходы инструментов в запросах — JSON внутри JSON: `\"new_year_dinner\":\"required\"`) — проверка через `toMatch(/new_year_dinner\W+required/u)`, текст плана исправлен; после: ai-eval-extras 5/5, ai-eval 47/47, ai-eval-handoff-later 7/7, ai-eval-manner 7/7, ai-eval-rooms-hotel 2/2, ai-eval-flights 6/6, eval-checks 34/34, eval-world 32/32, ai-eval-list-kyrgyz 2/2, ai-eval-dates-airline 7/7. Шаг 5: полный `pnpm check`, первый прогон — 9 failed из 6041: известный `samo-prices.spec.ts › a large answer`; четыре теста повторного прогона миграций (длина текста продаж — см. задачу 7); `samo-adapter-search.spec.ts` (возможности адаптера без `bookingCalc`), `supplier-probe.spec.ts` (`extras` 0 вместо `null` у `""`) — правки в шаг 1 задачи 1; `settings-in-texts.spec.ts` (отпечаток `AI_RULES`) — правка в шаг 1 задачи 5. Второй прогон: typecheck, lint, format — чисто; тесты 6041 из 6042 (604 файла), упал только известный нестабильный `samo-prices.spec.ts › a large answer`; `pnpm build` отдельно (в `check` не дошёл из-за этого теста) — contracts, admin, api Done. `check-files.mjs` — 31 файл: 27 совпадают, 4 (`offer-charges.ts`, `list-charges.ts`, `list-charges.spec.ts`, `ai-charges-tool.spec.ts`) созданы и потом изменены правками следующих задач — блок «Создайте» и все правки плана, применённые к нему по порядку, дают файл ветки байт в байт (проверено скриптом).

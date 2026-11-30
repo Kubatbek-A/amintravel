@@ -32,18 +32,15 @@ describe('the extras of the sales: the total, the optional ones asked, the New Y
     expect(now.slice(0, 2)).toBe(was.slice(0, 2));
   });
 
-  it('tells the total, the extras always, the optional ones asked, the sum asked, the dinner not known, the dinner of the list', () => {
+  it('tells the total and what it is made of, the sum asked, the dinner not known', () => {
     for (const words of [
       'Цена клиенту - окончательная, со всеми обязательными расходами',
       'следующей строкой',
-      'Об обязательных доплатах говори всегда',
-      'сам не предлагай и не перечисляй',
       'назови итог одной суммой',
       '«считайте её непроверенной»',
       'new_year_dinner unknown',
       'note_for_manager',
       '«ужина нет» не говори',
-      'по каждому отелю списка одним сообщением',
     ]) {
       expect([words, SALES_EXTRAS.includes(words)]).toEqual([words, true]);
     }

@@ -251,7 +251,8 @@ describe('probeSupplier', () => {
       step: 'offer contents',
       outcome: 'ok',
       count: 1,
-      contents: { items: null, there: null, back: null, extras: null, failed: 1 },
+      // `""` of the extras — none said, 0 (stage 10, part 41).
+      contents: { items: null, there: null, back: null, extras: 0, failed: 1 },
     });
     expect(
       said.requests.find((one) => one.action === 'FreightMonitor_FREIGHTSBYPACKET'),

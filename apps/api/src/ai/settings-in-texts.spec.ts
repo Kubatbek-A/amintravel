@@ -72,8 +72,9 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 35a: no rating of the guests, the rule of a question of the rating;
       // part 35b: «откуда дешевле» — compare_departures, a search from another city when asked;
       // part 37a: the handoff when asked, agreed, displeased or twice not helped, a note otherwise; a voice message unclear;
-      // part 39: high_guest_score without a figure, no photos told unasked.
-    ).toBe('4eea7a6f6998d003e0eee21cfda5bb1f89694dc38ce065f9f89cabecbd4db351');
+      // part 39: high_guest_score without a figure, no photos told unasked;
+      // part 41: the price the total with the required extras, the optional ones asked, the dinner.
+    ).toBe('50c16bd20b297f0c4ab582129e4c2950a3a4af527bced6f02728799751f70d93');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {

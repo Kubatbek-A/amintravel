@@ -100,6 +100,8 @@ describe('SamoAdapter: search and recheck', () => {
       'calendar',
       'hotelSearch',
       'offerContents',
+      // The price of a draft of a claim (stage 10, part 41).
+      'bookingCalc',
     ]);
   });
 

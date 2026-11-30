@@ -33,10 +33,22 @@ describe('migration 0047_hotel_text', () => {
     await Promise.all(created.map((name) => dropDatabase(inject('adminUrl'), name)));
   });
 
-  /** A second run of the migration over the rows the test wrote. */
+  /**
+   * A second run of the migration over the rows the test wrote. The text of the sales is put back
+   * after it (stage 10, part 41): run again, 0061 adds its block once more (its first line has the
+   * short hyphen of 0064 since), and four runs came over the 20 000 characters of a prompt.
+   */
   const runAgain = async () => {
+    const { rows } = await client.query<{ version: number }>(
+      "SELECT max(version) AS version FROM prompts WHERE key = 'system.sales'",
+    );
+    const last = rows[0]!.version;
     const reopened = await reopenMigrationsFrom(client, '0047_hotel_text');
     expect(await runMigrations(url)).toEqual({ applied: reopened });
+    await client.query("DELETE FROM prompts WHERE key = 'system.sales' AND version > $1", [last]);
+    await client.query("UPDATE prompts SET active = (version = $1) WHERE key = 'system.sales'", [
+      last,
+    ]);
   };
 
   it('replaces the draft greeting by a new version, in the owner’s words, and keeps the old one', async () => {
