@@ -438,6 +438,11 @@ export interface ContextSource {
    * says whether it is the agency's time of work now; none - the time alone.
    */
   workHours?: WorkHours;
+  /**
+   * When a manager gave the conversation back to the AI (stage 10, part 39: `mode_changed_at` of a
+   * conversation of the AI — its last change of the mode was to the AI); null or none — never.
+   */
+  returnedAt?: Date | null;
 }
 
 /** What a turn builds its context with (AiContextBuilder.build, and the worlds of the tests). */
@@ -582,8 +587,12 @@ function timeLine(now: Date, hours: WorkHours | undefined): string {
   return `${time}, ${isWorkTime(hours, now) ? 'рабочее' : 'нерабочее'} время турфирмы.`;
 }
 
-/** A pause of the conversation the turn's message tells (stage 10, part 30): longer than a day. */
-export const CONVERSATION_BREAK_MS = 24 * 60 * 60_000;
+/**
+ * A pause of the conversation the turn's message tells (stage 10, part 30): longer than a day;
+ * stage 10, part 39 (the dialogue of 30.11: «Здравствуйте» four days later answered of the discount
+ * asked before) — longer than 12 hours.
+ */
+export const CONVERSATION_BREAK_MS = 12 * 60 * 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 
 /** `3 дня`: a number of days in Russian. */
@@ -603,10 +612,11 @@ const bishkekDayMs = (date: Date): number =>
  * The line of a pause of the conversation (stage 10, part 30; the owner, 2026-11-25: the bot did not
  * see the customer came back three days later): the customer's latest messages in a row (`history`
  * newest first) came more than CONVERSATION_BREAK_MS after the message before them (of the AI or a
- * manager) - its date and how many days ago by Bishkek's calendar, one the least; the prices and
- * the places shown since may have changed. None - no such pause, or no message before the
- * customer's. The history itself keeps no dates: they would lengthen every request and change its
- * prefix (the cache).
+ * manager) - its date and how many days ago by Bishkek's calendar, or its time the same day; the
+ * prices and the places shown since may have changed, and the conversation starts anew (stage 10,
+ * part 39: the questions of before are not taken up). None - no such pause, or no message before
+ * the customer's. The history itself keeps no dates: they would lengthen every request and change
+ * its prefix (the cache).
  */
 export function breakLine(
   history: readonly Pick<HistoryMessage, 'author' | 'occurredAt'>[],
@@ -619,18 +629,43 @@ export function breakLine(
   if (first.occurredAt.getTime() - previous.occurredAt.getTime() <= CONVERSATION_BREAK_MS) {
     return [];
   }
-  const days = Math.max(
-    1,
-    Math.round((bishkekDayMs(now) - bishkekDayMs(previous.occurredAt)) / DAY_MS),
-  );
+  const days = Math.round((bishkekDayMs(now) - bishkekDayMs(previous.occurredAt)) / DAY_MS);
   const date = new Intl.DateTimeFormat('ru-RU', {
     timeZone: TIME_ZONE,
     day: '2-digit',
     month: '2-digit',
   }).format(previous.occurredAt);
+  // More than 12 hours within one day of Bishkek (stage 10, part 39): the time, not «1 день».
+  const when =
+    days <= 0
+      ? `сегодня в ${bishkekTime(previous.occurredAt)}`
+      : `${date}, ${daysWords(days)} назад`;
   return [
-    `- Клиент вернулся после перерыва: предыдущее сообщение в диалоге - ${date}, ${daysWords(days)} назад; цены и места прежних подборок с тех пор могли измениться.`,
+    `- Клиент вернулся после перерыва: предыдущее сообщение в диалоге - ${when}; цены и места прежних подборок с тех пор могли измениться; это новое начало разговора: прежние вопросы сам не продолжай.`,
   ];
+}
+
+/**
+ * The line of a conversation a manager gave back to the AI (stage 10, part 39; the task of 30.11,
+ * point 5): the AI's questions of before the manager are not taken up again.
+ */
+export const RETURNED_LINE =
+  '- Менеджер вернул тебе диалог после своей переписки с клиентом: это новое начало разговора - свои прежние вопросы и предложения сам не продолжай, отвечай на последнее сообщение клиента.';
+
+/**
+ * RETURNED_LINE when the conversation was given back to the AI (`returnedAt`) after the latest
+ * message of the AI or a manager and the customer wrote since (`history` newest first): the first
+ * turn after the return only — the AI's reply comes after it.
+ */
+export function returnedLine(
+  history: readonly Pick<HistoryMessage, 'author' | 'occurredAt'>[],
+  returnedAt: Date | null | undefined,
+): string[] {
+  if (returnedAt === null || returnedAt === undefined) return [];
+  const before = history.findIndex((message) => message.author !== 'customer');
+  const previous = history[before];
+  if (before < 1 || previous === undefined) return [];
+  return returnedAt.getTime() > previous.occurredAt.getTime() ? [RETURNED_LINE] : [];
 }
 
 /**
@@ -681,6 +716,9 @@ export class AiContextBuilder {
         phoneKnown: sql<boolean>`${customers.phone} is not null or exists (select 1 from ${customerIdentities} ci where ci.customer_id = ${conversations.customerId} and ci.channel = ${conversations.channel} and ci.kind = 'phone') or exists (select 1 from ${leads} l where l.conversation_id = ${conversations.id} and l.phone is not null)`,
         language: customers.language,
         consentAt: customers.consentAt,
+        // Stage 10, part 39: a conversation given back to the AI — the time of the return.
+        mode: conversations.mode,
+        modeChangedAt: conversations.modeChangedAt,
         aiReplied: sql<boolean>`exists (select 1 from ${messages} where ${messages.conversationId} = ${conversations.id} and ${messages.author} = 'ai' and ${messages.status} not in ('failed', 'cancelled'))`,
       })
       .from(conversations)
@@ -749,6 +787,7 @@ export class AiContextBuilder {
       stoppedDestinations: stopped === undefined ? null : stopList(stopped),
       undeliveredList: undeliveredList(latest),
       ...(rules === undefined ? {} : { rules }),
+      returnedAt: conversation.mode === 'ai' ? conversation.modeChangedAt : null,
       now: options.now ?? new Date(),
       ...(options.workHours === undefined ? {} : { workHours: options.workHours }),
     });
@@ -833,6 +872,7 @@ export function assembleContext(source: ContextSource): AiContext {
     // Stage 10, part 30: the time now, the time of work or not; a pause of the conversation.
     timeLine(source.now, source.workHours),
     ...breakLine(history, source.now),
+    ...returnedLine(history, source.returnedAt),
     languageLine(language, read?.by ?? 'earlier'),
     `- Номер телефона клиента ${phoneLine(source)}.`,
     ...(edited.length === 0

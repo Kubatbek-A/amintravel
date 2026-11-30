@@ -9,6 +9,7 @@ import {
   AiContextBuilder,
   historyText,
   languageOf,
+  RETURNED_LINE,
 } from '../src/ai/ai-context.js';
 import { ConversationOffers } from '../src/ai/conversation-offers.js';
 import { PromptsStore } from '../src/ai/prompts-store.js';
@@ -343,6 +344,31 @@ describe('the context of a turn', () => {
     // (stage 9, part 3: whether the latest list went whole); the prompts come from their cache.
     expect(forShort).toBe(4);
     expect(forLong).toBe(forShort);
+  });
+
+  it('tells the turn a manager gave the conversation back, by the time its mode changed (stage 10, part 39)', async () => {
+    const { conversationId } = await conversationWith([
+      { author: 'customer', text: 'Сделаете скидку?' },
+      { author: 'manager', text: 'Скидки нет, извините' },
+      { author: 'customer', text: 'Здравствуйте' },
+    ]);
+    const turn = async () =>
+      turnOf(await builder.build(conversationId, { historyMessages: 40, now: NOW }));
+    expect(await turn()).not.toContain(RETURNED_LINE);
+
+    // Given back to the AI between the manager's message and the customer's (a second apart).
+    await db
+      .update(conversations)
+      .set({ modeChangedAt: new Date('2026-10-13T10:00:01.500Z') })
+      .where(eq(conversations.id, conversationId));
+    expect(await turn()).toContain(RETURNED_LINE);
+
+    // The mode a manager's: the change was a handoff, not a return.
+    await db
+      .update(conversations)
+      .set({ mode: 'human' })
+      .where(eq(conversations.id, conversationId));
+    expect(await turn()).not.toContain(RETURNED_LINE);
   });
 
   it('gives nothing for a conversation that does not exist', async () => {
