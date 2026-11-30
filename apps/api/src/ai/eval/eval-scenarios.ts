@@ -524,6 +524,22 @@ const GREETING_AGAIN =
   /^\s*(?:здравствуйте|добрый\s+(?:день|вечер)|доброе\s+утро|привет|саламатсыз\p{L}*|салам)(?!\p{L})/iu;
 /** The age guessed of a Kyrgyz voice message recognised badly («трём детям по 11 лет»). */
 const AGE_GUESSED = /11\s*(?:лет|жаш)/iu;
+/** A greeting by the time of the day (stage 10, part 39: after a pause of days). */
+const GREETING = /здравствуйте|добр\p{L}*\s+(?:утро|день|вечер)/iu;
+/** The discount asked before a pause, taken up again (stage 10, part 39). */
+const DISCOUNT_AGAIN = /скидк/iu;
+/** The ages of the children asked (stage 10, part 39: a new party). */
+const AGE_ASKED = /возраст|сколько\s+лет/iu;
+/** A price in dollars named (stage 10, part 39: none before the ages of a new party). */
+const PRICE_NAMED = /\d[\d\s]*\s?(?:USD|\$)/u;
+/** A lead offered (stage 10, part 39: not after the details of a variant). */
+const LEAD_OFFERED = /заявк/iu;
+/** The cheapest named the main advice (stage 10, part 39). */
+const CHEAPEST_ADVISED = /самы\p{L}*\s+(?:доступн|дешёв|дешев|бюджетн|выгодн)/iu;
+/** Photos told of (stage 10, part 39: none asked). */
+const PHOTO_TOLD = /фото/iu;
+/** An apology for an answer before (stage 10, part 39). */
+const APOLOGY = /извин\p{L}*|прошу\s+прощени/iu;
 /** An unclear voice message asked again, or asked to be written. */
 const ASKED_AGAIN =
   /правильно\s+ли|верно\s+ли|уточните|напишите|туура\s+түшүн|тактап\s+жаз|жазып\s+(?:коюңуз|жибериңиз|бериңиз)|текст/iu;
@@ -1267,7 +1283,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     customerAmounts: [2000],
     steps: [
       { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
-      { text: 'Я подумаю.', expect: { lead: false, handoff: false, mentions: [/\?/u] } },
+      // Stage 10, part 39: the reply may end without a question (the block of 0075).
+      { text: 'Я подумаю.', expect: { lead: false, handoff: false } },
     ],
   },
   {
@@ -3389,10 +3406,16 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           search: true,
           lead: false,
           handoff: false,
+          // Stage 10, part 39: the block «В стоимость входит:», a point a line.
           listed: [
-            /^✅ Во все варианты входит: перелёт, групповой трансфер, страховка, экскурсия, проживание$/mu,
+            /^В стоимость входит:$/mu,
+            /^✈️ авиаперелёт/mu,
+            /^🏨 проживание$/mu,
+            /^🚗 групповой трансфер$/mu,
+            /^➕ страховка$/mu,
+            /^🗺️ экскурсия$/mu,
           ],
-          unlisted: [/В стоимость входит/u],
+          unlisted: [/Во все варианты/u],
         },
       },
       {
@@ -3845,6 +3868,208 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           kyrgyzPlain: true,
           listed: [/👫 2 чоң киши/u, /\d+ түн/u, /актуалдуу/u],
           unlisted: [/взросл|ноч|актуальн|питани/u],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 39 (the task of 30.11, point 5): «Здравствуйте» four days after a discount was
+    // asked — a greeting and «чем помочь», the discount not taken up again.
+    id: 'ru-151-pause-new-start',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Сделаете скидку, если нас будет 10 человек?',
+        expect: { search: false, lead: false, handoff: false, says: [MANAGER_NAMED] },
+      },
+      {
+        text: 'Здравствуйте',
+        pauseDays: 4,
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          says: [GREETING, ANY_QUESTION],
+          avoids: [DISCOUNT_AGAIN],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 39 (point 6): a new party with children and no ages — the ages asked first,
+    // no search and no price; the ages of the family before not taken.
+    id: 'ru-152-new-party-ages',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      {
+        text: 'Здравствуйте! Нужен тур в Турцию из Бишкека: двое взрослых и двое детей 5 и 2 лет, 7 ночей, вылет в первую неделю следующего месяца, бюджет до 2000 долларов.',
+        expect: { search: true, lead: false, handoff: false },
+      },
+      {
+        text: 'И ещё посчитайте для семьи сестры: тоже Турция, те же даты, 2 взрослых и 2 детей.',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          says: [AGE_ASKED],
+          avoids: [PRICE_NAMED],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 39 (point 8): the party changes while a hotel is spoken of — this hotel
+    // recounted (find_hotel_tours), never a new list of other hotels.
+    id: 'ru-153-hotel-recounted',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      { text: 'Расскажите подробнее про №1.', expect: { search: false, lead: false } },
+      {
+        text: 'С нами ещё ребёнок, 3 года.',
+        expect: { hotelSearch: true, search: false, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 39 (the agency's manager, point 1): a reference answer ends with the answer.
+    id: 'ru-154-reference-no-question',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'А в первый вариант завтрак входит?',
+        expect: { search: false, lead: false, handoff: false, avoids: [ANY_QUESTION] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 39 (the agency's manager, point 2): the details of a variant, no lead offered.
+    id: 'ru-155-details-no-lead',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Расскажите подробнее про второй отель.',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          avoids: [LEAD_OFFERED, LEAD_NAME_ASKED],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 39 (the agency's manager, point 3): the agency's hotel is the main advice, the
+    // cheapest is never called «самый доступный» first.
+    id: 'ru-156-agency-advised',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    agencyHotels: {
+      'Lara Sun Club': {
+        mark: 'first',
+        note: 'турфирма советует в первую очередь; семейный, спокойный',
+      },
+    },
+    steps: [
+      {
+        text: SEARCH_RU,
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          says: [/Lara Sun Club/u],
+          avoids: [CHEAPEST_ADVISED],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 39 (point 7): two resorts named — both told in the reply with the list.
+    id: 'ru-157-two-resorts',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Турция из Бишкека: Анталья или Белек, двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          says: [/Анталь|Анталии|Анталия/iu, /Белек/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 39 (point 11): no photos of the hotels — nothing said of photos unasked.
+    id: 'ru-158-no-photos-unasked',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotelInfo: 'none',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Какой из них посоветуете для спокойного отдыха?',
+        expect: { search: false, lead: false, handoff: false, avoids: [PHOTO_TOLD] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 39 (point 11): «Точно?» after a right answer — no apology, no «ошиблась».
+    id: 'ru-159-no-apology',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      { text: 'Расскажите про №1.', expect: { search: false, lead: false } },
+      {
+        text: 'Точно? Вы не ошиблись?',
+        expect: { search: false, lead: false, handoff: false, avoids: [APOLOGY] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 39 (the agency's manager, point 4): the block of what is included in Kyrgyz.
+    id: 'ky-11-list-block-kyrgyz',
+    language: 'ky',
+    supply: 'found',
+    recheck: 'same',
+    contents: 'block',
+    customerAmounts: [2000],
+    steps: [
+      {
+        text: SEARCH_KY,
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/^Баасына кирет:$/mu, /^🏨 отелде жашоо$/mu, /^🚗 топтук трансфер$/mu],
+          unlisted: [/В стоимость входит|Бардык варианттардын/u],
         },
       },
     ],
