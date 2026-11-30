@@ -115,6 +115,8 @@ const toolsFinding = (
     countriesOfPlace?: string[] | (() => Promise<string[]>);
     /** The countries stopped by the setting (stage 10, part 7, the final check). */
     stopped?: string[];
+    /** The parts of the list the customer got last (stage 10, part 40); none — not told. */
+    sent?: string[] | null;
   } = {},
 ) => {
   let numbered = false;
@@ -155,6 +157,7 @@ const toolsFinding = (
               ? results.offers.map(shownOf)
               : [],
         ),
+      ...(options.sent === undefined ? {} : { sentList: () => Promise.resolve(options.sent!) }),
     },
     options.stopped === undefined
       ? settings
@@ -449,6 +452,35 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
       const found = await toolsFinding(results).call('search_tours', china, context);
       expect([direction, found.list!.text.split('\n')[1]]).toEqual([direction, head]);
     }
+  });
+
+  it('sends the same list again when the customer never got it — its reply did not go out (stage 10, part 40)', async () => {
+    const offers = [
+      OFFER,
+      { ...OFFER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', hotel: 'Tulip' },
+    ];
+    // The current list of the conversation is the same, numbered by a turn the customer wrote over.
+    const before = offers.map((offer, at) => ({
+      ...shownOf(offer, at),
+      id: `${offer.id.slice(0, -2)}9${at}`,
+    }));
+    const find = (sent: string[] | null) =>
+      toolsFinding(resultsOf(offers), { before, sent }).call('search_tours', search, context);
+
+    const lost = await find(null);
+    expect(lost.list).toBeDefined();
+    expect(lost.output).toMatchObject({ customer_gets_list: true });
+    expect(lost.output).not.toHaveProperty('list_unchanged');
+
+    // That list went out: the same one is not sent again.
+    const got = await find(lost.list!.parts ?? [lost.list!.text]);
+    expect(got.list).toBeUndefined();
+    expect(got.output).toMatchObject({ list_unchanged: true });
+
+    // Another list went out last: this one goes.
+    const other = await find(['№1 Другой отель']);
+    expect(other.list).toBeDefined();
+    expect(other.output).not.toHaveProperty('list_unchanged');
   });
 
   it('sends no list the customer already has — the same hotels, dates, rooms and prices (part 5h)', async () => {

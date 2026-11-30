@@ -3231,3 +3231,394 @@ Expected: `eslint-ok`, prettier — чисто.
 
 ---
 
+### Task 5: Подборка считается показанной, только когда список ушёл клиенту
+
+**Files:**
+- Modify: `apps/api/src/ai/conversation-offers.ts` (`sentList`), `apps/api/src/ai/ai-tools.ts` (`shown` с `sentList`, `sameParts`, `#showList`)
+- Test: `apps/api/src/ai/ai-tools.spec.ts`, `apps/api/test/conversation-offers.int-spec.ts`
+
+- [ ] **Step 1: Тесты**
+
+#### Правка `apps/api/src/ai/ai-tools.spec.ts`
+
+Было:
+
+```ts
+    /** The countries stopped by the setting (stage 10, part 7, the final check). */
+    stopped?: string[];
+  } = {},
+) => {
+```
+
+Стало:
+
+```ts
+    /** The countries stopped by the setting (stage 10, part 7, the final check). */
+    stopped?: string[];
+    /** The parts of the list the customer got last (stage 10, part 40); none — not told. */
+    sent?: string[] | null;
+  } = {},
+) => {
+```
+
+#### Правка `apps/api/src/ai/ai-tools.spec.ts`
+
+Было:
+
+```ts
+      current: () =>
+        Promise.resolve(
+          !numbered
+            ? (options.before ?? [])
+            : results.kind === 'results'
+              ? results.offers.map(shownOf)
+              : [],
+        ),
+    },
+```
+
+Стало:
+
+```ts
+      current: () =>
+        Promise.resolve(
+          !numbered
+            ? (options.before ?? [])
+            : results.kind === 'results'
+              ? results.offers.map(shownOf)
+              : [],
+        ),
+      ...(options.sent === undefined ? {} : { sentList: () => Promise.resolve(options.sent!) }),
+    },
+```
+
+#### Правка `apps/api/src/ai/ai-tools.spec.ts`
+
+Было:
+
+```ts
+  it('sends no list the customer already has — the same hotels, dates, rooms and prices (part 5h)', async () => {
+```
+
+Стало:
+
+```ts
+  it('sends the same list again when the customer never got it — its reply did not go out (stage 10, part 40)', async () => {
+    const offers = [
+      OFFER,
+      { ...OFFER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', hotel: 'Tulip' },
+    ];
+    // The current list of the conversation is the same, numbered by a turn the customer wrote over.
+    const before = offers.map((offer, at) => ({
+      ...shownOf(offer, at),
+      id: `${offer.id.slice(0, -2)}9${at}`,
+    }));
+    const find = (sent: string[] | null) =>
+      toolsFinding(resultsOf(offers), { before, sent }).call('search_tours', search, context);
+
+    const lost = await find(null);
+    expect(lost.list).toBeDefined();
+    expect(lost.output).toMatchObject({ customer_gets_list: true });
+    expect(lost.output).not.toHaveProperty('list_unchanged');
+
+    // That list went out: the same one is not sent again.
+    const got = await find(lost.list!.parts ?? [lost.list!.text]);
+    expect(got.list).toBeUndefined();
+    expect(got.output).toMatchObject({ list_unchanged: true });
+
+    // Another list went out last: this one goes.
+    const other = await find(['№1 Другой отель']);
+    expect(other.list).toBeDefined();
+    expect(other.output).not.toHaveProperty('list_unchanged');
+  });
+
+  it('sends no list the customer already has — the same hotels, dates, rooms and prices (part 5h)', async () => {
+```
+
+#### Правка `apps/api/test/conversation-offers.int-spec.ts`
+
+Было:
+
+```ts
+import { conversations, customers, offers, searches, suppliers } from '../src/db/schema.js';
+```
+
+Стало:
+
+```ts
+import {
+  conversations,
+  customers,
+  messages,
+  offers,
+  searches,
+  suppliers,
+} from '../src/db/schema.js';
+```
+
+#### Правка `apps/api/test/conversation-offers.int-spec.ts`
+
+Было:
+
+```ts
+    expect(numbers.get(fresh.offerIds[0]!)).toBe(2);
+    expect(await store.find(conversationId, 'T3')).toBeUndefined();
+  });
+});
+```
+
+Стало:
+
+```ts
+    expect(numbers.get(fresh.offerIds[0]!)).toBe(2);
+    expect(await store.find(conversationId, 'T3')).toBeUndefined();
+  });
+
+  it('gives the parts of the list the conversation got last: of the latest reply with one, not failed (stage 10, part 40)', async () => {
+    const conversationId = await newConversation();
+    expect(await store.sentList(conversationId)).toBeNull();
+    let minute = 0;
+    const message = async (text: string, extra: Partial<typeof messages.$inferInsert> = {}) => {
+      minute += 1;
+      const [row] = await db
+        .insert(messages)
+        .values({
+          conversationId,
+          channel: 'whatsapp',
+          direction: 'out',
+          author: 'ai',
+          type: 'text',
+          text,
+          status: 'sent',
+          occurredAt: new Date(Date.UTC(2026, 10, 30, 10, minute)),
+          ...extra,
+        })
+        .returning({ id: messages.id });
+      return row!.id;
+    };
+    const first = await message('Вот варианты.');
+    await message('№1 Old', { partOf: first });
+    const second = await message('Вот новые.');
+    await message('№1 New, part 1', { partOf: second });
+    await message('№2 New, part 2', { partOf: second });
+    // A reply without a list after them, and the photo of a reply: no list.
+    const third = await message('Расскажу подробнее.');
+    await message('', { partOf: third, type: 'image' });
+    expect(await store.sentList(conversationId)).toEqual(['№1 New, part 1', '№2 New, part 2']);
+
+    // A list that failed to go: the one before it.
+    const fourth = await message('Ещё варианты.');
+    await message('№1 Failed', { partOf: fourth, status: 'failed' });
+    expect(await store.sentList(conversationId)).toEqual(['№1 New, part 1', '№2 New, part 2']);
+  });
+});
+```
+
+Применение: `node $T/apply-edits.mjs $P 5 . 1`.
+
+- [ ] **Step 2: Тесты падают**
+
+```bash
+pnpm exec vitest run apps/api/src/ai/ai-tools.spec.ts -t "stage 10, part 40" 2>&1 | grep -E "Tests |FAIL|AssertionError" | head -4
+pnpm exec vitest run apps/api/test/conversation-offers.int-spec.ts 2>&1 | grep -E "Tests |FAIL|TypeError" | head -4
+```
+
+Expected: при `sent: null` — `list_unchanged` (сравнение с текущим списком); `store.sentList is not a function`.
+
+- [ ] **Step 3: Код**
+
+#### Правка `apps/api/src/ai/conversation-offers.ts`
+
+Было:
+
+```ts
+import { and, asc, eq, getTableColumns, inArray, max, sql } from 'drizzle-orm';
+```
+
+Стало:
+
+```ts
+import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, max, ne, sql } from 'drizzle-orm';
+```
+
+#### Правка `apps/api/src/ai/conversation-offers.ts`
+
+Было:
+
+```ts
+import { conversationOffers, offers, searches, suppliers } from '../db/schema.js';
+```
+
+Стало:
+
+```ts
+import { conversationOffers, messages, offers, searches, suppliers } from '../db/schema.js';
+```
+
+#### Правка `apps/api/src/ai/conversation-offers.ts`
+
+Было:
+
+```ts
+  /** The offers of the turn's message: the current list first, then the earlier ones (latestPlaced). */
+```
+
+Стало:
+
+```ts
+  /**
+   * The parts of the list the conversation got last, in order (stage 10, part 40 — the task of
+   * 30.11, point 3: a list numbered by a turn whose reply never went — the customer wrote meanwhile,
+   * the turn started over — was taken for one the customer had seen): the messages of text of the
+   * AI that went with a reply as its list (`part_of`, OutgoingMessages), not failed, of the latest
+   * reply that had them; null — none.
+   */
+  async sentList(conversationId: string): Promise<string[] | null> {
+    const ofList = and(
+      eq(messages.conversationId, conversationId),
+      eq(messages.author, 'ai'),
+      eq(messages.type, 'text'),
+      isNotNull(messages.partOf),
+      ne(messages.status, 'failed'),
+    );
+    const [last] = await this.db
+      .select({ partOf: messages.partOf })
+      .from(messages)
+      .where(ofList)
+      .orderBy(desc(messages.occurredAt), desc(messages.id))
+      .limit(1);
+    if (last?.partOf == null) return null;
+    const rows = await this.db
+      .select({ text: messages.text })
+      .from(messages)
+      .where(and(ofList, eq(messages.partOf, last.partOf)))
+      .orderBy(asc(messages.occurredAt), asc(messages.id));
+    return rows.map((row) => row.text ?? '');
+  }
+
+  /** The offers of the turn's message: the current list first, then the earlier ones (latestPlaced). */
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+    private readonly shown: Pick<ConversationOffers, 'number' | 'find' | 'current'>,
+```
+
+Стало:
+
+```ts
+    // What the customer got last (stage 10, part 40); none — the test chat: its lists all go.
+    private readonly shown: Pick<ConversationOffers, 'number' | 'find' | 'current'> &
+      Partial<Pick<ConversationOffers, 'sentList'>>,
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+/**
+ * Whether every offer of a new list was in the list before (stage 10, part 34c — the dialogue of
+```
+
+Стало:
+
+```ts
+/** Whether the list `list` is, part by part, the one the customer got (`sent`, stage 10, part 40). */
+function sameParts(sent: readonly string[], list: ReplyList): boolean {
+  const parts = list.parts ?? [list.text];
+  return sent.length === parts.length && sent.every((text, at) => text === parts[at]);
+}
+
+/**
+ * Whether every offer of a new list was in the list before (stage 10, part 34c — the dialogue of
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+    const listed = offers.length === 0 ? [] : await this.shown.current(conversationId);
+    const unchanged = listed.length > 0 && sameList(before, listed);
+    // The variants the customer saw already, in a list of their own (stage 10, part 34c).
+    const shownBefore = !unchanged && allShownBefore(before, listed);
+```
+
+Стало:
+
+```ts
+    const listed = offers.length === 0 ? [] : await this.shown.current(conversationId);
+    // The list the customer got last (stage 10, part 40): the current list of the conversation may
+    // be one of a turn whose reply never went. Not told — the current list, as before.
+    const sent =
+      listed.length === 0 || this.shown.sentList === undefined
+        ? undefined
+        : await this.shown.sentList(conversationId);
+    const sameAsBefore = listed.length > 0 && sameList(before, listed);
+    // The variants the customer saw already, in a list of their own (stage 10, part 34c).
+    const shownBefore = !sameAsBefore && allShownBefore(before, listed);
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+    const list = unchanged ? null : offerList(listInput);
+```
+
+Стало:
+
+```ts
+    const built = offerList(listInput);
+    // The same list again is not sent (part 5h) — only one the customer got (stage 10, part 40).
+    const unchanged =
+      sent === undefined ? sameAsBefore : sent !== null && built !== null && sameParts(sent, built);
+    const list = unchanged ? null : built;
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+    const shownList = list ?? offerList(listInput);
+```
+
+Стало:
+
+```ts
+    const shownList = list ?? built;
+```
+
+Применение: `node $T/apply-edits.mjs $P 5 . 3`.
+
+- [ ] **Step 4: Тесты проходят, типы**
+
+```bash
+pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok
+for f in ai-tools ai-model-picks ai-new-condition ai-rooms-tool ai-rooms-agency ai-hotel-rooms-tool ai-list-flights test-chat/test-chat-tools; do echo "== $f"; pnpm exec vitest run apps/api/src/ai/$f.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4; done
+for f in conversation-offers ai-tools ai-turn; do echo "== $f"; pnpm exec vitest run apps/api/test/$f.int-spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4; done
+```
+
+Expected: `types-ok`; все проходят.
+
+- [ ] **Step 5: Линтер, prettier, коммит**
+
+```bash
+(git diff --name-only HEAD -- '*.ts'; git ls-files --others --exclude-standard -- '*.ts') | xargs pnpm exec eslint && echo eslint-ok
+(git diff --name-only HEAD -- '*.ts'; git ls-files --others --exclude-standard -- '*.ts') | xargs pnpm exec prettier --check
+git add -A apps
+git commit -m "fix(ai): a list is the customer's only once it went with a reply - list_unchanged compared with the list sent, not with the current one of the conversation
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+Expected: `eslint-ok`, prettier — чисто.
+
+---
+

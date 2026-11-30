@@ -1461,6 +1461,12 @@ function sameList(before: readonly ShownOffer[], after: readonly ShownOffer[]): 
   return before.length === after.length && lines(before) === lines(after);
 }
 
+/** Whether the list `list` is, part by part, the one the customer got (`sent`, stage 10, part 40). */
+function sameParts(sent: readonly string[], list: ReplyList): boolean {
+  const parts = list.parts ?? [list.text];
+  return sent.length === parts.length && sent.every((text, at) => text === parts[at]);
+}
+
 /**
  * Whether every offer of a new list was in the list before (stage 10, part 34c — the dialogue of
  * 26.11: the Air Astana asked were №4 and №5 of the first list): the same supplier, hotel, date,
@@ -2090,7 +2096,9 @@ export class AiTools {
       Partial<Pick<SearchService, Exclude<AiSearchMethod, 'search'>>>,
     @Inject(SearchOptionsService) private readonly options: Pick<SearchOptionsService, 'options'>,
     @Inject(ConversationOffers)
-    private readonly shown: Pick<ConversationOffers, 'number' | 'find' | 'current'>,
+    // What the customer got last (stage 10, part 40); none — the test chat: its lists all go.
+    private readonly shown: Pick<ConversationOffers, 'number' | 'find' | 'current'> &
+      Partial<Pick<ConversationOffers, 'sentList'>>,
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
     // A number written at a handoff (stage 10, part 28); none — the test chat: nothing is kept.
     @Inject(AiLeads)
@@ -2656,9 +2664,15 @@ export class AiTools {
     // These offers are the current list now (stage 6, part 5g): what the model reads and the
     // customer's list are of it, under the places the tools take; none for no offers.
     const listed = offers.length === 0 ? [] : await this.shown.current(conversationId);
-    const unchanged = listed.length > 0 && sameList(before, listed);
+    // The list the customer got last (stage 10, part 40): the current list of the conversation may
+    // be one of a turn whose reply never went. Not told — the current list, as before.
+    const sent =
+      listed.length === 0 || this.shown.sentList === undefined
+        ? undefined
+        : await this.shown.sentList(conversationId);
+    const sameAsBefore = listed.length > 0 && sameList(before, listed);
     // The variants the customer saw already, in a list of their own (stage 10, part 34c).
-    const shownBefore = !unchanged && allShownBefore(before, listed);
+    const shownBefore = !sameAsBefore && allShownBefore(before, listed);
     // The flights of each group and what each tour includes (stage 10, part 32a); the days of rest
     // — by the biggest group, as before (stage 10, part 6). No rating of the guests (stage 10, part
     // 35a): neither the list nor the model gets one.
@@ -2722,14 +2736,18 @@ export class AiTools {
       texts: await this.#listTexts(),
       language: setup.language ?? null,
     };
-    const list = unchanged ? null : offerList(listInput);
+    const built = offerList(listInput);
+    // The same list again is not sent (part 5h) — only one the customer got (stage 10, part 40).
+    const unchanged =
+      sent === undefined ? sameAsBefore : sent !== null && built !== null && sameParts(sent, built);
+    const list = unchanged ? null : built;
     // Instagram's list may hold fewer (stage 9, part 3): the model reads the offers listed.
     const cut = list !== null && list.count < listed.length;
     const inList = cut ? listed.filter((offer) => offer.index <= list.count) : listed;
     // The line under an offer chosen for a family that the customer has (stage 9, part 6b):
     // in the list sent now, or in the same list sent before; Instagram's may leave it out.
     // The same list sent before is read as it went: Instagram's may lack a line.
-    const shownList = list ?? offerList(listInput);
+    const shownList = list ?? built;
     const choiceLineOf = (offer: ShownOffer): string | null => {
       const choice = choices[offer.id];
       if (choice === undefined) return null;

@@ -1,9 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, getTableColumns, inArray, max, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, max, ne, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { type Db, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
-import { conversationOffers, offers, searches, suppliers } from '../db/schema.js';
+import { conversationOffers, messages, offers, searches, suppliers } from '../db/schema.js';
 import type { StoredOffer } from '../search/search-store.js';
 
 /**
@@ -226,6 +226,36 @@ export class ConversationOffers {
    */
   async current(conversationId: string): Promise<ShownOffer[]> {
     return currentPlaced(await this.all(conversationId));
+  }
+
+  /**
+   * The parts of the list the conversation got last, in order (stage 10, part 40 — the task of
+   * 30.11, point 3: a list numbered by a turn whose reply never went — the customer wrote meanwhile,
+   * the turn started over — was taken for one the customer had seen): the messages of text of the
+   * AI that went with a reply as its list (`part_of`, OutgoingMessages), not failed, of the latest
+   * reply that had them; null — none.
+   */
+  async sentList(conversationId: string): Promise<string[] | null> {
+    const ofList = and(
+      eq(messages.conversationId, conversationId),
+      eq(messages.author, 'ai'),
+      eq(messages.type, 'text'),
+      isNotNull(messages.partOf),
+      ne(messages.status, 'failed'),
+    );
+    const [last] = await this.db
+      .select({ partOf: messages.partOf })
+      .from(messages)
+      .where(ofList)
+      .orderBy(desc(messages.occurredAt), desc(messages.id))
+      .limit(1);
+    if (last?.partOf == null) return null;
+    const rows = await this.db
+      .select({ text: messages.text })
+      .from(messages)
+      .where(and(ofList, eq(messages.partOf, last.partOf)))
+      .orderBy(asc(messages.occurredAt), asc(messages.id));
+    return rows.map((row) => row.text ?? '');
   }
 
   /** The offers of the turn's message: the current list first, then the earlier ones (latestPlaced). */
