@@ -589,16 +589,35 @@ const lineErrors = (text: string): string[] =>
  * SETTING_GROUPS and the settings of a group in this order (the API lists them in this one, the
  * settings of stage 4 last). The defaults of
  * «Поиск» are the starting values of the stage plan (README, section 8) and of the SAMO transport
- * (`SAMO_TRANSPORT_DEFAULTS`): 15 s, 2 requests at a time, 32 MiB, 6 requests per search, 5
- * minutes of cache; the AI gets the 8 best offers (spec, section 6).
+ * (`SAMO_TRANSPORT_DEFAULTS`): 90 s (stage 10, part 40), 2 requests at a time, 32 MiB, 6 requests
+ * per search, 5 minutes of cache; the AI gets the 8 best offers (spec, section 6).
  */
 export const SETTINGS = {
-  /** Time for one request to a supplier, the wait for a free slot included. */
+  /**
+   * Time for one request to a supplier, the wait for a free slot included. Stage 10, part 40: 90 —
+   * no shorter than the deadline of a search (`search.deadlineSeconds`): a request that waited for
+   * a slot was cut before the search was (Crystal Bay, 30.11: 15 s, on the server 30).
+   */
   'search.supplierTimeoutSeconds': integerSetting(
     'search',
     { min: 3, max: 120, unit: 'seconds' },
-    15,
+    90,
   ),
+  /**
+   * How long the suppliers of one search are waited for, all together (stage 10, part 40 — the
+   * owner, 2026-11-30: «общий предел поиска - 90 секунд»; it was 25 s in the code): what has not
+   * answered then is cancelled, the search shows what came. A company in several rooms is a search
+   * a room, one after another.
+   */
+  'search.deadlineSeconds': integerSetting('search', { min: 10, max: 180, unit: 'seconds' }, 90),
+  /**
+   * A read whose answer has not begun this long is sent once more beside it, the first answer of
+   * the two taken (stage 10, part 40: SamoTransport — Crystal Bay leaves about one request of prices
+   * in three without an answer, the same one again answers within 1.3 s); 0 — never. 7: well above
+   * the slowest usual answer (Kompas, waiting for a slot, 2–3 s), far below the 73 s of a request
+   * that hangs.
+   */
+  'search.supplierHedgeSeconds': integerSetting('search', { min: 0, max: 60, unit: 'seconds' }, 7),
   /**
    * Requests to one supplier at a time, per process (web and worker each). Stage 10, part 31: 8 —
    * the AI's search asks a request a day of departure (`search.windowDays`); 31 of them at Kompas,

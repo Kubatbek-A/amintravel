@@ -56,7 +56,7 @@ describe('SettingsService', () => {
   it('gives the default of a setting nothing is stored for', async () => {
     const service = new SettingsService(fakeSource(), recordingLogger().logger);
 
-    expect(await service.get('search.supplierTimeoutSeconds')).toBe(15);
+    expect(await service.get('search.supplierTimeoutSeconds')).toBe(90);
     expect(await service.get('business.kgsRates')).toEqual({});
   });
 
@@ -71,7 +71,7 @@ describe('SettingsService', () => {
     const rates = await service.get('business.kgsRates');
     expect(rates).toEqual({ USD: 87.45 });
     expect(Object.isFrozen(rates)).toBe(true);
-    expect(await service.get('search.supplierTimeoutSeconds')).toBe(15);
+    expect(await service.get('search.supplierTimeoutSeconds')).toBe(90);
   });
 
   it('reads the database once per cache period, then picks up what changed in the background', async () => {
@@ -82,7 +82,7 @@ describe('SettingsService', () => {
     source.rows = [{ key: 'search.supplierConcurrency', value: 1 }];
     vi.advanceTimersByTime(SETTINGS_CACHE_MS - 1);
     expect(await service.get('search.supplierConcurrency')).toBe(4);
-    expect(await service.get('search.supplierTimeoutSeconds')).toBe(15);
+    expect(await service.get('search.supplierTimeoutSeconds')).toBe(90);
     expect(source.reads).toBe(1);
 
     vi.advanceTimersByTime(1);
@@ -151,12 +151,12 @@ describe('SettingsService', () => {
     const { logger, lines } = recordingLogger();
     const service = new SettingsService(source, logger);
 
-    expect(await service.get('search.supplierTimeoutSeconds')).toBe(15);
+    expect(await service.get('search.supplierTimeoutSeconds')).toBe(90);
     expect(await service.get('business.kgsRates')).toEqual({});
     vi.advanceTimersByTime(SETTINGS_CACHE_MS);
     await service.get('search.supplierTimeoutSeconds');
     await settle();
-    expect(await service.get('search.supplierTimeoutSeconds')).toBe(15);
+    expect(await service.get('search.supplierTimeoutSeconds')).toBe(90);
     expect(source.reads).toBe(2);
 
     expect(lines).toEqual([

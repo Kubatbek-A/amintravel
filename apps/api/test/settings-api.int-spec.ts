@@ -175,8 +175,8 @@ describe('the «Настройки» routes', () => {
       expect(list[0]).toEqual({
         key: 'search.supplierTimeoutSeconds',
         group: 'search',
-        value: 15,
-        default: 15,
+        value: 90,
+        default: 90,
         overridden: false,
         storedValueIgnored: false,
         input: { kind: 'integer', min: 3, max: 120, unit: 'seconds' },
