@@ -17,7 +17,10 @@ import {
 } from '../db/schema.js';
 import { aiNoteText } from '../conversations/system-notes.js';
 import { OfferRecheck } from '../search/offer-recheck.service.js';
+import { toCents } from '../money/money.js';
+import type { OfferCharges } from '../search/offer-charges.js';
 import { formatMoney } from './ai-format.js';
+import { chargesNote, requiredSum } from './list-charges.js';
 import { ConversationOffers, type ShownOffer } from './conversation-offers.js';
 import { channelPhoneOf, keepWrittenPhone, type WrittenPhoneOutcome } from './customer-phone.js';
 import { partyWords, plural } from './offer-list.js';
@@ -49,6 +52,11 @@ export interface AiLeadRequest {
    * (normalizePhoneNumber); null or none — none. Taken only when the channel names no number.
    */
   phone?: string | null;
+  /**
+   * The required extras of the offer, of every room (stage 10, part 41): the note of the lead tells
+   * the manager the price of the tour, the extras and the total; none — not known.
+   */
+  charges?: OfferCharges;
 }
 
 /**
@@ -71,6 +79,8 @@ export type AiLeadOutcome =
       currency: string;
       /** The same price in som for reference; null without a rate, or for a lead made before. */
       priceKgs: number | null;
+      /** The price with the required extras (stage 10, part 41); none — none required or known. */
+      total?: number;
     }
   | {
       kind: 'price_changed';
@@ -205,11 +215,24 @@ export class AiLeads {
             );
       // The ages the AI took itself first (stage 10, part 22): the rooms' lines may be long.
       const assumed = request.assumedChildrenAges ?? [];
-      const lines = [assumed.length === 0 ? undefined : assumedAgesNote(assumed), rooms].filter(
-        (line): line is string => line !== undefined,
-      );
+      // The price of the tour, the required extras and the total, apart (stage 10, part 41).
+      const tourPrice = checked.priceAtRecheck ?? offer.price;
+      const charged =
+        request.charges === undefined
+          ? undefined
+          : chargesNote(request.charges, tourPrice, offer.currency);
+      const lines = [
+        assumed.length === 0 ? undefined : assumedAgesNote(assumed),
+        rooms,
+        charged,
+      ].filter((line): line is string => line !== undefined);
       const note = lines.length === 0 ? undefined : lines.join('\n').slice(0, LEAD_NOTE_MAX);
-      const outcome = await this.#store(request, offer, checked, note);
+      const stored = await this.#store(request, offer, checked, note);
+      const extra = requiredSum(request.charges);
+      const outcome =
+        stored.kind === 'created' && extra > 0
+          ? { ...stored, total: toCents(stored.price + extra) }
+          : stored;
       if (outcome.kind === 'created') {
         this.logger.info(
           {

@@ -457,12 +457,15 @@ export class OfferContents {
   async chargesFor(
     offers: readonly ChargesOffer[],
     waitMs: number,
+    // Not kept (stage 10, part 41): the order of a list before it is stored — a variant of several
+    // rooms has the id of its first room's offer until then.
+    options: { keep?: boolean } = {},
   ): Promise<Map<string, OfferCharges>> {
     const rooms = await Promise.all(offers.map((offer) => this.#roomsExtras(offer, waitMs)));
     const charges = new Map(
       offers.map((offer, at) => [offer.id, this.#charges(offer, rooms[at]!, undefined)]),
     );
-    await this.#keepCharges(charges);
+    if (options.keep !== false) await this.#keepCharges(charges);
     return charges;
   }
 

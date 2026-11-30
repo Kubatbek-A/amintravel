@@ -3358,3 +3358,1542 @@ Expected: `eslint-ok`; prettier — чисто.
 
 ---
 
+### Task 5: Модель, порядок списка, подробности, заявка и «Сведения хода» — по итогу с обязательными доплатами; правило `AI_RULES`
+
+**Files:**
+- Create: `apps/api/src/ai/list-charges.spec.ts`, `apps/api/src/ai/ai-charges-tool.spec.ts`
+- Modify: `apps/api/src/ai/list-charges.ts` (`chargesForAi`, `chargesForContext`, `chargesNote`, `requiredSum`; вид услуги — только русским словом), `apps/api/src/search/offer-contents.ts` (`chargesFor` — `keep`), `apps/api/src/ai/ai-tools.ts` (`offerFacts` — `charges`; `#byTotal` — порядок поиска и номеров; поля модели во всех списках и в `get_offer_details`; `create_lead` — доплаты в заявку, `total`; описания), `apps/api/src/ai/ai-leads.ts` (`charges`, примечание, `total`), `apps/api/src/ai/ai-context.ts` (правило, `offerLines`), `apps/api/src/ai/prompt-additions.spec.ts`
+- Test: `apps/api/src/ai/list-charges.spec.ts`, `apps/api/src/ai/ai-charges-tool.spec.ts`, `apps/api/src/ai/ai-offer-details-tool.spec.ts`, `apps/api/src/ai/prompt-additions.spec.ts`
+
+- [ ] **Step 1: Тесты**
+
+Создайте `apps/api/src/ai/list-charges.spec.ts`:
+
+```ts
+import { describe, expect, it } from 'vitest';
+import type { OfferCharges } from '../search/offer-charges.js';
+import {
+  chargeName,
+  chargesForAi,
+  chargesForContext,
+  chargesNote,
+  requiredSum,
+} from './list-charges.js';
+import { ROOMS_RAW_KEY } from './room-search.js';
+
+const gala = (rooms: number[]) => ({
+  name: 'TR: NEW YEAR GALA DINNER',
+  date: '2026-12-31',
+  amount: rooms.reduce((sum, one) => sum + one, 0),
+  currency: 'EUR',
+  rooms,
+  dinner: true,
+});
+/** Innvista, two rooms (the task of 30.11): 3 437,68 EUR and the dinner 200 + 150 EUR. */
+const ROOMS: OfferCharges = {
+  status: 'found',
+  complete: true,
+  tour: 3_437.68,
+  currency: 'EUR',
+  total: 3_787.68,
+  required: [gala([200, 150])],
+  otherCurrency: [],
+  optional: [
+    {
+      name: 'TR: Ind: a/p AYT - hotel',
+      date: '2026-12-28',
+      amount: 120,
+      currency: 'EUR',
+      rooms: [60, 60],
+      dinner: false,
+    },
+  ],
+  dinner: 'required',
+};
+const OFFER = { price: 3_437.68, currency: 'EUR', fxRate: 100, raw: {} };
+
+describe('the charges as the model reads them (stage 10, part 41)', () => {
+  it('gives the total as the price, the tour apart, the dinner by room, the optional ones with the total with them', () => {
+    expect(chargesForAi(OFFER, ROOMS)).toEqual({
+      price: '3 788 EUR',
+      price_kgs: '≈ 378 768 сом',
+      tour_price: '3 438 EUR',
+      required_extras_status: 'found',
+      required_extras: [
+        {
+          name: 'New Year Gala Dinner',
+          date: '2026-12-31',
+          price: '350 EUR',
+          by_room: ['200 EUR', '150 EUR'],
+          new_year_dinner: true,
+        },
+      ],
+      optional_extras: [
+        {
+          name: 'Ind: a/p AYT - hotel',
+          date: '2026-12-28',
+          price: '120 EUR',
+          by_room: ['60 EUR', '60 EUR'],
+          price_with: '3 908 EUR',
+        },
+      ],
+      new_year_dinner: 'required',
+    });
+  });
+
+  it('gives the status alone when nothing is required, and nothing without charges', () => {
+    expect(
+      chargesForAi(OFFER, {
+        ...ROOMS,
+        status: 'none',
+        total: 3_437.68,
+        required: [],
+        optional: [],
+      }),
+    ).toEqual({ required_extras_status: 'none', new_year_dinner: 'required' });
+    expect(chargesForAi(OFFER, undefined)).toEqual({});
+  });
+
+  it('gives the price of one room of rooms alike, the sum of all apart', () => {
+    const alike = {
+      ...OFFER,
+      price: 3_731.32,
+      raw: {
+        [ROOMS_RAW_KEY]: [1, 2].map(() => ({
+          offerId: 'a',
+          adults: 2,
+          childrenAges: [],
+          room: 'STANDARD ROOM',
+          meal: 'AI',
+          price: 1_865.66,
+          currency: 'EUR',
+          priceKgs: null,
+        })),
+      },
+    };
+    expect(
+      chargesForAi(alike, {
+        ...ROOMS,
+        tour: 3_731.32,
+        total: 4_131.32,
+        required: [gala([200, 200])],
+        optional: [],
+      }),
+    ).toMatchObject({ price: '2 066 EUR', tour_price: '1 866 EUR', total_all_rooms: '4 131 EUR' });
+  });
+
+  it('names an extra without the code of its country and its kind in Russian, keeps «Ind»', () => {
+    expect(chargeName('CN: Питание: Buffet dinner (once per stay)')).toBe(
+      'Buffet dinner (once per stay)',
+    );
+    expect(chargeName('TH: Ind: A/P Phuket - Hotel Phuket.')).toBe(
+      'Ind: A/P Phuket - Hotel Phuket.',
+    );
+  });
+
+  it('tells «Сведения хода» the total, the extras and the dinner', () => {
+    expect(chargesForContext(ROOMS)).toBe(
+      '; с обязательными доплатами 3 788 EUR (новогодний ужин 31.12 - 350 EUR); новогодний ужин: обязательная доплата',
+    );
+    expect(chargesForContext({ ...ROOMS, status: 'none', required: [], dinner: 'included' })).toBe(
+      '; обязательных доплат нет; новогодний ужин: входит в цену',
+    );
+    expect(
+      chargesForContext({ ...ROOMS, status: 'unknown', required: [], dinner: 'unknown' }),
+    ).toBe(
+      '; об обязательных доплатах туроператор не ответил; новогодний ужин: в данных нет - уточнит менеджер',
+    );
+    expect(chargesForContext(undefined)).toBe('');
+  });
+
+  it('tells the manager the tour, the extras by room and the total, apart', () => {
+    expect(chargesNote(ROOMS, 3_437.68, 'EUR')).toBe(
+      [
+        'Цена тура: 3 438 EUR',
+        'Обязательные доплаты: New Year Gala Dinner 31.12 - 350 EUR (номер 1 - 200 EUR, номер 2 - 150 EUR)',
+        'Итого с обязательными доплатами: 3 788 EUR',
+      ].join('\n'),
+    );
+    expect(requiredSum(ROOMS)).toBe(350);
+    expect(
+      chargesNote(
+        {
+          ...ROOMS,
+          status: 'found',
+          required: [],
+          otherCurrency: [{ ...gala([219]), currency: 'USD' }],
+          dinner: 'required',
+        },
+        1_865.66,
+        'EUR',
+      ),
+    ).toBe(
+      [
+        'Цена тура: 1 866 EUR',
+        'Обязательная доплата в другой валюте, к цене не прибавлена: New Year Gala Dinner 31.12 - 219 USD',
+      ].join('\n'),
+    );
+    expect(
+      chargesNote(
+        { ...ROOMS, status: 'unknown', complete: false, required: [], dinner: 'unknown' },
+        2_000,
+        'EUR',
+      ),
+    ).toBe(
+      [
+        'Цена тура: 2 000 EUR',
+        'Обязательные доплаты: туроператор не ответил - уточнить',
+        'Новогодний ужин: в данных туроператора нет - уточнить',
+      ].join('\n'),
+    );
+    // No commission anywhere.
+    expect(chargesNote(ROOMS, 3_437.68, 'EUR')).not.toMatch(/комисс/iu);
+  });
+});
+```
+
+Создайте `apps/api/src/ai/ai-charges-tool.spec.ts`:
+
+```ts
+import { type OfferContentsResponse, type SettingKey, settingDefinition } from '@amin/contracts';
+import { describe, expect, it } from 'vitest';
+import type { OfferCharges } from '../search/offer-charges.js';
+import type { ChargesOffer, OfferContents } from '../search/offer-contents.js';
+import type { AiLeadOutcome, AiLeadRequest } from './ai-leads.js';
+import { AiTools } from './ai-tools.js';
+import type { ShownOffer } from './conversation-offers.js';
+import { ROOMS_RAW_KEY } from './room-search.js';
+
+const unused = () => Promise.reject(new Error('not used by this test'));
+const settings = {
+  get: (key: SettingKey) => Promise.resolve(settingDefinition(key).default),
+} as never;
+const CONTEXT = { conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12' };
+const part = (adults: number, childrenAges: number[], price: number, offerId: string) => ({
+  offerId,
+  adults,
+  childrenAges,
+  room: 'STANDARD ROOM',
+  meal: 'AI',
+  price,
+  currency: 'EUR',
+  priceKgs: null,
+});
+/** Innvista Hotels Belek, 28.12, two rooms (the task of 30.11), shown as №1. */
+const ROOMS = {
+  id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f09',
+  searchId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f00',
+  supplierId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e01',
+  supplierCode: 'kompas',
+  externalOfferId: '0x1',
+  request: {},
+  hotelExternalId: '31392',
+  hotelName: 'INNVISTA HOTELS BELEK',
+  resortExternalId: '44',
+  resortName: 'Белек',
+  rank: 1,
+  stars: 5,
+  category: '5*',
+  room: 'STANDARD ROOM',
+  meal: 'AI',
+  checkIn: '2026-12-28',
+  nights: 6,
+  adults: 3,
+  childrenAges: [9],
+  price: 3_437.68,
+  currency: 'EUR',
+  priceKgs: null,
+  fxRate: null,
+  hotelAvailability: 'yes',
+  flightThere: 'yes',
+  flightBack: 'yes',
+  instantConfirmation: null,
+  hotelKey: null,
+  raw: {
+    checkOut: '2027-01-03',
+    [ROOMS_RAW_KEY]: [part(2, [], 1_865.66, 'room-1'), part(1, [9], 1_572.02, 'room-2')],
+  },
+  createdAt: new Date('2026-12-01T05:00:00.000Z'),
+  number: 1,
+  list: 1,
+  index: 1,
+  current: true,
+} as ShownOffer;
+const CHARGES: OfferCharges = {
+  status: 'found',
+  complete: true,
+  tour: 3_437.68,
+  currency: 'EUR',
+  total: 3_787.68,
+  required: [
+    {
+      name: 'TR: NEW YEAR GALA DINNER',
+      date: '2026-12-31',
+      amount: 350,
+      currency: 'EUR',
+      rooms: [200, 150],
+      dinner: true,
+    },
+  ],
+  otherCurrency: [],
+  optional: [],
+  dinner: 'required',
+};
+const NOT_ASKED: OfferContentsResponse = {
+  status: 'off',
+  items: null,
+  there: null,
+  back: null,
+  extras: null,
+};
+
+function toolsWith() {
+  const priced: string[] = [];
+  const leads: AiLeadRequest[] = [];
+  const contents: Pick<OfferContents, 'forOffer' | 'chargesFor'> = {
+    forOffer: () => Promise.resolve(NOT_ASKED),
+    chargesFor: (offers: readonly ChargesOffer[]) => {
+      priced.push(...offers.map((offer) => offer.id));
+      return Promise.resolve(new Map(offers.map((offer) => [offer.id, CHARGES])));
+    },
+  };
+  const tools = new AiTools(
+    { search: unused },
+    { options: unused },
+    { number: unused, find: () => Promise.resolve(ROOMS), current: unused },
+    settings,
+    {
+      create: (request: AiLeadRequest): Promise<AiLeadOutcome> => {
+        leads.push(request);
+        return Promise.resolve({
+          kind: 'created',
+          leadId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7a01',
+          status: 'new',
+          recheck: 'same',
+          price: 3_437.68,
+          currency: 'EUR',
+          priceKgs: null,
+          total: 3_787.68,
+        });
+      },
+    },
+    { active: () => Promise.resolve(new Map()) },
+    undefined,
+    undefined,
+    { linkFor: () => Promise.resolve({ hotel: null, tour: null }) },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    contents,
+  );
+  return { tools, priced, leads };
+}
+
+describe('the required extras of every room in the details and the lead (stage 10, part 41)', () => {
+  it('gives the details the total of the two rooms, 3 788 EUR, the dinner 350 EUR by room — not 200 of the first', async () => {
+    const { tools, priced } = toolsWith();
+
+    const result = await tools.call('get_offer_details', '{"offer":"№1","list":null}', CONTEXT);
+
+    expect(priced).toEqual([ROOMS.id]);
+    expect(result.output).toMatchObject({
+      price: '3 788 EUR',
+      tour_price: '3 438 EUR',
+      required_extras_status: 'found',
+      required_extras: [
+        { name: 'New Year Gala Dinner', price: '350 EUR', by_room: ['200 EUR', '150 EUR'] },
+      ],
+      new_year_dinner: 'required',
+    });
+    expect(result.output).not.toHaveProperty('paid_extras');
+  });
+
+  it('passes the extras to the lead and names the total of it', async () => {
+    const { tools, leads } = toolsWith();
+
+    const result = await tools.call(
+      'create_lead',
+      JSON.stringify({
+        offer: '№1',
+        list: null,
+        customer_name: 'Айгуль Садыкова',
+        accepted_price: null,
+        children_ages_assumed: null,
+        customer_phone: null,
+      }),
+      CONTEXT,
+    );
+
+    expect(leads[0]?.charges).toEqual(CHARGES);
+    expect(result.output).toMatchObject({
+      status: 'created',
+      price: '3 438 EUR',
+      total: '3 788 EUR',
+    });
+  });
+});
+```
+
+#### Правка `apps/api/src/ai/ai-offer-details-tool.spec.ts`
+
+Было:
+
+```ts
+      hotel_check_in: null,
+      hotel_check_out: null,
+      paid_extras: [
+        {
+          name: 'Tourist Dirham',
+          group: 'Другое',
+          price: '28 USD',
+          price_kgs: null,
+          required: true,
+        },
+        {
+          name: 'Ind: a/p SHJ - Hotel',
+          group: 'Трансфер',
+          price: '52 USD',
+          price_kgs: '≈ 4 550 сом',
+          required: false,
+        },
+      ],
+    });
+```
+
+Стало:
+
+```ts
+      hotel_check_in: null,
+      hotel_check_out: null,
+      // The total with the required extra, the optional one apart (stage 10, part 41).
+      price: '1 552 USD',
+      tour_price: '1 524 USD',
+      required_extras_status: 'found',
+      required_extras: [{ name: 'Tourist Dirham', price: '28 USD' }],
+      optional_extras: [{ name: 'Ind: a/p SHJ - Hotel', price: '52 USD', price_with: '1 604 USD' }],
+    });
+    expect(result.output).not.toHaveProperty('paid_extras');
+```
+
+#### Правка `apps/api/src/ai/ai-offer-details-tool.spec.ts`
+
+Было:
+
+```ts
+      'flight_back',
+      'paid_extras',
+      'hotel_check_in',
+```
+
+Стало:
+
+```ts
+      'flight_back',
+      'required_extras',
+      'optional_extras',
+      'new_year_dinner',
+      'hotel_check_in',
+```
+
+#### Правка `apps/api/src/ai/ai-offer-details-tool.spec.ts`
+
+Было:
+
+```ts
+    expect(definition?.description).not.toContain('подробности об отеле уточнит менеджер');
+    expect(definition?.description).toContain('предложи оформить заявку');
+```
+
+Стало:
+
+```ts
+    expect(definition?.description).not.toContain('подробности об отеле уточнит менеджер');
+    // Stage 10, part 39 took «предложи оформить заявку» away (this test failed at `main` 6af568f6).
+    expect(definition?.description).toContain('заявку сразу не предлагай');
+```
+
+#### Правка `apps/api/test/ai-leads.int-spec.ts`
+
+Было:
+
+```ts
+    const [lead] = await leadsOf(conversation.id);
+    expect(lead!.note).toBe('Возраст детей не уточнён, посчитано как 11 лет.');
+  });
+```
+
+Стало:
+
+```ts
+    const [lead] = await leadsOf(conversation.id);
+    expect(outcome).toEqual({
+      kind: 'created',
+      leadId: lead!.id,
+      status: 'new',
+      recheck: 'same',
+      price: 1_001,
+      currency: 'USD',
+      priceKgs: 87_587.5,
+    });
+    expect(lead).toMatchObject({
+      customerId: conversation.customerId,
+      offerId: offerIds[1],
+      source: 'ai',
+      status: 'new',
+      priceAtSearch: 1_001,
+      priceAtRecheck: 1_001,
+      recheckStatus: 'same',
+      currency: 'USD',
+      customerName: 'Айгуль',
+      phone,
+      assignedManagerId: null,
+      note: null,
+    });
+    expect(recheck.asked).toEqual([offerIds[1]]);
+    expect(
+      await db
+        .select({ from: leadEvents.fromStatus, to: leadEvents.toStatus, by: leadEvents.managerId })
+        .from(leadEvents)
+        .where(eq(leadEvents.leadId, lead!.id)),
+    ).toEqual([{ from: null, to: 'new', by: null }]);
+  });
+```
+
+Однотипная замена в том же файле — «доплат нет в данных» теперь состояние `unknown`:
+
+```bash
+sed -i '' "s/paid_extras: null,/required_extras_status: 'unknown',/" apps/api/src/ai/ai-offer-details-tool.spec.ts
+grep -c "required_extras_status: 'unknown'" apps/api/src/ai/ai-offer-details-tool.spec.ts
+```
+
+Expected: `3`.
+
+#### Правка `apps/api/src/ai/prompt-additions.spec.ts`
+
+Было:
+
+```ts
+    expect(AI_RULES).toContain('Платные доп. услуги (paid_extras) не входят в цену тура.');
+    expect(AI_RULES).toContain('и не складывай её с ценой тура');
+```
+
+Стало:
+
+```ts
+    // Stage 10, part 41: the price is the total with the required extras, the optional ones asked.
+    expect(AI_RULES).toContain('Цена варианта price — итог с обязательными доплатами туроператора');
+    expect(AI_RULES).toContain('сам не предлагай и не перечисляй');
+    expect(AI_RULES).toContain('«ужина нет» не говори');
+    expect(AI_RULES).not.toContain('не складывай её с ценой тура');
+```
+
+#### Правка `apps/api/src/ai/prompt-additions.spec.ts`
+
+Было:
+
+```ts
+    // Stage 10, part 39 (task 3): high_guest_score without a figure, no photos told unasked, +197.
+```
+
+Стало:
+
+```ts
+    // Stage 10, part 39 (task 3): high_guest_score without a figure, no photos told unasked, +197.
+    // Stage 10, part 41: the rule of the extras — the total, the optional ones, the dinner, +1065.
+```
+
+#### Правка `apps/api/src/ai/prompt-additions.spec.ts`
+
+Было:
+
+```ts
+        411 +
+        197,
+    );
+```
+
+Стало:
+
+```ts
+        411 +
+        197 +
+        1065,
+    );
+```
+
+Применение: `node $T/apply-step.mjs $P 5 1 .`, `node $T/apply-edits.mjs $P 5 . 1`, затем команда `sed`.
+
+- [ ] **Step 2: Тесты падают**
+
+```bash
+pnpm exec vitest run apps/api/src/ai/list-charges.spec.ts 2>&1 | grep -E "Tests |FAIL|SyntaxError" | head -4
+pnpm exec vitest run apps/api/src/ai/ai-charges-tool.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4
+pnpm exec vitest run apps/api/src/ai/ai-offer-details-tool.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4
+pnpm exec vitest run apps/api/src/ai/prompt-additions.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4
+```
+
+Expected: нет `chargesForAi` и других; `get_offer_details` отдаёт `paid_extras` и цену тура; правило прежнее.
+
+- [ ] **Step 3: Код**
+
+#### Правка `apps/api/src/ai/list-charges.ts`
+
+Было:
+
+```ts
+import type { Charge, OfferCharges } from '../search/offer-charges.js';
+import { formatMoney, plain, supplierCase } from './ai-format.js';
+import type { ChargeWords, ListWords } from './list-words.js';
+import { perRoom } from './room-search.js';
+```
+
+Стало:
+
+```ts
+import { toCents } from '../money/money.js';
+import type { Charge, DinnerState, OfferCharges } from '../search/offer-charges.js';
+import { kgsPriceOf } from '../search/search-results.js';
+import { formatKgs, formatMoney, plain, supplierCase } from './ai-format.js';
+import { chargeText, type ChargeWords, type ListWords } from './list-words.js';
+import { perRoom, sameRoomsOf } from './room-search.js';
+```
+
+#### Правка `apps/api/src/ai/list-charges.ts`
+
+Было:
+
+```ts
+/** The kind before the words of a service («Питание: »). */
+const KIND_PREFIX = /^[^:]{2,40}:\s*/u;
+```
+
+Стало:
+
+```ts
+/** The kind before the words of a service, in Russian («Питание: »; «Ind: » is a word of the name). */
+const KIND_PREFIX = /^[\p{Script=Cyrillic}\s]{2,40}:\s*/u;
+```
+
+#### Правка `apps/api/src/ai/list-charges.ts`
+
+Было:
+
+```ts
+/** The lines under a price: the required extras in it, those of another currency apart. */
+```
+
+Стало:
+
+```ts
+/** Optional extras the model is given at most (the required ones are all given). */
+export const OPTIONAL_EXTRAS_FOR_AI = 12;
+
+/** An extra as the model reads it: its name, day, sum for everyone, of each room when several. */
+function chargeForAi(charge: Charge): Record<string, unknown> {
+  return {
+    name: chargeName(charge.name),
+    ...(charge.date === null ? {} : { date: charge.date }),
+    price: formatMoney(charge.amount, charge.currency),
+    ...(charge.rooms.length > 1
+      ? {
+          by_room: charge.rooms.map((one) =>
+            one === null ? null : formatMoney(one, charge.currency),
+          ),
+        }
+      : {}),
+    ...(charge.dinner ? { new_year_dinner: true } : {}),
+  };
+}
+
+/**
+ * What the model reads of the charges of an offer (stage 10, part 41), over the fields of before:
+ * `price` — the total with the required extras (rooms alike — of one room, as the list writes it,
+ * the sum `total_all_rooms`), `tour_price` — the tour alone, `required_extras_status`,
+ * `required_extras`, `extras_other_currency`, `optional_extras` with `price_with` — the total with
+ * it, which the code adds —, `new_year_dinner`; none — nothing changes.
+ */
+export function chargesForAi(
+  offer: { price: number; currency: string; fxRate: number | null; raw: unknown },
+  charges: OfferCharges | undefined,
+): Record<string, unknown> {
+  if (charges === undefined) return {};
+  const same = sameRoomsOf(offer.raw);
+  const one = (amount: number): number =>
+    same === undefined ? amount : perRoom(amount, same.count);
+  const kgs = (amount: number): string | null =>
+    offer.fxRate === null ? null : formatKgs(kgsPriceOf(amount, offer.fxRate));
+  const added = charges.required.length > 0;
+  return {
+    ...(added
+      ? {
+          price: formatMoney(one(charges.total), offer.currency),
+          price_kgs: kgs(one(charges.total)),
+          tour_price: formatMoney(one(charges.tour), offer.currency),
+          ...(same === undefined
+            ? {}
+            : {
+                total_all_rooms: formatMoney(charges.total, offer.currency),
+                total_all_rooms_kgs: kgs(charges.total),
+              }),
+        }
+      : {}),
+    required_extras_status: charges.status,
+    ...(added ? { required_extras: charges.required.map(chargeForAi) } : {}),
+    ...(charges.otherCurrency.length === 0
+      ? {}
+      : { extras_other_currency: charges.otherCurrency.map(chargeForAi) }),
+    ...(charges.optional.length === 0
+      ? {}
+      : {
+          optional_extras: charges.optional.slice(0, OPTIONAL_EXTRAS_FOR_AI).map((charge) => ({
+            ...chargeForAi(charge),
+            price_with:
+              charge.currency === charges.currency
+                ? formatMoney(one(toCents(charges.total + charge.amount)), offer.currency)
+                : null,
+          })),
+        }),
+    ...(charges.dinner === null ? {} : { new_year_dinner: charges.dinner }),
+  };
+}
+
+/** The New Year dinner in the words of «Сведения хода». */
+const DINNER_FOR_CONTEXT: Readonly<Record<DinnerState, string>> = {
+  required: 'обязательная доплата',
+  included: 'входит в цену',
+  optional: 'по желанию за доплату',
+  unknown: 'в данных нет - уточнит менеджер',
+};
+
+/**
+ * What «Сведения хода» add to the line of an offer shown (stage 10, part 41: the question «входит
+ * ли гала-ужин?» of the list is answered by them, no call): the total and the extras, or that none
+ * are required or not known, the extras of another currency, the New Year dinner; '' — no charges.
+ */
+export function chargesForContext(charges: OfferCharges | undefined): string {
+  if (charges === undefined) return '';
+  const text = (list: readonly Charge[]) =>
+    list.map((charge) => chargeText(chargeWords(charge), 'новогодний ужин')).join('; ');
+  const parts: string[] = [];
+  if (charges.required.length > 0) {
+    parts.push(
+      `с обязательными доплатами ${formatMoney(charges.total, charges.currency)} (${text(charges.required)})`,
+    );
+  } else if (charges.status === 'none') {
+    parts.push('обязательных доплат нет');
+  } else if (charges.status === 'unknown') {
+    parts.push('об обязательных доплатах туроператор не ответил');
+  }
+  if (charges.otherCurrency.length > 0) {
+    parts.push(`сверх цены в другой валюте: ${text(charges.otherCurrency)}`);
+  }
+  if (charges.dinner !== null) parts.push(`новогодний ужин: ${DINNER_FOR_CONTEXT[charges.dinner]}`);
+  return parts.length === 0 ? '' : `; ${parts.join('; ')}`;
+}
+
+/** The sum of the required extras in the currency of the price; 0 — none. */
+export const requiredSum = (charges: OfferCharges | undefined): number =>
+  (charges?.required ?? []).reduce((sum, charge) => toCents(sum + charge.amount), 0);
+
+/** An extra as the manager reads it: its name, day, sum, of each room when several. */
+function chargeNoteText(charge: Charge): string {
+  const day = chargeDay(charge.date);
+  const rooms =
+    charge.rooms.length > 1
+      ? ` (${charge.rooms.map((one, at) => `номер ${at + 1} - ${one === null ? 'нет ответа' : formatMoney(one, charge.currency)}`).join(', ')})`
+      : '';
+  return `${chargeName(charge.name)}${day === null ? '' : ` ${day}`} - ${formatMoney(charge.amount, charge.currency)}${rooms}`;
+}
+
+/**
+ * The lines of the note of a lead (stage 10, part 41, point 6 of the task: the price of the tour,
+ * the required extras and the total apart): the tour at `tourPrice` (the recheck's), the required
+ * extras by room and the total; none required — so said, or not answered; another currency — apart,
+ * not added; the New Year dinner not known — for the manager to ask. No commission.
+ */
+export function chargesNote(charges: OfferCharges, tourPrice: number, currency: string): string {
+  const lines = [`Цена тура: ${formatMoney(tourPrice, currency)}`];
+  if (charges.required.length > 0) {
+    lines.push(
+      `Обязательные доплаты: ${charges.required.map(chargeNoteText).join('; ')}`,
+      `Итого с обязательными доплатами: ${formatMoney(toCents(tourPrice + requiredSum(charges)), currency)}`,
+    );
+    if (!charges.complete) lines.push('Доплаты известны не по всем номерам - уточнить');
+  } else if (charges.status === 'none') {
+    lines.push('Обязательных доплат нет (ответ туроператора)');
+  } else if (charges.otherCurrency.length === 0) {
+    lines.push('Обязательные доплаты: туроператор не ответил - уточнить');
+  }
+  if (charges.otherCurrency.length > 0) {
+    lines.push(
+      `Обязательная доплата в другой валюте, к цене не прибавлена: ${charges.otherCurrency.map(chargeNoteText).join('; ')}`,
+    );
+  }
+  if (charges.dinner === 'unknown')
+    lines.push('Новогодний ужин: в данных туроператора нет - уточнить');
+  return lines.join('\n');
+}
+
+/** The lines under a price: the required extras in it, those of another currency apart. */
+```
+
+#### Правка `apps/api/src/search/offer-contents.ts`
+
+Было:
+
+```ts
+  async chargesFor(
+    offers: readonly ChargesOffer[],
+    waitMs: number,
+  ): Promise<Map<string, OfferCharges>> {
+    const rooms = await Promise.all(offers.map((offer) => this.#roomsExtras(offer, waitMs)));
+    const charges = new Map(
+      offers.map((offer, at) => [offer.id, this.#charges(offer, rooms[at]!, undefined)]),
+    );
+    await this.#keepCharges(charges);
+    return charges;
+  }
+```
+
+Стало:
+
+```ts
+  async chargesFor(
+    offers: readonly ChargesOffer[],
+    waitMs: number,
+    // Not kept (stage 10, part 41): the order of a list before it is stored — a variant of several
+    // rooms has the id of its first room's offer until then.
+    options: { keep?: boolean } = {},
+  ): Promise<Map<string, OfferCharges>> {
+    const rooms = await Promise.all(offers.map((offer) => this.#roomsExtras(offer, waitMs)));
+    const charges = new Map(
+      offers.map((offer, at) => [offer.id, this.#charges(offer, rooms[at]!, undefined)]),
+    );
+    if (options.keep !== false) await this.#keepCharges(charges);
+    return charges;
+  }
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+  type OfferChoice,
+  type OfferPickReason,
+```
+
+Стало:
+
+```ts
+  type OfferChoice,
+  type OfferContentsResponse,
+  type OfferPickReason,
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+import {
+  LIST_FLIGHTS_WAIT_MS,
+  type ListFacts,
+```
+
+Стало:
+
+```ts
+import { offerCharges, type OfferCharges, storedCharges } from '../search/offer-charges.js';
+import {
+  LIST_EXTRAS_WAIT_MS,
+  LIST_FLIGHTS_WAIT_MS,
+  type ListFacts,
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+  packageItemsForAi,
+  paidExtrasForAi,
+} from './offer-contents-for-ai.js';
+```
+
+Стало:
+
+```ts
+  packageItemsForAi,
+} from './offer-contents-for-ai.js';
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+import { includesWords } from './list-includes.js';
+```
+
+Стало:
+
+```ts
+import { includesWords } from './list-includes.js';
+import { chargesForAi } from './list-charges.js';
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+function offerFacts(facts: ListFacts): {
+  flightsOf: Map<string, ListFlights>;
+  includes: Record<string, string[]>;
+} {
+```
+
+Стало:
+
+```ts
+function offerFacts(facts: ListFacts): {
+  flightsOf: Map<string, ListFlights>;
+  includes: Record<string, string[]>;
+  charges: Record<string, OfferCharges>;
+} {
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+    if (words !== null) includes[id] = words;
+  }
+  return { flightsOf, includes };
+}
+```
+
+Стало:
+
+```ts
+    if (words !== null) includes[id] = words;
+  }
+  // The required extras and the total of each offer priced (stage 10, part 41).
+  const charges: Record<string, OfferCharges> = Object.fromEntries(facts.charges ?? []);
+  return { flightsOf, includes, charges };
+}
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+      Partial<Pick<OfferContents, 'listFlights' | 'listFacts'>> = NO_OFFER_CONTENTS,
+```
+
+Стало:
+
+```ts
+      Partial<Pick<OfferContents, 'listFlights' | 'listFacts' | 'chargesFor'>> = NO_OFFER_CONTENTS,
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+  /**
+   * The days of rest the flights of the list take (stage 10, part 6): the words for the model and
+```
+
+Стало:
+
+```ts
+  /**
+   * `offers` by their totals with the required extras (stage 10, part 41 — the task of 30.11, «Что
+   * сделать», point 2: the order of the list and «the cheapest» by the total), stably; `group` —
+   * what goes first whatever the total (the charters, stage 10, part 34b). Compared in som when an
+   * offer has a rate (a list may mix currencies). The extras read are kept by OfferContents for the
+   * list that follows; the totals are not kept with these offers (a variant of several rooms has
+   * its first room's id until it is stored). Without the service of the extras — as they are.
+   */
+  async #byTotal<T extends StoredOffer>(
+    offers: readonly T[],
+    group: (offer: T) => number = () => 0,
+  ): Promise<T[]> {
+    if (this.contents.chargesFor === undefined || offers.length < 2) return [...offers];
+    const charges = await this.contents.chargesFor(offers, LIST_EXTRAS_WAIT_MS, { keep: false });
+    const worth = (offer: T): number => {
+      const total = charges.get(offer.id)?.total ?? offer.price;
+      return offer.priceKgs !== null && offer.price > 0
+        ? (offer.priceKgs * total) / offer.price
+        : total;
+    };
+    return offers
+      .map((offer, at) => ({ offer, at, group: group(offer), worth: worth(offer) }))
+      .sort((one, other) => one.group - other.group || one.worth - other.worth || one.at - other.at)
+      .map((one) => one.offer);
+  }
+
+  /**
+   * The charges of the offer of `get_offer_details` (stage 10, part 41 — the task of 30.11, point
+   * 2: the extras of the first room only, 200 EUR instead of 350): a variant of several rooms — of
+   * each room's offer (OfferContents.chargesFor); one room — of the contents read.
+   */
+  async #detailsCharges(offer: ShownOffer, contents: OfferContentsResponse): Promise<OfferCharges> {
+    const parts = roomsOf(offer.raw);
+    if (parts !== undefined && this.contents.chargesFor !== undefined) {
+      const got = (await this.contents.chargesFor([offer], OFFER_CONTENTS_AI_WAIT_MS)).get(
+        offer.id,
+      );
+      if (got !== undefined) return got;
+    }
+    return offerCharges({
+      price: offer.price,
+      currency: offer.currency,
+      rooms:
+        parts === undefined
+          ? [contents.status === 'found' ? contents.extras : null]
+          : parts.map(() => null),
+      items: contents.items,
+      overNewYear: spansNewYear(offer.checkIn, offer.nights),
+    });
+  }
+
+  /** The charges of the offer of a lead (stage 10, part 41): read now, else kept with it by its list. */
+  async #leadCharges(offer: ShownOffer): Promise<OfferCharges | undefined> {
+    const read = await this.contents.chargesFor?.([offer], OFFER_CONTENTS_AI_WAIT_MS);
+    return read?.get(offer.id) ?? storedCharges(offer.raw);
+  }
+
+  /**
+   * The days of rest the flights of the list take (stage 10, part 6): the words for the model and
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+    const { flightsOf, includes } = offerFacts(facts);
+```
+
+Стало:
+
+```ts
+    const { flightsOf, includes, charges } = offerFacts(facts);
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+      kind: 'hotels' as const,
+      offers: listed,
+```
+
+Стало:
+
+```ts
+      kind: 'hotels' as const,
+      offers: listed,
+      // The total with the required extras (stage 10, part 41).
+      ...(Object.keys(charges).length === 0 ? {} : { charges }),
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+          ...listedView(offer),
+          // Why the search picked it (stage 9, part 3); the best rated — as the others (part 35a),
+```
+
+Стало:
+
+```ts
+          ...listedView(offer),
+          // The total with the required extras, the extras, the New Year dinner (stage 10, part 41).
+          ...chargesForAi(offer, charges[offer.id]),
+          // Why the search picked it (stage 9, part 3); the best rated — as the others (part 35a),
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+      const offers = ids
+        .map((id) => byId.get(id)!)
+        .sort((one, other) => Number(isRegularOffer(one.raw)) - Number(isRegularOffer(other.raw)));
+```
+
+Стало:
+
+```ts
+      // Within each — by the total with the required extras (stage 10, part 41).
+      const offers = await this.#byTotal(
+        ids.map((id) => byId.get(id)!),
+        (one) => Number(isRegularOffer(one.raw)),
+      );
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+    const picked = roomsList(
+      combos,
+      pageSize,
+      agency,
+      await settingOf(this.settings, 'search.priorityPlaces'),
+    );
+```
+
+Стало:
+
+```ts
+    // By the total with the required extras of every room (stage 10, part 41).
+    const picked = await this.#byTotal(
+      roomsList(combos, pageSize, agency, await settingOf(this.settings, 'search.priorityPlaces')),
+    );
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+        const about = hotel.status === 'found' ? hotel : undefined;
+        // The names of the airlines of its flights (stage 10, part 24: the tours that name one in
+```
+
+Стало:
+
+```ts
+        const about = hotel.status === 'found' ? hotel : undefined;
+        // The required extras of every room and the total (stage 10, part 41).
+        const charges = await this.#detailsCharges(offer, contents);
+        // The names of the airlines of its flights (stage 10, part 24: the tours that name one in
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+            paid_extras: paidExtrasForAi(contents.extras),
+```
+
+Стало:
+
+```ts
+            // The total with the required extras of every room, the extras, the optional ones
+            // apart, the New Year dinner (stage 10, part 41) — over the price of the tour above.
+            ...chargesForAi(offer, charges),
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+paid_extras — платные доп. услуги туроператора, которых нет в цене тура: name, group, price — за весь состав, как цена тура, price_kgs, required: true — обязательная доплата; null — в данных их нет: о них скажет менеджер.
+```
+
+Стало:
+
+```ts
+price — итог с обязательными доплатами туроператора всех номеров (tour_price — цена тура без них); required_extras — обязательные доплаты (name, date, price — за всех, by_room — по номерам), required_extras_status (none — доплат нет, unknown — туроператор не ответил), extras_other_currency, optional_extras (необязательные: только по вопросу клиента; price_with — итог с услугой), new_year_dinner — как в правилах о доплатах.
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+        'Оформляет заявку на предложение, которое клиент выбрал, по его номеру (№3; подборка — list): поставщик перепроверяет цену. created — заявка есть, диалог переходит к менеджеру;
+```
+
+Стало:
+
+```ts
+        'Оформляет заявку на предложение, которое клиент выбрал, по его номеру (№3; подборка — list): поставщик перепроверяет цену. created — заявка есть, диалог переходит к менеджеру (price — цена тура, total — с обязательными доплатами: называй total);
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+        const stopped = shown === undefined ? undefined : await this.#offerStopped(shown);
+        if (stopped !== undefined) return stopped;
+        const outcome = await this.leads.create({
+```
+
+Стало:
+
+```ts
+        const stopped = shown === undefined ? undefined : await this.#offerStopped(shown);
+        if (stopped !== undefined) return stopped;
+        // The required extras of the variant (stage 10, part 41): the lead's note tells the manager.
+        const charges = shown === undefined ? undefined : await this.#leadCharges(shown);
+        const outcome = await this.leads.create({
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+          assumedChildrenAges: input.children_ages_assumed,
+          phone,
+        });
+```
+
+Стало:
+
+```ts
+          assumedChildrenAges: input.children_ages_assumed,
+          phone,
+          ...(charges === undefined ? {} : { charges }),
+        });
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+                price_kgs: formatKgs(outcome.priceKgs === null ? null : each(outcome.priceKgs)),
+```
+
+Стало:
+
+```ts
+                price_kgs: formatKgs(outcome.priceKgs === null ? null : each(outcome.priceKgs)),
+                // The total with the required extras (stage 10, part 41): the price to name.
+                ...(outcome.total === undefined
+                  ? {}
+                  : { total: formatMoney(each(outcome.total), outcome.currency) }),
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+        const { flightsOf, includes } = offerFacts(await this.#listFacts(listed, true));
+        const airlines = listAirlines(listed, flightsOf);
+        const list = offerList({
+          kind: 'variants',
+```
+
+Стало:
+
+```ts
+        const { flightsOf, includes, charges } = offerFacts(await this.#listFacts(listed, true));
+        const airlines = listAirlines(listed, flightsOf);
+        const list = offerList({
+          kind: 'variants',
+          // The total with the required extras (stage 10, part 41).
+          ...(Object.keys(charges).length === 0 ? {} : { charges }),
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+              ...shownView(offer),
+              includes: includes[offer.id] ?? null,
+```
+
+Стало:
+
+```ts
+              ...shownView(offer),
+              ...chargesForAi(offer, charges[offer.id]),
+              includes: includes[offer.id] ?? null,
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+        // The flights and what each date includes, read before the list (stage 10, part 32a).
+        const { flightsOf, includes } = offerFacts(await this.#listFacts(listed, true));
+        const airlines = listAirlines(listed, flightsOf);
+        const listInput = {
+          kind: 'hotel_dates' as const,
+```
+
+Стало:
+
+```ts
+        // The flights and what each date includes, read before the list (stage 10, part 32a).
+        const { flightsOf, includes, charges } = offerFacts(await this.#listFacts(listed, true));
+        const airlines = listAirlines(listed, flightsOf);
+        const listInput = {
+          kind: 'hotel_dates' as const,
+          // The total with the required extras (stage 10, part 41).
+          ...(Object.keys(charges).length === 0 ? {} : { charges }),
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+              ...listedView(offer),
+              // The airline of the list (stage 10, part 34c): the model names it as the customer reads it.
+```
+
+Стало:
+
+```ts
+              ...listedView(offer),
+              ...chargesForAi(offer, charges[offer.id]),
+              // The airline of the list (stage 10, part 34c): the model names it as the customer reads it.
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+    const { flightsOf, includes } = offerFacts(await this.#listFacts(listed, true));
+    const airlines = listAirlines(listed, flightsOf);
+    const links =
+```
+
+Стало:
+
+```ts
+    const { flightsOf, includes, charges } = offerFacts(await this.#listFacts(listed, true));
+    const airlines = listAirlines(listed, flightsOf);
+    const links =
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+      kind: 'hotel_dates' as const,
+      offers: listed,
+      links: new Map(listed.map((offer) => [offer.id, links.get(offer.id)?.hotel ?? null])),
+```
+
+Стало:
+
+```ts
+      kind: 'hotel_dates' as const,
+      offers: listed,
+      links: new Map(listed.map((offer) => [offer.id, links.get(offer.id)?.hotel ?? null])),
+      // The total with the required extras of every room (stage 10, part 41).
+      ...(Object.keys(charges).length === 0 ? {} : { charges }),
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+          ...listedView(offer),
+          airline: airlines[offer.id] ?? airlineOf(readOfferRaw(offer.raw).tour) ?? null,
+```
+
+Стало:
+
+```ts
+          ...listedView(offer),
+          ...chargesForAi(offer, charges[offer.id]),
+          airline: airlines[offer.id] ?? airlineOf(readOfferRaw(offer.raw).tour) ?? null,
+```
+
+#### Правка `apps/api/src/ai/ai-leads.ts`
+
+Было:
+
+```ts
+import { formatMoney } from './ai-format.js';
+```
+
+Стало:
+
+```ts
+import { toCents } from '../money/money.js';
+import type { OfferCharges } from '../search/offer-charges.js';
+import { formatMoney } from './ai-format.js';
+import { chargesNote, requiredSum } from './list-charges.js';
+```
+
+#### Правка `apps/api/src/ai/ai-leads.ts`
+
+Было:
+
+```ts
+  phone?: string | null;
+}
+```
+
+Стало:
+
+```ts
+  phone?: string | null;
+  /**
+   * The required extras of the offer, of every room (stage 10, part 41): the note of the lead tells
+   * the manager the price of the tour, the extras and the total; none — not known.
+   */
+  charges?: OfferCharges;
+}
+```
+
+#### Правка `apps/api/src/ai/ai-leads.ts`
+
+Было:
+
+```ts
+      /** The same price in som for reference; null without a rate, or for a lead made before. */
+      priceKgs: number | null;
+    }
+```
+
+Стало:
+
+```ts
+      /** The same price in som for reference; null without a rate, or for a lead made before. */
+      priceKgs: number | null;
+      /** The price with the required extras (stage 10, part 41); none — none required or known. */
+      total?: number;
+    }
+```
+
+#### Правка `apps/api/src/ai/ai-leads.ts`
+
+Было:
+
+```ts
+      const lines = [assumed.length === 0 ? undefined : assumedAgesNote(assumed), rooms].filter(
+        (line): line is string => line !== undefined,
+      );
+      const note = lines.length === 0 ? undefined : lines.join('\n').slice(0, LEAD_NOTE_MAX);
+      const outcome = await this.#store(request, offer, checked, note);
+```
+
+Стало:
+
+```ts
+      // The price of the tour, the required extras and the total, apart (stage 10, part 41).
+      const tourPrice = checked.priceAtRecheck ?? offer.price;
+      const charged =
+        request.charges === undefined
+          ? undefined
+          : chargesNote(request.charges, tourPrice, offer.currency);
+      const lines = [
+        assumed.length === 0 ? undefined : assumedAgesNote(assumed),
+        rooms,
+        charged,
+      ].filter((line): line is string => line !== undefined);
+      const note = lines.length === 0 ? undefined : lines.join('\n').slice(0, LEAD_NOTE_MAX);
+      const stored = await this.#store(request, offer, checked, note);
+      const extra = requiredSum(request.charges);
+      const outcome =
+        stored.kind === 'created' && extra > 0
+          ? { ...stored, total: toCents(stored.price + extra) }
+          : stored;
+```
+
+#### Правка `apps/api/src/ai/ai-context.ts`
+
+Было:
+
+```ts
+- Платные доп. услуги (paid_extras) не входят в цену тура. Цену услуги называй как в price и price_kgs, с её названием, и не складывай её с ценой тура. Обязательную (required: true) назови, когда говоришь о цене тура. paid_extras null — о доп. услугах скажет менеджер.
+```
+
+Стало:
+
+```ts
+- Цена варианта price — итог с обязательными доплатами туроператора всех номеров; tour_price — цена тура без них. Называй price, а следующей строкой — из чего он сложен: цена тура и обязательные доплаты required_extras (название, дата, сумма за всех; by_room — по номерам). «Пересчитайте с гала-ужином» об обязательном ужине — это и есть price: назови одну сумму. required_extras_status: none — туроператор ответил, что обязательных доплат нет; unknown — не ответил: скажи, что об обязательных доплатах уточнит менеджер. extras_other_currency — обязательная доплата в другой валюте: назови её отдельно, к цене не прибавляй, итог уточнит менеджер. Необязательные услуги optional_extras (индивидуальный трансфер, VIP, Fast Track, смена питания) сам не предлагай и не перечисляй: называй только на прямой вопрос клиента, с ценой за всех; к цене прибавляй, только если клиент попросил, — итог в price_with. new_year_dinner (поездка через Новый год): required — обязательная доплата из required_extras; included — ужин уже в цене; optional — по желанию за доплату; unknown — в данных туроператора о нём ничего: скажи, что ужин по этому отелю уточнит менеджер, и оставь пометку note_for_manager, «ужина нет» не говори. Вопрос «входит ли гала-ужин?» по списку — ответ по new_year_dinner каждого варианта одним сообщением, без новых вызовов.
+```
+
+#### Правка `apps/api/src/ai/ai-context.ts`
+
+Было:
+
+```ts
+import { formatMoney, offerLine } from './ai-format.js';
+```
+
+Стало:
+
+```ts
+import { storedCharges } from '../search/offer-charges.js';
+import { formatMoney, offerLine } from './ai-format.js';
+import { chargesForContext } from './list-charges.js';
+```
+
+#### Правка `apps/api/src/ai/ai-context.ts`
+
+Было:
+
+```ts
+    const summary = toOfferSummary(offer);
+    lines.push(
+      same === undefined
+        ? `  ${offerLine(summary, offer.index, placement)}`
+        : `  ${offerLine({ ...summary, price: same.room.price, priceKgs: same.room.priceKgs }, offer.index, placement)} за номер; номеров ${same.count}, всего ${formatMoney(offer.price, offer.currency)}`,
+    );
+```
+
+Стало:
+
+```ts
+    const summary = toOfferSummary(offer);
+    // The total with the required extras its list read, and the New Year dinner (stage 10, part 41).
+    const charged = chargesForContext(storedCharges(offer.raw));
+    lines.push(
+      same === undefined
+        ? `  ${offerLine(summary, offer.index, placement)}${charged}`
+        : `  ${offerLine({ ...summary, price: same.room.price, priceKgs: same.room.priceKgs }, offer.index, placement)} за номер; номеров ${same.count}, всего ${formatMoney(offer.price, offer.currency)}${charged}`,
+    );
+```
+
+Применение: `node $T/apply-edits.mjs $P 5 . 3`.
+
+- [ ] **Step 4: Тесты проходят, типы**
+
+```bash
+pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok
+for f in list-charges ai-charges-tool ai-offer-details-tool prompt-additions offer-list-charges ai-tools ai-rooms-tool ai-rooms-agency ai-hotel-rooms-tool ai-hotel-search-tool ai-hotel-variants-tool ai-model-picks ai-list-flights ai-lead-ages ai-lead-phone ai-context ai-new-condition ai-first-message ai-turn-choice; do echo "== $f"; pnpm exec vitest run apps/api/src/ai/$f.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4; done
+for f in offer-charges-read offer-contents offer-list-facts; do echo "== $f"; pnpm exec vitest run apps/api/src/search/$f.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4; done
+for f in ai-leads ai-context ai-tools; do echo "== $f"; pnpm exec vitest run apps/api/test/$f.int-spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4; done
+```
+
+Expected: `types-ok`; все проходят.
+
+- [ ] **Step 5: Линтер, prettier, коммит**
+
+```bash
+(git diff --name-only HEAD -- '*.ts'; git ls-files --others --exclude-standard -- '*.ts') | xargs pnpm exec eslint && echo eslint-ok
+(git diff --name-only HEAD -- '*.ts'; git ls-files --others --exclude-standard -- '*.ts') | xargs pnpm exec prettier --check
+git add -A apps docs
+git commit -m "feat(ai): the price of every list, the details and the lead the total with the required extras of every room, the lists by it, the optional extras asked, the New Year dinner told; the rule of the extras replaced
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+Expected: `eslint-ok`; prettier — чисто.
+
+---
+
