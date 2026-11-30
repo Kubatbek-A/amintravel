@@ -821,3 +821,53 @@ HTTP-коды ошибок в документации не описаны. Жи
 - Время в `FreightMonitor_FREIGHTSBYPACKET` (`departure.time`, `arrival.time`, `+1`) — местное время аэропорта каждого конца. Проверено по живым ответам 2026-11-17 (`apps/api/test/fixtures/samo/details/`): Бишкек (UTC+6) 02:15 → Фукуок (UTC+7) 12:00 и обратно 13:00 → 21:05 — 8 ч 45 мин и 9 ч 05 мин; Алматы (UTC+5) 02:00 → Пхукет (UTC+7) 11:00 и обратно 12:20 → 18:00 — 7 ч и 7 ч 40 мин; Бишкек 04:15 → Шарджа (UTC+4) 06:55 и обратно 21:25 → 03:25+1 — 4 ч 40 мин и 4 ч. При времени одного пояса перелёты туда и обратно расходились бы на 2–3 часа.
 - Прилёт туда и вылет обратно — оба по времени места отдыха, поэтому дни на месте считаются без часовых поясов (`apps/api/src/ai/flight-days.ts`): прилёт в 20:00 и позже или на следующий день — первый день отдыха теряется; вылет обратно раньше 10:00 — последний; дни отдыха — с первого непотерянного дня по последний, рядом — дни поездки (с дня вылета туда по день вылета обратно). При рейсах одного дня на выбор (`thereOptions`, `backOptions`) — только если верно для всех; рейс «Регулярный» без времени (GDS) — нет признака.
 - Монитор рейсов — рейсы тура (`tourKey`) на дату и ночи; отель на них не влияет (так устроен SAMO; живых образцов двух отелей одного тура нет — проверить на сервере, перенос части 6). Поэтому список AI спрашивает `FREIGHTSBYPACKET` один раз — за первое предложение тура, который у большинства вариантов списка (`OfferContents.listFlights`, ключ — поставщик, город вылета, `tourKey`, дата, ночи, `listTime`), и переносит рейсы на все варианты этого ключа.
+
+## 15. Расчёт брони через API: окончательная цена (проба 2026-12-01)
+
+Поручение владельца 2026-12-01. Проба одноразовым скриптом на сервере, ключами поиска, только `Permissions_GetPermissions`, `Booking_Init` (`booking_type=packet`), `Booking_GetClaimInfo`, `Booking_GetServices`, `Booking_CalcClaim`. Данные туристов не передавались, `Booking_SaveClaim`, `Booking_UpdatePeople`, `Booking_SetService`, `Booking_SetFreight` и `Booking_Delete…` не вызывались. Voyager не трогали. Время проб - 30.11.2026 18:44-18:47 UTC (00:44-00:47 01.12 по Бишкеку).
+
+### Вывод
+
+- **Kompas: расчёт доступен**, но окончательную цену даёт только для туров на блочных (чартерных) рейсах. Для туров на GDS-рейсах расчёт приходит **без перелёта**.
+- **Crystal Bay: расчёт недоступен.** `Booking_Init` отвечает: `Module does not exist or is not enabled: Booking;` (`error: 0`). Права ключа при этом `bron` 1, `bron_calc` 1, `bron_draftclaim` 0.
+
+### Kompas: что отвечает
+
+| Тур (2 взрослых, если не сказано иначе) | Рейс | Цена поиска | Обязательные доплаты | `Booking_CalcClaim.price` | Сошлось |
+| --- | --- | --- | --- | --- | --- |
+| Пхукет, 07.01, BAAN SS KARON | block | 2 744,73 USD | нет | 2 744,73 USD | да |
+| Пхукет, 26.12, Sixteenth Naiyang | block | 2 153,86 USD | нет | 2 153,86 USD | да |
+| Пхукет, 07.01, 2 взр. + ребёнок 5 лет, Lamai Apartment | block | 4 008,98 USD | нет | 4 008,98 USD | да |
+| Пхукет, 26.12, Aochalong Villa | block | 2 223,30 USD | гала-ужин 178,57 USD | 2 401,87 USD | да: 2 223,30 + 178,57 |
+| Фукуок, 14.01, Lucky Phu Quoc | block (Scat) | 1 885,68 USD | нет | 1 885,68 USD | да |
+| Белек из Бишкека, 28.12, Innvista | GDS (Pegasus) | 1 865,66 EUR | гала-ужин 200 EUR | 1 151,66 EUR | нет: без перелёта |
+| Белек, 28.12, Innvista, 1 взр. + ребёнок 9 лет | GDS | 1 572,02 EUR | гала-ужин 150 EUR | 899,02 EUR | нет: без перелёта |
+| Паттайя, 27.12, Jardin Hotel | GDS (Air Astana) | 2 941,71 USD | нет | 248,71 USD | нет: без перелёта |
+
+- Обязательную доплату поставщик прибавляет к расчёту сам: она уже стоит в черновике (`Booking_GetClaimInfo.services`, `Booking_GetServices`: `required: 1`, `selected: 1`).
+- GDS-тур: в `Booking_GetClaimInfo` стоит `is_gds_freight: true` и нет списка `freights`; расчёт - наземная часть и обязательные доплаты. Чтобы получить цену с перелётом, нужны `Booking_GetFreights` и `Booking_SetFreight` - они меняют черновик и в пробу не входили. Блочный тур: `is_gds_freight: false`, `freights` заполнен (рейсы туда и обратно, время, класс).
+- Поля `Booking_Init`: `claim_guid`, `is_cached` (повторный вызов с тем же `cat_claim` за несколько минут вернул тот же `claim_guid` и `is_cached: true`).
+- Поля `Booking_GetClaimInfo`: `claim_guid`, `partner_id`, `partpass_id`, `tour_id`, `tour_name`, `checkin`, `is_gds_freight`, `peoples` (`key`, `type`: `ADL`/`CHD`), `hotels` (`id`, `name`, `room_name`, `htplace_name`, `meal_name`, даты), `freights` (нет у GDS), `services` (`offer_guid`, `name`, даты, `is_removable`), `insurances`.
+- Поля `Booking_GetServices` (по услуге): `offer_guid`, `name`, `datebeg`, `dateend`, `packet` (1 - услуга входит в цену тура: трансфер, туркод; 0 - сверх цены), `price` (точная, с копейками: 178,57 там, где `SearchTour_ADDITIONAL_SERVICES` отдаёт округлённые 179), `currency_id`, `currency_alias`, `required`, `offered`, `selected`, `selected_peoples`, `allow_select_people`.
+- Поля `Booking_CalcClaim`: `price` (число), `currency_id`, `currency_alias`, `commission`, `is_promo_applied`, `promo_sum`, `penalty_info` (`date`, `percent`, `sum`), `external_freight_*`, `messages`, `is_cached`. Комиссию не читаем и не храним (решение владельца 2026-12-01).
+- Время цепочки `Booking_Init` → `Booking_GetClaimInfo` → `Booking_GetServices` → `Booking_CalcClaim`: 0,9-2,2 с (`Booking_Init` 0,2-1,0 с, расчёт 0,3-0,7 с).
+- Валюта: `currency` расчёта - id валюты. У Kompas 1 - KZT, 2 - USD, 3 - EUR. Расчёт в любой из них.
+
+### Валюта доплат в `SearchTour_ADDITIONAL_SERVICES` - найдено при пробе
+
+Поиск Kompas вызывается с `CURRENCY=2`, а цену турецких туров отдаёт в EUR. `SearchTour_ADDITIONAL_SERVICES` с `CURRENCY=2` отдаёт доплату в USD (гала-ужин Innvista: 219 USD), с `CURRENCY=3` - в EUR (200 EUR), с `CURRENCY=1` - в тенге (102 000 KZT). Складывать доплату с ценой тура можно только в одной валюте: доплаты надо спрашивать в валюте цены (по её названию), а не по `currencyId` запроса.
+
+### Что значит `Packet`
+
+В `Booking_GetServices`: `packet: 1` - услуга из состава тура, её цена уже в цене тура (трансфер, туркод); `packet: 0` - услуга сверх цены тура. В `SearchTour_ADDITIONAL_SERVICES` у всех услуг `Packet: 0` - там только то, что сверх цены.
+
+### Не проверено
+
+- Виден ли черновик в кабинете турфирмы и сколько он живёт. Черновики пробы у Kompas: 00:44-00:47 01.12.2026 по Бишкеку, туры из таблицы выше - спросить сотрудника.
+- Сверка с кнопкой «Пересчитать» на сайте Kompas на тех же турах.
+- Цена GDS-тура с перелётом через `Booking_GetFreights` → `Booking_SetFreight` (нужно отдельное разрешение владельца: метод меняет черновик).
+
+### Что запросить у поставщиков (пишет владелец)
+
+- Crystal Bay: включить ключу модуль `Booking` (`Booking_Init` с `booking_type=packet`, `Booking_GetClaimInfo`, `Booking_GetServices`, `Booking_CalcClaim`) - только расчёт, без бронирования.
+- Kompas: как получить через API цену тура на GDS-рейсе с перелётом без изменения черновика.
