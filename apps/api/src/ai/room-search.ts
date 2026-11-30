@@ -206,6 +206,37 @@ export function combineRooms(
 }
 
 /**
+ * The variants of one hotel of a company in several rooms by its dates (stage 10, part 35b:
+ * compare_departures; stage 10, part 40: find_hotel_tours): combineRooms over the offers of each
+ * date and nights apart — it keeps one variant a hotel —, in the order the dates first come.
+ */
+export function combineHotelRooms(
+  rooms: readonly RoomParty[],
+  offersOf: ReadonlyMap<string, readonly StoredOffer[]>,
+  party: RoomParty,
+  rates: KgsRates,
+  sameTour = true,
+): StoredOffer[] {
+  const dateOf = (offer: StoredOffer) => `${offer.checkIn}|${offer.nights}`;
+  const dates = new Set([...offersOf.values()].flat().map(dateOf));
+  return [...dates].flatMap((date) =>
+    combineRooms(
+      rooms,
+      new Map(
+        [...offersOf].map(([key, offers]) => [
+          key,
+          offers.filter((offer) => dateOf(offer) === date),
+        ]),
+      ),
+      party,
+      undefined,
+      rates,
+      sameTour,
+    ),
+  );
+}
+
+/**
  * The list of the rooms' variants (`places` — `search.offersForAi`): the cheapest, then the
  * agency's hotels in every place left while there are (stage 10, part 40 — the owner: «нужно
  * максимально больше»; `agency` — their hotel keys and marks: advised first first, then by the sum;

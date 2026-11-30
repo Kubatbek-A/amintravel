@@ -4,6 +4,7 @@ import type { StoredOffer } from '../search/search-store.js';
 import {
   combineRooms,
   distinctParties,
+  combineHotelRooms,
   partyKey,
   ROOMS_RAW_KEY,
   roomsList,
@@ -221,6 +222,31 @@ describe('the rooms of a company (stage 10, part 13)', () => {
     const combos = combineRooms([TWO, TWO], offers, { adults: 4, childrenAges: [] }, undefined, {});
     expect(combos.map((one) => [one.id, one.price])).toEqual([['late', 1600]]);
     expect(roomsOf(combos[0]!.raw)?.map((part) => part.offerId)).toEqual(['late', 'late']);
+  });
+
+  it('puts the rooms of one hotel together by each date and nights (stage 10, part 40: combineHotelRooms)', () => {
+    const offers = new Map([
+      [
+        partyKey(TWO),
+        [
+          stored({ id: 'a5', checkIn: '2026-12-05', price: 1000 }),
+          stored({ id: 'a8', checkIn: '2026-12-08', price: 900 }),
+        ],
+      ],
+      [
+        partyKey(ONE),
+        [
+          stored({ id: 'b5', checkIn: '2026-12-05', price: 500, adults: 1 }),
+          stored({ id: 'b8', checkIn: '2026-12-08', price: 450, adults: 1 }),
+          stored({ id: 'b9', checkIn: '2026-12-09', price: 400, adults: 1 }),
+        ],
+      ],
+    ]);
+    const combos = combineHotelRooms([TWO, ONE], offers, { adults: 3, childrenAges: [] }, {});
+    expect(combos.map((one) => [one.checkIn, one.price])).toEqual([
+      ['2026-12-05', 1500],
+      ['2026-12-08', 1350],
+    ]);
   });
 
   it('lists the cheapest first, then the agency’s hotels, then by price — sorted by the sum', () => {

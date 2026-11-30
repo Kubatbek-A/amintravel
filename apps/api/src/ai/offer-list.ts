@@ -636,9 +636,20 @@ function hotelDatesText(
   const texts = input.texts ?? DEFAULT_LIST_TEXTS;
   const words = listWordsOf(input.language);
   const departure = input.departure?.trim() ? words.departure(input.departure) : null;
+  // The rooms of a variant of several rooms (stage 10, part 40: find_hotel_tours with rooms): a
+  // line each under its date, their meals among the meals of the list; no room of the head.
+  const parts = offers.map((offer) => roomsOf(offer.raw));
   const meals = offers.map((offer) => supplierCase(plain(offer.meal, 40)));
-  const rooms = offers.map((offer, at) => roomLine({ ...offer, meal: '' }, raws[at]!.placement));
-  const oneMeal = new Set(meals).size === 1;
+  const rooms = offers.map((offer, at) =>
+    parts[at] === undefined ? roomLine({ ...offer, meal: '' }, raws[at]!.placement) : '',
+  );
+  const oneMeal =
+    new Set(
+      offers.flatMap(
+        (_offer, at) =>
+          parts[at]?.map((part) => supplierCase(plain(part.meal, 40))) ?? [meals[at]!],
+      ),
+    ).size === 1;
   const oneRoom = new Set(rooms).size === 1 && rooms[0] !== '';
   const airlines = offers.map((offer, at) => airlineOfOffer(input, offer, raws[at]!.tour));
   const airline = common(airlines);
@@ -672,7 +683,7 @@ function hotelDatesText(
   for (const [at, offer] of offers.entries()) {
     const stay = [
       words.nights(offer.nights),
-      ...(oneMeal ? [] : [meals[at]!]),
+      ...(oneMeal || parts[at] !== undefined ? [] : [meals[at]!]),
       ...(oneRoom || rooms[at] === '' ? [] : [rooms[at]!]),
     ].join(', ');
     // The airline of each date when they differ (stage 10, part 24: the agency's task 8).
@@ -682,9 +693,13 @@ function hotelDatesText(
       ...timeWords(offer, words),
       ...(own === undefined ? [] : [`✈️ ${own}`]),
     ];
-    lines.push(
-      `${offerLabel(offer.index)} ${when.join(', ')} - ${stay} - ${formatMoney(offer.price, offer.currency)}`,
-    );
+    const ofRooms = parts[at];
+    const price =
+      ofRooms === undefined
+        ? formatMoney(offer.price, offer.currency)
+        : roomsTotal(ofRooms.length, offer, words);
+    lines.push(`${offerLabel(offer.index)} ${when.join(', ')} - ${stay} - ${price}`);
+    for (const part of ofRooms ?? []) lines.push(roomPartLine(part, words));
     // What its tour includes, when the dates differ in it (stage 10, part 32a).
     const included = allInclude === undefined ? input.includes?.[offer.id] : undefined;
     if (included !== undefined) lines.push(words.includes(included));

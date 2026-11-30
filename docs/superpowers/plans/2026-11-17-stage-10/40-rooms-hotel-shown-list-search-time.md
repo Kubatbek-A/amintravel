@@ -2277,3 +2277,957 @@ Expected: `eslint-ok`, prettier — чисто.
 
 ---
 
+### Task 4: `find_hotel_tours` с номерами (`rooms`); «на такой состав в одном номере нет»
+
+**Files:**
+- Modify: `apps/api/src/ai/room-search.ts` (`combineHotelRooms`), `apps/api/src/ai/offer-list.ts` (`hotelDatesText` — номера варианта), `apps/api/src/ai/ai-tools.ts` (`HotelToursInput.rooms`, `HOTEL_TOURS_DESCRIPTION`, `HOTEL_ROOMS_FOUND`, `HOTEL_ROOMS_NOTHING`, `HOTEL_NOTHING_ONE_ROOM`, `ONE_ROOM_PARTY_FROM`, `#findHotelTours`, `#hotelRooms`, `#cityOffers`, сообщение `compare_departures`)
+- Create: `apps/api/src/ai/ai-hotel-rooms-tool.spec.ts`
+- Test: `apps/api/src/ai/room-search.spec.ts`
+
+- [ ] **Step 1: Тесты**
+
+Создайте `apps/api/src/ai/ai-hotel-rooms-tool.spec.ts`:
+
+```ts
+import { type SearchQuery, type SettingKey, settingDefinition } from '@amin/contracts';
+import { describe, expect, it } from 'vitest';
+import type { HotelCandidate } from '../search/hotel-finder.js';
+import { addDays, dateIn, SEARCH_TIME_ZONE } from '../search/search-plan.js';
+import { type StoredOffer, toOfferSummary } from '../search/search-store.js';
+import type { AiSearchResponse, SearchOptions } from '../search/search.service.js';
+import { formatMoney } from './ai-format.js';
+import { AiTools } from './ai-tools.js';
+import type { ShownOffer } from './conversation-offers.js';
+import { roomsOf } from './room-search.js';
+
+/*
+ * find_hotel_tours of a company in several rooms (stage 10, part 40 — the task of 30.11, point 2:
+ * Wyndham Grand Phu Quoc for three adults and three children went as one room, «nothing found», and
+ * the bot said the hotel was not on sale even on the nearest dates; for two it was, on 07.01).
+ */
+
+const unused = () => Promise.reject(new Error('not used by this test'));
+const settings = {
+  get: (key: SettingKey) => Promise.resolve(settingDefinition(key).default),
+} as never;
+const CONTEXT = { conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12' };
+const TODAY = dateIn(SEARCH_TIME_ZONE, new Date());
+const CHECK_IN = addDays(TODAY, 40);
+const CB = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e02';
+
+const WYNDHAM: HotelCandidate = {
+  key: `${CB}:9001`,
+  name: 'Wyndham Grand Phu Quoc',
+  stars: '5*',
+  resort: 'Фукуок',
+  country: 'Вьетнам',
+  at: [{ supplierId: CB, hotelExternalId: '9001' }],
+  exact: true,
+};
+
+/** The price of a room by its party and date: the family of four, and the adult with a child. */
+const PRICES: Record<string, number[]> = { '2': [3_000, 2_900], '1': [1_500, 1_450] };
+
+/** What the search has of the hotel: on the customer's dates, on the nearest ones, or nothing. */
+type Supply = 'dates' | 'near' | 'none';
+
+function world(supply: Supply) {
+  const searches: { query: SearchQuery; options: SearchOptions }[] = [];
+  const bySearch = new Map<string, StoredOffer[]>();
+  let listed: StoredOffer[] = [];
+  let numbered: readonly string[] = [];
+  const offerOf = (searchId: string, query: SearchQuery, checkIn: string, price: number) => ({
+    id: `${searchId}-${checkIn}`,
+    searchId,
+    rank: 1,
+    supplierId: CB,
+    supplierCode: 'crystalbay',
+    externalOfferId: `0x${searchId}${checkIn}`,
+    request: {},
+    hotelExternalId: '9001',
+    hotelName: 'Wyndham Grand Phu Quoc',
+    resortExternalId: 'r',
+    resortName: 'Фукуок',
+    stars: 5,
+    category: '5*',
+    room: 'Deluxe',
+    meal: 'BB',
+    checkIn,
+    nights: 7,
+    adults: query.adults,
+    childrenAges: [...query.childrenAges],
+    price,
+    currency: 'USD',
+    priceKgs: null,
+    fxRate: null,
+    hotelAvailability: 'yes' as const,
+    flightThere: 'yes' as const,
+    flightBack: 'yes' as const,
+    instantConfirmation: null,
+    raw: { tour: 'VN: Фукуок из Бишкека (BLOCK: SCAT)' },
+    hotelKey: null,
+    createdAt: new Date(),
+  });
+  const search = (query: SearchQuery, options: SearchOptions = {}): Promise<AiSearchResponse> => {
+    searches.push({ query, options });
+    const searchId = `s${searches.length}`;
+    const near = options.hotel?.windows !== undefined;
+    const sold = (supply === 'dates' && !near) || (supply === 'near' && near);
+    const prices = PRICES[String(query.adults)] ?? [];
+    const from = near ? options.hotel!.windows![0]!.from : query.checkIn.from;
+    const rows = sold
+      ? prices.map((price, at) => offerOf(searchId, query, addDays(from, at * 3), price))
+      : [];
+    bySearch.set(searchId, rows);
+    return Promise.resolve({
+      kind: 'results',
+      searchId,
+      partial: false,
+      cached: false,
+      searchedAt: new Date().toISOString(),
+      suppliers: [],
+      total: rows.length,
+      offers: rows.map((row) => toOfferSummary(row)),
+    });
+  };
+  const tools = new AiTools(
+    {
+      search,
+      searchOffers: (searchId) => Promise.resolve(bySearch.get(searchId) ?? []),
+      aiList: (_searchId, offers) => {
+        listed = offers.map((offer, at) => ({ ...offer, id: `l${at + 1}`, rank: at + 1 }));
+        return Promise.resolve(listed);
+      },
+    },
+    { options: unused },
+    {
+      number: (_c, ids) => {
+        numbered = ids;
+        return Promise.resolve(new Map(ids.map((id, at) => [id, at + 1])));
+      },
+      find: unused,
+      current: () =>
+        Promise.resolve(
+          numbered.map((id, at): ShownOffer => {
+            const offer = [...listed, ...[...bySearch.values()].flat()].find(
+              (one) => one.id === id,
+            )!;
+            return { ...offer, number: at + 1, list: 1, index: at + 1, current: true };
+          }),
+        ),
+    },
+    settings,
+    { create: unused },
+    { active: unused },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { find: () => Promise.resolve([WYNDHAM]) },
+  );
+  return { tools, searches, listed: () => listed };
+}
+
+const ROOMS = [
+  { adults: 2, children_ages: [5, 7] },
+  { adults: 1, children_ages: [9] },
+];
+const ask = (tools: AiTools, extra: Record<string, unknown> = {}) =>
+  tools.call(
+    'find_hotel_tours',
+    JSON.stringify({
+      hotel: 'Wyndham Grand',
+      country: 'Вьетнам',
+      resort: null,
+      departure: null,
+      check_in_from: CHECK_IN,
+      check_in_to: CHECK_IN,
+      nights_from: 7,
+      nights_to: 7,
+      adults: 3,
+      children_ages: [5, 7, 9],
+      rooms: ROOMS,
+      ...extra,
+    }),
+    CONTEXT,
+  );
+
+describe('find_hotel_tours of a company in several rooms (stage 10, part 40)', () => {
+  it('searches the hotel for each room and lists its dates with every room, the price the sum', async () => {
+    const { tools, searches, listed } = world('dates');
+
+    const result = await ask(tools);
+
+    expect(
+      searches.map((one) => [one.query.adults, one.query.childrenAges, one.options.hotel?.key]),
+    ).toEqual([
+      [2, [5, 7], WYNDHAM.key],
+      [1, [9], WYNDHAM.key],
+    ]);
+    expect(result.output).toMatchObject({ status: 'found', rooms: 2, found: 2 });
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers.map((one) => [one['offer'], one['check_in'], one['price']])).toEqual([
+      ['№1', CHECK_IN, formatMoney(4_500, 'USD')],
+      ['№2', addDays(CHECK_IN, 3), formatMoney(4_350, 'USD')],
+    ]);
+    expect(offers[0]!['rooms']).toEqual([
+      {
+        party: '2 взрослых, 2 ребёнка (5 и 7 лет)',
+        room: 'Deluxe',
+        meal: 'BB',
+        price: formatMoney(3_000, 'USD'),
+      },
+      {
+        party: '1 взрослый, 1 ребёнок (9 лет)',
+        room: 'Deluxe',
+        meal: 'BB',
+        price: formatMoney(1_500, 'USD'),
+      },
+    ]);
+    const text = result.list!.text;
+    expect(result.list?.kind).toBe('hotel_dates');
+    expect(text).toContain(`Всего за 2 номера: ${formatMoney(4_500, 'USD')}`);
+    expect(text).toContain(
+      `🛏 2 взрослых, 2 ребёнка (5 и 7 лет): Deluxe, BB - ${formatMoney(3_000, 'USD')}`,
+    );
+    expect(text).toContain(
+      `🛏 1 взрослый, 1 ребёнок (9 лет): Deluxe, BB - ${formatMoney(1_500, 'USD')}`,
+    );
+    // The offer a lead is made of keeps its rooms (create_lead, as of search_tours).
+    expect(roomsOf(listed()[0]!.raw)?.map((part) => part.adults)).toEqual([2, 1]);
+  });
+
+  it('looks at the nearest dates of every room when there is none on the customer’s', async () => {
+    const { tools, searches } = world('near');
+
+    const result = await ask(tools);
+
+    expect(result.output).toMatchObject({ status: 'found_other_dates', rooms: 2 });
+    expect(searches.filter((one) => one.options.hotel?.windows !== undefined)).toHaveLength(2);
+  });
+
+  it('says there are no such rooms, not that the hotel is not sold', async () => {
+    const { tools } = world('none');
+
+    const result = await ask(tools);
+
+    expect(result.output).toMatchObject({ status: 'nothing_found', rooms: 2 });
+    expect(String(result.output['message'])).toMatch(/номер/u);
+    expect(result.list).toBeUndefined();
+  });
+
+  it('tells a party of four and more found nowhere in one room so, and offers the rooms', async () => {
+    const big = await ask(world('none').tools, { rooms: null });
+    const pair = await ask(world('none').tools, { rooms: null, adults: 2, children_ages: [] });
+
+    expect(big.output).toMatchObject({ status: 'nothing_found', party_in_one_room: 6 });
+    expect(String(big.output['message'])).toContain('в одном номере');
+    expect(String(big.output['message'])).toContain('rooms');
+    expect(pair.output).not.toHaveProperty('party_in_one_room');
+    expect(String(pair.output['message'])).toMatch(/нет в продаже/u);
+  });
+
+  it('refuses rooms that are not the party, and a party over a room without rooms', async () => {
+    const wrong = await ask(world('dates').tools, {
+      rooms: [
+        { adults: 2, children_ages: [] },
+        { adults: 2, children_ages: [] },
+      ],
+    });
+    const over = await ask(world('dates').tools, { rooms: null, adults: 10, children_ages: [] });
+
+    expect(wrong.error).toMatch(/rooms/u);
+    expect(over.error).toMatch(/rooms/u);
+  });
+});
+```
+
+#### Правка `apps/api/src/ai/room-search.spec.ts`
+
+Было:
+
+```ts
+  it('lists the cheapest first, then the agency’s hotels, then by price — sorted by the sum', () => {
+```
+
+Стало:
+
+```ts
+  it('puts the rooms of one hotel together by each date and nights (stage 10, part 40: combineHotelRooms)', () => {
+    const offers = new Map([
+      [
+        partyKey(TWO),
+        [
+          stored({ id: 'a5', checkIn: '2026-12-05', price: 1000 }),
+          stored({ id: 'a8', checkIn: '2026-12-08', price: 900 }),
+        ],
+      ],
+      [
+        partyKey(ONE),
+        [
+          stored({ id: 'b5', checkIn: '2026-12-05', price: 500, adults: 1 }),
+          stored({ id: 'b8', checkIn: '2026-12-08', price: 450, adults: 1 }),
+          stored({ id: 'b9', checkIn: '2026-12-09', price: 400, adults: 1 }),
+        ],
+      ],
+    ]);
+    const combos = combineHotelRooms([TWO, ONE], offers, { adults: 3, childrenAges: [] }, {});
+    expect(combos.map((one) => [one.checkIn, one.price])).toEqual([
+      ['2026-12-05', 1500],
+      ['2026-12-08', 1350],
+    ]);
+  });
+
+  it('lists the cheapest first, then the agency’s hotels, then by price — sorted by the sum', () => {
+```
+
+#### Правка `apps/api/src/ai/room-search.spec.ts`
+
+Было:
+
+```ts
+  partyKey,
+  ROOMS_RAW_KEY,
+  roomsList,
+```
+
+Стало:
+
+```ts
+  combineHotelRooms,
+  partyKey,
+  ROOMS_RAW_KEY,
+  roomsList,
+```
+
+Применение: `node $T/apply-step.mjs $P 4 1 .`, затем `node $T/apply-edits.mjs $P 4 . 1`.
+
+- [ ] **Step 2: Тесты падают**
+
+```bash
+pnpm exec vitest run apps/api/src/ai/ai-hotel-rooms-tool.spec.ts 2>&1 | grep -E "Tests |FAIL|×" | head -8
+pnpm exec vitest run apps/api/src/ai/room-search.spec.ts 2>&1 | grep -E "Tests |FAIL|Error" | head -4
+```
+
+Expected: `rooms` не принимается (`Unrecognized key`), `party_in_one_room` нет; `combineHotelRooms is not a function`.
+
+- [ ] **Step 3: Код**
+
+#### Правка `apps/api/src/ai/room-search.ts`
+
+Было:
+
+```ts
+/**
+ * The list of the rooms' variants (`places` — `search.offersForAi`): the cheapest, then the
+```
+
+Стало:
+
+```ts
+/**
+ * The variants of one hotel of a company in several rooms by its dates (stage 10, part 35b:
+ * compare_departures; stage 10, part 40: find_hotel_tours): combineRooms over the offers of each
+ * date and nights apart — it keeps one variant a hotel —, in the order the dates first come.
+ */
+export function combineHotelRooms(
+  rooms: readonly RoomParty[],
+  offersOf: ReadonlyMap<string, readonly StoredOffer[]>,
+  party: RoomParty,
+  rates: KgsRates,
+  sameTour = true,
+): StoredOffer[] {
+  const dateOf = (offer: StoredOffer) => `${offer.checkIn}|${offer.nights}`;
+  const dates = new Set([...offersOf.values()].flat().map(dateOf));
+  return [...dates].flatMap((date) =>
+    combineRooms(
+      rooms,
+      new Map(
+        [...offersOf].map(([key, offers]) => [
+          key,
+          offers.filter((offer) => dateOf(offer) === date),
+        ]),
+      ),
+      party,
+      undefined,
+      rates,
+      sameTour,
+    ),
+  );
+}
+
+/**
+ * The list of the rooms' variants (`places` — `search.offersForAi`): the cheapest, then the
+```
+
+#### Правка `apps/api/src/ai/offer-list.ts`
+
+Было:
+
+```ts
+  const meals = offers.map((offer) => supplierCase(plain(offer.meal, 40)));
+  const rooms = offers.map((offer, at) => roomLine({ ...offer, meal: '' }, raws[at]!.placement));
+  const oneMeal = new Set(meals).size === 1;
+  const oneRoom = new Set(rooms).size === 1 && rooms[0] !== '';
+```
+
+Стало:
+
+```ts
+  // The rooms of a variant of several rooms (stage 10, part 40: find_hotel_tours with rooms): a
+  // line each under its date, their meals among the meals of the list; no room of the head.
+  const parts = offers.map((offer) => roomsOf(offer.raw));
+  const meals = offers.map((offer) => supplierCase(plain(offer.meal, 40)));
+  const rooms = offers.map((offer, at) =>
+    parts[at] === undefined ? roomLine({ ...offer, meal: '' }, raws[at]!.placement) : '',
+  );
+  const oneMeal =
+    new Set(
+      offers.flatMap(
+        (_offer, at) =>
+          parts[at]?.map((part) => supplierCase(plain(part.meal, 40))) ?? [meals[at]!],
+      ),
+    ).size === 1;
+  const oneRoom = new Set(rooms).size === 1 && rooms[0] !== '';
+```
+
+#### Правка `apps/api/src/ai/offer-list.ts`
+
+Было:
+
+```ts
+    const stay = [
+      words.nights(offer.nights),
+      ...(oneMeal ? [] : [meals[at]!]),
+      ...(oneRoom || rooms[at] === '' ? [] : [rooms[at]!]),
+    ].join(', ');
+```
+
+Стало:
+
+```ts
+    const stay = [
+      words.nights(offer.nights),
+      ...(oneMeal || parts[at] !== undefined ? [] : [meals[at]!]),
+      ...(oneRoom || rooms[at] === '' ? [] : [rooms[at]!]),
+    ].join(', ');
+```
+
+#### Правка `apps/api/src/ai/offer-list.ts`
+
+Было:
+
+```ts
+    lines.push(
+      `${offerLabel(offer.index)} ${when.join(', ')} - ${stay} - ${formatMoney(offer.price, offer.currency)}`,
+    );
+```
+
+Стало:
+
+```ts
+    const ofRooms = parts[at];
+    const price =
+      ofRooms === undefined
+        ? formatMoney(offer.price, offer.currency)
+        : roomsTotal(ofRooms.length, offer, words);
+    lines.push(`${offerLabel(offer.index)} ${when.join(', ')} - ${stay} - ${price}`);
+    for (const part of ofRooms ?? []) lines.push(roomPartLine(part, words));
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+  nights_from: z.int().min(1).max(SEARCH_MAX_NIGHTS),
+  nights_to: z.int().min(1).max(SEARCH_MAX_NIGHTS),
+  adults: z.int().min(1).max(SEARCH_MAX_ADULTS),
+  children_ages: z.array(z.int().min(0).max(SEARCH_MAX_CHILD_AGE)).max(SEARCH_MAX_CHILDREN),
+  // Stage 10, part 34c: last, the cache of the prompt resets once; late fields (lateFields).
+  charter_only: HotelCharterOnly,
+  airline: HotelAirline,
+});
+```
+
+Стало:
+
+```ts
+  nights_from: z.int().min(1).max(SEARCH_MAX_NIGHTS),
+  nights_to: z.int().min(1).max(SEARCH_MAX_NIGHTS),
+  // The whole company (stage 10, part 40): a room's limits are of each room of `rooms`.
+  adults: z
+    .int()
+    .min(1)
+    .max(SEARCH_MAX_ADULTS * ROOMS_MAX),
+  children_ages: z
+    .array(z.int().min(0).max(SEARCH_MAX_CHILD_AGE))
+    .max(SEARCH_MAX_CHILDREN * ROOMS_MAX),
+  // Stage 10, part 34c: last, the cache of the prompt resets once; late fields (lateFields).
+  charter_only: HotelCharterOnly,
+  airline: HotelAirline,
+  // Stage 10, part 40: a late field too.
+  rooms: z
+    .array(
+      z.object({
+        adults: z.int().min(1).max(SEARCH_MAX_ADULTS),
+        children_ages: z.array(z.int().min(0).max(SEARCH_MAX_CHILD_AGE)).max(SEARCH_MAX_CHILDREN),
+      }),
+    )
+    .min(ROOMS_MIN)
+    .max(ROOMS_MAX)
+    .nullable()
+    .describe(
+      'Компания в разных номерах, как в search_tours: кто в каком номере, все вместе — весь состав (adults, children_ages); один номер — null',
+    ),
+});
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+/** The hotel on the customer's dates with other flights only (stage 10, part 34c). */
+const HOTEL_OTHER_FLIGHT =
+```
+
+Стало:
+
+```ts
+/**
+ * Nothing of the hotel for a party of ONE_ROOM_PARTY_FROM and more in one room (stage 10, part 40
+ * — the task of 30.11, point 2: three adults and three children as one room, «nothing found», the
+ * bot said the hotel was not on sale; for two it was): the rooms, not «нет в продаже».
+ */
+const HOTEL_NOTHING_ONE_ROOM =
+  'На этот состав в одном номере (party_in_one_room — сколько человек) этого отеля нет ни на даты клиента, ни на месяц до и после. Не говори, что отеля нет или что он не продаётся: скажи, что на такой состав в одном номере вариантов нет, и предложи разместиться в двух номерах или больше — спроси, кто с кем будет жить, и вызови find_hotel_tours с rooms.';
+/** A party from this many people found nowhere in one room is told of the rooms (stage 10, part 40). */
+const ONE_ROOM_PARTY_FROM = 4;
+/** The hotel's dates of a company in several rooms (stage 10, part 40). */
+const HOTEL_ROOMS_FOUND =
+  'Это подборка одного отеля по датам вылета для компании в нескольких номерах: номера №1, №2, … — даты, price — сумма всех номеров, rooms — номер каждого состава с ценой. Список с ценами система отправит клиенту после твоего ответа. Назови отель, посоветуй одну-две даты с причиной и спроси, какая подходит. По номеру работают get_offer_details, send_hotel_photos и create_lead.';
+/** No date of the hotel with every room of the company (stage 10, part 40). */
+const HOTEL_ROOMS_NOTHING =
+  'Этого отеля на эти номера (rooms) нет ни на даты клиента, ни на месяц до и после; rooms_not_matched: true — номера по отдельности есть, но не на одну дату. Скажи это одной строкой и предложи другие даты или другое деление по номерам; похожий отель того же курорта — search_tours с rooms, только после согласия клиента.';
+/** The hotel on the customer's dates with other flights only (stage 10, part 34c). */
+const HOTEL_OTHER_FLIGHT =
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+flight_dates — ближайшие даты отеля с этим перелётом; nothing_found — нет ни на эти даты, ни рядом; several_hotels — уточни, какой отель; hotel_unknown — такого отеля нет в каталогах. Цены — только из offers.';
+```
+
+Стало:
+
+```ts
+flight_dates — ближайшие даты отеля с этим перелётом; nothing_found — нет ни на эти даты, ни рядом (party_in_one_room — на такой состав в одном номере нет: предложи номера); several_hotels — уточни, какой отель; hotel_unknown — такого отеля нет в каталогах. Компания живёт в разных номерах — rooms, как в search_tours: price — сумма номеров, rooms у варианта — номер каждого состава. Цены — только из offers.';
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+отель в нескольких номерах - предложи оформить через менеджера (handoff_to_human: отель, город, даты, номера и цена).';
+```
+
+Стало:
+
+```ts
+отель в нескольких номерах - find_hotel_tours с этим отелем, departure и rooms.';
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+import {
+  combineRooms,
+  distinctParties,
+```
+
+Стало:
+
+```ts
+import {
+  combineHotelRooms,
+  combineRooms,
+  distinctParties,
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+      schema: HotelToursInput,
+      // Stage 10, part 34c: an input written before them is read with them null.
+      lateFields: ['charter_only', 'airline'],
+```
+
+Стало:
+
+```ts
+      schema: HotelToursInput,
+      // Stage 10, part 34c: an input written before them is read with them null; part 40 — rooms.
+      lateFields: ['charter_only', 'airline', 'rooms'],
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+        if (isStopped(first.country, stops) || isStopped(first.resort, stops)) {
+          return stoppedOutcome(first.country, stops);
+        }
+        const request: SearchQueryInput = {
+          departure: input.departure?.trim() || (await this.#departure()),
+          country: first.country,
+          resorts: [],
+          checkIn: { from: input.check_in_from, to: input.check_in_to },
+          nights: { from: input.nights_from, to: input.nights_to },
+          adults: input.adults,
+          childrenAges: input.children_ages,
+          meals: [],
+          stars: [],
+```
+
+Стало:
+
+```ts
+        if (isStopped(first.country, stops) || isStopped(first.resort, stops)) {
+          return stoppedOutcome(first.country, stops);
+        }
+        // A company in several rooms (stage 10, part 40), as search_tours takes it.
+        const party: RoomParty = { adults: input.adults, childrenAges: input.children_ages };
+        const rooms =
+          input.rooms === null
+            ? null
+            : input.rooms.map((room) => ({
+                adults: room.adults,
+                childrenAges: room.children_ages,
+              }));
+        if (rooms !== null) {
+          const problem = roomsProblem(rooms, input.adults, input.children_ages);
+          if (problem !== null) return badRequest('rooms', problem);
+        } else if (
+          input.adults > SEARCH_MAX_ADULTS ||
+          input.children_ages.length > SEARCH_MAX_CHILDREN
+        ) {
+          return badRequest('rooms', ROOMS_NEEDED);
+        }
+        // Found nowhere in one room, a large party is told of the rooms (stage 10, part 40).
+        const partySize = input.adults + input.children_ages.length;
+        const oneRoom = rooms === null && partySize >= ONE_ROOM_PARTY_FROM;
+        // The limits of a party are of a room: the request is read with the first room.
+        const request: SearchQueryInput = {
+          departure: input.departure?.trim() || (await this.#departure()),
+          country: first.country,
+          resorts: [],
+          checkIn: { from: input.check_in_from, to: input.check_in_to },
+          nights: { from: input.nights_from, to: input.nights_to },
+          adults: rooms?.[0]?.adults ?? input.adults,
+          childrenAges: [...(rooms?.[0]?.childrenAges ?? input.children_ages)],
+          meals: [],
+          stars: [],
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+        const hotel = hotelView(first);
+        let base: SearchQuery = query.data;
+```
+
+Стало:
+
+```ts
+        const hotel = hotelView(first);
+        if (rooms !== null) {
+          return this.#hotelRooms(rooms, party, query.data, searchFor, hotel, first.key, context);
+        }
+        let base: SearchQuery = query.data;
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+                  searched: { from: base.checkIn.from, to: base.checkIn.to },
+                  ...(flight === undefined ? {} : { flight_asked: flightName(flight) }),
+                  message: flight === undefined ? HOTEL_NOTHING : HOTEL_NOTHING_FLIGHT,
+```
+
+Стало:
+
+```ts
+                  searched: { from: base.checkIn.from, to: base.checkIn.to },
+                  ...(flight === undefined ? {} : { flight_asked: flightName(flight) }),
+                  ...(oneRoom && flight === undefined ? { party_in_one_room: partySize } : {}),
+                  message:
+                    flight !== undefined
+                      ? HOTEL_NOTHING_FLIGHT
+                      : oneRoom
+                        ? HOTEL_NOTHING_ONE_ROOM
+                        : HOTEL_NOTHING,
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+  /**
+   * The prices from two or three cities of departure (stage 10, part 35b — the task of 26.11:
+```
+
+Стало:
+
+```ts
+  /**
+   * find_hotel_tours of a company in several rooms (stage 10, part 40 — the task of 30.11, point 2:
+   * Wyndham Grand Phu Quoc for three adults and three children went as one room, and the bot said
+   * the hotel was not on sale even on the nearest dates, while it was for two): each party's search
+   * of the hotel, one at a time, as search_tours of rooms (#roomsSearch); the rooms of each date put
+   * together (combineHotelRooms); none on the customer's dates — the nearest ones the same way; the
+   * list of the hotel's dates with the rooms of each, the cheapest `search.offersForAi` by date.
+   */
+  async #hotelRooms(
+    rooms: readonly RoomParty[],
+    party: RoomParty,
+    base: SearchQuery,
+    searchFor: (wanted: SearchQuery, windows?: DateWindow[]) => Promise<AiSearchResponse>,
+    hotel: ReturnType<typeof hotelView>,
+    hotelKey: string,
+    context: ToolContext,
+  ): Promise<ToolOutcome> {
+    const searchOffers = this.search.searchOffers?.bind(this.search);
+    const aiList = this.search.aiList?.bind(this.search);
+    if (searchOffers === undefined || aiList === undefined) {
+      return failed('rooms_failed', { message: ROOMS_FAILED });
+    }
+    const [pageSize, rates] = await Promise.all([
+      this.settings.get('search.offersForAi'),
+      this.settings.get('business.kgsRates'),
+    ]);
+    const parties = distinctParties(rooms);
+    const startedAt = Date.now();
+    type Asked =
+      | { kind: 'found'; combos: StoredOffer[]; searchId: string; partial: boolean }
+      | { kind: 'none'; partial: boolean; notMatched: boolean }
+      | { kind: 'failed' }
+      | { kind: 'unknown'; field: string; values: string[]; options: string[] };
+    // The rooms of the dates `checkIn` (of `windows`, when the nearest): each party's search.
+    const asked = async (checkIn: DateWindow, windows?: DateWindow[]): Promise<Asked> => {
+      const offersOf = new Map<string, StoredOffer[]>();
+      let partial = false;
+      let searchId: string | undefined;
+      for (const one of parties) {
+        // Past the limit no party is begun, as search_tours of rooms.
+        if (offersOf.size > 0 && Date.now() - startedAt > ROOMS_SEARCH_LIMIT_MS) {
+          return { kind: 'failed' };
+        }
+        const got = await searchFor(
+          { ...base, checkIn, adults: one.adults, childrenAges: [...one.childrenAges] },
+          windows,
+        );
+        if (got.kind === 'unknown') {
+          return { kind: 'unknown', field: got.field, values: got.values, options: got.options };
+        }
+        if (got.kind !== 'results' || allFailed(got)) return { kind: 'failed' };
+        partial ||= got.partial;
+        if (got.total === 0) return { kind: 'none', partial, notMatched: false };
+        searchId ??= got.searchId;
+        offersOf.set(partyKey(one), await searchOffers(got.searchId, ROOM_OFFERS_MAX));
+      }
+      const combos = combineHotelRooms(rooms, offersOf, party, rates);
+      return combos.length === 0 || searchId === undefined
+        ? { kind: 'none', partial, notMatched: true }
+        : { kind: 'found', combos, searchId, partial };
+    };
+    let status: 'found' | 'found_other_dates' = 'found';
+    let found: Asked;
+    try {
+      found = await asked(base.checkIn);
+      if (found.kind === 'none') {
+        // None on the customer's dates: the nearest ones after and before, as of one room.
+        const windows = nearWindows(base.checkIn, dateIn(SEARCH_TIME_ZONE, new Date()));
+        if (windows.length > 0) {
+          const near = await asked(
+            {
+              from: windows.map((window) => window.from).sort()[0]!,
+              to: windows
+                .map((window) => window.to)
+                .sort()
+                .at(-1)!,
+            },
+            windows,
+          );
+          if (near.kind === 'found') status = 'found_other_dates';
+          found =
+            near.kind === 'none'
+              ? { ...near, notMatched: found.notMatched || near.notMatched }
+              : near;
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof SearchQueryError)) throw error;
+      const issue = error.issues[0];
+      return badRequest(searchField(issue?.path ?? []), issue?.message ?? 'Invalid request');
+    }
+    if (found.kind === 'unknown') {
+      return {
+        output: {
+          status: 'unknown_name',
+          field: searchField([found.field]),
+          values: found.values,
+          options: found.options.slice(0, UNKNOWN_OPTIONS_FOR_AI),
+        },
+      };
+    }
+    if (found.kind === 'failed') return failed('rooms_failed', { message: ROOMS_FAILED });
+    if (found.kind === 'none') {
+      return {
+        output: {
+          status: 'nothing_found',
+          hotel,
+          searched: { from: base.checkIn.from, to: base.checkIn.to },
+          rooms: rooms.length,
+          partial: found.partial,
+          ...(found.notMatched ? { rooms_not_matched: true } : {}),
+          message: HOTEL_ROOMS_NOTHING,
+        },
+      };
+    }
+    // The cheapest dates, by date.
+    const picked = [...found.combos]
+      .sort((one, other) => one.price - other.price)
+      .slice(0, pageSize)
+      .sort((one, other) => one.checkIn.localeCompare(other.checkIn) || one.nights - other.nights);
+    const stored = await aiList(found.searchId, picked, {
+      conversationId: context.conversationId,
+      own: true,
+    });
+    await this.shown.number(
+      context.conversationId,
+      stored.map((offer) => offer.id),
+    );
+    // The dates of the hotel are the current list now, as with search_tours.
+    const listed = await this.shown.current(context.conversationId);
+    const { flightsOf, includes } = offerFacts(await this.#listFacts(listed, true));
+    const airlines = listAirlines(listed, flightsOf);
+    const links =
+      (await this.links.linksFor?.(stored)) ?? new Map<string, { hotel: string | null }>();
+    const listInput = {
+      kind: 'hotel_dates' as const,
+      offers: listed,
+      links: new Map(listed.map((offer) => [offer.id, links.get(offer.id)?.hotel ?? null])),
+      ...(Object.keys(airlines).length === 0 ? {} : { airlines }),
+      ...(Object.keys(includes).length === 0 ? {} : { includes }),
+      place: null,
+      key: `hotel_dates:${hotelKey}`,
+      departure: base.departure,
+      ...(context.channel === undefined ? {} : { channel: context.channel }),
+      texts: await this.#listTexts(),
+      language: context.language ?? null,
+    };
+    const list = offerList(listInput);
+    return {
+      output: {
+        status,
+        hotel,
+        found: found.combos.length,
+        partial: found.partial,
+        rooms: rooms.length,
+        offers: listed.map((offer) => ({
+          ...listedView(offer),
+          airline: airlines[offer.id] ?? airlineOf(readOfferRaw(offer.raw).tour) ?? null,
+          includes: includes[offer.id] ?? null,
+        })),
+        ...(list === null ? {} : { customer_gets_list: true }),
+        message: status === 'found' ? HOTEL_ROOMS_FOUND : HOTEL_OTHER_DATES,
+      },
+      ...(list === null ? {} : { list: await this.#withLinks(list, listed, listInput) }),
+    };
+  }
+
+  /**
+   * The prices from two or three cities of departure (stage 10, part 35b — the task of 26.11:
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+    const combine = (sameTour: boolean): StoredOffer[] => {
+      if (ask.hotel === undefined) {
+        return combineRooms(rooms, offersOf, ask.party, undefined, ask.rates, sameTour);
+      }
+      const dateOf = (offer: StoredOffer) => `${offer.checkIn}|${offer.nights}`;
+      const dates = new Set([...offersOf.values()].flat().map(dateOf));
+      return [...dates].flatMap((date) =>
+        combineRooms(
+          rooms,
+          new Map(
+            [...offersOf].map(([key, offers]) => [
+              key,
+              offers.filter((offer) => dateOf(offer) === date),
+            ]),
+          ),
+          ask.party,
+          undefined,
+          ask.rates,
+          sameTour,
+        ),
+      );
+    };
+```
+
+Стало:
+
+```ts
+    const combine = (sameTour: boolean): StoredOffer[] =>
+      ask.hotel === undefined
+        ? combineRooms(rooms, offersOf, ask.party, undefined, ask.rates, sameTour)
+        : combineHotelRooms(rooms, offersOf, ask.party, ask.rates, sameTour);
+```
+
+Применение: `node $T/apply-edits.mjs $P 4 . 3`.
+
+- [ ] **Step 4: Тесты проходят, типы**
+
+```bash
+pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok
+for f in ai-hotel-rooms-tool ai-hotel-search-tool room-search ai-compare-departures-tool ai-rooms-tool ai-rooms-agency ai-tools ai-new-condition prompt-additions-compare ai-hotel-variants-tool offer-list offer-list-includes offer-list-instagram offer-list-kyrgyz; do echo "== $f"; pnpm exec vitest run apps/api/src/ai/$f.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4; done
+```
+
+Expected: `types-ok`; все проходят.
+
+- [ ] **Step 5: Линтер, prettier, коммит**
+
+```bash
+(git diff --name-only HEAD -- '*.ts'; git ls-files --others --exclude-standard -- '*.ts') | xargs pnpm exec eslint && echo eslint-ok
+(git diff --name-only HEAD -- '*.ts'; git ls-files --others --exclude-standard -- '*.ts') | xargs pnpm exec prettier --check
+git add -A apps
+git commit -m "feat(ai): find_hotel_tours of a company in several rooms - the hotel's dates with every room; a large party found nowhere in one room told of the rooms, not «not on sale»
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+Expected: `eslint-ok`, prettier — чисто.
+
+---
+
