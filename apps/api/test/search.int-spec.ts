@@ -831,6 +831,20 @@ describe('SearchService', () => {
       // The panel's search has no notes.
       const panel = await results({ checkIn: { from: daysFromToday(45), to: daysFromToday(51) } });
       expect(panel.agencyNotes).toBeUndefined();
+      // Every hotel of the search the agency's list knows (stage 10, part 40: the rooms of a
+      // company): advised first, and for adults only — not with a child of 5, with no child.
+      const marks = async (youngest: number | null) =>
+        [...(await serviceWith().agencyHotels(found.searchId, youngest)).values()]
+          .map((hit) => [hit.mark, hit.pick])
+          .sort();
+      expect(await marks(5)).toEqual([
+        ['first', true],
+        ['listed', false],
+      ]);
+      expect(await marks(null)).toEqual([
+        ['first', true],
+        ['listed', true],
+      ]);
     } finally {
       await db
         .delete(priorityHotels)

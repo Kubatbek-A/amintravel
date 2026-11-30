@@ -207,15 +207,22 @@ export function combineRooms(
 
 /**
  * The list of the rooms' variants (`places` — `search.offersForAi`): the cheapest, then the
- * agency's hotels (`agency` — their hotel keys), then the rest by price; sorted by the sum.
+ * agency's hotels in every place left while there are (stage 10, part 40 — the owner: «нужно
+ * максимально больше»; `agency` — their hotel keys and marks: advised first first, then by the sum;
+ * `agencyPlaces` at most — `search.priorityPlaces`), then the rest by price; sorted by the sum.
  */
 export function roomsList(
   combos: readonly StoredOffer[],
   places: number,
-  agency: ReadonlySet<string>,
+  agency: ReadonlyMap<string, 'first' | 'listed'>,
+  agencyPlaces: number = places,
 ): StoredOffer[] {
   const first = combos.slice(0, 1);
-  const own = combos.filter((one) => agency.has(hotelOf(one)));
+  const rank = (one: StoredOffer): number => (agency.get(hotelOf(one)) === 'first' ? 0 : 1);
+  const own = combos
+    .filter((one) => agency.has(hotelOf(one)) && !first.includes(one))
+    .sort((one, other) => rank(one) - rank(other))
+    .slice(0, Math.max(0, agencyPlaces));
   const chosen = new Set<StoredOffer>();
   for (const one of [...first, ...own, ...combos]) {
     if (chosen.size >= places) break;

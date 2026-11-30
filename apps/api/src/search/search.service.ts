@@ -7,6 +7,7 @@ import {
   type OfferChoice,
   type OfferPickReason,
   parseDirectionNames,
+  type PriorityHotelMark,
   SEARCH_MAX_DAYS_AHEAD,
   SEARCH_PAGE_SIZE,
   type SearchOffersResponse,
@@ -343,6 +344,17 @@ interface AiCandidate extends PickCandidate {
 
 /** A candidate of the AI's list (stage 9, part 7): the offer and the link of its hotel for the list. */
 export type CandidateOffer = StoredOffer & { hotelLink: string | null };
+
+/**
+ * A hotel of a search the agency's list knows (stage 10, part 40: SearchService.agencyHotels): its
+ * mark and its note; `pick` — it takes a place of the agency (not advised last, and not for adults
+ * only from an age above the youngest child).
+ */
+export interface AgencyHotel {
+  mark: PriorityHotelMark;
+  note: string;
+  pick: boolean;
+}
 
 /**
  * The candidates of the AI's list the model chooses from (stage 9, part 7): one offer of a hotel,
@@ -1310,6 +1322,42 @@ export class SearchService {
     const search = await this.store.findSearch(searchId);
     if (search === undefined) return [...offers];
     return this.#storedList(search, offers, options.conversationId, performance.now());
+  }
+
+  /**
+   * The agency's hotels of the search `searchId`, by their hotel keys (stage 10, part 40 — Phu
+   * Quoc in two rooms, 30.11: none of the agency's hotels in the list of the rooms, though seven had
+   * both): what the agency's list says of every hotel of the search, as the AI's list reads it
+   * (#aiPage) — not of the hotels of a list, which holds 8 and, a family's, is stored under ids of
+   * its own. `youngestChild` — of the whole company: a hotel for adults only above it takes no place.
+   * Unread, or no search — none.
+   */
+  async agencyHotels(
+    searchId: string,
+    youngestChild: number | null,
+  ): Promise<Map<string, AgencyHotel>> {
+    const hotels = new Map<string, AgencyHotel>();
+    const search = await this.store.findSearch(searchId);
+    if (search === undefined) return hotels;
+    let marks: Map<string, PriorityHit>;
+    try {
+      marks = await this.priority.marksFor(
+        search.query.country,
+        await this.store.hotelNames(searchId),
+      );
+    } catch (error) {
+      this.logger.warn(
+        { err: error },
+        'the agency hotels were not read: the list goes without them',
+      );
+      return hotels;
+    }
+    for (const [key, hit] of marks) {
+      const adultsOnly =
+        youngestChild !== null && hit.adultsOnlyFrom !== null && youngestChild < hit.adultsOnlyFrom;
+      hotels.set(key, { mark: hit.mark, note: hit.note, pick: hit.mark !== 'last' && !adultsOnly });
+    }
+    return hotels;
   }
 
   /**

@@ -136,6 +136,7 @@ describe('the turn of the test chat', () => {
     emptyLook: () => Promise.resolve({ noSeats: [], nearest: [] }),
     nearDates: () => Promise.resolve(undefined),
     searchOffers: () => Promise.resolve([]),
+    agencyHotels: () => Promise.resolve(new Map()),
   };
   const fakeOptions: Pick<SearchOptionsService, 'options'> = {
     options: () =>

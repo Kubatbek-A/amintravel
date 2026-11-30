@@ -147,6 +147,7 @@ function recording(answer: (query: SearchQuery, options: SearchOptions) => AiSea
     emptyLook: () => Promise.resolve({ noSeats: [], nearest: [] }),
     nearDates: () => Promise.resolve(undefined),
     searchOffers: () => Promise.resolve([]),
+    agencyHotels: () => Promise.resolve(new Map()),
   };
   return { search, asked };
 }

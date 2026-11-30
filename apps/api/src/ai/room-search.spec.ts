@@ -229,8 +229,33 @@ describe('the rooms of a company (stage 10, part 13)', () => {
       stored({ id: '2', hotelKey: 'k2', price: 200 }),
       stored({ id: '3', hotelKey: 'k3', price: 300 }),
     ];
-    expect(roomsList(combos, 2, new Set(['k3'])).map((one) => one.id)).toEqual(['1', '3']);
-    expect(roomsList(combos, 2, new Set()).map((one) => one.id)).toEqual(['1', '2']);
+    expect(roomsList(combos, 2, new Map([['k3', 'listed']])).map((one) => one.id)).toEqual([
+      '1',
+      '3',
+    ]);
+    expect(roomsList(combos, 2, new Map()).map((one) => one.id)).toEqual(['1', '2']);
+  });
+
+  it('gives the agency’s hotels every place after the cheapest while there are, advised first first, within their places (stage 10, part 40)', () => {
+    const combos = [1, 2, 3, 4, 5, 6].map((at) =>
+      stored({ id: String(at), hotelKey: `k${at}`, price: at * 100 }),
+    );
+    const agency = new Map<string, 'first' | 'listed'>([
+      ['k4', 'listed'],
+      ['k5', 'listed'],
+      ['k6', 'first'],
+    ]);
+    // Four places: the cheapest, then the agency's three — by the sum in the list.
+    expect(roomsList(combos, 4, agency).map((one) => one.id)).toEqual(['1', '4', '5', '6']);
+    // Three places: the one advised first before the others.
+    expect(roomsList(combos, 3, agency).map((one) => one.id)).toEqual(['1', '4', '6']);
+    // One place of the agency (`search.priorityPlaces`): the one advised first, then by price.
+    expect(roomsList(combos, 4, agency, 1).map((one) => one.id)).toEqual(['1', '2', '3', '6']);
+    // The cheapest of the agency's is the cheapest of all: one place.
+    expect(roomsList(combos, 2, new Map([['k1', 'listed']])).map((one) => one.id)).toEqual([
+      '1',
+      '2',
+    ]);
   });
 
   it('reads no rooms of an offer of one room', () => {

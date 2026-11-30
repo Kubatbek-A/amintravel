@@ -105,6 +105,7 @@ import {
   type AiCandidates,
   type AiDirection,
   type AiSearchResponse,
+  type AgencyHotel,
   type AiSearchResults,
   type BeforeNewYear,
   type CandidateOffer,
@@ -304,6 +305,7 @@ export const AI_SEARCH_METHODS = [
   'emptyLook',
   'nearDates',
   'searchOffers',
+  'agencyHotels',
 ] as const satisfies readonly (keyof SearchService)[];
 export type AiSearchMethod = (typeof AI_SEARCH_METHODS)[number];
 
@@ -3450,19 +3452,21 @@ export class AiTools {
         ),
       ),
     );
-    // The agency's hotels of the searches, and what the agency says of them (stage 10, part 1).
-    const agency = new Set<string>();
+    // The agency's hotels of the searches, and what the agency says of them (stage 10, part 1): by
+    // the agency's list over every hotel of each search (stage 10, part 40 — not by the choice of a
+    // room's list: a family's is stored under ids of its own, and holds 8 hotels).
+    const youngest = query.childrenAges.length === 0 ? null : Math.min(...query.childrenAges);
+    const agency = new Map<string, 'first' | 'listed'>();
     const notes = new Map<string, string>();
-    results.forEach((one, at) => {
-      for (const offer of offersOf.get(partyKey(parties[at]!)) ?? []) {
-        const note = one.agencyNotes?.[offer.id];
-        if (one.picks?.[offer.id] !== 'agency_pick' && note === undefined) continue;
-        agency.add(roomsHotelOf(offer));
-        if (note !== undefined && !notes.has(roomsHotelOf(offer))) {
-          notes.set(roomsHotelOf(offer), note);
-        }
+    for (const one of results) {
+      const hotels =
+        (await this.search.agencyHotels?.(one.searchId, youngest)) ??
+        new Map<string, AgencyHotel>();
+      for (const [hotel, hit] of hotels) {
+        if (!notes.has(hotel)) notes.set(hotel, hit.note);
+        if (hit.pick && hit.mark !== 'last' && !agency.has(hotel)) agency.set(hotel, hit.mark);
       }
-    });
+    }
     const partial = results.some((one) => one.partial);
     const combos = combineRooms(
       rooms,
@@ -3502,7 +3506,12 @@ export class AiTools {
                 : { ...got, dates_room: partyWords(firstParty.adults, firstParty.childrenAges) },
             )
             .catch(() => ({}));
-    const picked = roomsList(combos, pageSize, agency);
+    const picked = roomsList(
+      combos,
+      pageSize,
+      agency,
+      await settingOf(this.settings, 'search.priorityPlaces'),
+    );
     const listed = await aiList(first.searchId, picked, {
       conversationId: context.conversationId,
       own: true,

@@ -55,6 +55,7 @@ export function searchWithoutConversation(search: TurnSearch): TurnSearch {
     emptyLook: (query, searched, place) => search.emptyLook(query, searched, place),
     nearDates: (query, searched, ask) => search.nearDates(query, searched, ask),
     searchOffers: (searchId, limit, scope) => search.searchOffers(searchId, limit, scope),
+    agencyHotels: (searchId, youngestChild) => search.agencyHotels(searchId, youngestChild),
   };
 }
 

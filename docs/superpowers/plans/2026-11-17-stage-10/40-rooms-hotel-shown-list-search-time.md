@@ -1646,3 +1646,634 @@ Expected: `eslint-ok`, prettier — чисто.
 
 ---
 
+### Task 3: Отели турфирмы в подборке на несколько номеров — по справочнику, а не по выбору отдельного поиска
+
+**Files:**
+- Modify: `apps/api/src/search/search.service.ts` (`AgencyHotel`, `agencyHotels`), `apps/api/src/ai/room-search.ts` (`roomsList`), `apps/api/src/ai/ai-tools.ts` (`AI_SEARCH_METHODS`, `#roomsSearch`), `apps/api/src/ai/test-chat/test-chat-tools.ts`
+- Create: `apps/api/src/ai/ai-rooms-agency.spec.ts`
+- Test: `apps/api/src/ai/room-search.spec.ts`, `apps/api/src/ai/test-chat/test-chat-tools.spec.ts`, `apps/api/test/search.int-spec.ts`
+
+- [ ] **Step 1: Тесты**
+
+Создайте `apps/api/src/ai/ai-rooms-agency.spec.ts`:
+
+```ts
+import { type SearchQuery, type SettingKey, settingDefinition } from '@amin/contracts';
+import { describe, expect, it } from 'vitest';
+import type { StoredOffer } from '../search/search-store.js';
+import { toOfferSummary } from '../search/search-store.js';
+import type { AgencyHotel, AiSearchResults } from '../search/search.service.js';
+import { AiTools } from './ai-tools.js';
+import type { ShownOffer } from './conversation-offers.js';
+
+/*
+ * The agency's hotels in the list of a company in several rooms (stage 10, part 40 — Phu Quoc of
+ * 30.11, two families with children, Crystal Bay answering in part: seven of the agency's hotels
+ * had both rooms, none was listed). The list of a family is stored under ids of its own, so the
+ * choice of each room's search names none of the offers the rooms are put together of.
+ */
+
+const unused = () => Promise.reject(new Error('not used by this test'));
+const settings = {
+  get: (key: SettingKey) => Promise.resolve(settingDefinition(key).default),
+} as never;
+const context = { conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12' };
+
+const stored = (searchId: string, hotel: string, price: number, adults: number): StoredOffer => ({
+  id: `${searchId}-${hotel}`,
+  searchId,
+  rank: 1,
+  supplierId: 'cb',
+  supplierCode: 'crystalbay',
+  externalOfferId: `0x${hotel}`,
+  request: {},
+  hotelExternalId: hotel,
+  hotelName: hotel,
+  resortExternalId: 'r',
+  resortName: 'Фукуок',
+  stars: 5,
+  category: '5*',
+  room: 'Deluxe',
+  meal: 'BB',
+  checkIn: '2027-01-09',
+  nights: 7,
+  adults,
+  childrenAges: adults === 2 ? [5] : [9],
+  price,
+  currency: 'USD',
+  priceKgs: null,
+  fxRate: null,
+  hotelAvailability: 'yes',
+  flightThere: 'yes',
+  flightBack: 'yes',
+  instantConfirmation: null,
+  raw: { tour: 'VN: Фукуок из Бишкека (BLOCK: SCAT)' },
+  hotelKey: `cb:${hotel}`,
+  createdAt: new Date('2026-11-30T00:00:00.000Z'),
+});
+
+/** Twelve hotels with both rooms; the agency's three the dearest — past the 8 places by price. */
+const HOTELS = [
+  'Cheap',
+  'Two',
+  'Three',
+  'Four',
+  'Five',
+  'Six',
+  'Seven',
+  'Eight',
+  'Nine',
+  'Muong Thanh Luxury',
+  'Mercury',
+  'Wyndham Grand',
+];
+const AGENCY: ReadonlyMap<string, AgencyHotel> = new Map([
+  [
+    'cb:Muong Thanh Luxury',
+    { mark: 'first', note: 'турфирма советует в первую очередь', pick: true },
+  ],
+  ['cb:Mercury', { mark: 'listed', note: 'семейный', pick: true }],
+  ['cb:Wyndham Grand', { mark: 'listed', note: 'в списке турфирмы', pick: true }],
+  // Advised last: its note is told, it takes no place of the agency.
+  ['cb:Nine', { mark: 'last', note: 'турфирма советует в последнюю очередь', pick: false }],
+]);
+const OFFERS: Record<string, StoredOffer[]> = {
+  family: HOTELS.map((hotel, at) => stored('family', hotel, 3_000 + at * 100, 2)),
+  pair: HOTELS.map((hotel, at) => stored('pair', hotel, 2_000 + at * 100, 1)),
+};
+
+function world() {
+  const youngest: (number | null)[] = [];
+  let listed: StoredOffer[] = [];
+  let numbered: readonly string[] = [];
+  const results = (query: SearchQuery): AiSearchResults => {
+    const searchId = query.adults === 2 ? 'family' : 'pair';
+    const offers = OFFERS[searchId]!;
+    return {
+      kind: 'results',
+      searchId,
+      // Crystal Bay did not answer in full (30.11: `timeout`, `partial`).
+      partial: true,
+      cached: false,
+      searchedAt: '2026-11-30T00:00:00.000Z',
+      suppliers: [],
+      total: offers.length,
+      offers: offers.map((offer) => toOfferSummary(offer)),
+      // The choice of the family's list — under the ids of its own stored list.
+      picks: { 'list-1': 'agency_pick', 'list-2': 'agency_pick' },
+      agencyNotes: { 'list-1': 'турфирма советует в первую очередь' },
+    };
+  };
+  const tools = new AiTools(
+    {
+      search: (query) => Promise.resolve(results(query)),
+      searchOffers: (searchId) => Promise.resolve(OFFERS[searchId] ?? []),
+      aiList: (_searchId, offers) => {
+        listed = offers.map((offer, at) => ({ ...offer, id: `l${at + 1}`, rank: at + 1 }));
+        return Promise.resolve(listed);
+      },
+      agencyHotels: (_searchId, child) => {
+        youngest.push(child);
+        return Promise.resolve(new Map(AGENCY));
+      },
+    },
+    { options: unused },
+    {
+      number: (_id, ids) => {
+        numbered = ids;
+        return Promise.resolve(new Map(ids.map((id, at) => [id, at + 1])));
+      },
+      find: unused,
+      current: () =>
+        Promise.resolve(
+          numbered.map((id, at): ShownOffer => {
+            const offer = listed.find((one) => one.id === id)!;
+            return { ...offer, number: at + 1, list: 1, index: at + 1, current: true };
+          }),
+        ),
+    },
+    settings,
+    { create: unused },
+    { active: () => Promise.resolve(new Map()) },
+  );
+  return { tools, youngest };
+}
+
+const SEARCH = {
+  departure: null,
+  country: 'Вьетнам',
+  resorts: [],
+  check_in_from: '2027-01-09',
+  check_in_to: '2027-01-09',
+  nights_from: 7,
+  nights_to: 7,
+  adults: 3,
+  children_ages: [5, 9],
+  meals: [],
+  stars: [],
+  budget_max: null,
+  budget_currency: null,
+  destination: 'Фукуок',
+  new_year: false,
+  direction: null,
+  cheaper: false,
+  rooms: [
+    { adults: 2, children_ages: [5] },
+    { adults: 1, children_ages: [9] },
+  ],
+  return_date: null,
+  must_include: null,
+  occasion: null,
+};
+
+describe('the agency’s hotels in the list of several rooms (stage 10, part 40)', () => {
+  it('lists the agency’s hotels that have every room after the cheapest, the supplier answering in part', async () => {
+    const { tools, youngest } = world();
+
+    const result = await tools.call('search_tours', JSON.stringify(SEARCH), context);
+
+    expect(result.output).toMatchObject({ status: 'found', partial: true, rooms: 2 });
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers).toHaveLength(8);
+    expect(offers.map((one) => [one['hotel'], one['why']])).toEqual([
+      ['Cheap', 'cheapest'],
+      ['Two', 'more'],
+      ['Three', 'more'],
+      ['Four', 'more'],
+      ['Five', 'more'],
+      ['Muong Thanh Luxury', 'agency_pick'],
+      ['Mercury', 'agency_pick'],
+      ['Wyndham Grand', 'agency_pick'],
+    ]);
+    expect(offers.find((one) => one['hotel'] === 'Muong Thanh Luxury')).toMatchObject({
+      agency_advice: 'турфирма советует в первую очередь',
+    });
+    expect(result.list?.text).toContain('Wyndham Grand');
+    // The youngest child of the company, for the hotels for adults only.
+    expect(youngest).toEqual([5, 5]);
+  });
+});
+```
+
+#### Правка `apps/api/src/ai/room-search.spec.ts`
+
+Было:
+
+```ts
+    expect(roomsList(combos, 2, new Set(['k3'])).map((one) => one.id)).toEqual(['1', '3']);
+    expect(roomsList(combos, 2, new Set()).map((one) => one.id)).toEqual(['1', '2']);
+  });
+```
+
+Стало:
+
+```ts
+    expect(roomsList(combos, 2, new Map([['k3', 'listed']])).map((one) => one.id)).toEqual([
+      '1',
+      '3',
+    ]);
+    expect(roomsList(combos, 2, new Map()).map((one) => one.id)).toEqual(['1', '2']);
+  });
+
+  it('gives the agency’s hotels every place after the cheapest while there are, advised first first, within their places (stage 10, part 40)', () => {
+    const combos = [1, 2, 3, 4, 5, 6].map((at) =>
+      stored({ id: String(at), hotelKey: `k${at}`, price: at * 100 }),
+    );
+    const agency = new Map<string, 'first' | 'listed'>([
+      ['k4', 'listed'],
+      ['k5', 'listed'],
+      ['k6', 'first'],
+    ]);
+    // Four places: the cheapest, then the agency's three — by the sum in the list.
+    expect(roomsList(combos, 4, agency).map((one) => one.id)).toEqual(['1', '4', '5', '6']);
+    // Three places: the one advised first before the others.
+    expect(roomsList(combos, 3, agency).map((one) => one.id)).toEqual(['1', '4', '6']);
+    // One place of the agency (`search.priorityPlaces`): the one advised first, then by price.
+    expect(roomsList(combos, 4, agency, 1).map((one) => one.id)).toEqual(['1', '2', '3', '6']);
+    // The cheapest of the agency's is the cheapest of all: one place.
+    expect(roomsList(combos, 2, new Map([['k1', 'listed']])).map((one) => one.id)).toEqual([
+      '1',
+      '2',
+    ]);
+  });
+```
+
+#### Правка `apps/api/src/ai/test-chat/test-chat-tools.spec.ts`
+
+Было:
+
+```ts
+    nearDates: () => Promise.resolve(undefined),
+    searchOffers: () => Promise.resolve([]),
+  };
+  return { search, asked };
+```
+
+Стало:
+
+```ts
+    nearDates: () => Promise.resolve(undefined),
+    searchOffers: () => Promise.resolve([]),
+    agencyHotels: () => Promise.resolve(new Map()),
+  };
+  return { search, asked };
+```
+
+#### Правка `apps/api/test/search.int-spec.ts`
+
+Было:
+
+```ts
+      // The panel's search has no notes.
+      const panel = await results({ checkIn: { from: daysFromToday(45), to: daysFromToday(51) } });
+      expect(panel.agencyNotes).toBeUndefined();
+    } finally {
+```
+
+Стало:
+
+```ts
+      // The panel's search has no notes.
+      const panel = await results({ checkIn: { from: daysFromToday(45), to: daysFromToday(51) } });
+      expect(panel.agencyNotes).toBeUndefined();
+      // Every hotel of the search the agency's list knows (stage 10, part 40: the rooms of a
+      // company): advised first, and for adults only — not with a child of 5, with no child.
+      const marks = async (youngest: number | null) =>
+        [...(await serviceWith().agencyHotels(found.searchId, youngest)).values()]
+          .map((hit) => [hit.mark, hit.pick])
+          .sort();
+      expect(await marks(5)).toEqual([
+        ['first', true],
+        ['listed', false],
+      ]);
+      expect(await marks(null)).toEqual([
+        ['first', true],
+        ['listed', true],
+      ]);
+    } finally {
+```
+
+#### Правка `apps/api/test/test-chat-runner.int-spec.ts`
+
+Было:
+
+```ts
+    searchOffers: () => Promise.resolve([]),
+  };
+  const fakeOptions: Pick<SearchOptionsService, 'options'> = {
+```
+
+Стало:
+
+```ts
+    searchOffers: () => Promise.resolve([]),
+    agencyHotels: () => Promise.resolve(new Map()),
+  };
+  const fakeOptions: Pick<SearchOptionsService, 'options'> = {
+```
+
+#### Правка `apps/api/src/ai/ai-compare-departures-tool.spec.ts`
+
+Было:
+
+```ts
+      // The clock jumps past the limit right after the search began.
+      now.mockImplementation(() => (calls++ < 1 ? 1_000_000 : 1_000_000 + 200_000));
+```
+
+Стало:
+
+```ts
+      // The clock jumps past the limit right after the search began (stage 10, part 40: 300 s).
+      now.mockImplementation(() => (calls++ < 1 ? 1_000_000 : 1_000_000 + 400_000));
+```
+
+Применение: `node $T/apply-step.mjs $P 3 1 .`, затем `node $T/apply-edits.mjs $P 3 . 1`.
+
+- [ ] **Step 2: Тесты падают**
+
+```bash
+pnpm exec vitest run apps/api/src/ai/ai-rooms-agency.spec.ts 2>&1 | grep -E "Tests |FAIL|AssertionError" | head -6
+pnpm exec vitest run apps/api/src/ai/room-search.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4
+```
+
+Expected: в списке на месте отелей турфирмы — `Six`, `Seven`, `Eight` (`more`); `roomsList` берёт набор, а не отметки.
+
+- [ ] **Step 3: Код**
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+export type CandidateOffer = StoredOffer & { hotelLink: string | null };
+```
+
+Стало:
+
+```ts
+export type CandidateOffer = StoredOffer & { hotelLink: string | null };
+
+/**
+ * A hotel of a search the agency's list knows (stage 10, part 40: SearchService.agencyHotels): its
+ * mark and its note; `pick` — it takes a place of the agency (not advised last, and not for adults
+ * only from an age above the youngest child).
+ */
+export interface AgencyHotel {
+  mark: PriorityHotelMark;
+  note: string;
+  pick: boolean;
+}
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+  /**
+   * The suppliers `plans` asked at once within `asks.limit` requests (stage 10, part 31: the main
+```
+
+Стало:
+
+```ts
+  /**
+   * The agency's hotels of the search `searchId`, by their hotel keys (stage 10, part 40 — Phu
+   * Quoc in two rooms, 30.11: none of the agency's hotels in the list of the rooms, though seven had
+   * both): what the agency's list says of every hotel of the search, as the AI's list reads it
+   * (#aiPage) — not of the hotels of a list, which holds 8 and, a family's, is stored under ids of
+   * its own. `youngestChild` — of the whole company: a hotel for adults only above it takes no place.
+   * Unread, or no search — none.
+   */
+  async agencyHotels(
+    searchId: string,
+    youngestChild: number | null,
+  ): Promise<Map<string, AgencyHotel>> {
+    const hotels = new Map<string, AgencyHotel>();
+    const search = await this.store.findSearch(searchId);
+    if (search === undefined) return hotels;
+    let marks: Map<string, PriorityHit>;
+    try {
+      marks = await this.priority.marksFor(
+        search.query.country,
+        await this.store.hotelNames(searchId),
+      );
+    } catch (error) {
+      this.logger.warn(
+        { err: error },
+        'the agency hotels were not read: the list goes without them',
+      );
+      return hotels;
+    }
+    for (const [key, hit] of marks) {
+      const adultsOnly =
+        youngestChild !== null && hit.adultsOnlyFrom !== null && youngestChild < hit.adultsOnlyFrom;
+      hotels.set(key, { mark: hit.mark, note: hit.note, pick: hit.mark !== 'last' && !adultsOnly });
+    }
+    return hotels;
+  }
+
+  /**
+   * The suppliers `plans` asked at once within `asks.limit` requests (stage 10, part 31: the main
+```
+
+#### Правка `apps/api/src/ai/room-search.ts`
+
+Было:
+
+```ts
+/**
+ * The list of the rooms' variants (`places` — `search.offersForAi`): the cheapest, then the
+ * agency's hotels (`agency` — their hotel keys), then the rest by price; sorted by the sum.
+ */
+export function roomsList(
+  combos: readonly StoredOffer[],
+  places: number,
+  agency: ReadonlySet<string>,
+): StoredOffer[] {
+  const first = combos.slice(0, 1);
+  const own = combos.filter((one) => agency.has(hotelOf(one)));
+```
+
+Стало:
+
+```ts
+/**
+ * The list of the rooms' variants (`places` — `search.offersForAi`): the cheapest, then the
+ * agency's hotels in every place left while there are (stage 10, part 40 — the owner: «нужно
+ * максимально больше»; `agency` — their hotel keys and marks: advised first first, then by the sum;
+ * `agencyPlaces` at most — `search.priorityPlaces`), then the rest by price; sorted by the sum.
+ */
+export function roomsList(
+  combos: readonly StoredOffer[],
+  places: number,
+  agency: ReadonlyMap<string, 'first' | 'listed'>,
+  agencyPlaces: number = places,
+): StoredOffer[] {
+  const first = combos.slice(0, 1);
+  const rank = (one: StoredOffer): number => (agency.get(hotelOf(one)) === 'first' ? 0 : 1);
+  const own = combos
+    .filter((one) => agency.has(hotelOf(one)) && !first.includes(one))
+    .sort((one, other) => rank(one) - rank(other))
+    .slice(0, Math.max(0, agencyPlaces));
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+  'nearDates',
+  'searchOffers',
+] as const satisfies readonly (keyof SearchService)[];
+```
+
+Стало:
+
+```ts
+  'nearDates',
+  'searchOffers',
+  'agencyHotels',
+] as const satisfies readonly (keyof SearchService)[];
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+    // The agency's hotels of the searches, and what the agency says of them (stage 10, part 1).
+    const agency = new Set<string>();
+    const notes = new Map<string, string>();
+    results.forEach((one, at) => {
+      for (const offer of offersOf.get(partyKey(parties[at]!)) ?? []) {
+        const note = one.agencyNotes?.[offer.id];
+        if (one.picks?.[offer.id] !== 'agency_pick' && note === undefined) continue;
+        agency.add(roomsHotelOf(offer));
+        if (note !== undefined && !notes.has(roomsHotelOf(offer))) {
+          notes.set(roomsHotelOf(offer), note);
+        }
+      }
+    });
+```
+
+Стало:
+
+```ts
+    // The agency's hotels of the searches, and what the agency says of them (stage 10, part 1): by
+    // the agency's list over every hotel of each search (stage 10, part 40 — not by the choice of a
+    // room's list: a family's is stored under ids of its own, and holds 8 hotels).
+    const youngest = query.childrenAges.length === 0 ? null : Math.min(...query.childrenAges);
+    const agency = new Map<string, 'first' | 'listed'>();
+    const notes = new Map<string, string>();
+    for (const one of results) {
+      const hotels =
+        (await this.search.agencyHotels?.(one.searchId, youngest)) ??
+        new Map<string, AgencyHotel>();
+      for (const [hotel, hit] of hotels) {
+        if (!notes.has(hotel)) notes.set(hotel, hit.note);
+        if (hit.pick && hit.mark !== 'last' && !agency.has(hotel)) agency.set(hotel, hit.mark);
+      }
+    }
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+    const picked = roomsList(combos, pageSize, agency);
+```
+
+Стало:
+
+```ts
+    const picked = roomsList(
+      combos,
+      pageSize,
+      agency,
+      await settingOf(this.settings, 'search.priorityPlaces'),
+    );
+```
+
+#### Правка `apps/api/src/ai/test-chat/test-chat-tools.ts`
+
+Было:
+
+```ts
+    searchOffers: (searchId, limit, scope) => search.searchOffers(searchId, limit, scope),
+  };
+```
+
+Стало:
+
+```ts
+    searchOffers: (searchId, limit, scope) => search.searchOffers(searchId, limit, scope),
+    agencyHotels: (searchId, youngestChild) => search.agencyHotels(searchId, youngestChild),
+  };
+```
+
+Импорт `PriorityHotelMark` в `search.service.ts`:
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+  type OfferPickReason,
+  parseDirectionNames,
+```
+
+Стало:
+
+```ts
+  type OfferPickReason,
+  parseDirectionNames,
+  type PriorityHotelMark,
+```
+
+Импорт `AgencyHotel` в `ai-tools.ts` — рядом с `AiSearchResults`:
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+  type AiSearchResults,
+```
+
+Стало:
+
+```ts
+  type AgencyHotel,
+  type AiSearchResults,
+```
+
+Применение: `node $T/apply-edits.mjs $P 3 . 3`.
+
+- [ ] **Step 4: Тесты проходят, типы**
+
+```bash
+pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok
+for f in ai-rooms-agency ai-rooms-tool room-search ai-compare-departures-tool compare-departures test-chat/test-chat-tools ai-tools; do echo "== $f"; pnpm exec vitest run apps/api/src/ai/$f.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4; done
+pnpm exec vitest run apps/api/test/search.int-spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4
+```
+
+Expected: `types-ok`; все проходят.
+
+- [ ] **Step 5: Линтер, prettier, коммит**
+
+```bash
+(git diff --name-only HEAD -- '*.ts'; git ls-files --others --exclude-standard -- '*.ts') | xargs pnpm exec eslint && echo eslint-ok
+(git diff --name-only HEAD -- '*.ts'; git ls-files --others --exclude-standard -- '*.ts') | xargs pnpm exec prettier --check
+git add -A apps
+git commit -m "fix(ai): the agency's hotels of a company in several rooms by the agency's list over every hotel of each room's search, every place after the cheapest while there are
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+Expected: `eslint-ok`, prettier — чисто.
+
+---
+
