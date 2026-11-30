@@ -660,7 +660,7 @@ describe('runMigrations', () => {
     // 0074 (part 35a): that text, the lines of the rating changed, and the block of the rating;
     // 0075 (part 35b): that text, the lines of the name and of «подумаю» changed, and the block of
     // the comparison of the cities; before them — as was.
-    // 0079 (part 39): that text, five lines changed, and the block of the manner — over the text of
+    // 0079 (part 39): that text, six lines changed, and the block of the manner — over the text of
     // the server (its 20th version); taken off the list, the checks below read the versions before.
     const manner = all.pop()!;
     expect(manner).toMatchObject({ version: 21, active: true });

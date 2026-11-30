@@ -19,7 +19,7 @@ const quotedIn = (sql: string) =>
 const firstLine = (text: string) => text.split('\n')[0]!;
 
 describe('the manner of the sales: the question, the lead, the advice, the pause (stage 10, part 39)', () => {
-  it('is the text of migration 0079, word for word: five lines changed, the block added to the active text once', () => {
+  it('is the text of migration 0079, word for word: six lines changed, the block added to the active text once', () => {
     expect(quotedIn(MIGRATION_0079)).toEqual([
       ...SALES_MANNER_LINES.flat(),
       firstLine(SALES_MANNER),
@@ -29,12 +29,13 @@ describe('the manner of the sales: the question, the lead, the advice, the pause
   });
 
   it('replaces the lines the earlier migrations wrote', () => {
-    const [six, seven, details, photos, fine] = SALES_MANNER_LINES;
+    const [six, seven, details, photos, fine, instead] = SALES_MANNER_LINES;
     expect(six![0]).toContain('Заканчивай каждое сообщение одним следующим шагом');
     expect(seven![0]).toBe(SALES_AGREEMENT_LINES[0]![1]);
     expect(details![0]).toBe(SALES_AGREEMENT_LINES[2]![1]);
     expect(SALES_TONE.split('\n')).toContain(photos![0]);
     expect(SALES_COMPARE.split('\n')).toContain(fine![0]);
+    expect(SALES_TONE.split('\n')).toContain(instead![0]);
     for (const [was, now] of SALES_MANNER_LINES) {
       expect(now).not.toBe(was);
       expect(now.slice(0, 2)).toBe(was.slice(0, 2));
@@ -42,7 +43,7 @@ describe('the manner of the sales: the question, the lead, the advice, the pause
   });
 
   it('asks at the end only when needed, offers the lead when one variant is chosen, says nothing of photos unasked', () => {
-    const [six, seven, details, photos, fine] = SALES_MANNER_LINES.map(([, now]) => now);
+    const [six, seven, details, photos, fine, instead] = SALES_MANNER_LINES.map(([, now]) => now);
     expect(six).toContain('Вопрос в конце - не в каждом сообщении.');
     expect(six).toContain('без «Рассказать подробнее?» и «Продолжим подбор?»');
     expect(seven).toContain('Заявку предлагай, когда клиент остановился на одном варианте');
@@ -51,6 +52,7 @@ describe('the manner of the sales: the question, the lead, the advice, the pause
     expect(photos).toContain('а клиент просил фото');
     expect(photos).toContain('об отсутствии фото не пиши');
     expect(fine).toContain('имя не спрашивай и заявку не предлагай');
+    expect(instead).toContain('(только когда клиент просил фото)');
   });
 
   it('tells the pause, the agency’s hotel, the resorts, the ages, the hotel recounted, the dates, the rating, no apology', () => {
@@ -72,6 +74,8 @@ describe('the manner of the sales: the question, the lead, the advice, the pause
       '«с высокими оценками гостей»',
       'спрашивай один раз за диалог',
       'Не извиняйся за прошлый ответ',
+      'Сообщение клиента - ответ на твой последний вопрос («Да», «второй», имя и фамилия) - это продолжение',
+      'это главнее строки «Оценку гостей, рейтинг и число отзывов отеля не называй»',
     ]) {
       expect([words, SALES_MANNER.includes(words)]).toEqual([words, true]);
     }

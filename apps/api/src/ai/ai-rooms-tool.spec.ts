@@ -267,6 +267,26 @@ describe('search_tours of a company in several rooms (stage 10, part 13)', () =>
     ]);
   });
 
+  it('names the resort the customer named that the list of the rooms has none of (stage 10, part 39)', async () => {
+    const { tools } = world();
+    const rooms = [
+      { adults: 2, children_ages: [] },
+      { adults: 1, children_ages: [] },
+    ];
+    const two = await tools.call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, resorts: ['Кемер', 'Белек'], rooms }),
+      context,
+    );
+    const one = await tools.call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, resorts: ['Кемер'], rooms }),
+      context,
+    );
+    expect(two.output['resorts_missing']).toEqual(['Белек']);
+    expect(one.output).not.toHaveProperty('resorts_missing');
+  });
+
   it('searches a party of two rooms alike once, and lists by the sum', async () => {
     const { tools, asked } = world();
     const result = await tools.call(
