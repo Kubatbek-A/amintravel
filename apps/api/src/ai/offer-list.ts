@@ -23,15 +23,18 @@ import {
 } from './ai-format.js';
 import { knownAirline } from './airlines.js';
 import { offerLabel, type ShownOffer } from './conversation-offers.js';
+import type { OfferCharges } from '../search/offer-charges.js';
+import { chargedTotal, chargeLines } from './list-charges.js';
 import { commonIncludes, INCLUDED_HEAD, includedPoints, includesLine } from './list-includes.js';
 import {
+  chargeText,
   type ChoiceWords,
   type FamilyRoom,
   KY_LIST_WORDS,
   type ListLanguage,
   type ListWords,
 } from './list-words.js';
-import { partyKey, type RoomPart, roomsOf, sameRoomsOf } from './room-search.js';
+import { partyKey, perRoom, type RoomPart, roomsOf, sameRoomsOf } from './room-search.js';
 import { INSTAGRAM_TEXT_MAX_BYTES } from '../channels/instagram/instagram-text.js';
 
 /*
@@ -122,6 +125,11 @@ export interface OfferListInput {
    * airline (stage 10, part 33); else a line under each offer it is known of; none — no line.
    */
   includes?: Readonly<Record<string, readonly string[]>>;
+  /**
+   * The required extras and the total of each offer, by its id (stage 10, part 41: OfferCharges):
+   * the price written is the total, the extras in it a line under it; none — the price of the tour.
+   */
+  charges?: Readonly<Record<string, OfferCharges>>;
   /** What of the list the settings say (stage 10, part 11); none — their defaults. */
   texts?: ListTexts;
   /**
@@ -423,12 +431,15 @@ const alikeWords = (alike: AlikeRooms, words: ListWords): string =>
 /** «Номеров нужно: 3»: the rooms of a list of rooms alike. */
 const roomsNeeded = (alike: AlikeRooms, words: ListWords): string => words.roomsNeeded(alike.count);
 
-/** The price under an offer: of one room in a list of rooms alike, else the offer's. */
-function listPrice(offer: ListedOffer, alike: AlikeRooms | undefined): string {
+/**
+ * The price under an offer: of one room in a list of rooms alike, else the offer's — `total`, with
+ * its required extras (stage 10, part 41: chargedTotal).
+ */
+function listPrice(offer: ListedOffer, alike: AlikeRooms | undefined, total: number): string {
   const same = alike === undefined ? undefined : sameRoomsOf(offer.raw);
   return same === undefined
-    ? formatMoney(offer.price, offer.currency)
-    : formatMoney(same.room.price, same.room.currency);
+    ? formatMoney(total, offer.currency)
+    : formatMoney(perRoom(total, same.count), same.room.currency);
 }
 
 /** The dates and nights of an offer: the departure, the return, the nights of the tour and the hotel. */
@@ -600,8 +611,14 @@ export function offerListText(input: OfferListInput): string {
     // What its tour includes, when the offers differ in it (stage 10, part 32a).
     const own = allInclude === undefined ? input.includes?.[offer.id] : undefined;
     if (own !== undefined) lines.push(words.includes(own));
+    // The price with the required extras, and what they are under it (stage 10, part 41).
+    const charges = input.charges?.[offer.id];
+    const total = chargedTotal(offer, charges);
     lines.push(
-      parts === undefined ? listPrice(offer, alike) : roomsTotal(parts.length, offer, words),
+      parts === undefined
+        ? listPrice(offer, alike, total)
+        : roomsTotal(parts.length, { price: total, currency: offer.currency }, words),
+      ...chargeLines(charges, words, alike?.count ?? 1),
     );
     if (input.kind === 'hotels') {
       const link = customerLink(input.links.get(offer.id));
@@ -694,11 +711,15 @@ function hotelDatesText(
       ...(own === undefined ? [] : [`✈️ ${own}`]),
     ];
     const ofRooms = parts[at];
+    // With the required extras, and what they are under it (stage 10, part 41).
+    const charges = input.charges?.[offer.id];
+    const total = chargedTotal(offer, charges);
     const price =
       ofRooms === undefined
-        ? formatMoney(offer.price, offer.currency)
-        : roomsTotal(ofRooms.length, offer, words);
+        ? formatMoney(total, offer.currency)
+        : roomsTotal(ofRooms.length, { price: total, currency: offer.currency }, words);
     lines.push(`${offerLabel(offer.index)} ${when.join(', ')} - ${stay} - ${price}`);
+    lines.push(...chargeLines(charges, words));
     for (const part of ofRooms ?? []) lines.push(roomPartLine(part, words));
     // What its tour includes, when the dates differ in it (stage 10, part 32a).
     const included = allInclude === undefined ? input.includes?.[offer.id] : undefined;
@@ -856,6 +877,9 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
     ];
     // What its tour includes, when the hotels differ in it (stage 10, part 32a).
     const included = allInclude === undefined ? input.includes?.[offer.id] : undefined;
+    // The price with the required extras (stage 10, part 41).
+    const charges = input.charges?.[offer.id];
+    const total = chargedTotal(offer, charges);
     return [
       `${offerLabel(offer.index)} ${hotelNameForAi(offer.hotelName)}${stars}`,
       ...(resort === '' ? [] : [`${PLACE_MARK} ${resortWords(resort, texts)}`]),
@@ -874,7 +898,9 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
       ...(included === undefined ? [] : [words.includes(included)]),
       // The hotel on request (stage 10, part 17).
       ...(!allOnRequest && input.onRequest?.has(offer.id) === true ? [words.onRequest] : []),
-      `${PRICE_MARK} ${parts === undefined ? listPrice(offer, alike) : roomsTotal(parts.length, offer, words)}`,
+      `${PRICE_MARK} ${parts === undefined ? listPrice(offer, alike, total) : roomsTotal(parts.length, { price: total, currency: offer.currency }, words)}`,
+      // What the required extras in the price are (stage 10, part 41).
+      ...chargeLines(charges, words, alike?.count ?? 1),
       ...(link === null ? [] : [`${LINK_MARK} ${link}`]),
     ].join('\n');
   };
@@ -1044,6 +1070,9 @@ export function listedChoiceLine(
   return block?.split('\n').includes(line) === true ? line : null;
 }
 
+/** The New Year dinner of the line of the required extras (stage 10, part 41). */
+const RU_DINNER = 'новогодний ужин';
+
 /**
  * The words of the list in Russian (stage 10, part 37b): the very lines of before, each written
  * where it was; KY_LIST_WORDS (list-words.ts) — the same in Kyrgyz.
@@ -1078,6 +1107,17 @@ const RU_LIST_WORDS: ListWords = {
   room: (room) => `номер ${room}`,
   question: INSTAGRAM_LIST_QUESTION,
   choice: RU_CHOICE_WORDS,
+  chargesIncluded: (parts) => {
+    const [one] = parts;
+    if (parts.length === 1 && one !== undefined) {
+      return one.dinner
+        ? `в том числе обязательный ${chargeText(one, RU_DINNER)}`
+        : `в том числе обязательная доплата ${chargeText(one, RU_DINNER)}`;
+    }
+    return `в том числе обязательные доплаты: ${parts.map((part) => chargeText(part, RU_DINNER)).join('; ')}`;
+  },
+  chargesApart: (parts) =>
+    `сверх этой цены: ${parts.map((part) => chargeText(part, RU_DINNER)).join('; ')}; сумму в валюте тура уточнит менеджер`,
 };
 
 /** The words of a list in `language`: Kyrgyz, else Russian (none, or a language not known). */
