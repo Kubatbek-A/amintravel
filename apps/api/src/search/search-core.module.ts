@@ -11,7 +11,7 @@ import { OfferStudy } from './offer-study.js';
 import { SearchCatalog } from './search-catalog.js';
 import { SearchOptionsService } from './search-options.js';
 import { SearchStore } from './search-store.js';
-import { SEARCH_DEADLINE, SEARCH_DEADLINE_MS, SearchService } from './search.service.js';
+import { SEARCH_DEADLINE, SearchService } from './search.service.js';
 
 /**
  * The search of tours, the recheck of a price and the lists of the search form, without routes:
@@ -40,7 +40,8 @@ import { SEARCH_DEADLINE, SEARCH_DEADLINE_MS, SearchService } from './search.ser
     OfferContents,
     PriorityHotels,
     OfferStudy,
-    { provide: SEARCH_DEADLINE, useValue: SEARCH_DEADLINE_MS },
+    // The setting `search.deadlineSeconds` at each search (stage 10, part 40).
+    { provide: SEARCH_DEADLINE, useValue: null },
   ],
   exports: [
     SearchService,

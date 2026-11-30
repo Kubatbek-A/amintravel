@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { TURN_DEADLINE_MS } from '../ai/ai-replies.js';
 import {
   AI_REPLY_CONCURRENCY,
+  AI_TURN_EXPIRE_SECONDS,
   AI_REPLY_QUEUE,
   aiReplyQueue,
   APP_QUEUES,
@@ -19,7 +21,11 @@ describe('the queue of the turns of the AI', () => {
       ...QUEUE_DEFAULTS,
       policy: 'stately',
       heartbeatSeconds: 60,
+      // Stage 10, part 40: a search of 90 s a room — two rooms 3 minutes — and the model.
+      expireInSeconds: 600,
     });
+    expect(TURN_DEADLINE_MS).toBe(8 * 60_000);
+    expect(TURN_DEADLINE_MS).toBeLessThan(AI_TURN_EXPIRE_SECONDS * 1_000);
     expect(queueByName(AI_REPLY_QUEUE)).toBe(aiReplyQueue);
     expect(APP_QUEUES).toContain(aiReplyQueue);
   });

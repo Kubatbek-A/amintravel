@@ -764,3 +764,885 @@ Expected: `eslint-ok`, prettier — чисто.
 
 ---
 
+### Task 2: Общий предел поиска из настройки, повторы в `search done`, пределы хода, миграция 0080
+
+**Files:**
+- Modify: `apps/api/src/search/search-deadline.ts` (замена целиком), `apps/api/src/search/search-core.module.ts`, `apps/api/src/search/search.service.ts` (`#deadlineMs`, `#deadline`, `#shareOf`, `tallyRequests`, `search done`), `apps/api/src/search/hotel-variants.ts`
+- Modify: `apps/api/src/ai/ai-replies.ts` (`TURN_DEADLINE_MS`), `apps/api/src/ai/test-chat/test-chat-runner.ts` (`TEST_CHAT_DEADLINE_MS`), `apps/api/src/queue/queues.ts` (`AI_TURN_EXPIRE_SECONDS`), `apps/api/src/ai/ai-tools.ts` (`ROOMS_SEARCH_LIMIT_MS`)
+- Create: `apps/api/drizzle/0080_search_request_time.sql`, `apps/api/drizzle/meta/0080_snapshot.json` (копия `0079_snapshot.json` с новыми `id`/`prevId`); Modify: `apps/api/drizzle/meta/_journal.json`
+- Test: `apps/api/test/search.int-spec.ts`, `apps/api/src/queue/ai-reply-queue.spec.ts`, `apps/api/src/queue/test-chat-queue.spec.ts`, `apps/api/test/migrate.int-spec.ts`; счётчики миграций — `migrate`, `deals-transfer`, `hotel-tables`
+
+- [ ] **Step 1: Тесты**
+
+#### Правка `apps/api/test/search.int-spec.ts`
+
+Было:
+
+```ts
+  /** Stage 10, part 12: the agency's names of the directions; none — absent (its default). */
+  'search.directionNames'?: { names: string };
+}
+```
+
+Стало:
+
+```ts
+  /** Stage 10, part 12: the agency's names of the directions; none — absent (its default). */
+  'search.directionNames'?: { names: string };
+  /** Stage 10, part 40: read only when the service is built without a deadline of its own. */
+  'search.deadlineSeconds'?: number;
+}
+```
+
+#### Правка `apps/api/test/search.int-spec.ts`
+
+Было:
+
+```ts
+  /** A service reading `settings` and waiting `deadlineMs` for the suppliers. */
+  const serviceWith = (
+    settings: Partial<SearchSettings> = {},
+    deadlineMs = 5_000,
+```
+
+Стало:
+
+```ts
+  /** A service reading `settings` and waiting `deadlineMs` for the suppliers (null — the setting). */
+  const serviceWith = (
+    settings: Partial<SearchSettings> = {},
+    deadlineMs: number | null = 5_000,
+```
+
+#### Правка `apps/api/test/search.int-spec.ts`
+
+Было:
+
+```ts
+  it('never reuses partial results', async () => {
+```
+
+Стало:
+
+```ts
+  it('waits for the suppliers as long as the setting says when it has no deadline of its own (stage 10, part 40)', async () => {
+    crystalFake.reply('SearchTour_PRICES', { delayMs: 1_500 });
+
+    const response = await serviceWith({ 'search.deadlineSeconds': 1 }, null).search(QUERY);
+    if (response.kind === 'results') searchIds.push(response.searchId);
+
+    expect(response).toMatchObject({ kind: 'results', partial: true });
+    expect(response.kind === 'results' ? response.suppliers[1] : undefined).toMatchObject({
+      outcome: 'failed',
+      error: 'timeout',
+    });
+  });
+
+  it('tells in `search done` how many of its requests were sent once more, and answered so (stage 10, part 40)', async () => {
+    const real = app.get(SuppliersService);
+    const kompas = new SamoAdapter(
+      new SamoTransport({
+        supplierCode: 'kompas',
+        credentials: { baseUrl: kompasFake.baseUrl, token: new Secret(KOMPAS_TOKEN) },
+        logger: { debug: () => undefined, warn: () => undefined },
+        limits: () => ({ ...SAMO_TRANSPORT_DEFAULTS, hedgeMs: 200 }),
+      }),
+    );
+    const onlyKompas = {
+      searchable: async () =>
+        (await real.list())
+          .filter((supplier: SupplierState) => supplier.code === 'kompas')
+          .map((supplier: SupplierState) => ({ supplier, adapter: kompas })),
+    } as unknown as SuppliersService;
+    // The first request of prices stays silent (Crystal Bay, 2026-12-01); the same again answers.
+    let asked = 0;
+    kompasFake.reply('SearchTour_PRICES', (params) => ({
+      ...pricesAnswer(params, KOMPAS_HOTELS),
+      ...(asked++ === 0 ? { delayMs: 3_000 } : {}),
+    }));
+
+    const response = await serviceWith(
+      { 'search.maxRequestsPerSearch': 1 },
+      5_000,
+      onlyKompas,
+    ).search(QUERY);
+    if (response.kind === 'results') searchIds.push(response.searchId);
+
+    expect(response).toMatchObject({ kind: 'results', partial: false });
+    expect(lines.find((line) => line.message === 'search done')?.fields).toMatchObject({
+      hedges: 1,
+      hedgesAnswered: 1,
+    });
+  });
+
+  it('never reuses partial results', async () => {
+```
+
+#### Правка `apps/api/src/queue/ai-reply-queue.spec.ts`
+
+Было:
+
+```ts
+    expect(aiReplyQueue.options).toEqual({
+      ...QUEUE_DEFAULTS,
+      policy: 'stately',
+      heartbeatSeconds: 60,
+    });
+```
+
+Стало:
+
+```ts
+    expect(aiReplyQueue.options).toEqual({
+      ...QUEUE_DEFAULTS,
+      policy: 'stately',
+      heartbeatSeconds: 60,
+      // Stage 10, part 40: a search of 90 s a room — two rooms 3 minutes — and the model.
+      expireInSeconds: 600,
+    });
+    expect(TURN_DEADLINE_MS).toBe(8 * 60_000);
+    expect(TURN_DEADLINE_MS).toBeLessThan(AI_TURN_EXPIRE_SECONDS * 1_000);
+```
+
+#### Правка `apps/api/src/queue/ai-reply-queue.spec.ts`
+
+Было:
+
+```ts
+import { describe, expect, it } from 'vitest';
+import {
+  AI_REPLY_CONCURRENCY,
+```
+
+Стало:
+
+```ts
+import { describe, expect, it } from 'vitest';
+import { TURN_DEADLINE_MS } from '../ai/ai-replies.js';
+import {
+  AI_REPLY_CONCURRENCY,
+  AI_TURN_EXPIRE_SECONDS,
+```
+
+#### Правка `apps/api/src/queue/test-chat-queue.spec.ts`
+
+Было:
+
+```ts
+import { describe, expect, it } from 'vitest';
+import {
+  AI_TEST_TURN_QUEUE,
+```
+
+Стало:
+
+```ts
+import { describe, expect, it } from 'vitest';
+import { TEST_CHAT_DEADLINE_MS } from '../ai/test-chat/test-chat-runner.js';
+import {
+  AI_TEST_TURN_QUEUE,
+  AI_TURN_EXPIRE_SECONDS,
+```
+
+#### Правка `apps/api/src/queue/test-chat-queue.spec.ts`
+
+Было:
+
+```ts
+  it('runs a turn once, within five minutes, and forgets a finished job in an hour', () => {
+    expect(AI_TEST_TURN_QUEUE).toBe('ai.test-turn');
+    expect(aiTestTurnQueue.options).toEqual({
+      ...QUEUE_DEFAULTS,
+      retryLimit: 0,
+      deleteAfterSeconds: 60 * 60,
+    });
+```
+
+Стало:
+
+```ts
+  it('runs a turn once, within ten minutes, and forgets a finished job in an hour', () => {
+    expect(AI_TEST_TURN_QUEUE).toBe('ai.test-turn');
+    expect(aiTestTurnQueue.options).toEqual({
+      ...QUEUE_DEFAULTS,
+      retryLimit: 0,
+      deleteAfterSeconds: 60 * 60,
+      // Stage 10, part 40: as a customer's turn.
+      expireInSeconds: 600,
+    });
+    expect(TEST_CHAT_DEADLINE_MS).toBe(8 * 60_000);
+    expect(TEST_CHAT_DEADLINE_MS).toBeLessThan(AI_TURN_EXPIRE_SECONDS * 1_000);
+```
+
+#### Правка `apps/api/test/migrate.int-spec.ts`
+
+Было:
+
+```ts
+    expect((await sales()).filter((row) => row.active)).toEqual([
+      { version: 41, active: true, content: `Свои правила продаж.\n\n${SALES_MANNER}` },
+    ]);
+  });
+});
+```
+
+Стало:
+
+```ts
+    expect((await sales()).filter((row) => row.active)).toEqual([
+      { version: 41, active: true, content: `Свои правила продаж.\n\n${SALES_MANNER}` },
+    ]);
+  });
+
+  it('raises a time of a request stored below 90 s to 90, written to the history; 90 and more stays, run again nothing changes (stage 10, part 40)', async () => {
+    const url = await freshDatabase();
+    const before = await migrationsUpTo('0079_sales_manner');
+    try {
+      await runMigrations(url, { migrationsFolder: before.folder });
+    } finally {
+      await before.remove();
+    }
+    // The server's value (30.11): 30 s.
+    await query(
+      url,
+      "INSERT INTO settings (key, value) VALUES ('search.supplierTimeoutSeconds', '30'::jsonb)",
+    );
+    const stored = () =>
+      query<{ value: unknown }>(
+        url,
+        "SELECT value FROM settings WHERE key = 'search.supplierTimeoutSeconds'",
+      );
+    const history = () =>
+      query<{ old_value: unknown; new_value: unknown; manager_id: string | null }>(
+        url,
+        "SELECT old_value, new_value, manager_id FROM settings_history WHERE key = 'search.supplierTimeoutSeconds' ORDER BY created_at",
+      );
+
+    const upTo0080 = await migrationsUpTo('0080_search_request_time');
+    try {
+      expect(await runMigrations(url, { migrationsFolder: upTo0080.folder })).toEqual({
+        applied: 1,
+      });
+    } finally {
+      await upTo0080.remove();
+    }
+    expect(await stored()).toEqual([{ value: 90 }]);
+    expect(await history()).toEqual([{ old_value: 30, new_value: 90, manager_id: null }]);
+
+    const sql = await readFile(join(MIGRATIONS_FOLDER, '0080_search_request_time.sql'), 'utf8');
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+      const run0080 = async () => {
+        for (const statement of sql.split('--> statement-breakpoint')) {
+          await client.query(statement);
+        }
+      };
+      await run0080();
+      await client.query(
+        "UPDATE settings SET value = '120'::jsonb WHERE key = 'search.supplierTimeoutSeconds'",
+      );
+      await run0080();
+    } finally {
+      await client.end();
+    }
+    expect(await stored()).toEqual([{ value: 120 }]);
+    expect(await history()).toHaveLength(1);
+  });
+});
+```
+
+#### Правка `apps/api/src/ai/ai-rooms-tool.spec.ts`
+
+Было:
+
+```ts
+  it('begins no search of a party after 150 seconds: rooms_failed, no sums', async () => {
+    const { tools, asked } = world();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => (asked.length >= 1 ? 151_000 : 0));
+```
+
+Стало:
+
+```ts
+  it('begins no search of a party after 300 seconds: rooms_failed, no sums (stage 10, part 40)', async () => {
+    const { tools, asked } = world();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => (asked.length >= 1 ? 301_000 : 0));
+```
+
+Счётчики миграций (0080 — 81-я миграция):
+
+```bash
+sed -i '' \
+  -e "s/{ count: '80' }/{ count: '81' }/" \
+  -e 's/{ applied: 80 }/{ applied: 81 }/' \
+  -e 's/part 39: 0079\.$/part 39: 0079; part 40: 0080./' \
+  -e 's/toEqual({ applied: 29 })/toEqual({ applied: 30 })/' \
+  -e 's/toEqual({ applied: 26 })/toEqual({ applied: 27 })/' \
+  -e 's/toEqual({ applied: 25 })/toEqual({ applied: 26 })/' \
+  -e 's/toEqual({ applied: 20 })/toEqual({ applied: 21 })/' \
+  -e 's/toEqual({ applied: 18 })/toEqual({ applied: 19 })/' \
+  apps/api/test/migrate.int-spec.ts
+sed -i '' \
+  -e 's/part 39: 0079\.$/part 39: 0079; part 40: 0080./' \
+  -e 's/toEqual({ applied: 34 })/toEqual({ applied: 35 })/' \
+  apps/api/test/deals-transfer.int-spec.ts
+sed -i '' \
+  -e 's/part 39: the manner of the sales (0079)\.$/part 39: the manner of the sales (0079); part 40: the time of a request (0080)./' \
+  -e 's/toBe(40);/toBe(41);/' \
+  -e 's/{ applied: 40 }/{ applied: 41 }/' \
+  apps/api/test/hotel-tables.int-spec.ts
+grep -c "count: '81'" apps/api/test/migrate.int-spec.ts; grep -c "part 40: 0080" apps/api/test/migrate.int-spec.ts apps/api/test/deals-transfer.int-spec.ts; grep -c "(0080)" apps/api/test/hotel-tables.int-spec.ts
+```
+
+Expected: `4`; `6`, `1`; `1`.
+
+Применение: `node $T/apply-edits.mjs $P 2 . 1`, затем команды счётчиков.
+
+- [ ] **Step 2: Тесты падают**
+
+```bash
+pnpm exec vitest run apps/api/src/queue/ai-reply-queue.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4
+pnpm exec vitest run apps/api/src/queue/test-chat-queue.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4
+pnpm exec vitest run apps/api/test/search.int-spec.ts -t "stage 10, part 40" 2>&1 | grep -E "Tests |FAIL|×" | head -6
+pnpm exec vitest run apps/api/test/migrate.int-spec.ts -t "stage 10, part 40" 2>&1 | grep -E "Tests |FAIL|Error" | head -4
+```
+
+Expected: `AI_TURN_EXPIRE_SECONDS` нет, пределы прежние; поиск ждёт 5 000 мс вместо настройки (`null` — `NaN`), поля `hedges` нет; миграции 0080 нет.
+
+- [ ] **Step 3: Код**
+
+Замените содержимое `apps/api/src/search/search-deadline.ts`:
+
+```ts
+import { SETTINGS } from '@amin/contracts';
+
+/**
+ * How long the suppliers of a search are waited for, all together, by default: the setting
+ * `search.deadlineSeconds` (stage 10, part 40 — the owner, 2026-11-30: 90 s; it was 25 s here). A
+ * request still running then is cancelled and counts as `timeout`. A module of its own (stage 9,
+ * part 6): the variants of a hotel wait as long, and the search studies them — the search and the
+ * variants must not import each other.
+ */
+export const SEARCH_DEADLINE_MS = SETTINGS['search.deadlineSeconds'].default * 1_000;
+/**
+ * The token of the deadline: the application gives null — the setting in force at each search —,
+ * a test a number of its own.
+ */
+export const SEARCH_DEADLINE = Symbol('SEARCH_DEADLINE');
+```
+
+#### Правка `apps/api/src/search/search-core.module.ts`
+
+Было:
+
+```ts
+import { SEARCH_DEADLINE, SEARCH_DEADLINE_MS, SearchService } from './search.service.js';
+```
+
+Стало:
+
+```ts
+import { SEARCH_DEADLINE, SearchService } from './search.service.js';
+```
+
+#### Правка `apps/api/src/search/search-core.module.ts`
+
+Было:
+
+```ts
+    { provide: SEARCH_DEADLINE, useValue: SEARCH_DEADLINE_MS },
+```
+
+Стало:
+
+```ts
+    // The setting `search.deadlineSeconds` at each search (stage 10, part 40).
+    { provide: SEARCH_DEADLINE, useValue: null },
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+import { SEARCH_DEADLINE } from './search-deadline.js';
+```
+
+Стало:
+
+```ts
+import { SEARCH_DEADLINE, SEARCH_DEADLINE_MS } from './search-deadline.js';
+import { type RequestTally, tallyRequests } from '../suppliers/request-tally.js';
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+ * The share of the search's deadline the request of the agency's hotels of a window may take
+ * (stage 10, part 2): the window has answered — 7,5 s of 25 s; a later answer is a failure.
+ */
+```
+
+Стало:
+
+```ts
+ * The share of the search's deadline the request of the agency's hotels of a window may take
+ * (stage 10, part 2): the window has answered — 7,5 s of 25 s (stage 10, part 40: 27 s of 90); a
+ * later answer is a failure.
+ */
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+    @Inject(SEARCH_DEADLINE) private readonly deadlineMs: number,
+    @Inject(HotelMatches) private readonly hotels: Pick<HotelMatches, 'canonicalMany'>,
+```
+
+Стало:
+
+```ts
+    // Null — the setting `search.deadlineSeconds` (stage 10, part 40); a test's number.
+    @Inject(SEARCH_DEADLINE) private readonly deadlineMs: number | null,
+    @Inject(HotelMatches) private readonly hotels: Pick<HotelMatches, 'canonicalMany'>,
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+  /** What empty searches were looked into (stage 10, part 9), by their request, for the cache. */
+  readonly #looks = new Map<string, { at: number; look: EmptyLook }>();
+```
+
+Стало:
+
+```ts
+  /** What empty searches were looked into (stage 10, part 9), by their request, for the cache. */
+  readonly #looks = new Map<string, { at: number; look: EmptyLook }>();
+  /** The length of each deadline of a search, by its signal: the shares of it (#shareOf). */
+  readonly #deadlines = new WeakMap<AbortSignal, number>();
+
+  /** The deadline of a search now: a test's, else the setting (stage 10, part 40). */
+  async #deadlineMs(): Promise<number> {
+    return this.deadlineMs ?? (await this.settings.get('search.deadlineSeconds')) * 1_000;
+  }
+
+  /** A signal that aborts `ms` from now; its length is kept for the shares of it. */
+  #deadline(ms: number): AbortSignal {
+    const signal = AbortSignal.timeout(ms);
+    this.#deadlines.set(signal, ms);
+    return signal;
+  }
+
+  /** `share` of the length of `deadline`, in ms (of the default, for a signal made elsewhere). */
+  #shareOf(deadline: AbortSignal, share: number): number {
+    return Math.round((this.#deadlines.get(deadline) ?? SEARCH_DEADLINE_MS) * share);
+  }
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+    // The suppliers asked (the main one first, the others when it has no offer of the request).
+    const poll = async (): Promise<{
+```
+
+Стало:
+
+```ts
+    const deadlineMs = await this.#deadlineMs();
+    // The requests sent once more (stage 10, part 40: SamoTransport), for `search done`.
+    const tally: RequestTally = { hedges: 0, hedgesAnswered: 0 };
+    // The suppliers asked (the main one first, the others when it has no offer of the request).
+    const poll = async (): Promise<{
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+        deadline: AbortSignal.timeout(this.deadlineMs),
+        pagesUntil: performance.now() + this.deadlineMs * LATER_PAGES_SHARE,
+```
+
+Стало:
+
+```ts
+        deadline: this.#deadline(deadlineMs),
+        pagesUntil: performance.now() + deadlineMs * LATER_PAGES_SHARE,
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+    const { outcomes, found, othersSkipped } = byDays
+      ? await this.#byDaysSearches.run(poll)
+      : await poll();
+```
+
+Стало:
+
+```ts
+    const tallied = () => tallyRequests(tally, poll);
+    const { outcomes, found, othersSkipped } = byDays
+      ? await this.#byDaysSearches.run(tallied)
+      : await tallied();
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+        ...(retried === 0 ? {} : { retried }),
+        // The towns of the direction asked of the suppliers (stage 10, part 34a).
+```
+
+Стало:
+
+```ts
+        ...(retried === 0 ? {} : { retried }),
+        // The requests sent once more, and those answered so (stage 10, part 40).
+        ...(tally.hedges === 0
+          ? {}
+          : { hedges: tally.hedges, hedgesAnswered: tally.hedgesAnswered }),
+        // The towns of the direction asked of the suppliers (stage 10, part 34a).
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+    const deadline = AbortSignal.timeout(Math.min(this.deadlineMs, EMPTY_LOOK_MS));
+```
+
+Стало:
+
+```ts
+    const deadline = AbortSignal.timeout(Math.min(await this.#deadlineMs(), EMPTY_LOOK_MS));
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+    const deadline = AbortSignal.timeout(Math.min(this.deadlineMs, NEAR_DATES_MS));
+```
+
+Стало:
+
+```ts
+    const deadline = AbortSignal.timeout(Math.min(await this.#deadlineMs(), NEAR_DATES_MS));
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+    // The windows have answered: the agency's hotels hold the list a share of the deadline at most.
+    const wait = AbortSignal.any([
+      deadline,
+      AbortSignal.timeout(Math.round(this.deadlineMs * AGENCY_WAIT_SHARE)),
+    ]);
+```
+
+Стало:
+
+```ts
+    // The windows have answered: the agency's hotels hold the list a share of the deadline at most.
+    const wait = AbortSignal.any([
+      deadline,
+      AbortSignal.timeout(this.#shareOf(deadline, AGENCY_WAIT_SHARE)),
+    ]);
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+    spare.left -= 1;
+    const wait = AbortSignal.any([
+      deadline,
+      AbortSignal.timeout(Math.round(this.deadlineMs * AGENCY_WAIT_SHARE)),
+    ]);
+```
+
+Стало:
+
+```ts
+    spare.left -= 1;
+    const wait = AbortSignal.any([
+      deadline,
+      AbortSignal.timeout(this.#shareOf(deadline, AGENCY_WAIT_SHARE)),
+    ]);
+```
+
+#### Правка `apps/api/src/search/hotel-variants.ts`
+
+Было:
+
+```ts
+    @Inject(SEARCH_DEADLINE) private readonly deadlineMs: number,
+```
+
+Стало:
+
+```ts
+    // Null — the setting `search.deadlineSeconds` (stage 10, part 40); a test's number.
+    @Inject(SEARCH_DEADLINE) private readonly deadlineMs: number | null,
+```
+
+#### Правка `apps/api/src/search/hotel-variants.ts`
+
+Было:
+
+```ts
+    const own = AbortSignal.timeout(this.deadlineMs);
+```
+
+Стало:
+
+```ts
+    const own = AbortSignal.timeout(
+      this.deadlineMs ?? (await this.settings.get('search.deadlineSeconds')) * 1_000,
+    );
+```
+
+#### Правка `apps/api/src/ai/ai-replies.ts`
+
+Было:
+
+```ts
+/**
+ * The longest a turn may run: within the five minutes of the job (`expireInSeconds` of ai.reply).
+ * The worst pass is 12 requests to the model of 25 s each and searches of 30 s; a longer one fails.
+ */
+export const TURN_DEADLINE_MS = 4 * 60_000;
+```
+
+Стало:
+
+```ts
+/**
+ * The longest a turn may run: within the ten minutes of the job (`expireInSeconds` of ai.reply,
+ * AI_TURN_EXPIRE_SECONDS). Stage 10, part 40: a search waits for its suppliers 90 s
+ * (`search.deadlineSeconds`), a company in two rooms is two searches one after another (3 minutes),
+ * and the model's steps come on top; a longer turn fails.
+ */
+export const TURN_DEADLINE_MS = 8 * 60_000;
+```
+
+#### Правка `apps/api/src/ai/test-chat/test-chat-runner.ts`
+
+Было:
+
+```ts
+/**
+ * The longest a turn of the test may run: within the five minutes of the job (`expireInSeconds` of
+ * ai.test-turn), as a customer's turn (TURN_DEADLINE_MS of AiReplies).
+ */
+export const TEST_CHAT_DEADLINE_MS = 4 * 60_000;
+```
+
+Стало:
+
+```ts
+/**
+ * The longest a turn of the test may run: within the ten minutes of the job (`expireInSeconds` of
+ * ai.test-turn), as a customer's turn (TURN_DEADLINE_MS of AiReplies; stage 10, part 40).
+ */
+export const TEST_CHAT_DEADLINE_MS = 8 * 60_000;
+```
+
+#### Правка `apps/api/src/queue/queues.ts`
+
+Было:
+
+```ts
+export const AI_REPLY_HEARTBEAT_SECONDS = 60;
+```
+
+Стало:
+
+```ts
+export const AI_REPLY_HEARTBEAT_SECONDS = 60;
+/**
+ * How long a job of a turn of the AI may run (stage 10, part 40): longer than the eight minutes of
+ * the turn itself (TURN_DEADLINE_MS) — a search of 90 s a room, and the model.
+ */
+export const AI_TURN_EXPIRE_SECONDS = 600;
+```
+
+#### Правка `apps/api/src/queue/queues.ts`
+
+Было:
+
+```ts
+  ...defineQueue<AiReplyJob>(AI_REPLY_QUEUE, {
+    policy: 'stately',
+    heartbeatSeconds: AI_REPLY_HEARTBEAT_SECONDS,
+  }),
+```
+
+Стало:
+
+```ts
+  ...defineQueue<AiReplyJob>(AI_REPLY_QUEUE, {
+    policy: 'stately',
+    heartbeatSeconds: AI_REPLY_HEARTBEAT_SECONDS,
+    expireInSeconds: AI_TURN_EXPIRE_SECONDS,
+  }),
+```
+
+#### Правка `apps/api/src/queue/queues.ts`
+
+Было:
+
+```ts
+export const aiTestTurnQueue = defineQueue<AiTestTurnJob>(AI_TEST_TURN_QUEUE, {
+  retryLimit: 0,
+  deleteAfterSeconds: 60 * 60,
+});
+```
+
+Стало:
+
+```ts
+export const aiTestTurnQueue = defineQueue<AiTestTurnJob>(AI_TEST_TURN_QUEUE, {
+  retryLimit: 0,
+  deleteAfterSeconds: 60 * 60,
+  expireInSeconds: AI_TURN_EXPIRE_SECONDS,
+});
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+/** After this long (ms) from the first search of the rooms none is begun: the turn's limit is 240 s. */
+const ROOMS_SEARCH_LIMIT_MS = 150_000;
+```
+
+Стало:
+
+```ts
+/**
+ * After this long (ms) from the first search of the rooms none is begun (stage 10, part 40: the
+ * searches of 90 s each — three rooms begin, a fifth does not; the turn's limit is 480 s).
+ */
+const ROOMS_SEARCH_LIMIT_MS = 300_000;
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+      // so the searches of five parties at once would run out of time behind each other. At most
+      // ROOMS_MAX searches of SEARCH_DEADLINE_MS each: 5 × 25 s.
+```
+
+Стало:
+
+```ts
+      // so the searches of five parties at once would run out of time behind each other. At most
+      // ROOMS_MAX searches of `search.deadlineSeconds` each, none begun after ROOMS_SEARCH_LIMIT_MS.
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+        // Past the limit no party is begun: the turn has 240 s, and the rest is the answer.
+```
+
+Стало:
+
+```ts
+        // Past the limit no party is begun: the turn has 480 s, and the rest is the answer.
+```
+
+Создайте `apps/api/drizzle/0080_search_request_time.sql`:
+
+```sql
+-- By hand (stage 10, part 40; the owner, 2026-11-30: a search waits for its suppliers 90 s): the
+-- time of one request to a supplier (`search.supplierTimeoutSeconds`, its default now 90) stored
+-- below 90 - it is 30 on the server - becomes 90, so that a request that waited for a slot is not
+-- cut before the search is; the change is written to the history of the settings without a
+-- manager. A value of 90 and more stays; run again - nothing changes. No change of the schema.
+INSERT INTO "settings_history" ("key", "old_value", "new_value", "manager_id")
+SELECT "key", "value", '90'::jsonb, NULL
+FROM "settings"
+WHERE "key" = 'search.supplierTimeoutSeconds'
+  AND jsonb_typeof("value") = 'number'
+  AND ("value" #>> '{}')::numeric < 90;--> statement-breakpoint
+UPDATE "settings" SET "value" = '90'::jsonb, "updated_by" = NULL
+WHERE "key" = 'search.supplierTimeoutSeconds'
+  AND jsonb_typeof("value") = 'number'
+  AND ("value" #>> '{}')::numeric < 90;
+```
+
+Снимок и журнал — командами:
+
+```bash
+node -e '
+const fs = require("node:fs");
+const dir = "apps/api/drizzle/meta";
+const snap = JSON.parse(fs.readFileSync(`${dir}/0079_snapshot.json`, "utf8"));
+const prev = snap.id;
+snap.prevId = prev;
+snap.id = "4f2a7c19-8e3b-4d60-a1c5-0080b7e2d9a4";
+fs.writeFileSync(`${dir}/0080_snapshot.json`, JSON.stringify(snap, null, 2) + "\n");
+const journal = JSON.parse(fs.readFileSync(`${dir}/_journal.json`, "utf8"));
+journal.entries.push({ idx: 80, version: "7", when: 1796000000000, tag: "0080_search_request_time", breakpoints: true });
+fs.writeFileSync(`${dir}/_journal.json`, JSON.stringify(journal, null, 2) + "\n");
+'
+tail -8 apps/api/drizzle/meta/_journal.json
+```
+
+Применение: `node $T/apply-step.mjs $P 2 3 .`, `node $T/apply-edits.mjs $P 2 . 3`, затем команда снимка.
+
+- [ ] **Step 4: Тесты проходят, типы**
+
+```bash
+pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok
+for f in src/queue/ai-reply-queue.spec.ts src/queue/test-chat-queue.spec.ts src/queue/queues.spec.ts src/search/hotel-variants.spec.ts src/search/search-offers-scope.spec.ts src/ai/ai-rooms-tool.spec.ts; do echo "== $f"; pnpm exec vitest run apps/api/$f 2>&1 | grep -E "Tests |FAIL" | head -4; done
+for f in search migrate deals-transfer hotel-tables search-pages search-agency search-calendar-days; do echo "== $f"; pnpm exec vitest run apps/api/test/$f.int-spec.ts 2>&1 | grep -E "Tests |FAIL" | head -6; done
+(cd apps/api && pnpm exec drizzle-kit check 2>&1 | tail -2)
+```
+
+Expected: `types-ok`; все проходят; `drizzle-kit check` — «Everything's fine».
+
+- [ ] **Step 5: Линтер, prettier, коммит**
+
+```bash
+(git diff --name-only HEAD -- '*.ts'; git ls-files --others --exclude-standard -- '*.ts') | xargs pnpm exec eslint && echo eslint-ok
+(git diff --name-only HEAD -- '*.ts'; git ls-files --others --exclude-standard -- '*.ts') | xargs pnpm exec prettier --check
+git add -A apps
+git commit -m "feat(search): the deadline of a search from the setting, 90 s; the requests sent once more in search done; the turn and its job longer; migration 0080 - a request 90 s
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+Expected: `eslint-ok`, prettier — чисто.
+
+---
+

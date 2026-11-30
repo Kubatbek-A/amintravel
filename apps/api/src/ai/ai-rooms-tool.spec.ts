@@ -414,9 +414,9 @@ describe('search_tours of a group in up to five rooms (stage 10, part 18)', () =
     expect(asked).toEqual([]);
   });
 
-  it('begins no search of a party after 150 seconds: rooms_failed, no sums', async () => {
+  it('begins no search of a party after 300 seconds: rooms_failed, no sums (stage 10, part 40)', async () => {
     const { tools, asked } = world();
-    const clock = vi.spyOn(Date, 'now').mockImplementation(() => (asked.length >= 1 ? 151_000 : 0));
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => (asked.length >= 1 ? 301_000 : 0));
     try {
       const result = await tools.call(
         'search_tours',

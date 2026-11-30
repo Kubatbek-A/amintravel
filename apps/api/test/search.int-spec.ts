@@ -63,6 +63,8 @@ interface SearchSettings {
   'business.kgsRates': KgsRates;
   /** Stage 10, part 12: the agency's names of the directions; none — absent (its default). */
   'search.directionNames'?: { names: string };
+  /** Stage 10, part 40: read only when the service is built without a deadline of its own. */
+  'search.deadlineSeconds'?: number;
 }
 const DEFAULTS: SearchSettings = {
   'search.cacheMinutes': 0,
@@ -103,10 +105,10 @@ describe('SearchService', () => {
   };
   const searchIds: string[] = [];
 
-  /** A service reading `settings` and waiting `deadlineMs` for the suppliers. */
+  /** A service reading `settings` and waiting `deadlineMs` for the suppliers (null — the setting). */
   const serviceWith = (
     settings: Partial<SearchSettings> = {},
-    deadlineMs = 5_000,
+    deadlineMs: number | null = 5_000,
     supplierService: SuppliersService = app.get(SuppliersService),
     priority: Pick<PriorityHotels, 'marksFor'> = app.get(PriorityHotels),
     study: Pick<OfferStudy, 'study'> = NO_STUDY,
@@ -524,6 +526,56 @@ describe('SearchService', () => {
         busy: true,
       }),
     ]);
+  });
+
+  it('waits for the suppliers as long as the setting says when it has no deadline of its own (stage 10, part 40)', async () => {
+    crystalFake.reply('SearchTour_PRICES', { delayMs: 1_500 });
+
+    const response = await serviceWith({ 'search.deadlineSeconds': 1 }, null).search(QUERY);
+    if (response.kind === 'results') searchIds.push(response.searchId);
+
+    expect(response).toMatchObject({ kind: 'results', partial: true });
+    expect(response.kind === 'results' ? response.suppliers[1] : undefined).toMatchObject({
+      outcome: 'failed',
+      error: 'timeout',
+    });
+  });
+
+  it('tells in `search done` how many of its requests were sent once more, and answered so (stage 10, part 40)', async () => {
+    const real = app.get(SuppliersService);
+    const kompas = new SamoAdapter(
+      new SamoTransport({
+        supplierCode: 'kompas',
+        credentials: { baseUrl: kompasFake.baseUrl, token: new Secret(KOMPAS_TOKEN) },
+        logger: { debug: () => undefined, warn: () => undefined },
+        limits: () => ({ ...SAMO_TRANSPORT_DEFAULTS, hedgeMs: 200 }),
+      }),
+    );
+    const onlyKompas = {
+      searchable: async () =>
+        (await real.list())
+          .filter((supplier: SupplierState) => supplier.code === 'kompas')
+          .map((supplier: SupplierState) => ({ supplier, adapter: kompas })),
+    } as unknown as SuppliersService;
+    // The first request of prices stays silent (Crystal Bay, 2026-12-01); the same again answers.
+    let asked = 0;
+    kompasFake.reply('SearchTour_PRICES', (params) => ({
+      ...pricesAnswer(params, KOMPAS_HOTELS),
+      ...(asked++ === 0 ? { delayMs: 3_000 } : {}),
+    }));
+
+    const response = await serviceWith(
+      { 'search.maxRequestsPerSearch': 1 },
+      5_000,
+      onlyKompas,
+    ).search(QUERY);
+    if (response.kind === 'results') searchIds.push(response.searchId);
+
+    expect(response).toMatchObject({ kind: 'results', partial: false });
+    expect(lines.find((line) => line.message === 'search done')?.fields).toMatchObject({
+      hedges: 1,
+      hedgesAnswered: 1,
+    });
   });
 
   it('never reuses partial results', async () => {
