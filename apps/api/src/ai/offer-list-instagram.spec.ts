@@ -80,7 +80,7 @@ describe('the list of the hotels of Instagram in blocks (stage 10, part 32b)', (
 
     expect(list.text).toBe(
       [
-        'Пхукет из Алматы, 2 взрослых\n✈️ Air Astana, эконом\n✅ Во все варианты входит: перелёт, групповой трансфер, страховка',
+        'Пхукет из Алматы, 2 взрослых\nВ стоимость входит:\n✈️ авиаперелёт Air Astana, эконом\n🚗 групповой трансфер\n➕ страховка',
         [
           '№1 Ramada Phuket Deevana 4★',
           '📍 Пхукет',

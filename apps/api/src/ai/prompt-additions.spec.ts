@@ -211,6 +211,7 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // Stage 10, part 35a: no rating of the guests named, a question of the rating, +211.
     // Stage 10, part 35b: «откуда дешевле» — compare_departures, a search from another city when asked, +148.
     // Stage 10, part 37a: the handoff later, the note for the manager, a voice message unclear, +411.
+    // Stage 10, part 39 (task 3): high_guest_score without a figure, no photos told unasked, +197.
     expect(now).toBeLessThanOrEqual(
       AI_RULES_BEFORE * 1.05 +
         242 +
@@ -226,7 +227,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
         14 +
         211 +
         148 +
-        411,
+        411 +
+        197,
     );
   });
 

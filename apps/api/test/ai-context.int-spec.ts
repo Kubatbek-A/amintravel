@@ -9,6 +9,7 @@ import {
   AiContextBuilder,
   historyText,
   languageOf,
+  RETURNED_LINE,
 } from '../src/ai/ai-context.js';
 import { ConversationOffers } from '../src/ai/conversation-offers.js';
 import { PromptsStore } from '../src/ai/prompts-store.js';
@@ -208,7 +209,7 @@ describe('the context of a turn', () => {
       // (part 22), 0063 (part 24), 0064 (part 25) and 0066 (part 27).
       // And 0069 (part 31), 0071 (part 32c), 0072 (part 34b), 0073 (part 34c), 0074 (part 35a),
       // 0075 (part 35b).
-      'system.sales': 16,
+      'system.sales': 17,
       // Migration 0068 (stage 10, part 30): Kyrgyz, the handoff and the time; 0077 (part 37a): the handoff later, the greeting once; 0078 (part 38): the language line.
       'system.handoff': 4,
       'system.style': 6,
@@ -343,6 +344,31 @@ describe('the context of a turn', () => {
     // (stage 9, part 3: whether the latest list went whole); the prompts come from their cache.
     expect(forShort).toBe(4);
     expect(forLong).toBe(forShort);
+  });
+
+  it('tells the turn a manager gave the conversation back, by the time its mode changed (stage 10, part 39)', async () => {
+    const { conversationId } = await conversationWith([
+      { author: 'customer', text: 'Сделаете скидку?' },
+      { author: 'manager', text: 'Скидки нет, извините' },
+      { author: 'customer', text: 'Здравствуйте' },
+    ]);
+    const turn = async () =>
+      turnOf(await builder.build(conversationId, { historyMessages: 40, now: NOW }));
+    expect(await turn()).not.toContain(RETURNED_LINE);
+
+    // Given back to the AI between the manager's message and the customer's (a second apart).
+    await db
+      .update(conversations)
+      .set({ modeChangedAt: new Date('2026-10-13T10:00:01.500Z') })
+      .where(eq(conversations.id, conversationId));
+    expect(await turn()).toContain(RETURNED_LINE);
+
+    // The mode a manager's: the change was a handoff, not a return.
+    await db
+      .update(conversations)
+      .set({ mode: 'human' })
+      .where(eq(conversations.id, conversationId));
+    expect(await turn()).not.toContain(RETURNED_LINE);
   });
 
   it('gives nothing for a conversation that does not exist', async () => {

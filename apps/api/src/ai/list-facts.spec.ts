@@ -1,7 +1,7 @@
 import type { PackageItem } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import { airlineNamedIn } from './airlines.js';
-import { allIncludeLine, commonIncludes, includesLine, includesWords } from './list-includes.js';
+import { commonIncludes, includedPoints, includesLine, includesWords } from './list-includes.js';
 import { airlineOf } from './offer-list.js';
 
 const line = (kind: PackageItem['kind'], name: string): PackageItem => ({
@@ -54,11 +54,35 @@ describe('what a tour includes, in a customer’s words (stage 10, part 32a)', (
     expect(includesWords([line('fee', 'Туркод'), line('service', 'Виза: Египет')])).toBeNull();
   });
 
-  it('writes a line of a variant and a line of the whole list', () => {
+  it('writes a line of a variant and the points of the block of the whole list (stage 10, part 39)', () => {
+    const say = (word: string) => (word === 'перелёт' ? 'авиаперелёт' : word);
     expect(includesLine(['перелёт', 'проживание'])).toBe('✅ входит: перелёт, проживание');
-    expect(allIncludeLine(['перелёт', 'проживание'])).toBe(
-      '✅ Во все варианты входит: перелёт, проживание',
-    );
+    // The order of the managers' sample: the flight with its airline, the stay, the transfer, the
+    // insurance, the excursion; a word of a service of the package later — after them.
+    expect(
+      includedPoints(
+        ['перелёт', 'групповой трансфер', 'страховка', 'экскурсия', 'проживание', 'ужин'],
+        'Air Astana, эконом',
+        say,
+      ),
+    ).toEqual([
+      '✈️ авиаперелёт Air Astana, эконом',
+      '🏨 проживание',
+      '🚗 групповой трансфер',
+      '➕ страховка',
+      '🗺️ экскурсия',
+      '➕ ужин',
+    ]);
+    expect(includedPoints(['перелёт', 'проживание'], '', say)).toEqual([
+      '✈️ авиаперелёт',
+      '🏨 проживание',
+    ]);
+    // No flight in the package, the airline known: its line first, as the head had it.
+    expect(includedPoints(['проживание', 'трансфер'], 'Air Astana', say)).toEqual([
+      '✈️ Air Astana',
+      '🏨 проживание',
+      '🚗 трансфер',
+    ]);
   });
 
   it('finds the words every variant has, the same; none when one has none or they differ', () => {
