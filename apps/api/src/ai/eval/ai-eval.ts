@@ -258,11 +258,18 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     () => scenarioSettings,
   );
   const prompts = { active: () => Promise.resolve(options.prompts) };
-  // What is known of the hotels of the dialogue that runs (stage 10, part 25: nothing — `none`).
+  // What is known of the hotels of the dialogue that runs (stage 10, part 25: nothing — `none`;
+  // part 40: not read yet — `loading`).
   let scenarioHotels: EvalScenario['hotelInfo'];
   const hotelDetails: Pick<HotelDetails, 'forOffer'> = {
     forOffer: () =>
-      Promise.resolve<HotelInfo>(scenarioHotels === 'none' ? { status: 'none' } : EVAL_HOTEL_INFO),
+      Promise.resolve<HotelInfo>(
+        scenarioHotels === 'none'
+          ? { status: 'none' }
+          : scenarioHotels === 'loading'
+            ? { status: 'unavailable' }
+            : EVAL_HOTEL_INFO,
+      ),
   };
   // The knowledge base and the descriptions of the hotels are the world's too (stage 5, part 7),
   // and so are the variants of a hotel (stage 6, part 5e) and the links of the hotels and the

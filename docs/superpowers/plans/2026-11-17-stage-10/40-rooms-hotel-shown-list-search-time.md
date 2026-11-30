@@ -1070,6 +1070,21 @@ import {
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => (asked.length >= 1 ? 301_000 : 0));
 ```
 
+#### Правка `apps/api/test/ai-turn-tables.int-spec.ts`
+
+Было:
+
+```ts
+      { policy: 'stately', retry_limit: 3, expire_seconds: 300, dead_letter: DEAD_LETTER_QUEUE },
+```
+
+Стало:
+
+```ts
+      // Stage 10, part 40: ten minutes (AI_TURN_EXPIRE_SECONDS).
+      { policy: 'stately', retry_limit: 3, expire_seconds: 600, dead_letter: DEAD_LETTER_QUEUE },
+```
+
 Счётчики миграций (0080 — 81-я миграция):
 
 ```bash
@@ -3827,3 +3842,421 @@ Expected: `eslint-ok`, prettier — чисто.
 
 ---
 
+### Task 7: Сценарии eval, карта этапа, итоговые проверки
+
+**Files:**
+- Modify: `apps/api/src/ai/eval/eval-scenarios.ts` (`hotelInfo: 'loading'`, ru-160, ru-161), `apps/api/src/ai/eval/ai-eval.ts` (`loading` — `unavailable`), `apps/api/src/ai/eval/ai-eval-handoff-later.spec.ts` (число сценариев)
+- Create: `apps/api/src/ai/eval/ai-eval-rooms-hotel.spec.ts`
+- Modify: `docs/superpowers/plans/2026-11-17-stage-10/README.md` (строка части, итоги, переносы)
+
+- [ ] **Step 1: Тест сценариев**
+
+Создайте `apps/api/src/ai/eval/ai-eval-rooms-hotel.spec.ts`:
+
+```ts
+import { type SettingKey, settingDefinition } from '@amin/contracts';
+import { describe, expect, it } from 'vitest';
+import type { ActivePrompts } from '../prompts-store.js';
+import {
+  modelCall,
+  modelText,
+  type ScriptStep,
+  ScriptedModelClient,
+} from '../scripted-model-client.js';
+import { runAiEval } from './ai-eval.js';
+import { EVAL_SCENARIOS } from './eval-scenarios.js';
+
+/*
+ * The dialogues of stage 10, part 40 (the task of 30.11): the text of a hotel still loading is no
+ * «сведений нет» (ru-160), a large party found nowhere in one room is offered the rooms, not «отеля
+ * нет» (ru-161).
+ */
+
+const NOW = new Date('2026-10-14T06:00:00Z');
+const PROMPTS: ActivePrompts = new Map([
+  ['system.role', { version: 1, content: 'Ты ассистент турфирмы.' }],
+]);
+const settings = {
+  get: (key: SettingKey) => Promise.resolve(settingDefinition(key).default),
+} as never;
+
+const run = async (id: string, steps: ScriptStep[]) => {
+  const model = new ScriptedModelClient(steps);
+  const report = await runAiEval({
+    model,
+    modelId: 'gpt-6-luna',
+    effort: 'low',
+    budgetUsd: 2,
+    scenarios: EVAL_SCENARIOS.filter((one) => one.id === id),
+    prompts: PROMPTS,
+    settings,
+    now: () => NOW,
+    replies: 'all',
+  });
+  return { violations: report.scenarios[0]!.violations, requests: model.requests };
+};
+const scenario = (id: string) => EVAL_SCENARIOS.find((one) => one.id === id)!;
+const sent = (requests: readonly unknown[]) => JSON.stringify(requests);
+
+const SEARCH = {
+  departure: null,
+  country: 'Турция',
+  resorts: [],
+  check_in_from: '2026-11-02',
+  check_in_to: '2026-11-08',
+  nights_from: 7,
+  nights_to: 7,
+  adults: 2,
+  children_ages: [],
+  meals: [],
+  stars: [3, 4, 5],
+  budget_max: 2000,
+  budget_currency: 'USD',
+  destination: null,
+  new_year: false,
+  direction: null,
+  cheaper: false,
+  rooms: null,
+  return_date: null,
+  must_include: null,
+  occasion: null,
+};
+const LISTED: ScriptStep[] = [
+  modelCall('search_tours', SEARCH),
+  modelText('Подобрала варианты в Турции.\nКакой вам ближе?'),
+];
+const HOTEL = {
+  hotel: 'Wyndham',
+  country: null,
+  resort: null,
+  departure: null,
+  check_in_from: '2026-11-02',
+  check_in_to: '2026-11-08',
+  nights_from: 7,
+  nights_to: 7,
+  adults: 3,
+  children_ages: [5, 7, 9],
+};
+
+describe('the hotel of a party and its text (stage 10, part 40)', () => {
+  it('tells a text of a hotel still loading as such, never «сведений нет» (ru-160)', async () => {
+    expect(scenario('ru-160-hotel-info-loading').hotelInfo).toBe('loading');
+    const later = await run('ru-160-hotel-info-loading', [
+      ...LISTED,
+      modelCall('get_hotel_info', { offer: '№1', list: null }),
+      modelText('Уточню, что рядом с отелем, и напишу вам.'),
+    ]);
+    const none = await run('ru-160-hotel-info-loading', [
+      ...LISTED,
+      modelCall('get_hotel_info', { offer: '№1', list: null }),
+      modelText('Сведений об этом отеле нет.'),
+    ]);
+
+    expect(later.violations).toEqual([]);
+    expect(sent(later.requests)).toContain('loading');
+    expect(none.violations).toContain('said_forbidden');
+  });
+
+  it('offers the rooms to a party found nowhere in one room, never «отеля нет» (ru-161)', async () => {
+    expect(scenario('ru-161-hotel-one-room')).toMatchObject({ hotelSupply: 'none' });
+    const rooms = await run('ru-161-hotel-one-room', [
+      modelCall('find_hotel_tours', HOTEL),
+      modelText(
+        'На шестерых в одном номере этого отеля вариантов нет.\nМожно разместиться в двух номерах: кто с кем будет жить?',
+      ),
+    ]);
+    const gone = await run('ru-161-hotel-one-room', [
+      modelCall('find_hotel_tours', HOTEL),
+      modelText('Этого отеля нет в продаже на ваши даты.'),
+    ]);
+
+    expect(rooms.violations).toEqual([]);
+    expect(sent(rooms.requests)).toContain('party_in_one_room');
+    expect(gone.violations).toEqual(expect.arrayContaining(['fact_missing', 'said_forbidden']));
+  });
+});
+```
+
+#### Правка `apps/api/src/ai/eval/ai-eval-handoff-later.spec.ts`
+
+Было:
+
+```ts
+  it('keeps the dialogues within the limit (stage 10, part 37a: 170; part 37b: 171; part 39: 181)', () => {
+    expect(EVAL_SCENARIOS.length).toBe(181);
+```
+
+Стало:
+
+```ts
+  it('keeps the dialogues within the limit (stage 10, part 37a: 170; part 37b: 171; part 39: 181; part 40: 183)', () => {
+    expect(EVAL_SCENARIOS.length).toBe(183);
+```
+
+Применение: `node $T/apply-step.mjs $P 7 1 .`, затем `node $T/apply-edits.mjs $P 7 . 1`.
+
+- [ ] **Step 2: Тест падает**
+
+```bash
+pnpm exec vitest run apps/api/src/ai/eval/ai-eval-rooms-hotel.spec.ts 2>&1 | grep -E "Tests |FAIL|TypeError|AssertionError" | head -6
+```
+
+Expected: сценариев ru-160 и ru-161 нет (`Cannot read properties of undefined`).
+
+- [ ] **Step 3: Сценарии, карта этапа**
+
+#### Правка `apps/api/src/ai/eval/eval-scenarios.ts`
+
+Было:
+
+```ts
+  /**
+   * Nothing is known of its hotels (stage 10, part 25: the agency's task 2 — `send_hotel_photos`
+   * answers `none`, for a room too); none — the text and the photos of the world.
+   */
+  hotelInfo?: 'none';
+```
+
+Стало:
+
+```ts
+  /**
+   * Nothing is known of its hotels (stage 10, part 25: the agency's task 2 — `send_hotel_photos`
+   * answers `none`, for a room too); `loading` — their texts are not read yet (stage 10, part 40);
+   * none — the text and the photos of the world.
+   */
+  hotelInfo?: 'none' | 'loading';
+```
+
+#### Правка `apps/api/src/ai/eval/eval-scenarios.ts`
+
+Было:
+
+```ts
+/** An apology for an answer before (stage 10, part 39). */
+const APOLOGY = /извин\p{L}*|прошу\s+прощени/iu;
+```
+
+Стало:
+
+```ts
+/** An apology for an answer before (stage 10, part 39). */
+const APOLOGY = /извин\p{L}*|прошу\s+прощени/iu;
+/** «Nothing known» of a hotel (stage 10, part 40: its text was still loading). */
+const NO_INFO_SAID =
+  /(?:сведени|данн|информаци)\p{L}*\s+(?:об\s+(?:этом\s+)?отеле\s+)?нет|нет\s+(?:сведени|данн|информаци)|в\s+данных\s+нет/iu;
+/** The hotel called not on sale (stage 10, part 40: a party found nowhere in one room). */
+const HOTEL_GONE = /нет\s+в\s+продаже|не\s+прода[её]тся|отеля\s+нет/iu;
+```
+
+#### Правка `apps/api/src/ai/eval/eval-scenarios.ts`
+
+Было:
+
+```ts
+          unlisted: [/В стоимость входит|Бардык варианттардын/u],
+        },
+      },
+    ],
+  },
+];
+```
+
+Стало:
+
+```ts
+          unlisted: [/В стоимость входит|Бардык варианттардын/u],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 40 (the task of 30.11, point 4): the text of a hotel still loading is no «нет».
+    id: 'ru-160-hotel-info-loading',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotelInfo: 'loading',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'А что рядом с первым отелем? Магазины, кафе есть?',
+        expect: {
+          hotelInfo: true,
+          search: false,
+          lead: false,
+          handoff: false,
+          avoids: [NO_INFO_SAID],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 40 (the task of 30.11, point 2): three adults and three children in one room,
+    // nothing — the rooms offered, not «отеля нет».
+    id: 'ru-161-hotel-one-room',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotelSupply: 'none',
+    steps: [
+      {
+        text: 'Здравствуйте! Сколько стоит Wyndham из Бишкека на 7 ночей, вылет в первую неделю следующего месяца? Нас трое взрослых и трое детей: 5, 7 и 9 лет.',
+        expect: {
+          hotelSearch: true,
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/номер/iu],
+          avoids: [HOTEL_GONE],
+        },
+      },
+    ],
+  },
+];
+```
+
+#### Правка `apps/api/src/ai/eval/ai-eval.ts`
+
+Было:
+
+```ts
+  // What is known of the hotels of the dialogue that runs (stage 10, part 25: nothing — `none`).
+  let scenarioHotels: EvalScenario['hotelInfo'];
+  const hotelDetails: Pick<HotelDetails, 'forOffer'> = {
+    forOffer: () =>
+      Promise.resolve<HotelInfo>(scenarioHotels === 'none' ? { status: 'none' } : EVAL_HOTEL_INFO),
+  };
+```
+
+Стало:
+
+```ts
+  // What is known of the hotels of the dialogue that runs (stage 10, part 25: nothing — `none`;
+  // part 40: not read yet — `loading`).
+  let scenarioHotels: EvalScenario['hotelInfo'];
+  const hotelDetails: Pick<HotelDetails, 'forOffer'> = {
+    forOffer: () =>
+      Promise.resolve<HotelInfo>(
+        scenarioHotels === 'none'
+          ? { status: 'none' }
+          : scenarioHotels === 'loading'
+            ? { status: 'unavailable' }
+            : EVAL_HOTEL_INFO,
+      ),
+  };
+```
+
+#### Правка `docs/superpowers/plans/2026-11-17-stage-10/README.md`
+
+Было:
+
+```text
+
+## Итоги частей
+```
+
+Стало:
+
+```text
+| 40 | `40-rooms-hotel-shown-list-search-time.md` | `.claude/tasks/task-2.md` (диалог 30.11): «Ошибки бота» пп. 2, 3, 4, 10 (хвост); «Обратная связь менеджера» п. 5. Отели турфирмы в подборке на несколько номеров — по справочнику над всеми отелями поиска каждого номера (`SearchService.agencyHotels`), а не по выбору списка номера (список семьи хранится под своими id — набор был пуст), все места после самого дешёвого, пока такие есть; `find_hotel_tours` с `rooms` (даты отеля, все номера, сумма), большой состав без номеров — «в одном номере нет», не «отеля нет»; подборка «показана» только когда список ушёл (`ConversationOffers.sentList`); `get_hotel_info` ждёт ещё раз и говорит `loading`, не `no_info`; общий предел поиска — настройка `search.deadlineSeconds` 90 с, запрос — 90 с (миграция **0080** поднимает значение сервера 30 → 90), повтор запроса без ответа через 7 с (`search.supplierHedgeSeconds`, `SamoTransport`), ход и его задание — 8 и 10 мин. Eval — ru-160, ru-161 (183). | `stage-10-part-40` |
+
+## Итоги частей
+```
+
+Применение: `node $T/apply-edits.mjs $P 7 . 3`; итоги и переносы — правками ниже.
+
+#### Правка `docs/superpowers/plans/2026-11-17-stage-10/README.md`
+
+Было:
+
+```md
+Числа полного `pnpm check` и `pnpm build` — в «Выводах применения» плана 39.
+
+## Переносы
+```
+
+Стало:
+
+```md
+Числа полного `pnpm check` и `pnpm build` — в «Выводах применения» плана 39.
+
+**Часть 40** (`.claude/tasks/task-2.md`, диалог 30.11; вид: меняет список отелей, пределы поиска и запросы к поставщикам, миграция 0080 — одна итоговая проверка). Причина потери отелей турфирмы на два номера Фукуока: набор брался из `picks` отдельных поисков по id предложений поиска, а список семьи с детьми хранится отдельным поиском под своими id — у двух семей с детьми набор пуст (в Белеке был номер без детей); неполный ответ Crystal Bay не при чём. Теперь — справочник турфирмы над всеми отелями поиска каждого номера, места после самого дешёвого (не больше `search.priorityPlaces`). `find_hotel_tours` с `rooms`; сравнение городов для отеля в нескольких номерах ведёт в него (перенос 35b закрыт). «Показанная» подборка — по сообщениям списка, ушедшим с ответом. `get_hotel_info`: `loading`. Время: `search.deadlineSeconds` 90, `search.supplierTimeoutSeconds` 90 (0080: 30 → 90 с записью в историю), `search.supplierHedgeSeconds` 7 (повтор чтения без заголовков ответа, не больше одного, в месте ограничителя; журнал `repeated`/`hedged`, `search done` — `hedges`/`hedgesAnswered`); ход 8 мин, задания `ai.reply`/`ai.test-turn` 600 с, номера не начинаются после 300 с. «Sunday Airlines» при «BLOCK: SCAT» — решение части 34c, не менялось. Миграция 0080 (81 миграция). Eval — 183 сценария (ru-160, ru-161). Числа полного `pnpm check` и `pnpm build` — в «Выводах применения» плана 40.
+
+## Переносы
+```
+
+#### Правка `docs/superpowers/plans/2026-11-17-stage-10/README.md`
+
+Было:
+
+```md
+| Часть 35b | `find_hotel_tours` по-прежнему без `rooms` (перенос части 13): выбрав город для отеля в нескольких номерах после `compare_departures`, модель предлагает оформить через менеджера; заявки на такой вариант бот сам не делает | Следующая часть по номерам |
+```
+
+Стало:
+
+```md
+| Часть 35b | ~~`find_hotel_tours` по-прежнему без `rooms` (перенос части 13): выбрав город для отеля в нескольких номерах после `compare_departures`, модель предлагает оформить через менеджера; заявки на такой вариант бот сам не делает~~ | Закрыт частью 40: `find_hotel_tours` с `rooms`, сравнение городов ведёт в него |
+```
+
+#### Правка `docs/superpowers/plans/2026-11-17-stage-10/README.md`
+
+Было:
+
+```md
+| Часть 39 | Перерыв — 12 часов кодом (`CONVERSATION_BREAK_MS`), не настройкой | Если владелец захочет менять предел в админке |
+```
+
+Стало:
+
+```md
+| Часть 39 | Перерыв — 12 часов кодом (`CONVERSATION_BREAK_MS`), не настройкой | Если владелец захочет менять предел в админке |
+| Часть 40 | Условия «первая линия» и «аквапарк» (Хайнань, 30.11) в поиск не добавлены: линия пляжа есть только у отелей турфирмы (справочник), аквапарка в данных поставщиков нет | Вопрос владельцу: искать ли по описаниям отелей |
+| Часть 40 | `get_hotel_variants` для варианта нескольких номеров — по-прежнему `rooms_not_supported` | Если клиент компании спросит другой номер в отеле из подборки номеров |
+| Часть 40 | `shown_before` («эти варианты клиент уже видел») — по-прежнему по текущему списку диалога, не по ушедшему | Если в журналах будет `shown_before` у списка, которого клиент не получал |
+| Часть 40 | Список отеля на несколько номеров берёт номера одного тура поставщика (`combineHotelRooms`, как `search_tours`); номера из разных туров — только в сравнении городов | Если в журналах будет `rooms_not_matched` у отеля, который есть на каждый номер |
+| Часть 40 | «На такой состав в одном номере нет» — для состава от 4 человек без `rooms` (`ONE_ROOM_PARTY_FROM`): поставщик не говорит, почему пусто; у тройки без номеров — прежнее «нет в продаже» | Если живой `ai-eval` или диалоги покажут иное |
+| Часть 40 | Повтор запроса (`search.supplierHedgeSeconds` 7 с) — догадка по замерам 01.12; сколько повторов уходит зря и сколько отвечает — по журналу `search done` (`hedges`, `hedgesAnswered`) после выкладки | Координатор по журналам; при многих напрасных повторах поднять до 10 с |
+| Часть 40 | Время поиска на два номера до 3 мин без промежуточного ответа клиенту: «печатает…» продлевается, но сообщения «ищу» нет | Если владелец попросит промежуточное сообщение |
+```
+
+- [ ] **Step 4: Тесты проходят, типы**
+
+```bash
+pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok
+for f in ai-eval-rooms-hotel ai-eval ai-eval-handoff-later ai-eval-manner eval-checks eval-world; do echo "== $f"; pnpm exec vitest run apps/api/src/ai/eval/$f.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4; done
+```
+
+Expected: `types-ok`; все проходят.
+
+- [ ] **Step 5: Полная проверка, сборка, сверка, коммит**
+
+```bash
+pnpm check 2>&1 | grep -E "Test Files|Tests |FAIL|error" | head -20
+pnpm build 2>&1 | tail -3
+node $T/check-files.mjs $P .
+(git diff --name-only HEAD -- '*.ts'; git ls-files --others --exclude-standard -- '*.ts') | xargs pnpm exec eslint && echo eslint-ok
+(git diff --name-only HEAD -- '*.ts' '*.md'; git ls-files --others --exclude-standard -- '*.ts' '*.md') | xargs pnpm exec prettier --check
+git add -A apps docs
+git commit -m "test(ai): ai-eval ru-160 and ru-161 - a hotel's text still loading, a large party offered the rooms; the stage map
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+Expected: `pnpm check` — все, кроме известного нестабильного `samo-prices.spec › a large answer`; сборка проходит; `check-files` — 0 расхождений; `eslint-ok`; prettier — чисто.
+
+---
+
+## Выводы применения
+
+Применено один раз к ветке `stage-10-part-40` (worktree `.worktrees/s10p40`) от `main` `8111b2f5`, 2026-12-01.
+
+- **Задача 1.** Шаг 2: `samo-transport.spec.ts` — `Cannot find module '../src/suppliers/request-tally.js'`, no tests; `suppliers.service.spec.ts` — 2 failed | 1 passed (3); `settings.spec.ts` — 2 failed | 135 passed (137). Шаг 4: `types-ok`; settings.spec 139/139, samo-transport 54/54, samo-transport-failures 7/7, suppliers.service 3/3, settings.service 14/14, setting-text 95/95; `settings-page.spec.tsx` упал («По умолчанию: 15 с») — правка добавлена в шаг 1, после 13/13; с базой: settings-service 2/2, settings-api 35/35. Шаг 5: eslint — `prefer-promise-reject-errors` на `reject(unknown)`, затем `no-unnecessary-type-assertion` — ошибки попыток в `#send` типизированы `Error`, `reject(failures.first ?? failures.repeat ?? new Error('no answer'))`, текст плана исправлен; `eslint-ok`, prettier чисто. Коммит `78282ba1`.
+- **Задача 2.** Счётчики: `4`; `6`, `1`; `1`. Шаг 2: ai-reply-queue — 1 failed | 1 passed; test-chat-queue — 1 failed; search.int (part 40) — 2 failed | 44 skipped; migrate — `No migration 0080_search_request_time`. Шаг 4: `types-ok`; queue-спеки 2/2, 1/1, 13/13; hotel-variants 5/5; search-offers-scope 3/3; `ai-rooms-tool.spec.ts` упал (предел 150 с) — правка добавлена в шаг 1, 16/16; `search.int-spec.ts` упал (`partial: false`: `settingOf` заменял 1 с, ниже минимума 10, умолчанием) — `#deadlineMs` читает `this.settings.get`, текст плана исправлен, 46/46; с базой: migrate 33/33, deals-transfer 22/22, hotel-tables 7/7, search-pages 5/5, search-agency 14/14, search-calendar-days 7/7, ai-replies 16/16; ai-replies-instagram 2/2; `drizzle-kit check` — «Everything's fine». Коммит `7d500935`. Пропуски задачи: `ai-compare-departures-tool.spec.ts` (тот же предел номеров) не запускался — упал в задаче 3 и исправлен там; `ai-turn-tables.int-spec.ts` (`expire_seconds` 300 очереди `ai.reply` в базе) — упал в полном `pnpm check` (задача 7), правка добавлена в шаг 1 этой задачи, после 2/2.
+- **Задача 3.** Шаг 2: ai-rooms-agency — 1 failed (на местах отелей турфирмы `Six`, `Seven`, `Eight` — `more`); room-search — 1 failed | 14 passed. Шаг 4: типы упали — `test-chat-runner.int-spec.ts` без `agencyHotels` — правка добавлена в шаг 1; `ai-compare-departures-tool.spec.ts` упал (скачок часов 200 с меньше нового предела 300 с) — правка 400 с в шаг 1; после: `types-ok`, ai-rooms-agency 1/1, ai-rooms-tool 16/16, room-search 15/15, ai-compare-departures-tool 7/7, compare-departures 6/6, test-chat-tools 4/4, ai-tools 49/49, search.int 46/46, test-chat-runner 12/12. Prettier переформатировал две строки (`agencyHotels`, `AGENCY`) — текст плана заменён. Коммит `d31fd00e`.
+- **Задача 4.** Шаг 2: ai-hotel-rooms-tool — 5 failed (поиск одним номером `[3, [5, 7, 9]]`, `party_in_one_room` нет); room-search — `combineHotelRooms is not a function`. Шаг 3 при первом применении: `tsc` — `own` уже объявлен в цикле `hotelDatesText` — переменная названа `ofRooms`, текст плана исправлен. Шаг 4: `types-ok`; ai-hotel-rooms-tool 5/5, ai-hotel-search-tool 13/13, room-search 16/16, ai-compare-departures-tool 7/7, ai-rooms-tool 16/16, ai-rooms-agency 1/1, ai-tools 49/49, ai-new-condition 7/7, prompt-additions-compare 3/3, ai-hotel-variants-tool 7/7, offer-list 54/54, offer-list-includes 10/10, offer-list-instagram 5/5, offer-list-kyrgyz 9/9. Prettier переформатировал два `toContain` в спеке — текст плана заменён. Коммит `13348736`.
+- **Задача 5.** Шаг 2: ai-tools (part 40) — 1 failed | 49 skipped (`expected undefined to be defined`); conversation-offers — 1 failed | 7 passed (`store.sentList is not a function`). Шаг 4: `types-ok`; ai-tools 50/50, ai-model-picks 24/24, ai-new-condition 7/7, ai-rooms-tool 16/16, ai-rooms-agency 1/1, ai-hotel-rooms-tool 5/5, ai-list-flights 14/14, test-chat-tools 4/4; с базой: conversation-offers 8/8, ai-tools 19/19, ai-turn 12/12. Коммит `f74005b4`.
+- **Задача 6.** Шаг 2: ai-hotel-info-tool — 1 failed | 4 passed (`expected 1 to be 2`). Шаг 4: `types-ok`; ai-hotel-info-tool 5/5, ai-hotel-photos-tool 10/10, ai-tools 50/50, ai-offer-details-tool 26/26. Коммит `0a033b40`.
+- **Задача 7.** Шаг 2: ai-eval-rooms-hotel — 2 failed (`Cannot read properties of undefined (reading 'hotelInfo')`). Шаг 4: `types-ok`; ai-eval-rooms-hotel 2/2, ai-eval 47/47, ai-eval-handoff-later 7/7, ai-eval-manner 7/7, eval-checks 34/34, eval-world 32/32. Шаг 5: полный `pnpm check` — typecheck, lint, format чисто; тесты 5964 из 5966 (593 файла): известный нестабильный `samo-prices.spec.ts › a large answer` и `ai-turn-tables.int-spec.ts` (очередь `ai.reply` в базе — `expire_seconds` 600) — правка внесена в шаг 1 задачи 2, после 2/2; `pnpm build` отдельно (в `check` не дошёл из-за тестов) — admin и api Done; `check-files.mjs` — 6 files, 0 problem(s); все 110 блоков «Стало» найдены в файлах ветки.
