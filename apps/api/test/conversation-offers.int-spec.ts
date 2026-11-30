@@ -284,5 +284,39 @@ describe('the numbers of the offers a conversation was shown', () => {
     const fourth = await message('Ещё варианты.');
     await message('№1 Failed', { partOf: fourth, status: 'failed' });
     expect(await store.sentList(conversationId)).toEqual(['№1 New, part 1', '№2 New, part 2']);
+
+    // A list a manager overtook (cancelled): the one before it too.
+    const fifth = await message('И ещё.');
+    await message('№1 Cancelled', { partOf: fifth, status: 'cancelled' });
+    expect(await store.sentList(conversationId)).toEqual(['№1 New, part 1', '№2 New, part 2']);
+  });
+
+  it('gives no list when the only one was cancelled (stage 10, part 40)', async () => {
+    const conversationId = await newConversation();
+    const [parent] = await db
+      .insert(messages)
+      .values({
+        conversationId,
+        channel: 'whatsapp',
+        direction: 'out',
+        author: 'ai',
+        type: 'text',
+        text: 'Вот.',
+        status: 'sent',
+        occurredAt: new Date(Date.UTC(2026, 10, 30, 10, 1)),
+      })
+      .returning({ id: messages.id });
+    await db.insert(messages).values({
+      conversationId,
+      channel: 'whatsapp',
+      direction: 'out',
+      author: 'ai',
+      type: 'text',
+      text: '№1 Cancelled',
+      status: 'cancelled',
+      partOf: parent!.id,
+      occurredAt: new Date(Date.UTC(2026, 10, 30, 10, 2)),
+    });
+    expect(await store.sentList(conversationId)).toBeNull();
   });
 });

@@ -3572,7 +3572,8 @@ export class AiTools {
       combos,
       pageSize,
       agency,
-      await settingOf(this.settings, 'search.priorityPlaces'),
+      // «Показать дешевле» (stage 10, part 4): the agency's hotels get no places of their own.
+      input.cheaper ? 0 : await settingOf(this.settings, 'search.priorityPlaces'),
     );
     const listed = await aiList(first.searchId, picked, {
       conversationId: context.conversationId,
@@ -4545,7 +4546,7 @@ export class AiTools {
   async #hotelRooms(
     rooms: readonly RoomParty[],
     party: RoomParty,
-    base: SearchQuery,
+    wanted: SearchQuery,
     searchFor: (wanted: SearchQuery, windows?: DateWindow[]) => Promise<AiSearchResponse>,
     hotel: ReturnType<typeof hotelView>,
     hotelKey: string,
@@ -4562,6 +4563,10 @@ export class AiTools {
     ]);
     const parties = distinctParties(rooms);
     const startedAt = Date.now();
+    // The hotel's country is not sold from the customer's city: from the city of the setting, as
+    // with one room (stage 9, part 3).
+    let base = wanted;
+    let moved: string | undefined;
     type Asked =
       | { kind: 'found'; combos: StoredOffer[]; searchId: string; partial: boolean }
       | { kind: 'none'; partial: boolean; notMatched: boolean }
@@ -4599,6 +4604,16 @@ export class AiTools {
     let found: Asked;
     try {
       found = await asked(base.checkIn);
+      if (found.kind === 'unknown' && found.field === 'country') {
+        const route = await this.#fallbackDeparture(base.country, base.departure);
+        if (route.city !== null) {
+          base = { ...base, departure: route.city };
+          moved = route.city;
+          found = await asked(base.checkIn);
+        } else if (route.cities.length > 0) {
+          return noRoute(base.country, wanted.departure, route.cities);
+        }
+      }
       if (found.kind === 'none') {
         // None on the customer's dates: the nearest ones after and before, as of one room.
         const windows = nearWindows(base.checkIn, dateIn(SEARCH_TIME_ZONE, new Date()));
@@ -4689,6 +4704,13 @@ export class AiTools {
         found: found.combos.length,
         partial: found.partial,
         rooms: rooms.length,
+        ...(moved === undefined
+          ? {}
+          : {
+              departure_used: plain(moved, SEARCH_NAME_MAX_LENGTH),
+              departure_changed: true,
+              departure_note: departureNote(wanted.departure, moved, 'not_sold'),
+            }),
         offers: listed.map((offer) => ({
           ...listedView(offer),
           airline: airlines[offer.id] ?? airlineOf(readOfferRaw(offer.raw).tour) ?? null,
@@ -4830,7 +4852,7 @@ export class AiTools {
         const found: CityFound[] = [];
         try {
           for (const city of cities) {
-            // Past the limit no city is begun (the turn has 240 s): told as not answered.
+            // Past the limit no city is begun (the turn has 480 s): told as not answered.
             if (found.length > 0 && Date.now() - startedAt > ROOMS_SEARCH_LIMIT_MS) {
               found.push({ city, status: 'failed' });
               continue;
