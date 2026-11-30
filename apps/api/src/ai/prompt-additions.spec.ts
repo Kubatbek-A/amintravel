@@ -142,8 +142,11 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
       'Названия отелей, тип номера, питание и цены оставляй как в ответе инструмента.',
     );
     expect(AI_RULES).toContain('названный месяц ищи целиком');
-    expect(AI_RULES).toContain('Платные доп. услуги (paid_extras) не входят в цену тура.');
-    expect(AI_RULES).toContain('и не складывай её с ценой тура');
+    // Stage 10, part 41: the price is the total with the required extras, the optional ones asked.
+    expect(AI_RULES).toContain('Цена варианта price — итог с обязательными доплатами туроператора');
+    expect(AI_RULES).toContain('сам не предлагай и не перечисляй');
+    expect(AI_RULES).toContain('«ужина нет» не говори');
+    expect(AI_RULES).not.toContain('не складывай её с ценой тура');
     expect(AI_RULES).toContain('Питание по его коду называй словами (');
     // Stage 10, part 30: the manner of the handoff is the prompt's, the term - reply_promise.
     // Stage 10, part 37a: a discount, special terms, a payment, documents are no handoff at once.
@@ -212,6 +215,7 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // Stage 10, part 35b: «откуда дешевле» — compare_departures, a search from another city when asked, +148.
     // Stage 10, part 37a: the handoff later, the note for the manager, a voice message unclear, +411.
     // Stage 10, part 39 (task 3): high_guest_score without a figure, no photos told unasked, +197.
+    // Stage 10, part 41: the rule of the extras — the total, the optional ones, the dinner, +1065.
     expect(now).toBeLessThanOrEqual(
       AI_RULES_BEFORE * 1.05 +
         242 +
@@ -228,7 +232,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
         211 +
         148 +
         411 +
-        197,
+        197 +
+        1065,
     );
   });
 

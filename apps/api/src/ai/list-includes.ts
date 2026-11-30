@@ -1,4 +1,8 @@
 import type { PackageItem } from '@amin/contracts';
+import { isDinner } from '../search/offer-charges.js';
+
+/** A flight inside the country of the package (Kompas: «Внутренний перелёт»; stage 10, part 41). */
+const INNER_FLIGHT = /внутренн\S*\s+перел|domestic\s+flight/iu;
 
 /*
  * What a tour includes, as the list of the customer says it (stage 10, part 32a: the owner,
@@ -34,6 +38,11 @@ export function includesWords(
   if (of('insurance').length > 0) words.push('страховка');
   if (of('excursion').length > 0) words.push('экскурсия');
   if (of('hotel').length > 0) words.push('проживание');
+  // The services of the package in its price (stage 10, part 41 — the task of 30.11, point 5: the
+  // New Year dinner of Crystal Bay was not told): the dinner and a flight inside the country.
+  const services = of('service');
+  if (services.some(isDinner)) words.push('новогодний ужин');
+  if (services.some((name) => INNER_FLIGHT.test(name))) words.push('внутренний перелёт');
   return words.length === 0 ? null : words;
 }
 

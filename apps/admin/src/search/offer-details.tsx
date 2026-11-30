@@ -405,6 +405,8 @@ function OfferContentsBlock({
       <Fact label={t('search.card.contents.extras')}>
         {data.extras === null ? (
           t('search.card.contents.noExtras')
+        ) : data.extras.length === 0 ? (
+          t('search.card.contents.extrasNone')
         ) : (
           <Stack gap={2}>
             {data.extras.map((extra, index) => (

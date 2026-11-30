@@ -103,6 +103,17 @@ export interface SamoCallOptions {
    * slot still counts.
    */
   minTimeoutMs?: number;
+  /**
+   * The HTTP method (stage 10, part 41: SAMO takes `Booking_Init` by POST, its parameters in the
+   * address as any other's); none — GET.
+   */
+  method?: 'GET' | 'POST';
+}
+
+/** A request of a call: its address (with the token: never logged) and its method. */
+interface SamoRequest {
+  url: string;
+  method: 'GET' | 'POST';
 }
 
 /**
@@ -187,7 +198,8 @@ export class SamoTransport {
       // A read only, and not one known to be slow (stage 10, part 40).
       const hedgeMs =
         options.minTimeoutMs === undefined && !NEVER_REPEATED.test(action) ? limits.hedgeMs : 0;
-      const got = await this.#send(url, action, signal, limits.maxResponseBytes, hedgeMs, () => {
+      const req: SamoRequest = { url, method: options.method ?? 'GET' };
+      const got = await this.#send(req, action, signal, limits.maxResponseBytes, hedgeMs, () => {
         sentAt ??= performance.now();
       });
       const parsed = schema.safeParse(got.value);
@@ -280,7 +292,7 @@ export class SamoTransport {
    * the other is waited for; both failing — the first one's failure. `onSent` — the first is sent.
    */
   #send(
-    url: string,
+    req: SamoRequest,
     action: string,
     signal: AbortSignal,
     maxResponseBytes: number,
@@ -291,7 +303,7 @@ export class SamoTransport {
       return this.#limit
         .run(() => {
           onSent();
-          return this.#request(url, action, signal, maxResponseBytes);
+          return this.#request(req, action, signal, maxResponseBytes);
         }, signal)
         .then((value) => ({ value, repeated: false, hedged: false }));
     }
@@ -311,7 +323,7 @@ export class SamoTransport {
               onSent();
               timer = setTimeout(repeat, hedgeMs);
             }
-            return this.#request(url, action, attemptSignal, maxResponseBytes, () => {
+            return this.#request(req, action, attemptSignal, maxResponseBytes, () => {
               // The answer of the first has begun: no repeat for a body that is only slow.
               if (which === 'first') clearTimeout(timer);
             });
@@ -348,13 +360,14 @@ export class SamoTransport {
   }
 
   async #request(
-    url: string,
+    req: SamoRequest,
     action: string,
     signal: AbortSignal,
     maxResponseBytes: number,
     onHeaders?: () => void,
   ): Promise<unknown> {
-    const response = await fetch(url, {
+    const response = await fetch(req.url, {
+      method: req.method,
       headers: { accept: 'application/json' },
       // A redirect would carry the token to wherever it points: it is a failure instead.
       redirect: 'manual',

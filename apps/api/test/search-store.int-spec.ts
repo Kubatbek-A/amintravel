@@ -7,6 +7,7 @@ import { loadConfig } from '../src/config/config.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
 import { findPgError, PgErrorCode } from '../src/db/errors.js';
 import { offers, searches, suppliers } from '../src/db/schema.js';
+import type { OfferCharges } from '../src/search/offer-charges.js';
 import {
   type OfferRecord,
   SEARCH_WRITE_BATCH,
@@ -225,6 +226,34 @@ describe('SearchStore', () => {
     expect(first).toMatchObject({ supplierCode: 'kompas', searchId: search.id, rank: 1 });
     expect(await store.findOffer('0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b')).toBeUndefined();
     expect(await store.findSearch('0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b')).toBeUndefined();
+  });
+
+  it('keeps the charges of an offer in its raw, the rest as it was; an offer gone — nothing (stage 10, part 41)', async () => {
+    const search = await save();
+    const [first] = await store.page(search.id, 1, 1);
+    const charges: OfferCharges = {
+      status: 'none',
+      complete: true,
+      tour: 1001,
+      currency: 'USD',
+      total: 1001,
+      required: [],
+      otherCurrency: [],
+      optional: [],
+      dinner: null,
+    };
+
+    await store.keepCharges(
+      new Map([
+        [first!.id, charges],
+        ['0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b', charges],
+      ]),
+    );
+
+    expect((await store.findOffer(first!.id))?.raw).toEqual({
+      tour: 'Antalya for online',
+      aminCharges: charges,
+    });
   });
 
   it('stores nothing of a search when one of its offers is refused', async () => {

@@ -5,6 +5,7 @@ import { SuppliersModule } from '../suppliers/suppliers.module.js';
 import { HotelDetails } from './hotel-details.js';
 import { HotelFinder } from './hotel-finder.js';
 import { HotelVariants } from './hotel-variants.js';
+import { OfferFinalPrice } from './final-price.js';
 import { OfferContents } from './offer-contents.js';
 import { OfferRecheck } from './offer-recheck.service.js';
 import { OfferStudy } from './offer-study.js';
@@ -38,6 +39,8 @@ import { SEARCH_DEADLINE, SearchService } from './search.service.js';
     HotelVariants,
     HotelFinder,
     OfferContents,
+    // The final price by the draft of a claim (stage 10, part 41): `get_offer_details`, the lead.
+    OfferFinalPrice,
     PriorityHotels,
     OfferStudy,
     // The setting `search.deadlineSeconds` at each search (stage 10, part 40).
@@ -52,6 +55,7 @@ import { SEARCH_DEADLINE, SearchService } from './search.service.js';
     HotelVariants,
     HotelFinder,
     OfferContents,
+    OfferFinalPrice,
     HotelsModule,
     PriorityHotels,
   ],

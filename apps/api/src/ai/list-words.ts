@@ -33,6 +33,20 @@ export interface ChoiceWords {
 }
 
 /** The words of a list (offer-list), each a line or a piece of one. */
+/** A required extra under a price (stage 10, part 41): «новогодний ужин», its day «31.12», its price. */
+export interface ChargeWords {
+  /** A New Year dinner: named by the words of the list, not the supplier's. */
+  dinner: boolean;
+  /** As the customer reads it (chargeName). */
+  name: string;
+  when: string | null;
+  price: string;
+}
+
+/** «новогодний ужин 31.12 - 350 EUR»: an extra of the line, `dinner` — the word of the dinner. */
+export const chargeText = (part: ChargeWords, dinner: string): string =>
+  `${part.dinner ? dinner : part.name}${part.when === null ? '' : ` ${part.when}`} - ${part.price}`;
+
 export interface ListWords {
   /** The city of the departure: «из Бишкека». */
   departure(city: string): string;
@@ -91,6 +105,10 @@ export interface ListWords {
   question: string;
   /** The words of the line of a family's choice. */
   choice: ChoiceWords;
+  /** «в том числе обязательный новогодний ужин 31.12 - 350 EUR» under a price (stage 10, part 41). */
+  chargesIncluded(parts: readonly ChargeWords[]): string;
+  /** «сверх этой цены: … - 219 USD; сумму в валюте тура уточнит менеджер» (another currency). */
+  chargesApart(parts: readonly ChargeWords[]): string;
 }
 
 const capitalize = (text: string): string =>
@@ -168,7 +186,13 @@ const KY_INCLUDES: ReadonlyMap<string, string> = new Map([
   ['страховка', 'камсыздандыруу'],
   ['экскурсия', 'экскурсия'],
   ['проживание', 'отелде жашоо'],
+  // Stage 10, part 41: the services of the package the list names.
+  ['новогодний ужин', 'жаңы жылдык кечки тамак'],
+  ['внутренний перелёт', 'ички авиакаттам'],
 ]);
+
+/** The New Year dinner in Kyrgyz (stage 10, part 41). */
+const KY_DINNER = 'жаңы жылдык кечки тамак';
 const kyIncludes = (words: readonly string[]): string =>
   words.map((word) => KY_INCLUDES.get(word) ?? word).join(', ');
 
@@ -225,4 +249,15 @@ export const KY_LIST_WORDS: ListWords = {
   room: (room) => `номер ${room}`,
   question: KY_LIST_QUESTION,
   choice: KY_CHOICE_WORDS,
+  chargesIncluded: (parts) => {
+    const [one] = parts;
+    if (parts.length === 1 && one !== undefined) {
+      return one.dinner
+        ? `анын ичинде милдеттүү ${chargeText(one, KY_DINNER)}`
+        : `анын ичинде милдеттүү кошумча төлөм ${chargeText(one, KY_DINNER)}`;
+    }
+    return `анын ичинде милдеттүү кошумча төлөмдөр: ${parts.map((part) => chargeText(part, KY_DINNER)).join('; ')}`;
+  },
+  chargesApart: (parts) =>
+    `бул баадан тышкары: ${parts.map((part) => chargeText(part, KY_DINNER)).join('; ')}; тур валютасындагы сумманы менеджер тактайт`,
 };

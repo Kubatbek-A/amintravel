@@ -253,7 +253,7 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
         'проживание',
         'о трансфере и страховке уточнит менеджер',
       ],
-      paid_extras: null,
+      required_extras_status: 'unknown',
     });
     // Without the times, none; a package without the flight says so.
     const plain = await details(toolsWith({ status: 'none' }).tools);
@@ -323,7 +323,8 @@ describe('the tool get_offer_details (stage 5, part 6)', () => {
       'само по себе это не причина передавать диалог менеджеру',
     );
     expect(definition?.description).not.toContain('подробности об отеле уточнит менеджер');
-    expect(definition?.description).toContain('предложи оформить заявку');
+    // Stage 10, part 39 took «предложи оформить заявку» away (this test failed at `main` 6af568f6).
+    expect(definition?.description).toContain('заявку сразу не предлагай');
   });
 
   it('takes a place of a named list, the old number, and refuses a place it does not know (stage 6, part 5d)', async () => {
@@ -645,23 +646,14 @@ describe('the tool get_offer_details: the package, the flights and the paid extr
       ],
       hotel_check_in: null,
       hotel_check_out: null,
-      paid_extras: [
-        {
-          name: 'Tourist Dirham',
-          group: 'Другое',
-          price: '28 USD',
-          price_kgs: null,
-          required: true,
-        },
-        {
-          name: 'Ind: a/p SHJ - Hotel',
-          group: 'Трансфер',
-          price: '52 USD',
-          price_kgs: '≈ 4 550 сом',
-          required: false,
-        },
-      ],
+      // The total with the required extra, the optional one apart (stage 10, part 41).
+      price: '1 552 USD',
+      tour_price: '1 524 USD',
+      required_extras_status: 'found',
+      required_extras: [{ name: 'Tourist Dirham', price: '28 USD' }],
+      optional_extras: [{ name: 'Ind: a/p SHJ - Hotel', price: '52 USD', price_with: '1 604 USD' }],
     });
+    expect(result.output).not.toHaveProperty('paid_extras');
   });
 
   it('falls back to the flight and the stay of the kind of the package, the times of the tour, and the manager for the rest', async () => {
@@ -681,7 +673,7 @@ describe('the tool get_offer_details: the package, the flights and the paid extr
         departure_times: ['01:40'],
         flight_there: null,
         flight_back: null,
-        paid_extras: null,
+        required_extras_status: 'unknown',
       });
     }
   });
@@ -740,7 +732,7 @@ describe('the tool get_offer_details: the package, the flights and the paid extr
       departure_times: null,
       flight_there: null,
       flight_back: null,
-      paid_extras: null,
+      required_extras_status: 'unknown',
     });
   });
 
@@ -804,7 +796,9 @@ describe('the tool get_offer_details: the package, the flights and the paid extr
     for (const field of [
       'flight_there',
       'flight_back',
-      'paid_extras',
+      'required_extras',
+      'optional_extras',
+      'new_year_dinner',
       'hotel_check_in',
       'required',
       'регулярный рейс',

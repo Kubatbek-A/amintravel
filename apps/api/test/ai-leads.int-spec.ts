@@ -243,6 +243,48 @@ describe('the leads of the AI', () => {
     expect(lead!.note).toBe('Возраст детей не уточнён, посчитано как 11 лет.');
   });
 
+  it('writes in the note of the lead the price of the tour, the required extras by room and the total, and gives the total (stage 10, part 41)', async () => {
+    recheck = new FakeRecheck();
+    const { conversation } = await shownOffers(1);
+
+    const outcome = await aiLeads().create({
+      conversationId: conversation.id,
+      offer: '№1',
+      customerName: 'Айгуль',
+      acceptedPrice: null,
+      charges: {
+        status: 'found',
+        complete: true,
+        tour: 1_000,
+        currency: 'USD',
+        total: 1_350,
+        required: [
+          {
+            name: 'TR: NEW YEAR GALA DINNER',
+            date: '2026-12-31',
+            amount: 350,
+            currency: 'USD',
+            rooms: [200, 150],
+            dinner: true,
+          },
+        ],
+        otherCurrency: [],
+        optional: [],
+        dinner: 'required',
+      },
+    });
+
+    const [lead] = await leadsOf(conversation.id);
+    expect(lead!.note).toContain(
+      'Обязательные доплаты: New Year Gala Dinner 31.12 - 350 USD (номер 1 - 200 USD, номер 2 - 150 USD)',
+    );
+    expect(lead!.note).toMatch(
+      /^Цена тура: .+\nОбязательные доплаты: .+\nИтого с обязательными доплатами: /u,
+    );
+    expect(outcome).toMatchObject({ kind: 'created' });
+    if (outcome.kind === 'created') expect(outcome.total).toBe(outcome.price + 350);
+  });
+
   it('makes a lead of an offer at the same price, with the phone of the channel and its first event', async () => {
     recheck = new FakeRecheck();
     recheck.newPrice = 1_001;

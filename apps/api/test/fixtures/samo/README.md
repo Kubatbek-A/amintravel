@@ -69,6 +69,25 @@
 
 Рейс туда называется, только если в `listTime` ровно одно время и оно совпало ровно с одним рейсом маршрута (`almaty-phuquoc.1` — `VSV 5316`). Несколько времён (`almaty-phuquoc.6`, `almaty-sharm.*`) — рейс не называется, отдаются варианты: совпавшие рейсы, а если не совпал ни один — все рейсы маршрута.
 
+## Обязательные доплаты и расчёт брони (`charges/`, этап 10, часть 41)
+
+Значения — из пробы координатора 2026-12-01 (справочник, раздел 15; только чтение и черновики расчёта, токенов и адресов нет). Проба печатала у доплат только `name`, `Required`, `Packet`, `price`, `currency`, `dateBeg`: группа, `id` и `title` записаны по форме ответов 2026-11-17 (`details/`). У ответов `Booking_*` оставлены поля, которые читает код, и несколько соседних; `commission` в пробе был скрыт — в образцах число-заглушка (код его не читает, тест это проверяет). Китай («Buffet dinner») и необязательный ужин Таиланда — по описанию задания `.claude/tasks/task-2.md`, тем же видом.
+
+| Файл                                                           | Что в нём                                                                                                   |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `kompas.ny-belek-innvista.SearchTour_ADDITIONAL_SERVICES.json` | Innvista Hotels Belek, 28.12, 6 ночей, 2 взрослых, `CURRENCY=3`: новогодний ужин 200 EUR, `Required: 1`     |
+| `kompas.ny-belek-innvista-child.…`                             | то же, 1 взрослый и ребёнок 9 лет: 150 EUR                                                                  |
+| `kompas.ny-belek-innvista.….usd.json`                          | 2 взрослых, `CURRENCY=2`: 219 USD — доплата не в валюте цены                                                |
+| `kompas.ny-belek-innvista.SearchTour_PACKET.json`              | состав тура Innvista: ужина нет                                                                             |
+| `kompas.ny-phuket-aochalong.…`                                 | Пхукет, 26.12: ужин 179 USD (`Required: 1`; расчёт — 178,57), VIP и индивидуальный трансфер (`Required: 0`) |
+| `kompas.china-buffet.…`                                        | Китай: «Питание: Buffet dinner (once per stay)», 135 USD, `Required: 1`; индивидуальный трансфер            |
+| `kompas.thai-optional-gala.…`                                  | Таиланд: необязательный новогодний ужин (`Required: 0`); строка с `Packet: 1` — в цене тура                 |
+| `kompas.ny-belek-bellis.…`, `kompas.ny-belek-spice.…`          | ответ «доплат нет»: `[]` и `""`                                                                             |
+| `crystalbay.ny-phuquoc.SearchTour_PACKET.json`                 | Фукуок, 31.12: строка состава «Gala Dinner: New Year Gala Dinner»                                           |
+| `kompas.block-phuket.Booking_*.json`                           | блочный тур Пхукета: `is_gds_freight: false`, расчёт 2 401,87 USD                                           |
+| `kompas.gds-belek.Booking_*.json`                              | GDS-тур Белека: `is_gds_freight: true`, расчёт 1 151,66 EUR — без перелёта                                  |
+| `crystalbay.Booking_Init.json`                                 | `{"api":{… "message":"Module does not exist or is not enabled: Booking;"}}`                                 |
+
 ## Как XML-пример становится JSON
 
 JSON-пример в документации есть только у `SearchTour_TOWNFROMS`. Для остальных справочников JSON собран из XML-примера страницы метода по правилу, которое документация показывает для JSON (страницы `onlinest:api` и `onlinest:api:processing`; справочник, раздел 1):

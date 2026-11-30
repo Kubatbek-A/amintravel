@@ -5,7 +5,7 @@ import type {
   PackageItem,
   PaidExtra,
 } from '@amin/contracts';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { InjectPinoLogger } from 'nestjs-pino';
 import { SupplierError } from '../suppliers/supplier-error.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
@@ -19,8 +19,9 @@ import type {
 } from '../suppliers/travel-supplier.js';
 import { readOfferRaw } from './offer-details.js';
 import { kgsPriceOf } from './search-results.js';
-import { addDays } from './search-plan.js';
-import type { StoredOffer } from './search-store.js';
+import { offerCharges, type OfferCharges, roomOfferIds } from './offer-charges.js';
+import { addDays, spansNewYear } from './search-plan.js';
+import { SearchStore, type StoredOffer } from './search-store.js';
 
 /*
  * What an offer is made of (stage 9, part 5): the lines of its package, its flights there and back
@@ -66,6 +67,15 @@ export const LIST_FLIGHT_GROUPS_MAX = 4;
  * are not known to include the same without it.
  */
 export const LIST_PACKAGES_MAX = 8;
+/**
+ * How long a list waits for the paid extras of its variants (stage 10, part 41): of every room, a
+ * request each, at once within the limit of the supplier — 8 variants of two rooms are 16 requests
+ * of about half a second (Kompas, 2026-12-01); the list goes without what is late, the request goes
+ * on and keeps its answer.
+ */
+export const LIST_EXTRAS_WAIT_MS = 6_000;
+/** The variants of a list whose extras are asked at most (a list of the variants of a hotel is longer). */
+export const LIST_CHARGES_MAX = 12;
 
 /** What of an offer the contents need. */
 export type ContentsOffer = Pick<
@@ -75,6 +85,9 @@ export type ContentsOffer = Pick<
 
 /** What of an offer of a list its flights need (stage 10, part 6): its day and nights too. */
 export type FlightsOffer = ContentsOffer & Pick<StoredOffer, 'checkIn' | 'nights'>;
+
+/** What of an offer its charges need (stage 10, part 41): its price too. */
+export type ChargesOffer = FlightsOffer & Pick<StoredOffer, 'price'>;
 
 /** The flights of an offer as the AI reads them. */
 export type OfferFlights = Pick<
@@ -101,6 +114,11 @@ export interface ListFlights {
 export interface ListFacts {
   groups: ListFlights[];
   items: ReadonlyMap<string, PackageItem[]>;
+  /**
+   * The required extras and the total of each offer priced (stage 10, part 41), by its id; none —
+   * no offer was priced (the lists of before).
+   */
+  charges?: ReadonlyMap<string, OfferCharges>;
 }
 
 const NOTHING = { items: null, there: null, back: null, extras: null } as const;
@@ -214,10 +232,27 @@ export function toOfferContents(
   contents: SupplierOfferContents,
   offer: Pick<StoredOffer, 'currency' | 'fxRate'>,
 ): OfferContentsResponse {
+  return {
+    status: 'found',
+    items: contents.items?.map(itemOf) ?? null,
+    ...flightsOf(contents),
+    // `[]` — the supplier said it has none (stage 10, part 41); null — not said.
+    extras: contents.extras === null ? null : paidExtrasOf(contents.extras, offer),
+  };
+}
+
+/**
+ * The extras the supplier said, as the card and the AI read them (toOfferContents; stage 10, part
+ * 41 — those of a list too): in the currency of the price or in dollars, any other left out.
+ */
+export function paidExtrasOf(
+  said: readonly SupplierExtra[],
+  offer: Pick<StoredOffer, 'currency' | 'fxRate'>,
+): PaidExtra[] {
   const currency = offer.currency.trim().toUpperCase();
   const same = (extra: SupplierExtra): boolean => extra.currency.trim().toUpperCase() === currency;
   // The currency of the tour or dollars (owner, 2026-11-17: «в долларах тоже можно»); any other is left out.
-  const extras = (contents.extras ?? []).filter(
+  const extras = said.filter(
     (extra) => same(extra) || extra.currency.trim().toUpperCase() === 'USD',
   );
   const extraOf = (extra: SupplierExtra): PaidExtra => ({
@@ -233,13 +268,12 @@ export function toOfferContents(
     dateTo: extra.dateTo ?? null,
     url: extra.url ?? null,
   });
-  return {
-    status: 'found',
-    items: contents.items?.map(itemOf) ?? null,
-    ...flightsOf(contents),
-    extras: extras.length === 0 ? null : extras.map(extraOf),
-  };
+  return extras.map(extraOf);
 }
+
+/** The key of the answer of the extras of a price: its supplier, its id, the currency asked. */
+const extrasKeyOf = (offer: ContentsOffer): string =>
+  JSON.stringify([offer.supplierId, offer.externalOfferId, contentsCurrencyOf(offer) ?? '']);
 
 /** `promise`, or `late` when it takes longer than `ms`; it goes on either way. It never rejects. */
 function within<T>(promise: Promise<T>, ms: number, late: T): Promise<T> {
@@ -295,11 +329,22 @@ export class OfferContents {
   readonly #packagesFailed = new Map<string, number>();
   /** Requests of packages under way, by the id of the offer. */
   readonly #packagesLoading = new Map<string, Promise<PackageItem[] | null>>();
+  /** The paid extras of the prices of the lists, by extrasKeyOf (stage 10, part 41). */
+  readonly #extras = new Map<string, { until: number; value: PaidExtra[] }>();
+  /** Until when a failed request of extras is not repeated, by extrasKeyOf. */
+  readonly #extrasFailed = new Map<string, number>();
+  /** Requests of extras under way, by extrasKeyOf. */
+  readonly #extrasLoading = new Map<string, Promise<PaidExtra[] | null>>();
 
   constructor(
     @Inject(SuppliersService)
     private readonly suppliers: Pick<SuppliersService, 'findById' | 'adapterFor'>,
     @InjectPinoLogger(OfferContents.name) private readonly logger: OfferContentsLogger,
+    // The offers of the rooms of a variant and where its charges are kept (stage 10, part 41);
+    // none — the tests of before: a variant of one room, nothing kept.
+    @Optional()
+    @Inject(SearchStore)
+    private readonly store?: Pick<SearchStore, 'findOffer' | 'keepCharges'>,
   ) {}
 
   /**
@@ -355,7 +400,7 @@ export class OfferContents {
    * it, and the list does not wait longer; a request goes on and keeps its answer for the next.
    */
   async listFacts(
-    offers: readonly FlightsOffer[],
+    offers: readonly (FlightsOffer & Partial<Pick<StoredOffer, 'price'>>)[],
     waitMs: number,
     options: { ask: boolean },
   ): Promise<ListFacts> {
@@ -368,7 +413,12 @@ export class OfferContents {
     const groups = [...byKey]
       .sort((one, two) => two[1].length - one[1].length)
       .slice(0, LIST_FLIGHT_GROUPS_MAX);
-    const [flights, packages] = await Promise.all([
+    // The paid extras of each offer priced, of every room (stage 10, part 41), whatever `ask`: they
+    // are its price; waited a little longer than the rest.
+    const priced = offers
+      .filter((offer): offer is ChargesOffer => offer.price !== undefined)
+      .slice(0, LIST_CHARGES_MAX);
+    const [flights, packages, rooms] = await Promise.all([
       Promise.all(
         groups.map(([key, group]) => this.#groupFlights(key, group, waitMs, options.ask)),
       ),
@@ -379,10 +429,142 @@ export class OfferContents {
             async (offer) => [offer.id, await this.#packageOf(offer, waitMs, options.ask)] as const,
           ),
       ),
+      Promise.all(
+        priced.map((offer) => this.#roomsExtras(offer, Math.max(waitMs, LIST_EXTRAS_WAIT_MS))),
+      ),
     ]);
     const items = new Map<string, PackageItem[]>();
     for (const [id, package_] of packages) if (package_ !== undefined) items.set(id, package_);
-    return { groups: flights.filter((one) => one !== undefined), items };
+    const charges = new Map(
+      priced.map((offer, at) => [offer.id, this.#charges(offer, rooms[at]!, items.get(offer.id))]),
+    );
+    await this.#keepCharges(charges);
+    return {
+      groups: flights.filter((one) => one !== undefined),
+      items,
+      ...(charges.size === 0 ? {} : { charges }),
+    };
+  }
+
+  /**
+   * The required extras and the total of each of `offers` (stage 10, part 41 — the owner,
+   * 2026-12-01: «давать окончательные цены со всеми обяз. расходами»), by its id: of every room of a
+   * variant of several rooms (`raw.aminRooms`, each room's offer read from the store), else of the
+   * offer; each room's extras — of its contents read, kept, else asked (all at once, within the
+   * limit of the supplier), waited `waitMs` at most; a room not answered — not known (the request
+   * goes on and keeps its answer). Kept with the offers (`raw.aminCharges`) for the turns after.
+   */
+  async chargesFor(
+    offers: readonly ChargesOffer[],
+    waitMs: number,
+    // Not kept (stage 10, part 41): the order of a list before it is stored — a variant of several
+    // rooms has the id of its first room's offer until then.
+    options: { keep?: boolean } = {},
+  ): Promise<Map<string, OfferCharges>> {
+    const rooms = await Promise.all(offers.map((offer) => this.#roomsExtras(offer, waitMs)));
+    const charges = new Map(
+      offers.map((offer, at) => [offer.id, this.#charges(offer, rooms[at]!, undefined)]),
+    );
+    if (options.keep !== false) await this.#keepCharges(charges);
+    return charges;
+  }
+
+  /** The charges of an offer by the extras of its rooms and its package (read, else known). */
+  #charges(
+    offer: ChargesOffer,
+    rooms: readonly (PaidExtra[] | null)[],
+    items: readonly PackageItem[] | undefined,
+  ): OfferCharges {
+    const now = Date.now();
+    const read = this.#kept.get(offer.id);
+    const kept = this.#packages.get(offer.id);
+    const fromRead = read !== undefined && read.until > now ? read.value.items : null;
+    const fromKept = kept !== undefined && kept.until > now ? kept.value : null;
+    return offerCharges({
+      price: offer.price,
+      currency: offer.currency,
+      rooms,
+      items: items ?? fromRead ?? fromKept,
+      overNewYear: spansNewYear(offer.checkIn, offer.nights),
+    });
+  }
+
+  /** The extras of each room of an offer, in their order (an offer of one room — its own). */
+  async #roomsExtras(offer: ChargesOffer, waitMs: number): Promise<(PaidExtra[] | null)[]> {
+    const ids = roomOfferIds(offer.raw);
+    if (ids === undefined) return [await this.#extrasOf(offer, waitMs)];
+    return Promise.all(
+      ids.map(async (id) => {
+        const room = await this.store?.findOffer(id).catch(() => undefined);
+        return room === undefined ? null : this.#extrasOf(room, waitMs);
+      }),
+    );
+  }
+
+  /**
+   * The paid extras of one price: of its contents read, kept, else — no failure this minute — one
+   * request, shared, waited `waitMs` at most; null — not known.
+   */
+  async #extrasOf(offer: ContentsOffer, waitMs: number): Promise<PaidExtra[] | null> {
+    const now = Date.now();
+    const read = this.#kept.get(offer.id);
+    if (read !== undefined && read.until > now && read.value.extras !== null) {
+      return read.value.extras;
+    }
+    const key = extrasKeyOf(offer);
+    const kept = this.#extras.get(key);
+    if (kept !== undefined && kept.until > now) return kept.value;
+    const failedUntil = this.#extrasFailed.get(key);
+    if (failedUntil !== undefined && failedUntil > now) return null;
+    let loading = this.#extrasLoading.get(key);
+    if (loading === undefined) {
+      loading = this.#askExtras(key, offer).finally(() => {
+        this.#extrasLoading.delete(key);
+      });
+      this.#extrasLoading.set(key, loading);
+    }
+    return within(loading, waitMs, null);
+  }
+
+  /** Asks the supplier the extras alone and keeps them by `key`; never throws (a failure is null). */
+  async #askExtras(key: string, offer: ContentsOffer): Promise<PaidExtra[] | null> {
+    try {
+      const supplier = await this.suppliers.findById(offer.supplierId);
+      const adapter = supplier?.enabled === true ? this.suppliers.adapterFor(supplier) : undefined;
+      if (adapter?.getOfferExtras === undefined || !adapter.capabilities.has('offerContents')) {
+        return null;
+      }
+      const currencyId = contentsCurrencyOf(offer);
+      const said = await adapter.getOfferExtras({
+        externalId: offer.externalOfferId,
+        ...(currencyId === undefined ? {} : { currencyId }),
+      });
+      if (said === null) {
+        this.logger.warn({ offerId: offer.id, code: 'failed' }, 'offer extras not read');
+        failedFor(this.#extrasFailed, key);
+        return null;
+      }
+      const extras = paidExtrasOf(said, offer);
+      keep(this.#extras, key, extras, OFFER_CONTENTS_TTL_MS);
+      return extras;
+    } catch (error) {
+      this.logger.warn(
+        { offerId: offer.id, code: error instanceof SupplierError ? error.code : 'internal' },
+        'offer extras not read',
+      );
+      failedFor(this.#extrasFailed, key);
+      return null;
+    }
+  }
+
+  /** Keeps the charges with their offers; a failure only logged — the list goes on. */
+  async #keepCharges(charges: ReadonlyMap<string, OfferCharges>): Promise<void> {
+    if (charges.size === 0 || this.store === undefined) return;
+    try {
+      await this.store.keepCharges(charges);
+    } catch {
+      this.logger.warn({ offers: charges.size, code: 'internal' }, 'offer charges not kept');
+    }
   }
 
   /** The flights of one group of a list: known, else — `ask` — one request, waited `waitMs`. */

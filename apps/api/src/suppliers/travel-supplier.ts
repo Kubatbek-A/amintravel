@@ -27,6 +27,11 @@ export const SUPPLIER_CAPABILITIES = [
    * optional, `getOfferContents`.
    */
   'offerContents',
+  /**
+   * The price of a draft of a claim (stage 10, part 41: SAMO's `Booking_Init`, `Booking_GetClaimInfo`,
+   * `Booking_CalcClaim` — nothing else of its booking): optional, `calcOffer`.
+   */
+  'bookingCalc',
   'booking',
 ] as const;
 export type SupplierCapability = (typeof SUPPLIER_CAPABILITIES)[number];
@@ -317,7 +322,10 @@ export interface SupplierFlight {
   handBaggageKg?: number;
 }
 
-/** A paid extra of an offer (not in its price), as the supplier prices it for the party of the offer. */
+/**
+ * A paid extra of an offer (not in its price), as the supplier prices it for the party of the offer
+ * — of one room: a variant of several rooms has the extras of each room's offer (stage 10, part 41).
+ */
 export interface SupplierExtra {
   /** The supplier's group («VIP-услуга», «Трансфер»). */
   group: string;
@@ -344,6 +352,7 @@ export interface SupplierOfferContents {
    */
   thereOptions?: SupplierFlight[];
   backOptions?: SupplierFlight[];
+  /** `[]` — the supplier said it has none (stage 10, part 41); null — not said, or not read. */
   extras: SupplierExtra[] | null;
   /**
    * The requests that failed (no answer in time, an error answer): their parts are null too, but
@@ -357,6 +366,16 @@ export type SupplierOfferFlights = Pick<
   SupplierOfferContents,
   'there' | 'back' | 'thereOptions' | 'backOptions'
 >;
+
+/**
+ * What the price of a draft of a claim says (stage 10, part 41): `priced` — the price for the whole
+ * party in `currency` (`currencyId` — the supplier's id of it), and whether the flight is a scheduled
+ * one sold apart (SAMO `is_gds_freight`: then the price has no flight in it — reference, section
+ * 15); `off` — the supplier's API has no booking. No commission, no sum of the agency.
+ */
+export type SupplierBookingCalc =
+  | { status: 'priced'; price: number; currency: string; currencyId: string; gdsFlight: boolean }
+  | { status: 'off' };
 
 /** The offer whose contents are asked for: the supplier's id of it, and the currency of its price. */
 export interface SupplierContentsQuery {
@@ -521,4 +540,27 @@ export interface TravelSupplier {
     query: Pick<SupplierContentsQuery, 'externalId'>,
     options?: SupplierCallOptions,
   ): Promise<SupplierPackageItem[] | null>;
+
+  /**
+   * `offerContents` too (stage 10, part 41): the paid extras of an offer alone, one request — the
+   * required ones of each variant of an AI's list, read before it is shown; `[]` — the supplier said
+   * it has none; null — the request failed or its answer is of a form not read (logged as any
+   * failure). A call the caller cancelled rejects with its reason.
+   */
+  getOfferExtras?(
+    query: Pick<SupplierContentsQuery, 'externalId' | 'currencyId'>,
+    options?: SupplierCallOptions,
+  ): Promise<SupplierExtra[] | null>;
+
+  /**
+   * `bookingCalc`, present only on an adapter that declares it (stage 10, part 41): what the
+   * supplier prices a draft of a claim of the offer at — its required extras added by the supplier
+   * itself — in the currency `currencyId`; `off` — the supplier's API has no booking. Nothing is
+   * booked and no tourist is sent. Fails with a SupplierError (a call the caller cancelled rejects
+   * with its reason).
+   */
+  calcOffer?(
+    query: { externalId: string; currencyId: string },
+    options?: SupplierCallOptions,
+  ): Promise<SupplierBookingCalc>;
 }

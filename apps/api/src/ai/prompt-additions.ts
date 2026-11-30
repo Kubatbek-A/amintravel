@@ -607,3 +607,29 @@ export const SALES_MANNER = `Перерыв, совет, курорты, дат�
 - Советуй из списка варианты с high_guest_score: true словами «с высокими оценками гостей», цифру не называй: это главнее строки «Оценку гостей, рейтинг и число отзывов отеля не называй» - не называй только цифры и сайты; таких нет - скажи, что отзывы гостей можно посмотреть по ссылке на отель.
 - «Подключить менеджера сейчас или продолжим подбор?» спрашивай один раз за диалог: это главнее блока «Вопрос без ответа, скидка и группа».
 - Не извиняйся за прошлый ответ и не называй его ошибкой, если ошибки в нём не было: клиент переспрашивает - спокойно подтверди или уточни.`;
+
+/**
+ * What migration 0081 replaces in the active `system.sales` (stage 10, part 41; the owner,
+ * 2026-12-01: «необязательные платные услуги бот не предлагает», «об обязательных доплатах бот
+ * оповещает всегда»), [what was, what it is now]: the line of 0058 (SALES_ADDITION) that offered
+ * the extras «к месту». The texts of the migration, word for word (prompt-additions-extras.spec.ts).
+ */
+export const SALES_EXTRAS_LINES: readonly (readonly [string, string])[] = [
+  [
+    '- Платные доп. услуги не перечисляй списком и не предлагай в каждом ответе: предложи одну-две к месту или когда клиент спросит.',
+    '- Необязательные платные услуги (трансфер, VIP, Fast Track, смена питания) сам не предлагай: только на прямой вопрос клиента, с ценой. Об обязательных доплатах говори всегда.',
+  ],
+];
+
+/**
+ * The block migration 0081 adds to the end of the active `system.sales` (stage 10, part 41; the
+ * dialogue of 30.11: «считайте её непроверенной» of the gala dinner, no total; the owner,
+ * 2026-12-01: «давать окончательные цены со всеми обяз. расходами»): the total named and what it
+ * is made of; the required extras always; the optional ones only asked; the sum asked one sum; a
+ * New Year dinner not known — the manager, a note, never «нет»; the dinner of the list in one
+ * message. Only when the text has not its first line.
+ */
+export const SALES_EXTRAS = `Цена с доплатами и новогодний ужин (дополнение к правилам выше).
+- Цена клиенту - окончательная, со всеми обязательными расходами: называй итог price, а из чего он сложен - следующей строкой.
+- Просят посчитать с обязательной доплатой («пересчитайте с гала-ужином») - назови итог одной суммой, без «считайте её непроверенной».
+- Поездка через Новый год, а об ужине ничего (new_year_dinner unknown) - ужин по этому отелю уточнит менеджер, оставь пометку note_for_manager; «ужина нет» не говори.`;

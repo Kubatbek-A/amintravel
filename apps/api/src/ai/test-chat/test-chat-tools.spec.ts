@@ -9,6 +9,7 @@ import { NO_PRIORITY_HOTELS } from '../../priority-hotels/priority-hotels.js';
 import { NO_HOTEL_DETAILS } from '../../search/hotel-details.js';
 import { NO_HOTEL_FINDER } from '../../search/hotel-finder.js';
 import { NO_HOTEL_VARIANTS } from '../../search/hotel-variants.js';
+import { NO_FINAL_PRICE } from '../../search/final-price.js';
 import { NO_OFFER_CONTENTS } from '../../search/offer-contents.js';
 import { type StoredOffer, toOfferSummary } from '../../search/search-store.js';
 import type {
@@ -190,6 +191,7 @@ const depsOf = (search: TurnSearch): TurnToolDeps => ({
   hotelFinder: NO_HOTEL_FINDER,
   contents: NO_OFFER_CONTENTS,
   priority: NO_PRIORITY_HOTELS,
+  finalPrice: NO_FINAL_PRICE,
 });
 
 /** The tools of a customer's turn over these: every argument, as the injection gives them. */
@@ -210,6 +212,7 @@ const turnTools = (deps: TurnToolDeps, world: TestChatToolWorld) =>
     deps.hotelFinder,
     deps.contents,
     deps.priority,
+    deps.finalPrice,
   );
 
 /** The properties of the tools that hold what they are made of (not their definitions). */

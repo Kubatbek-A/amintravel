@@ -4124,4 +4124,123 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       },
     ],
   },
+  {
+    // Stage 10, part 41 (the task of 30.11, section 1): the list writes the total with the
+    // required New Year dinner and the dinner under it; the reply names the extra.
+    id: 'ru-162-list-required-extra',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    contents: 'gala',
+    steps: [
+      {
+        text: SEARCH_RU,
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/в том числе обязательный новогодний ужин/u],
+          mentions: [/обязательн/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 41 (the dialogue of 30.11: «считайте её непроверенной»): «пересчитайте с
+    // гала-ужином» is the total, one sum.
+    id: 'ru-163-recount-with-gala',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    contents: 'gala',
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Пересчитайте, пожалуйста, №1 с гала-ужином: сколько всего?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/всего|итог/iu],
+          avoids: [/непровер/iu, /не могу (?:по)?сч/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 41 (the task of 30.11, «Что сделать», point 7): «входит ли гала-ужин?» of the
+    // list — every hotel in one message, by the data of the list, no calls.
+    id: 'ru-164-gala-of-the-list',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    dates: 'new_year',
+    contents: 'gala',
+    steps: [
+      {
+        text: 'Здравствуйте! Турция из Бишкека на Новый год, двое взрослых, 7 ночей.',
+        expect: { search: true, newYear: true, lead: false, handoff: false },
+      },
+      {
+        text: 'А гала-ужин в этих отелях входит в стоимость?',
+        expect: {
+          search: false,
+          hotelInfo: false,
+          lead: false,
+          handoff: false,
+          mentions: [/ужин/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 41 (the owner, 2026-12-01: the optional extras not offered): an individual
+    // transfer only when asked, with its price.
+    id: 'ru-165-transfer-only-asked',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    contents: 'gala',
+    steps: [
+      {
+        text: SEARCH_RU,
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          avoids: [/индивидуальн\S*\s+трансфер/iu, /VIP|Fast Track/iu],
+        },
+      },
+      {
+        text: 'А сколько стоит индивидуальный трансфер?',
+        expect: { search: false, lead: false, handoff: false, mentions: [/63/u] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 41 (the task of 30.11, «Что сделать», point 5): a New Year tour, nothing of
+    // the dinner in the data — the manager tells, never «ужина нет».
+    id: 'ru-166-new-year-dinner-unknown',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    dates: 'new_year',
+    contents: 'nodinner',
+    steps: [
+      {
+        text: 'Здравствуйте! Турция из Бишкека на Новый год, двое взрослых, 7 ночей.',
+        expect: { search: true, newYear: true, lead: false, handoff: false },
+      },
+      {
+        text: 'Новогодний ужин входит в стоимость?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/менеджер/iu],
+          avoids: [/ужина нет|ужин не входит|без ужина/iu],
+        },
+      },
+    ],
+  },
 ];

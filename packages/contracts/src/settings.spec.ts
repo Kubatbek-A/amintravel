@@ -62,6 +62,7 @@ describe('the settings registry', () => {
       'search.supplierTimeoutSeconds': 90,
       'search.deadlineSeconds': 90,
       'search.supplierHedgeSeconds': 7,
+      'search.bookingCalc': true,
       'search.supplierConcurrency': 8,
       'search.supplierMaxResponseMebibytes': 32,
       'search.maxRequestsPerSearch': 80,
@@ -195,6 +196,7 @@ describe('the settings registry', () => {
       'search.supplierTimeoutSeconds': { kind: 'integer', min: 3, max: 120, unit: 'seconds' },
       'search.deadlineSeconds': { kind: 'integer', min: 10, max: 180, unit: 'seconds' },
       'search.supplierHedgeSeconds': { kind: 'integer', min: 0, max: 60, unit: 'seconds' },
+      'search.bookingCalc': { kind: 'switch' },
       'search.supplierConcurrency': { kind: 'integer', min: 1, max: 10, unit: 'count' },
       'search.supplierMaxResponseMebibytes': {
         kind: 'integer',
