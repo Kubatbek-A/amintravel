@@ -91,7 +91,10 @@ const NOT_ASKED: OfferContentsResponse = {
   extras: null,
 };
 
-function toolsWith(final?: FinalPrice) {
+function toolsWith(
+  final?: FinalPrice,
+  options: { read?: OfferCharges; stored?: OfferCharges } = {},
+) {
   const priced: string[] = [];
   const leads: AiLeadRequest[] = [];
   const finalPrice: Pick<OfferFinalPrice, 'forOffer'> = {
@@ -110,13 +113,22 @@ function toolsWith(final?: FinalPrice) {
     forOffer: () => Promise.resolve(NOT_ASKED),
     chargesFor: (offers: readonly ChargesOffer[]) => {
       priced.push(...offers.map((offer) => offer.id));
-      return Promise.resolve(new Map(offers.map((offer) => [offer.id, CHARGES])));
+      return Promise.resolve(new Map(offers.map((offer) => [offer.id, options.read ?? CHARGES])));
     },
   };
   const tools = new AiTools(
     { search: unused },
     { options: unused },
-    { number: unused, find: () => Promise.resolve(ROOMS), current: unused },
+    {
+      number: unused,
+      find: () =>
+        Promise.resolve(
+          options.stored === undefined
+            ? ROOMS
+            : { ...ROOMS, raw: { ...ROOMS.raw, aminCharges: options.stored } },
+        ),
+      current: unused,
+    },
     settings,
     {
       create: (request: AiLeadRequest): Promise<AiLeadOutcome> => {
@@ -229,5 +241,38 @@ describe('the required extras of every room in the details and the lead (stage 1
       price: '3 438 EUR',
       total: '3 788 EUR',
     });
+  });
+
+  it('does not let a worse read of the extras replace the complete total kept with the offer', async () => {
+    const worse: OfferCharges = {
+      ...CHARGES,
+      status: 'unknown',
+      complete: false,
+      total: 3_437.68,
+      required: [],
+      dinner: 'unknown',
+    };
+    const { tools, leads } = toolsWith(undefined, { read: worse, stored: CHARGES });
+
+    await tools.call(
+      'create_lead',
+      JSON.stringify({
+        offer: '№1',
+        list: null,
+        customer_name: 'Айгуль Садыкова',
+        accepted_price: null,
+        children_ages_assumed: null,
+        customer_phone: null,
+      }),
+      CONTEXT,
+    );
+
+    expect(leads[0]?.charges).toEqual(CHARGES);
+    const details = await toolsWith(undefined, { read: worse, stored: CHARGES }).tools.call(
+      'get_offer_details',
+      '{"offer":"№1","list":null}',
+      CONTEXT,
+    );
+    expect(details.output).toMatchObject({ price: '3 788 EUR', required_extras_status: 'found' });
   });
 });

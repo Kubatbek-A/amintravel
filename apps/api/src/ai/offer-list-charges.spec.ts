@@ -223,4 +223,34 @@ describe('what a tour includes: the dinner and the flight inside the country (st
     });
     expect(ky).toContain('➕ жаңы жылдык кечки тамак');
   });
+
+  describe('not every room answered', () => {
+    const partial = (extra: Partial<OfferCharges>) =>
+      charges(1_865.66, { complete: false, ...extra });
+    const text = (found: OfferCharges) =>
+      offerListText({ ...base, offers: [offer()], charges: { innvista: found } });
+
+    it('says the manager asks the rest when an extra is found', () => {
+      expect(text(partial({}))).toContain('обязательные доплаты уточнит менеджер');
+    });
+
+    it('says it of a trip over the New Year with nothing found', () => {
+      const found = partial({
+        status: 'unknown',
+        total: 1_865.66,
+        required: [],
+        dinner: 'unknown',
+      });
+      expect(text(found)).toContain('обязательные доплаты уточнит менеджер');
+    });
+
+    it('says nothing of an ordinary tour whose supplier was late', () => {
+      const late = partial({ status: 'unknown', total: 1_865.66, required: [], dinner: null });
+      expect(text(late)).not.toContain('уточнит менеджер');
+    });
+
+    it('says nothing when every room answered', () => {
+      expect(text(charges(1_865.66))).not.toContain('уточнит менеджер');
+    });
+  });
 });

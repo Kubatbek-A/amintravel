@@ -4,6 +4,7 @@ import {
   TEST_CHAT_TEXT_MAX,
   TestChatStartedSchema,
   TestChatTurnSchema,
+  TEST_CHAT_WAIT_MS,
 } from '@amin/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { eq, inArray } from 'drizzle-orm';
@@ -192,7 +193,7 @@ describe('the test chat of the «AI» section (API)', () => {
     // A turn left `queued` by a worker killed under it: read as a failure, and not in the way.
     const stale = await inserted({
       status: 'queued',
-      createdAt: new Date(Date.now() - 6 * 60_000),
+      createdAt: new Date(Date.now() - TEST_CHAT_WAIT_MS - 60_000),
     });
     expect(TestChatTurnSchema.parse((await get(stale)).json())).toMatchObject({
       status: 'failed',

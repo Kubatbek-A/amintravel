@@ -42,6 +42,17 @@ const ROOMS: OfferCharges = {
 const OFFER = { price: 3_437.68, currency: 'EUR', fxRate: 100, raw: {} };
 
 describe('the charges as the model reads them (stage 10, part 41)', () => {
+  it('gives the status unknown, and the context a word, when not every room answered', () => {
+    const partial: OfferCharges = {
+      ...ROOMS,
+      complete: false,
+      required: [{ ...gala([200, 0]), rooms: [200, null] }],
+    };
+    expect(chargesForAi(OFFER, partial)['required_extras_status']).toBe('unknown');
+    expect(chargesForContext(partial)).toContain('доплаты уточнит менеджер');
+    expect(chargesForContext(ROOMS)).not.toContain('не ответил');
+  });
+
   it('gives the total as the price, the tour apart, the dinner by room, the optional ones with the total with them', () => {
     expect(chargesForAi(OFFER, ROOMS)).toEqual({
       price: '3 788 EUR',
@@ -182,7 +193,7 @@ describe('the charges as the model reads them (stage 10, part 41)', () => {
   it('tells the manager of the draft of the supplier: its price, or why the total is of the search', () => {
     const base = { currency: 'USD', listTotal: 2_402.3 };
     expect(finalPriceNote({ ...base, total: 2_401.87, source: 'calc' })).toBe(
-      'Расчёт поставщика: 2 402 USD (2401.87), итог списка 2 402 USD',
+      'Расчёт поставщика: 2 402 USD, итог списка 2 402 USD',
     );
     expect(finalPriceNote({ ...base, total: 2_402.3, source: 'sum', reason: 'failed' })).toBe(
       'Расчёт поставщика не получен: итог по цене поиска и обязательным доплатам',

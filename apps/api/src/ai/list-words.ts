@@ -109,6 +109,8 @@ export interface ListWords {
   chargesIncluded(parts: readonly ChargeWords[]): string;
   /** «сверх этой цены: … - 219 USD; сумму в валюте тура уточнит менеджер» (another currency). */
   chargesApart(parts: readonly ChargeWords[]): string;
+  /** «обязательные доплаты уточнит менеджер»: not every room answered (stage 10, part 41). */
+  chargesUnknown: string;
 }
 
 const capitalize = (text: string): string =>
@@ -260,4 +262,5 @@ export const KY_LIST_WORDS: ListWords = {
   },
   chargesApart: (parts) =>
     `бул баадан тышкары: ${parts.map((part) => chargeText(part, KY_DINNER)).join('; ')}; тур валютасындагы сумманы менеджер тактайт`,
+  chargesUnknown: 'милдеттүү кошумча төлөмдөрдү менеджер тактайт',
 };

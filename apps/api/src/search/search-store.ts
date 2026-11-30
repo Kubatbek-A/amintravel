@@ -435,7 +435,15 @@ export class SearchStore {
       await this.db
         .update(offers)
         .set({ raw: sql`${offers.raw} || ${JSON.stringify({ [CHARGES_RAW_KEY]: one })}::jsonb` })
-        .where(eq(offers.id, id));
+        .where(
+          and(
+            eq(offers.id, id),
+            // A worse answer (not every room) never replaces a complete one kept before.
+            one.complete
+              ? sql`true`
+              : sql`coalesce((${offers.raw}->${CHARGES_RAW_KEY}->>'complete')::boolean, false) = false`,
+          ),
+        );
     }
   }
 

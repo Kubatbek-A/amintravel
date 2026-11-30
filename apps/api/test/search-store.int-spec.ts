@@ -256,6 +256,29 @@ describe('SearchStore', () => {
     });
   });
 
+  it('does not replace charges of every room by those of some of them', async () => {
+    const search = await save();
+    const [first] = await store.page(search.id, 1, 1);
+    const whole: OfferCharges = {
+      status: 'none',
+      complete: true,
+      tour: 1001,
+      currency: 'USD',
+      total: 1001,
+      required: [],
+      otherCurrency: [],
+      optional: [],
+      dinner: null,
+    };
+    const part: OfferCharges = { ...whole, status: 'unknown', complete: false };
+
+    await store.keepCharges(new Map([[first!.id, part]]));
+    expect((await store.findOffer(first!.id))?.raw).toMatchObject({ aminCharges: part });
+    await store.keepCharges(new Map([[first!.id, whole]]));
+    await store.keepCharges(new Map([[first!.id, part]]));
+    expect((await store.findOffer(first!.id))?.raw).toMatchObject({ aminCharges: whole });
+  });
+
   it('stores nothing of a search when one of its offers is refused', async () => {
     const queryHash = freshHash();
 

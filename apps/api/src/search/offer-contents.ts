@@ -75,7 +75,7 @@ export const LIST_PACKAGES_MAX = 8;
  */
 export const LIST_EXTRAS_WAIT_MS = 6_000;
 /** The variants of a list whose extras are asked at most (a list of the variants of a hotel is longer). */
-export const LIST_CHARGES_MAX = 12;
+export const LIST_CHARGES_MAX = 20;
 
 /** What of an offer the contents need. */
 export type ContentsOffer = Pick<
@@ -335,6 +335,8 @@ export class OfferContents {
   readonly #extrasFailed = new Map<string, number>();
   /** Requests of extras under way, by extrasKeyOf. */
   readonly #extrasLoading = new Map<string, Promise<PaidExtra[] | null>>();
+  /** Until when a request under way is not waited for again (it was late once), by extrasKeyOf. */
+  readonly #extrasLate = new Map<string, number>();
 
   constructor(
     @Inject(SuppliersService)
@@ -516,14 +518,23 @@ export class OfferContents {
     if (kept !== undefined && kept.until > now) return kept.value;
     const failedUntil = this.#extrasFailed.get(key);
     if (failedUntil !== undefined && failedUntil > now) return null;
+    // A request under way that was late once is not waited for again (the next list of the same
+    // lead would wait twice).
+    const lateUntil = this.#extrasLate.get(key);
+    if (this.#extrasLoading.has(key) && lateUntil !== undefined && lateUntil > now) return null;
     let loading = this.#extrasLoading.get(key);
     if (loading === undefined) {
       loading = this.#askExtras(key, offer).finally(() => {
         this.#extrasLoading.delete(key);
+        this.#extrasLate.delete(key);
       });
       this.#extrasLoading.set(key, loading);
     }
-    return within(loading, waitMs, null);
+    const LATE = Symbol('late');
+    const got = await within<PaidExtra[] | null | typeof LATE>(loading, waitMs, LATE);
+    if (got !== LATE) return got;
+    this.#extrasLate.set(key, Date.now() + LIST_EXTRAS_WAIT_MS);
+    return null;
   }
 
   /** Asks the supplier the extras alone and keeps them by `key`; never throws (a failure is null). */

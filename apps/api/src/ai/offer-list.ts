@@ -1118,6 +1118,7 @@ const RU_LIST_WORDS: ListWords = {
   },
   chargesApart: (parts) =>
     `сверх этой цены: ${parts.map((part) => chargeText(part, RU_DINNER)).join('; ')}; сумму в валюте тура уточнит менеджер`,
+  chargesUnknown: 'обязательные доплаты уточнит менеджер',
 };
 
 /** The words of a list in `language`: Kyrgyz, else Russian (none, or a language not known). */

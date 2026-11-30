@@ -95,7 +95,7 @@ export function chargesForAi(
               }),
         }
       : {}),
-    required_extras_status: charges.status,
+    required_extras_status: charges.complete ? charges.status : 'unknown',
     ...(added ? { required_extras: charges.required.map(chargeForAi) } : {}),
     ...(charges.otherCurrency.length === 0
       ? {}
@@ -163,7 +163,7 @@ export function finalForAi(
  */
 export function finalPriceNote(final: FinalPrice): string | undefined {
   if (final.source === 'calc') {
-    return `Расчёт поставщика: ${formatMoney(final.total, final.currency)} (${final.total}), итог списка ${formatMoney(final.listTotal, final.currency)}`;
+    return `Расчёт поставщика: ${formatMoney(final.total, final.currency)}, итог списка ${formatMoney(final.listTotal, final.currency)}`;
   }
   if (final.reason === undefined || final.reason === 'disabled') return undefined;
   return `${FINAL_REASONS[final.reason]}: итог по цене поиска и обязательным доплатам`;
@@ -195,6 +195,9 @@ export function chargesForContext(charges: OfferCharges | undefined): string {
     parts.push('обязательных доплат нет');
   } else if (charges.status === 'unknown') {
     parts.push('об обязательных доплатах туроператор не ответил');
+  }
+  if (charges.required.length > 0 && !charges.complete) {
+    parts.push('по части номеров туроператор не ответил - доплаты уточнит менеджер');
   }
   if (charges.otherCurrency.length > 0) {
     parts.push(`сверх цены в другой валюте: ${text(charges.otherCurrency)}`);
@@ -249,7 +252,7 @@ export function chargesNote(charges: OfferCharges, tourPrice: number, currency: 
 /** The lines under a price: the required extras in it, those of another currency apart. */
 export function chargeLines(
   charges: OfferCharges | undefined,
-  words: Pick<ListWords, 'chargesIncluded' | 'chargesApart'>,
+  words: Pick<ListWords, 'chargesIncluded' | 'chargesApart' | 'chargesUnknown'>,
   rooms = 1,
 ): string[] {
   if (charges === undefined) return [];
@@ -257,5 +260,11 @@ export function chargeLines(
   return [
     ...(charges.required.length === 0 ? [] : [words.chargesIncluded(of(charges.required))]),
     ...(charges.otherCurrency.length === 0 ? [] : [words.chargesApart(of(charges.otherCurrency))]),
+    // Not every room answered: a line only when it is not the plain tour (an extra already found,
+    // or a trip over the New Year); else a delay of the supplier would change every list.
+    ...(!charges.complete &&
+    (charges.required.length > 0 || charges.otherCurrency.length > 0 || charges.dinner !== null)
+      ? [words.chargesUnknown]
+      : []),
   ];
 }

@@ -176,10 +176,17 @@ describe('the total of an offer with its required extras (stage 10, part 41)', (
       'Праздничный ужин: New Year Gala Dinner',
       'New Year Dinner',
       'Новогодний ужин',
+      'NEW YEAR GALA DINNER',
     ]) {
       expect([name, isDinner(name)]).toEqual([name, true]);
     }
-    for (const name of ['Питание: Buffet dinner (once per stay)', 'Трансфер: Group', 'Экскурсии']) {
+    for (const name of [
+      'Питание: Buffet dinner (once per stay)',
+      'Трансфер: Group',
+      'Экскурсии',
+      'Galaxy Hotel',
+      'Galata',
+    ]) {
       expect([name, isDinner(name)]).toEqual([name, false]);
     }
   });

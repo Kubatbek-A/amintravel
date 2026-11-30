@@ -1,5 +1,7 @@
 import { type SearchQuery, type SettingKey, settingDefinition } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
+import type { OfferCharges } from '../search/offer-charges.js';
+import type { OfferContents } from '../search/offer-contents.js';
 import type { StoredOffer } from '../search/search-store.js';
 import { toOfferSummary } from '../search/search-store.js';
 import type { AgencyHotel, AiSearchResults } from '../search/search.service.js';
@@ -82,7 +84,7 @@ const OFFERS: Record<string, StoredOffer[]> = {
   pair: HOTELS.map((hotel, at) => stored('pair', hotel, 2_000 + at * 100, 1)),
 };
 
-function world() {
+function world(contents?: Pick<OfferContents, 'chargesFor' | 'forOffer'>) {
   const youngest: (number | null)[] = [];
   let listed: StoredOffer[] = [];
   let numbered: readonly string[] = [];
@@ -135,6 +137,14 @@ function world() {
     settings,
     { create: unused },
     { active: () => Promise.resolve(new Map()) },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    contents,
   );
   return { tools, youngest };
 }
@@ -191,6 +201,34 @@ describe('the agency’s hotels in the list of several rooms (stage 10, part 40)
     expect(result.list?.text).toContain('Wyndham Grand');
     // The youngest child of the company, for the hotels for adults only.
     expect(youngest).toEqual([5, 5]);
+  });
+
+  it('names the cheapest by the total with the required extras: the first of the list', async () => {
+    const dear: OfferCharges = {
+      status: 'found',
+      complete: true,
+      tour: 5_000,
+      currency: 'USD',
+      total: 9_000,
+      required: [],
+      otherCurrency: [],
+      optional: [],
+      dinner: null,
+    };
+    const { tools } = world({
+      forOffer: unused,
+      // The cheapest by the price of the tour is the dearest with its extras.
+      chargesFor: (offers) =>
+        Promise.resolve(
+          new Map(offers.filter((one) => one.id.includes('Cheap')).map((one) => [one.id, dear])),
+        ),
+    });
+
+    const result = await tools.call('search_tours', JSON.stringify(SEARCH), context);
+
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers[0]).toMatchObject({ hotel: 'Two', why: 'cheapest' });
+    expect(offers.find((one) => one['hotel'] === 'Cheap')?.['why']).toBe('more');
   });
 
   it('gives the agency’s hotels no places of their own when «cheaper» is asked', async () => {

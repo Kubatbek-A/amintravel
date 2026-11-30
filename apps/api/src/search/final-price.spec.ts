@@ -125,6 +125,22 @@ describe('the final price of an offer by the price of a draft of a claim (stage 
     });
   });
 
+  it('remembers why a draft was not taken, as it does the price: no second request', async () => {
+    const gds = serviceWith(() => Promise.resolve(priced(1_151.66, 'EUR', true)));
+    const gdsOffer = offerOf(2, { currency: 'EUR', raw: { currencyId: '3' } });
+    const gdsList = { ...LIST, currency: 'EUR', total: 2_065.66 };
+    await gds.service.forOffer(gdsOffer, gdsList);
+    expect(await gds.service.forOffer(gdsOffer, gdsList)).toMatchObject({ reason: 'gds' });
+    expect(gds.asked).toHaveLength(1);
+
+    const other = serviceWith(() => Promise.resolve(priced(1_263.11, 'EUR')));
+    await other.service.forOffer(offerOf(3), LIST);
+    expect(await other.service.forOffer(offerOf(3), LIST)).toMatchObject({
+      reason: 'other_currency',
+    });
+    expect(other.asked).toHaveLength(1);
+  });
+
   it('tells a supplier whose API has no booking, and a failure', async () => {
     const off = serviceWith(() => Promise.resolve({ status: 'off' }));
     expect(await off.service.forOffer(offerOf(4), LIST)).toMatchObject({

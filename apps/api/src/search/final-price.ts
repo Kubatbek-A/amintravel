@@ -68,7 +68,7 @@ export const NO_FINAL_PRICE: Pick<OfferFinalPrice, 'forOffer'> = {
 @Injectable()
 export class OfferFinalPrice {
   /** The drafts of the prices, by the supplier, the id of the price and its currency. */
-  readonly #kept = new Map<string, { until: number; value: number }>();
+  readonly #kept = new Map<string, { until: number; value: RoomDraft }>();
 
   constructor(
     @Inject(SuppliersService)
@@ -120,7 +120,7 @@ export class OfferFinalPrice {
     if (currencyId === undefined) return { reason: 'other_currency' };
     const key = JSON.stringify([room.supplierId, room.externalOfferId, currencyId]);
     const kept = this.#kept.get(key);
-    if (kept !== undefined && kept.until > Date.now()) return { price: kept.value };
+    if (kept !== undefined && kept.until > Date.now()) return kept.value;
     const late = new AbortController();
     const timer = setTimeout(() => {
       late.abort(new Error('the draft was not priced in time'));
@@ -136,10 +136,13 @@ export class OfferFinalPrice {
         { signal: late.signal },
       );
       if (said.status === 'off') return { reason: 'off' };
-      if (said.gdsFlight) return { reason: 'gds' };
-      if (said.currency !== room.currency.trim().toUpperCase()) return { reason: 'other_currency' };
-      this.#keep(key, said.price);
-      return { price: said.price };
+      // What the supplier said is kept, a price or why there is none (a scheduled flight, another
+      // currency); a failure and «off» are not.
+      if (said.gdsFlight) return this.#keep(key, { reason: 'gds' });
+      if (said.currency !== room.currency.trim().toUpperCase()) {
+        return this.#keep(key, { reason: 'other_currency' });
+      }
+      return this.#keep(key, { price: said.price });
     } catch (error) {
       this.logger.warn(
         {
@@ -158,12 +161,13 @@ export class OfferFinalPrice {
     }
   }
 
-  #keep(key: string, price: number): void {
+  #keep(key: string, draft: RoomDraft): RoomDraft {
     this.#kept.delete(key);
     if (this.#kept.size >= FINAL_PRICES_KEPT) {
       const [oldest] = this.#kept.keys();
       if (oldest !== undefined) this.#kept.delete(oldest);
     }
-    this.#kept.set(key, { until: Date.now() + FINAL_PRICE_TTL_MS, value: price });
+    this.#kept.set(key, { until: Date.now() + FINAL_PRICE_TTL_MS, value: draft });
+    return draft;
   }
 }

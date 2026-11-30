@@ -172,6 +172,21 @@ describe('the required extras of each variant before the list (stage 10, part 41
     expect(asked).toHaveLength(1);
   });
 
+  it('does not wait again for a request that was late once (the second list is not slowed)', async () => {
+    vi.useFakeTimers();
+    const { service, asked } = serviceWith({ extras: () => new Promise(() => undefined) });
+
+    const first = service.chargesFor([ROOM_ONE], LIST_EXTRAS_WAIT_MS);
+    await vi.advanceTimersByTimeAsync(LIST_EXTRAS_WAIT_MS);
+    expect((await first).get(ROOM_ONE.id)?.complete).toBe(false);
+
+    // No timer is advanced: the second read must not wait at all.
+    expect(
+      (await service.chargesFor([ROOM_ONE], LIST_EXTRAS_WAIT_MS)).get(ROOM_ONE.id)?.complete,
+    ).toBe(false);
+    expect(asked).toHaveLength(1);
+  });
+
   it('does not ask again for a minute after a failure', async () => {
     const { service, asked } = serviceWith({ extras: () => Promise.resolve(null) });
 

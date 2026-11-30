@@ -66,7 +66,8 @@ export const OfferChargesSchema = z.object({
 export type OfferCharges = z.infer<typeof OfferChargesSchema>;
 
 /** The words of a New Year dinner, in the names of the suppliers (Kompas, Crystal Bay, 2026-12-01). */
-const DINNER_WORDS = /gala|гала|new\s*year|новогод|праздничн\S*\s+ужин|christmas|рождеств/iu;
+const DINNER_WORDS =
+  /(?<!\p{L})(?:gala|new\s*year)(?!\p{L})|гала[\s-]*(?:ужин|вечер)|новогодн|праздничн\S*\s+ужин/iu;
 
 /** Whether a name of an extra or of a line of the package is of a New Year dinner. */
 export const isDinner = (name: string): boolean => DINNER_WORDS.test(name);
