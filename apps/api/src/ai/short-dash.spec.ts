@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { AI_RULES } from './ai-context.js';
 import { HOTEL_ON_REQUEST } from './ai-format.js';
 import { HANDOFF_FALLBACK_TEXT } from './ai-replies.js';
-import { allIncludeLine, includesLine } from './list-includes.js';
+import { INCLUDED_HEAD, includedPoints, includesLine } from './list-includes.js';
 import { nightsWords, ON_REQUEST_ALL_LINE, ON_REQUEST_LINE } from './offer-list.js';
 
 /*
@@ -21,7 +21,8 @@ describe('the texts the code writes to the customer (stage 10, part 25)', () => 
       ON_REQUEST_LINE,
       ON_REQUEST_ALL_LINE,
       includesLine(['перелёт', 'групповой трансфер', 'страховка', 'экскурсия', 'проживание']),
-      allIncludeLine(['перелёт', 'проживание']),
+      INCLUDED_HEAD,
+      ...includedPoints(['перелёт', 'групповой трансфер', 'проживание'], 'Air Astana', (w) => w),
       nightsWords(8, 7),
     ]) {
       expect([text, LONG_DASH.test(text)]).toEqual([text, false]);

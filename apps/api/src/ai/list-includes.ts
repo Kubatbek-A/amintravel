@@ -4,7 +4,9 @@ import type { PackageItem } from '@amin/contracts';
  * What a tour includes, as the list of the customer says it (stage 10, part 32a: the owner,
  * 2026-11-25 — «отправлять только корректные данные»): the words of the kinds of the lines of the
  * supplier's package of the offer (`SearchTour_PACKET`), never a text of the settings. The tour
- * code and the other lines of the supplier's service are not told.
+ * code and the other lines of the supplier's service are not told. Stage 10, part 39 (the agency's
+ * manager, 30.11 — «это тоже уберите … Вы же и так пишете что входит в стоимость», with the sample
+ * of the managers): what every variant includes is a block of points in the head of the list.
  */
 
 /** The transfer of the package in words: its kind by the supplier's words. */
@@ -39,11 +41,48 @@ export function includesWords(
 export const includesLine = (words: readonly string[]): string => `✅ входит: ${words.join(', ')}`;
 
 /**
- * «✅ Во все варианты входит: …»: the line of the head of a list whose variants all include the
- * same, after its airline (stage 10, part 33; it was under the list).
+ * The head of the block of what every variant includes (stage 10, part 39): «В стоимость входит:»,
+ * then a point a line (includedPoints), the meal, the nights, the party and the prices after it.
  */
-export const allIncludeLine = (words: readonly string[]): string =>
-  `✅ Во все варианты входит: ${words.join(', ')}`;
+export const INCLUDED_HEAD = 'В стоимость входит:';
+
+/**
+ * The marks and the order of the points of the block by the word of includesWords — the flight,
+ * the stay, the transfer, the insurance, the excursion, as the managers' sample has them; a word not
+ * here (a service of the package a later part adds to includesWords) comes after them, «➕».
+ */
+const POINTS: readonly { of: (word: string) => boolean; mark: string }[] = [
+  { of: (word) => word === 'перелёт', mark: '✈️' },
+  { of: (word) => word === 'проживание', mark: '🏨' },
+  { of: (word) => word.endsWith('трансфер'), mark: '🚗' },
+  { of: (word) => word === 'страховка', mark: '➕' },
+  { of: (word) => word === 'экскурсия', mark: '🗺️' },
+];
+const OTHER_MARK = '➕';
+
+/**
+ * The points of the block (stage 10, part 39): `words` of includesWords in the order of POINTS,
+ * each «mark words» in the words of the list (`say`); the flight with `flight` — the airline and the
+ * class of every variant, '' when not known; no flight among them and the airline known — its line
+ * first, as the head had it.
+ */
+export function includedPoints(
+  words: readonly string[],
+  flight: string,
+  say: (word: string) => string,
+): string[] {
+  const rank = (word: string) => {
+    const at = POINTS.findIndex((point) => point.of(word));
+    return at === -1 ? POINTS.length : at;
+  };
+  const points = [...words]
+    .sort((a, b) => rank(a) - rank(b))
+    .map((word) => {
+      const mark = POINTS[rank(word)]?.mark ?? OTHER_MARK;
+      return `${mark} ${word === 'перелёт' && flight !== '' ? `${say(word)} ${flight}` : say(word)}`;
+    });
+  return words.includes('перелёт') || flight === '' ? points : [`✈️ ${flight}`, ...points];
+}
 
 /**
  * The words every one of `ids` has, the same; undefined — no ids, one has none, or they differ: then

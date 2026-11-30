@@ -332,7 +332,9 @@ describe('the list in Kyrgyz (stage 10, part 37b)', () => {
     expect(all).toContain(
       `${KY_PRICE_LINE}\n🏨 отелдер запрос боюнча - орун барын менеджер тактап берет\n`,
     );
-    expect(all).toContain('\n✅ Бардык варианттардын баасына кирет: авиабилет\n');
+    // Stage 10, part 39: the block «Баасына кирет:», a point a line.
+    expect(all).toContain('\nБаасына кирет:\n✈️ авиабилет');
+    expect(all).not.toContain('Бардык варианттардын');
   });
 
   it('writes the line of a family’s choice in Kyrgyz: the room, a bed of each child, the cheaper variant', () => {
@@ -494,7 +496,7 @@ describe('the list in Kyrgyz (stage 10, part 37b)', () => {
 
     expect(list.text).toBe(
       [
-        'Пхукет, Алматыдан учуу, 2 чоң киши, 3 бала (3, 5 жана 11 жаш)\n✈️ Air Astana, эконом\n✅ Бардык варианттардын баасына кирет: авиабилет, топтук трансфер',
+        'Пхукет, Алматыдан учуу, 2 чоң киши, 3 бала (3, 5 жана 11 жаш)\nБаасына кирет:\n✈️ авиабилет Air Astana, эконом\n🚗 топтук трансфер',
         [
           '№1 Ramada Phuket Deevana 4★',
           '📍 Пхукет',

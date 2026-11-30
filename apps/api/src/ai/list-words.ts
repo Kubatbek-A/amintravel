@@ -44,6 +44,11 @@ export interface ListWords {
   fromAlone(departure: string): string;
   /** The dates of the departures of a list whose offers differ in them: «Вылет с … по …». */
   departuresBetween(first: string, last: string): string;
+  /**
+   * The one date of the departure of a list whose offers differ in the nights or the return (stage
+   * 10, part 39 — not «Вылет с 09.02.2027 по 09.02.2027»): «Вылет 09.02.2027».
+   */
+  departureOn(day: string): string;
   /** A meal of the supplier in words: «питание на базе завтрака». */
   meal(meal: string, meals: ReadonlyMap<string, string>): string;
   /** The meal of the head of a list whose offers have different meals. */
@@ -74,8 +79,10 @@ export interface ListWords {
   flightTime(time: string): string;
   /** «✅ входит: перелёт, проживание» under an offer (the words of includesWords). */
   includes(words: readonly string[]): string;
-  /** «✅ Во все варианты входит: …» of the head. */
-  allIncludes(words: readonly string[]): string;
+  /** «В стоимость входит:» — the head of the block of what every variant includes (part 39). */
+  includedHead: string;
+  /** A word of includesWords as a point of that block: «перелёт» — «авиаперелёт». */
+  included: (word: string) => string;
   /** A room of a variant of several rooms of Instagram: «2 взр. + 1 реб.». */
   partyShort(adults: number, children: number): string;
   /** The room of a block of Instagram: «номер Deluxe». */
@@ -195,6 +202,7 @@ export const KY_LIST_WORDS: ListWords = {
   placeFrom: (place, departure) => [place, departure].filter((part) => part !== null).join(', '),
   fromAlone: capitalize,
   departuresBetween: (first, last) => `Учуу күндөрү: ${first} - ${last}`,
+  departureOn: (day) => `Учуу күнү: ${day}`,
   meal: (meal) => kyMeal(meal),
   mealsDiffer: '🍽️ тамак - ар бир варианттын өз сабында',
   tourNights: kyTourNights,
@@ -210,7 +218,8 @@ export const KY_LIST_WORDS: ListWords = {
   flightAt: (day, time) => `учуу ${day}, саат ${time}`,
   flightTime: (time) => `учуу ${time}`,
   includes: (words) => `✅ баасына кирет: ${kyIncludes(words)}`,
-  allIncludes: (words) => `✅ Бардык варианттардын баасына кирет: ${kyIncludes(words)}`,
+  includedHead: 'Баасына кирет:',
+  included: (word) => KY_INCLUDES.get(word) ?? word,
   partyShort: (adults, children) =>
     `${adults} чоң киши${children === 0 ? '' : ` + ${children} бала`}`,
   room: (room) => `номер ${room}`,
