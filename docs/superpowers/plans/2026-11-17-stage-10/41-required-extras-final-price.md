@@ -1419,3 +1419,428 @@ Expected: `eslint-ok`; prettier — чисто.
 
 ---
 
+### Task 2: Итог с обязательными доплатами по номерам — чистые функции `search/offer-charges.ts`
+
+**Files:**
+- Create: `apps/api/src/search/offer-charges.ts`, `apps/api/src/search/offer-charges.spec.ts`
+
+- [ ] **Step 1: Тесты**
+
+Создайте `apps/api/src/search/offer-charges.spec.ts`:
+
+```ts
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { readExtras, readPackage } from '../suppliers/samo/samo-offer-contents.js';
+import type { SupplierExtra } from '../suppliers/travel-supplier.js';
+import { CHARGES_RAW_KEY, isDinner, offerCharges, storedCharges } from './offer-charges.js';
+
+/** The answers of the probe of 2026-12-01 (`apps/api/test/fixtures/samo/charges`, see its README). */
+const DIR = path.resolve(import.meta.dirname, '../../test/fixtures/samo/charges');
+const NOT_SECRET = (): boolean => false;
+const answer = (file: string, action: string): unknown =>
+  (JSON.parse(readFileSync(path.join(DIR, file), 'utf8')) as Record<string, unknown>)[action];
+const extras = (tour: string, currency = ''): SupplierExtra[] =>
+  readExtras(
+    answer(
+      `${tour}.SearchTour_ADDITIONAL_SERVICES${currency}.json`,
+      'SearchTour_ADDITIONAL_SERVICES',
+    ),
+    NOT_SECRET,
+  )!;
+const packageOf = (tour: string) =>
+  readPackage(answer(`${tour}.SearchTour_PACKET.json`, 'SearchTour_PACKET'), NOT_SECRET);
+const GALA = 'TR: NEW YEAR GALA DINNER';
+
+describe('the total of an offer with its required extras (stage 10, part 41)', () => {
+  it('adds the gala dinner of each room: Innvista, two rooms, 200 + 150 EUR (the task of 30.11)', () => {
+    const charges = offerCharges({
+      price: 3437.68,
+      currency: 'EUR',
+      rooms: [extras('kompas.ny-belek-innvista'), extras('kompas.ny-belek-innvista-child')],
+      items: packageOf('kompas.ny-belek-innvista'),
+      overNewYear: true,
+    });
+
+    expect(charges).toEqual({
+      status: 'found',
+      complete: true,
+      tour: 3437.68,
+      currency: 'EUR',
+      total: 3787.68,
+      required: [
+        {
+          name: GALA,
+          date: '2026-12-31',
+          amount: 350,
+          currency: 'EUR',
+          rooms: [200, 150],
+          dinner: true,
+        },
+      ],
+      otherCurrency: [],
+      optional: [],
+      dinner: 'required',
+    });
+  });
+
+  it('adds the gala dinner of one room: 1 865,66 + 200 = 2 065,66 EUR', () => {
+    const charges = offerCharges({
+      price: 1865.66,
+      currency: 'EUR',
+      rooms: [extras('kompas.ny-belek-innvista')],
+      items: null,
+      overNewYear: true,
+    });
+    expect(charges.total).toBe(2065.66);
+    expect(charges.required.map((one) => one.rooms)).toEqual([[200]]);
+  });
+
+  it('keeps a required extra of another currency apart: not added to the price', () => {
+    const charges = offerCharges({
+      price: 1865.66,
+      currency: 'EUR',
+      rooms: [extras('kompas.ny-belek-innvista', '.usd')],
+      items: null,
+      overNewYear: true,
+    });
+    expect(charges).toMatchObject({
+      status: 'found',
+      total: 1865.66,
+      required: [],
+      dinner: 'required',
+    });
+    expect(charges.otherCurrency).toEqual([
+      { name: GALA, date: '2026-12-31', amount: 219, currency: 'USD', rooms: [219], dinner: true },
+    ]);
+  });
+
+  it('adds a second required extra (Buffet dinner) and keeps the optional ones apart', () => {
+    const charges = offerCharges({
+      price: 3100,
+      currency: 'USD',
+      rooms: [extras('kompas.china-buffet')],
+      items: null,
+      overNewYear: false,
+    });
+    expect(charges.total).toBe(3235);
+    expect(charges.required.map((one) => [one.name, one.amount, one.dinner])).toEqual([
+      ['CN: Питание: Buffet dinner (once per stay)', 135, false],
+    ]);
+    expect(charges.optional.map((one) => [one.name, one.amount])).toEqual([
+      ['CN: Ind: A/P Sanya - Hotel', 60],
+    ]);
+    // Not over the New Year: nothing is said of a dinner.
+    expect(charges.dinner).toBeNull();
+  });
+
+  it('adds the dinner rounded as SAMO gives it: 2 223,30 + 179 (the draft prices 178,57)', () => {
+    const charges = offerCharges({
+      price: 2223.3,
+      currency: 'USD',
+      rooms: [extras('kompas.ny-phuket-aochalong')],
+      items: null,
+      overNewYear: true,
+    });
+    expect(charges.total).toBe(2402.3);
+    expect(charges.optional.map((one) => one.amount)).toEqual([409, 52, 52]);
+  });
+
+  it('tells the dinner of Crystal Bay included by its line of the package, no extra', () => {
+    const charges = offerCharges({
+      price: 8529,
+      currency: 'USD',
+      rooms: [[]],
+      items: packageOf('crystalbay.ny-phuquoc'),
+      overNewYear: true,
+    });
+    expect(charges).toMatchObject({ status: 'none', total: 8529, dinner: 'included' });
+  });
+
+  it('says «none» for an empty list and an empty string, and a dinner not known over the New Year', () => {
+    for (const tour of ['kompas.ny-belek-bellis', 'kompas.ny-belek-spice']) {
+      expect(
+        offerCharges({
+          price: 2000,
+          currency: 'EUR',
+          rooms: [extras(tour)],
+          items: packageOf('kompas.ny-belek-innvista'),
+          overNewYear: true,
+        }),
+        tour,
+      ).toMatchObject({ status: 'none', complete: true, total: 2000, dinner: 'unknown' });
+    }
+  });
+
+  it('tells an optional gala dinner as optional, never added', () => {
+    const charges = offerCharges({
+      price: 2000,
+      currency: 'USD',
+      rooms: [extras('kompas.thai-optional-gala')],
+      items: null,
+      overNewYear: true,
+    });
+    expect(charges).toMatchObject({ status: 'none', total: 2000, dinner: 'optional' });
+    expect(charges.optional.map((one) => [one.amount, one.dinner])).toEqual([[150, true]]);
+  });
+
+  it('tells a room that did not answer: unknown alone, the known rooms added', () => {
+    expect(
+      offerCharges({ price: 2000, currency: 'EUR', rooms: [null], items: null, overNewYear: true }),
+    ).toMatchObject({ status: 'unknown', complete: false, total: 2000, dinner: 'unknown' });
+    const half = offerCharges({
+      price: 3437.68,
+      currency: 'EUR',
+      rooms: [extras('kompas.ny-belek-innvista'), null],
+      items: null,
+      overNewYear: true,
+    });
+    expect(half).toMatchObject({ status: 'found', complete: false, total: 3637.68 });
+    expect(half.required[0]?.rooms).toEqual([200, null]);
+  });
+
+  it('knows the words of a New Year dinner', () => {
+    for (const name of [
+      GALA,
+      'Gala Dinner: New Year Gala Dinner',
+      'Праздничный ужин: New Year Gala Dinner',
+      'New Year Dinner',
+      'Новогодний ужин',
+    ]) {
+      expect([name, isDinner(name)]).toEqual([name, true]);
+    }
+    for (const name of ['Питание: Buffet dinner (once per stay)', 'Трансфер: Group', 'Экскурсии']) {
+      expect([name, isDinner(name)]).toEqual([name, false]);
+    }
+  });
+
+  it('is kept with the offer and read back; anything else is none', () => {
+    const charges = offerCharges({
+      price: 1865.66,
+      currency: 'EUR',
+      rooms: [extras('kompas.ny-belek-innvista')],
+      items: null,
+      overNewYear: true,
+    });
+    expect(storedCharges({ tour: 'x', [CHARGES_RAW_KEY]: charges })).toEqual(charges);
+    expect(storedCharges({ [CHARGES_RAW_KEY]: { status: 'found' } })).toBeUndefined();
+    expect(storedCharges(null)).toBeUndefined();
+  });
+});
+```
+
+Применение: `node $T/apply-step.mjs $P 2 1 .`
+
+- [ ] **Step 2: Тесты падают**
+
+```bash
+pnpm exec vitest run apps/api/src/search/offer-charges.spec.ts 2>&1 | grep -E "Tests |FAIL|Error" | head -4
+```
+
+Expected: нет модуля `./offer-charges.js`.
+
+- [ ] **Step 3: Код**
+
+Создайте `apps/api/src/search/offer-charges.ts`:
+
+```ts
+import type { PackageItem } from '@amin/contracts';
+import * as z from 'zod';
+import { toCents } from '../money/money.js';
+
+/*
+ * The required extras of an offer and its total (stage 10, part 41 — the owner, 2026-12-01: «давать
+ * окончательные цены со всеми обяз. расходами»; the dialogue of 30.11: the gala dinner of Innvista
+ * told 200 EUR — of the first of two rooms, 350 EUR of both —, and the price of the list without
+ * it). What each room's offer of a variant says of its paid extras (SearchTour_ADDITIONAL_SERVICES:
+ * the price of an extra is of the party of the room asked), put together: the required ones in the
+ * currency of the price, by name and day, the sum of all rooms and each room's; the required ones
+ * of another currency apart (never added: there is no rate between them); the optional ones apart;
+ * the total — the price of the tour and the required ones. Pure functions.
+ */
+
+/** Where an offer keeps its charges, in its `raw` (as `aminRooms`; no supplier writes this key). */
+export const CHARGES_RAW_KEY = 'aminCharges';
+
+/**
+ * What the suppliers said of the required extras: `found` — some; `none` — every room answered and
+ * none is required; `unknown` — a room did not answer, and none is known.
+ */
+export const EXTRAS_STATUSES = ['found', 'none', 'unknown'] as const;
+export type ExtrasStatus = (typeof EXTRAS_STATUSES)[number];
+
+/**
+ * The New Year dinner of a trip over the night of the New Year: `required` — a required extra;
+ * `included` — a line of the package (Crystal Bay: «Gala Dinner: New Year Gala Dinner»);
+ * `optional` — an extra the customer may take; `unknown` — nothing said of it (the manager tells).
+ */
+export const DINNER_STATES = ['required', 'included', 'optional', 'unknown'] as const;
+export type DinnerState = (typeof DINNER_STATES)[number];
+
+const ChargeSchema = z.object({
+  /** As the supplier names it. */
+  name: z.string(),
+  /** Its day, ISO; null — not said. */
+  date: z.iso.date().nullable(),
+  /** For the whole party of the offer, every room, in `currency`. */
+  amount: z.number(),
+  currency: z.string(),
+  /** Of each room, in their order: 0 — the room has none of it; null — the room did not answer. */
+  rooms: z.array(z.number().nullable()),
+  /** A New Year dinner (isDinner). */
+  dinner: z.boolean(),
+});
+/** A paid extra of an offer, of all its rooms. */
+export type Charge = z.infer<typeof ChargeSchema>;
+
+export const OfferChargesSchema = z.object({
+  status: z.enum(EXTRAS_STATUSES),
+  /** Every room answered. */
+  complete: z.boolean(),
+  /** The price of the tour, of every room. */
+  tour: z.number(),
+  currency: z.string(),
+  /** The price of the tour and the required extras in its currency, to the cent. */
+  total: z.number(),
+  required: z.array(ChargeSchema),
+  /** Required, in another currency: told apart, not added. */
+  otherCurrency: z.array(ChargeSchema),
+  optional: z.array(ChargeSchema),
+  /** The New Year dinner; null — the trip is not over the New Year. */
+  dinner: z.enum(DINNER_STATES).nullable(),
+});
+export type OfferCharges = z.infer<typeof OfferChargesSchema>;
+
+/** The words of a New Year dinner, in the names of the suppliers (Kompas, Crystal Bay, 2026-12-01). */
+const DINNER_WORDS = /gala|гала|new\s*year|новогод|праздничн\S*\s+ужин|christmas|рождеств/iu;
+
+/** Whether a name of an extra or of a line of the package is of a New Year dinner. */
+export const isDinner = (name: string): boolean => DINNER_WORDS.test(name);
+
+/** A paid extra of a room as its offer's contents give it. */
+export interface RoomExtra {
+  name: string;
+  price: number;
+  currency: string;
+  required: boolean;
+  dateFrom?: string | null | undefined;
+}
+
+export interface ChargesInput {
+  /** The price of the tour, of every room, and its currency. */
+  price: number;
+  currency: string;
+  /** The extras of each room's offer, in the order of the rooms: null — not answered. */
+  rooms: readonly (readonly RoomExtra[] | null)[];
+  /** The lines of the package of the offer (of its first room); null — not known. */
+  items: readonly Pick<PackageItem, 'kind' | 'name'>[] | null;
+  /** The trip is over the night of the New Year (spansNewYear). */
+  overNewYear: boolean;
+}
+
+type ChargeKind = 'required' | 'otherCurrency' | 'optional';
+
+/** The required extras of an offer and its total, the optional ones, the New Year dinner. */
+export function offerCharges(input: ChargesInput): OfferCharges {
+  const currency = input.currency.trim().toUpperCase();
+  const charges = new Map<string, { kind: ChargeKind; charge: Charge }>();
+  input.rooms.forEach((extras, at) => {
+    for (const extra of extras ?? []) {
+      const own = extra.currency.trim().toUpperCase();
+      const kind: ChargeKind = !extra.required
+        ? 'optional'
+        : own === currency
+          ? 'required'
+          : 'otherCurrency';
+      const date = extra.dateFrom ?? null;
+      const key = JSON.stringify([kind, own, extra.name.trim().toLowerCase(), date]);
+      let got = charges.get(key);
+      if (got === undefined) {
+        got = {
+          kind,
+          charge: {
+            name: extra.name,
+            date,
+            amount: 0,
+            currency: own,
+            rooms: input.rooms.map((room) => (room === null ? null : 0)),
+            dinner: isDinner(extra.name),
+          },
+        };
+        charges.set(key, got);
+      }
+      got.charge.rooms[at] = toCents((got.charge.rooms[at] ?? 0) + extra.price);
+      got.charge.amount = toCents(got.charge.amount + extra.price);
+    }
+  });
+  const of = (kind: ChargeKind): Charge[] =>
+    [...charges.values()].filter((one) => one.kind === kind).map((one) => one.charge);
+  const required = of('required');
+  const otherCurrency = of('otherCurrency');
+  const optional = of('optional');
+  const complete = input.rooms.every((room) => room !== null);
+  const extra = required.reduce((sum, charge) => toCents(sum + charge.amount), 0);
+  return {
+    status: required.length + otherCurrency.length > 0 ? 'found' : complete ? 'none' : 'unknown',
+    complete,
+    tour: input.price,
+    currency,
+    total: toCents(input.price + extra),
+    required,
+    otherCurrency,
+    optional,
+    dinner: input.overNewYear
+      ? dinnerOf([...required, ...otherCurrency], optional, input.items)
+      : null,
+  };
+}
+
+/** The New Year dinner by the extras and the package: required, included, optional, else unknown. */
+function dinnerOf(
+  required: readonly Charge[],
+  optional: readonly Charge[],
+  items: ChargesInput['items'],
+): DinnerState {
+  if (required.some((charge) => charge.dinner)) return 'required';
+  const inPackage = (items ?? []).some(
+    (item) => item.kind !== 'flight' && item.kind !== 'hotel' && isDinner(item.name),
+  );
+  if (inPackage) return 'included';
+  return optional.some((charge) => charge.dinner) ? 'optional' : 'unknown';
+}
+
+/** The charges an offer keeps (`raw.aminCharges`); undefined — none, or of another form. */
+export function storedCharges(raw: unknown): OfferCharges | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const parsed = OfferChargesSchema.safeParse((raw as Record<string, unknown>)[CHARGES_RAW_KEY]);
+  return parsed.success ? parsed.data : undefined;
+}
+```
+
+Применение: `node $T/apply-step.mjs $P 2 3 .`
+
+- [ ] **Step 4: Тесты проходят, типы**
+
+```bash
+pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok
+pnpm exec vitest run apps/api/src/search/offer-charges.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4
+```
+
+Expected: `types-ok`; проходят.
+
+- [ ] **Step 5: Линтер, prettier, коммит**
+
+```bash
+pnpm exec eslint apps/api/src/search/offer-charges.ts apps/api/src/search/offer-charges.spec.ts && echo eslint-ok
+pnpm exec prettier --check apps/api/src/search/offer-charges.ts apps/api/src/search/offer-charges.spec.ts
+git add -A apps docs
+git commit -m "feat(search): the total of an offer with the required extras of each room, those of another currency and the optional ones apart, the New Year dinner required, included, optional or not known
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+Expected: `eslint-ok`; prettier — чисто.
+
+---
+
