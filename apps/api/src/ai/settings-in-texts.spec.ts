@@ -71,8 +71,9 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 34b: no rule of cheaper_date; part 34c: the airline and the charter are new conditions;
       // part 35a: no rating of the guests, the rule of a question of the rating;
       // part 35b: «откуда дешевле» — compare_departures, a search from another city when asked;
-      // part 37a: the handoff when asked, agreed, displeased or twice not helped, a note otherwise; a voice message unclear.
-    ).toBe('d1d311af059143a19a4395cae69efeaa160368370d3707578151f628b242e7d9');
+      // part 37a: the handoff when asked, agreed, displeased or twice not helped, a note otherwise; a voice message unclear;
+      // part 39: high_guest_score without a figure, no photos told unasked.
+    ).toBe('4eea7a6f6998d003e0eee21cfda5bb1f89694dc38ce065f9f89cabecbd4db351');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {

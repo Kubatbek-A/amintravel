@@ -835,7 +835,8 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
       (definition) => definition.name === 'search_tours',
     )!.description;
     expect(description).toContain('agency_pick — отель, который турфирма советует');
-    expect(description).toContain('сразу после готового пакета block_package');
+    // Stage 10, part 39 (the agency's manager, 30.11): the agency's hotel is the main advice.
+    expect(description).toContain('советуй его первым: главный совет — отель турфирмы');
     expect(description).toContain('agency_advice — справка турфирмы об отеле');
     expect(description).toContain(
       'слова «приоритетный», «список турфирмы», «справочник» клиенту не говори',
