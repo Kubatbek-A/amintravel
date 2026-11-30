@@ -138,6 +138,18 @@ export function readSamoError(action: string, body: unknown): SamoErrorReport | 
     const report = reportOf(underAction);
     if (report) return report;
   }
+  // No answer under the method, the supplier's words of why under `api` (stage 10, part 41 —
+  // Crystal Bay, 2026-12-01: `{"api":{"error":0,"action":"Booking_Init","message":"Module does not
+  // exist or is not enabled: Booking;"}}`): a failure in those words, not «the answer has no …».
+  const api = body['api'];
+  if (
+    underAction === undefined &&
+    isRecord(api) &&
+    typeof api['message'] === 'string' &&
+    api['message'].trim() !== ''
+  ) {
+    return { message: api['message'] };
+  }
   return reportOf(body);
 }
 

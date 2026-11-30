@@ -18,3 +18,5 @@ apps/api/test/fixtures/kompas/hotel-page.html
 apps/api/test/fixtures/samo/details/
 # The variants of hotels as the servers sent them, a row per line (stage 9, part 6)
 apps/api/test/fixtures/samo/variants/
+# The paid extras and the price of a draft of a claim as the probe of 2026-12-01 got them (stage 10, part 41)
+apps/api/test/fixtures/samo/charges/

@@ -326,10 +326,10 @@ describe('the flights of a live price (FreightMonitor_FREIGHTSBYPACKET, stage 9,
       const value = (part: string, action: string) =>
         (JSON.parse(answers[part]!.text) as Record<string, unknown>)[action];
       expect(readPackage(value('packet', 'SearchTour_PACKET'), NOT_SECRET), request).toBeNull();
-      expect(
-        readExtras(value('extras', 'SearchTour_ADDITIONAL_SERVICES'), NOT_SECRET),
-        request,
-      ).toBeNull();
+      // `""` is «no extras» (stage 10, part 41): an id of no tour answers so too, but the code
+      // never sends one; an error answer is not read.
+      const extras = value('extras', 'SearchTour_ADDITIONAL_SERVICES');
+      expect(readExtras(extras, NOT_SECRET), request).toEqual(extras === '' ? [] : null);
       expect(readFlights(value('freights', 'FreightMonitor_FREIGHTSBYPACKET')), request).toEqual({
         there: null,
         back: null,
@@ -410,7 +410,7 @@ describe('the paid extras of a live price (SearchTour_ADDITIONAL_SERVICES, stage
     expect(cairo('kompas.block-bishkek-sharm-child')).toBe(440);
   });
 
-  it('says nothing for no extras, and leaves out an extra without a price', () => {
+  it('says «none» for no extras ([] and ""), and leaves out an extra without a price (stage 10, part 41)', () => {
     for (const tour of [
       'crystalbay.almaty-phuquoc',
       'crystalbay.bishkek-phuquoc',
@@ -420,8 +420,11 @@ describe('the paid extras of a live price (SearchTour_ADDITIONAL_SERVICES, stage
       expect(
         readExtras(answer(tour, 'SearchTour_ADDITIONAL_SERVICES', '.usd'), NOT_SECRET),
         tour,
-      ).toBeNull();
+      ).toEqual([]);
     }
+    // An answer of another form is not read: nothing is known.
+    expect(readExtras({ error: 1 }, NOT_SECRET)).toBeNull();
+    expect(readExtras(null, NOT_SECRET)).toBeNull();
     expect(
       readExtras(
         [
@@ -440,6 +443,69 @@ describe('the paid extras of a live price (SearchTour_ADDITIONAL_SERVICES, stage
     ).toEqual([
       { group: 'Трансфер', name: 'VIP', title: 'VIP', price: 40, currency: 'USD', required: true },
     ]);
+  });
+});
+
+describe('the required extras of the New Year (stage 10, part 41: the probe of 2026-12-01)', () => {
+  const CHARGES = path.resolve(import.meta.dirname, '../../../test/fixtures/samo/charges');
+  const sample = (file: string): unknown =>
+    (JSON.parse(readFileSync(path.join(CHARGES, file), 'utf8')) as Record<string, unknown>)[
+      file.includes('PACKET') ? 'SearchTour_PACKET' : 'SearchTour_ADDITIONAL_SERVICES'
+    ];
+  const extras = (file: string) =>
+    readExtras(sample(`${file}.SearchTour_ADDITIONAL_SERVICES.json`), NOT_SECRET);
+
+  it('reads the gala dinner of Kompas for the party of each room: 200 EUR and 150 EUR', () => {
+    expect(extras('kompas.ny-belek-innvista')).toEqual([
+      {
+        group: 'Другое',
+        name: 'TR: NEW YEAR GALA DINNER',
+        title: 'TR: NEW YEAR GALA DINNER (INNVISTA HOTELS BELEK)',
+        price: 200,
+        currency: 'EUR',
+        required: true,
+        dateFrom: '2026-12-31',
+        dateTo: '2026-12-31',
+      },
+    ]);
+    expect(extras('kompas.ny-belek-innvista-child')?.map((one) => one.price)).toEqual([150]);
+  });
+
+  it('reads a second required extra and the optional ones apart', () => {
+    expect(
+      extras('kompas.china-buffet')?.map((one) => [one.name, one.price, one.required]),
+    ).toEqual([
+      ['CN: Питание: Buffet dinner (once per stay)', 135, true],
+      ['CN: Ind: A/P Sanya - Hotel', 60, false],
+    ]);
+    expect(extras('kompas.ny-phuket-aochalong')?.map((one) => [one.price, one.required])).toEqual([
+      [179, true],
+      [409, false],
+      [52, false],
+      [52, false],
+    ]);
+  });
+
+  it('reads an optional gala dinner as optional, and leaves out a line of the package (Packet 1)', () => {
+    expect(extras('kompas.thai-optional-gala')?.map((one) => [one.name, one.required])).toEqual([
+      ['TH: NEW YEAR GALA DINNER', false],
+    ]);
+  });
+
+  it('says «none» for an empty list and an empty string', () => {
+    expect(extras('kompas.ny-belek-bellis')).toEqual([]);
+    expect(extras('kompas.ny-belek-spice')).toEqual([]);
+  });
+
+  it('reads the gala dinner of Crystal Bay as a line of the package', () => {
+    const items = readPackage(sample('crystalbay.ny-phuquoc.SearchTour_PACKET.json'), NOT_SECRET);
+    expect(items?.find((item) => item.name.startsWith('Gala Dinner'))).toEqual({
+      kind: 'service',
+      name: 'Gala Dinner: New Year Gala Dinner',
+      stopped: false,
+      dateFrom: '2026-12-31',
+      dateTo: '2026-12-31',
+    });
   });
 });
 

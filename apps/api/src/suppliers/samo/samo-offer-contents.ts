@@ -344,6 +344,8 @@ function readExtra(
   reveals: (text: string) => boolean,
 ): SupplierExtra | undefined {
   if (!isRecord(value)) return undefined;
+  // A line of the package, in the price of the tour already (reference, section 15: `packet` 1).
+  if (flagOf(value['Packet'])) return undefined;
   const name = textOf(value['name']) ?? textOf(value['nameAlt']);
   const price = samoDecimal.safeParse(value['price']);
   const currency = textOf(value['currency'], 10);
@@ -375,13 +377,16 @@ function readExtra(
 
 /**
  * `SearchTour_ADDITIONAL_SERVICES`: the paid extras of every group (`[{id, name, services}]`), in
- * the supplier's order, CONTENTS_ROWS_MAX at most; null — none said (`[]` and `""` alike: the live
- * answers give `""` both for a tour without extras and for an id of no tour).
+ * the supplier's order, CONTENTS_ROWS_MAX at most. Stage 10, part 41 (the task of 30.11, point 6:
+ * «нет данных» and «доплат нет» were one): `[]` — the supplier said it has none (`[]` and `""`: so
+ * the live answers give a tour without extras — and an id of no tour, which the code never sends);
+ * null — an answer of another form, not read.
  */
 export function readExtras(
   value: unknown,
   reveals: (text: string) => boolean,
 ): SupplierExtra[] | null {
+  if (value === '') return [];
   const groups = rowsOf(value);
   if (groups === undefined) return null;
   const extras: SupplierExtra[] = [];
@@ -393,5 +398,5 @@ export function readExtras(
       if (extra !== undefined && extras.length < CONTENTS_ROWS_MAX) extras.push(extra);
     }
   }
-  return said(extras);
+  return extras;
 }

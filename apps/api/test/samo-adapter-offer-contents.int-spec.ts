@@ -127,7 +127,8 @@ describe('SamoAdapter: the package, the flights and the paid extras of an offer 
     expect(open.there).toBeNull();
     expect(open.thereOptions?.map((flight) => flight.number)).toEqual(['VSV 5316', 'VSV 5314']);
     expect(open.back?.map((flight) => flight.number)).toEqual(['VSV 5317']);
-    expect(open).toMatchObject({ items: null, extras: null, failed: 0 });
+    // `""` — no extras (stage 10, part 41).
+    expect(open).toMatchObject({ items: null, extras: [], failed: 0 });
   });
 
   it('gives null for a method that fails, keeps the others, and the failure goes to the log of the supplier', async () => {
@@ -180,7 +181,8 @@ describe('SamoAdapter: the package, the flights and the paid extras of an offer 
         items: null,
         there: null,
         back: null,
-        extras: null,
+        // `""` is «no extras» (stage 10, part 41): the code never sends an id of no tour.
+        extras: answers['extras']!.text.includes('""') ? [] : null,
       });
       // Only the answer of an error of the supplier is a failure (`zeroed`).
       expect(contents.failed, request).toBe(request === 'zeroed' ? 1 : 0);

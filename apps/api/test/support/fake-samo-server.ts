@@ -54,6 +54,8 @@ export interface FakeSamoRequest {
   params: Record<string, string>;
   /** The query string as sent, with the token's value cut out. */
   rawQuery: string;
+  /** The HTTP method (stage 10, part 41: `Booking_Init` goes by POST). */
+  method: string;
   /** The whole answer was written (false: the client went away first). */
   finished: boolean;
   /** The connection of this request is closed (answered in full, or the client went away). */
@@ -130,6 +132,7 @@ export class FakeSamoServer {
     const params = Object.fromEntries([...query].filter(([name]) => name !== 'oauth_token'));
     const record: FakeSamoRequest = {
       action,
+      method: req.method ?? 'GET',
       params,
       rawQuery: url.search.replace(/oauth_token=[^&]*/, 'oauth_token=…'),
       finished: false,

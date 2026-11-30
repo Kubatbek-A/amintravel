@@ -3,11 +3,13 @@ import { centsOf } from '../../money/money.js';
 import { SupplierError } from '../supplier-error.js';
 import {
   isSellable,
+  type SupplierBookingCalc,
   type SupplierCallOptions,
   type SupplierCapability,
   type SupplierContentsQuery,
   type SupplierCountry,
   type SupplierDeparture,
+  type SupplierExtra,
   type SupplierHotel,
   type SupplierHotelDetails,
   type SupplierListing,
@@ -236,6 +238,42 @@ export const SAMO_SEARCH_CURRENCY = 'USD';
 /** The answer of a directory read row by row: a list of anything; each row checked on its own. */
 const RowsSchema = samoList(z.unknown());
 
+/**
+ * The only methods of SAMO's booking the adapter calls (stage 10, part 41 — the owner, 2026-12-01:
+ * «можно ли у нас по api узнавать окончательную прям цену?»; the probe, reference, section 15), in
+ * their order: a draft of a claim of the offer, what it is made of, its price. Nothing else of the
+ * booking is called — no claim saved, no tourist, no service or flight set, nothing deleted: the
+ * test of the sources (booking-actions.spec.ts) finds no other name of it in the code.
+ */
+export const BOOKING_CALC_ACTIONS = [
+  'Booking_Init',
+  'Booking_GetClaimInfo',
+  'Booking_CalcClaim',
+] as const;
+type BookingCalcAction = (typeof BOOKING_CALC_ACTIONS)[number];
+
+/** How long a supplier whose API has no booking is not asked again (Crystal Bay, 2026-12-01). */
+export const BOOKING_OFF_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** The words of a supplier whose API has no booking. */
+const BOOKING_OFF = /Module does not exist or is not enabled/iu;
+
+/** `Booking_Init`: the draft (other fields — `is_cached` — are not read). */
+const BookingInitSchema = z.object({ claim_guid: z.string().regex(/^[0-9A-Za-z-]{8,64}$/) });
+
+/** `Booking_GetClaimInfo`: whether the flight is a scheduled one sold apart — nothing else is read. */
+const ClaimInfoSchema = z.object({ is_gds_freight: z.boolean() });
+
+/**
+ * `Booking_CalcClaim`: the price and its currency only — `commission`, the promo and the penalty are
+ * not read (the owner, 2026-12-01: no commission anywhere); zod leaves every other field out.
+ */
+const CalcClaimSchema = z.object({
+  price: samoDecimal,
+  currency_id: samoId,
+  currency_alias: z.string().trim().min(1).max(10),
+});
+
 /** A SAMO id passed as a request parameter: digits only (`TOWNFROMINC=2`). */
 const SAMO_ID = /^\d+$/;
 
@@ -306,11 +344,14 @@ export class SamoAdapter implements TravelSupplier {
     'calendar',
     'hotelSearch',
     'offerContents',
+    'bookingCalc',
   ]);
   /** The currency id of each direction (`<TOWNFROMINC>:<STATEINC>`) and until when it is reused. */
   readonly #currencies = new Map<string, { id: string; until: number }>();
   /** Lookups of a direction's currency under way: callers that come meanwhile share one. */
   readonly #currencyLookups = new Map<string, Promise<string | undefined>>();
+  /** Until when the price of a draft is not asked: the supplier's API has no booking (part 41). */
+  #bookingOffUntil = 0;
 
   constructor(private readonly transport: SamoTransport) {}
 
@@ -591,6 +632,103 @@ export class SamoAdapter implements TravelSupplier {
       readPackage(value, reveals),
     );
     return items ?? null;
+  }
+
+  /**
+   * The paid extras of an offer alone (stage 10, part 41): `SearchTour_ADDITIONAL_SERVICES` by the
+   * id of the price in the currency `currencyId` (of the price: `currencyKey` of its row) — the
+   * required extras of each variant of an AI's list, read before it is shown; `[]` — none said;
+   * null — failed or not read. An id that cannot be a price is refused before any request.
+   */
+  async getOfferExtras(
+    query: { externalId: string; currencyId?: string },
+    options: SupplierCallOptions = {},
+  ): Promise<SupplierExtra[] | null> {
+    options.signal?.throwIfAborted();
+    const action = 'SearchTour_ADDITIONAL_SERVICES';
+    const id = this.#priceId(query.externalId, action);
+    const currency =
+      query.currencyId === undefined ? {} : this.#params(action, { CURRENCY: query.currencyId });
+    const reveals = (text: string): boolean => this.transport.revealsCredentials(text);
+    const extras = await this.#optional(action, { CATCLAIM: id, ...currency }, options, (value) =>
+      readExtras(value, reveals),
+    );
+    return extras ?? null;
+  }
+
+  /**
+   * The price of a draft of a claim of the offer (stage 10, part 41; reference, section 15):
+   * `Booking_Init` (by POST: `cat_claim` — the id of the price, `booking_type=packet` — the whole
+   * tour), `Booking_GetClaimInfo` (`is_gds_freight`), `Booking_CalcClaim` (`currency` — the id of
+   * the currency of the price), one after another, nothing else (BOOKING_CALC_ACTIONS): no tourist
+   * is sent, nothing is booked; the draft lives at the supplier for minutes. The supplier's words
+   * that its API has no booking — `off`, and it is not asked again BOOKING_OFF_TTL_MS. Any other
+   * failure is the SupplierError of the step. An id or a currency that cannot be one is refused
+   * before any request.
+   */
+  async calcOffer(
+    query: { externalId: string; currencyId: string },
+    options: SupplierCallOptions = {},
+  ): Promise<SupplierBookingCalc> {
+    options.signal?.throwIfAborted();
+    const id = this.#priceId(query.externalId, 'Booking_Init');
+    this.#params('Booking_CalcClaim', { currency: query.currencyId });
+    if (this.#bookingOffUntil > performance.now()) return { status: 'off' };
+    try {
+      const draft = await this.#booking(
+        'Booking_Init',
+        BookingInitSchema,
+        { cat_claim: id, booking_type: 'packet' },
+        options,
+      );
+      const claim = { claim_guid: draft.claim_guid };
+      const info = await this.#booking('Booking_GetClaimInfo', ClaimInfoSchema, claim, options);
+      const calc = await this.#booking(
+        'Booking_CalcClaim',
+        CalcClaimSchema,
+        { ...claim, currency: query.currencyId },
+        options,
+      );
+      return {
+        status: 'priced',
+        price: calc.price,
+        currency: calc.currency_alias.toUpperCase(),
+        currencyId: calc.currency_id,
+        gdsFlight: info.is_gds_freight,
+      };
+    } catch (error) {
+      if (error instanceof SupplierError && BOOKING_OFF.test(error.detail ?? '')) {
+        this.#bookingOffUntil = performance.now() + BOOKING_OFF_TTL_MS;
+        return { status: 'off' };
+      }
+      throw error;
+    }
+  }
+
+  /** A step of the price of a draft: one of BOOKING_CALC_ACTIONS only, `Booking_Init` by POST. */
+  #booking<S extends z.ZodType>(
+    action: BookingCalcAction,
+    schema: S,
+    params: SamoParams,
+    options: SupplierCallOptions,
+  ): Promise<z.output<S>> {
+    return this.transport.call(action, schema, params, {
+      ...options,
+      method: action === 'Booking_Init' ? 'POST' : 'GET',
+    });
+  }
+
+  /** The id of a price as a parameter (`CATCLAIM`, `cat_claim`): refused before a request. */
+  #priceId(externalId: string, action: string): string {
+    const id = externalId.trim();
+    if (id === '' || id.length > SAMO_MAX_OFFER_ID_LENGTH) {
+      throw new SupplierError({
+        code: 'bad_request',
+        action,
+        detail: 'CATCLAIM must be the id of a price',
+      });
+    }
+    return id;
   }
 
   /**

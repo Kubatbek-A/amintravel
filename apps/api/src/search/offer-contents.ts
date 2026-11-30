@@ -237,7 +237,8 @@ export function toOfferContents(
     status: 'found',
     items: contents.items?.map(itemOf) ?? null,
     ...flightsOf(contents),
-    extras: extras.length === 0 ? null : extras.map(extraOf),
+    // `[]` — the supplier said it has none (stage 10, part 41); null — not said.
+    extras: contents.extras === null ? null : extras.map(extraOf),
   };
 }
 

@@ -53,6 +53,7 @@ describe('SamoAdapter', () => {
       'calendar',
       'hotelSearch',
       'offerContents',
+      'bookingCalc',
       'booking',
     ]);
     expect([...adapter.capabilities]).toEqual([
@@ -65,6 +66,8 @@ describe('SamoAdapter', () => {
       'calendar',
       'hotelSearch',
       'offerContents',
+      // The price of a draft of a claim (stage 10, part 41).
+      'bookingCalc',
     ]);
   });
 
