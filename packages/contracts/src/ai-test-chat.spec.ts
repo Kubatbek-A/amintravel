@@ -122,6 +122,6 @@ describe('the contracts of the test chat', () => {
 
   it('names the codes and the waiting the panel relies on', () => {
     expect(TestChatErrorCode.busy).toBe('TEST_CHAT_BUSY');
-    expect(TEST_CHAT_WAIT_MS).toBe(5 * 60_000);
+    expect(TEST_CHAT_WAIT_MS).toBe(10 * 60_000);
   });
 });

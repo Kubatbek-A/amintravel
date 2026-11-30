@@ -192,4 +192,26 @@ describe('the agency’s hotels in the list of several rooms (stage 10, part 40)
     // The youngest child of the company, for the hotels for adults only.
     expect(youngest).toEqual([5, 5]);
   });
+
+  it('gives the agency’s hotels no places of their own when «cheaper» is asked', async () => {
+    const { tools } = world();
+
+    const result = await tools.call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, cheaper: true }),
+      context,
+    );
+
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers.map((one) => one['hotel'])).toEqual([
+      'Cheap',
+      'Two',
+      'Three',
+      'Four',
+      'Five',
+      'Six',
+      'Seven',
+      'Eight',
+    ]);
+  });
 });

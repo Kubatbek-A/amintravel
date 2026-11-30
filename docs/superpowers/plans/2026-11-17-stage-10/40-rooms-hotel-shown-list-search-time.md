@@ -25,7 +25,7 @@
 3. **`search.supplierTimeoutSeconds`** — по умолчанию 90 (не короче общего предела по умолчанию; запрос, ждавший места, иначе обрывался бы раньше поиска); миграция 0080 поднимает сохранённое значение меньше 90 до 90 и пишет строку в `settings_history` (без менеджера).
 4. **Пределы хода**: `TURN_DEADLINE_MS` и `TEST_CHAT_DEADLINE_MS` — 8 мин, задания `ai.reply` и `ai.test-turn` — `expireInSeconds` 600 (`AI_TURN_EXPIRE_SECONDS`); `ROOMS_SEARCH_LIMIT_MS` — 300 с (три номера по 90 с начинаются, пятый — нет). «Печатает…» и аренда продлеваются каждые 20 с — их не трогаю.
 5. **Страховочный повтор** — настройка `search.supplierHedgeSeconds` (0–60 с, 0 — без повтора), по умолчанию **7 с**: обычный ответ Crystal Bay — 0,25–1,3 с, ответ Kompas с ожиданием места — 2–3 с (31 запрос по 8 — 9,9 с); 7 с — с запасом больше медленного обычного ответа (повторы зря почти не уходят) и в восемь раз меньше 73 с зависания; при 90 с поиска остаётся 83 с. Повтор — только когда не начали приходить даже заголовки ответа (медленное тело большого ответа не повторяется), не для вызова с `minTimeoutMs` (справочник целиком), не для `Booking_*`; не больше одного; занимает место ограничителя; первый ответ берётся, другой запрос обрывается; оба упали — ошибка первого. Журнал запроса: `repeated: true` (повтор отправлен), `hedged: true` (ответ пришёл с повтора). Счёт для `search done` — `AsyncLocalStorage` (`request-tally.ts`): поля `hedges` и `hedgesAnswered`, если были.
-6. **`find_hotel_tours` с `rooms`** (п. 2): `rooms` как у `search_tours` (2–5 номеров, `adults` до `SEARCH_MAX_ADULTS × ROOMS_MAX`); поиск отеля на каждый состав по одному (как `#roomsSearch`), сборка номеров по каждой дате и ночам — общая функция `combineHotelRooms` (`room-search.ts`, ей же пользуется `#cityOffers`); на даты клиента ничего — ближние окна так же; список одного отеля по датам с номерами варианта (строка на номер и «Всего за N номера»). Без `rooms` и с составом от 3 человек `nothing_found` идёт с `party_in_one_room` и сообщением `HOTEL_NOTHING_ONE_ROOM`: «на такой состав в одном номере нет», предложить разместиться в нескольких номерах — не «отеля нет». Сравнение городов: отель в нескольких номерах — `find_hotel_tours` с `rooms` (закрывает перенос части 35b). `get_hotel_variants` для варианта номеров — как было (`rooms_not_supported`): перенос.
+6. **`find_hotel_tours` с `rooms`** (п. 2): `rooms` как у `search_tours` (2–5 номеров, `adults` до `SEARCH_MAX_ADULTS × ROOMS_MAX`); поиск отеля на каждый состав по одному (как `#roomsSearch`), сборка номеров по каждой дате и ночам — общая функция `combineHotelRooms` (`room-search.ts`, ей же пользуется `#cityOffers`); на даты клиента ничего — ближние окна так же; список одного отеля по датам с номерами варианта (строка на номер и «Всего за N номера»). Без `rooms` и с составом от 4 человек `nothing_found` идёт с `party_in_one_room` и сообщением `HOTEL_NOTHING_ONE_ROOM`: «на такой состав в одном номере нет», предложить разместиться в нескольких номерах — не «отеля нет». Сравнение городов: отель в нескольких номерах — `find_hotel_tours` с `rooms` (закрывает перенос части 35b). `get_hotel_variants` для варианта номеров — как было (`rooms_not_supported`): перенос.
 7. **Показанный список** (п. 3): `ConversationOffers.sentList` — тексты последнего списка, который ушёл в составе ответа (сообщения ИИ с `part_of`, `type` `text`, не `failed`, последнего `part_of`); `#showList` строит список и считает его прежним, только если его части совпадают с ушедшими. Без `sentList` (миры тестов) — прежнее сравнение с текущим списком. `shown_before` — по-прежнему по текущему списку (перенос).
 8. **`get_hotel_info`** (п. 4): `unavailable` — подождать ещё раз (`HOTEL_INFO_RETRY_MS` 15 с: чтение страницы до 15 с), не пришло — `status: 'loading'` и `HOTEL_LOADING`: сведения ещё загружаются — не говорить «нет сведений», ответить по `get_offer_details`, вопрос без ответа — «уточню» и пометка менеджеру, в следующем ходе можно вызвать снова. `none`/`off` — `no_info`, как было.
 9. **Миграция 0080** — только значение настройки и строка истории; схема не меняется, снимок — копия 0079 с новыми `id`/`prevId`.
@@ -1595,6 +1595,50 @@ const ROOMS_SEARCH_LIMIT_MS = 300_000;
         // Past the limit no party is begun: the turn has 480 s, and the rest is the answer.
 ```
 
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+            // Past the limit no city is begun (the turn has 240 s): told as not answered.
+```
+
+Стало:
+
+```ts
+            // Past the limit no city is begun (the turn has 480 s): told as not answered.
+```
+
+#### Правка `packages/contracts/src/ai-test-chat.ts`
+
+Было:
+
+```ts
+export const TEST_CHAT_WAIT_MS = 5 * 60_000;
+```
+
+Стало:
+
+```ts
+export const TEST_CHAT_WAIT_MS = 10 * 60_000;
+```
+
+К комментарию над константой добавить: «Not less than `TEST_CHAT_DEADLINE_MS` (8 min) and the job `ai.test-turn` (600 s), stage 10, part 40.» (turn дольше 5 минут иначе читался бы как `failed` с `timeout`).
+
+#### Правка `packages/contracts/src/ai-test-chat.spec.ts`
+
+Было:
+
+```ts
+    expect(TEST_CHAT_WAIT_MS).toBe(5 * 60_000);
+```
+
+Стало:
+
+```ts
+    expect(TEST_CHAT_WAIT_MS).toBe(10 * 60_000);
+```
+
 Создайте `apps/api/drizzle/0080_search_request_time.sql`:
 
 ```sql
@@ -1867,7 +1911,30 @@ describe('the agency’s hotels in the list of several rooms (stage 10, part 40)
     // The youngest child of the company, for the hotels for adults only.
     expect(youngest).toEqual([5, 5]);
   });
+
+  it('gives the agency’s hotels no places of their own when «cheaper» is asked', async () => {
+    const { tools } = world();
+
+    const result = await tools.call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, cheaper: true }),
+      context,
+    );
+
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers.map((one) => one['hotel'])).toEqual([
+      'Cheap',
+      'Two',
+      'Three',
+      'Four',
+      'Five',
+      'Six',
+      'Seven',
+      'Eight',
+    ]);
+  });
 });
+
 ```
 
 #### Правка `apps/api/src/ai/room-search.spec.ts`
@@ -2208,7 +2275,8 @@ export function roomsList(
       combos,
       pageSize,
       agency,
-      await settingOf(this.settings, 'search.priorityPlaces'),
+      // «Показать дешевле» (stage 10, part 4): the agency's hotels get no places of their own.
+      input.cheaper ? 0 : await settingOf(this.settings, 'search.priorityPlaces'),
     );
 ```
 
@@ -2346,7 +2414,7 @@ const PRICES: Record<string, number[]> = { '2': [3_000, 2_900], '1': [1_500, 1_4
 /** What the search has of the hotel: on the customer's dates, on the nearest ones, or nothing. */
 type Supply = 'dates' | 'near' | 'none';
 
-function world(supply: Supply) {
+function world(supply: Supply, soldFromBishkek = true) {
   const searches: { query: SearchQuery; options: SearchOptions }[] = [];
   const bySearch = new Map<string, StoredOffer[]>();
   let listed: StoredOffer[] = [];
@@ -2385,6 +2453,15 @@ function world(supply: Supply) {
   });
   const search = (query: SearchQuery, options: SearchOptions = {}): Promise<AiSearchResponse> => {
     searches.push({ query, options });
+    // Sold from Almaty only (stage 9, part 3).
+    if (!soldFromBishkek && query.departure === 'Бишкек') {
+      return Promise.resolve({
+        kind: 'unknown',
+        field: 'country',
+        values: [query.country],
+        options: ['Турция'],
+      });
+    }
     const searchId = `s${searches.length}`;
     const near = options.hotel?.windows !== undefined;
     const sold = (supply === 'dates' && !near) || (supply === 'near' && near);
@@ -2408,6 +2485,7 @@ function world(supply: Supply) {
   const tools = new AiTools(
     {
       search,
+      departuresTo: () => Promise.resolve(['Алматы']),
       searchOffers: (searchId) => Promise.resolve(bySearch.get(searchId) ?? []),
       aiList: (_searchId, offers) => {
         listed = offers.map((offer, at) => ({ ...offer, id: `l${at + 1}`, rank: at + 1 }));
@@ -2555,6 +2633,22 @@ describe('find_hotel_tours of a company in several rooms (stage 10, part 40)', (
 
     expect(wrong.error).toMatch(/rooms/u);
     expect(over.error).toMatch(/rooms/u);
+  });
+
+  it('searches both rooms from the city of the setting when the country is not sold from the customer’s', async () => {
+    const { tools, searches } = world('dates', false);
+
+    const result = await ask(tools, { departure: 'Бишкек' });
+
+    const sold = searches.filter((one) => one.query.departure === 'Алматы');
+    expect(sold.map((one) => one.query.adults)).toEqual([2, 1]);
+    expect(result.output).toMatchObject({
+      status: 'found',
+      rooms: 2,
+      departure_used: 'Алматы',
+      departure_changed: true,
+    });
+    expect(result.output['departure_note']).toEqual(expect.any(String));
   });
 });
 ```
@@ -3022,7 +3116,7 @@ import {
   async #hotelRooms(
     rooms: readonly RoomParty[],
     party: RoomParty,
-    base: SearchQuery,
+    wanted: SearchQuery,
     searchFor: (wanted: SearchQuery, windows?: DateWindow[]) => Promise<AiSearchResponse>,
     hotel: ReturnType<typeof hotelView>,
     hotelKey: string,
@@ -3039,6 +3133,10 @@ import {
     ]);
     const parties = distinctParties(rooms);
     const startedAt = Date.now();
+    // The hotel's country is not sold from the customer's city: from the city of the setting, as
+    // with one room (stage 9, part 3).
+    let base = wanted;
+    let moved: string | undefined;
     type Asked =
       | { kind: 'found'; combos: StoredOffer[]; searchId: string; partial: boolean }
       | { kind: 'none'; partial: boolean; notMatched: boolean }
@@ -3076,6 +3174,16 @@ import {
     let found: Asked;
     try {
       found = await asked(base.checkIn);
+      if (found.kind === 'unknown' && found.field === 'country') {
+        const route = await this.#fallbackDeparture(base.country, base.departure);
+        if (route.city !== null) {
+          base = { ...base, departure: route.city };
+          moved = route.city;
+          found = await asked(base.checkIn);
+        } else if (route.cities.length > 0) {
+          return noRoute(base.country, wanted.departure, route.cities);
+        }
+      }
       if (found.kind === 'none') {
         // None on the customer's dates: the nearest ones after and before, as of one room.
         const windows = nearWindows(base.checkIn, dateIn(SEARCH_TIME_ZONE, new Date()));
@@ -3166,6 +3274,13 @@ import {
         found: found.combos.length,
         partial: found.partial,
         rooms: rooms.length,
+        ...(moved === undefined
+          ? {}
+          : {
+              departure_used: plain(moved, SEARCH_NAME_MAX_LENGTH),
+              departure_changed: true,
+              departure_note: departureNote(wanted.departure, moved, 'not_sold'),
+            }),
         offers: listed.map((offer) => ({
           ...listedView(offer),
           airline: airlines[offer.id] ?? airlineOf(readOfferRaw(offer.raw).tour) ?? null,
@@ -3425,6 +3540,40 @@ import {
     const fourth = await message('Ещё варианты.');
     await message('№1 Failed', { partOf: fourth, status: 'failed' });
     expect(await store.sentList(conversationId)).toEqual(['№1 New, part 1', '№2 New, part 2']);
+
+    // A list a manager overtook (cancelled): the one before it too.
+    const fifth = await message('И ещё.');
+    await message('№1 Cancelled', { partOf: fifth, status: 'cancelled' });
+    expect(await store.sentList(conversationId)).toEqual(['№1 New, part 1', '№2 New, part 2']);
+  });
+
+  it('gives no list when the only one was cancelled (stage 10, part 40)', async () => {
+    const conversationId = await newConversation();
+    const [parent] = await db
+      .insert(messages)
+      .values({
+        conversationId,
+        channel: 'whatsapp',
+        direction: 'out',
+        author: 'ai',
+        type: 'text',
+        text: 'Вот.',
+        status: 'sent',
+        occurredAt: new Date(Date.UTC(2026, 10, 30, 10, 1)),
+      })
+      .returning({ id: messages.id });
+    await db.insert(messages).values({
+      conversationId,
+      channel: 'whatsapp',
+      direction: 'out',
+      author: 'ai',
+      type: 'text',
+      text: '№1 Cancelled',
+      status: 'cancelled',
+      partOf: parent!.id,
+      occurredAt: new Date(Date.UTC(2026, 10, 30, 10, 2)),
+    });
+    expect(await store.sentList(conversationId)).toBeNull();
   });
 });
 ```
@@ -3453,7 +3602,7 @@ import { and, asc, eq, getTableColumns, inArray, max, sql } from 'drizzle-orm';
 Стало:
 
 ```ts
-import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, max, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, max, sql } from 'drizzle-orm';
 ```
 
 #### Правка `apps/api/src/ai/conversation-offers.ts`
@@ -3485,7 +3634,7 @@ import { conversationOffers, messages, offers, searches, suppliers } from '../db
    * The parts of the list the conversation got last, in order (stage 10, part 40 — the task of
    * 30.11, point 3: a list numbered by a turn whose reply never went — the customer wrote meanwhile,
    * the turn started over — was taken for one the customer had seen): the messages of text of the
-   * AI that went with a reply as its list (`part_of`, OutgoingMessages), not failed, of the latest
+   * AI that went with a reply as its list (`part_of`, OutgoingMessages), neither failed nor cancelled, of the latest
    * reply that had them; null — none.
    */
   async sentList(conversationId: string): Promise<string[] | null> {
@@ -3494,7 +3643,8 @@ import { conversationOffers, messages, offers, searches, suppliers } from '../db
       eq(messages.author, 'ai'),
       eq(messages.type, 'text'),
       isNotNull(messages.partOf),
-      ne(messages.status, 'failed'),
+      // Gone or going (stage 10, part 40): neither failed nor cancelled — a manager's reply, the channel down, `human`.
+      inArray(messages.status, ['queued', 'sent', 'delivered', 'read']),
     );
     const [last] = await this.db
       .select({ partOf: messages.partOf })

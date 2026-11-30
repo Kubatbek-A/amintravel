@@ -40,7 +40,7 @@ const PRICES: Record<string, number[]> = { '2': [3_000, 2_900], '1': [1_500, 1_4
 /** What the search has of the hotel: on the customer's dates, on the nearest ones, or nothing. */
 type Supply = 'dates' | 'near' | 'none';
 
-function world(supply: Supply) {
+function world(supply: Supply, soldFromBishkek = true) {
   const searches: { query: SearchQuery; options: SearchOptions }[] = [];
   const bySearch = new Map<string, StoredOffer[]>();
   let listed: StoredOffer[] = [];
@@ -79,6 +79,15 @@ function world(supply: Supply) {
   });
   const search = (query: SearchQuery, options: SearchOptions = {}): Promise<AiSearchResponse> => {
     searches.push({ query, options });
+    // Sold from Almaty only (stage 9, part 3).
+    if (!soldFromBishkek && query.departure === 'Бишкек') {
+      return Promise.resolve({
+        kind: 'unknown',
+        field: 'country',
+        values: [query.country],
+        options: ['Турция'],
+      });
+    }
     const searchId = `s${searches.length}`;
     const near = options.hotel?.windows !== undefined;
     const sold = (supply === 'dates' && !near) || (supply === 'near' && near);
@@ -102,6 +111,7 @@ function world(supply: Supply) {
   const tools = new AiTools(
     {
       search,
+      departuresTo: () => Promise.resolve(['Алматы']),
       searchOffers: (searchId) => Promise.resolve(bySearch.get(searchId) ?? []),
       aiList: (_searchId, offers) => {
         listed = offers.map((offer, at) => ({ ...offer, id: `l${at + 1}`, rank: at + 1 }));
@@ -249,5 +259,21 @@ describe('find_hotel_tours of a company in several rooms (stage 10, part 40)', (
 
     expect(wrong.error).toMatch(/rooms/u);
     expect(over.error).toMatch(/rooms/u);
+  });
+
+  it('searches both rooms from the city of the setting when the country is not sold from the customer’s', async () => {
+    const { tools, searches } = world('dates', false);
+
+    const result = await ask(tools, { departure: 'Бишкек' });
+
+    const sold = searches.filter((one) => one.query.departure === 'Алматы');
+    expect(sold.map((one) => one.query.adults)).toEqual([2, 1]);
+    expect(result.output).toMatchObject({
+      status: 'found',
+      rooms: 2,
+      departure_used: 'Алматы',
+      departure_changed: true,
+    });
+    expect(result.output['departure_note']).toEqual(expect.any(String));
   });
 });

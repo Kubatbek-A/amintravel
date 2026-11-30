@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, max, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, max, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { type Db, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
@@ -232,7 +232,7 @@ export class ConversationOffers {
    * The parts of the list the conversation got last, in order (stage 10, part 40 — the task of
    * 30.11, point 3: a list numbered by a turn whose reply never went — the customer wrote meanwhile,
    * the turn started over — was taken for one the customer had seen): the messages of text of the
-   * AI that went with a reply as its list (`part_of`, OutgoingMessages), not failed, of the latest
+   * AI that went with a reply as its list (`part_of`, OutgoingMessages), neither failed nor cancelled, of the latest
    * reply that had them; null — none.
    */
   async sentList(conversationId: string): Promise<string[] | null> {
@@ -241,7 +241,8 @@ export class ConversationOffers {
       eq(messages.author, 'ai'),
       eq(messages.type, 'text'),
       isNotNull(messages.partOf),
-      ne(messages.status, 'failed'),
+      // Gone or going (stage 10, part 40): neither failed nor cancelled — a manager's reply, the channel down, `human`.
+      inArray(messages.status, ['queued', 'sent', 'delivered', 'read']),
     );
     const [last] = await this.db
       .select({ partOf: messages.partOf })

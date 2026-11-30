@@ -17,9 +17,10 @@ export const TEST_CHAT_POLL_MS = 1_000;
 /**
  * How long a turn may stay unfinished: a turn `queued` or `running` longer is read as `failed`
  * with `timeout` (a worker killed under it), and stops holding the administrator's one turn at a
- * time.
+ * time. Not less than `TEST_CHAT_DEADLINE_MS` (8 min) and the job `ai.test-turn` (600 s), stage 10,
+ * part 40.
  */
-export const TEST_CHAT_WAIT_MS = 5 * 60_000;
+export const TEST_CHAT_WAIT_MS = 10 * 60_000;
 
 /** Who wrote a message of the test: the administrator as the customer, or the AI. */
 export const TEST_CHAT_AUTHORS = ['customer', 'ai'] as const;
