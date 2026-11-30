@@ -10,6 +10,7 @@ import type pg from 'pg';
 import { type Db, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
 import type { TourGroup } from './flight-filter.js';
+import { CHARGES_RAW_KEY, type OfferCharges } from './offer-charges.js';
 import type { TripRank } from './holiday-direction.js';
 import {
   type NewOffer,
@@ -422,6 +423,20 @@ export class SearchStore {
       .where(eq(offers.searchId, searchId))
       .groupBy(offers.checkIn, offers.currency)
       .orderBy(asc(offers.checkIn), asc(offers.currency));
+  }
+
+  /**
+   * The required extras and the total of offers (stage 10, part 41: OfferContents.chargesFor), kept
+   * in each one's `raw` under CHARGES_RAW_KEY, the rest of it as it is: the turns after read the
+   * total of a variant from its offer. An offer gone with its search — nothing.
+   */
+  async keepCharges(charges: ReadonlyMap<string, OfferCharges>): Promise<void> {
+    for (const [id, one] of charges) {
+      await this.db
+        .update(offers)
+        .set({ raw: sql`${offers.raw} || ${JSON.stringify({ [CHARGES_RAW_KEY]: one })}::jsonb` })
+        .where(eq(offers.id, id));
+    }
   }
 
   async findOffer(id: string): Promise<StoredOffer | undefined> {

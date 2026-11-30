@@ -163,6 +163,20 @@ function dinnerOf(
   return optional.some((charge) => charge.dinner) ? 'optional' : 'unknown';
 }
 
+/**
+ * The offers of the rooms of a variant of several rooms, in their order (`raw.aminRooms`: the key
+ * ROOMS_RAW_KEY of ai/room-search.ts, which the search does not import); undefined — of one room.
+ */
+export function roomOfferIds(raw: unknown): string[] | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const rooms = (raw as Record<string, unknown>)['aminRooms'];
+  if (!Array.isArray(rooms) || rooms.length < 2) return undefined;
+  const ids: unknown[] = rooms.map((room: unknown) =>
+    typeof room === 'object' && room !== null ? (room as Record<string, unknown>)['offerId'] : null,
+  );
+  return ids.every((id): id is string => typeof id === 'string') ? ids : undefined;
+}
+
 /** The charges an offer keeps (`raw.aminCharges`); undefined — none, or of another form. */
 export function storedCharges(raw: unknown): OfferCharges | undefined {
   if (typeof raw !== 'object' || raw === null) return undefined;

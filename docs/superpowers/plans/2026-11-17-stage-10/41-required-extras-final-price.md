@@ -1844,3 +1844,811 @@ Expected: `eslint-ok`; prettier — чисто.
 
 ---
 
+### Task 3: Доплаты каждого номера до показа списка (`OfferContents.chargesFor`, `listFacts`), итог — с предложением
+
+**Files:**
+- Create: `apps/api/src/search/offer-charges-read.spec.ts`
+- Modify: `apps/api/src/search/offer-charges.ts` (`roomOfferIds`), `apps/api/src/search/offer-contents.ts` (`paidExtrasOf`, `chargesFor`, `listFacts` — `charges`, доплаты номеров, `LIST_EXTRAS_WAIT_MS`), `apps/api/src/search/search-store.ts` (`keepCharges`)
+- Test: `apps/api/src/search/offer-charges-read.spec.ts`, `apps/api/test/search-store.int-spec.ts`
+
+- [ ] **Step 1: Тесты**
+
+Создайте `apps/api/src/search/offer-charges-read.spec.ts`:
+
+```ts
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ROOMS_RAW_KEY } from '../ai/room-search.js';
+import type { SuppliersService } from '../suppliers/suppliers.service.js';
+import { readExtras, readPackage } from '../suppliers/samo/samo-offer-contents.js';
+import type {
+  SupplierContentsQuery,
+  SupplierExtra,
+  SupplierPackageItem,
+  TravelSupplier,
+} from '../suppliers/travel-supplier.js';
+import type { OfferCharges } from './offer-charges.js';
+import {
+  type ChargesOffer,
+  LIST_EXTRAS_WAIT_MS,
+  OFFER_CONTENTS_RETRY_MS,
+  OfferContents,
+} from './offer-contents.js';
+import type { StoredOffer } from './search-store.js';
+
+const SUPPLIER = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e01';
+const DIR = path.resolve(import.meta.dirname, '../../test/fixtures/samo/charges');
+const NOT_SECRET = (): boolean => false;
+const answer = (file: string, action: string): unknown =>
+  (JSON.parse(readFileSync(path.join(DIR, file), 'utf8')) as Record<string, unknown>)[action];
+const extras = (tour: string): SupplierExtra[] =>
+  readExtras(
+    answer(`${tour}.SearchTour_ADDITIONAL_SERVICES.json`, 'SearchTour_ADDITIONAL_SERVICES'),
+    NOT_SECRET,
+  )!;
+
+/** An offer of Innvista over the New Year in euros: the id of the price is `0x<n>`. */
+const offerOf = (n: number, fields: Partial<ChargesOffer> = {}): ChargesOffer => ({
+  id: `019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f${String(n).padStart(2, '0')}`,
+  supplierId: SUPPLIER,
+  externalOfferId: `0x${n}`,
+  currency: 'EUR',
+  fxRate: null,
+  request: { currencyId: '2', departureId: '912', tourKey: '4560' },
+  raw: { currencyId: '3', checkOut: '2027-01-03' },
+  checkIn: '2026-12-28',
+  nights: 6,
+  price: 1865.66,
+  ...fields,
+});
+const ROOM_ONE = offerOf(1);
+const ROOM_TWO = offerOf(2, { price: 1572.02 });
+/** The variant of the two rooms: the first room's offer stored as a list of its own. */
+const ROOMS = offerOf(9, {
+  externalOfferId: '0x1',
+  price: 3437.68,
+  raw: {
+    currencyId: '3',
+    [ROOMS_RAW_KEY]: [
+      {
+        offerId: ROOM_ONE.id,
+        adults: 2,
+        childrenAges: [],
+        room: 'STANDARD ROOM',
+        meal: 'AI',
+        price: 1865.66,
+        currency: 'EUR',
+        priceKgs: null,
+      },
+      {
+        offerId: ROOM_TWO.id,
+        adults: 1,
+        childrenAges: [9],
+        room: 'STANDARD ROOM',
+        meal: 'AI',
+        price: 1572.02,
+        currency: 'EUR',
+        priceKgs: null,
+      },
+    ],
+  },
+});
+
+/** The service over one supplier; what its adapter and the store were asked and kept. */
+function serviceWith(
+  answers: {
+    extras?: (query: SupplierContentsQuery) => Promise<SupplierExtra[] | null>;
+    packages?: () => Promise<SupplierPackageItem[] | null>;
+  } = {},
+) {
+  const asked: [string, string | undefined][] = [];
+  const kept: Map<string, OfferCharges>[] = [];
+  const adapter = {
+    capabilities: new Set(['offerContents']),
+    getOfferExtras: (query: SupplierContentsQuery) => {
+      asked.push([query.externalId, query.currencyId]);
+      return (
+        answers.extras?.(query) ??
+        Promise.resolve(
+          extras(
+            query.externalId === '0x2'
+              ? 'kompas.ny-belek-innvista-child'
+              : 'kompas.ny-belek-innvista',
+          ),
+        )
+      );
+    },
+    getOfferPackage: () => answers.packages?.() ?? Promise.resolve(null),
+    getOfferFlights: () => Promise.resolve(null),
+  } as unknown as TravelSupplier;
+  const suppliers = {
+    findById: (id: string) => Promise.resolve(id === SUPPLIER ? { id, enabled: true } : undefined),
+    adapterFor: () => adapter,
+  } as unknown as Pick<SuppliersService, 'findById' | 'adapterFor'>;
+  const store = {
+    findOffer: (id: string) =>
+      Promise.resolve([ROOM_ONE, ROOM_TWO].find((one) => one.id === id) as StoredOffer | undefined),
+    keepCharges: (charges: ReadonlyMap<string, OfferCharges>) => {
+      kept.push(new Map(charges));
+      return Promise.resolve();
+    },
+  };
+  const service = new OfferContents(suppliers, { warn: () => undefined }, store);
+  return { service, asked, kept };
+}
+
+describe('the required extras of each variant before the list (stage 10, part 41)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('asks the extras of every room of a variant of several rooms in the currency of the price: 200 + 150 EUR', async () => {
+    const { service, asked, kept } = serviceWith();
+
+    const charges = await service.chargesFor([ROOMS], 1_000);
+
+    expect(asked).toEqual([
+      ['0x1', '3'],
+      ['0x2', '3'],
+    ]);
+    expect(charges.get(ROOMS.id)).toMatchObject({
+      status: 'found',
+      complete: true,
+      total: 3787.68,
+      dinner: 'required',
+    });
+    expect(charges.get(ROOMS.id)?.required[0]).toMatchObject({ amount: 350, rooms: [200, 150] });
+    // Kept with the offer, for the turns after.
+    expect(kept.map((one) => [...one.keys()])).toEqual([[ROOMS.id]]);
+  });
+
+  it('asks a room once: the answer is kept by the supplier, the price and the currency', async () => {
+    const { service, asked } = serviceWith();
+
+    await service.chargesFor([ROOM_ONE], 1_000);
+    // The same price in a list stored of its own: another id, the same answer.
+    await service.chargesFor([offerOf(7, { externalOfferId: '0x1' })], 1_000);
+
+    expect(asked).toEqual([['0x1', '3']]);
+  });
+
+  it('tells a room not answered in time: unknown; the answer kept for the next', async () => {
+    vi.useFakeTimers();
+    let answer: (value: SupplierExtra[]) => void = () => undefined;
+    const { service, asked } = serviceWith({
+      extras: () => new Promise((resolve) => (answer = resolve)),
+    });
+
+    const late = service.chargesFor([ROOM_ONE], LIST_EXTRAS_WAIT_MS);
+    await vi.advanceTimersByTimeAsync(LIST_EXTRAS_WAIT_MS);
+    expect((await late).get(ROOM_ONE.id)).toMatchObject({ status: 'unknown', complete: false });
+
+    answer(extras('kompas.ny-belek-innvista'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await service.chargesFor([ROOM_ONE], 1_000)).get(ROOM_ONE.id)?.total).toBe(2065.66);
+    expect(asked).toHaveLength(1);
+  });
+
+  it('does not ask again for a minute after a failure', async () => {
+    const { service, asked } = serviceWith({ extras: () => Promise.resolve(null) });
+
+    expect((await service.chargesFor([ROOM_ONE], 1_000)).get(ROOM_ONE.id)?.status).toBe('unknown');
+    await service.chargesFor([ROOM_ONE], 1_000);
+    expect(asked).toHaveLength(1);
+    expect(OFFER_CONTENTS_RETRY_MS).toBe(60_000);
+  });
+
+  it('gives the list the charges of each variant priced, the dinner by its package (Crystal Bay)', async () => {
+    const items = readPackage(
+      answer('crystalbay.ny-phuquoc.SearchTour_PACKET.json', 'SearchTour_PACKET'),
+      NOT_SECRET,
+    );
+    const { service } = serviceWith({
+      extras: () => Promise.resolve([]),
+      packages: () => Promise.resolve(items),
+    });
+
+    const facts = await service.listFacts(
+      [offerOf(3, { currency: 'USD', price: 8529, checkIn: '2026-12-31', nights: 7 })],
+      1_000,
+      { ask: true },
+    );
+
+    expect([...(facts.charges ?? new Map()).values()]).toEqual([
+      expect.objectContaining({ status: 'none', total: 8529, dinner: 'included' }),
+    ]);
+  });
+
+  it('reads the rooms of a variant as room-search keeps them', () => {
+    expect(ROOMS_RAW_KEY).toBe('aminRooms');
+  });
+});
+```
+
+#### Правка `apps/api/test/search-store.int-spec.ts`
+
+Было:
+
+```ts
+    expect(await store.findSearch('0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b')).toBeUndefined();
+  });
+```
+
+Стало:
+
+```ts
+    expect(await store.findSearch('0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b')).toBeUndefined();
+  });
+
+  it('keeps the charges of an offer in its raw, the rest as it was; an offer gone — nothing (stage 10, part 41)', async () => {
+    const search = await save();
+    const [first] = await store.page(search.id, 1, 1);
+    const charges: OfferCharges = {
+      status: 'none',
+      complete: true,
+      tour: 1001,
+      currency: 'USD',
+      total: 1001,
+      required: [],
+      otherCurrency: [],
+      optional: [],
+      dinner: null,
+    };
+
+    await store.keepCharges(
+      new Map([
+        [first!.id, charges],
+        ['0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b', charges],
+      ]),
+    );
+
+    expect((await store.findOffer(first!.id))?.raw).toEqual({
+      tour: 'Antalya for online',
+      aminCharges: charges,
+    });
+  });
+```
+
+#### Правка `apps/api/test/search-store.int-spec.ts`
+
+Было:
+
+```ts
+import { offers, searches, suppliers } from '../src/db/schema.js';
+```
+
+Стало:
+
+```ts
+import { offers, searches, suppliers } from '../src/db/schema.js';
+import type { OfferCharges } from '../src/search/offer-charges.js';
+```
+
+Применение: `node $T/apply-step.mjs $P 3 1 .`, затем `node $T/apply-edits.mjs $P 3 . 1`.
+
+- [ ] **Step 2: Тесты падают**
+
+```bash
+pnpm exec vitest run apps/api/src/search/offer-charges-read.spec.ts 2>&1 | grep -E "Tests |FAIL|Error" | head -4
+pnpm exec vitest run apps/api/test/search-store.int-spec.ts -t "stage 10, part 41" 2>&1 | grep -E "Tests |FAIL|TypeError" | head -4
+```
+
+Expected: нет `LIST_EXTRAS_WAIT_MS`/`chargesFor`; нет `keepCharges`.
+
+- [ ] **Step 3: Код**
+
+#### Правка `apps/api/src/search/offer-charges.ts`
+
+Было:
+
+```ts
+/** The charges an offer keeps (`raw.aminCharges`); undefined — none, or of another form. */
+```
+
+Стало:
+
+```ts
+/**
+ * The offers of the rooms of a variant of several rooms, in their order (`raw.aminRooms`: the key
+ * ROOMS_RAW_KEY of ai/room-search.ts, which the search does not import); undefined — of one room.
+ */
+export function roomOfferIds(raw: unknown): string[] | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const rooms = (raw as Record<string, unknown>)['aminRooms'];
+  if (!Array.isArray(rooms) || rooms.length < 2) return undefined;
+  const ids: unknown[] = rooms.map((room: unknown) =>
+    typeof room === 'object' && room !== null ? (room as Record<string, unknown>)['offerId'] : null,
+  );
+  return ids.every((id): id is string => typeof id === 'string') ? ids : undefined;
+}
+
+/** The charges an offer keeps (`raw.aminCharges`); undefined — none, or of another form. */
+```
+
+#### Правка `apps/api/src/search/offer-contents.ts`
+
+Было:
+
+```ts
+import { Inject, Injectable } from '@nestjs/common';
+```
+
+Стало:
+
+```ts
+import { Inject, Injectable, Optional } from '@nestjs/common';
+```
+
+#### Правка `apps/api/src/search/offer-contents.ts`
+
+Было:
+
+```ts
+import { addDays } from './search-plan.js';
+import type { StoredOffer } from './search-store.js';
+```
+
+Стало:
+
+```ts
+import { offerCharges, type OfferCharges, roomOfferIds } from './offer-charges.js';
+import { addDays, spansNewYear } from './search-plan.js';
+import { SearchStore, type StoredOffer } from './search-store.js';
+```
+
+#### Правка `apps/api/src/search/offer-contents.ts`
+
+Было:
+
+```ts
+export const LIST_PACKAGES_MAX = 8;
+```
+
+Стало:
+
+```ts
+export const LIST_PACKAGES_MAX = 8;
+/**
+ * How long a list waits for the paid extras of its variants (stage 10, part 41): of every room, a
+ * request each, at once within the limit of the supplier — 8 variants of two rooms are 16 requests
+ * of about half a second (Kompas, 2026-12-01); the list goes without what is late, the request goes
+ * on and keeps its answer.
+ */
+export const LIST_EXTRAS_WAIT_MS = 6_000;
+/** The variants of a list whose extras are asked at most (a list of the variants of a hotel is longer). */
+export const LIST_CHARGES_MAX = 12;
+```
+
+#### Правка `apps/api/src/search/offer-contents.ts`
+
+Было:
+
+```ts
+export type FlightsOffer = ContentsOffer & Pick<StoredOffer, 'checkIn' | 'nights'>;
+```
+
+Стало:
+
+```ts
+export type FlightsOffer = ContentsOffer & Pick<StoredOffer, 'checkIn' | 'nights'>;
+
+/** What of an offer its charges need (stage 10, part 41): its price too. */
+export type ChargesOffer = FlightsOffer & Pick<StoredOffer, 'price'>;
+```
+
+#### Правка `apps/api/src/search/offer-contents.ts`
+
+Было:
+
+```ts
+export interface ListFacts {
+  groups: ListFlights[];
+  items: ReadonlyMap<string, PackageItem[]>;
+}
+```
+
+Стало:
+
+```ts
+export interface ListFacts {
+  groups: ListFlights[];
+  items: ReadonlyMap<string, PackageItem[]>;
+  /**
+   * The required extras and the total of each offer priced (stage 10, part 41), by its id; none —
+   * no offer was priced (the lists of before).
+   */
+  charges?: ReadonlyMap<string, OfferCharges>;
+}
+```
+
+#### Правка `apps/api/src/search/offer-contents.ts`
+
+Было:
+
+```ts
+export function toOfferContents(
+  contents: SupplierOfferContents,
+  offer: Pick<StoredOffer, 'currency' | 'fxRate'>,
+): OfferContentsResponse {
+  const currency = offer.currency.trim().toUpperCase();
+  const same = (extra: SupplierExtra): boolean => extra.currency.trim().toUpperCase() === currency;
+  // The currency of the tour or dollars (owner, 2026-11-17: «в долларах тоже можно»); any other is left out.
+  const extras = (contents.extras ?? []).filter(
+    (extra) => same(extra) || extra.currency.trim().toUpperCase() === 'USD',
+  );
+  const extraOf = (extra: SupplierExtra): PaidExtra => ({
+```
+
+Стало:
+
+```ts
+export function toOfferContents(
+  contents: SupplierOfferContents,
+  offer: Pick<StoredOffer, 'currency' | 'fxRate'>,
+): OfferContentsResponse {
+  return {
+    status: 'found',
+    items: contents.items?.map(itemOf) ?? null,
+    ...flightsOf(contents),
+    // `[]` — the supplier said it has none (stage 10, part 41); null — not said.
+    extras: contents.extras === null ? null : paidExtrasOf(contents.extras, offer),
+  };
+}
+
+/**
+ * The extras the supplier said, as the card and the AI read them (toOfferContents; stage 10, part
+ * 41 — those of a list too): in the currency of the price or in dollars, any other left out.
+ */
+export function paidExtrasOf(
+  said: readonly SupplierExtra[],
+  offer: Pick<StoredOffer, 'currency' | 'fxRate'>,
+): PaidExtra[] {
+  const currency = offer.currency.trim().toUpperCase();
+  const same = (extra: SupplierExtra): boolean => extra.currency.trim().toUpperCase() === currency;
+  // The currency of the tour or dollars (owner, 2026-11-17: «в долларах тоже можно»); any other is left out.
+  const extras = said.filter(
+    (extra) => same(extra) || extra.currency.trim().toUpperCase() === 'USD',
+  );
+  const extraOf = (extra: SupplierExtra): PaidExtra => ({
+```
+
+#### Правка `apps/api/src/search/offer-contents.ts`
+
+Было:
+
+```ts
+    url: extra.url ?? null,
+  });
+  return {
+    status: 'found',
+    items: contents.items?.map(itemOf) ?? null,
+    ...flightsOf(contents),
+    // `[]` — the supplier said it has none (stage 10, part 41); null — not said.
+    extras: contents.extras === null ? null : extras.map(extraOf),
+  };
+}
+```
+
+Стало:
+
+```ts
+    url: extra.url ?? null,
+  });
+  return extras.map(extraOf);
+}
+
+/** The key of the answer of the extras of a price: its supplier, its id, the currency asked. */
+const extrasKeyOf = (offer: ContentsOffer): string =>
+  JSON.stringify([offer.supplierId, offer.externalOfferId, contentsCurrencyOf(offer) ?? '']);
+```
+
+#### Правка `apps/api/src/search/offer-contents.ts`
+
+Было:
+
+```ts
+  /** Requests of packages under way, by the id of the offer. */
+  readonly #packagesLoading = new Map<string, Promise<PackageItem[] | null>>();
+
+  constructor(
+    @Inject(SuppliersService)
+    private readonly suppliers: Pick<SuppliersService, 'findById' | 'adapterFor'>,
+    @InjectPinoLogger(OfferContents.name) private readonly logger: OfferContentsLogger,
+  ) {}
+```
+
+Стало:
+
+```ts
+  /** Requests of packages under way, by the id of the offer. */
+  readonly #packagesLoading = new Map<string, Promise<PackageItem[] | null>>();
+  /** The paid extras of the prices of the lists, by extrasKeyOf (stage 10, part 41). */
+  readonly #extras = new Map<string, { until: number; value: PaidExtra[] }>();
+  /** Until when a failed request of extras is not repeated, by extrasKeyOf. */
+  readonly #extrasFailed = new Map<string, number>();
+  /** Requests of extras under way, by extrasKeyOf. */
+  readonly #extrasLoading = new Map<string, Promise<PaidExtra[] | null>>();
+
+  constructor(
+    @Inject(SuppliersService)
+    private readonly suppliers: Pick<SuppliersService, 'findById' | 'adapterFor'>,
+    @InjectPinoLogger(OfferContents.name) private readonly logger: OfferContentsLogger,
+    // The offers of the rooms of a variant and where its charges are kept (stage 10, part 41);
+    // none — the tests of before: a variant of one room, nothing kept.
+    @Optional()
+    @Inject(SearchStore)
+    private readonly store?: Pick<SearchStore, 'findOffer' | 'keepCharges'>,
+  ) {}
+```
+
+#### Правка `apps/api/src/search/offer-contents.ts`
+
+Было:
+
+```ts
+  async listFacts(
+    offers: readonly FlightsOffer[],
+    waitMs: number,
+    options: { ask: boolean },
+  ): Promise<ListFacts> {
+```
+
+Стало:
+
+```ts
+  async listFacts(
+    offers: readonly (FlightsOffer & Partial<Pick<StoredOffer, 'price'>>)[],
+    waitMs: number,
+    options: { ask: boolean },
+  ): Promise<ListFacts> {
+```
+
+#### Правка `apps/api/src/search/offer-contents.ts`
+
+Было:
+
+```ts
+    const [flights, packages] = await Promise.all([
+      Promise.all(
+        groups.map(([key, group]) => this.#groupFlights(key, group, waitMs, options.ask)),
+      ),
+      Promise.all(
+        offers
+          .slice(0, LIST_PACKAGES_MAX)
+          .map(
+            async (offer) => [offer.id, await this.#packageOf(offer, waitMs, options.ask)] as const,
+          ),
+      ),
+    ]);
+    const items = new Map<string, PackageItem[]>();
+    for (const [id, package_] of packages) if (package_ !== undefined) items.set(id, package_);
+    return { groups: flights.filter((one) => one !== undefined), items };
+  }
+```
+
+Стало:
+
+```ts
+    // The paid extras of each offer priced, of every room (stage 10, part 41), whatever `ask`: they
+    // are its price; waited a little longer than the rest.
+    const priced = offers
+      .filter((offer): offer is ChargesOffer => offer.price !== undefined)
+      .slice(0, LIST_CHARGES_MAX);
+    const [flights, packages, rooms] = await Promise.all([
+      Promise.all(
+        groups.map(([key, group]) => this.#groupFlights(key, group, waitMs, options.ask)),
+      ),
+      Promise.all(
+        offers
+          .slice(0, LIST_PACKAGES_MAX)
+          .map(
+            async (offer) => [offer.id, await this.#packageOf(offer, waitMs, options.ask)] as const,
+          ),
+      ),
+      Promise.all(
+        priced.map((offer) => this.#roomsExtras(offer, Math.max(waitMs, LIST_EXTRAS_WAIT_MS))),
+      ),
+    ]);
+    const items = new Map<string, PackageItem[]>();
+    for (const [id, package_] of packages) if (package_ !== undefined) items.set(id, package_);
+    const charges = new Map(
+      priced.map((offer, at) => [offer.id, this.#charges(offer, rooms[at]!, items.get(offer.id))]),
+    );
+    await this.#keepCharges(charges);
+    return {
+      groups: flights.filter((one) => one !== undefined),
+      items,
+      ...(charges.size === 0 ? {} : { charges }),
+    };
+  }
+
+  /**
+   * The required extras and the total of each of `offers` (stage 10, part 41 — the owner,
+   * 2026-12-01: «давать окончательные цены со всеми обяз. расходами»), by its id: of every room of a
+   * variant of several rooms (`raw.aminRooms`, each room's offer read from the store), else of the
+   * offer; each room's extras — of its contents read, kept, else asked (all at once, within the
+   * limit of the supplier), waited `waitMs` at most; a room not answered — not known (the request
+   * goes on and keeps its answer). Kept with the offers (`raw.aminCharges`) for the turns after.
+   */
+  async chargesFor(
+    offers: readonly ChargesOffer[],
+    waitMs: number,
+  ): Promise<Map<string, OfferCharges>> {
+    const rooms = await Promise.all(offers.map((offer) => this.#roomsExtras(offer, waitMs)));
+    const charges = new Map(
+      offers.map((offer, at) => [offer.id, this.#charges(offer, rooms[at]!, undefined)]),
+    );
+    await this.#keepCharges(charges);
+    return charges;
+  }
+
+  /** The charges of an offer by the extras of its rooms and its package (read, else known). */
+  #charges(
+    offer: ChargesOffer,
+    rooms: readonly (PaidExtra[] | null)[],
+    items: readonly PackageItem[] | undefined,
+  ): OfferCharges {
+    const now = Date.now();
+    const read = this.#kept.get(offer.id);
+    const kept = this.#packages.get(offer.id);
+    const fromRead = read !== undefined && read.until > now ? read.value.items : null;
+    const fromKept = kept !== undefined && kept.until > now ? kept.value : null;
+    return offerCharges({
+      price: offer.price,
+      currency: offer.currency,
+      rooms,
+      items: items ?? fromRead ?? fromKept,
+      overNewYear: spansNewYear(offer.checkIn, offer.nights),
+    });
+  }
+
+  /** The extras of each room of an offer, in their order (an offer of one room — its own). */
+  async #roomsExtras(offer: ChargesOffer, waitMs: number): Promise<(PaidExtra[] | null)[]> {
+    const ids = roomOfferIds(offer.raw);
+    if (ids === undefined) return [await this.#extrasOf(offer, waitMs)];
+    return Promise.all(
+      ids.map(async (id) => {
+        const room = await this.store?.findOffer(id).catch(() => undefined);
+        return room === undefined ? null : this.#extrasOf(room, waitMs);
+      }),
+    );
+  }
+
+  /**
+   * The paid extras of one price: of its contents read, kept, else — no failure this minute — one
+   * request, shared, waited `waitMs` at most; null — not known.
+   */
+  async #extrasOf(offer: ContentsOffer, waitMs: number): Promise<PaidExtra[] | null> {
+    const now = Date.now();
+    const read = this.#kept.get(offer.id);
+    if (read !== undefined && read.until > now && read.value.extras !== null) {
+      return read.value.extras;
+    }
+    const key = extrasKeyOf(offer);
+    const kept = this.#extras.get(key);
+    if (kept !== undefined && kept.until > now) return kept.value;
+    const failedUntil = this.#extrasFailed.get(key);
+    if (failedUntil !== undefined && failedUntil > now) return null;
+    let loading = this.#extrasLoading.get(key);
+    if (loading === undefined) {
+      loading = this.#askExtras(key, offer).finally(() => {
+        this.#extrasLoading.delete(key);
+      });
+      this.#extrasLoading.set(key, loading);
+    }
+    return within(loading, waitMs, null);
+  }
+
+  /** Asks the supplier the extras alone and keeps them by `key`; never throws (a failure is null). */
+  async #askExtras(key: string, offer: ContentsOffer): Promise<PaidExtra[] | null> {
+    try {
+      const supplier = await this.suppliers.findById(offer.supplierId);
+      const adapter = supplier?.enabled === true ? this.suppliers.adapterFor(supplier) : undefined;
+      if (adapter?.getOfferExtras === undefined || !adapter.capabilities.has('offerContents')) {
+        return null;
+      }
+      const currencyId = contentsCurrencyOf(offer);
+      const said = await adapter.getOfferExtras({
+        externalId: offer.externalOfferId,
+        ...(currencyId === undefined ? {} : { currencyId }),
+      });
+      if (said === null) {
+        this.logger.warn({ offerId: offer.id, code: 'failed' }, 'offer extras not read');
+        failedFor(this.#extrasFailed, key);
+        return null;
+      }
+      const extras = paidExtrasOf(said, offer);
+      keep(this.#extras, key, extras, OFFER_CONTENTS_TTL_MS);
+      return extras;
+    } catch (error) {
+      this.logger.warn(
+        { offerId: offer.id, code: error instanceof SupplierError ? error.code : 'internal' },
+        'offer extras not read',
+      );
+      failedFor(this.#extrasFailed, key);
+      return null;
+    }
+  }
+
+  /** Keeps the charges with their offers; a failure only logged — the list goes on. */
+  async #keepCharges(charges: ReadonlyMap<string, OfferCharges>): Promise<void> {
+    if (charges.size === 0 || this.store === undefined) return;
+    try {
+      await this.store.keepCharges(charges);
+    } catch {
+      this.logger.warn({ offers: charges.size, code: 'internal' }, 'offer charges not kept');
+    }
+  }
+```
+
+#### Правка `apps/api/src/search/search-store.ts`
+
+Было:
+
+```ts
+  async findOffer(id: string): Promise<StoredOffer | undefined> {
+```
+
+Стало:
+
+```ts
+  /**
+   * The required extras and the total of offers (stage 10, part 41: OfferContents.chargesFor), kept
+   * in each one's `raw` under CHARGES_RAW_KEY, the rest of it as it is: the turns after read the
+   * total of a variant from its offer. An offer gone with its search — nothing.
+   */
+  async keepCharges(charges: ReadonlyMap<string, OfferCharges>): Promise<void> {
+    for (const [id, one] of charges) {
+      await this.db
+        .update(offers)
+        .set({ raw: sql`${offers.raw} || ${JSON.stringify({ [CHARGES_RAW_KEY]: one })}::jsonb` })
+        .where(eq(offers.id, id));
+    }
+  }
+
+  async findOffer(id: string): Promise<StoredOffer | undefined> {
+```
+
+#### Правка `apps/api/src/search/search-store.ts`
+
+Было:
+
+```ts
+import type { TourGroup } from './flight-filter.js';
+```
+
+Стало:
+
+```ts
+import type { TourGroup } from './flight-filter.js';
+import { CHARGES_RAW_KEY, type OfferCharges } from './offer-charges.js';
+```
+
+Применение: `node $T/apply-edits.mjs $P 3 . 3`.
+
+- [ ] **Step 4: Тесты проходят, типы**
+
+```bash
+pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok
+for f in offer-charges-read offer-charges offer-contents offer-list-facts; do echo "== $f"; pnpm exec vitest run apps/api/src/search/$f.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4; done
+for f in search-store offer-contents-api; do echo "== $f"; pnpm exec vitest run apps/api/test/$f.int-spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4; done
+```
+
+Expected: `types-ok`; все проходят.
+
+- [ ] **Step 5: Линтер, prettier, коммит**
+
+```bash
+(git diff --name-only HEAD -- '*.ts'; git ls-files --others --exclude-standard -- '*.ts') | xargs pnpm exec eslint && echo eslint-ok
+(git diff --name-only HEAD -- '*.ts'; git ls-files --others --exclude-standard -- '*.ts') | xargs pnpm exec prettier --check
+git add -A apps docs
+git commit -m "feat(search): the required extras of every room of each variant read before the list, kept by the price a minute or ten, the total kept with the offer
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+Expected: `eslint-ok`; prettier — чисто.
+
+---
+
