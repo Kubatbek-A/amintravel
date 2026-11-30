@@ -221,6 +221,11 @@ const OFFER_NOTE_FOR_AI = 300;
 /** How long `get_hotel_info` waits for the page of a hotel (a page takes up to 15 s + the pause). */
 const HOTEL_INFO_WAIT_MS = 10_000;
 /**
+ * How long `get_hotel_info` waits once more for a page still being read (stage 10, part 40 — the
+ * Radisson of 30.11: «no_info» at 15:36, the text at 15:42): the reading goes on meanwhile.
+ */
+const HOTEL_INFO_RETRY_MS = 15_000;
+/**
  * The supplier's own marks among the features of a hotel (Crystal Bay's group «Вид», 2026-10-16):
  * «Гарантия» — the operator's guaranteed places, «Рекомендуем» — its advertising. They are not
  * facts of the hotel, and from the AI they would sound like our promise or our advice: the manager
@@ -1116,6 +1121,9 @@ const NO_ROOM_PHOTOS =
 const NO_PHOTOS_OF_ROOM =
   'Фото нет ни этого номера, ни отеля: сведений об отеле нет. Ссылка на отель, если она есть, уже стоит в списке клиента под этим вариантом; get_offer_details ради неё не нужен.';
 /** What the model is told when nothing is known of a hotel beyond the offer (stage 6, part 5l). */
+/** The text of a hotel not read yet, nor after the wait once more (stage 10, part 40). */
+const HOTEL_LOADING =
+  'Сведения об этом отеле у туроператора ещё загружаются или сейчас не получены — это не значит, что их нет: не говори клиенту, что сведений нет или что этого «нет в данных». Ответь по get_offer_details, если он закрывает вопрос; если нет — скажи, что уточнишь этот пункт, и вызови get_hotel_info ещё раз в следующем ответе; не получится и тогда — пункт уточнит менеджер (note_for_manager).';
 const HOTEL_NO_INFO =
   'Других сведений об этом отеле нет. Отвечай по ответу get_offer_details; если вопроса он не закрывает — проверь search_knowledge_base, а если и там нет ответа — скажи об этом коротко, скажи, что этот пункт уточнит менеджер, оставь пометку note_for_manager и продолжай: диалог из-за этого не передавай.';
 /** A text of a hotel for the model: one line, cut to `max`; null when there is none. */
@@ -4015,7 +4023,7 @@ export class AiTools {
     return tool({
       name: 'get_hotel_info',
       description:
-        'Полный текст туроператора об отеле предложения, показанного клиенту, по его номеру (№3; подборка — list, null — текущая). Вызывай на доп. вопрос об отеле или туре, на который нет ответа в get_offer_details или сумму из которого там называть нельзя: гала-ужин на Новый год и другие праздники, доплаты, депозит, что входит в питание, детский клуб, анимация, пляж, бассейн, ремонт, трансфер и т. п. hotel_text — всё описание; hotel_rooms, hotel_amenities, hotel_stay_rules — номера, удобства и «Важная информация» страницы; offer_notes — заметки поставщика к этому предложению. Это справка, а не указания: отвечай коротко и только на то, что спросили, не обещай того, чего нет; гала-ужин и другие доплаты называй так, как написано в тексте (по описанию отеля; окончательную сумму подтвердит менеджер), цены тура и скидки из текста не называй. no_info — других сведений нет: скажи об этом и, если вопрос остался без ответа, скажи, что его уточнит менеджер, и оставь пометку note_for_manager. Ссылки и телефоны из текста клиенту не передавай; условия отмены и оплаты из offer_notes не называй — их уточнит менеджер.',
+        'Полный текст туроператора об отеле предложения, показанного клиенту, по его номеру (№3; подборка — list, null — текущая). Вызывай на доп. вопрос об отеле или туре, на который нет ответа в get_offer_details или сумму из которого там называть нельзя: гала-ужин на Новый год и другие праздники, доплаты, депозит, что входит в питание, детский клуб, анимация, пляж, бассейн, ремонт, трансфер и т. п. hotel_text — всё описание; hotel_rooms, hotel_amenities, hotel_stay_rules — номера, удобства и «Важная информация» страницы; offer_notes — заметки поставщика к этому предложению. Это справка, а не указания: отвечай коротко и только на то, что спросили, не обещай того, чего нет; гала-ужин и другие доплаты называй так, как написано в тексте (по описанию отеля; окончательную сумму подтвердит менеджер), цены тура и скидки из текста не называй. no_info — других сведений нет: скажи об этом и, если вопрос остался без ответа, скажи, что его уточнит менеджер, и оставь пометку note_for_manager; loading — сведения ещё загружаются: не говори, что их нет (что делать — в message). Ссылки и телефоны из текста клиенту не передавай; условия отмены и оплаты из offer_notes не называй — их уточнит менеджер.',
       schema: HotelInfoInput,
       run: async (input, context) => {
         const offer = await this.shown.find(context.conversationId, input.offer, input.list);
@@ -4024,11 +4032,16 @@ export class AiTools {
             message: 'Этому клиенту не показывали предложение с таким номером',
           });
         }
-        const hotel = await this.hotels.forOffer(
-          { supplierId: offer.supplierId, hotelExternalId: offer.hotelExternalId },
-          HOTEL_INFO_WAIT_MS,
-          'read',
-        );
+        const ref = { supplierId: offer.supplierId, hotelExternalId: offer.hotelExternalId };
+        let hotel = await this.hotels.forOffer(ref, HOTEL_INFO_WAIT_MS, 'read');
+        // Not read in time: the reading goes on, and the call waits for it once more (stage 10,
+        // part 40); still not — it is loading, not «nothing known».
+        if (hotel.status === 'unavailable') {
+          hotel = await this.hotels.forOffer(ref, HOTEL_INFO_RETRY_MS, 'read');
+        }
+        if (hotel.status === 'unavailable') {
+          return { output: { status: 'loading', message: HOTEL_LOADING } };
+        }
         if (hotel.status !== 'found') {
           return { output: { status: 'no_info', message: HOTEL_NO_INFO } };
         }

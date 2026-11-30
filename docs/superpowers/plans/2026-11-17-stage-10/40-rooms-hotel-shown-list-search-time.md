@@ -3622,3 +3622,208 @@ Expected: `eslint-ok`, prettier — чисто.
 
 ---
 
+### Task 6: `get_hotel_info` — «ещё загружается» не «сведений нет»
+
+**Files:**
+- Modify: `apps/api/src/ai/ai-tools.ts` (`HOTEL_INFO_RETRY_MS`, `HOTEL_LOADING`, `#getHotelInfo`)
+- Test: `apps/api/src/ai/ai-hotel-info-tool.spec.ts`
+
+- [ ] **Step 1: Тесты**
+
+#### Правка `apps/api/src/ai/ai-hotel-info-tool.spec.ts`
+
+Было:
+
+```ts
+function toolsWith(info: HotelInfo) {
+  const hotels: Pick<HotelDetails, 'forOffer'> = { forOffer: () => Promise.resolve(info) };
+```
+
+Стало:
+
+```ts
+function toolsWith(info: HotelInfo | (() => HotelInfo)) {
+  const hotels: Pick<HotelDetails, 'forOffer'> = {
+    forOffer: () => Promise.resolve(typeof info === 'function' ? info() : info),
+  };
+```
+
+#### Правка `apps/api/src/ai/ai-hotel-info-tool.spec.ts`
+
+Было:
+
+```ts
+  it('says no_info when nothing is known, and unknown_offer for a number not shown', async () => {
+    for (const status of ['none', 'off', 'unavailable'] as const) {
+      const result = await info(toolsWith({ status }));
+      expect(result.output).toMatchObject({ status: 'no_info' });
+      expect(result.output['message']).toContain('search_knowledge_base');
+    }
+```
+
+Стало:
+
+```ts
+  it('says no_info when nothing is known, and unknown_offer for a number not shown', async () => {
+    for (const status of ['none', 'off'] as const) {
+      const result = await info(toolsWith({ status }));
+      expect(result.output).toMatchObject({ status: 'no_info' });
+      expect(result.output['message']).toContain('search_knowledge_base');
+    }
+```
+
+#### Правка `apps/api/src/ai/ai-hotel-info-tool.spec.ts`
+
+Было:
+
+```ts
+  it('comes last but find_hotel_tours of stage 9 (the cache of the prompt resets once each)', () => {
+```
+
+Стало:
+
+```ts
+  it('waits once more for a text still being read, and says it is loading, not that there is none (stage 10, part 40)', async () => {
+    // Radisson Kata, 30.11: «no_info» at 15:36, the text at 15:42.
+    let asked = 0;
+    const late = await info(
+      toolsWith(() => {
+        asked += 1;
+        return asked === 1 ? { status: 'unavailable' } : FOUND;
+      }),
+    );
+    expect(asked).toBe(2);
+    expect(late.output).toMatchObject({ status: 'found', hotel: 'Sunny Bay Resort' });
+
+    const still = await info(toolsWith({ status: 'unavailable' }));
+    expect(still.output).toMatchObject({ status: 'loading' });
+    expect(still.output['message']).toContain('не говори клиенту, что сведений нет');
+    expect(still.output['message']).toContain('note_for_manager');
+  });
+
+  it('comes last but find_hotel_tours of stage 9 (the cache of the prompt resets once each)', () => {
+```
+
+Применение: `node $T/apply-edits.mjs $P 6 . 1`.
+
+- [ ] **Step 2: Тесты падают**
+
+```bash
+pnpm exec vitest run apps/api/src/ai/ai-hotel-info-tool.spec.ts 2>&1 | grep -E "Tests |FAIL|AssertionError" | head -4
+```
+
+Expected: `unavailable` — `no_info` с первого раза.
+
+- [ ] **Step 3: Код**
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+/** How long `get_hotel_info` waits for the page of a hotel (a page takes up to 15 s + the pause). */
+const HOTEL_INFO_WAIT_MS = 10_000;
+```
+
+Стало:
+
+```ts
+/** How long `get_hotel_info` waits for the page of a hotel (a page takes up to 15 s + the pause). */
+const HOTEL_INFO_WAIT_MS = 10_000;
+/**
+ * How long `get_hotel_info` waits once more for a page still being read (stage 10, part 40 — the
+ * Radisson of 30.11: «no_info» at 15:36, the text at 15:42): the reading goes on meanwhile.
+ */
+const HOTEL_INFO_RETRY_MS = 15_000;
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+const HOTEL_NO_INFO =
+```
+
+Стало:
+
+```ts
+/** The text of a hotel not read yet, nor after the wait once more (stage 10, part 40). */
+const HOTEL_LOADING =
+  'Сведения об этом отеле у туроператора ещё загружаются или сейчас не получены — это не значит, что их нет: не говори клиенту, что сведений нет или что этого «нет в данных». Ответь по get_offer_details, если он закрывает вопрос; если нет — скажи, что уточнишь этот пункт, и вызови get_hotel_info ещё раз в следующем ответе; не получится и тогда — пункт уточнит менеджер (note_for_manager).';
+const HOTEL_NO_INFO =
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+        const hotel = await this.hotels.forOffer(
+          { supplierId: offer.supplierId, hotelExternalId: offer.hotelExternalId },
+          HOTEL_INFO_WAIT_MS,
+          'read',
+        );
+        if (hotel.status !== 'found') {
+          return { output: { status: 'no_info', message: HOTEL_NO_INFO } };
+        }
+```
+
+Стало:
+
+```ts
+        const ref = { supplierId: offer.supplierId, hotelExternalId: offer.hotelExternalId };
+        let hotel = await this.hotels.forOffer(ref, HOTEL_INFO_WAIT_MS, 'read');
+        // Not read in time: the reading goes on, and the call waits for it once more (stage 10,
+        // part 40); still not — it is loading, not «nothing known».
+        if (hotel.status === 'unavailable') {
+          hotel = await this.hotels.forOffer(ref, HOTEL_INFO_RETRY_MS, 'read');
+        }
+        if (hotel.status === 'unavailable') {
+          return { output: { status: 'loading', message: HOTEL_LOADING } };
+        }
+        if (hotel.status !== 'found') {
+          return { output: { status: 'no_info', message: HOTEL_NO_INFO } };
+        }
+```
+
+#### Правка `apps/api/src/ai/ai-tools.ts`
+
+Было:
+
+```ts
+no_info — других сведений нет: скажи об этом и, если вопрос остался без ответа, скажи, что его уточнит менеджер, и оставь пометку note_for_manager.
+```
+
+Стало:
+
+```ts
+no_info — других сведений нет: скажи об этом и, если вопрос остался без ответа, скажи, что его уточнит менеджер, и оставь пометку note_for_manager; loading — сведения ещё загружаются: не говори, что их нет (что делать — в message).
+```
+
+Применение: `node $T/apply-edits.mjs $P 6 . 3`.
+
+- [ ] **Step 4: Тесты проходят, типы**
+
+```bash
+pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json && echo types-ok
+for f in ai-hotel-info-tool ai-hotel-photos-tool ai-tools ai-offer-details-tool; do echo "== $f"; pnpm exec vitest run apps/api/src/ai/$f.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -4; done
+```
+
+Expected: `types-ok`; все проходят.
+
+- [ ] **Step 5: Линтер, prettier, коммит**
+
+```bash
+(git diff --name-only HEAD -- '*.ts'; git ls-files --others --exclude-standard -- '*.ts') | xargs pnpm exec eslint && echo eslint-ok
+(git diff --name-only HEAD -- '*.ts'; git ls-files --others --exclude-standard -- '*.ts') | xargs pnpm exec prettier --check
+git add -A apps
+git commit -m "fix(ai): get_hotel_info waits once more for a text still being read, then says it is loading - never «nothing known» for it
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+```
+
+Expected: `eslint-ok`, prettier — чисто.
+
+---
+
