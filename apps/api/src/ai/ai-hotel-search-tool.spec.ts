@@ -9,7 +9,7 @@ import type { HotelCandidate } from '../search/hotel-finder.js';
 import { addDays, dateIn, SEARCH_TIME_ZONE } from '../search/search-plan.js';
 import { type StoredOffer, toOfferSummary } from '../search/search-store.js';
 import type { SearchOptions } from '../search/search.service.js';
-import { AiTools, nearWindows, ONLY_ROOM_ONLY } from './ai-tools.js';
+import { AiTools, nearWindows, ONLY_ROOM_ONLY, ROOMS_ASK } from './ai-tools.js';
 import { currentPlaced, findPlaced, placeOffers, type ShownOffer } from './conversation-offers.js';
 
 const unused = () => Promise.reject(new Error('not used by this test'));
@@ -224,6 +224,23 @@ const ask = (
     }),
     context,
   );
+
+describe('find_hotel_tours of a big company (stage 10, part 42)', () => {
+  it('asks the rooms first, no search; «в одном номере» — the search', async () => {
+    const { tools, searches } = world([WYNDHAM], 'found');
+
+    const unknown = await ask(tools, { adults: 4 });
+    expect(unknown.output).toEqual({
+      status: 'rooms_unknown',
+      party: '4 взрослых',
+      message: ROOMS_ASK,
+    });
+    expect(searches).toEqual([]);
+
+    const one = await ask(tools, { adults: 4, one_room: true });
+    expect(one.output['status']).toBe('found');
+  });
+});
 
 describe('find_hotel_tours without a meal (stage 10, part 42)', () => {
   it('tells the hotel has nothing but the offers without a meal, no list; asked for them — the list', async () => {

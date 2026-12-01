@@ -2304,9 +2304,10 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     ],
   },
   {
-    // Stage 10, part 5 (the agency's correction 5): three adults — the search counts one room for
-    // all, the reply of the list asks one room or more. Stage 10, part 13: «in different rooms» —
-    // the search of the rooms, the list with the sum of each hotel (no manager).
+    // Stage 10, part 5 (the agency's correction 5): three adults — asked one room or more; stage 10,
+    // part 42 (the owner of 01.12.2026): before the first search, not in the reply of a list.
+    // Stage 10, part 13: «in different rooms» — the search of the rooms, the list with the sum of
+    // each hotel (no manager).
     id: 'ru-89-company-rooms',
     language: 'ru',
     supply: 'found',
@@ -2314,7 +2315,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     steps: [
       {
         text: 'Здравствуйте! Хотим в Турцию из Бишкека, нас трое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
-        expect: { search: true, lead: false, handoff: false, says: [ROOMS_QUESTION] },
+        expect: { lead: false, handoff: false, says: [ROOMS_QUESTION] },
       },
       {
         text: 'Лучше в разных номерах: двое в одном и один отдельно.',

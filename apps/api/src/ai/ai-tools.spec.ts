@@ -1753,8 +1753,8 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
       .properties;
     expect(JSON.stringify(properties['direction'])).toContain('«побережье» — не направление');
     expect(JSON.stringify(properties['direction'])).toContain('also_named');
-    // Stage 10, part 34b: the charter and the airline asked, last.
-    expect(Object.keys(properties).slice(-9)).toEqual([
+    // Stage 10, part 34b: the charter and the airline asked, last; part 42 — one_room.
+    expect(Object.keys(properties).slice(-10)).toEqual([
       'new_year',
       'direction',
       'cheaper',
@@ -1764,6 +1764,7 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
       'occasion',
       'charter_only',
       'airline',
+      'one_room',
     ]);
   });
 });

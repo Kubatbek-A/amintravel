@@ -241,7 +241,7 @@ describe('find_hotel_tours of a company in several rooms (stage 10, part 40)', (
   });
 
   it('tells a party of four and more found nowhere in one room so, and offers the rooms', async () => {
-    const big = await ask(world('none').tools, { rooms: null });
+    const big = await ask(world('none').tools, { rooms: null, one_room: true });
     const pair = await ask(world('none').tools, { rooms: null, adults: 2, children_ages: [] });
 
     expect(big.output).toMatchObject({ status: 'nothing_found', party_in_one_room: 6 });
@@ -258,7 +258,12 @@ describe('find_hotel_tours of a company in several rooms (stage 10, part 40)', (
         { adults: 2, children_ages: [] },
       ],
     });
-    const over = await ask(world('dates').tools, { rooms: null, adults: 10, children_ages: [] });
+    const over = await ask(world('dates').tools, {
+      rooms: null,
+      adults: 10,
+      children_ages: [],
+      one_room: true,
+    });
 
     expect(wrong.error).toMatch(/rooms/u);
     expect(over.error).toMatch(/rooms/u);

@@ -10,7 +10,13 @@ import { toOfferSummary } from '../search/search-store.js';
 import type { AiSearchResults } from '../search/search.service.js';
 import { formatKgs, formatMoney } from './ai-format.js';
 import type { AiLeadOutcome } from './ai-leads.js';
-import { AiTools, ONLY_ROOM_ONLY, ROOMS_NOTHING_FLIGHT } from './ai-tools.js';
+import {
+  AiTools,
+  ONLY_ROOM_ONLY,
+  ROOMS_ASK,
+  ROOMS_NOTHING_FLIGHT,
+  roomsToAsk,
+} from './ai-tools.js';
 import type { ShownOffer } from './conversation-offers.js';
 import { roomsOf } from './room-search.js';
 
@@ -243,6 +249,40 @@ function world(failing?: number, lead?: AiLeadOutcome, more: More = {}) {
   );
   return { tools, asked, options, scopes, listed: () => listed, most: () => most };
 }
+
+describe('the rooms of a big company asked before the first search (stage 10, part 42)', () => {
+  it.each([
+    [3, [], true],
+    [2, [16, 9], true],
+    [2, [21, 16, 9], true],
+    [2, [3, 5, 7], true],
+    [2, [5, 9], false],
+    [2, [], false],
+    [1, [12], false],
+  ] as const)('%i adults and children %j — asked: %s', (adults, ages, asked) => {
+    expect(roomsToAsk(adults, ages)).toBe(asked);
+  });
+
+  it('asks the rooms of three adults, no search; «в одном номере» — the search', async () => {
+    const { tools, asked } = world();
+    const unknown = await tools.call('search_tours', JSON.stringify(SEARCH), context);
+
+    expect(unknown.output).toEqual({
+      status: 'rooms_unknown',
+      party: '3 взрослых',
+      message: ROOMS_ASK,
+    });
+    expect(asked).toEqual([]);
+
+    const one = await tools.call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, one_room: true }),
+      context,
+    );
+    expect(one.output['status']).not.toBe('rooms_unknown');
+    expect(asked[0]?.adults).toBe(3);
+  });
+});
 
 describe('search_tours of rooms with the flight asked, and without a meal (stage 10, part 42)', () => {
   const ROOMS = [
@@ -575,7 +615,7 @@ describe('search_tours of a group in up to five rooms (stage 10, part 18)', () =
     ]) {
       const result = await tools.call(
         'search_tours',
-        JSON.stringify({ ...SEARCH, ...party }),
+        JSON.stringify({ ...SEARCH, ...party, one_room: true }),
         context,
       );
       expect(result.output).toMatchObject({ error: 'bad_request', field: 'rooms' });
