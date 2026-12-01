@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import { asc, eq } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type { AppConfig, SupplierCredentials } from '../config/config.js';
@@ -72,7 +72,7 @@ export interface SearchableSupplier {
  * address and the token go nowhere but into the adapter.
  */
 @Injectable()
-export class SuppliersService {
+export class SuppliersService implements OnApplicationShutdown {
   readonly #adapters = new Map<string, TravelSupplier>();
 
   constructor(
@@ -82,6 +82,20 @@ export class SuppliersService {
     private readonly settings: SettingsService,
     private readonly errorLog: SupplierErrorLog,
   ) {}
+
+  /**
+   * The connections the adapters keep open to their suppliers are closed when the application
+   * stops (stage 10, part 44: SamoTransport's own connections, open between searches).
+   */
+  async onApplicationShutdown(): Promise<void> {
+    const adapters = [...this.#adapters.values()];
+    this.#adapters.clear();
+    await Promise.all(
+      adapters.map((adapter) =>
+        adapter.close === undefined ? Promise.resolve() : adapter.close().catch(() => undefined),
+      ),
+    );
+  }
 
   /** Every supplier, in the order of their environment numbers. A handful of rows: not paged. */
   async list(): Promise<SupplierState[]> {

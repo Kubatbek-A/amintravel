@@ -245,9 +245,9 @@ describe('SamoTransport against the fake SAMO server', () => {
   });
 
   describe('an answer that stops after its headers, sent again (stage 10, part 44)', () => {
-    /** An answer of prices of about 40 KB: Crystal Bay stops such a one after its first 16 KB. */
+    /** An answer of prices of about 60 KB: Crystal Bay stops such a one after its first 16 KB. */
     const large = (from: string): string =>
-      JSON.stringify({ SearchTour_PRICES: { from, rows: 'x'.repeat(40_000) } });
+      JSON.stringify({ SearchTour_PRICES: { from, rows: 'x'.repeat(60_000) } });
     /** Headers and the first 16 KB of `large(from)`, then nothing. */
     const stalled = (from: string) => ({ raw: large(from), stallAfterBytes: 16_083 });
     const whole = (from: string) => ({ raw: large(from), contentType: 'application/json' });
@@ -428,6 +428,140 @@ describe('SamoTransport against the fake SAMO server', () => {
       await new Promise((resolve) => setTimeout(resolve, 500));
 
       expect(timers()).toBeLessThanOrEqual(before);
+    });
+  });
+
+  describe('the connections to a supplier (stage 10, part 44)', () => {
+    const large = (from: string): string =>
+      JSON.stringify({ SearchTour_PRICES: { from, rows: 'x'.repeat(60_000) } });
+
+    it('sends requests in a row over one connection', async () => {
+      fake.reply('SearchTour_PRICES', { raw: large('kept'), contentType: 'application/json' });
+      const kompas = transport();
+
+      await kompas.call('SearchTour_PRICES', z.unknown());
+      await kompas.call('SearchTour_PRICES', z.unknown());
+      await kompas.call('SearchTour_TOWNFROMS', z.unknown());
+
+      expect(fake.requests.map((request) => request.connection)).toEqual([
+        fake.requests[0]!.connection,
+        fake.requests[0]!.connection,
+        fake.requests[0]!.connection,
+      ]);
+    });
+
+    it('keeps a connection open longer than the 4 s of Node’s own pool', async () => {
+      const kompas = transport();
+
+      await kompas.call('SearchTour_TOWNFROMS', z.unknown());
+      await new Promise((resolve) => setTimeout(resolve, 4_500));
+      await kompas.call('SearchTour_TOWNFROMS', z.unknown());
+
+      expect(fake.requests[1]!.connection).toBe(fake.requests[0]!.connection);
+    }, 10_000);
+
+    it('opens as many connections as requests run at a time, and keeps them for the next ones', async () => {
+      fake.reply('SearchTour_PRICES', { delayMs: 100, json: { SearchTour_PRICES: [] } });
+      const kompas = transport({ maxConcurrency: 3 });
+      const opened = fake.connectionsOpened;
+      const batch = () =>
+        Promise.all([1, 2, 3, 4, 5].map(() => kompas.call('SearchTour_PRICES', z.unknown())));
+
+      await batch();
+      await batch();
+
+      expect(fake.maxInFlight).toBe(3);
+      expect(fake.connectionsOpened - opened).toBe(3);
+      expect(new Set(fake.requests.map((request) => request.connection)).size).toBe(3);
+    });
+
+    it('closes the connections beyond a lowered number of requests at a time', async () => {
+      fake.reply('SearchTour_PRICES', { delayMs: 100, json: { SearchTour_PRICES: [] } });
+      let max = 3;
+      const kompas = new SamoTransport({
+        supplierCode: 'kompas',
+        credentials: { baseUrl: fake.baseUrl, token: new Secret(TOKEN) },
+        logger,
+        limits: () => ({ ...SAMO_TRANSPORT_DEFAULTS, maxConcurrency: max }),
+      });
+      const open = fake.openConnections;
+
+      await Promise.all([1, 2, 3].map(() => kompas.call('SearchTour_PRICES', z.unknown())));
+      expect(fake.openConnections - open).toBe(3);
+      max = 1;
+      await kompas.call('SearchTour_PRICES', z.unknown());
+
+      expect(await eventually(() => fake.openConnections - open === 1, 1_000)).toBe(true);
+    });
+
+    it('sends the repeat of a stopped answer over another connection, and keeps that one', async () => {
+      let at = 0;
+      fake.reply('SearchTour_PRICES', () => {
+        at += 1;
+        return at === 1
+          ? { raw: large('first'), stallAfterBytes: 16_083 }
+          : { raw: large(`then ${at}`), contentType: 'application/json' };
+      });
+      const kompas = transport({ stallMs: 200 });
+
+      await kompas.call('SearchTour_PRICES', z.unknown());
+      await kompas.call('SearchTour_PRICES', z.unknown());
+
+      const [cut, repeat, next] = fake.requests.map((request) => request.connection);
+      expect(repeat).not.toBe(cut);
+      expect(next).toBe(repeat);
+    });
+
+    it('sends a read again once over a new connection when a kept one was closed under it', async () => {
+      let at = 0;
+      fake.reply('SearchTour_PRICES', () => {
+        at += 1;
+        return at === 2 ? { drop: true } : { json: { SearchTour_PRICES: { at } } };
+      });
+      const kompas = transport();
+
+      await kompas.call('SearchTour_PRICES', z.unknown());
+      const value = await kompas.call('SearchTour_PRICES', z.unknown());
+
+      expect(value).toEqual({ at: 3 });
+      const [first, dropped, again] = fake.requests.map((request) => request.connection);
+      expect(dropped).toBe(first);
+      expect(again).not.toBe(first);
+      expect(logger.lines[1]!.fields).toMatchObject({ outcome: 'ok', reconnected: true });
+    });
+
+    it('does not send a read again when a new connection closes under it, nor a booking at all', async () => {
+      fake.reply('SearchTour_PRICES', { drop: true });
+      fake.reply('Booking_Init', { drop: true });
+      fake.reply('SearchTour_TOWNFROMS', { json: { SearchTour_TOWNFROMS: [] } });
+      const kompas = transport();
+
+      const fresh = await supplierError(kompas.call('SearchTour_PRICES', z.unknown()));
+      await kompas.call('SearchTour_TOWNFROMS', z.unknown());
+      const booking = await supplierError(
+        kompas.call('Booking_Init', z.unknown(), {}, { method: 'POST' }),
+      );
+
+      expect(fresh.code).toBe('unavailable');
+      expect(booking.code).toBe('unavailable');
+      expect(fake.requests.map((request) => request.action)).toEqual([
+        'SearchTour_PRICES',
+        'SearchTour_TOWNFROMS',
+        'Booking_Init',
+      ]);
+    });
+
+    it('closes its connections when it is closed', async () => {
+      const kompas = transport();
+      await kompas.call('SearchTour_TOWNFROMS', z.unknown());
+      const open = fake.openConnections;
+
+      await kompas.close();
+
+      expect(await eventually(() => fake.openConnections === open - 1, 1_000)).toBe(true);
+      const after = await supplierError(kompas.call('SearchTour_TOWNFROMS', z.unknown()));
+      expect(after.code).toBe('unavailable');
+      expect(fake.requests).toHaveLength(1);
     });
   });
 

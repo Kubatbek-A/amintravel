@@ -98,7 +98,8 @@ export class FakeSamoServer {
   ) {}
 
   static async start(token: string, options: FakeSamoOptions = {}): Promise<FakeSamoServer> {
-    const server = createServer();
+    // A kept connection stays open as long as a supplier's would (nginx: 65–75 s), not Node's 5 s.
+    const server = createServer({ keepAliveTimeout: 60_000 });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const { port } = server.address() as AddressInfo;
     const fake = new FakeSamoServer(
