@@ -33,6 +33,16 @@ describe('SearchOptionsQuerySchema', () => {
   });
 });
 
+/** A list of the form as it was before stage 10, part 45: no suppliers. */
+const EMPTY_OF_BEFORE = {
+  departures: ['Бишкек'],
+  countries: [],
+  resorts: [],
+  meals: [],
+  stars: [],
+  unavailable: null,
+};
+
 describe('SearchOptionsResponseSchema', () => {
   it('reads the lists of a departure city and a country', () => {
     const options = {
@@ -41,10 +51,18 @@ describe('SearchOptionsResponseSchema', () => {
       resorts: ['Анталья', 'Кемер'],
       meals: ['AI', 'UAI'],
       stars: [4, 5],
+      suppliers: [{ code: 'kompas', name: 'Kompas' }],
       unavailable: null,
     };
 
     expect(SearchOptionsResponseSchema.parse(options)).toEqual(options);
+  });
+
+  it('reads an answer without the suppliers as none of them (stage 10, part 45)', () => {
+    expect(SearchOptionsResponseSchema.parse(EMPTY_OF_BEFORE)).toEqual({
+      ...EMPTY_OF_BEFORE,
+      suppliers: [],
+    });
   });
 
   it('reads that nothing can be searched yet', () => {
@@ -54,6 +72,7 @@ describe('SearchOptionsResponseSchema', () => {
       resorts: [],
       meals: [],
       stars: [],
+      suppliers: [],
       unavailable: 'no_catalog',
     };
 

@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
 import {
+  hotelMatches,
   offers,
   priorityHotels,
   searches,
@@ -80,10 +81,10 @@ const WEEK_PALACE: ScriptedPrice = {
 
 /**
  * The AI's search of stage 10, part 31: a request a day of departure (`search.windowDays`), the
- * agency's hotels once a week, the main supplier of the country first (`search.countrySuppliers`),
- * a charter before a scheduled flight.
+ * agency's hotels once a week, a charter before a scheduled flight; every supplier asked at once
+ * (stage 10, part 45: the main supplier of a country is gone).
  */
-describe('the AI’s search by days, by the main supplier, charters first (stage 10, part 31)', () => {
+describe('the AI’s search by days, every supplier, charters first (stage 10, parts 31 and 45)', () => {
   let kompasFake: FakeSamoServer;
   let crystalFake: FakeSamoServer;
   let app: NestFastifyApplication;
@@ -233,8 +234,11 @@ describe('the AI’s search by days, by the main supplier, charters first (stage
     expect(new Set(offersStored.map((offer) => offer.checkIn)).size).toBe(10);
     expect(offersStored.map((offer) => offer.hotel)).toContain('Kompas Week Palace');
     expect(found.suppliers[0]).toMatchObject({ supplier: 'kompas', outcome: 'ok', requests: 12 });
+    // Crystal Bay is asked by days too (stage 10, part 45): a request a day, no agency's hotel.
+    expect(datesOf(priceRequests(crystalFake)).sort()).toEqual(days.map((day) => [day, day]));
 
     kompasFake.reset();
+    crystalFake.reset();
     answerAll();
     await search(queryOn(80, 10), {}, { pageSize: 5 });
     // The panel's search: two windows of a week or so at each supplier, as before.
@@ -249,60 +253,82 @@ describe('the AI’s search by days, by the main supplier, charters first (stage
     expect(priceRequests(crystalFake)).toHaveLength(2);
   });
 
-  it('asks the main supplier of the country only while it has offers, partial or not', async () => {
-    const found = await search(queryOn(100, 2));
-
-    expect(priceRequests(crystalFake)).toEqual([]);
-    expect(found.partial).toBe(false);
-    expect(found.suppliers).toEqual([
-      expect.objectContaining({ supplier: 'kompas', outcome: 'ok', requests: 3 }),
-      expect.objectContaining({
-        supplier: 'crystalbay',
-        outcome: 'not_searched',
-        requests: 0,
-        skipReason: 'other_supplier',
-      }),
-    ]);
-    expect(new Set((await stored(found.searchId)).map((offer) => offer.supplier))).toEqual(
-      new Set(['kompas']),
-    );
-
-    kompasFake.reset();
-    answerAll();
-    // The exception of the country: Crystal Bay for Turkey, Kompas not asked.
-    const other = await search(queryOn(103, 2), {
+  it('asks every supplier at once, whatever the old main supplier of the country (stage 10, part 45)', async () => {
+    // The rule of part 31 named Crystal Bay for Turkey: Kompas is asked all the same.
+    const found = await search(queryOn(100, 2), {
       'search.countrySuppliers': { main: 'Kompas', countries: 'Турция: Crystal Bay' },
     });
-    expect(priceRequests(kompasFake)).toEqual([]);
-    expect(other.suppliers[0]).toMatchObject({ supplier: 'kompas', skipReason: 'other_supplier' });
-    expect(new Set((await stored(other.searchId)).map((offer) => offer.supplier))).toEqual(
-      new Set(['crystalbay']),
+
+    expect(priceRequests(kompasFake).length).toBeGreaterThan(0);
+    expect(priceRequests(crystalFake)).toHaveLength(2);
+    expect(found.partial).toBe(false);
+    expect(found.suppliers).toEqual([
+      expect.objectContaining({ supplier: 'kompas', outcome: 'ok', skipReason: null }),
+      expect.objectContaining({ supplier: 'crystalbay', outcome: 'ok', skipReason: null }),
+    ]);
+    expect(new Set((await stored(found.searchId)).map((offer) => offer.supplier))).toEqual(
+      new Set(['kompas', 'crystalbay']),
     );
   });
 
-  it('asks the others when the main supplier has no offer, or fails', async () => {
-    kompasFake.reply('SearchTour_PRICES', (params) => pricesAnswer(params, []));
-    const none = await search(queryOn(110, 2));
-    expect(priceRequests(crystalFake)).toHaveLength(2);
-    expect(none.partial).toBe(false);
-    expect(new Set((await stored(none.searchId)).map((offer) => offer.supplier))).toEqual(
-      new Set(['crystalbay']),
-    );
+  it('shows a hotel of both suppliers once in the AI’s list, by the cheaper of the two', async () => {
+    // Crystal Four is Kompas Four at Kompas (hotel_matches); Crystal Bay sells it cheaper.
+    await db.insert(hotelMatches).values({
+      supplierId: ids.crystalbay,
+      externalId: '2001',
+      twinSupplierId: ids.kompas,
+      twinExternalId: '1002',
+      score: 1,
+    });
+    try {
+      crystalFake.reply('SearchTour_PRICES', (params) =>
+        pricesAnswer(params, [{ ...CRYSTAL_HOTELS[0]!, price: 650 }]),
+      );
+      const found = await search(queryOn(105, 1));
 
-    kompasFake.reset();
-    crystalFake.reset();
-    answerAll();
+      expect(priceRequests(crystalFake)).toHaveLength(1);
+      const fours = found.offers.filter((offer) => /Four/u.test(offer.hotel));
+      expect(fours).toHaveLength(1);
+      expect(fours[0]).toMatchObject({ supplier: 'crystalbay', hotel: 'Crystal Four', price: 650 });
+      expect(found.offers.map((offer) => offer.hotel)).toContain('Kompas Five');
+    } finally {
+      await db.delete(hotelMatches).where(eq(hotelMatches.supplierId, ids.crystalbay));
+    }
+  });
+
+  it('keeps the offers of the others when a supplier fails; it is «failed», the search partial', async () => {
     kompasFake.reply('SearchTour_PRICES', { status: 500 });
     const failed = await search(queryOn(113, 2));
+
     expect(priceRequests(crystalFake)).toHaveLength(2);
     expect(failed.partial).toBe(true);
     expect(failed.suppliers[0]).toMatchObject({ supplier: 'kompas', outcome: 'failed' });
+    expect(failed.suppliers[1]).toMatchObject({ supplier: 'crystalbay', outcome: 'ok' });
     expect(new Set((await stored(failed.searchId)).map((offer) => offer.supplier))).toEqual(
       new Set(['crystalbay']),
     );
   });
 
-  it('asks the others when the main supplier has offers only outside the direction asked', async () => {
+  it('tells a supplier without the country from the city as not asked, «no_route»', async () => {
+    // Egypt: Kompas sells it from Bishkek, Crystal Bay does not.
+    const found = await search({ ...queryOn(116, 1), country: 'Египет' }, {}, { pageSize: 5 });
+
+    expect(priceRequests(crystalFake)).toEqual([]);
+    expect(found.partial).toBe(false);
+    expect(found.suppliers).toEqual([
+      expect.objectContaining({ supplier: 'kompas', outcome: 'ok' }),
+      expect.objectContaining({
+        supplier: 'crystalbay',
+        outcome: 'not_searched',
+        requests: 0,
+        offers: 0,
+        error: null,
+        skipReason: 'no_route',
+      }),
+    ]);
+  });
+
+  it('asks both suppliers when one has offers only outside the direction asked', async () => {
     // Kompas answers in Antalya (`50`); the customer chose Kemer (`51`, Kompas's own).
     await search(queryOn(120, 1), {}, { forAi: true, pageSize: 5, direction: 'Кемер' });
 
@@ -311,7 +337,7 @@ describe('the AI’s search by days, by the main supplier, charters first (stage
     expect(priceRequests(crystalFake)).toHaveLength(1);
   });
 
-  it('asks the others when the main supplier has no town of the direction asked at all', async () => {
+  it('asks both suppliers when one has no town of the direction asked at all', async () => {
     // A town of Crystal Bay's catalog only: Kompas has no offer of it, whatever it answers.
     await db.insert(supplierResorts).values({
       supplierId: ids.crystalbay,
@@ -369,20 +395,8 @@ describe('the AI’s search by days, by the main supplier, charters first (stage
     }
   }, 30_000);
 
-  it('asks every supplier when the main one is switched off, unknown, or not named', async () => {
-    for (const [at, main] of ['Voyager', 'Nobody', ''].entries()) {
-      kompasFake.reset();
-      crystalFake.reset();
-      answerAll();
-      await search(queryOn(130 + at * 3, 1), {
-        'search.countrySuppliers': { main, countries: '' },
-      });
-      expect([main, priceRequests(kompasFake).length > 0]).toEqual([main, true]);
-      expect([main, priceRequests(crystalFake)]).toEqual([main, [expect.anything()]]);
-    }
-  });
-
   it('keeps no scheduled flight of a hotel that has a charter; the panel keeps every one', async () => {
+    crystalFake.reply('SearchTour_PRICES', (params) => pricesAnswer(params, []));
     kompasFake.reply('SearchTour_PRICES', (params) =>
       pricesAnswer(params, [
         {
@@ -436,11 +450,14 @@ describe('the AI’s search by days, by the main supplier, charters first (stage
       regular: 1,
     });
 
+    crystalFake.reply('SearchTour_PRICES', (params) => pricesAnswer(params, CRYSTAL_HOTELS));
     const panel = await search(queryOn(143, 1), {}, { pageSize: 5 });
+    // Every variant, the twins of the other supplier too (stage 10, part 45: the page shows both).
     expect((await stored(panel.searchId)).map((offer) => offer.hotel)).toEqual([
       'Kompas Five',
       'Crystal Four',
       'Kompas Four',
+      'Kompas Five',
     ]);
   });
 });

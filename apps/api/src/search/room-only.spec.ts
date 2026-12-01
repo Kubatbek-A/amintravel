@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { asksRoomOnly, dropRoomOnly, isRoomOnly, onlyRoomOnly } from './room-only.js';
+import {
+  asksRoomOnly,
+  dropRoomOnly,
+  fitsMealFrom,
+  isRoomOnly,
+  mealClassesFrom,
+  onlyRoomOnly,
+} from './room-only.js';
 
 /*
  * The offers without a meal (stage 10, part 42 — the owner of 01.12.2026: «room only никогда не
@@ -48,5 +55,34 @@ describe('the offers without a meal (stage 10, part 42)', () => {
     expect(onlyRoomOnly([offer('RO'), offer('Room Only')])).toBe(true);
     expect(onlyRoomOnly([offer('RO'), offer('BB')])).toBe(false);
     expect(onlyRoomOnly([])).toBe(false);
+  });
+});
+
+describe('the meal of a class and above of the panel (stage 10, part 45)', () => {
+  it('takes the classes of the level and every class above it', () => {
+    expect(mealClassesFrom('breakfast')).toEqual([
+      'breakfast',
+      'half_board',
+      'full_board',
+      'all_inclusive',
+      'ultra_all_inclusive',
+    ]);
+    expect(mealClassesFrom('all_inclusive')).toEqual(['all_inclusive', 'ultra_all_inclusive']);
+  });
+
+  it('lets no offer without a meal through «BB и лучше», by the meal group first', () => {
+    expect(fitsMealFrom(offer('RO'), 'breakfast')).toBe(false);
+    expect(fitsMealFrom(offer('Standard', 'ROOM ONLY'), 'breakfast')).toBe(false);
+    expect(fitsMealFrom(offer('BB'), 'breakfast')).toBe(true);
+    expect(fitsMealFrom(offer('HB'), 'breakfast')).toBe(true);
+    expect(fitsMealFrom(offer('AI'), 'breakfast')).toBe(true);
+    // «AI и лучше»: breakfasts and half board are below.
+    expect(fitsMealFrom(offer('BB'), 'all_inclusive')).toBe(false);
+    expect(fitsMealFrom(offer('HB'), 'all_inclusive')).toBe(false);
+    expect(fitsMealFrom(offer('UAI'), 'all_inclusive')).toBe(true);
+  });
+
+  it('keeps a meal of no class: nothing says it is below', () => {
+    expect(fitsMealFrom(offer('по программе'), 'breakfast')).toBe(true);
   });
 });

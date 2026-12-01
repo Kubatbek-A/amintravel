@@ -1,35 +1,66 @@
 import {
-  type OfferSummary,
-  SEARCH_PAGE_SIZE,
+  MEAL_CLASSES,
+  type MealClass,
+  type PanelCharges,
+  SEARCH_PANEL_CHARGES_MAX,
+  SEARCH_PANEL_MAX_OFFERS,
   SearchErrorCode,
+  type SearchPanelRequestInput,
+  type SearchPanelResponse,
   type SearchResults,
 } from '@amin/contracts';
 import {
   Alert,
   Anchor,
-  Badge,
-  Box,
   Button,
+  Center,
+  Checkbox,
   Group,
   Loader,
-  Pagination,
+  NativeSelect,
   Paper,
+  SegmentedControl,
   Stack,
-  Table,
+  Switch,
   Text,
+  Title,
 } from '@mantine/core';
+import { IconArrowUp } from '@tabler/icons-react';
 import type { TFunction } from 'i18next';
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { useCurrentManager } from '../auth/session.js';
-import { formatDateTime, formatDay, formatDecimal } from '../format.js';
+import { formatDateTime } from '../format.js';
 import { EmptyState } from '../ui/list-state.js';
-import { OfferDetailsModal } from './offer-details.js';
-import { priceText, recheckText, supplierStatusText } from './search-text.js';
-import { useRecheckOffer, useSearchOffersPage } from './use-search.js';
+import { HotelCardView } from './hotel-card.js';
+import { OfferDetailsModal, type TourContext } from './offer-details.js';
+import {
+  byResort,
+  chargesToAsk,
+  hasRatings,
+  hasSomPrices,
+  type HotelCard,
+  hotelCards,
+  NO_FILTERS,
+  PANEL_SORTS,
+  type PanelCurrency,
+  type PanelFilters,
+  type PanelSort,
+  starsOf,
+  supplierSummary,
+  withHotelOffers,
+} from './panel-model.js';
+import { SupplierSummaryBlock } from './supplier-summary.js';
+import { useHotelMore, usePanelCharges, useSearchPanel } from './use-search.js';
+
+/** The cards shown at first, and how many more «Показать ещё отели» adds. */
+export const CARDS_STEP = 20;
+
+/** The ratings of the filter «Рейтинг от», out of 10. */
+const RATING_STEPS = [9, 8.5, 8, 7.5, 7, 6];
 
 /** The text of a failed request of the results: a search or an offer that is gone has its own. */
 function resultsErrorMessage(error: unknown, t: TFunction): string {
@@ -40,109 +71,6 @@ function resultsErrorMessage(error: unknown, t: TFunction): string {
     return t('search.errors.searchNotFound');
   }
   return errorMessage(error, t);
-}
-
-/** Places in the hotel and on the flights, and an instant confirmation. */
-function PlacesCell({ offer }: { offer: OfferSummary }) {
-  const { t } = useTranslation();
-  const place = (key: 'hotelPlaces' | 'flightThere' | 'flightBack', value: string) => (
-    <Text size="xs">{t(`search.results.${key}`, { value })}</Text>
-  );
-  return (
-    <Stack gap={0}>
-      {place('hotelPlaces', t(`search.availability.${offer.hotelAvailability}`))}
-      {place('flightThere', t(`search.availability.${offer.flightThere}`))}
-      {place('flightBack', t(`search.availability.${offer.flightBack}`))}
-      {offer.instantConfirmation === true && (
-        <Badge size="xs" color="green" variant="light">
-          {t('search.results.instant')}
-        </Badge>
-      )}
-    </Stack>
-  );
-}
-
-/** «Перепроверить цену» and what it found. Each offer has its own. */
-function RecheckCell({ offer }: { offer: OfferSummary }) {
-  const { t } = useTranslation();
-  const recheck = useRecheckOffer();
-  const found = recheck.data === undefined ? undefined : recheckText(recheck.data, t);
-  return (
-    <Stack gap={4} align="flex-start">
-      <Button
-        size="xs"
-        variant="light"
-        loading={recheck.isPending}
-        onClick={() => recheck.mutate(offer.id)}
-      >
-        {t('search.recheck.open')}
-      </Button>
-      {found && (
-        <Text size="xs" c={found.color}>
-          {found.text}
-        </Text>
-      )}
-      {recheck.error && (
-        <Text size="xs" c="red" role="alert">
-          {resultsErrorMessage(recheck.error, t)}
-        </Text>
-      )}
-    </Stack>
-  );
-}
-
-function OfferRow({
-  offer,
-  supplierName,
-  onOpen,
-}: {
-  offer: OfferSummary;
-  supplierName: string;
-  /** «Подробнее»: the card of the tour. */
-  onOpen: (offerId: string) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <Table.Tr>
-      <Table.Td>
-        <Text fw={500}>{offer.hotel}</Text>
-        <Text size="xs" c="dimmed">
-          {offer.category ?? t('search.results.noStars')}
-        </Text>
-        <Button size="compact-xs" variant="subtle" px={0} onClick={() => onOpen(offer.id)}>
-          {t('search.results.more')}
-        </Button>
-      </Table.Td>
-      <Table.Td>{offer.resort}</Table.Td>
-      <Table.Td>
-        <Text size="sm">{offer.room}</Text>
-        <Text size="xs" c="dimmed">
-          {offer.meal}
-        </Text>
-      </Table.Td>
-      <Table.Td>
-        <Text size="sm">{formatDay(offer.checkIn)}</Text>
-        <Text size="xs" c="dimmed">
-          {t('search.results.nights', { value: offer.nights })}
-        </Text>
-      </Table.Td>
-      <Table.Td>
-        <Text fw={500}>{priceText(offer.price, offer.currency)}</Text>
-        <Text size="xs" c="dimmed">
-          {offer.priceKgs === null
-            ? t('search.results.noKgs')
-            : t('search.results.priceKgs', { value: formatDecimal(offer.priceKgs, 0) })}
-        </Text>
-      </Table.Td>
-      <Table.Td>
-        <PlacesCell offer={offer} />
-      </Table.Td>
-      <Table.Td>{supplierName}</Table.Td>
-      <Table.Td>
-        <RecheckCell offer={offer} />
-      </Table.Td>
-    </Table.Tr>
-  );
 }
 
 /**
@@ -170,66 +98,233 @@ function BudgetMissingAlert({ currencies }: { currencies: readonly string[] }) {
   );
 }
 
-/**
- * The results of a search: whether they may be incomplete and how each supplier answered, whether
- * the budget applied to every offer, then the offers by price, a page at a time (the first came
- * with the search, the others are asked for), each with its recheck and its card.
- */
-export function SearchResultsView({ results }: { results: SearchResults }) {
+/** The filters of the list (stage 10, part 45): the meal, the stars, the places, the rating. */
+function ListFilters({
+  panel,
+  filters,
+  onFilters,
+}: {
+  panel: SearchPanelResponse;
+  filters: PanelFilters;
+  onFilters: (change: Partial<PanelFilters>) => void;
+}) {
   const { t } = useTranslation();
-  const [page, setPage] = useState(1);
-  const [opened, setOpened] = useState<string>();
-  const later = useSearchOffersPage(results.searchId, page);
-  const pages = Math.max(1, Math.ceil(results.total / SEARCH_PAGE_SIZE));
-  const changing = page > 1 && (later.isPending || later.isPlaceholderData);
-  const offers = page === 1 ? results.offers : (later.data?.offers ?? []);
-  const names = new Map(results.suppliers.map((status) => [status.supplier, status.name]));
-
-  const statuses = (
-    <Paper
-      withBorder
-      px="sm"
-      py={6}
-      pos="sticky"
-      top={0}
-      bg={results.partial ? 'var(--mantine-color-yellow-light)' : 'var(--mantine-color-body)'}
-      style={{ zIndex: 3 }}
-      role={results.partial ? 'alert' : undefined}
-      aria-label={t('search.results.suppliers')}
-    >
-      <Group gap="xs" wrap="wrap" align="baseline">
-        {results.partial && (
-          <Text size="sm" fw={600}>
-            {t('search.results.partial')}
-          </Text>
-        )}
-        {results.suppliers.map((status) => (
-          <Text key={status.supplier} size="sm" c={results.partial ? undefined : 'dimmed'}>
-            {supplierStatusText(status, t)}
-          </Text>
-        ))}
-      </Group>
-    </Paper>
-  );
-  const pager = (top: boolean) =>
-    pages > 1 ? (
-      <Pagination
-        total={pages}
-        value={page}
-        onChange={setPage}
-        size={top ? 'sm' : 'md'}
-        // The pager above the table repeats the one under it: its pages are named apart.
-        getItemProps={
-          top
-            ? (item) => ({ 'aria-label': t('search.results.pageTop', { page: item }) })
-            : undefined
-        }
-      />
-    ) : null;
-
+  const stars = starsOf(panel.hotels);
+  const levels: readonly MealClass[] = MEAL_CLASSES.filter((one) => one !== 'room_only');
+  const changed =
+    filters.mealFrom !== null ||
+    filters.stars.length > 0 ||
+    filters.placesOnly ||
+    filters.charterOnly ||
+    filters.agencyOnly ||
+    filters.ratingFrom !== null ||
+    filters.hiddenSuppliers.length > 0;
   return (
-    <Stack gap="sm">
-      {statuses}
+    <Group
+      gap="md"
+      align="flex-end"
+      wrap="wrap"
+      role="group"
+      aria-label={t('search.panel.filters')}
+    >
+      <NativeSelect
+        label={t('search.form.mealFrom')}
+        size="xs"
+        data={[
+          { value: '', label: t('search.form.mealFromAny') },
+          ...levels.map((level) => ({
+            value: level,
+            label: t(`search.form.mealFromLevel.${level}`),
+          })),
+        ]}
+        value={filters.mealFrom ?? ''}
+        onChange={(event) => {
+          const chosen = event.currentTarget.value;
+          onFilters({ mealFrom: levels.find((level) => level === chosen) ?? null });
+        }}
+      />
+      {stars.length > 1 && (
+        <Checkbox.Group
+          label={t('search.panel.stars')}
+          size="xs"
+          value={filters.stars.map(String)}
+          onChange={(value) => onFilters({ stars: value.map(Number) })}
+        >
+          <Group gap="xs" mt={4}>
+            {stars.map((count) => (
+              <Checkbox
+                key={count}
+                value={String(count)}
+                label={t('search.form.star', { value: count })}
+              />
+            ))}
+          </Group>
+        </Checkbox.Group>
+      )}
+      {hasRatings(panel.hotels) && (
+        <NativeSelect
+          label={t('search.panel.ratingFrom')}
+          size="xs"
+          data={[
+            { value: '', label: t('search.panel.ratingAny') },
+            ...RATING_STEPS.map((step) => ({ value: String(step), label: step.toFixed(1) })),
+          ]}
+          value={filters.ratingFrom === null ? '' : String(filters.ratingFrom)}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            onFilters({ ratingFrom: value === '' ? null : Number(value) });
+          }}
+        />
+      )}
+      <Checkbox
+        size="xs"
+        label={t('search.form.placesOnly')}
+        checked={filters.placesOnly}
+        onChange={(event) => onFilters({ placesOnly: event.currentTarget.checked })}
+      />
+      <Checkbox
+        size="xs"
+        label={t('search.form.charterOnly')}
+        checked={filters.charterOnly}
+        onChange={(event) => onFilters({ charterOnly: event.currentTarget.checked })}
+      />
+      <Checkbox
+        size="xs"
+        label={t('search.form.agencyOnly')}
+        checked={filters.agencyOnly}
+        onChange={(event) => onFilters({ agencyOnly: event.currentTarget.checked })}
+      />
+      {changed && (
+        <Button size="compact-xs" variant="subtle" onClick={() => onFilters(NO_FILTERS)}>
+          {t('search.panel.resetFilters')}
+        </Button>
+      )}
+    </Group>
+  );
+}
+
+/** What «Найти больше туров» of the whole list is doing, as the page keeps it. */
+export interface FindMoreState {
+  pending: boolean;
+  /** The list shown is that of the later pages already. */
+  done: boolean;
+  error: string | null;
+}
+
+/**
+ * The results of a search (stage 10, part 45 — the owner, 2026-12-01: «как поиск на tourvisor.ru»):
+ * the summary of the suppliers, a panel kept on top as the page scrolls (the order, the resorts, open
+ * or close every card, the summary, the currency, «наверх»), the filters of the list, the hotels as
+ * cards with their variants, «Найти больше туров»; the window of a tour. Every filter and order is
+ * applied here, without a new search; the required extras of the variants shown are asked of their
+ * suppliers as they are shown (stage 10, part 41).
+ */
+export function SearchResultsView({
+  results,
+  filters,
+  onFilters,
+  findMore,
+  onFindMore,
+  ask,
+}: {
+  results: SearchResults;
+  filters: PanelFilters;
+  onFilters: (change: Partial<PanelFilters>) => void;
+  findMore: FindMoreState;
+  onFindMore: () => void;
+  /** The meal and the suppliers of the form: «Найти больше туров» under a hotel keeps them. */
+  ask: Pick<SearchPanelRequestInput, 'mealFrom' | 'suppliers'>;
+}) {
+  const { t } = useTranslation();
+  const loaded = useSearchPanel(results.searchId);
+  const [more, setMore] = useState<ReadonlyMap<string, SearchPanelResponse>>(new Map());
+  const [charges, setCharges] = useState<ReadonlyMap<string, PanelCharges>>(new Map());
+  const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const [rooms, setRooms] = useState<ReadonlySet<string>>(new Set());
+  const [sort, setSort] = useState<PanelSort>('price');
+  const [resorts, setResorts] = useState(false);
+  const [currency, setCurrency] = useState<PanelCurrency>('supplier');
+  const [summaryShown, setSummaryShown] = useState(true);
+  const [shownCount, setShownCount] = useState(CARDS_STEP);
+  const [tourWindow, setTourWindow] = useState<{ offerId: string; list: readonly string[] }>();
+  const top = useRef<HTMLHeadingElement>(null);
+  const chargesAsk = usePanelCharges();
+  const hotelMore = useHotelMore(results.searchId);
+  const [moreState, setMoreState] = useState<
+    ReadonlyMap<string, { failed: string | null; none: boolean }>
+  >(new Map());
+
+  const panel = useMemo(() => {
+    if (loaded.data === undefined) return undefined;
+    let merged = loaded.data;
+    for (const [key, found] of more) merged = withHotelOffers(merged, key, found);
+    return merged;
+  }, [loaded.data, more]);
+  // The search each variant found under a hotel belongs to: its extras are asked there.
+  const searchOf = useMemo(
+    () =>
+      new Map(
+        [...more.values()].flatMap((found) =>
+          found.offers.map((offer) => [offer.id, found.searchId] as const),
+        ),
+      ),
+    [more],
+  );
+  const cards = useMemo(
+    () => (panel === undefined ? [] : hotelCards(panel, filters, sort, charges)),
+    [panel, filters, sort, charges],
+  );
+  const shownCards = cards.slice(0, shownCount);
+  const summary = useMemo(
+    () => (panel === undefined ? [] : supplierSummary(panel, filters, charges)),
+    [panel, filters, charges],
+  );
+  const order = useMemo(() => results.suppliers.map((status) => status.supplier), [results]);
+  const names = useMemo(
+    () => new Map(results.suppliers.map((status) => [status.supplier, status.name])),
+    [results],
+  );
+
+  // The required extras of the variants shown: the best of each card and those of the cards open,
+  // 20 at a time, each asked once.
+  // The last ones asked count as asked until their answer is kept (`variables` stays till then).
+  const lastAsked = chargesAsk.variables?.offerIds ?? [];
+  const wantedNow = chargesToAsk(
+    shownCards,
+    opened,
+    new Set([...asked, ...lastAsked]),
+    SEARCH_PANEL_CHARGES_MAX,
+  );
+  const wantedKey = wantedNow.join(',');
+  const askPending = chargesAsk.isPending;
+  // The offers whose extras are being asked: «проверяем доплаты…».
+  const askingNow: ReadonlySet<string> = new Set(
+    askPending ? (chargesAsk.variables?.offerIds ?? []) : [],
+  );
+  const askCharges = chargesAsk.mutate;
+  useEffect(() => {
+    if (askPending || wantedKey === '') return;
+    const wanted = wantedKey.split(',');
+    const of = (id: string) => searchOf.get(id) ?? results.searchId;
+    // One search at a time: the variants of the later searches are asked in their turn.
+    const searchId = of(wanted[0]!);
+    const batch = wanted.filter((id) => of(id) === searchId);
+    askCharges(
+      { searchId, offerIds: batch },
+      {
+        onSuccess: (answer) =>
+          setCharges((current) => new Map([...current, ...Object.entries(answer.charges)])),
+        onSettled: () => setAsked((current) => new Set([...current, ...batch])),
+      },
+    );
+  }, [askPending, wantedKey, askCharges, searchOf, results.searchId]);
+
+  const notices = (
+    <>
+      <Title order={2} size="h4" ref={top} tabIndex={-1}>
+        {t('search.results.title')}
+      </Title>
       {results.budgetMissingRates !== undefined && results.budgetMissingRates.length > 0 && (
         <BudgetMissingAlert currencies={results.budgetMissingRates} />
       )}
@@ -238,55 +333,299 @@ export function SearchResultsView({ results }: { results: SearchResults }) {
           {t('search.results.cached', { date: formatDateTime(results.searchedAt) })}
         </Text>
       )}
-      {results.total === 0 ? (
-        <EmptyState title={t('search.results.empty')} />
+      {results.partial && (
+        <Alert color="yellow" role="status">
+          {t('search.results.partial')}
+        </Alert>
+      )}
+    </>
+  );
+  if (loaded.isError) {
+    return (
+      <Stack gap="sm">
+        {notices}
+        <Group>
+          <Alert color="red" role="alert">
+            {`${t('search.panel.failed')} ${resultsErrorMessage(loaded.error, t)}`}
+          </Alert>
+          <Button variant="default" onClick={() => void loaded.refetch()}>
+            {t('errors.retry')}
+          </Button>
+        </Group>
+      </Stack>
+    );
+  }
+  if (panel === undefined) {
+    return (
+      <Stack gap="sm">
+        {notices}
+        <Center py="xl">
+          <Loader aria-label={t('search.panel.loading')} />
+        </Center>
+      </Stack>
+    );
+  }
+
+  const toggle = (set: ReadonlySet<string>, key: string): Set<string> => {
+    const next = new Set(set);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  };
+  const allOpen = shownCards.length > 0 && shownCards.every((card) => opened.has(card.hotel.key));
+  const offersShown = cards.reduce((sum, card) => sum + card.variants.length, 0);
+  const openOffer = (offerId: string, list: readonly string[]) => setTourWindow({ offerId, list });
+  const allVariants = cards.flatMap((card) => card.variants.map((offer) => offer.id));
+  const windowOffer =
+    tourWindow === undefined
+      ? undefined
+      : panel.offers.find((offer) => offer.id === tourWindow.offerId);
+  const windowHotel =
+    windowOffer === undefined
+      ? undefined
+      : panel.hotels.find((hotel) => hotel.key === windowOffer.hotelKey);
+  const windowContext: TourContext = {
+    query: panel.query,
+    ...(windowHotel === undefined ? {} : { hotel: windowHotel }),
+    ...(windowOffer === undefined
+      ? {}
+      : { charges: charges.get(windowOffer.id) ?? windowOffer.charges }),
+  };
+  const askMore = (card: HotelCard) => {
+    const key = card.hotel.key;
+    hotelMore.mutate(
+      { hotelKey: key, form: ask },
+      {
+        onSuccess: (found) => {
+          const own = found.offers.filter((offer) => offer.hotelKey === key);
+          setMore((current) => new Map([...current, [key, found]]));
+          setMoreState(
+            (current) =>
+              new Map([
+                ...current,
+                [key, { failed: null, none: own.length <= card.variants.length }],
+              ]),
+          );
+        },
+        onError: (error) =>
+          setMoreState(
+            (current) =>
+              new Map([
+                ...current,
+                [
+                  key,
+                  {
+                    failed: `${t('search.panel.hotelMoreFailed')} ${resultsErrorMessage(error, t)}`,
+                    none: false,
+                  },
+                ],
+              ]),
+          ),
+      },
+    );
+  };
+  const cardView = (card: HotelCard) => (
+    <HotelCardView
+      key={card.hotel.key}
+      card={card}
+      opened={opened.has(card.hotel.key)}
+      onToggle={() => setOpened((current) => toggle(current, card.hotel.key))}
+      groupRooms={rooms.has(card.hotel.key)}
+      onGroupRooms={() => setRooms((current) => toggle(current, card.hotel.key))}
+      charges={charges}
+      pending={askingNow}
+      currency={currency}
+      order={order}
+      names={names}
+      onOpen={(offerId) =>
+        openOffer(
+          offerId,
+          card.variants.map((offer) => offer.id),
+        )
+      }
+      onMore={() => askMore(card)}
+      more={{
+        pending: hotelMore.isPending && hotelMore.variables?.hotelKey === card.hotel.key,
+        failed: moreState.get(card.hotel.key)?.failed ?? null,
+        none: moreState.get(card.hotel.key)?.none ?? false,
+      }}
+    />
+  );
+
+  const toolbar = (
+    <Paper
+      withBorder
+      px="sm"
+      py={6}
+      pos="sticky"
+      top={0}
+      bg="var(--mantine-color-body)"
+      style={{ zIndex: 3 }}
+      role="toolbar"
+      aria-label={t('search.results.title')}
+    >
+      <Group gap="sm" wrap="wrap" justify="space-between">
+        <Group gap="sm" wrap="wrap">
+          <SegmentedControl
+            size="xs"
+            aria-label={t('search.panel.sort')}
+            value={sort}
+            onChange={(value) => setSort(PANEL_SORTS.find((one) => one === value) ?? 'price')}
+            data={PANEL_SORTS.filter((one) => one !== 'rating' || hasRatings(panel.hotels)).map(
+              (one) => ({ value: one, label: t(`search.panel.sorts.${one}`) }),
+            )}
+          />
+          <Switch
+            size="xs"
+            label={t('search.panel.byResort')}
+            checked={resorts}
+            onChange={(event) => setResorts(event.currentTarget.checked)}
+          />
+          <Button
+            size="compact-xs"
+            variant="default"
+            disabled={shownCards.length === 0}
+            onClick={() =>
+              setOpened(allOpen ? new Set() : new Set(shownCards.map((card) => card.hotel.key)))
+            }
+          >
+            {allOpen ? t('search.panel.collapseAll') : t('search.panel.expandAll')}
+          </Button>
+          <Button
+            size="compact-xs"
+            variant={summaryShown ? 'light' : 'default'}
+            aria-pressed={summaryShown}
+            onClick={() => setSummaryShown((value) => !value)}
+          >
+            {t('search.panel.summaryShow')}
+          </Button>
+          {hasSomPrices(panel.offers) && (
+            <SegmentedControl
+              size="xs"
+              aria-label={t('search.panel.currency')}
+              value={currency}
+              onChange={(value) => setCurrency(value === 'KGS' ? 'KGS' : 'supplier')}
+              data={[
+                { value: 'supplier', label: t('search.panel.currencySupplier') },
+                { value: 'KGS', label: t('search.panel.currencyKgs') },
+              ]}
+            />
+          )}
+        </Group>
+        <Button
+          size="compact-xs"
+          variant="subtle"
+          leftSection={<IconArrowUp size={14} aria-hidden />}
+          onClick={() => {
+            globalThis.scrollTo?.({ top: 0, behavior: 'smooth' });
+            top.current?.focus();
+          }}
+        >
+          {t('search.panel.top')}
+        </Button>
+      </Group>
+    </Paper>
+  );
+
+  return (
+    <Stack gap="sm">
+      {notices}
+      {toolbar}
+      {summaryShown && (
+        <SupplierSummaryBlock
+          summary={summary}
+          order={order}
+          hidden={filters.hiddenSuppliers}
+          currency={currency}
+          onToggle={(supplier, shown) =>
+            onFilters({
+              hiddenSuppliers: shown
+                ? filters.hiddenSuppliers.filter((one) => one !== supplier)
+                : [...filters.hiddenSuppliers, supplier],
+            })
+          }
+          onAll={(shown) =>
+            onFilters({
+              hiddenSuppliers: shown
+                ? []
+                : summary.filter((one) => one.column === 'found').map((one) => one.status.supplier),
+            })
+          }
+          onOpenOffer={(offerId) => openOffer(offerId, allVariants)}
+          onClose={() => setSummaryShown(false)}
+        />
+      )}
+      {panel.offers.length > 0 && (
+        <ListFilters panel={panel} filters={filters} onFilters={onFilters} />
+      )}
+      {panel.offers.length === 0 ? (
+        <EmptyState title={t('search.panel.empty')} />
+      ) : cards.length === 0 ? (
+        <EmptyState title={t('search.panel.emptyFiltered')} />
       ) : (
         <>
-          <Group justify="space-between" align="center">
-            <Text fw={600}>{t('search.results.found', { value: results.total })}</Text>
-            <Box visibleFrom="sm">{pager(true)}</Box>
-          </Group>
-          {later.isError && page > 1 && (
-            <Alert color="red" role="alert">
-              {resultsErrorMessage(later.error, t)}
-            </Alert>
+          <Text size="sm" c="dimmed" aria-live="polite">
+            {t('search.panel.shown', { hotels: cards.length, offers: offersShown })}
+          </Text>
+          {panel.truncated && (
+            <Text size="sm" c="orange">
+              {t('search.panel.truncated', {
+                shown: SEARCH_PANEL_MAX_OFFERS,
+                total: results.total,
+              })}
+            </Text>
           )}
-          {changing ? (
-            <Group justify="center" py="xl">
-              <Loader aria-label={t('app.loading')} />
+          {resorts
+            ? byResort(shownCards).map((group) => (
+                <Stack key={group.resort} gap="xs" component="section" aria-label={group.resort}>
+                  <Title order={3} size="h5">
+                    {group.resort}
+                  </Title>
+                  {group.cards.map(cardView)}
+                </Stack>
+              ))
+            : shownCards.map(cardView)}
+          {cards.length > shownCount && (
+            <Group justify="center">
+              <Button
+                variant="default"
+                onClick={() => setShownCount((count) => count + CARDS_STEP)}
+              >
+                {t('search.panel.showMoreHotels', { count: cards.length - shownCount })}
+              </Button>
             </Group>
-          ) : (
-            <Table.ScrollContainer minWidth={1000} type="native">
-              <Table striped aria-label={t('search.results.title')}>
-                <Table.Thead>
-                  <Table.Tr>
-                    <Table.Th>{t('search.results.hotel')}</Table.Th>
-                    <Table.Th>{t('search.results.resort')}</Table.Th>
-                    <Table.Th>{t('search.results.room')}</Table.Th>
-                    <Table.Th>{t('search.results.dates')}</Table.Th>
-                    <Table.Th>{t('search.results.price')}</Table.Th>
-                    <Table.Th>{t('search.results.places')}</Table.Th>
-                    <Table.Th>{t('search.results.supplier')}</Table.Th>
-                    <Table.Th>{t('search.results.recheck')}</Table.Th>
-                  </Table.Tr>
-                </Table.Thead>
-                <Table.Tbody>
-                  {offers.map((offer) => (
-                    <OfferRow
-                      key={offer.id}
-                      offer={offer}
-                      supplierName={names.get(offer.supplier) ?? offer.supplier}
-                      onOpen={setOpened}
-                    />
-                  ))}
-                </Table.Tbody>
-              </Table>
-            </Table.ScrollContainer>
           )}
-          {pages > 1 && <Group justify="center">{pager(false)}</Group>}
         </>
       )}
-      <OfferDetailsModal offerId={opened} onClose={() => setOpened(undefined)} />
+      {!findMore.done && panel.offers.length > 0 && (
+        <Stack gap={2} align="center">
+          <Button onClick={onFindMore} loading={findMore.pending} variant="light">
+            {t('search.panel.findMore')}
+          </Button>
+          <Text size="xs" c="dimmed">
+            {t('search.panel.findMoreHint')}
+          </Text>
+        </Stack>
+      )}
+      {findMore.done && (
+        <Text size="sm" c="dimmed" ta="center">
+          {t('search.panel.findMoreDone')}
+        </Text>
+      )}
+      {findMore.error !== null && (
+        <Alert color="red" role="alert">
+          {findMore.error}
+        </Alert>
+      )}
+      <OfferDetailsModal
+        offerId={tourWindow?.offerId}
+        list={tourWindow?.list}
+        onMove={(offerId) =>
+          setTourWindow((current) => (current === undefined ? current : { ...current, offerId }))
+        }
+        onClose={() => setTourWindow(undefined)}
+        context={windowContext}
+      />
     </Stack>
   );
 }

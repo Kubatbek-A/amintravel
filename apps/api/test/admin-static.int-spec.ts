@@ -43,6 +43,9 @@ describe('admin panel served by the web role', () => {
     expect(res.body).toBe(INDEX_HTML);
     expect(res.headers['cache-control']).toBe(INDEX_CACHE_CONTROL);
     expect(res.headers['content-security-policy']).toContain("script-src 'self'");
+    // The photos of the hotels of the search are the suppliers' (stage 10, part 45).
+    expect(res.headers['content-security-policy']).toContain("img-src 'self' data: https:");
+    expect(res.headers['referrer-policy']).toBe('no-referrer');
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['x-frame-options']).toBe('SAMEORIGIN');
   });

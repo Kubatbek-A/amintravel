@@ -82,9 +82,12 @@ export function queryHash(
   towns: readonly string[] = [],
   flights: readonly string[] = [],
   noRoomOnly = false,
+  panel: readonly string[] = [],
 ): string {
   const normalized = normalizeQuery(query);
   const canonical = JSON.stringify([
+    // What the panel's page asks besides the request (stage 10, part 45: panelKey).
+    ...(panel.length > 0 ? ['panel', ...panel] : []),
     // The AI's search without the offers of no meal (stage 10, part 42: dropsRoomOnly).
     ...(noRoomOnly ? ['no_room_only'] : []),
     // The AI's search that asks for the hotels of the agency's list apart (stage 10, part 2).
@@ -116,6 +119,24 @@ export function queryHash(
     normalized.budget?.currency ?? null,
   ]);
   return createHash('sha256').update(canonical).digest('hex');
+}
+
+/**
+ * The key of the cache of what the panel's page asks besides the request (stage 10, part 45:
+ * PanelAsk of the search): the meal of a class and above, the suppliers ticked (in any order), the
+ * later pages; none of them — nothing.
+ */
+export function panelKey(
+  panel: { mealFrom?: string; suppliers?: readonly string[]; more?: boolean } | undefined,
+): string[] {
+  if (panel === undefined) return [];
+  return [
+    ...(panel.mealFrom === undefined ? [] : ['meal_from', panel.mealFrom]),
+    ...(panel.suppliers === undefined || panel.suppliers.length === 0
+      ? []
+      : ['suppliers', ...[...panel.suppliers].sort()]),
+    ...(panel.more === true ? ['more'] : []),
+  ];
 }
 
 /** The date of `now` in `timeZone`, ISO `YYYY-MM-DD`. */

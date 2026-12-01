@@ -1153,6 +1153,7 @@ describe('the tool get_search_options', () => {
       resorts: ['Кемер\u0007'],
       meals: ['  AI  '],
       stars: [4, 5],
+      suppliers: [],
       unavailable: null,
     });
 
@@ -1230,6 +1231,7 @@ describe('the directions not sold now (stage 6, part 5l)', () => {
       resorts: [],
       meals: [],
       stars: [],
+      suppliers: [],
       unavailable: null,
     });
 

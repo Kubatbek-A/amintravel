@@ -1,4 +1,11 @@
-import { type BudgetCurrency, type SearchQuery, SearchQuerySchema } from '@amin/contracts';
+import {
+  type BudgetCurrency,
+  type MealClass,
+  type SearchPanelHotelAsk,
+  type SearchPanelRequestInput,
+  type SearchQuery,
+  SearchQuerySchema,
+} from '@amin/contracts';
 import { parseDecimal, TIME_ZONE } from '../format.js';
 import type { Messages } from '../i18n/ru.js';
 
@@ -21,6 +28,12 @@ export interface SearchFormValues {
   /** Empty: no budget. */
   budget: string;
   budgetCurrency: BudgetCurrency;
+  /** The meal of this class and above (stage 10, part 45: «BB и лучше»); null — any. */
+  mealFrom: MealClass | null;
+  /** The hotels named (stage 10, part 45); none — any hotel. */
+  hotels: SearchPanelHotelAsk[];
+  /** The suppliers unticked (stage 10, part 45): not asked; none — every one. */
+  skippedSuppliers: string[];
 }
 
 /** The fields a refusal can point at; each has one message (`search.invalid.*`). */
@@ -64,6 +77,9 @@ export function initialSearchForm(now = new Date()): SearchFormValues {
     stars: [],
     budget: '',
     budgetCurrency: 'USD',
+    mealFrom: null,
+    hotels: [],
+    skippedSuppliers: [],
   };
 }
 
@@ -141,4 +157,27 @@ export function toSearchQuery(
  */
 export function budgetText(text: string): string {
   return text.replace(/(?<=\d)[ \u00A0\u202F](?=\d{3}(?!\d))/g, '');
+}
+
+/**
+ * The body of the search (stage 10, part 45): the request and what the page asks besides it — the
+ * meal of a class and above, the hotels named, the suppliers ticked (none unticked — none named: a
+ * supplier switched on later is asked too), the id the page reads who has answered by.
+ */
+export function toPanelRequest(
+  query: SearchQuery,
+  values: Pick<SearchFormValues, 'mealFrom' | 'hotels' | 'skippedSuppliers'>,
+  suppliers: readonly string[],
+  progressId: string,
+): SearchPanelRequestInput {
+  const ticked = suppliers.filter((code) => !values.skippedSuppliers.includes(code));
+  return {
+    ...query,
+    ...(values.mealFrom === null ? {} : { mealFrom: values.mealFrom }),
+    ...(values.hotels.length === 0 ? {} : { hotels: values.hotels }),
+    ...(values.skippedSuppliers.length === 0 || ticked.length === suppliers.length
+      ? {}
+      : { suppliers: ticked }),
+    progressId,
+  };
 }

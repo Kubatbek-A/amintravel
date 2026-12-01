@@ -147,6 +147,7 @@ describe('the turn of the test chat', () => {
         resorts: ['Кемер'],
         meals: ['AI'],
         stars: [4, 5],
+        suppliers: [],
         unavailable: null,
       }),
   };

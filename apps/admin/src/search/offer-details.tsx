@@ -5,36 +5,59 @@ import {
   type OfferHotelResponse,
   type PackageItem,
   type PaidExtra,
+  type PanelCharges,
+  type PanelHotel,
+  type SearchQuery,
   SearchErrorCode,
 } from '@amin/contracts';
 import {
+  ActionIcon,
   Alert,
   Anchor,
   Badge,
   Button,
   Center,
+  Divider,
   Group,
+  Image,
   Loader,
   Modal,
+  Paper,
   SimpleGrid,
   Spoiler,
   Stack,
   Text,
   TextInput,
+  Title,
+  UnstyledButton,
 } from '@mantine/core';
+import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
 import type { TFunction } from 'i18next';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { formatDateTime, formatDay, formatDecimal } from '../format.js';
-import { priceText } from './search-text.js';
+import { HotelMarks, PhotosModal, Stars } from './hotel-card.js';
+import { priceText, recheckText } from './search-text.js';
 import {
   useOfferContents,
   useOfferDetails,
   useOfferHotel,
+  useRecheckOffer,
   useSetBookingLink,
 } from './use-search.js';
+
+/**
+ * What the window of a tour knows of the page it is opened from (stage 10, part 45): the request
+ * (the city and country of the departure), the hotel's card (its marks and photos), the required
+ * extras the page asked; none — opened from a lead or a conversation, the card reads what it needs.
+ */
+export interface TourContext {
+  query?: Pick<SearchQuery, 'departure' | 'country'>;
+  hotel?: PanelHotel;
+  charges?: PanelCharges | null;
+}
 
 /** A line of the card: what, and its value; nothing when the supplier did not say. */
 function Fact({ label, children }: { label: string; children: ReactNode }) {
@@ -422,11 +445,43 @@ function OfferContentsBlock({
 }
 
 /**
- * «Об отеле» (stage 5, part 6): the supplier's description of the hotel, read apart from the card
- * (it may have to be asked of the supplier); the photos as links to the supplier's site, never
- * shown in the page. Nothing when the descriptions of the supplier are off.
+ * The photos of a hotel as small pictures (stage 10, part 45: the addresses are the suppliers'
+ * own, `img-src https:`); one opens them all in a window, one at a time.
  */
-function HotelInfo({ offerId }: { offerId: string }) {
+function PhotoGrid({ name, photos }: { name: string; photos: { url: string; label: string }[] }) {
+  const [start, setStart] = useState<number | null>(null);
+  return (
+    <>
+      <SimpleGrid cols={{ base: 3, sm: 5 }} spacing={6}>
+        {photos.map((photo, index) => (
+          <UnstyledButton key={photo.url} onClick={() => setStart(index)} aria-label={photo.label}>
+            <Image
+              src={photo.url}
+              alt={photo.label}
+              h={72}
+              radius="sm"
+              fit="cover"
+              loading="lazy"
+              referrerPolicy="no-referrer"
+            />
+          </UnstyledButton>
+        ))}
+      </SimpleGrid>
+      <PhotosModal
+        hotel={{ name, photos: photos.map((photo) => photo.url) }}
+        start={start}
+        onClose={() => setStart(null)}
+      />
+    </>
+  );
+}
+
+/**
+ * «Об отеле» (stage 5, part 6): the supplier's description of the hotel, read apart from the card
+ * (it may have to be asked of the supplier); the photos as small pictures that open in a window
+ * (stage 10, part 45). Nothing when the descriptions of the supplier are off.
+ */
+function HotelInfo({ offerId, hotelName }: { offerId: string; hotelName: string }) {
   const { t } = useTranslation();
   const hotel = useOfferHotel(offerId);
   if (hotel.data === undefined) {
@@ -504,15 +559,16 @@ function HotelInfo({ offerId }: { offerId: string }) {
       )}
       <Fact label={t('search.card.hotelInfo.notes')}>{info.notes}</Fact>
       {info.photos.length > 0 && (
-        <Group gap="md">
-          {info.photos.map((photo, index) => (
-            <SupplierLink key={photo.url} href={photo.url}>
-              {photo.note === null
+        <PhotoGrid
+          name={hotelName}
+          photos={info.photos.map((photo, index) => ({
+            url: photo.url,
+            label:
+              photo.note === null
                 ? t('search.card.hotelInfo.photo', { number: index + 1 })
-                : t('search.card.hotelInfo.photoNote', { number: index + 1, note: photo.note })}
-            </SupplierLink>
-          ))}
-        </Group>
+                : t('search.card.hotelInfo.photoNote', { number: index + 1, note: photo.note }),
+          }))}
+        />
       )}
       {info.fetchedAt !== null && (
         <Text size="xs" c="dimmed">
@@ -530,60 +586,78 @@ function HotelInfo({ offerId }: { offerId: string }) {
 }
 
 /**
- * Everything stored of a tour (stage 4, part 7, the owner's remark 5): the hotel and its features,
- * the days there and back, the room, the meal, the party, the tour and its flight as the supplier
- * writes them, the places, the special offer, the price with its som price and when it was found,
- * the terms of cancellation, the notes, the supplier and its pages. What the supplier did not say
- * is left out.
+ * The required extras of a tour and its total (stage 10, part 41 on the page): those the page asked
+ * (`charges`), else the required ones of the supplier's extras of the tour (one room: the offer's
+ * own) in its currency; the others — told apart, not added. Undefined — not known yet.
  */
-export function OfferCard({ offer }: { offer: OfferDetails }) {
+export function tourTotal(
+  offer: Pick<OfferDetails, 'price' | 'currency' | 'kgsRate'>,
+  charges: PanelCharges | null | undefined,
+  extras: readonly PaidExtra[] | null | undefined,
+):
+  | {
+      total: number;
+      kgs: number | null;
+      required: { name: string; amount: number; currency: string }[];
+      other: { name: string; amount: number; currency: string }[];
+      status: 'found' | 'none' | 'unknown';
+    }
+  | undefined {
+  const currency = offer.currency.toUpperCase();
+  if (charges !== null && charges !== undefined && charges.currency === currency) {
+    return {
+      total: charges.total,
+      kgs: offer.kgsRate === null ? null : Math.round(charges.total * offer.kgsRate),
+      required: charges.required,
+      other: charges.otherCurrency,
+      status: charges.status,
+    };
+  }
+  if (extras === undefined) return undefined;
+  if (extras === null) {
+    return { total: offer.price, kgs: null, required: [], other: [], status: 'unknown' };
+  }
+  const required = extras.filter((extra) => extra.required);
+  const own = required.filter((extra) => extra.currency.toUpperCase() === currency);
+  const total =
+    Math.round((offer.price + own.reduce((sum, extra) => sum + extra.price, 0)) * 100) / 100;
+  const charge = (extra: PaidExtra) => ({
+    name: extra.title,
+    amount: extra.price,
+    currency: extra.currency,
+  });
+  return {
+    total,
+    kgs: offer.kgsRate === null ? null : Math.round(total * offer.kgsRate),
+    required: own.map(charge),
+    other: required.filter((extra) => !own.includes(extra)).map(charge),
+    status: required.length > 0 ? 'found' : 'none',
+  };
+}
+
+/**
+ * The price of the tour (stage 10, part 45): the tour's price with its som price and when it was
+ * found, the required extras on a line of their own, the total with them; «Перепроверить цену».
+ */
+function PriceBlock({ offer, charges }: { offer: OfferDetails; charges?: PanelCharges | null }) {
   const { t } = useTranslation();
-  const availability = (value: OfferDetails['hotelAvailability']) =>
-    t(`search.availability.${value}`);
-  const notes = [
-    offer.roomNote === null ? null : t('search.card.roomNote', { text: offer.roomNote }),
-    offer.mealNote === null ? null : t('search.card.mealNote', { text: offer.mealNote }),
-    offer.specialOfferNote === null
-      ? null
-      : t('search.card.specialOfferNote', { text: offer.specialOfferNote }),
-    offer.note === null ? null : t('search.card.note', { text: offer.note }),
-  ].filter((note) => note !== null);
+  const contents = useOfferContents(offer.id);
+  const recheck = useRecheckOffer();
+  const extras =
+    contents.data === undefined
+      ? contents.isError
+        ? null
+        : undefined
+      : contents.data.status === 'found'
+        ? contents.data.extras
+        : null;
+  const total = tourTotal(offer, charges, extras);
+  const found = recheck.data === undefined ? undefined : recheckText(recheck.data, t);
+  const list = (items: { name: string; amount: number; currency: string }[]) =>
+    items.map((item) => `${item.name} — ${priceText(item.amount, item.currency)}`).join('; ');
   return (
-    <Stack>
-      <SimpleGrid cols={{ base: 1, sm: 2 }}>
-        <Fact label={t('search.card.hotel')}>
-          {offer.category === null ? offer.hotel : `${offer.hotel} ${offer.category}`}
-        </Fact>
-        <Fact label={t('search.card.resort')}>{offer.resort}</Fact>
-        <Fact label={t('search.card.dates')}>{datesText(offer)}</Fact>
-        <Fact label={t('search.card.hotelDates')}>{hotelDatesText(offer, t)}</Fact>
-        <Fact label={t('search.card.nights')}>{nightsText(offer, t)}</Fact>
-        <Fact label={t('search.card.room')}>{offer.room}</Fact>
-        <Fact label={t('search.card.placement')}>{offer.placement}</Fact>
-        <Fact label={t('search.card.meal')}>{offer.meal}</Fact>
-        <Fact label={t('search.card.party')}>
-          {offer.childrenAges.length === 0
-            ? t('search.card.adults', { adults: offer.adults })
-            : t('search.card.adultsChildren', {
-                adults: offer.adults,
-                ages: offer.childrenAges.join(', '),
-              })}
-        </Fact>
-        <Fact label={t('search.card.tour')}>{offer.tour}</Fact>
-        <Fact label={t('search.card.program')}>{offer.programType}</Fact>
-        <Fact label={t('search.card.flight')}>
-          {offer.flight ?? (offer.tour === null ? null : t('search.card.flightInTour'))}
-        </Fact>
-        {offer.departureTimes !== undefined && offer.departureTimes.length > 0 && (
-          <Fact label={t('search.card.departureTimes')}>{offer.departureTimes.join(', ')}</Fact>
-        )}
-        <Fact label={t('search.card.places')}>
-          {t('search.card.placesValue', {
-            hotel: availability(offer.hotelAvailability),
-            there: availability(offer.flightThere),
-            back: availability(offer.flightBack),
-          })}
-        </Fact>
+    <Paper withBorder p="sm" component="section" aria-label={t('search.card.price')}>
+      <Stack gap={6}>
         <Fact label={t('search.card.price')}>
           <Stack gap={0}>
             <Text size="sm" fw={500}>
@@ -602,6 +676,160 @@ export function OfferCard({ offer }: { offer: OfferDetails }) {
             </Text>
           </Stack>
         </Fact>
+        <Fact label={t('search.window.extras')}>
+          {total === undefined
+            ? t('search.window.extrasLoading')
+            : total.status === 'unknown'
+              ? t('search.window.extrasUnknown')
+              : total.required.length === 0
+                ? t('search.window.extrasNone')
+                : list(total.required)}
+        </Fact>
+        {total !== undefined && total.other.length > 0 && (
+          <Text size="sm" c="orange">
+            {t('search.window.otherCurrency', { items: list(total.other) })}
+          </Text>
+        )}
+        {total !== undefined && total.status !== 'unknown' && (
+          <Group justify="space-between" align="baseline" wrap="wrap">
+            <Text size="sm">
+              {t('search.window.total')}{' '}
+              <Text span size="xs" c="dimmed">
+                {t('search.window.totalHint')}
+              </Text>
+            </Text>
+            <Stack gap={0} align="flex-end">
+              <Text fw={700} size="lg">
+                {priceText(total.total, offer.currency)}
+              </Text>
+              {total.kgs !== null && (
+                <Text size="xs" c="dimmed">
+                  {t('search.panel.kgs', { value: formatDecimal(total.kgs, 0) })}
+                </Text>
+              )}
+            </Stack>
+          </Group>
+        )}
+        <Group gap="xs">
+          <Button
+            size="xs"
+            variant="light"
+            loading={recheck.isPending}
+            onClick={() => recheck.mutate(offer.id)}
+          >
+            {t('search.recheck.open')}
+          </Button>
+          {found && (
+            <Text size="sm" c={found.color} role="status">
+              {found.text}
+            </Text>
+          )}
+          {recheck.error && (
+            <Text size="sm" c="red" role="alert">
+              {isApiRequestError(recheck.error, SearchErrorCode.offerNotFound)
+                ? t('search.errors.offerNotFound')
+                : errorMessage(recheck.error, t)}
+            </Text>
+          )}
+        </Group>
+      </Stack>
+    </Paper>
+  );
+}
+
+/**
+ * The window of a tour (stage 4, part 7; rebuilt in stage 10, part 45 — the owner's pictures): the
+ * hotel at the top; the tour — the departure, the days and nights, the room and party, the meal, the
+ * program and its flights, what it holds («Что входит»: the package of the supplier, else that of
+ * the owner's rule); the price — the required extras on a line of their own and the total with them,
+ * «Перепроверить цену»; everything else the supplier said; the hotel with its description and
+ * photos. What the supplier did not say is left out.
+ */
+export function OfferCard({ offer, context = {} }: { offer: OfferDetails; context?: TourContext }) {
+  const { t } = useTranslation();
+  const availability = (value: OfferDetails['hotelAvailability']) =>
+    t(`search.availability.${value}`);
+  const notes = [
+    offer.roomNote === null ? null : t('search.card.roomNote', { text: offer.roomNote }),
+    offer.mealNote === null ? null : t('search.card.mealNote', { text: offer.mealNote }),
+    offer.specialOfferNote === null
+      ? null
+      : t('search.card.specialOfferNote', { text: offer.specialOfferNote }),
+    offer.note === null ? null : t('search.card.note', { text: offer.note }),
+  ].filter((note) => note !== null);
+  const query = context.query;
+  return (
+    <Stack>
+      <Group justify="space-between" align="flex-start" wrap="wrap" gap="xs">
+        <Stack gap={2} style={{ minWidth: 0 }}>
+          <Stars count={context.hotel?.stars ?? offer.stars} />
+          <Title order={3} size="h4" style={{ overflowWrap: 'anywhere' }}>
+            {offer.category === null ? offer.hotel : `${offer.hotel} ${offer.category}`}
+          </Title>
+          <Text size="sm" c="dimmed">
+            {query === undefined ? offer.resort : `${query.country}, ${offer.resort}`}
+          </Text>
+          {context.hotel !== undefined && <HotelMarks hotel={context.hotel} />}
+        </Stack>
+        <Badge
+          variant="light"
+          radius="sm"
+          style={{ textTransform: 'none' }}
+          aria-label={`${t('search.card.supplier')}: ${offer.supplierName}`}
+        >
+          {offer.supplierName}
+        </Badge>
+      </Group>
+      <Paper withBorder p="sm" component="section" aria-label={t('search.window.tour')}>
+        <Stack gap="sm">
+          <SimpleGrid cols={{ base: 1, sm: 2 }}>
+            {query !== undefined && (
+              <Fact label={t('search.window.departure')}>
+                {t('search.window.departureFrom', {
+                  country: query.country,
+                  city: query.departure,
+                })}
+              </Fact>
+            )}
+            <Fact label={t('search.card.dates')}>{datesText(offer)}</Fact>
+            <Fact label={t('search.card.hotelDates')}>{hotelDatesText(offer, t)}</Fact>
+            <Fact label={t('search.card.nights')}>{nightsText(offer, t)}</Fact>
+            <Fact label={t('search.card.room')}>{offer.room}</Fact>
+            <Fact label={t('search.card.placement')}>{offer.placement}</Fact>
+            <Fact label={t('search.card.meal')}>{offer.meal}</Fact>
+            <Fact label={t('search.card.party')}>
+              {offer.childrenAges.length === 0
+                ? t('search.card.adults', { adults: offer.adults })
+                : t('search.card.adultsChildren', {
+                    adults: offer.adults,
+                    ages: offer.childrenAges.join(', '),
+                  })}
+            </Fact>
+            <Fact label={t('search.card.tour')}>{offer.tour}</Fact>
+            <Fact label={t('search.card.program')}>{offer.programType}</Fact>
+            <Fact label={t('search.card.flight')}>
+              {offer.flight ?? (offer.tour === null ? null : t('search.card.flightInTour'))}
+            </Fact>
+            {offer.departureTimes !== undefined && offer.departureTimes.length > 0 && (
+              <Fact label={t('search.card.departureTimes')}>{offer.departureTimes.join(', ')}</Fact>
+            )}
+          </SimpleGrid>
+          <OfferContentsBlock offerId={offer.id} fallback={offer.packageItems} />
+        </Stack>
+      </Paper>
+      <PriceBlock
+        offer={offer}
+        {...(context.charges === undefined ? {} : { charges: context.charges })}
+      />
+      <Divider label={t('search.window.details')} labelPosition="left" />
+      <SimpleGrid cols={{ base: 1, sm: 2 }}>
+        <Fact label={t('search.card.places')}>
+          {t('search.card.placesValue', {
+            hotel: availability(offer.hotelAvailability),
+            there: availability(offer.flightThere),
+            back: availability(offer.flightBack),
+          })}
+        </Fact>
         <Fact label={t('search.card.specialOffer')}>
           {offer.specialOffer === null
             ? null
@@ -613,7 +841,6 @@ export function OfferCard({ offer }: { offer: OfferDetails }) {
                 })}
         </Fact>
         <Fact label={t('search.card.cancel')}>{cancelText(offer, t)}</Fact>
-        <Fact label={t('search.card.supplier')}>{offer.supplierName}</Fact>
         <Fact label={t('search.card.receivingParty')}>{offer.receivingParty}</Fact>
         <Fact label={t('search.card.bookable')}>
           {offer.bookable === null
@@ -654,8 +881,7 @@ export function OfferCard({ offer }: { offer: OfferDetails }) {
           ))}
         </Stack>
       )}
-      <OfferContentsBlock offerId={offer.id} fallback={offer.packageItems} />
-      <HotelInfo offerId={offer.id} />
+      <HotelInfo offerId={offer.id} hotelName={offer.hotel} />
       {(offer.hotelUrl !== null || offer.tourUrl !== null) && (
         <Group gap="md">
           {offer.hotelUrl !== null && (
@@ -671,10 +897,12 @@ export function OfferCard({ offer }: { offer: OfferDetails }) {
 }
 
 /** The card of the offer `offerId`, read when shown: while it loads, and when it cannot be read. */
-export function OfferDetailsView({ offerId }: { offerId: string }) {
+export function OfferDetailsView({ offerId, context }: { offerId: string; context?: TourContext }) {
   const { t } = useTranslation();
   const details = useOfferDetails(offerId);
-  if (details.data !== undefined) return <OfferCard offer={details.data} />;
+  if (details.data !== undefined) {
+    return <OfferCard offer={details.data} {...(context === undefined ? {} : { context })} />;
+  }
   if (!details.isError) {
     return (
       <Center py="md">
@@ -694,15 +922,31 @@ export function OfferDetailsView({ offerId }: { offerId: string }) {
   );
 }
 
-/** «Подробнее о туре»: the card of `offerId` in a dialog; none — closed. */
+/**
+ * «Подробнее о туре»: the window of `offerId`; none — closed. From the search page (stage 10, part
+ * 45): with what the page knows of it (`context`) and the variants around it (`list`, `onMove`) —
+ * «предыдущий» and «следующий» go along them.
+ */
 export function OfferDetailsModal({
   offerId,
   onClose,
+  context,
+  list,
+  onMove,
 }: {
   offerId: string | undefined;
   onClose: () => void;
+  context?: TourContext;
+  list?: readonly string[];
+  onMove?: (offerId: string) => void;
 }) {
   const { t } = useTranslation();
+  const at = offerId === undefined || list === undefined ? -1 : list.indexOf(offerId);
+  const step = (by: number) => {
+    if (list === undefined || at < 0) return;
+    const next = list[at + by];
+    if (next !== undefined) onMove?.(next);
+  };
   return (
     <Modal
       opened={offerId !== undefined}
@@ -710,7 +954,38 @@ export function OfferDetailsModal({
       title={t('search.card.title')}
       size="xl"
     >
-      {offerId !== undefined && <OfferDetailsView offerId={offerId} />}
+      {offerId !== undefined && (
+        <Stack>
+          {list !== undefined && list.length > 1 && at >= 0 && onMove !== undefined && (
+            <Group justify="flex-end" gap="xs">
+              <ActionIcon
+                variant="default"
+                aria-label={t('search.window.prev')}
+                disabled={at === 0}
+                onClick={() => step(-1)}
+              >
+                <IconChevronLeft size={16} aria-hidden />
+              </ActionIcon>
+              <Text size="xs" c="dimmed">
+                {`${at + 1} / ${list.length}`}
+              </Text>
+              <ActionIcon
+                variant="default"
+                aria-label={t('search.window.next')}
+                disabled={at === list.length - 1}
+                onClick={() => step(1)}
+              >
+                <IconChevronRight size={16} aria-hidden />
+              </ActionIcon>
+            </Group>
+          )}
+          <OfferDetailsView
+            key={offerId}
+            offerId={offerId}
+            {...(context === undefined ? {} : { context })}
+          />
+        </Stack>
+      )}
     </Modal>
   );
 }

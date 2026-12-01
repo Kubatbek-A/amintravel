@@ -59,8 +59,8 @@ export const OfferDetailsSchema = OfferSummarySchema.extend({
   /** The operator's partner at the destination. */
   receivingParty: z.string().nullable(),
   /** The pages of the hotel and of the tour at the supplier: `https://` only. */
-  hotelUrl: z.url().nullable(),
-  tourUrl: z.url().nullable(),
+  hotelUrl: z.url({ protocol: /^https$/ }).nullable(),
+  tourUrl: z.url({ protocol: /^https$/ }).nullable(),
   /** The supplier said it can be booked; null when it did not say. */
   bookable: z.boolean().nullable(),
 });
@@ -156,7 +156,7 @@ export const PackageItemSchema = z.object({
   name: z.string(),
   dateFrom: z.iso.date().nullable(),
   dateTo: z.iso.date().nullable(),
-  url: z.url().nullable(),
+  url: z.url({ protocol: /^https$/ }).nullable(),
   /** The supplier marks it stopped (stop-sale). */
   stopped: z.boolean(),
 });
@@ -210,7 +210,7 @@ export const PaidExtraSchema = z.object({
   required: z.boolean(),
   dateFrom: z.iso.date().nullable(),
   dateTo: z.iso.date().nullable(),
-  url: z.url().nullable(),
+  url: z.url({ protocol: /^https$/ }).nullable(),
 });
 export type PaidExtra = z.infer<typeof PaidExtraSchema>;
 

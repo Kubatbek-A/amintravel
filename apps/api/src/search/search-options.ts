@@ -37,6 +37,7 @@ const nothing = (): Omit<SearchOptionsResponse, 'unavailable'> => ({
   resorts: [],
   meals: [],
   stars: [],
+  suppliers: [],
 });
 
 /** A catalog row with its names and the supplier it belongs to. */
@@ -77,7 +78,8 @@ export class SearchOptionsService {
   ) {}
 
   async options(query: SearchOptionsQuery): Promise<SearchOptionsResponse> {
-    const ids = (await this.suppliers.searchable()).map(({ supplier }) => supplier.id);
+    const searchable = (await this.suppliers.searchable()).map(({ supplier }) => supplier);
+    const ids = searchable.map((supplier) => supplier.id);
     const departure = query.departure === undefined ? '' : normalizeName(query.departure);
     const country = query.country === undefined ? '' : normalizeName(query.country);
     const key = JSON.stringify([ids, departure, country]);
@@ -85,7 +87,11 @@ export class SearchOptionsService {
     const cached = this.#cache.get(key);
     if (cached !== undefined && cached.expires > now) return cached.options;
 
-    const options = this.#read(ids, departure, country);
+    const options = this.#read(ids, departure, country).then((read) =>
+      read.unavailable !== null
+        ? read
+        : { ...read, suppliers: searchable.map(({ code, name }) => ({ code, name })) },
+    );
     this.#cache.delete(key);
     this.#cache.set(key, { expires: now + SEARCH_OPTIONS_CACHE_MS, options });
     for (const [oldest] of this.#cache) {

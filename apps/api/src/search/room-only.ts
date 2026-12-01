@@ -1,4 +1,4 @@
-import { mealClassOf } from '@amin/contracts';
+import { MEAL_CLASSES, type MealClass, mealClassOf } from '@amin/contracts';
 import { readOfferRaw } from './offer-details.js';
 
 /*
@@ -40,3 +40,18 @@ export function dropRoomOnly<T extends MealOf>(
 /** Every one of `offers` is without a meal (none — false): the tools tell `only_room_only`. */
 export const onlyRoomOnly = (offers: readonly MealOf[]): boolean =>
   offers.length > 0 && offers.every(isRoomOnly);
+
+/** The classes of meal of `from` and above (stage 10, part 45: «BB и лучше» — BB, HB, FB, AI, UAI). */
+export function mealClassesFrom(from: MealClass): MealClass[] {
+  return MEAL_CLASSES.slice(MEAL_CLASSES.indexOf(from));
+}
+
+/**
+ * Whether an offer is of the meal of `from` and above (stage 10, part 45): by the meal group of its
+ * supplier, else its meal (as isRoomOnly); a meal of no class («по программе») is kept — nothing
+ * says it is below.
+ */
+export function fitsMealFrom(offer: MealOf, from: MealClass): boolean {
+  const kind = mealClassOf(readOfferRaw(offer.raw).mealGroup, offer.meal);
+  return kind === null || MEAL_CLASSES.indexOf(kind) >= MEAL_CLASSES.indexOf(from);
+}

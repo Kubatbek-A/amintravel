@@ -1,0 +1,197 @@
+import * as z from 'zod';
+import { MEAL_CLASSES } from './meal-rules.js';
+import { PRIORITY_HOTEL_MARKS } from './priority-hotels.js';
+import {
+  boundedList,
+  OfferSummarySchema,
+  SearchNameSchema,
+  SearchQuerySchema,
+  SearchSupplierStatusSchema,
+} from './search.js';
+
+/*
+ * The «Поиск туров» page of the panel (stage 10, part 45 — the owner, 2026-12-01: «как поиск на
+ * tourvisor.ru»: every supplier at once, the best of each, the hotels as cards with the variants of
+ * every supplier under them, the filters of the results without a new search). The search itself is
+ * `POST /api/search`; its offers as the page shows them — `GET /api/searches/:id/panel`.
+ */
+
+/** The hotels of a search the form names at most (SAMO `HOTELS` of each supplier). */
+export const SEARCH_PANEL_HOTELS_MAX = 10;
+/** The suppliers of the form at most. */
+export const SEARCH_PANEL_SUPPLIERS_MAX = 10;
+/** The offers the page gets of a search at most; the rest are told as not shown (`truncated`). */
+export const SEARCH_PANEL_MAX_OFFERS = 3_000;
+/** The offers whose required extras one request asks at most (LIST_CHARGES_MAX of the API). */
+export const SEARCH_PANEL_CHARGES_MAX = 20;
+/** The hotels the search of the form by name answers with at most. */
+export const SEARCH_PANEL_HOTEL_OPTIONS_MAX = 20;
+/** The photos of a hotel a card gets at most. */
+export const SEARCH_PANEL_PHOTOS_MAX = 8;
+/** The longest description of a hotel a card gets, in characters (the window reads the whole). */
+export const SEARCH_PANEL_DESCRIPTION_MAX = 400;
+
+/** A hotel of one supplier, as the supplier's catalog has it. */
+export const SupplierHotelRefSchema = z.object({
+  supplierId: z.uuid(),
+  hotelExternalId: z.string().min(1).max(100),
+});
+export type SupplierHotelRef = z.infer<typeof SupplierHotelRefSchema>;
+
+/** A hotel the form names: its key (the hotel it stands for) and its ids at the suppliers. */
+export const SearchPanelHotelAskSchema = z.object({
+  key: z.string().min(1).max(200),
+  name: z.string().max(200),
+  at: boundedList(SupplierHotelRefSchema, SEARCH_PANEL_SUPPLIERS_MAX).pipe(
+    z.array(SupplierHotelRefSchema).min(1),
+  ),
+});
+export type SearchPanelHotelAsk = z.infer<typeof SearchPanelHotelAskSchema>;
+
+/**
+ * Body of `POST /api/search`: the request and what the page asks besides it — the meal of a class
+ * and above («BB и лучше», `mealFrom`), the hotels named (`hotels`), the suppliers ticked
+ * (`suppliers`, codes; none — every one), the later pages of the suppliers («Найти больше туров»,
+ * `more`), and the id the page reads who has answered by while the search runs (`progressId`).
+ */
+export const SearchPanelRequestSchema = SearchQuerySchema.extend({
+  mealFrom: z.enum(MEAL_CLASSES).optional(),
+  hotels: boundedList(SearchPanelHotelAskSchema, SEARCH_PANEL_HOTELS_MAX).optional(),
+  suppliers: boundedList(z.string().min(1).max(50), SEARCH_PANEL_SUPPLIERS_MAX).optional(),
+  more: z.boolean().optional(),
+  progressId: z.uuid().optional(),
+});
+export type SearchPanelRequest = z.infer<typeof SearchPanelRequestSchema>;
+export type SearchPanelRequestInput = z.input<typeof SearchPanelRequestSchema>;
+
+/** Response of `GET /api/search/progress/:id`: the suppliers that have answered so far. */
+export const SearchProgressResponseSchema = z.object({
+  suppliers: z.array(SearchSupplierStatusSchema),
+});
+export type SearchProgressResponse = z.infer<typeof SearchProgressResponseSchema>;
+
+/** The flight of a tour: a charter (a block of seats) or a scheduled flight. */
+export const PANEL_FLIGHT_KINDS = ['charter', 'regular'] as const;
+export type PanelFlightKind = (typeof PANEL_FLIGHT_KINDS)[number];
+
+/** A required extra of an offer (stage 10, part 41), of the whole party. */
+export const PanelChargeSchema = z.object({
+  name: z.string(),
+  date: z.iso.date().nullable(),
+  amount: z.number(),
+  currency: z.string(),
+});
+export type PanelCharge = z.infer<typeof PanelChargeSchema>;
+
+/**
+ * The required extras of an offer as the suppliers told them (stage 10, part 41): `found` — some;
+ * `none` — none; `unknown` — a room did not answer. `total` — the price of the tour and the required
+ * extras of its currency; those of another currency apart, never added.
+ */
+export const PanelChargesSchema = z.object({
+  status: z.enum(['found', 'none', 'unknown']),
+  complete: z.boolean(),
+  total: z.number(),
+  currency: z.string(),
+  required: z.array(PanelChargeSchema),
+  otherCurrency: z.array(PanelChargeSchema),
+});
+export type PanelCharges = z.infer<typeof PanelChargesSchema>;
+
+/**
+ * An offer as the page shows it: the short fields, the hotel it stands for (`hotelKey`: one hotel
+ * of two suppliers is one key), the flight (`flightKind`, the program as the supplier names it, the
+ * flight as it writes it), the class of its meal, and its required extras when they are known.
+ */
+export const PanelOfferSchema = OfferSummarySchema.extend({
+  hotelKey: z.string(),
+  flightKind: z.enum(PANEL_FLIGHT_KINDS),
+  program: z.string().nullable(),
+  flight: z.string().nullable(),
+  mealClass: z.enum(MEAL_CLASSES).nullable(),
+  charges: PanelChargesSchema.nullable(),
+});
+export type PanelOffer = z.infer<typeof PanelOfferSchema>;
+
+/**
+ * A hotel of a search as its card shows it, from what is stored of it: its stars, resort, photos and
+ * the start of its description (supplier_hotel_details), the rating of the guests by enough of them
+ * (hotel_links, `search.minReviews`), the agency's mark and its line of the beach (priority_hotels).
+ * Null — not known: the card shows nothing in its place.
+ */
+export const PanelHotelSchema = z.object({
+  key: z.string(),
+  name: z.string(),
+  stars: z.int().nullable(),
+  category: z.string().nullable(),
+  resort: z.string(),
+  /** Out of 10, one decimal; null — no rating of enough guests. */
+  rating: z.number().nullable(),
+  reviews: z.int().nullable(),
+  photos: z.array(z.url({ protocol: /^https$/ })),
+  description: z.string().nullable(),
+  agency: z.object({ mark: z.enum(PRIORITY_HOTEL_MARKS), note: z.string().nullable() }).nullable(),
+  beachLine: z.int().min(1).max(3).nullable(),
+});
+export type PanelHotel = z.infer<typeof PanelHotelSchema>;
+
+/** Response of `GET /api/searches/:id/panel`: the hotels of a search and every offer of them. */
+export const SearchPanelResponseSchema = z.object({
+  searchId: z.uuid(),
+  query: SearchQuerySchema,
+  partial: z.boolean(),
+  searchedAt: z.iso.datetime({ offset: true }),
+  suppliers: z.array(SearchSupplierStatusSchema),
+  hotels: z.array(PanelHotelSchema),
+  /** Cheapest first, as the search sorted them. */
+  offers: z.array(PanelOfferSchema),
+  /** The search has more offers than SEARCH_PANEL_MAX_OFFERS: the dearest are not here. */
+  truncated: z.boolean(),
+});
+export type SearchPanelResponse = z.infer<typeof SearchPanelResponseSchema>;
+
+/** Body of `POST /api/searches/:id/charges`: the offers whose required extras are asked. */
+export const PanelChargesRequestSchema = z.object({
+  offerIds: boundedList(z.uuid(), SEARCH_PANEL_CHARGES_MAX).pipe(z.array(z.uuid()).min(1)),
+});
+export type PanelChargesRequest = z.infer<typeof PanelChargesRequestSchema>;
+
+/** Response of `POST /api/searches/:id/charges`: by the offer's id; an offer not answered is absent. */
+export const PanelChargesResponseSchema = z.object({
+  charges: z.record(z.uuid(), PanelChargesSchema),
+});
+export type PanelChargesResponse = z.infer<typeof PanelChargesResponseSchema>;
+
+/**
+ * Body of `POST /api/searches/:id/hotel-more`: the hotel of the search whose every variant is asked,
+ * with the meal and the suppliers of the form (the list kept them; a hotel's search must too).
+ */
+export const PanelHotelMoreRequestSchema = z.object({
+  hotelKey: z.string().min(1).max(200),
+  mealFrom: z.enum(MEAL_CLASSES).optional(),
+  suppliers: boundedList(z.string().min(1).max(50), SEARCH_PANEL_SUPPLIERS_MAX).optional(),
+});
+export type PanelHotelMoreRequest = z.infer<typeof PanelHotelMoreRequestSchema>;
+
+/** Query of `GET /api/search/hotels`: the country of the form and words of the name. */
+export const PanelHotelOptionsQuerySchema = z.object({
+  country: SearchNameSchema,
+  q: z.string().trim().min(3).max(100),
+});
+export type PanelHotelOptionsQuery = z.infer<typeof PanelHotelOptionsQuerySchema>;
+
+/** A hotel the form may name: its key, name, stars, resort and its ids at the suppliers. */
+export const PanelHotelOptionSchema = z.object({
+  key: z.string(),
+  name: z.string(),
+  stars: z.string().nullable(),
+  resort: z.string(),
+  at: z.array(SupplierHotelRefSchema),
+});
+export type PanelHotelOption = z.infer<typeof PanelHotelOptionSchema>;
+
+/** Response of `GET /api/search/hotels`. */
+export const PanelHotelOptionsResponseSchema = z.object({
+  hotels: z.array(PanelHotelOptionSchema),
+});
+export type PanelHotelOptionsResponse = z.infer<typeof PanelHotelOptionsResponseSchema>;

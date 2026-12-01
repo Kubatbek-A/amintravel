@@ -11,6 +11,7 @@ import {
   normalizeName,
   normalizeQuery,
   planRequests,
+  panelKey,
   queryHash,
   SEARCH_TIME_ZONE,
   spansNewYear,
@@ -107,6 +108,25 @@ describe('the key of the cache of a search of one hotel (stage 9, part 1)', () =
     expect(queryHash(QUERY, { ...hotel, windows })).toBe(
       queryHash(QUERY, { key: 'kompas:1001', windows: [{ from: '2026-12-01', to: '2026-12-31' }] }),
     );
+  });
+});
+
+describe('the key of the cache of what the panel asks besides the request (stage 10, part 45)', () => {
+  it('is that of the plain search with nothing asked, its own with a meal level, suppliers or more pages', () => {
+    const hash = (panel: Parameters<typeof panelKey>[0]) =>
+      queryHash(QUERY, undefined, false, false, [], [], false, panelKey(panel));
+
+    expect(hash(undefined)).toBe(queryHash(QUERY));
+    expect(hash({})).toBe(queryHash(QUERY));
+    expect(hash({ suppliers: [] })).toBe(queryHash(QUERY));
+    expect(hash({ mealFrom: 'breakfast' })).not.toBe(queryHash(QUERY));
+    expect(hash({ mealFrom: 'breakfast' })).not.toBe(hash({ mealFrom: 'all_inclusive' }));
+    expect(hash({ suppliers: ['kompas', 'crystalbay'] })).toBe(
+      hash({ suppliers: ['crystalbay', 'kompas'] }),
+    );
+    expect(hash({ suppliers: ['kompas'] })).not.toBe(hash({ suppliers: ['crystalbay'] }));
+    expect(hash({ more: true })).not.toBe(queryHash(QUERY));
+    expect(hash({ more: false })).toBe(queryHash(QUERY));
   });
 });
 

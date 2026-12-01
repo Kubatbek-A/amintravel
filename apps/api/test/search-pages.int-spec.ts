@@ -1,10 +1,10 @@
 import type { CountrySuppliers, KgsRates, SearchQuery } from '@amin/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
-import { destinationCalendar, searches, suppliers } from '../src/db/schema.js';
+import { destinationCalendar, searches, supplierRoutes, suppliers } from '../src/db/schema.js';
 import { HotelLinks } from '../src/hotels/hotel-links.js';
 import { HotelMatches } from '../src/hotels/hotel-matches.js';
 import { KompasPages } from '../src/hotels/kompas-pages.js';
@@ -166,6 +166,12 @@ describe('the later pages of the AI’s search by days (stage 10, part 34a)', ()
       crystalbay: rows.find((row) => row.code === 'crystalbay')!.id,
     };
     await seedSearchCatalog(db, ids);
+    // The pages of Kompas alone: Crystal Bay does not sell Turkey here (every supplier is asked at
+    // once since stage 10, part 45 — its requests would share the limit these tests count).
+    await db
+      .update(supplierRoutes)
+      .set({ active: false })
+      .where(eq(supplierRoutes.supplierId, ids.crystalbay));
     await reset();
   });
 
