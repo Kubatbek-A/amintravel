@@ -146,7 +146,24 @@ describe('the settings of the AI on «Настройки AI», and of the busine
       within(select)
         .getAllByRole('option')
         .map((option) => option.textContent),
-    ).toEqual(['GPT-6 Luna (gpt-6-luna)', 'GPT-6.1 Sol (gpt-6.1-sol)']);
+    ).toEqual([
+      'GPT-6 Luna (gpt-6-luna)',
+      'GPT-6.1 Terra (gpt-6.1-terra)',
+      'GPT-6.1 Sol (gpt-6.1-sol)',
+      'GPT-6.2 Sol (gpt-6.2-sol)',
+      'GPT-6.2 Astra (gpt-6.2-astra)',
+    ]);
+    // The hint names every model on a line of its own, how much dearer than Luna (part 48).
+    const hint = within(model).getByText(/^Модель OpenAI для каждого запроса бота/);
+    expect(hint).toHaveStyle({ whiteSpace: 'pre-line' });
+    expect(hint.textContent.split('\n')).toEqual([
+      expect.stringContaining('Модель OpenAI'),
+      expect.stringMatching(/^gpt-6-luna — /),
+      expect.stringMatching(/^gpt-6\.1-terra — .*в 10 раз дороже Luna/),
+      expect.stringMatching(/^gpt-6\.1-sol — .*в 20 раз дороже Luna/),
+      expect.stringMatching(/^gpt-6\.2-sol — .*в 20 раз дороже Luna/),
+      expect.stringMatching(/^gpt-6\.2-astra — .*в 80 раз дороже Luna.*боту не включать/),
+    ]);
 
     await user.selectOptions(select, 'gpt-6.1-sol');
     await user.click(within(model).getByRole('button', { name: 'Сохранить' }));

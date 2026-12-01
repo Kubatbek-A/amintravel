@@ -1,6 +1,5 @@
-import { aiModel, DEFAULT_AI_MODEL, effortFor } from '@amin/contracts';
 import { evalPassed, replyCallLine, runAiEval } from './ai/eval/ai-eval.js';
-import { parseEvalArgs } from './ai/eval/eval-args.js';
+import { evalModelAndEffort, parseEvalArgs } from './ai/eval/eval-args.js';
 import { EVAL_SCENARIOS } from './ai/eval/eval-scenarios.js';
 import { OpenAiModelClient } from './ai/openai-model-client.js';
 import { type ActivePrompts, PromptsStore } from './ai/prompts-store.js';
@@ -12,6 +11,8 @@ import { SettingsService } from './settings/settings.service.js';
 // The test dialogues of the AI against the real model (stage 4, part 6):
 // `node dist/ai-eval.js [--model <id>] [--effort <level>] [--budget <dollars>] [--scenario <id>]...
 // [--replies [all]]`
+// (without --model or --effort — the settings' `ai.model` and `ai.effort`, the bot's own; the
+// first line of stderr names both and where each came from: stage 10, part 48)
 // in the worker's container, the only one with OPENAI_API_KEY. It reads the active prompts and the
 // settings, then closes its connections: it writes nothing to the database, asks no supplier and
 // sends nothing to WhatsApp. The report (stdout, JSON) and a line per dialogue (stderr) hold
@@ -54,9 +55,11 @@ const settings = new SettingsService(
   { load: () => Promise.resolve(stored) },
   { warn: () => undefined },
 );
-const modelId = parsed.args.model ?? (await settings.get('ai.model'));
-const model = aiModel(modelId) ?? aiModel(DEFAULT_AI_MODEL)!;
-const effort = effortFor(model, parsed.args.effort ?? (await settings.get('ai.effort')));
+const { modelId, effort } = await evalModelAndEffort(parsed.args, settings);
+const from = (asked: unknown): string => (asked === undefined ? 'settings' : 'asked');
+process.stderr.write(
+  `model=${modelId} (${from(parsed.args.model)}) effort=${effort} (${from(parsed.args.effort)})\n`,
+);
 const chosen = parsed.args.scenarios;
 const report = await runAiEval({
   model: new OpenAiModelClient({ apiKey: key }),
