@@ -195,6 +195,34 @@ describe('the place, the dates and the sum (section 5.3)', () => {
       destination: 'Хайнань',
     });
   });
+
+  it('keeps what a lead by hand does not say (stage 10, part 46)', () => {
+    const deal = {
+      destination: 'Турция',
+      tripFrom: '2027-06-01',
+      tripTo: '2027-06-08',
+      amount: 2_000,
+      currency: 'EUR',
+    };
+    expect(
+      detailsOf(deal, null, {
+        checkIn: null,
+        nights: null,
+        resortName: '',
+        price: null,
+        currency: 'USD',
+      }),
+    ).toEqual(deal);
+    expect(
+      detailsOf(deal, null, {
+        checkIn: '2027-07-01',
+        nights: null,
+        resortName: 'Кемер',
+        price: 2_400,
+        currency: 'USD',
+      }),
+    ).toEqual({ ...deal, tripFrom: '2027-07-01', amount: 2_400, currency: 'USD' });
+  });
 });
 
 describe('facts_since of a new deal (section 4.3)', () => {

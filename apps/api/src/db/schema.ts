@@ -922,8 +922,41 @@ export const CUSTOMER_SOURCES = [
   'whatsapp',
   'repeat',
   'other',
+  'call',
+  'office',
 ] as const;
 export const CUSTOMER_SOURCE_NOTE_MAX = 200;
+/**
+ * An Instagram username as kept (stage 10, part 46): lower case, without `@`, the letters, digits,
+ * dots and underscores Instagram allows, at most 30 (`InstagramUsernameSchema` of @amin/contracts).
+ */
+const INSTAGRAM_USERNAME_SQL = sql.raw(`'^[a-z0-9._]{1,30}$'`);
+/** Who travels (stage 10, part 46): `TOURISTS_ADULTS_MAX`, `TOURISTS_CHILDREN_MAX` of @amin/contracts. */
+export const TOURISTS_ADULTS_MAX = 20;
+export const TOURISTS_CHILDREN_MAX = 10;
+/** The longest e-mail, city of a customer (stage 10, part 46; CUSTOMER_EMAIL_MAX, CUSTOMER_CITY_MAX). */
+export const CUSTOMER_EMAIL_MAX = 200;
+export const CUSTOMER_CITY_MAX = 100;
+/**
+ * What the history of a customer records (stage 10, part 46): `CUSTOMER_CHANGE_FIELDS` of
+ * @amin/contracts (a test checks).
+ */
+export const CUSTOMER_CHANGE_FIELDS = [
+  'created',
+  'name',
+  'phones',
+  'instagram',
+  'email',
+  'birthday',
+  'city',
+  'source',
+  'sourceNote',
+  'tags',
+  'note',
+  'archived',
+  'aiOff',
+] as const;
+export type CustomerChangeField = (typeof CUSTOMER_CHANGE_FIELDS)[number];
 
 /** A customer: one person, whatever channels they wrote through. */
 export const customers = pgTable(
@@ -976,6 +1009,31 @@ export const customers = pgTable(
      * conversations. Stays after an erasure; a merge keeps it when either record had it.
      */
     aiOff: boolean('ai_off').notNull().default(false),
+    /**
+     * The customer's Instagram username as a manager wrote it (stage 10, part 46); empty — none
+     * written. A message of Instagram finds the customer by the identity of the kind
+     * `instagram_username` added with it. Goes with an erasure.
+     */
+    instagram: text('instagram'),
+    /*
+     * The rest of the profile a manager writes (stage 10, part 46; the owner's decision of
+     * 2026-12-01: the name, the numbers, Instagram, the e-mail, the birthday, the city — no passport
+     * and no copy of a document). All go with an erasure.
+     */
+    /** The numbers after the first one (`phone`), in the manager's order; each has an identity. */
+    extraPhones: text('extra_phones')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    email: text('email'),
+    birthday: date('birthday', { mode: 'string' }),
+    city: text('city'),
+    /**
+     * When a manager put the customer into the archive (stage 10, part 46; the owner: no deletion —
+     * the customer is hidden from the list and comes back with a button). Empty — not archived.
+     * Their messages and deals go on as before.
+     */
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -995,6 +1053,47 @@ export const customers = pgTable(
       'customers_source_note_check',
       sql`char_length(${t.sourceNote}) between 1 and ${sql.raw(String(CUSTOMER_SOURCE_NOTE_MAX))}`,
     ),
+    check('customers_instagram_check', sql`${t.instagram} ~ ${INSTAGRAM_USERNAME_SQL}`),
+    check(
+      'customers_extra_phones_check',
+      sql`cardinality(${t.extraPhones}) = 0 or array_to_string(${t.extraPhones}, ',') ~ '^[1-9][0-9]{7,14}(,[1-9][0-9]{7,14})*$'`,
+    ),
+    check(
+      'customers_email_check',
+      sql`char_length(${t.email}) between 3 and ${sql.raw(String(CUSTOMER_EMAIL_MAX))} and ${t.email} ~ '^[^@[:space:]]+@[^@[:space:]]+$'`,
+    ),
+    check(
+      'customers_city_check',
+      sql`char_length(${t.city}) between 1 and ${sql.raw(String(CUSTOMER_CITY_MAX))}`,
+    ),
+  ],
+);
+
+/**
+ * The history of a customer (stage 10, part 46; task 3, item 4): who changed what and when, with
+ * the value before and after as text (the numbers, the tags joined by `, `; a note — its text). Only
+ * added to; goes with the customer, moves with a merge, is deleted by an erasure (it holds the
+ * customer's data). Never in a log.
+ */
+export const customerChanges = pgTable(
+  'customer_changes',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    customerId: uuid('customer_id')
+      .notNull()
+      .references(() => customers.id, { onDelete: 'cascade' }),
+    /** The manager; empty for the system and for a manager since deleted. */
+    managerId: uuid('manager_id').references(() => managers.id, { onDelete: 'set null' }),
+    field: text('field', { enum: CUSTOMER_CHANGE_FIELDS }).notNull(),
+    before: text('before'),
+    after: text('after'),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('customer_changes_customer_id_idx').on(t.customerId, t.at),
+    check('customer_changes_field_check', sql`${t.field} in ${sqlList(CUSTOMER_CHANGE_FIELDS)}`),
   ],
 );
 
@@ -1014,6 +1113,12 @@ export const customerIdentities = pgTable(
     channel: text('channel', { enum: CHANNELS }).notNull(),
     kind: text('kind', { enum: IDENTITY_KINDS }).notNull(),
     externalId: text('external_id').notNull(),
+    /**
+     * Written by a manager in the card (stage 10, part 46: a number, an Instagram username), not
+     * seen in a message of the channel. A manager who takes the number or the username away takes
+     * such an identity with it; one the channel gave stays (its messages keep finding the customer).
+     */
+    manual: boolean('manual').notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [
@@ -2177,16 +2282,16 @@ export const leads = pgTable(
     id: uuid('id')
       .primaryKey()
       .default(sql`uuidv7()`),
-    // No cascade: a conversation and a customer are never deleted while they have leads.
-    conversationId: uuid('conversation_id')
-      .notNull()
-      .references(() => conversations.id),
+    /*
+     * No cascade: a conversation and a customer are never deleted while they have leads. A lead a
+     * manager writes by hand (stage 10, part 46: from the card of a customer or of a deal) has no
+     * conversation and no offer: its hotel, dates and sum are its own columns below.
+     */
+    conversationId: uuid('conversation_id').references(() => conversations.id),
     customerId: uuid('customer_id')
       .notNull()
       .references(() => customers.id),
-    offerId: uuid('offer_id')
-      .notNull()
-      .references(() => offers.id, { onDelete: 'restrict' }),
+    offerId: uuid('offer_id').references(() => offers.id, { onDelete: 'restrict' }),
     source: text('source', { enum: LEAD_SOURCES }).notNull(),
     status: text('status', { enum: LEAD_STATUSES }).notNull().default('new'),
     /** The price of the offer when it was found, in `currency`. */
@@ -2211,6 +2316,21 @@ export const leads = pgTable(
       onDelete: 'set null',
     }),
     note: text('note'),
+    /*
+     * What a manager writes in the lead (stage 10, part 46; task 3, item 6), over what the offer
+     * says: the hotel, the place, the date and the nights, who travels, the sum (in `currency`),
+     * the date payment is due, the tour (room, meal, operator). Empty — as the offer has it; a lead
+     * by hand has only these.
+     */
+    hotelName: text('hotel_name'),
+    resortName: text('resort_name'),
+    checkIn: date('check_in', { mode: 'string' }),
+    nights: smallint('nights'),
+    adults: smallint('adults'),
+    childrenAges: smallint('children_ages').array(),
+    amount: numeric('amount', { precision: 12, scale: 2, mode: 'number' }),
+    paymentDueOn: date('payment_due_on', { mode: 'string' }),
+    tour: text('tour'),
     /**
      * The deal of the lead (stage 8). Empty until `deal.sweep` links it, within a minute: a lead is
      * made on the AI's way, where the CRM writes nothing. Empty for good when the customer's data
@@ -2250,6 +2370,10 @@ export const leads = pgTable(
     ),
     check('leads_customer_name_check', sql`char_length(${t.customerName}) between 1 and 200`),
     check('leads_phone_check', sql`${t.phone} ~ ${PHONE_NUMBER_SQL}`),
+    check(
+      'leads_manual_check',
+      sql`(${t.offerId} is not null or ${t.source} = 'manager') and char_length(${t.hotelName}) between 1 and 200 and char_length(${t.resortName}) between 1 and 100 and char_length(${t.tour}) between 1 and 500 and ${t.nights} between 1 and 60 and ${t.amount} >= 0 and ${t.adults} between 1 and ${sql.raw(String(TOURISTS_ADULTS_MAX))} and cardinality(${t.childrenAges}) <= ${sql.raw(String(TOURISTS_CHILDREN_MAX))} and 0 <= all(${t.childrenAges}) and 17 >= all(${t.childrenAges})`,
+    ),
   ],
 );
 
@@ -2339,10 +2463,12 @@ export const deals = pgTable(
     customerId: uuid('customer_id')
       .notNull()
       .references(() => customers.id),
-    /** The conversation the customer wrote to last. */
-    conversationId: uuid('conversation_id')
-      .notNull()
-      .references(() => conversations.id),
+    /**
+     * The conversation the customer wrote to last. Empty for a deal a manager opened for a customer
+     * who has not written (stage 10, part 46: one who phoned or came in); `deal.sweep` fills it
+     * when the customer writes.
+     */
+    conversationId: uuid('conversation_id').references(() => conversations.id),
     /** The deal before this one, of a customer who came back. */
     previousDealId: uuid('previous_deal_id').references((): AnyPgColumn => deals.id),
     stage: text('stage', { enum: DEAL_ALL_STAGES }).notNull(),
@@ -2362,6 +2488,18 @@ export const deals = pgTable(
     /** A manager edited the place, the dates or the sum: the job no longer writes them. */
     detailsByManager: boolean('details_by_manager').notNull().default(false),
     paymentDueOn: date('payment_due_on', { mode: 'string' }),
+    /**
+     * Who travels, as a manager wrote it (stage 10, part 46): the adults and the age of each child;
+     * empty — not known.
+     */
+    adults: smallint('adults'),
+    childrenAges: smallint('children_ages').array(),
+    /**
+     * A manager's reminder on the deal (stage 10, part 46: «перезвонить»): the day it is due and its
+     * text; in «Сегодня» from that day in Bishkek until a manager clears it. Both or neither.
+     */
+    reminderOn: date('reminder_on', { mode: 'string' }),
+    reminderText: text('reminder_text'),
     lostReason: text('lost_reason', { enum: DEAL_ALL_LOST_REASONS }),
     lostComment: text('lost_comment'),
     lostFromStage: text('lost_from_stage', { enum: DEAL_STAGES }),
@@ -2390,9 +2528,20 @@ export const deals = pgTable(
     index('deals_payment_due_idx')
       .on(t.paymentDueOn)
       .where(sql`${t.stage} = 'booked'`),
+    index('deals_reminder_idx')
+      .on(t.reminderOn)
+      .where(sql`${t.reminderOn} is not null and ${t.stage} not in ('returned', 'lost')`),
+    check(
+      'deals_reminder_check',
+      sql`(${t.reminderOn} is null) = (${t.reminderText} is null) and char_length(${t.reminderText}) between 1 and 200`,
+    ),
     check('deals_stage_check', sql`${t.stage} in ${sqlList(DEAL_ALL_STAGES)}`),
     check('deals_stage_source_check', sql`${t.stageSource} in ${sqlList(DEAL_STAGE_SOURCES)}`),
     check('deals_destination_check', sql`char_length(${t.destination}) between 1 and 100`),
+    check(
+      'deals_tourists_check',
+      sql`${t.adults} between 1 and ${sql.raw(String(TOURISTS_ADULTS_MAX))} and cardinality(${t.childrenAges}) <= ${sql.raw(String(TOURISTS_CHILDREN_MAX))} and 0 <= all(${t.childrenAges}) and 17 >= all(${t.childrenAges})`,
+    ),
     check(
       'deals_amount_check',
       sql`(${t.amount} is null) = (${t.currency} is null) and ${t.amount} >= 0`,

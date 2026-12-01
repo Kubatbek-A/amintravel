@@ -16,10 +16,15 @@ import {
   Text,
   UnstyledButton,
 } from '@mantine/core';
+import { IconBell } from '@tabler/icons-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Suspense, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { customerTitle } from '../conversations/conversation-text.js';
 import { STAGE_COLOR } from '../deals/deal-text.js';
+import { dealErrorMessage } from '../deals/deals-error.js';
+import { todayKey } from '../deals/deals-keys.js';
+import { useUpdateDeal } from '../deals/use-deal.js';
 import { useDealsTranslation } from '../deals/deals-i18n.js';
 import { lazySection } from '../layout/section-boundary.js';
 import { reasonText } from '../today/today-text.js';
@@ -67,9 +72,11 @@ function TodayRow({
             {t(`stages.${item.stage}`)}
           </Badge>
         )}
-        <Text size="sm" c="dimmed">
-          {common(`conversations.channels.${item.channel}`)}
-        </Text>
+        {item.channel !== null && (
+          <Text size="sm" c="dimmed">
+            {common(`conversations.channels.${item.channel}`)}
+          </Text>
+        )}
         <Text size="sm">{item.assignedManager?.name ?? t('nobody')}</Text>
       </Group>
     </Group>
@@ -98,7 +105,46 @@ function TodayRow({
           {body}
         </UnstyledButton>
       )}
+      {dealId !== null && item.reminder !== null && (
+        <ReminderLine dealId={dealId} text={item.reminder.text} />
+      )}
     </Box>
+  );
+}
+
+/**
+ * The text of a reminder that is due, and «Готово» that takes it away (stage 10, part 46); the queue
+ * reads itself again after it.
+ */
+function ReminderLine({ dealId, text }: { dealId: string; text: string }) {
+  const { t, common } = useDealsTranslation();
+  const done = useUpdateDeal(dealId);
+  const client = useQueryClient();
+  return (
+    <Group gap="xs" mt={4} wrap="nowrap" align="center">
+      <IconBell size={14} aria-hidden />
+      <Text size="sm" style={{ flex: 1, overflowWrap: 'anywhere' }}>
+        {t('today.reminder', { text })}
+      </Text>
+      <Button
+        size="compact-xs"
+        variant="light"
+        loading={done.isPending}
+        onClick={() =>
+          done.mutate(
+            { reminder: null },
+            { onSuccess: () => void client.invalidateQueries({ queryKey: todayKey() }) },
+          )
+        }
+      >
+        {t('today.reminderDone')}
+      </Button>
+      {done.error && (
+        <Text size="xs" c="red" role="alert">
+          {dealErrorMessage(done.error, t, common)}
+        </Text>
+      )}
+    </Group>
   );
 }
 

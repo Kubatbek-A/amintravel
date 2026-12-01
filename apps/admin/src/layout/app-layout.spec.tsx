@@ -31,7 +31,7 @@ describe('the frame of the panel', () => {
     const links = within(menu)
       .getAllByRole('link')
       .map((link) => link.textContent);
-    expect(links).toEqual(['Сегодня', 'Диалоги', 'Сделки', 'Заявки', 'Поиск туров']);
+    expect(links).toEqual(['Сегодня', 'Диалоги', 'Клиенты', 'Сделки', 'Заявки', 'Поиск туров']);
     expect(within(menu).queryByText('AI-ассистент')).not.toBeInTheDocument();
     expect(within(menu).queryByText('Система')).not.toBeInTheDocument();
   });
@@ -48,6 +48,7 @@ describe('the frame of the panel', () => {
     expect(links).toEqual([
       '/',
       '/conversations',
+      '/customers',
       '/deals',
       '/leads',
       '/search',

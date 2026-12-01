@@ -36,6 +36,7 @@ import { useCurrentManager } from '../auth/session.js';
 import { formatDateTime } from '../format.js';
 import { EmptyState } from '../ui/list-state.js';
 import { HotelCardView } from './hotel-card.js';
+import type { ChosenCustomer } from '../deals/new-deal-dialog.js';
 import { OfferDetailsModal, type TourContext } from './offer-details.js';
 import {
   byResort,
@@ -226,6 +227,7 @@ export function SearchResultsView({
   findMore,
   onFindMore,
   ask,
+  customer,
 }: {
   results: SearchResults;
   filters: PanelFilters;
@@ -234,6 +236,8 @@ export function SearchResultsView({
   onFindMore: () => void;
   /** The meal and the suppliers of the form: «Найти больше туров» under a hotel keeps them. */
   ask: Pick<SearchPanelRequestInput, 'mealFrom' | 'suppliers'>;
+  /** The customer the page picks a tour for (`?customer=`): «Создать заявку» is theirs. */
+  customer?: ChosenCustomer | undefined;
 }) {
   const { t } = useTranslation();
   const loaded = useSearchPanel(results.searchId);
@@ -386,6 +390,7 @@ export function SearchResultsView({
       : panel.hotels.find((hotel) => hotel.key === windowOffer.hotelKey);
   const windowContext: TourContext = {
     query: panel.query,
+    lead: customer === undefined ? {} : { customer },
     ...(windowHotel === undefined ? {} : { hotel: windowHotel }),
     ...(windowOffer === undefined
       ? {}

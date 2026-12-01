@@ -6,8 +6,8 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 import { errorMessage } from '../api/error-message.js';
-import { formatDateTime, formatDay } from '../format.js';
-import { priceLine, STATUS_COLOR } from '../leads/lead-text.js';
+import { formatDateTime } from '../format.js';
+import { priceLine, STATUS_COLOR, tripLine } from '../leads/lead-text.js';
 import { useLeads } from '../leads/use-leads.js';
 import { type Column, DataTable } from '../ui/data-table.js';
 import { ListState, LoadMore } from '../ui/list-state.js';
@@ -76,13 +76,9 @@ export function LeadsPage() {
       header: t('leads.columns.tour'),
       cell: (lead) => (
         <>
-          <Text size="sm">{lead.hotel}</Text>
+          {lead.hotel !== '' && <Text size="sm">{lead.hotel}</Text>}
           <Text size="xs" c="dimmed">
-            {t('leads.tourLine', {
-              resort: lead.resort,
-              date: formatDay(lead.checkIn),
-              nights: lead.nights,
-            })}
+            {tripLine(lead, t)}
           </Text>
         </>
       ),

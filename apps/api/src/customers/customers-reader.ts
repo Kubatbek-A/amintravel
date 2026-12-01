@@ -8,19 +8,22 @@ import {
   type DealNoteView,
 } from '@amin/contracts';
 import { Injectable } from '@nestjs/common';
-import { asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { avatarUrlOf } from '../conversations/conversations-reader.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import {
   conversations,
+  customerIdentities,
   customerNotes,
   customers,
   customerTags,
   deals,
   managers,
 } from '../db/schema.js';
+import { changesOf } from './customer-changes.js';
+import { phonesOf } from './customers-store.js';
 import { survivorOf } from './merged-customers.js';
 
 const managerOf = (id: string | null, name: string | null) =>
@@ -47,7 +50,7 @@ export class CustomersReader {
         return survivor === id ? undefined : this.card(survivor);
       }
       const erased = customer.erasedAt !== null;
-      const [tags, notes, chats, ownDeals] = await Promise.all([
+      const [tags, notes, chats, ownDeals, changes, username] = await Promise.all([
         erased
           ? Promise.resolve([])
           : this.db
@@ -101,6 +104,21 @@ export class CustomersReader {
           .leftJoin(managers, eq(managers.id, deals.assignedManagerId))
           .where(eq(deals.customerId, id))
           .orderBy(desc(deals.createdAt), desc(deals.id)),
+        erased ? Promise.resolve([]) : changesOf(this.db, id),
+        // The username Instagram gave, for a customer no manager wrote one for.
+        erased || customer.instagram !== null
+          ? Promise.resolve([])
+          : this.db
+              .select({ username: customerIdentities.externalId })
+              .from(customerIdentities)
+              .where(
+                and(
+                  eq(customerIdentities.customerId, id),
+                  eq(customerIdentities.kind, 'instagram_username'),
+                ),
+              )
+              .orderBy(asc(customerIdentities.createdAt))
+              .limit(1),
       ]);
       return {
         customer: {
@@ -113,6 +131,13 @@ export class CustomersReader {
           avatarUrl: avatarUrlOf(customer.id, customer.avatarKey, customer.profileCheckedAt),
           erasedAt: customer.erasedAt?.toISOString() ?? null,
         },
+        phones: erased ? [] : phonesOf(customer),
+        instagram: erased ? null : (customer.instagram ?? username[0]?.username ?? null),
+        email: erased ? null : customer.email,
+        birthday: erased ? null : customer.birthday,
+        city: erased ? null : customer.city,
+        archivedAt: customer.archivedAt?.toISOString() ?? null,
+        changes,
         source: customer.source,
         sourceNote: erased ? null : customer.sourceNote,
         aiOff: customer.aiOff,

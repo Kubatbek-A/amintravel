@@ -1,3 +1,4 @@
+import { CustomerCreateResponseSchema } from '@amin/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -48,7 +49,67 @@ describe('the log of the card of a customer', () => {
     const line = capture
       .entries()
       .find((entry) => entry['msg'] === 'customer changed' && entry['customerId'] === customerId);
-    expect(line).toMatchObject({ managerId: manager.manager.id, tags: 1, source: true });
+    expect(line).toMatchObject({
+      managerId: manager.manager.id,
+      tags: 1,
+      fields: ['tags', 'source', 'sourceNote'],
+    });
     expect(capture.text()).not.toContain('секретная');
+  });
+
+  it('a change of the profile (stage 10, part 46) names the fields, never their values', async () => {
+    const phone = `9969${String(Date.now()).slice(-8)}`;
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/api/customers/${customerId}`,
+      headers: { cookie: manager.cookie },
+      payload: {
+        name: 'Секретное Имя',
+        phones: [`+${phone}`],
+        email: 'secret@mail.kg',
+        city: 'Секретный город',
+        birthday: '1990-01-01',
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    const line = capture
+      .entries()
+      .filter((entry) => entry['msg'] === 'customer changed' && entry['customerId'] === customerId)
+      .at(-1);
+    expect(line).toMatchObject({
+      fields: ['name', 'phones', 'email', 'birthday', 'city'],
+      phones: 1,
+    });
+    const text = capture.text();
+    for (const secret of ['Секретное', phone, 'secret@mail', 'Секретный', '1990-01-01']) {
+      expect(text).not.toContain(secret);
+    }
+  });
+
+  it('adding a customer (stage 10, part 46) names the outcome, never the name or the contacts', async () => {
+    const phone = `9967${String(Date.now()).slice(-8)}`;
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/customers',
+      headers: { cookie: manager.cookie },
+      payload: { name: 'Секретное Имя', phone, instagram: 'secret.name', sourceNote: 'секретная' },
+    });
+    expect(response.statusCode).toBe(201);
+    const id = CustomerCreateResponseSchema.parse(response.json()).customer.customer.id;
+    const line = capture
+      .entries()
+      .find((entry) => entry['msg'] === 'customer added' && entry['customerId'] === id);
+    expect(line).toMatchObject({
+      managerId: manager.manager.id,
+      created: true,
+      phone: true,
+      instagram: true,
+    });
+    const text = capture.text();
+    expect(text).not.toContain('Секретное');
+    expect(text).not.toContain(phone);
+    expect(text).not.toContain('secret.name');
+    expect(text).not.toContain('секретная');
+    await db.delete(customers).where(eq(customers.id, id));
   });
 });

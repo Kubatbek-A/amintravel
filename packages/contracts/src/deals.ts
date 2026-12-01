@@ -68,7 +68,10 @@ export const DEAL_EVENT_FACTS = [
 ] as const;
 export type DealEventFact = (typeof DEAL_EVENT_FACTS)[number];
 
-/** Where a customer came from; empty — not known. */
+/**
+ * Where a customer came from; empty — not known. `call` and `office` (stage 10, part 46): a
+ * customer who phoned or came in, added by a manager.
+ */
 export const CUSTOMER_SOURCES = [
   'ad',
   'referral',
@@ -76,6 +79,8 @@ export const CUSTOMER_SOURCES = [
   'whatsapp',
   'repeat',
   'other',
+  'call',
+  'office',
 ] as const;
 export type CustomerSource = (typeof CUSTOMER_SOURCES)[number];
 
@@ -231,8 +236,12 @@ export const DealLastActionSchema = z.object({
 export const DealSummarySchema = z.object({
   id: z.uuid(),
   customer: DealCustomerSchema,
-  conversationId: z.uuid(),
-  channel: z.enum(CONVERSATION_CHANNELS),
+  /**
+   * The conversation the customer wrote to last; null for a deal a manager opened for a customer who
+   * has not written (stage 10, part 46).
+   */
+  conversationId: z.uuid().nullable(),
+  channel: z.enum(CONVERSATION_CHANNELS).nullable(),
   stage: z.enum(DEAL_ALL_STAGES),
   stageSource: z.enum(DEAL_STAGE_SOURCES),
   stageChangedAt: Iso,
@@ -242,6 +251,11 @@ export const DealSummarySchema = z.object({
   amount: z.number().nullable(),
   currency: z.string().nullable(),
   paymentDueOn: z.iso.date().nullable(),
+  /** Who travels (stage 10, part 46): the adults and each child's age; null — not known. */
+  adults: z.int().nullable(),
+  childrenAges: z.array(z.int()).nullable(),
+  /** A manager's reminder (stage 10, part 46): the day and the text; null — none. */
+  reminder: z.object({ on: z.iso.date(), text: z.string() }).nullable(),
   lostReason: z.enum(DEAL_ALL_LOST_REASONS).nullable(),
   assignedManager: ManagerRefSchema.nullable(),
   /** The last move: of the stage, of a manager, or a message of the deal's conversation. */
@@ -302,10 +316,14 @@ export const DealLeadViewSchema = z.object({
   status: z.enum(LEAD_STATUSES),
   hotel: z.string(),
   resort: z.string(),
-  checkIn: z.iso.date(),
-  nights: z.int(),
-  /** The price of the recheck, or of the search without one. */
-  price: z.number(),
+  /** Null for a lead by hand without a date (stage 10, part 46). */
+  checkIn: z.iso.date().nullable(),
+  nights: z.int().nullable(),
+  /**
+   * The sum a manager wrote, else the price of the recheck, or of the search without one; null for
+   * a lead by hand without a sum.
+   */
+  price: z.number().nullable(),
   currency: z.string(),
   createdAt: Iso,
 });
@@ -385,9 +403,56 @@ const DealDateSchema = z.iso.date().refine(
   { message: 'The year is out of range' },
 );
 
-/** Body of `POST /api/deals`: a new deal by hand, on one conversation. */
-export const DealCreateSchema = z.strictObject({ conversationId: DealIdSchema });
+/** The longest text of a reminder on a deal (stage 10, part 46). */
+export const DEAL_REMINDER_MAX = 200;
+
+/** The most adults and children of one trip. */
+export const TOURISTS_ADULTS_MAX = 20;
+export const TOURISTS_CHILDREN_MAX = 10;
+
+/** The adults of a trip. */
+export const AdultsSchema = z.int().min(1).max(TOURISTS_ADULTS_MAX);
+/** The age of each child of a trip, in years: 0 to 17. */
+export const ChildrenAgesSchema = z.array(z.int().min(0).max(17)).max(TOURISTS_CHILDREN_MAX);
+
+/** A sum with its currency: both or neither, as `deals_amount_check` has it. */
+const AmountSchema = z.number().min(0).max(DEAL_AMOUNT_MAX).multipleOf(0.01);
+const CurrencySchema = z.string().regex(/^[A-Z]{3}$/);
+
+/**
+ * Body of `POST /api/deals`: a new deal by hand — on a conversation (`conversationId`), or for a
+ * customer (`customerId`, stage 10, part 46: one who phoned or came in, with or without a
+ * conversation) with what is known already: the stage, the manager (the one asking otherwise), the
+ * place, the dates, who travels, the sum with its currency, the date payment is due, a comment.
+ */
+export const DealCreateSchema = z.union([
+  z.strictObject({ conversationId: DealIdSchema }),
+  z
+    .strictObject({
+      customerId: DealIdSchema,
+      stage: z.enum(DEAL_OPEN_STAGES).optional(),
+      assignedManagerId: DealIdSchema.nullable().optional(),
+      destination: typed(DEAL_DESTINATION_MAX).optional(),
+      tripFrom: DealDateSchema.optional(),
+      tripTo: DealDateSchema.optional(),
+      adults: AdultsSchema.optional(),
+      childrenAges: ChildrenAgesSchema.optional(),
+      amount: AmountSchema.optional(),
+      currency: CurrencySchema.optional(),
+      paymentDueOn: DealDateSchema.optional(),
+      comment: typed(DEAL_COMMENT_MAX).optional(),
+    })
+    .refine(({ tripFrom, tripTo }) => !tripFrom || !tripTo || tripFrom <= tripTo, {
+      path: ['tripTo'],
+      message: 'The trip ends before it starts',
+    })
+    .refine(({ amount, currency }) => (amount === undefined) === (currency === undefined), {
+      path: ['currency'],
+      message: 'A sum goes with its currency',
+    }),
+]);
 export type DealCreate = z.infer<typeof DealCreateSchema>;
+export type DealCreateInput = z.input<typeof DealCreateSchema>;
 
 /**
  * Body of `PATCH /api/deals/:id`: any stage but `lost` (`POST .../lose` closes a deal with its
@@ -408,6 +473,14 @@ export const DealUpdateSchema = z
       .nullable()
       .optional(),
     paymentDueOn: DealDateSchema.nullable().optional(),
+    /** Who travels (stage 10, part 46): null takes it away. */
+    adults: AdultsSchema.nullable().optional(),
+    childrenAges: ChildrenAgesSchema.nullable().optional(),
+    /** A reminder: the day and the text; null takes it away («Готово»). */
+    reminder: z
+      .strictObject({ on: DealDateSchema, text: typed(DEAL_REMINDER_MAX) })
+      .nullable()
+      .optional(),
     comment: typed(DEAL_COMMENT_MAX).optional(),
   })
   .refine((update) => Object.values(update).some((value) => value !== undefined), {
@@ -424,6 +497,7 @@ export const DealUpdateSchema = z
     { path: ['currency'], message: 'A sum goes with its currency' },
   );
 export type DealUpdate = z.infer<typeof DealUpdateSchema>;
+export type DealUpdateInput = z.input<typeof DealUpdateSchema>;
 
 /** Body of `POST /api/deals/:id/lose`: a reason, a comment (needed for `other`), confirmPaid. */
 export const DealLoseSchema = z
@@ -452,6 +526,8 @@ export const DealErrorCode = {
   notFound: 'DEAL_NOT_FOUND',
   /** 404: `POST /deals` names a conversation that does not exist. */
   conversationNotFound: 'DEAL_CONVERSATION_NOT_FOUND',
+  /** 404: `POST /deals` names a customer that does not exist (stage 10, part 46). */
+  customerNotFound: 'DEAL_CUSTOMER_NOT_FOUND',
   /** 409: the customer already has an open deal. */
   openExists: 'DEAL_OPEN_EXISTS',
   /** 409: the deal is closed: only `reopen` changes its stage. */

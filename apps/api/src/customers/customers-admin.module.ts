@@ -5,6 +5,7 @@ import { CustomerMerge } from './customer-merge.js';
 import { CustomerMergeController } from './customer-merge.controller.js';
 import { CustomerMergeReader } from './customer-merge-reader.js';
 import { CustomersController } from './customers.controller.js';
+import { CustomersList } from './customers-list.js';
 import { CustomersReader } from './customers-reader.js';
 import { CustomersStore } from './customers-store.js';
 
@@ -18,6 +19,7 @@ import { CustomersStore } from './customers-store.js';
   controllers: [CustomersController, CrmTagsController, CustomerMergeController],
   providers: [
     CustomersReader,
+    CustomersList,
     CustomersStore,
     CustomerMerge,
     CustomerMergeReader,

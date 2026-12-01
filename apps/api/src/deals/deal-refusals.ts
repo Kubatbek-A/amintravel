@@ -8,6 +8,7 @@ const REFUSALS = {
     DealErrorCode.conversationNotFound,
     'No such conversation',
   ],
+  customer_missing: [HttpStatus.NOT_FOUND, DealErrorCode.customerNotFound, 'No such customer'],
   open_exists: [HttpStatus.CONFLICT, DealErrorCode.openExists, 'The customer has an open deal'],
   closed: [HttpStatus.CONFLICT, DealErrorCode.closed, 'The deal is closed'],
   not_closed: [HttpStatus.CONFLICT, DealErrorCode.notClosed, 'The deal is open'],

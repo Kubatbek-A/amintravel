@@ -16,6 +16,7 @@ import {
 import {
   customerCardKey,
   customerCardsKey,
+  customerListsKey,
   DEALS_KEY,
   dealCardKey,
   dealCardsKey,
@@ -99,6 +100,7 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
       add(conversationListsKey());
       add(conversationKey(event.conversationId));
       add(customerCardsKey());
+      add(customerListsKey());
       add(todayKey());
       // The alert of an administrator about the AI (AI_TODAY_KEY) is not read on every message:
       // it is read every few minutes and after a gap (`resync`).
@@ -136,6 +138,7 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
       add(dealCountsKey());
       add(dealCardKey(event.dealId));
       add(customerCardKey(event.customerId));
+      add(customerListsKey());
       add(todayKey());
       return;
     // The notes, the tags, the source, the name of a customer, or an erasure: every card and list
@@ -145,6 +148,7 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
       add(dealCountsKey());
       add(dealCardsKey());
       add(customerCardKey(event.customerId));
+      add(customerListsKey());
       add(todayKey());
       return;
     case 'resync':

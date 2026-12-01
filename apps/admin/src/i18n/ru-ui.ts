@@ -11,6 +11,7 @@ export const ui = {
     },
     today: 'Сегодня',
     conversations: 'Диалоги',
+    customers: 'Клиенты',
     deals: 'Сделки',
     leads: 'Заявки',
     search: 'Поиск туров',
@@ -40,6 +41,10 @@ export const ui = {
     shown: 'Показано {{shown}}',
     shownOf: 'Показано {{shown}} из {{total}}',
     loading: 'Загрузка…',
+  },
+  // A field changed in place (stage 10, part 46).
+  inline: {
+    edit: 'Изменить: {{label}}',
   },
   alerts: {
     count: 'Оповещений: {{count}}',

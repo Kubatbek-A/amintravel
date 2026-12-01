@@ -11,6 +11,8 @@ export const dealCardsKey = () => [...DEALS_KEY, 'card'] as const;
 export const dealCardKey = (id: string) => [...dealCardsKey(), id] as const;
 export const customerCardsKey = () => [...DEALS_KEY, 'customer'] as const;
 export const customerCardKey = (id: string) => [...customerCardsKey(), id] as const;
+/** The list of the «Клиенты» section (stage 10, part 46): under DEALS_KEY, so `resync` reads it. */
+export const customerListsKey = () => [...DEALS_KEY, 'customers'] as const;
 export const crmTagsKey = (prefix: string) => [...DEALS_KEY, 'tags', prefix] as const;
 /** The queue «Сегодня» (stage 8, part 7): under DEALS_KEY, so `resync` reads it again too. */
 export const todayKey = () => [...DEALS_KEY, 'today'] as const;

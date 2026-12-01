@@ -166,11 +166,18 @@ describe('the card of a customer', () => {
       ]);
       expect(Object.keys(card).sort()).toEqual([
         'aiOff',
+        'archivedAt',
+        'birthday',
+        'changes',
+        'city',
         'conversations',
         'createdAt',
         'customer',
         'deals',
+        'email',
+        'instagram',
         'notes',
+        'phones',
         'source',
         'sourceNote',
         'tags',
@@ -296,7 +303,7 @@ describe('the card of a customer', () => {
 
     it('refuses what is not a source, an empty body, an unknown field', async () => {
       const { customerId } = await world.deal('lead');
-      for (const body of [{ source: 'elsewhere' }, {}, { name: 'Аня' }, { sourceNote: '' }]) {
+      for (const body of [{ source: 'elsewhere' }, {}, { passport: 'AN123' }, { sourceNote: '' }]) {
         expect((await patch(customerId, body)).statusCode).toBe(400);
       }
     });

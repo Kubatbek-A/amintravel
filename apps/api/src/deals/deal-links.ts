@@ -12,6 +12,7 @@ import {
   type NewDeal,
   offers,
 } from '../db/schema.js';
+import { LEAD_CHECK_IN, LEAD_NIGHTS, LEAD_PRICE, LEAD_RESORT } from '../leads/lead-fields.js';
 import { type DealDetails, detailsOf } from './deal-facts.js';
 
 /*
@@ -32,11 +33,12 @@ export interface LeadOfDeal {
   id: string;
   status: LeadStatus;
   assignedManagerId: string | null;
-  checkIn: string;
-  nights: number;
+  /** Null for a lead by hand without them (stage 10, part 46). */
+  checkIn: string | null;
+  nights: number | null;
   resortName: string;
-  priceAtSearch: number;
-  priceAtRecheck: number | null;
+  /** The sum a manager wrote, the rechecked price or the price found; null when none. */
+  price: number | null;
   currency: string;
 }
 
@@ -138,7 +140,7 @@ export function recomputedDetails(deal: DealRow, rows: readonly LeadOfDeal[]): P
     checkIn: main.checkIn,
     nights: main.nights,
     resortName: main.resortName,
-    price: main.priceAtRecheck ?? main.priceAtSearch,
+    price: main.price,
     currency: main.currency,
   });
   const values: Partial<NewDeal> = {};
@@ -240,15 +242,14 @@ export function leadsOfDeal(tx: Tx, dealId: string): Promise<LeadOfDeal[]> {
       id: leads.id,
       status: leads.status,
       assignedManagerId: leads.assignedManagerId,
-      checkIn: offers.checkIn,
-      nights: offers.nights,
-      resortName: offers.resortName,
-      priceAtSearch: leads.priceAtSearch,
-      priceAtRecheck: leads.priceAtRecheck,
+      checkIn: LEAD_CHECK_IN,
+      nights: LEAD_NIGHTS,
+      resortName: LEAD_RESORT,
+      price: LEAD_PRICE,
       currency: leads.currency,
     })
     .from(leads)
-    .innerJoin(offers, eq(offers.id, leads.offerId))
+    .leftJoin(offers, eq(offers.id, leads.offerId))
     .where(eq(leads.dealId, dealId))
     .orderBy(desc(leads.createdAt), desc(leads.id))
     .for('update', { of: leads });

@@ -3,6 +3,11 @@ import {
   CrmTagsResponseSchema,
   type CustomerCard,
   CustomerCardSchema,
+  type CustomerCreateInput,
+  type CustomerCreateResponse,
+  CustomerCreateResponseSchema,
+  type CustomersResponse,
+  CustomersResponseSchema,
   type CustomerMergeCandidates,
   CustomerMergeCandidatesSchema,
   type CustomerMergePreview,
@@ -10,7 +15,8 @@ import {
   type CustomerMergeRequest,
   type CustomerMergeResponse,
   CustomerMergeResponseSchema,
-  type CustomerUpdate,
+  type CustomerUpdateInput,
+  type NoteUpdate,
   type DealNoteCreate,
   type DealNoteView,
   DealNoteViewSchema,
@@ -19,12 +25,49 @@ import { apiRequest } from './client.js';
 
 const customerPath = (id: string) => `/customers/${encodeURIComponent(id)}`;
 
+/** The filters of the list of the «Клиенты» section as the address keeps them. */
+export interface CustomerFilters {
+  q?: string;
+  source?: string;
+  tag?: string;
+  manager?: string;
+  openDeal?: string;
+  archived?: string;
+}
+
+/** A page of the list, the latest contact first; `before` — the cursor of the page before. */
+export function listCustomers(
+  filters: CustomerFilters,
+  before: string | undefined,
+  signal?: AbortSignal,
+): Promise<CustomersResponse> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (typeof value === 'string' && value !== '') query.set(key, value);
+  }
+  if (before !== undefined) query.set('before', before);
+  const text = query.toString();
+  return apiRequest(`/customers${text === '' ? '' : `?${text}`}`, {
+    schema: CustomersResponseSchema,
+    signal,
+  });
+}
+
+/** A customer by hand: the new one, or the one who has this number or username already. */
+export function createCustomer(body: CustomerCreateInput): Promise<CustomerCreateResponse> {
+  return apiRequest('/customers', {
+    method: 'POST',
+    body,
+    schema: CustomerCreateResponseSchema,
+  });
+}
+
 export function getCustomer(id: string, signal?: AbortSignal): Promise<CustomerCard> {
   return apiRequest(customerPath(id), { schema: CustomerCardSchema, signal });
 }
 
 /** Answers with the card as it is after the change. */
-export function updateCustomer(id: string, change: CustomerUpdate): Promise<CustomerCard> {
+export function updateCustomer(id: string, change: CustomerUpdateInput): Promise<CustomerCard> {
   return apiRequest(customerPath(id), {
     method: 'PATCH',
     body: change,
@@ -81,5 +124,14 @@ export function suggestTags(prefix: string, signal?: AbortSignal): Promise<CrmTa
   return apiRequest(`/crm/tags?prefix=${encodeURIComponent(prefix)}`, {
     schema: CrmTagsResponseSchema,
     signal,
+  });
+}
+
+/** A new text of a note; answers with the note. */
+export function editNote(noteId: string, body: NoteUpdate): Promise<DealNoteView> {
+  return apiRequest(`/notes/${encodeURIComponent(noteId)}`, {
+    method: 'PATCH',
+    body,
+    schema: DealNoteViewSchema,
   });
 }

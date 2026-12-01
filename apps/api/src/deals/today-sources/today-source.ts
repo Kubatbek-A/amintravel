@@ -12,7 +12,7 @@ export interface TodayAudience {
 export interface TodayRow {
   readonly kind: TodayKind;
   readonly since: Date;
-  readonly conversationId: string;
+  readonly conversationId: string | null;
   readonly customerId: string;
   readonly channel: TodayItem['channel'];
   readonly dealId: string | null;
@@ -20,6 +20,9 @@ export interface TodayRow {
   readonly assignedManagerId: string | null;
   readonly attention: TodayItem['attention'];
   readonly paymentDueOn: string | null;
+  /** The reminder of the deal when it is due (stage 10, part 46), whatever the kind. */
+  readonly reminderOn: string | null;
+  readonly reminderText: string | null;
 }
 
 /**
@@ -38,6 +41,8 @@ export interface TodaySource {
 export const TODAY_RANK: Record<TodayKind, number> = {
   customer_waiting: 1,
   handed_over: 1,
+  // A manager's own «перезвонить» (stage 10, part 46): before a stuck deal of the same priority.
+  reminder: 2,
   deal_stuck: 2,
   payment_due: 3,
 };

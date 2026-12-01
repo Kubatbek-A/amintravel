@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { dealCard, dealLead, LEAD, LEAD_2 } from '../test/deals.js';
 import {
+  agesOf,
   bookedWithoutBooking,
-  detailsChange,
-  draftOf,
   hasMoney,
   paidLeadBecomes,
-  rebaseDraft,
   reopenStageOf,
-  sameDraft,
+  sumOf,
 } from './deal-card.js';
 
 const paidCard = (overrides = {}) =>
@@ -80,63 +78,22 @@ describe('where a closed deal goes back to', () => {
   });
 });
 
-describe('what the form of a trip sends', () => {
-  const base = draftOf(dealCard());
-
-  it('sends only what changed', () => {
-    expect(detailsChange(base, { ...base, destination: 'Египет' })).toEqual({
-      destination: 'Египет',
-    });
-    expect(detailsChange(base, base)).toEqual({});
+describe('what a field of the trip takes (stage 10, part 46)', () => {
+  it('reads a sum with or without its currency', () => {
+    expect(sumOf('1 500', 'EUR')).toEqual({ amount: 1500, currency: 'EUR' });
+    expect(sumOf('1500,50 usd', null)).toEqual({ amount: 1500.5, currency: 'USD' });
+    expect(sumOf('2400', null)).toEqual({ amount: 2400, currency: 'USD' });
+    expect(sumOf('  ', 'USD')).toBeNull();
+    expect(sumOf('много', 'USD')).toBeUndefined();
+    expect(sumOf('10 долларов', 'USD')).toBeUndefined();
   });
 
-  it('clears with null', () => {
-    expect(detailsChange(base, { ...base, destination: ' ' })).toEqual({ destination: null });
-    expect(detailsChange(base, { ...base, tripFrom: '' })).toEqual({ tripFrom: null });
-  });
-
-  it('sends a sum with its currency, whichever changed', () => {
-    expect(detailsChange(base, { ...base, amount: '1 500,5'.replace(' ', '') })).toEqual({
-      amount: 1500.5,
-      currency: 'USD',
-    });
-    expect(detailsChange(base, { ...base, currency: 'eur' })).toEqual({
-      amount: 1000,
-      currency: 'EUR',
-    });
-    expect(detailsChange(base, { ...base, amount: '', currency: '' })).toEqual({
-      amount: null,
-      currency: null,
-    });
-  });
-
-  it('sends not-a-number for a sum that is not one, for the schema to refuse', () => {
-    expect(detailsChange(base, { ...base, amount: 'много' })).toEqual({
-      amount: Number.NaN,
-      currency: 'USD',
-    });
-  });
-
-  it('compares two drafts', () => {
-    expect(sameDraft(base, { ...base })).toBe(true);
-    expect(sameDraft(base, { ...base, currency: 'EUR' })).toBe(false);
-  });
-
-  it('keeps what was typed and takes the rest from the deal', () => {
-    const empty = draftOf(dealCard());
-    const typed = { ...empty, destination: 'Анталья' };
-    const fresh = { ...empty, amount: '500', currency: 'USD' };
-    const next = rebaseDraft(typed, empty, fresh);
-    expect(next).toEqual({ ...fresh, destination: 'Анталья' });
-    expect(detailsChange(fresh, next)).toEqual({ destination: 'Анталья' });
-  });
-
-  it('keeps a sum and its currency together when either was typed', () => {
-    const base = draftOf(dealCard());
-    const typed = { ...base, amount: '1500' };
-    const fresh = { ...base, amount: '900', currency: 'EUR' };
-    const next = rebaseDraft(typed, base, fresh);
-    expect(next).toEqual({ ...fresh, amount: '1500', currency: 'USD' });
-    expect(detailsChange(fresh, next)).toEqual({ amount: 1500, currency: 'USD' });
+  it('reads the ages of the children', () => {
+    expect(agesOf('5, 9')).toEqual([5, 9]);
+    expect(agesOf('5 9')).toEqual([5, 9]);
+    expect(agesOf('')).toEqual([]);
+    expect(agesOf('18')).toBeUndefined();
+    expect(agesOf('пять')).toBeUndefined();
+    expect(agesOf('2.5')).toBeUndefined();
   });
 });

@@ -10,6 +10,7 @@ const CONVERSATION = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f01';
 const summary = (overrides: Partial<LeadSummary> = {}): LeadSummary => ({
   id: LEAD,
   conversationId: CONVERSATION,
+  offerId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d01',
   customerId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f11',
   source: 'ai',
   status: 'new',
@@ -22,6 +23,11 @@ const summary = (overrides: Partial<LeadSummary> = {}): LeadSummary => ({
   priceAtSearch: 1_000,
   priceAtRecheck: 1_100,
   recheckStatus: 'changed',
+  adults: null,
+  childrenAges: null,
+  amount: null,
+  paymentDueOn: null,
+  tour: null,
   currency: 'USD',
   assignedManager: null,
   createdAt: AT,
@@ -180,25 +186,38 @@ describe('the «Заявки» section', () => {
       expect(screen.getByRole('textbox', { name: /^Комментарий/ })).toHaveValue(''),
     );
 
+    // The fields are changed in place (stage 10, part 46): each saved at once, its error under it.
+    await user.click(screen.getByRole('button', { name: /^Изменить: Комиссия/ }));
     const commission = screen.getByRole('textbox', { name: /^Комиссия/ });
-    await user.type(commission, '12,345');
-    await user.click(screen.getByRole('button', { name: 'Сохранить поля' }));
+    await user.type(commission, '12,345{Enter}');
     expect(
-      screen.getByText('Число не меньше 0, не больше двух знаков после запятой'),
+      await screen.findByText('Число не меньше 0, не больше двух знаков после запятой'),
     ).toBeInTheDocument();
 
     await user.clear(commission);
-    await user.type(commission, '120,5');
-    await user.type(screen.getByRole('textbox', { name: /^Номер заявки у поставщика/ }), 'K-1');
-    await user.click(screen.getByRole('button', { name: 'Сохранить поля' }));
-
+    await user.type(commission, '120,5{Enter}');
     await waitFor(() =>
       expect(
         api
           .calls()
           .filter((call) => call.route === `PATCH /api/leads/${LEAD}`)
           .at(-1)?.body,
-      ).toEqual({ supplierBookingRef: 'K-1', commissionAmount: 120.5 }),
+      ).toEqual({ commissionAmount: 120.5 }),
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Изменить: Номер заявки у поставщика' }),
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: 'Номер заявки у поставщика' }),
+      'K-1{Enter}',
+    );
+    await waitFor(() =>
+      expect(
+        api
+          .calls()
+          .filter((call) => call.route === `PATCH /api/leads/${LEAD}`)
+          .at(-1)?.body,
+      ).toEqual({ supplierBookingRef: 'K-1' }),
     );
   });
 
@@ -221,7 +240,9 @@ describe('the «Заявки» section', () => {
       leadId: LEAD,
       conversationId: CONVERSATION,
     });
-    await screen.findByText(/500/);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /^Изменить: Комиссия/ })).toHaveTextContent('500'),
+    );
     const patches = () =>
       api
         .calls()
@@ -232,8 +253,8 @@ describe('the «Заявки» section', () => {
     await user.click(screen.getByRole('button', { name: 'Сохранить статус' }));
     await waitFor(() => expect(patches()).toEqual([{ comment: 'Звонил' }]));
 
-    await user.type(screen.getByRole('textbox', { name: /^Заметка/ }), 'Важный клиент');
-    await user.click(screen.getByRole('button', { name: 'Сохранить поля' }));
+    await user.click(screen.getByRole('button', { name: 'Изменить: Заметка' }));
+    await user.type(screen.getByRole('textbox', { name: 'Заметка' }), 'Важный клиент{Enter}');
     await waitFor(() => expect(patches().at(-1)).toEqual({ note: 'Важный клиент' }));
   });
 

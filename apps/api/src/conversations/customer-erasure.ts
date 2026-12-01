@@ -11,6 +11,7 @@ import {
   attachments,
   channelEvents,
   conversations,
+  customerChanges,
   customerIdentities,
   customerNotes,
   customers,
@@ -365,7 +366,8 @@ export class CustomerErasure {
     }
     const erasedLeads = await tx
       .update(leads)
-      .set({ customerName: ERASED_LEAD_NAME, phone: null, note: null })
+      // The tour of a lead by hand (stage 10, part 46) is a manager's free words: it goes too.
+      .set({ customerName: ERASED_LEAD_NAME, phone: null, note: null, tour: null })
       .where(
         and(
           eq(leads.customerId, customerId),
@@ -373,6 +375,7 @@ export class CustomerErasure {
             sql`${leads.customerName} <> ${ERASED_LEAD_NAME}`,
             isNotNull(leads.phone),
             isNotNull(leads.note),
+            isNotNull(leads.tour),
           ),
         ),
       )
@@ -421,10 +424,16 @@ export class CustomerErasure {
           })),
         );
       }
+      // A reminder is a manager's free words too (stage 10, part 46): «перезвонить Айгуль».
       await tx
         .update(deals)
-        .set({ lostComment: null })
-        .where(and(inArray(deals.id, dealIds), isNotNull(deals.lostComment)));
+        .set({ lostComment: null, reminderOn: null, reminderText: null })
+        .where(
+          and(
+            inArray(deals.id, dealIds),
+            or(isNotNull(deals.lostComment), isNotNull(deals.reminderText)),
+          ),
+        );
       counts.dealEvents =
         (
           await tx
@@ -439,6 +448,8 @@ export class CustomerErasure {
     counts.customerTags =
       (await tx.delete(customerTags).where(eq(customerTags.customerId, customerId))).rowCount ?? 0;
     await tx.delete(customerIdentities).where(eq(customerIdentities.customerId, customerId));
+    // The history of the customer holds the names, the numbers and the notes (stage 10, part 46).
+    await tx.delete(customerChanges).where(eq(customerChanges.customerId, customerId));
     const [done] = await tx
       .update(customers)
       .set({
@@ -451,6 +462,11 @@ export class CustomerErasure {
         avatarKey: null,
         profileCheckedAt: null,
         sourceNote: null,
+        instagram: null,
+        extraPhones: [],
+        email: null,
+        birthday: null,
+        city: null,
         erasedAt: sql`coalesce(${customers.erasedAt}, now())`,
       })
       .where(eq(customers.id, customerId))

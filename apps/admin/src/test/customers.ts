@@ -23,6 +23,13 @@ export const customerDeal = (overrides: Partial<CustomerDeal> = {}): CustomerDea
 
 export const customerCard = (overrides: Partial<CustomerCard> = {}): CustomerCard => ({
   customer: conversation().customer,
+  phones: ['996555123456'],
+  instagram: null,
+  email: null,
+  birthday: null,
+  city: null,
+  archivedAt: null,
+  changes: [],
   source: null,
   sourceNote: null,
   aiOff: false,

@@ -589,6 +589,41 @@
       "when": 1796105000000,
       "tag": "0083_sales_inputs_rest",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1796112000000,
+      "tag": "0084_customers_manual",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1796113000000,
+      "tag": "0085_customer_profile",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1796114000000,
+      "tag": "0086_deals_by_hand",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1796115000000,
+      "tag": "0087_leads_by_hand",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1796116000000,
+      "tag": "0088_deal_reminders",
+      "breakpoints": true
     }
   ]
 }

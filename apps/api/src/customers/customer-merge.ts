@@ -16,6 +16,7 @@ import {
   aiTurns,
   conversations,
   type DealRow,
+  customerChanges,
   customerIdentities,
   customerMerges,
   customerNotes,
@@ -281,6 +282,11 @@ export class CustomerMerge {
       on conflict do nothing`);
     counts.tags =
       (await tx.delete(customerTags).where(eq(customerTags.customerId, otherId))).rowCount ?? 0;
+    // The history of the other (stage 10, part 46) goes with its rows: the cascade would delete it.
+    await tx
+      .update(customerChanges)
+      .set({ customerId: survivorId })
+      .where(eq(customerChanges.customerId, otherId));
     counts.identities =
       (
         await tx

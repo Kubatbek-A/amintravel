@@ -1,4 +1,7 @@
 import {
+  type LeadCreate,
+  type LeadCreated,
+  LeadCreatedSchema,
   type LeadDetails,
   LeadDetailsSchema,
   type LeadStatus,
@@ -37,4 +40,9 @@ export function updateLead(id: string, change: LeadUpdate): Promise<LeadDetails>
     body: change,
     schema: LeadDetailsSchema,
   });
+}
+
+/** A lead by hand (stage 10, part 46), of a deal or of a customer. */
+export function createLead(body: LeadCreate): Promise<LeadCreated> {
+  return apiRequest('/leads', { method: 'POST', body, schema: LeadCreatedSchema });
 }

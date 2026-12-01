@@ -97,7 +97,7 @@ export function stageBackToAuto(
  */
 export function latestConversation<T extends { id: string; lastCustomerMessageAt: Date | null }>(
   rows: readonly T[],
-  currentId: string,
+  currentId: string | null,
 ): T | undefined {
   const time = (row: T) => row.lastCustomerMessageAt?.getTime() ?? -Infinity;
   let best = rows.find((row) => row.id === currentId) ?? rows[0];
@@ -149,11 +149,12 @@ export interface DealDetails {
   currency: string | null;
 }
 
+/** The main lead as the details need it; a lead by hand may lack the date, the nights, the sum. */
 export interface MainLead {
-  checkIn: string;
-  nights: number;
+  checkIn: string | null;
+  nights: number | null;
   resortName: string;
-  price: number;
+  price: number | null;
   currency: string;
 }
 
@@ -177,12 +178,15 @@ export function detailsOf(
 ): DealDetails {
   if (main !== null) {
     const resort = main.resortName.trim().slice(0, DESTINATION_MAX);
+    // What a lead by hand does not say stays as the deal has it (stage 10, part 46).
+    const dated = main.checkIn !== null && main.nights !== null;
+    const priced = main.price !== null;
     return {
       destination: current.destination ?? (resort === '' ? null : resort),
-      tripFrom: main.checkIn,
-      tripTo: addDays(main.checkIn, main.nights),
-      amount: main.price,
-      currency: main.currency,
+      tripFrom: main.checkIn ?? current.tripFrom,
+      tripTo: dated ? addDays(main.checkIn!, main.nights!) : current.tripTo,
+      amount: priced ? main.price : current.amount,
+      currency: priced ? main.currency : current.currency,
     };
   }
   if (search === null) return current;

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, or } from 'drizzle-orm';
+import { and, asc, eq, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import {
@@ -185,6 +185,12 @@ export class WhatsAppNewContacts {
         .where(
           and(
             eq(customerIdentities.channel, 'whatsapp'),
+            // A number a manager wrote (stage 10, part 46) is no contact of the account yet: until
+            // the customer has a conversation in WhatsApp, the first message is asked about as new.
+            or(
+              eq(customerIdentities.manual, false),
+              sql`exists (select 1 from conversations v where v.customer_id = ${customerIdentities.customerId} and v.channel = 'whatsapp')`,
+            ),
             or(
               ...identities.map((identity) =>
                 and(

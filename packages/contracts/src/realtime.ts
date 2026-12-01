@@ -35,8 +35,9 @@ const MessageEvent = <T extends 'message.created' | 'message.updated' | 'message
     author: z.enum(MESSAGE_AUTHORS),
   });
 
+/** A lead by hand (stage 10, part 46) has no conversation: null. */
 const LeadEvent = <T extends 'lead.created' | 'lead.updated'>(type: T) =>
-  z.object({ type: z.literal(type), leadId: z.uuid(), conversationId: z.uuid() });
+  z.object({ type: z.literal(type), leadId: z.uuid(), conversationId: z.uuid().nullable() });
 
 /**
  * - `conversation.updated` — the conversation changed (a new message, its mode, status, unread

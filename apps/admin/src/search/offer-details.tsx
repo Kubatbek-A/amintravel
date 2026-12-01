@@ -38,7 +38,9 @@ import { useTranslation } from 'react-i18next';
 import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { formatDateTime, formatDay, formatDecimal } from '../format.js';
+import type { ChosenCustomer } from '../deals/new-deal-dialog.js';
 import { HotelMarks, PhotosModal, Stars } from './hotel-card.js';
+import { OfferLeadButton } from './offer-lead.js';
 import { priceText, recheckText } from './search-text.js';
 import {
   useOfferContents,
@@ -57,6 +59,11 @@ export interface TourContext {
   query?: Pick<SearchQuery, 'departure' | 'country'>;
   hotel?: PanelHotel;
   charges?: PanelCharges | null;
+  /**
+   * «Создать заявку» is offered in the window (stage 10, part 46); `customer` — the customer the
+   * page picks a tour for, when it was opened from their card.
+   */
+  lead?: { customer?: ChosenCustomer };
 }
 
 /** A line of the card: what, and its value; nothing when the supplier did not say. */
@@ -639,7 +646,15 @@ export function tourTotal(
  * The price of the tour (stage 10, part 45): the tour's price with its som price and when it was
  * found, the required extras on a line of their own, the total with them; «Перепроверить цену».
  */
-function PriceBlock({ offer, charges }: { offer: OfferDetails; charges?: PanelCharges | null }) {
+function PriceBlock({
+  offer,
+  charges,
+  lead,
+}: {
+  offer: OfferDetails;
+  charges?: PanelCharges | null;
+  lead?: TourContext['lead'];
+}) {
   const { t } = useTranslation();
   const contents = useOfferContents(offer.id);
   const recheck = useRecheckOffer();
@@ -719,6 +734,25 @@ function PriceBlock({ offer, charges }: { offer: OfferDetails; charges?: PanelCh
           >
             {t('search.recheck.open')}
           </Button>
+          {lead !== undefined && (
+            <OfferLeadButton
+              offer={offer}
+              customer={lead.customer}
+              price={
+                total === undefined
+                  ? undefined
+                  : {
+                      amount: total.status === 'unknown' ? offer.price : total.total,
+                      caveat:
+                        total.status === 'unknown'
+                          ? t('search.lead.extrasUnknown')
+                          : total.other.length > 0
+                            ? t('search.window.otherCurrency', { items: list(total.other) })
+                            : null,
+                    }
+              }
+            />
+          )}
           {found && (
             <Text size="sm" c={found.color} role="status">
               {found.text}
@@ -820,6 +854,7 @@ export function OfferCard({ offer, context = {} }: { offer: OfferDetails; contex
       <PriceBlock
         offer={offer}
         {...(context.charges === undefined ? {} : { charges: context.charges })}
+        {...(context.lead === undefined ? {} : { lead: context.lead })}
       />
       <Divider label={t('search.window.details')} labelPosition="left" />
       <SimpleGrid cols={{ base: 1, sm: 2 }}>

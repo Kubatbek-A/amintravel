@@ -16,6 +16,7 @@ import {
   messages,
   offers,
 } from '../db/schema.js';
+import { LEAD_CHECK_IN, LEAD_NIGHTS, LEAD_PRICE, LEAD_RESORT } from '../leads/lead-fields.js';
 import { SettingsService } from '../settings/settings.service.js';
 import {
   autoMove,
@@ -569,15 +570,14 @@ export class DealSweep {
   async #mainLead(tx: Tx, dealId: string): Promise<MainLead | null> {
     const [lead] = await tx
       .select({
-        priceAtRecheck: leads.priceAtRecheck,
-        priceAtSearch: leads.priceAtSearch,
+        price: LEAD_PRICE,
         currency: leads.currency,
-        checkIn: offers.checkIn,
-        nights: offers.nights,
-        resortName: offers.resortName,
+        checkIn: LEAD_CHECK_IN,
+        nights: LEAD_NIGHTS,
+        resortName: LEAD_RESORT,
       })
       .from(leads)
-      .innerJoin(offers, eq(offers.id, leads.offerId))
+      .leftJoin(offers, eq(offers.id, leads.offerId))
       .where(and(eq(leads.dealId, dealId), ne(leads.status, 'cancelled')))
       .orderBy(
         sql`case ${leads.status} when 'paid' then 0 else 1 end`,
@@ -590,7 +590,7 @@ export class DealSweep {
       checkIn: lead.checkIn,
       nights: lead.nights,
       resortName: lead.resortName,
-      price: lead.priceAtRecheck ?? lead.priceAtSearch,
+      price: lead.price,
       currency: lead.currency,
     };
   }

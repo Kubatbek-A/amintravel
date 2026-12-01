@@ -1,12 +1,13 @@
-import type { DealLose, DealNoteView, DealStage, DealUpdate } from '@amin/contracts';
+import type { DealCreate, DealLose, DealNoteView, DealStage, DealUpdate } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { ConversationsDataError, withoutCustomerData } from '../conversations/data-error.js';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
 import { PgErrorCode } from '../db/errors.js';
 import {
+  conversations,
   customerNotes,
   DEAL_IS_OPEN,
   dealEvents,
@@ -15,11 +16,13 @@ import {
   managers,
   type NewDeal,
 } from '../db/schema.js';
+import { recordChanges } from '../customers/customer-changes.js';
 import {
   cancelLivingLeads,
   isClosedStage,
   type LeadOfDeal,
   leadsOfDeal,
+  lockCustomer,
   lockCustomerOfConversation,
   lockDeal,
   lostValues,
@@ -32,7 +35,15 @@ import {
 } from './deal-links.js';
 
 export type DealCreateOutcome =
-  { id: string } | 'conversation_missing' | 'customer_erased' | 'open_exists';
+  | { id: string }
+  | 'conversation_missing'
+  | 'customer_missing'
+  | 'customer_erased'
+  | 'open_exists'
+  | 'manager_unknown';
+
+/** What a deal for a customer is opened with (`POST /deals` with `customerId`). */
+export type DealForCustomer = Extract<DealCreate, { customerId: string }>;
 
 export type DealChangeOutcome =
   | 'changed'
@@ -124,6 +135,104 @@ export class DealsStore {
     return { id: made.id };
   }
 
+  /**
+   * A deal by hand for a customer (stage 10, part 46; task 3, item 5): one who phoned or came in,
+   * written or not. On the conversation the customer wrote to last, or on none — `deal.sweep` gives
+   * it the conversation when the customer writes. The manager given (the one asking otherwise)
+   * holds it; a stage given is the manager's (the job leaves it alone), `new_contact` stays the
+   * job's to raise from the facts after this moment. The place, the dates and the sum given are the
+   * manager's too (`details_by_manager`). The customer is locked `FOR KEY SHARE`, as everywhere: an
+   * erasure is waited for and refused after; the unique index of the open deals makes a rival one
+   * `open_exists`.
+   */
+  async createForCustomer(input: DealForCustomer, managerId: string): Promise<DealCreateOutcome> {
+    const made = await withoutCustomerData('open a deal', () =>
+      withTransaction(this.pool, async (tx) => {
+        const customer = await lockCustomer(tx, input.customerId);
+        if (customer === undefined) return 'customer_missing' as const;
+        if (customer.erasedAt !== null) return 'customer_erased' as const;
+        const holder = input.assignedManagerId === undefined ? managerId : input.assignedManagerId;
+        if (holder !== null && !(await this.#isActive(tx, holder))) {
+          return 'manager_unknown' as const;
+        }
+        const [conversation] = await tx
+          .select({ id: conversations.id, channel: conversations.channel })
+          .from(conversations)
+          .where(eq(conversations.customerId, input.customerId))
+          .orderBy(
+            sql`${conversations.lastCustomerMessageAt} desc nulls last`,
+            asc(conversations.id),
+          )
+          .limit(1);
+        const [previous] = await tx
+          .select({ id: deals.id })
+          .from(deals)
+          .where(eq(deals.customerId, input.customerId))
+          .orderBy(sql`${deals.closedAt} desc nulls last`)
+          .limit(1);
+        const at = new Date();
+        const stage = input.stage ?? openedStage;
+        const details =
+          input.destination !== undefined ||
+          input.tripFrom !== undefined ||
+          input.tripTo !== undefined ||
+          input.amount !== undefined;
+        const [created] = await tx
+          .insert(deals)
+          .values({
+            customerId: input.customerId,
+            conversationId: conversation?.id ?? null,
+            previousDealId: previous?.id ?? null,
+            stage,
+            stageSource: stage === openedStage ? 'auto' : 'manager',
+            stageChangedAt: at,
+            factsSince: at,
+            assignedManagerId: holder,
+            destination: input.destination ?? null,
+            tripFrom: input.tripFrom ?? null,
+            tripTo: input.tripTo ?? null,
+            adults: input.adults ?? null,
+            childrenAges: input.childrenAges ?? null,
+            amount: input.amount ?? null,
+            currency: input.currency ?? null,
+            paymentDueOn: input.paymentDueOn ?? null,
+            detailsByManager: details,
+            touchedAt: at,
+            createdAt: at,
+          })
+          .onConflictDoNothing()
+          .returning({ id: deals.id });
+        if (created === undefined) return 'open_exists' as const;
+        await tx.insert(dealEvents).values([
+          {
+            dealId: created.id,
+            at,
+            kind: 'created',
+            actor: 'manager',
+            managerId,
+            toStage: stage,
+            comment: input.comment ?? null,
+          },
+          ...(holder !== null && holder !== managerId
+            ? [
+                {
+                  dealId: created.id,
+                  at,
+                  kind: 'assigned' as const,
+                  actor: 'manager' as const,
+                  managerId: holder,
+                },
+              ]
+            : []),
+        ]);
+        return { id: created.id, channel: conversation?.channel ?? null };
+      }),
+    );
+    if (typeof made === 'string') return made;
+    if (made.channel === 'instagram') await noteInstagramSource(this.db, input.customerId);
+    return { id: made.id };
+  }
+
   /** A change (`PATCH /deals/:id`): what differs is written, in one row of history per kind. */
   async update(id: string, managerId: string, change: DealUpdate): Promise<DealChangeOutcome> {
     return withoutCustomerData('change a deal', () =>
@@ -190,7 +299,27 @@ export class DealsStore {
           change.paymentDueOn !== undefined && change.paymentDueOn !== deal.paymentDueOn;
         if (change.paymentDueOn !== undefined && paymentDue)
           values.paymentDueOn = change.paymentDueOn;
-        if (Object.keys(details).length > 0 || paymentDue) events.push(event({ kind: 'details' }));
+        // Who travels (stage 10, part 46): the manager's alone, the job never writes it.
+        const sameAges = (a: readonly number[] | null, b: readonly number[] | null) =>
+          (a ?? []).join(',') === (b ?? []).join(',') && (a === null) === (b === null);
+        const adults = change.adults !== undefined && change.adults !== deal.adults;
+        const ages =
+          change.childrenAges !== undefined && !sameAges(change.childrenAges, deal.childrenAges);
+        if (adults) values.adults = change.adults;
+        if (ages) values.childrenAges = change.childrenAges;
+        // A reminder (stage 10, part 46): the day and the text together; null clears it.
+        const reminder =
+          change.reminder !== undefined && (change.reminder?.on ?? null) !== deal.reminderOn
+            ? true
+            : change.reminder !== undefined &&
+              (change.reminder?.text ?? null) !== deal.reminderText;
+        if (reminder) {
+          values.reminderOn = change.reminder?.on ?? null;
+          values.reminderText = change.reminder?.text ?? null;
+        }
+        if (Object.keys(details).length > 0 || paymentDue || adults || ages || reminder) {
+          events.push(event({ kind: 'details' }));
+        }
 
         const holder = values.assignedManagerId;
         if (stage !== undefined || typeof holder === 'string') {
@@ -354,6 +483,9 @@ export class DealsStore {
           .values({ customerId: locked.deal.customerId, dealId, managerId: author.id, text })
           .returning({ id: customerNotes.id, createdAt: customerNotes.createdAt });
         await tx.update(deals).set({ touchedAt: new Date() }).where(eq(deals.id, dealId));
+        await recordChanges(tx, locked.deal.customerId, author.id, [
+          { field: 'note', before: null, after: text },
+        ]);
         return {
           id: note!.id,
           dealId,
@@ -365,21 +497,87 @@ export class DealsStore {
     );
   }
 
-  /** Deletes a note: its author or an administrator. */
+  /**
+   * Deletes a note: its author or an administrator. The history of the customer keeps what it said
+   * (stage 10, part 46), until an erasure.
+   */
   async removeNote(
     noteId: string,
     manager: { id: string; role: string },
   ): Promise<NoteRemoveOutcome> {
-    return withoutCustomerData('delete a note', async () => {
-      const [note] = await this.db
-        .select({ managerId: customerNotes.managerId })
-        .from(customerNotes)
-        .where(eq(customerNotes.id, noteId));
-      if (note === undefined) return 'missing';
-      if (manager.role !== 'admin' && note.managerId !== manager.id) return 'forbidden';
-      await this.db.delete(customerNotes).where(eq(customerNotes.id, noteId));
-      return 'removed';
-    });
+    return withoutCustomerData('delete a note', () =>
+      withTransaction(this.pool, async (tx) => {
+        const note = await this.#lockNote(tx, noteId);
+        if (note === undefined) return 'missing';
+        if (manager.role !== 'admin' && note.managerId !== manager.id) return 'forbidden';
+        await tx.delete(customerNotes).where(eq(customerNotes.id, noteId));
+        await recordChanges(tx, note.customerId, manager.id, [
+          { field: 'note', before: note.text, after: null },
+        ]);
+        return 'removed';
+      }),
+    );
+  }
+
+  /**
+   * A new text of a note (stage 10, part 46): its author or an administrator, as a deletion. The
+   * history of the customer keeps the text before and after. Answers with the note.
+   */
+  async editNote(
+    noteId: string,
+    manager: { id: string; role: string },
+    text: string,
+  ): Promise<DealNoteView | 'missing' | 'forbidden' | 'customer_erased'> {
+    return withoutCustomerData('change a note', () =>
+      withTransaction(this.pool, async (tx) => {
+        const note = await this.#lockNote(tx, noteId);
+        if (note === undefined) return 'missing';
+        if (manager.role !== 'admin' && note.managerId !== manager.id) return 'forbidden';
+        if (note.erased) return 'customer_erased';
+        if (note.text !== text) {
+          await tx.update(customerNotes).set({ text }).where(eq(customerNotes.id, noteId));
+          await recordChanges(tx, note.customerId, manager.id, [
+            { field: 'note', before: note.text, after: text },
+          ]);
+        }
+        const [author] =
+          note.managerId === null
+            ? []
+            : await tx
+                .select({ id: managers.id, name: managers.name })
+                .from(managers)
+                .where(eq(managers.id, note.managerId));
+        return {
+          id: noteId,
+          dealId: note.dealId,
+          manager: author ?? null,
+          text,
+          createdAt: note.createdAt.toISOString(),
+        };
+      }),
+    );
+  }
+
+  /**
+   * A note and its customer: the customer `FOR KEY SHARE` first (waits for an erasure and sees it,
+   * the order of `deal-links.ts`), the note `FOR UPDATE` after. Undefined when either is gone.
+   */
+  async #lockNote(tx: Tx, noteId: string) {
+    const [seen] = await tx
+      .select({ customerId: customerNotes.customerId })
+      .from(customerNotes)
+      .where(eq(customerNotes.id, noteId));
+    if (seen === undefined) return undefined;
+    const customer = await lockCustomer(tx, seen.customerId);
+    if (customer === undefined) return undefined;
+    const [note] = await tx
+      .select()
+      .from(customerNotes)
+      .where(eq(customerNotes.id, noteId))
+      .for('update');
+    return note === undefined || note.customerId !== seen.customerId
+      ? undefined
+      : { ...note, erased: customer.erasedAt !== null };
   }
 
   async #isActive(tx: Tx, managerId: string): Promise<boolean> {

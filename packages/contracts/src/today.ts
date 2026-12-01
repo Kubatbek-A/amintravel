@@ -11,6 +11,7 @@ const Iso = z.iso.datetime({ offset: true });
 export const TODAY_KINDS = [
   'customer_waiting',
   'handed_over',
+  'reminder',
   'deal_stuck',
   'payment_due',
 ] as const;
@@ -49,9 +50,10 @@ export const TodayItemSchema = z.object({
   since: Iso,
   /** The deal of the customer; null when the job has not read the conversation yet. */
   dealId: z.uuid().nullable(),
-  conversationId: z.uuid(),
+  /** The conversation; null for a deal of a customer who has not written (stage 10, part 46). */
+  conversationId: z.uuid().nullable(),
   customer: DealCustomerSchema,
-  channel: z.enum(CONVERSATION_CHANNELS),
+  channel: z.enum(CONVERSATION_CHANNELS).nullable(),
   /** The stage of the deal; null when there is no deal yet. */
   stage: z.enum(DEAL_ALL_STAGES).nullable(),
   assignedManager: z.object({ id: z.uuid(), name: z.string() }).nullable(),
@@ -59,6 +61,11 @@ export const TodayItemSchema = z.object({
   attention: z.enum(TODAY_ATTENTIONS).nullable(),
   /** The due date of the payment, for `payment_due`. */
   paymentDueOn: z.iso.date().nullable(),
+  /**
+   * The reminder of the deal that is due (stage 10, part 46), whatever the kind of the case: a
+   * manager's «перезвонить» shows on the case of its deal; null — none due.
+   */
+  reminder: z.object({ on: z.iso.date(), text: z.string() }).nullable(),
 });
 export type TodayItem = z.infer<typeof TodayItemSchema>;
 

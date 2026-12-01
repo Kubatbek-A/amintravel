@@ -91,7 +91,13 @@ describe('GET /today', () => {
     it('answers both roles and starts empty', async () => {
       await expect(read('', world.admin)).resolves.toEqual({
         items: [],
-        counts: { customer_waiting: 0, handed_over: 0, deal_stuck: 0, payment_due: 0 },
+        counts: {
+          customer_waiting: 0,
+          handed_over: 0,
+          reminder: 0,
+          deal_stuck: 0,
+          payment_due: 0,
+        },
         total: 0,
       });
       await expect(read()).resolves.toMatchObject({ total: 0 });
@@ -485,6 +491,7 @@ describe('GET /today', () => {
       expect(counts).toEqual({
         customer_waiting: 1,
         handed_over: 0,
+        reminder: 0,
         deal_stuck: 0,
         payment_due: 0,
       });

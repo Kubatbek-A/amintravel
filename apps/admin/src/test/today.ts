@@ -17,6 +17,7 @@ export const todayItem = (overrides: Partial<TodayItem> = {}): TodayItem => ({
   assignedManager: null,
   attention: null,
   paymentDueOn: null,
+  reminder: null,
   ...overrides,
 });
 

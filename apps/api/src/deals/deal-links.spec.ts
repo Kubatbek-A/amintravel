@@ -17,8 +17,7 @@ const lead = (id: string, status: LeadStatus, price = 100): LeadOfDeal => ({
   checkIn: '2027-02-01',
   nights: 7,
   resortName: 'Кемер',
-  priceAtSearch: price,
-  priceAtRecheck: null,
+  price,
   currency: 'USD',
 });
 

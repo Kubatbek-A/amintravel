@@ -49,10 +49,12 @@ export function useConversations(filter: ConversationFilter, narrow: Conversatio
   });
 }
 
-export function useConversation(id: string) {
+/** One conversation; none asked for without an id (a deal without a conversation, part 46). */
+export function useConversation(id: string | null) {
   return useQuery({
-    queryKey: conversationKey(id),
-    queryFn: ({ signal }) => getConversation(id, signal),
+    queryKey: conversationKey(id ?? ''),
+    queryFn: ({ signal }) => getConversation(id ?? '', signal),
+    enabled: id !== null,
   });
 }
 

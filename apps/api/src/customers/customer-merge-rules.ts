@@ -66,6 +66,12 @@ export type MergeProfile = Pick<
   | 'source'
   | 'sourceNote'
   | 'aiOff'
+  | 'instagram'
+  | 'extraPhones'
+  | 'email'
+  | 'birthday'
+  | 'city'
+  | 'archivedAt'
 >;
 
 /** What the record that stays is written with. The picture stays its own (the plan of part 9). */
@@ -75,6 +81,18 @@ function earlierOf(a: Date | null, b: Date | null): Date | null {
   if (a === null) return b;
   if (b === null) return a;
   return a.getTime() <= b.getTime() ? a : b;
+}
+
+/** The numbers after the main one of the record that stays: its own, then the other's. */
+function mergedExtraPhones(survivor: MergeProfile, other: MergeProfile): string[] {
+  const main = survivor.phone ?? other.phone;
+  const all = [
+    ...(survivor.phone === null ? [] : [survivor.phone]),
+    ...survivor.extraPhones,
+    ...(other.phone === null ? [] : [other.phone]),
+    ...other.extraPhones,
+  ];
+  return [...new Set(all)].filter((phone) => phone !== main);
 }
 
 /** The record that stays: what it has, then what the other has. */
@@ -95,6 +113,15 @@ export function mergedCustomerValues(survivor: MergeProfile, other: MergeProfile
     sourceNote: sameSource ? (survivor.sourceNote ?? other.sourceNote) : survivor.sourceNote,
     // «AI не отвечает этому клиенту» (stage 10, part 20): a regular customer of either record.
     aiOff: survivor.aiOff || other.aiOff,
+    // The profile a manager writes (stage 10, part 46): the record's own, then the other's; every
+    // number of both (the main one of the record first); archived only when both were.
+    instagram: survivor.instagram ?? other.instagram,
+    extraPhones: mergedExtraPhones(survivor, other),
+    email: survivor.email ?? other.email,
+    birthday: survivor.birthday ?? other.birthday,
+    city: survivor.city ?? other.city,
+    archivedAt:
+      survivor.archivedAt !== null && other.archivedAt !== null ? survivor.archivedAt : null,
   };
 }
 
@@ -106,6 +133,8 @@ const SOURCE_WORDS: Record<NonNullable<MergeProfile['source']>, string> = {
   whatsapp: 'WhatsApp',
   repeat: 'Повторный',
   other: 'Другое',
+  call: 'Звонок',
+  office: 'Офис',
 };
 
 /** Any value of a customer in the note: the note keeps within its own limit of 2 000. */
@@ -136,6 +165,10 @@ export function mergeNoteText(
   if (differs(merged.sourceNote, other.sourceNote)) {
     left.push(`уточнение источника — ${cut(other.sourceNote)}`);
   }
+  if (differs(merged.instagram, other.instagram)) left.push(`Instagram — ${cut(other.instagram)}`);
+  if (differs(merged.email, other.email)) left.push(`почта — ${cut(other.email)}`);
+  if (differs(merged.birthday, other.birthday)) left.push(`день рождения — ${other.birthday}`);
+  if (differs(merged.city, other.city)) left.push(`город — ${cut(other.city)}`);
   return left.length === 0
     ? null
     : `При объединении с другой записью не перенесено: ${left.join('; ')}.`;

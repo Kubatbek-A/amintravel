@@ -1,9 +1,13 @@
 import type { SearchPanelRequestInput, SearchResponse } from '@amin/contracts';
-import { Alert, Stack, Text } from '@mantine/core';
+import { Alert, Anchor, Button, Group, Paper, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link, useSearchParams } from 'react-router';
 import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
+import { customerTitle } from '../conversations/conversation-text.js';
+import { useCustomer } from '../customers/use-customer.js';
+import type { ChosenCustomer } from '../deals/new-deal-dialog.js';
 import { NO_FILTERS, type PanelFilters } from '../search/panel-model.js';
 import { SearchForm } from '../search/search-form.js';
 import { formErrorsOf, type SearchFormErrors } from '../search/search-form-values.js';
@@ -33,6 +37,31 @@ function SearchNotice({ response }: { response: Exclude<SearchResponse, { kind: 
 }
 
 /**
+ * For whom the tour is picked, when the page is opened from the card of a customer («Подобрать тур»,
+ * `?customer=<id>`; stage 10, part 46): the name, a link to the card, «Убрать клиента». Shown once
+ * the customer is read; a customer who is not there (a link of one since erased) leaves the page as
+ * it was.
+ */
+function ForCustomer({ customer, onRemove }: { customer: ChosenCustomer; onRemove: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <Paper withBorder p="xs" component="section" aria-label={t('search.lead.customerRegion')}>
+      <Group justify="space-between" gap="xs">
+        <Text size="sm">
+          {t('search.lead.forCustomer')}{' '}
+          <Anchor component={Link} to={`/customers/${customer.id}`} fw={600}>
+            {customer.title}
+          </Anchor>
+        </Text>
+        <Button variant="subtle" size="compact-sm" onClick={onRemove}>
+          {t('search.lead.removeCustomer')}
+        </Button>
+      </Group>
+    </Paper>
+  );
+}
+
+/**
  * The «Поиск туров» section, for every signed-in manager (stage 10, part 45 — the owner,
  * 2026-12-01: «как поиск на tourvisor.ru»): the form; while the search runs, who has answered; then
  * the results — the summary of the suppliers and the hotels as cards, filtered and ordered without
@@ -42,6 +71,9 @@ function SearchNotice({ response }: { response: Exclude<SearchResponse, { kind: 
  */
 export function SearchPage() {
   const { t } = useTranslation();
+  const [params, setParams] = useSearchParams();
+  const customerId = params.get('customer');
+  const forCustomer = useCustomer(customerId ?? '', customerId !== null);
   const search = useSearchTours();
   const deeper = useSearchTours();
   const [serverErrors, setServerErrors] = useState<SearchFormErrors>({});
@@ -50,6 +82,14 @@ export function SearchPage() {
   const progress = useSearchProgress(asked?.progressId, search.isPending);
   // The suppliers a search asks: those still waited for while it runs.
   const suppliers = useSearchOptions(null, null).data?.suppliers ?? [];
+  const chosenCustomer: ChosenCustomer | undefined =
+    customerId === null || forCustomer.data === undefined
+      ? undefined
+      : {
+          id: customerId,
+          title: customerTitle(forCustomer.data.customer, t),
+          openDealId: forCustomer.data.deals.find((deal) => deal.closedAt === null)?.id ?? null,
+        };
   const changeFilters = (change: Partial<PanelFilters>) =>
     setFilters((current) => ({ ...current, ...change }));
 
@@ -91,6 +131,18 @@ export function SearchPage() {
         filters={filters}
         onFilters={changeFilters}
       />
+      {chosenCustomer !== undefined && (
+        <ForCustomer
+          customer={chosenCustomer}
+          onRemove={() => {
+            setParams((current) => {
+              const next = new URLSearchParams(current);
+              next.delete('customer');
+              return next;
+            });
+          }}
+        />
+      )}
       {search.isPending && <SearchRunning answered={answered} waiting={waiting} />}
       {search.error && !isApiRequestError(search.error, 'VALIDATION_FAILED') && (
         <Alert color="red" role="alert">
@@ -109,6 +161,7 @@ export function SearchPage() {
             error: deeper.error === null ? null : errorMessage(deeper.error, t),
           }}
           onFindMore={onFindMore}
+          customer={chosenCustomer}
           ask={{
             ...(asked?.mealFrom === undefined ? {} : { mealFrom: asked.mealFrom }),
             ...(asked?.suppliers === undefined ? {} : { suppliers: asked.suppliers }),
