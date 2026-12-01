@@ -4,7 +4,7 @@ import { fetch, type Response } from 'undici';
 import type * as z from 'zod';
 import type { SupplierCredentials } from '../../config/config.js';
 import { ConcurrencyLimit } from '../concurrency-limit.js';
-import { countHedge } from '../request-tally.js';
+import { countConnection, countHedge, countStall } from '../request-tally.js';
 import {
   revealsSecret,
   sanitizeDetail,
@@ -242,6 +242,8 @@ export class SamoTransport {
       ...(stats.stalls === 0 ? {} : { stalls: stats.stalls }),
       // Sent once more because the kept connection closed under it (stage 10, part 44).
       ...(stats.reconnected ? { reconnected: true } : {}),
+      // The connection of its last attempt: a new one, or one kept from an earlier request.
+      ...(stats.connection === undefined ? {} : { connection: stats.connection }),
     });
     try {
       const limits = await untilAborted(Promise.resolve(this.#limits()), options.signal);
@@ -473,6 +475,7 @@ export class SamoTransport {
         if (stall !== undefined && cut.signal.aborted) {
           stalled += 1;
           stats.stalls += 1;
+          countStall();
           if (stalled > stall.retries) {
             throw this.#fail(action, {
               code: 'timeout',
@@ -486,6 +489,7 @@ export class SamoTransport {
         stats.reconnected = true;
       } finally {
         stats.connection = trace.reused ? 'reused' : 'new';
+        countConnection(trace.reused);
       }
     }
   }
@@ -505,6 +509,8 @@ export class SamoTransport {
   ): Promise<unknown> {
     const lease = this.#pool().lease();
     trace.reused = lease.reused;
+    // Whether the answer was read to its end: otherwise its connection is being closed.
+    let ended = false;
     try {
       const response = await fetch(req.url, {
         method: req.method,
@@ -520,9 +526,11 @@ export class SamoTransport {
       const silence = watch === undefined ? undefined : setTimeout(watch.cut, watch.ms);
       let bytes = 0;
       try {
-        const value = await this.#answer(action, response, maxResponseBytes, (piece) => {
+        const value = await this.#answer(action, response, maxResponseBytes, (piece, end) => {
           bytes += piece;
           silence?.refresh();
+          // Read to its end: a SAMO error read whole leaves the connection as it is too.
+          if (end) ended = true;
         });
         // A whole large answer came over it: the start of the connection is past.
         if (bytes >= WARM_MIN_BYTES) lease.markWarm();
@@ -531,7 +539,7 @@ export class SamoTransport {
         clearTimeout(silence);
       }
     } finally {
-      lease.release();
+      lease.release(!ended);
     }
   }
 
@@ -551,12 +559,12 @@ export class SamoTransport {
     await this.#connections?.close();
   }
 
-  /** The value of an answer whose headers came; `onBytes` — a piece of its body arrived. */
+  /** The value of an answer whose headers came; `onBytes` — a piece of its body came, or its end. */
   async #answer(
     action: string,
     response: Response,
     maxResponseBytes: number,
-    onBytes: (bytes: number) => void,
+    onBytes: (bytes: number, end: boolean) => void,
   ): Promise<unknown> {
     const status = response.status;
     if (status >= 300 && status < 400) {
@@ -636,7 +644,7 @@ export class SamoTransport {
     action: string,
     response: Response,
     maxBytes: number,
-    onBytes: (bytes: number) => void,
+    onBytes: (bytes: number, end: boolean) => void,
   ): Promise<string> {
     const tooLarge = () =>
       this.#fail(action, {
@@ -649,7 +657,10 @@ export class SamoTransport {
       await response.body?.cancel();
       throw tooLarge();
     }
-    if (!response.body) return '';
+    if (!response.body) {
+      onBytes(0, true);
+      return '';
+    }
     const reader = response.body.getReader();
     const decoder = new TextDecoder('utf-8', { fatal: true });
     const parts: string[] = [];
@@ -658,8 +669,11 @@ export class SamoTransport {
       for (;;) {
         // Node types the body of a global Response loosely; its chunks are bytes.
         const { done, value } = (await reader.read()) as ReadableStreamReadResult<Uint8Array>;
-        if (done) break;
-        onBytes(value.byteLength);
+        if (done) {
+          onBytes(0, true);
+          break;
+        }
+        onBytes(value.byteLength, false);
         received += value.byteLength;
         if (received > maxBytes) {
           await reader.cancel();

@@ -116,7 +116,13 @@ describe('SamoTransport against the fake SAMO server', () => {
         return typeof reply === 'function' ? reply({}) : reply;
       };
     };
-    const tally = (): RequestTally => ({ hedges: 0, hedgesAnswered: 0 });
+    const tally = (): RequestTally => ({
+      hedges: 0,
+      hedgesAnswered: 0,
+      stalls: 0,
+      newConnections: 0,
+      reusedConnections: 0,
+    });
 
     it('takes the answer of the repeat when the first one stays silent, and cancels the first', async () => {
       fake.reply(
@@ -138,7 +144,7 @@ describe('SamoTransport against the fake SAMO server', () => {
       expect(fake.requests).toHaveLength(2);
       expect(await eventually(() => fake.requests[0]!.closed, 1_000)).toBe(true);
       expect(fake.requests[0]!.finished).toBe(false);
-      expect(counted).toEqual({ hedges: 1, hedgesAnswered: 1 });
+      expect(counted).toMatchObject({ hedges: 1, hedgesAnswered: 1 });
       expect(logger.lines).toHaveLength(1);
       expect(logger.lines[0]).toMatchObject({
         level: 'debug',
@@ -164,7 +170,7 @@ describe('SamoTransport against the fake SAMO server', () => {
       expect(value).toEqual({ from: 'first' });
       expect(fake.requests).toHaveLength(2);
       expect(await eventually(() => fake.requests[1]!.closed, 1_000)).toBe(true);
-      expect(counted).toEqual({ hedges: 1, hedgesAnswered: 0 });
+      expect(counted).toMatchObject({ hedges: 1, hedgesAnswered: 0 });
       expect(logger.lines[0]!.fields).toMatchObject({ outcome: 'ok', repeated: true });
       expect(logger.lines[0]!.fields).not.toHaveProperty('hedged');
     });
@@ -185,7 +191,7 @@ describe('SamoTransport against the fake SAMO server', () => {
       });
 
       expect(fake.requests).toHaveLength(3);
-      expect(counted).toEqual({ hedges: 0, hedgesAnswered: 0 });
+      expect(counted).toMatchObject({ hedges: 0, hedgesAnswered: 0 });
       expect(logger.lines.every((line) => line.fields.repeated === undefined)).toBe(true);
     });
 
@@ -260,7 +266,13 @@ describe('SamoTransport against the fake SAMO server', () => {
       };
     };
     const fromOf = (value: unknown) => (value as { from: string }).from;
-    const tally = (): RequestTally => ({ hedges: 0, hedgesAnswered: 0 });
+    const tally = (): RequestTally => ({
+      hedges: 0,
+      hedgesAnswered: 0,
+      stalls: 0,
+      newConnections: 0,
+      reusedConnections: 0,
+    });
 
     it('cuts an answer silent after its headers and takes the answer of the request sent again', async () => {
       fake.reply('SearchTour_PRICES', inTurn(stalled('first'), whole('second')));
@@ -410,6 +422,41 @@ describe('SamoTransport against the fake SAMO server', () => {
       expect(fake.requests[0]!.finished).toBe(false);
       expect(counted).toMatchObject({ hedges: 1, hedgesAnswered: 1 });
       expect(logger.lines[0]!.fields).toMatchObject({ repeated: true, hedged: true, stalls: 1 });
+    });
+
+    it('counts the cut attempts apart from the repeats, and the new and kept connections', async () => {
+      fake.reply('SearchTour_PRICES', inTurn(stalled('first'), whole('second')));
+      const counted = tally();
+      const crystal = transport({ stallMs: 200 });
+
+      await tallyRequests(counted, async () => {
+        await crystal.call('SearchTour_PRICES', z.unknown());
+        await crystal.call('SearchTour_PRICES', z.unknown());
+      });
+
+      expect(counted).toEqual({
+        hedges: 0,
+        hedgesAnswered: 0,
+        stalls: 1,
+        newConnections: 2,
+        reusedConnections: 1,
+      });
+      expect(logger.lines.map((line) => line.fields.connection)).toEqual(['new', 'reused']);
+      expect(logger.lines[1]!.fields).not.toHaveProperty('stalls');
+    });
+
+    it('tells the connection of a failed call too', async () => {
+      fake.reply('SearchTour_PRICES', stalled('every'));
+
+      await supplierError(
+        transport({ stallMs: 100, stallRetries: 0 }).call('SearchTour_PRICES', z.unknown()),
+      );
+
+      expect(logger.lines[0]!.fields).toMatchObject({
+        outcome: 'failed',
+        stalls: 1,
+        connection: 'new',
+      });
     });
 
     it('leaves no timer of its own behind', async () => {
@@ -675,6 +722,8 @@ describe('SamoTransport against the fake SAMO server', () => {
           action: 'SearchTour_STATES',
           params: ['TOWNFROMINC'],
           durationMs: expect.any(Number) as number,
+          // The connection it went over (stage 10, part 44): the first of this transport is new.
+          connection: 'new',
           outcome: 'ok',
         },
       },

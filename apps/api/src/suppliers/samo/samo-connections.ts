@@ -15,8 +15,12 @@ export interface ConnectionLease {
   readonly reused: boolean;
   /** The request carried a whole large answer on it: it is warm (SamoTransport's warm-up). */
   markWarm(): void;
-  /** Done with the connection: it goes back to the pool. Twice — nothing. */
-  release(): void;
+  /**
+   * Done with the connection: it goes back to the pool. `broken` — its answer was not read to the
+   * end (cut, failed, abandoned), so its socket is being closed: it counts as closed at once, before
+   * the client says so, and the next request on it opens a new one. Twice — nothing.
+   */
+  release(broken?: boolean): void;
 }
 
 /** A connection of the pool: one HTTP client, one request at a time. */
@@ -141,10 +145,14 @@ export class SupplierConnections {
       markWarm: () => {
         if (slot.connected) slot.warm = true;
       },
-      release: () => {
+      release: (broken = false) => {
         if (!given) return;
         given = false;
         slot.leased = false;
+        if (broken) {
+          slot.connected = false;
+          slot.warm = false;
+        }
         this.#trim();
         if (!slot.connected && !this.#closed && this.#slots.includes(slot)) this.#onIdleClosed?.();
       },
