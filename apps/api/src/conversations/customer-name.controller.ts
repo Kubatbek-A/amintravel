@@ -14,6 +14,7 @@ import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import { conversations, customers } from '../db/schema.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
+import { changeOf, recordChanges } from '../customers/customer-changes.js';
 import { withoutCustomerData } from './data-error.js';
 
 /**
@@ -43,12 +44,23 @@ export class CustomerNameController {
     // the opposite of a reply of the AI and of a merge (part 9). The second only tells the panels.
     const found = await withoutCustomerData('name a customer', async () => {
       const named = await this.db.transaction(async (tx) => {
-        const rows = await tx
+        const [before] = await tx
+          .select({ manualName: customers.manualName })
+          .from(customers)
+          .where(and(eq(customers.id, id), isNull(customers.erasedAt)))
+          .for('no key update');
+        if (before === undefined) return false;
+        await tx
           .update(customers)
           .set({ manualName, updatedAt: sql`now()` })
-          .where(and(eq(customers.id, id), isNull(customers.erasedAt)))
-          .returning({ id: customers.id });
-        if (rows.length === 0) return false;
+          .where(eq(customers.id, id));
+        // The history of the customer (stage 10, part 46).
+        await recordChanges(
+          tx,
+          id,
+          auth.manager.id,
+          changeOf('name', before.manualName, manualName),
+        );
         await announce(tx, { type: 'customer.updated', customerId: id });
         return true;
       });

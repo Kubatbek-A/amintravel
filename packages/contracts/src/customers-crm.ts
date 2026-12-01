@@ -8,6 +8,7 @@ import { CUSTOMER_NAME_MAX } from './conversations.js';
 import { ErrorLogCursorSchema } from './error-log.js';
 import { normalizePhoneNumber } from './phone-numbers.js';
 import {
+  CUSTOMER_NOTE_MAX,
   CUSTOMER_SOURCE_NOTE_MAX,
   CUSTOMER_SOURCES,
   CUSTOMER_TAG_MAX,
@@ -61,23 +62,6 @@ const TagListSchema = z
     message: `No more than ${CUSTOMER_TAGS_MAX} tags`,
   });
 
-/**
- * Body of `PATCH /api/customers/:id`: the whole list of tags, the source, the note about it; null
- * takes the source or the note away; «AI не отвечает этому клиенту» on or off (stage 10, part 20).
- * The name is `PUT /customers/:id/name`. At least one field.
- */
-export const CustomerUpdateSchema = z
-  .strictObject({
-    tags: TagListSchema.optional(),
-    source: z.enum(CUSTOMER_SOURCES).nullable().optional(),
-    sourceNote: SourceNoteSchema.nullable().optional(),
-    aiOff: z.boolean().optional(),
-  })
-  .refine((update) => Object.values(update).some((value) => value !== undefined), {
-    message: 'Nothing to change',
-  });
-export type CustomerUpdate = z.infer<typeof CustomerUpdateSchema>;
-
 /** A conversation on the card of a customer. */
 export const CustomerConversationSchema = z.object({
   id: z.uuid(),
@@ -103,30 +87,6 @@ export const CustomerDealSchema = z.object({
   createdAt: Iso,
 });
 export type CustomerDeal = z.infer<typeof CustomerDealSchema>;
-
-/**
- * Response of `GET /api/customers/:id`. The card of an erased customer has the accounts only
- * (the spec of the CRM, section 11.1): no name, no number, no tags, no notes, no note about the
- * source; the source itself is a category and stays.
- */
-export const CustomerCardSchema = z.object({
-  customer: DealCustomerSchema,
-  source: z.enum(CUSTOMER_SOURCES).nullable(),
-  sourceNote: z.string().nullable(),
-  /**
-   * «AI не отвечает этому клиенту» (stage 10, part 20): every conversation of the customer is the
-   * managers'.
-   */
-  aiOff: z.boolean(),
-  tags: z.array(z.string()),
-  /** The latest DEAL_NOTES_MAX notes, newest first. */
-  notes: z.array(DealNoteViewSchema),
-  conversations: z.array(CustomerConversationSchema),
-  /** Newest first. */
-  deals: z.array(CustomerDealSchema),
-  createdAt: Iso,
-});
-export type CustomerCard = z.infer<typeof CustomerCardSchema>;
 
 /** Query of `GET /api/crm/tags`. */
 export const CrmTagsQuerySchema = z.object({ prefix: CustomerTagSchema.optional() });
@@ -224,6 +184,8 @@ export const CustomersQuerySchema = z.object({
     .transform((id) => id.toLowerCase())
     .optional(),
   openDeal: z.enum(CUSTOMER_OPEN_DEAL_FILTERS).optional(),
+  /** `yes` — the archive only; otherwise the archived customers are left out. */
+  archived: z.enum(['yes']).optional(),
   before: ErrorLogCursorSchema.optional(),
 });
 export type CustomersQuery = z.infer<typeof CustomersQuerySchema>;
@@ -244,6 +206,8 @@ export const CustomerListItemSchema = z.object({
   /** The customer's latest message in any channel; when there is none, when they were added. */
   lastContactAt: Iso,
   openDeal: CustomerOpenDealSchema.nullable(),
+  /** In the archive since then; null — not archived. */
+  archivedAt: Iso.nullable(),
   createdAt: Iso,
 });
 export type CustomerListItem = z.infer<typeof CustomerListItemSchema>;
@@ -271,7 +235,153 @@ export const CustomerCreateResponseSchema = z.object({
 });
 export type CustomerCreateResponse = z.infer<typeof CustomerCreateResponseSchema>;
 
+/** Numbers of one customer (stage 10, part 46): the first is `phone`, the rest `extraPhones`. */
+export const CUSTOMER_PHONES_MAX = 5;
+export const CUSTOMER_EMAIL_MAX = 200;
+export const CUSTOMER_CITY_MAX = 100;
+/** The earliest year of a birthday a manager writes. */
+export const CUSTOMER_BIRTH_YEAR_MIN = 1900;
+
+/** The numbers as typed, in the stored form, the repeats gone; the first is the main one. */
+const PhoneListSchema = z
+  .array(PhoneInputSchema)
+  .transform((phones) => [...new Set(phones)])
+  .refine((phones) => phones.length <= CUSTOMER_PHONES_MAX, {
+    message: `No more than ${CUSTOMER_PHONES_MAX} numbers`,
+  });
+
+/** An e-mail: one word with `@`, lower case, as the database checks it. */
+const EmailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .min(3)
+  .max(CUSTOMER_EMAIL_MAX)
+  .regex(/^[^@\s]+@[^@\s]+\.[^@\s]+$/, { message: 'Not an e-mail' });
+
+/** A birthday: a real day between 1900 and today. */
+const BirthdaySchema = z.iso
+  .date()
+  .refine(
+    (date) =>
+      Number(date.slice(0, 4)) >= CUSTOMER_BIRTH_YEAR_MIN &&
+      date <= new Date().toISOString().slice(0, 10),
+    { message: 'The birthday is out of range' },
+  );
+
+/**
+ * Body of `PATCH /api/customers/:id`: what a manager changes in place — the name (`manualName`;
+ * null takes it away), the numbers as a whole (the first is the main one; an empty list takes them
+ * all away), the Instagram username, the e-mail, the birthday, the city (null takes each away), the
+ * tags as a whole, the source and the words about it, «AI не отвечает этому клиенту» (stage 10,
+ * part 20), the archive (stage 10, part 46: true puts the customer there, false brings them back).
+ * At least one field; each change goes into the history of the customer.
+ */
+export const CustomerUpdateSchema = z
+  .strictObject({
+    name: lineOf(CUSTOMER_NAME_MAX).nullable().optional(),
+    phones: PhoneListSchema.optional(),
+    instagram: InstagramInputSchema.nullable().optional(),
+    email: EmailSchema.nullable().optional(),
+    birthday: BirthdaySchema.nullable().optional(),
+    city: lineOf(CUSTOMER_CITY_MAX).nullable().optional(),
+    tags: TagListSchema.optional(),
+    source: z.enum(CUSTOMER_SOURCES).nullable().optional(),
+    sourceNote: SourceNoteSchema.nullable().optional(),
+    aiOff: z.boolean().optional(),
+    archived: z.boolean().optional(),
+  })
+  .refine((update) => Object.values(update).some((value) => value !== undefined), {
+    message: 'Nothing to change',
+  });
+export type CustomerUpdate = z.infer<typeof CustomerUpdateSchema>;
+export type CustomerUpdateInput = z.input<typeof CustomerUpdateSchema>;
+
+/** What the history of a customer records (the API's table's own list; a test checks). */
+export const CUSTOMER_CHANGE_FIELDS = [
+  'created',
+  'name',
+  'phones',
+  'instagram',
+  'email',
+  'birthday',
+  'city',
+  'source',
+  'sourceNote',
+  'tags',
+  'note',
+  'archived',
+  'aiOff',
+] as const;
+export type CustomerChangeField = (typeof CUSTOMER_CHANGE_FIELDS)[number];
+
+/** The latest entries of the history the card shows. */
+export const CUSTOMER_CHANGES_MAX = 100;
+
+/**
+ * One entry of the history: who (null — the system, or a manager since deleted), when, what, the
+ * value before and after as text (null — none). The numbers and the tags are joined by `, `; the
+ * source is its code; the archive and the mark of the AI are `true` or `false`.
+ */
+export const CustomerChangeViewSchema = z.object({
+  id: z.uuid(),
+  at: Iso,
+  manager: ManagerRefSchema.nullable(),
+  field: z.enum(CUSTOMER_CHANGE_FIELDS),
+  before: z.string().nullable(),
+  after: z.string().nullable(),
+});
+export type CustomerChangeView = z.infer<typeof CustomerChangeViewSchema>;
+
+/** Body of `PATCH /api/notes/:id`: the new text of a note (its author or an administrator). */
+export const NoteUpdateSchema = z.strictObject({
+  text: z
+    .string()
+    .trim()
+    .min(1)
+    .max(CUSTOMER_NOTE_MAX)
+    .refine((text) => !text.includes('\0'), { message: 'NUL is not allowed' }),
+});
+export type NoteUpdate = z.infer<typeof NoteUpdateSchema>;
+
+/**
+ * Response of `GET /api/customers/:id`. The card of an erased customer has the accounts only
+ * (the spec of the CRM, section 11.1): no name, no number, no tags, no notes, no note about the
+ * source; the source itself is a category and stays.
+ */
+export const CustomerCardSchema = z.object({
+  customer: DealCustomerSchema,
+  /** Every number, the main one first (stage 10, part 46). */
+  phones: z.array(z.string()),
+  /** The username a manager wrote, else the one Instagram gave. */
+  instagram: z.string().nullable(),
+  email: z.string().nullable(),
+  birthday: z.iso.date().nullable(),
+  city: z.string().nullable(),
+  /** In the archive since then; null — not archived. */
+  archivedAt: Iso.nullable(),
+  /** The latest CUSTOMER_CHANGES_MAX entries of the history, newest first. */
+  changes: z.array(CustomerChangeViewSchema),
+  source: z.enum(CUSTOMER_SOURCES).nullable(),
+  sourceNote: z.string().nullable(),
+  /**
+   * «AI не отвечает этому клиенту» (stage 10, part 20): every conversation of the customer is the
+   * managers'.
+   */
+  aiOff: z.boolean(),
+  tags: z.array(z.string()),
+  /** The latest DEAL_NOTES_MAX notes, newest first. */
+  notes: z.array(DealNoteViewSchema),
+  conversations: z.array(CustomerConversationSchema),
+  /** Newest first. */
+  deals: z.array(CustomerDealSchema),
+  createdAt: Iso,
+});
+export type CustomerCard = z.infer<typeof CustomerCardSchema>;
+
 export const CustomerErrorCode = {
   /** 404: no such customer. */
   notFound: 'CUSTOMER_NOT_FOUND',
+  /** 409: another customer has this number or Instagram username (stage 10, part 46). */
+  contactTaken: 'CUSTOMER_CONTACT_TAKEN',
 } as const;

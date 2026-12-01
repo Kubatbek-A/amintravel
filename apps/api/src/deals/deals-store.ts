@@ -15,11 +15,13 @@ import {
   managers,
   type NewDeal,
 } from '../db/schema.js';
+import { recordChanges } from '../customers/customer-changes.js';
 import {
   cancelLivingLeads,
   isClosedStage,
   type LeadOfDeal,
   leadsOfDeal,
+  lockCustomer,
   lockCustomerOfConversation,
   lockDeal,
   lostValues,
@@ -354,6 +356,9 @@ export class DealsStore {
           .values({ customerId: locked.deal.customerId, dealId, managerId: author.id, text })
           .returning({ id: customerNotes.id, createdAt: customerNotes.createdAt });
         await tx.update(deals).set({ touchedAt: new Date() }).where(eq(deals.id, dealId));
+        await recordChanges(tx, locked.deal.customerId, author.id, [
+          { field: 'note', before: null, after: text },
+        ]);
         return {
           id: note!.id,
           dealId,
@@ -365,21 +370,87 @@ export class DealsStore {
     );
   }
 
-  /** Deletes a note: its author or an administrator. */
+  /**
+   * Deletes a note: its author or an administrator. The history of the customer keeps what it said
+   * (stage 10, part 46), until an erasure.
+   */
   async removeNote(
     noteId: string,
     manager: { id: string; role: string },
   ): Promise<NoteRemoveOutcome> {
-    return withoutCustomerData('delete a note', async () => {
-      const [note] = await this.db
-        .select({ managerId: customerNotes.managerId })
-        .from(customerNotes)
-        .where(eq(customerNotes.id, noteId));
-      if (note === undefined) return 'missing';
-      if (manager.role !== 'admin' && note.managerId !== manager.id) return 'forbidden';
-      await this.db.delete(customerNotes).where(eq(customerNotes.id, noteId));
-      return 'removed';
-    });
+    return withoutCustomerData('delete a note', () =>
+      withTransaction(this.pool, async (tx) => {
+        const note = await this.#lockNote(tx, noteId);
+        if (note === undefined) return 'missing';
+        if (manager.role !== 'admin' && note.managerId !== manager.id) return 'forbidden';
+        await tx.delete(customerNotes).where(eq(customerNotes.id, noteId));
+        await recordChanges(tx, note.customerId, manager.id, [
+          { field: 'note', before: note.text, after: null },
+        ]);
+        return 'removed';
+      }),
+    );
+  }
+
+  /**
+   * A new text of a note (stage 10, part 46): its author or an administrator, as a deletion. The
+   * history of the customer keeps the text before and after. Answers with the note.
+   */
+  async editNote(
+    noteId: string,
+    manager: { id: string; role: string },
+    text: string,
+  ): Promise<DealNoteView | 'missing' | 'forbidden' | 'customer_erased'> {
+    return withoutCustomerData('change a note', () =>
+      withTransaction(this.pool, async (tx) => {
+        const note = await this.#lockNote(tx, noteId);
+        if (note === undefined) return 'missing';
+        if (manager.role !== 'admin' && note.managerId !== manager.id) return 'forbidden';
+        if (note.erased) return 'customer_erased';
+        if (note.text !== text) {
+          await tx.update(customerNotes).set({ text }).where(eq(customerNotes.id, noteId));
+          await recordChanges(tx, note.customerId, manager.id, [
+            { field: 'note', before: note.text, after: text },
+          ]);
+        }
+        const [author] =
+          note.managerId === null
+            ? []
+            : await tx
+                .select({ id: managers.id, name: managers.name })
+                .from(managers)
+                .where(eq(managers.id, note.managerId));
+        return {
+          id: noteId,
+          dealId: note.dealId,
+          manager: author ?? null,
+          text,
+          createdAt: note.createdAt.toISOString(),
+        };
+      }),
+    );
+  }
+
+  /**
+   * A note and its customer: the customer `FOR KEY SHARE` first (waits for an erasure and sees it,
+   * the order of `deal-links.ts`), the note `FOR UPDATE` after. Undefined when either is gone.
+   */
+  async #lockNote(tx: Tx, noteId: string) {
+    const [seen] = await tx
+      .select({ customerId: customerNotes.customerId })
+      .from(customerNotes)
+      .where(eq(customerNotes.id, noteId));
+    if (seen === undefined) return undefined;
+    const customer = await lockCustomer(tx, seen.customerId);
+    if (customer === undefined) return undefined;
+    const [note] = await tx
+      .select()
+      .from(customerNotes)
+      .where(eq(customerNotes.id, noteId))
+      .for('update');
+    return note === undefined || note.customerId !== seen.customerId
+      ? undefined
+      : { ...note, erased: customer.erasedAt !== null };
   }
 
   async #isActive(tx: Tx, managerId: string): Promise<boolean> {

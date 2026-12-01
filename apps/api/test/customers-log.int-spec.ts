@@ -49,8 +49,41 @@ describe('the log of the card of a customer', () => {
     const line = capture
       .entries()
       .find((entry) => entry['msg'] === 'customer changed' && entry['customerId'] === customerId);
-    expect(line).toMatchObject({ managerId: manager.manager.id, tags: 1, source: true });
+    expect(line).toMatchObject({
+      managerId: manager.manager.id,
+      tags: 1,
+      fields: ['tags', 'source', 'sourceNote'],
+    });
     expect(capture.text()).not.toContain('секретная');
+  });
+
+  it('a change of the profile (stage 10, part 46) names the fields, never their values', async () => {
+    const phone = `9969${String(Date.now()).slice(-8)}`;
+    const response = await app.inject({
+      method: 'PATCH',
+      url: `/api/customers/${customerId}`,
+      headers: { cookie: manager.cookie },
+      payload: {
+        name: 'Секретное Имя',
+        phones: [`+${phone}`],
+        email: 'secret@mail.kg',
+        city: 'Секретный город',
+        birthday: '1990-01-01',
+      },
+    });
+    expect(response.statusCode).toBe(200);
+    const line = capture
+      .entries()
+      .filter((entry) => entry['msg'] === 'customer changed' && entry['customerId'] === customerId)
+      .at(-1);
+    expect(line).toMatchObject({
+      fields: ['name', 'phones', 'email', 'city', 'birthday'],
+      phones: 1,
+    });
+    const text = capture.text();
+    for (const secret of ['Секретное', phone, 'secret@mail', 'Секретный', '1990-01-01']) {
+      expect(text).not.toContain(secret);
+    }
   });
 
   it('adding a customer (stage 10, part 46) names the outcome, never the name or the contacts', async () => {

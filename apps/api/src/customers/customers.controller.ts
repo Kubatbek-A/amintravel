@@ -79,7 +79,7 @@ export class CustomersController {
     @CurrentAuth() auth: AuthContext,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<CustomerCreateResponse> {
-    const outcome = await this.store.create(body);
+    const outcome = await this.store.create(body, auth.manager.id);
     this.logger.info(
       {
         customerId: outcome.id,
@@ -116,15 +116,24 @@ export class CustomersController {
     const outcome = await this.store.update(id, change, auth.manager.id);
     if (outcome === 'missing') throw customerMissing();
     if (outcome === 'customer_erased') throw dealRefusal('customer_erased');
+    if (outcome === 'phone_taken' || outcome === 'instagram_taken') {
+      throw new HttpException('Another customer has this number or username', HttpStatus.CONFLICT, {
+        errorCode: CustomerErrorCode.contactTaken,
+      });
+    }
     this.logger.info(
       {
         customerId: id,
         managerId: auth.manager.id,
         outcome,
+        // Which fields were given, never their values.
+        fields: Object.keys(change).filter(
+          (key) => change[key as keyof CustomerUpdate] !== undefined,
+        ),
         tags: change.tags?.length,
-        source: change.source !== undefined,
-        sourceNote: change.sourceNote !== undefined,
+        phones: change.phones?.length,
         aiOff: change.aiOff,
+        archived: change.archived,
       },
       'customer changed',
     );

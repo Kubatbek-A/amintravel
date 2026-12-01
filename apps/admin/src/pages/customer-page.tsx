@@ -16,22 +16,24 @@ import {
   Title,
   useMatches,
 } from '@mantine/core';
-import { IconArrowMerge, IconDots } from '@tabler/icons-react';
+import { IconArchive, IconArchiveOff, IconArrowMerge, IconDots } from '@tabler/icons-react';
 import { type MouseEvent, Suspense, useState } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { isApiRequestError } from '../api/client.js';
 import { useCurrentManager } from '../auth/session.js';
 import { errorMessage } from '../api/error-message.js';
 import { customerTitle } from '../conversations/conversation-text.js';
-import { CustomerNameEditor } from '../conversations/customer-name.js';
 import { CustomerAiOffSwitch } from '../customers/customer-ai-off.js';
-import { CustomerProfileForm } from '../customers/customer-profile-form.js';
+import { CustomerHistory } from '../customers/customer-history.js';
+import { CustomerProfile } from '../customers/customer-profile.js';
 import {
   CustomerConversations,
   CustomerDeals,
   CustomerNotes,
 } from '../customers/customer-sections.js';
-import { useCustomer } from '../customers/use-customer.js';
+import { useCustomer, useUpdateCustomer } from '../customers/use-customer.js';
+import { dealErrorMessage } from '../deals/deals-error.js';
+import { formatDay } from '../format.js';
 import { useDealsTranslation } from '../deals/deals-i18n.js';
 import { lazySection } from '../layout/section-boundary.js';
 import { Page } from '../ui/page.js';
@@ -71,9 +73,6 @@ function Profile({ card }: { card: CustomerCard }) {
             {common('conversations.customer.whatsappName', { name: customer.whatsappName })}
           </Text>
         )}
-        {!erased && (
-          <CustomerNameEditor conversationId={card.conversations[0]?.id} customer={customer} />
-        )}
         {erased && card.source !== null && (
           <Text size="sm">
             {t('customer.profile.source')}: {t(`sources.${card.source}`)}
@@ -85,7 +84,7 @@ function Profile({ card }: { card: CustomerCard }) {
 }
 
 /** The tabs of the right column; the first is the default and stays out of the address. */
-const TABS = ['conversations', 'deals', 'notes'] as const;
+const TABS = ['conversations', 'deals', 'notes', 'history'] as const;
 type CustomerTab = (typeof TABS)[number];
 
 /**
@@ -111,6 +110,7 @@ export function CustomerPage() {
   const me = useCurrentManager();
   const [merging, setMerging] = useState(false);
   const [merged, setMerged] = useState(false);
+  const archive = useUpdateCustomer(id);
   const wide = useMatches({ base: false, lg: true });
 
   // Where the manager came from: the browser's history, when this tab has one.
@@ -163,14 +163,24 @@ export function CustomerPage() {
   const profile = (
     <Stack gap="md">
       {erased && <Alert color="gray">{t('customer.erased')}</Alert>}
+      {!erased && card.archivedAt !== null && (
+        <Alert color="yellow">
+          {t('customer.archive.banner', { date: formatDay(card.archivedAt.slice(0, 10)) })}
+        </Alert>
+      )}
+      {archive.error && (
+        <Alert color="red" role="alert">
+          {dealErrorMessage(archive.error, t, common)}
+        </Alert>
+      )}
       {!erased && (
         <Paper withBorder p="md">
-          <CustomerAiOffSwitch card={card} />
+          <CustomerProfile card={card} />
         </Paper>
       )}
       {!erased && (
         <Paper withBorder p="md">
-          <CustomerProfileForm card={card} />
+          <CustomerAiOffSwitch card={card} />
         </Paper>
       )}
     </Stack>
@@ -187,6 +197,11 @@ export function CustomerPage() {
             {t('customer.tabs.notes', { count: card.notes.length })}
           </Tabs.Tab>
         )}
+        {!erased && (
+          <Tabs.Tab value="history">
+            {t('customer.history.tab', { count: card.changes.length })}
+          </Tabs.Tab>
+        )}
       </Tabs.List>
       <Tabs.Panel value="conversations">
         <CustomerConversations card={card} />
@@ -199,6 +214,11 @@ export function CustomerPage() {
           <CustomerNotes card={card} />
         </Tabs.Panel>
       )}
+      {!erased && (
+        <Tabs.Panel value="history">
+          <CustomerHistory card={card} />
+        </Tabs.Panel>
+      )}
     </Tabs>
   );
 
@@ -207,23 +227,41 @@ export function CustomerPage() {
       back={back}
       title={<Profile card={card} />}
       actions={
-        !erased && me.data?.role === 'admin' ? (
-          <Menu position="bottom-end">
-            <Menu.Target>
-              <ActionIcon variant="default" size={36} aria-label={common('ui.more')}>
-                <IconDots size={18} aria-hidden />
-              </ActionIcon>
-            </Menu.Target>
-            <Menu.Dropdown>
-              <Menu.Item
-                leftSection={<IconArrowMerge size={16} aria-hidden />}
-                onClick={() => setMerging(true)}
-              >
-                {t('customer.merge.open')}
-              </Menu.Item>
-            </Menu.Dropdown>
-          </Menu>
-        ) : undefined
+        erased ? undefined : (
+          <>
+            <Button
+              variant="default"
+              leftSection={
+                card.archivedAt === null ? (
+                  <IconArchive size={16} aria-hidden />
+                ) : (
+                  <IconArchiveOff size={16} aria-hidden />
+                )
+              }
+              loading={archive.isPending}
+              onClick={() => archive.mutate({ archived: card.archivedAt === null })}
+            >
+              {card.archivedAt === null ? t('customer.archive.put') : t('customer.archive.back')}
+            </Button>
+            {me.data?.role === 'admin' && (
+              <Menu position="bottom-end">
+                <Menu.Target>
+                  <ActionIcon variant="default" size={36} aria-label={common('ui.more')}>
+                    <IconDots size={18} aria-hidden />
+                  </ActionIcon>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Item
+                    leftSection={<IconArrowMerge size={16} aria-hidden />}
+                    onClick={() => setMerging(true)}
+                  >
+                    {t('customer.merge.open')}
+                  </Menu.Item>
+                </Menu.Dropdown>
+              </Menu>
+            )}
+          </>
+        )
       }
     >
       {merged && <Alert color="green">{t('customer.merge.done')}</Alert>}

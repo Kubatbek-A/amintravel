@@ -7,6 +7,13 @@ import { withoutCustomerData } from '../conversations/data-error.js';
 import { type LockedIdentity, lockIdentities } from '../conversations/identity-locks.js';
 import { addModeNote } from '../conversations/system-notes.js';
 import { announce } from '../db/change-notifications.js';
+import {
+  type CustomerChange,
+  changeOf,
+  listText,
+  markText,
+  recordChanges,
+} from './customer-changes.js';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
 import {
@@ -82,13 +89,37 @@ export async function customerOfContact(
   return stored?.id;
 }
 
-export type CustomerChangeOutcome = 'changed' | 'unchanged' | 'missing' | 'customer_erased';
+export type CustomerChangeOutcome =
+  'changed' | 'unchanged' | 'missing' | 'customer_erased' | 'phone_taken' | 'instagram_taken';
 
-/** What the transaction of a change did: its outcome, and the mark of the AI when it changed. */
+/**
+ * What the transaction of a change did: its outcome, the mark of the AI when it changed, whether
+ * the name changed.
+ */
 interface Saved {
   outcome: CustomerChangeOutcome;
   aiOff: boolean | null;
+  named: boolean;
 }
+
+/** An identity a manager writes: a number, an Instagram username. */
+type ManualIdentity = LockedIdentity & { kind: 'phone' | 'instagram_username' };
+
+/** The contacts of a customer as a change reads them. */
+interface Contacts {
+  phone: string | null;
+  extraPhones: string[];
+  instagram: string | null;
+}
+
+/** Every number of a customer, the main one first. */
+export const phonesOf = (customer: Pick<Contacts, 'phone' | 'extraPhones'>): string[] => [
+  ...(customer.phone === null ? [] : [customer.phone]),
+  ...customer.extraPhones,
+];
+
+/** How many times a change of the contacts starts over when they changed meanwhile. */
+const CONTACT_TRIES = 3;
 
 /**
  * What a manager changes in a customer (stage 8, part 8; the spec of the CRM, sections 7 and 11.1).
@@ -107,7 +138,7 @@ export class CustomersStore {
    * number, or in Instagram from this username, finds this customer (ConversationsStore). The unique
    * index of the identities keeps it so in the database as well.
    */
-  async create(input: CustomerCreate): Promise<CustomerCreateOutcome> {
+  async create(input: CustomerCreate, managerId: string): Promise<CustomerCreateOutcome> {
     return withoutCustomerData('add a customer', () =>
       withTransaction(this.pool, async (tx): Promise<CustomerCreateOutcome> => {
         const identities = [
@@ -144,6 +175,7 @@ export class CustomersStore {
         if (input.tags !== undefined && input.tags.length > 0) {
           await tx.insert(customerTags).values(input.tags.map((tag) => ({ customerId: id, tag })));
         }
+        await recordChanges(tx, id, managerId, [{ field: 'created', before: null, after: null }]);
         await announce(tx, { type: 'customer.updated', customerId: id });
         return { created: true, id };
       }),
@@ -151,13 +183,24 @@ export class CustomersStore {
   }
 
   /**
-   * The tags as a whole, the source and the words about it, «AI не отвечает этому клиенту» (stage
-   * 10, part 20). The row of the customer is taken `FOR NO KEY UPDATE`, not `FOR KEY SHARE` as a
-   * note takes it: this transaction writes the row and replaces the list of tags, and two managers
-   * saving at once must not add up to more than the limit. It locks no conversation and no deal, so
-   * a reply of the AI (a conversation and then this row) can only wait for it, never go round a
-   * circle with it: the conversations follow a changed mark after it (#afterAiOff). `managerId` —
-   * who changed it, named by the notes of the system.
+   * What a manager changes in place (stage 8, part 8; stage 10, parts 20 and 46): the name, the
+   * numbers, the Instagram username, the e-mail, the birthday, the city, the tags as a whole, the
+   * source and the words about it, «AI не отвечает этому клиенту», the archive. Every change goes
+   * into the history of the customer in the same transaction, with who did it.
+   *
+   * The numbers and the username are identities of the customer (`manual`): a new one is refused
+   * when another customer has it (`contact_taken`), one taken away goes with its identity when a
+   * manager wrote it — one the channel gave stays, so the customer's messages keep finding them.
+   * Their identities are locked first (lockIdentities, as the store of a message and `create` take
+   * them), the row of the customer after: the order of a message, which locks the identities and
+   * then writes this row. What they were is read before the locks; when it changed meanwhile, the
+   * change starts over.
+   *
+   * The row is taken `FOR NO KEY UPDATE`, not `FOR KEY SHARE` as a note takes it: this transaction
+   * writes the row and replaces the list of tags, and two managers saving at once must not add up
+   * to more than the limit. It locks no conversation and no deal, so a reply of the AI (a
+   * conversation and then this row) can only wait for it, never go round a circle with it: the
+   * conversations follow a changed mark after it (#afterAiOff) and a changed name (#touch).
    */
   async update(
     id: string,
@@ -165,50 +208,202 @@ export class CustomersStore {
     managerId: string | null = null,
   ): Promise<CustomerChangeOutcome> {
     return withoutCustomerData('change a customer', async () => {
-      const saved = await withTransaction(this.pool, async (tx): Promise<Saved> => {
-        const [customer] = await tx
-          .select({
-            erasedAt: customers.erasedAt,
-            source: customers.source,
-            sourceNote: customers.sourceNote,
-            aiOff: customers.aiOff,
-          })
-          .from(customers)
-          .where(eq(customers.id, id))
-          .for('no key update');
-        if (customer === undefined) return { outcome: 'missing', aiOff: null };
-        if (customer.erasedAt !== null) return { outcome: 'customer_erased', aiOff: null };
-
-        const values: Partial<typeof customers.$inferInsert> = {};
-        if (change.source !== undefined && change.source !== customer.source) {
-          values.source = change.source;
-        }
-        if (change.sourceNote !== undefined && change.sourceNote !== customer.sourceNote) {
-          values.sourceNote = change.sourceNote;
-        }
-        if (change.aiOff !== undefined && change.aiOff !== customer.aiOff) {
-          values.aiOff = change.aiOff;
-        }
-        const tagsChanged =
-          change.tags !== undefined && (await this.#replaceTags(tx, id, change.tags));
-        const rowChanged = Object.keys(values).length > 0;
-        if (rowChanged) {
-          await tx
-            .update(customers)
-            .set({ ...values, updatedAt: sql`now()` })
-            .where(eq(customers.id, id));
-          // The triggers of part 1 announce the tags and the notes; nothing announces this row.
-          await announce(tx, { type: 'customer.updated', customerId: id });
-        }
-        return {
-          outcome: rowChanged || tagsChanged ? 'changed' : 'unchanged',
-          // A mark pressed again repairs a half-done one: the conversations follow it again.
-          aiOff: values.aiOff ?? (change.aiOff === true ? true : null),
-        };
-      });
-      if (saved.aiOff !== null) await this.#afterAiOff(id, saved.aiOff, managerId);
-      return saved.outcome;
+      for (let attempt = 0; attempt < CONTACT_TRIES; attempt += 1) {
+        const saved = await withTransaction(this.pool, (tx) =>
+          this.#change(tx, id, change, managerId),
+        );
+        if (saved === 'retry') continue;
+        if (saved.aiOff !== null) await this.#afterAiOff(id, saved.aiOff, managerId);
+        if (saved.named) await this.#touch(id);
+        return saved.outcome;
+      }
+      throw new Error('the numbers of a customer kept changing');
     });
+  }
+
+  async #change(
+    tx: Tx,
+    id: string,
+    change: CustomerUpdate,
+    managerId: string | null,
+  ): Promise<Saved | 'retry'> {
+    const contacts = change.phones !== undefined || change.instagram !== undefined;
+    let seen: Contacts | undefined;
+    if (contacts) {
+      [seen] = await tx
+        .select({
+          phone: customers.phone,
+          extraPhones: customers.extraPhones,
+          instagram: customers.instagram,
+        })
+        .from(customers)
+        .where(eq(customers.id, id));
+      if (seen === undefined) return { outcome: 'missing', aiOff: null, named: false };
+      const phones = [...new Set([...phonesOf(seen), ...(change.phones ?? [])])];
+      const usernames = [seen.instagram, change.instagram].filter(
+        (value): value is string => typeof value === 'string',
+      );
+      await lockIdentities(tx, [
+        ...phones.map((phone): LockedIdentity => phoneIdentity(phone)),
+        ...usernames.map((username): LockedIdentity => instagramIdentity(username)),
+      ]);
+    }
+    const [customer] = await tx
+      .select({
+        erasedAt: customers.erasedAt,
+        manualName: customers.manualName,
+        phone: customers.phone,
+        extraPhones: customers.extraPhones,
+        instagram: customers.instagram,
+        email: customers.email,
+        birthday: customers.birthday,
+        city: customers.city,
+        source: customers.source,
+        sourceNote: customers.sourceNote,
+        aiOff: customers.aiOff,
+        archivedAt: customers.archivedAt,
+      })
+      .from(customers)
+      .where(eq(customers.id, id))
+      .for('no key update');
+    if (customer === undefined) return { outcome: 'missing', aiOff: null, named: false };
+    if (customer.erasedAt !== null)
+      return { outcome: 'customer_erased', aiOff: null, named: false };
+    if (
+      seen !== undefined &&
+      (listText(phonesOf(seen)) !== listText(phonesOf(customer)) ||
+        seen.instagram !== customer.instagram)
+    ) {
+      return 'retry';
+    }
+
+    const values: Partial<typeof customers.$inferInsert> = {};
+    const history: CustomerChange[] = [];
+    const set = <
+      K extends
+        'manualName' | 'instagram' | 'email' | 'birthday' | 'city' | 'source' | 'sourceNote',
+    >(
+      key: K,
+      field: CustomerChange['field'],
+      next: (typeof customer)[K] | undefined,
+    ) => {
+      if (next === undefined || next === customer[key]) return;
+      values[key] = next;
+      history.push(...changeOf(field, customer[key], next));
+    };
+    set('manualName', 'name', change.name);
+    set('email', 'email', change.email);
+    set('birthday', 'birthday', change.birthday);
+    set('city', 'city', change.city);
+    set('source', 'source', change.source);
+    set('sourceNote', 'sourceNote', change.sourceNote);
+
+    if (change.phones !== undefined) {
+      const before = phonesOf(customer);
+      const after = change.phones;
+      if (listText(before) !== listText(after)) {
+        for (const phone of after.filter((value) => !before.includes(value))) {
+          if ((await customerOfContact(tx, { kind: 'phone', value: phone }, id)) !== undefined) {
+            return { outcome: 'phone_taken', aiOff: null, named: false };
+          }
+        }
+        await this.#syncIdentities(tx, id, before.map(phoneIdentity), after.map(phoneIdentity));
+        values.phone = after[0] ?? null;
+        values.extraPhones = after.slice(1);
+        history.push(...changeOf('phones', listText(before), listText(after)));
+      }
+    }
+    if (change.instagram !== undefined && change.instagram !== customer.instagram) {
+      if (
+        change.instagram !== null &&
+        (await customerOfContact(tx, { kind: 'instagram', value: change.instagram }, id)) !==
+          undefined
+      ) {
+        return { outcome: 'instagram_taken', aiOff: null, named: false };
+      }
+      await this.#syncIdentities(
+        tx,
+        id,
+        customer.instagram === null ? [] : [instagramIdentity(customer.instagram)],
+        change.instagram === null ? [] : [instagramIdentity(change.instagram)],
+      );
+      set('instagram', 'instagram', change.instagram);
+    }
+    if (change.aiOff !== undefined && change.aiOff !== customer.aiOff) {
+      values.aiOff = change.aiOff;
+      history.push(...changeOf('aiOff', markText(customer.aiOff), markText(change.aiOff)));
+    }
+    if (change.archived !== undefined && change.archived !== (customer.archivedAt !== null)) {
+      values.archivedAt = change.archived ? new Date() : null;
+      history.push(...changeOf('archived', markText(!change.archived), markText(change.archived)));
+    }
+    if (change.tags !== undefined) {
+      const tags = await this.#replaceTags(tx, id, change.tags);
+      if (tags !== null)
+        history.push(...changeOf('tags', listText(tags.before), listText(tags.after)));
+    }
+    const rowChanged = Object.keys(values).length > 0;
+    if (rowChanged) {
+      await tx
+        .update(customers)
+        .set({ ...values, updatedAt: sql`now()` })
+        .where(eq(customers.id, id));
+      // The triggers of part 1 announce the tags and the notes; nothing announces this row.
+      await announce(tx, { type: 'customer.updated', customerId: id });
+    }
+    await recordChanges(tx, id, managerId, history);
+    return {
+      outcome: history.length > 0 ? 'changed' : 'unchanged',
+      // A mark pressed again repairs a half-done one: the conversations follow it again.
+      aiOff: values.aiOff ?? (change.aiOff === true ? true : null),
+      named: values.manualName !== undefined,
+    };
+  }
+
+  /**
+   * The identities of the numbers or the username as they are now: a new one is added as the
+   * manager's (one the customer has already stays as it is); one taken away goes when a manager
+   * wrote it, and stays when the channel gave it.
+   */
+  async #syncIdentities(
+    tx: Tx,
+    customerId: string,
+    before: readonly ManualIdentity[],
+    after: readonly ManualIdentity[],
+  ): Promise<void> {
+    const key = (identity: ManualIdentity) => `${identity.kind}:${identity.externalId}`;
+    const kept = new Set(after.map(key));
+    const had = new Set(before.map(key));
+    const gone = before.filter((identity) => !kept.has(key(identity)));
+    const fresh = after.filter((identity) => !had.has(key(identity)));
+    for (const identity of gone) {
+      await tx
+        .delete(customerIdentities)
+        .where(
+          and(
+            eq(customerIdentities.customerId, customerId),
+            eq(customerIdentities.kind, identity.kind),
+            eq(customerIdentities.externalId, identity.externalId),
+            eq(customerIdentities.manual, true),
+          ),
+        );
+    }
+    if (fresh.length > 0) {
+      await tx
+        .insert(customerIdentities)
+        .values(fresh.map((identity) => ({ customerId, manual: true, ...identity })))
+        .onConflictDoNothing();
+    }
+  }
+
+  /** The panels read the conversations of a renamed customer again (`updated_at`, migration 0018). */
+  async #touch(customerId: string): Promise<void> {
+    await withTransaction(this.pool, (tx) =>
+      tx
+        .update(conversations)
+        .set({ updatedAt: sql`now()` })
+        .where(eq(conversations.customerId, customerId)),
+    );
   }
 
   /**
@@ -239,8 +434,12 @@ export class CustomersStore {
     }
   }
 
-  /** Makes the list of tags this one; true when anything was added or removed. */
-  async #replaceTags(tx: Tx, customerId: string, tags: readonly string[]): Promise<boolean> {
+  /** Makes the list of tags this one; what it was and is, null when nothing changed. */
+  async #replaceTags(
+    tx: Tx,
+    customerId: string,
+    tags: readonly string[],
+  ): Promise<{ before: string[]; after: string[] } | null> {
     const before = (
       await tx
         .select({ tag: customerTags.tag })
@@ -257,7 +456,8 @@ export class CustomersStore {
     if (fresh.length > 0) {
       await tx.insert(customerTags).values(fresh.map((tag) => ({ customerId, tag })));
     }
-    return gone.length > 0 || fresh.length > 0;
+    if (gone.length === 0 && fresh.length === 0) return null;
+    return { before: [...before].sort(), after: [...tags].sort() };
   }
 
   /** A note of the customer, on no deal. Waits for an erasure and refuses after it. */
@@ -275,6 +475,9 @@ export class CustomersStore {
           .insert(customerNotes)
           .values({ customerId, managerId: author.id, text })
           .returning({ id: customerNotes.id, createdAt: customerNotes.createdAt });
+        await recordChanges(tx, customerId, author.id, [
+          { field: 'note', before: null, after: text },
+        ]);
         return {
           id: note!.id,
           dealId: null,

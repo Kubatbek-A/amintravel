@@ -13,6 +13,7 @@ const item = (overrides: Partial<CustomerListItem> = {}): CustomerListItem => ({
   tags: ['vip'],
   lastContactAt: AT,
   openDeal: { id: DEAL, stage: 'lead', assignedManager: BAKYT },
+  archivedAt: null,
   createdAt: AT,
   ...overrides,
 });

@@ -931,6 +931,29 @@ export const CUSTOMER_SOURCE_NOTE_MAX = 200;
  * dots and underscores Instagram allows, at most 30 (`InstagramUsernameSchema` of @amin/contracts).
  */
 const INSTAGRAM_USERNAME_SQL = sql.raw(`'^[a-z0-9._]{1,30}$'`);
+/** The longest e-mail, city of a customer (stage 10, part 46; CUSTOMER_EMAIL_MAX, CUSTOMER_CITY_MAX). */
+export const CUSTOMER_EMAIL_MAX = 200;
+export const CUSTOMER_CITY_MAX = 100;
+/**
+ * What the history of a customer records (stage 10, part 46): `CUSTOMER_CHANGE_FIELDS` of
+ * @amin/contracts (a test checks).
+ */
+export const CUSTOMER_CHANGE_FIELDS = [
+  'created',
+  'name',
+  'phones',
+  'instagram',
+  'email',
+  'birthday',
+  'city',
+  'source',
+  'sourceNote',
+  'tags',
+  'note',
+  'archived',
+  'aiOff',
+] as const;
+export type CustomerChangeField = (typeof CUSTOMER_CHANGE_FIELDS)[number];
 
 /** A customer: one person, whatever channels they wrote through. */
 export const customers = pgTable(
@@ -989,6 +1012,25 @@ export const customers = pgTable(
      * `instagram_username` added with it. Goes with an erasure.
      */
     instagram: text('instagram'),
+    /*
+     * The rest of the profile a manager writes (stage 10, part 46; the owner's decision of
+     * 2026-12-01: the name, the numbers, Instagram, the e-mail, the birthday, the city — no passport
+     * and no copy of a document). All go with an erasure.
+     */
+    /** The numbers after the first one (`phone`), in the manager's order; each has an identity. */
+    extraPhones: text('extra_phones')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    email: text('email'),
+    birthday: date('birthday', { mode: 'string' }),
+    city: text('city'),
+    /**
+     * When a manager put the customer into the archive (stage 10, part 46; the owner: no deletion —
+     * the customer is hidden from the list and comes back with a button). Empty — not archived.
+     * Their messages and deals go on as before.
+     */
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -1009,6 +1051,46 @@ export const customers = pgTable(
       sql`char_length(${t.sourceNote}) between 1 and ${sql.raw(String(CUSTOMER_SOURCE_NOTE_MAX))}`,
     ),
     check('customers_instagram_check', sql`${t.instagram} ~ ${INSTAGRAM_USERNAME_SQL}`),
+    check(
+      'customers_extra_phones_check',
+      sql`cardinality(${t.extraPhones}) = 0 or array_to_string(${t.extraPhones}, ',') ~ '^[1-9][0-9]{7,14}(,[1-9][0-9]{7,14})*$'`,
+    ),
+    check(
+      'customers_email_check',
+      sql`char_length(${t.email}) between 3 and ${sql.raw(String(CUSTOMER_EMAIL_MAX))} and ${t.email} ~ '^[^@[:space:]]+@[^@[:space:]]+$'`,
+    ),
+    check(
+      'customers_city_check',
+      sql`char_length(${t.city}) between 1 and ${sql.raw(String(CUSTOMER_CITY_MAX))}`,
+    ),
+  ],
+);
+
+/**
+ * The history of a customer (stage 10, part 46; task 3, item 4): who changed what and when, with
+ * the value before and after as text (the numbers, the tags joined by `, `; a note — its text). Only
+ * added to; goes with the customer, moves with a merge, is deleted by an erasure (it holds the
+ * customer's data). Never in a log.
+ */
+export const customerChanges = pgTable(
+  'customer_changes',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    customerId: uuid('customer_id')
+      .notNull()
+      .references(() => customers.id, { onDelete: 'cascade' }),
+    /** The manager; empty for the system and for a manager since deleted. */
+    managerId: uuid('manager_id').references(() => managers.id, { onDelete: 'set null' }),
+    field: text('field', { enum: CUSTOMER_CHANGE_FIELDS }).notNull(),
+    before: text('before'),
+    after: text('after'),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('customer_changes_customer_id_idx').on(t.customerId, t.at),
+    check('customer_changes_field_check', sql`${t.field} in ${sqlList(CUSTOMER_CHANGE_FIELDS)}`),
   ],
 );
 

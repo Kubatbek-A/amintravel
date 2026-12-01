@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CustomerCreateSchema,
   CustomersQuerySchema,
+  CustomerUpdateSchema,
   normalizeInstagramUsername,
 } from './customers-crm.js';
 
@@ -62,5 +63,50 @@ describe('a customer by hand', () => {
       CustomersQuerySchema.parse({ q: ' 555 ', tag: 'VIP', openDeal: 'no', source: 'office' }),
     ).toEqual({ q: '555', tag: 'vip', openDeal: 'no', source: 'office' });
     expect(CustomersQuerySchema.safeParse({ openDeal: 'maybe' }).success).toBe(false);
+  });
+});
+
+/** The profile changed in place (stage 10, part 46). */
+describe('a change of the profile', () => {
+  it('keeps the numbers in the stored form, the main one first, each once', () => {
+    expect(
+      CustomerUpdateSchema.parse({
+        phones: ['+996 555 12 34 56', '996555123456', '+7 701 000 00 00'],
+      }),
+    ).toEqual({ phones: ['996555123456', '77010000000'] });
+    expect(CustomerUpdateSchema.parse({ phones: [] })).toEqual({ phones: [] });
+  });
+
+  it('refuses a sixth number, a wrong e-mail, a birthday out of range, at each field', () => {
+    const six = Array.from({ length: 6 }, (_, index) => `99655512345${index}`);
+    for (const [body, field] of [
+      [{ phones: six }, 'phones'],
+      [{ email: 'aigul' }, 'email'],
+      [{ birthday: '1899-12-31' }, 'birthday'],
+      [{ birthday: '2999-01-01' }, 'birthday'],
+      [{ city: '' }, 'city'],
+    ] as const) {
+      const result = CustomerUpdateSchema.safeParse(body);
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.path[0]).toBe(field);
+    }
+  });
+
+  it('takes null to clear and the archive both ways', () => {
+    expect(
+      CustomerUpdateSchema.parse({
+        name: null,
+        instagram: null,
+        email: ' A@B.KG ',
+        birthday: '1990-05-01',
+        archived: true,
+      }),
+    ).toEqual({
+      name: null,
+      instagram: null,
+      email: 'a@b.kg',
+      birthday: '1990-05-01',
+      archived: true,
+    });
   });
 });

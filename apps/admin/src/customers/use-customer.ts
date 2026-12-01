@@ -1,9 +1,10 @@
-import type { CustomerCreateInput, CustomerUpdate, DealNoteCreate } from '@amin/contracts';
+import type { CustomerCreateInput, CustomerUpdateInput, DealNoteCreate } from '@amin/contracts';
 import { useDebouncedValue } from '@mantine/hooks';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   addCustomerNote,
   createCustomer,
+  editNote,
   type CustomerFilters,
   getCustomer,
   listCustomers,
@@ -24,7 +25,7 @@ export function useCustomer(id: string) {
 export function useUpdateCustomer(id: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (change: CustomerUpdate) => updateCustomer(id, change),
+    mutationFn: (change: CustomerUpdateInput) => updateCustomer(id, change),
     onSuccess: (card) => client.setQueryData(customerCardKey(id), card),
   });
 }
@@ -33,6 +34,15 @@ export function useAddCustomerNote(id: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: DealNoteCreate) => addCustomerNote(id, body),
+    onSuccess: () => client.invalidateQueries({ queryKey: customerCardKey(id) }),
+  });
+}
+
+/** A new text of a note of the customer (stage 10, part 46). */
+export function useEditCustomerNote(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ noteId, text }: { noteId: string; text: string }) => editNote(noteId, { text }),
     onSuccess: () => client.invalidateQueries({ queryKey: customerCardKey(id) }),
   });
 }

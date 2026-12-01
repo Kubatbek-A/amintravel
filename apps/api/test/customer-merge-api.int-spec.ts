@@ -258,6 +258,7 @@ describe('the merge of two customers', () => {
       );
       expect(rows).toEqual([
         { tbl: 'conversations', col: 'customer_id' },
+        { tbl: 'customer_changes', col: 'customer_id' },
         { tbl: 'customer_identities', col: 'customer_id' },
         { tbl: 'customer_notes', col: 'customer_id' },
         { tbl: 'customer_tags', col: 'customer_id' },

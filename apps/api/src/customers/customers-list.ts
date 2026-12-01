@@ -5,7 +5,7 @@ import {
   type CustomersResponse,
 } from '@amin/contracts';
 import { Injectable } from '@nestjs/common';
-import { and, desc, eq, isNull, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
 import { avatarUrlOf } from '../conversations/conversations-reader.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
 import type { Db } from '../db/client.js';
@@ -38,7 +38,7 @@ export function customerListSearch(q: string): SQL {
   const digits = q.replace(/[\s()+.-]/g, '');
   if (/^\d+$/.test(digits)) {
     const pattern = contains(digits);
-    return sql`(${customers.phone} like ${pattern} or exists (select 1 from customer_identities i where i.customer_id = ${customers.id} and i.kind = 'phone' and i.external_id like ${pattern}))`;
+    return sql`(${customers.phone} like ${pattern} or array_to_string(${customers.extraPhones}, ',') like ${pattern} or exists (select 1 from customer_identities i where i.customer_id = ${customers.id} and i.kind = 'phone' and i.external_id like ${pattern}))`;
   }
   const pattern = contains(q.replace(/^@/, ''));
   return sql`(${customers.name} ilike ${pattern} or ${customers.manualName} ilike ${pattern} or ${customers.contactName} ilike ${pattern} or ${customers.whatsappName} ilike ${pattern} or ${customers.instagram} ilike ${pattern} or exists (select 1 from customer_identities i where i.customer_id = ${customers.id} and i.kind = 'instagram_username' and i.external_id ilike ${pattern}) or exists (select 1 from customer_tags t where t.customer_id = ${customers.id} and t.tag ilike ${pattern}))`;
@@ -59,6 +59,7 @@ export class CustomersList {
         this.db,
         and(
           isNull(customers.erasedAt),
+          query.archived === 'yes' ? isNotNull(customers.archivedAt) : isNull(customers.archivedAt),
           query.q === undefined ? undefined : customerListSearch(query.q),
           query.source === undefined ? undefined : eq(customers.source, query.source),
           query.tag === undefined
@@ -119,6 +120,7 @@ function rowsOf(db: Db, where: SQL | undefined, limit: number) {
       dealStage: deals.stage,
       managerId: managers.id,
       managerName: managers.name,
+      archivedAt: customers.archivedAt,
       createdAt: customers.createdAt,
     })
     .from(customers)
@@ -159,6 +161,7 @@ function itemOf(row: Row): CustomerListItem {
                 ? null
                 : { id: row.managerId, name: row.managerName },
           },
+    archivedAt: row.archivedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
   };
 }

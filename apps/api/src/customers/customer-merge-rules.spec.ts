@@ -32,6 +32,12 @@ const profile = (overrides: Partial<MergeProfile> = {}): MergeProfile => ({
   source: null,
   sourceNote: null,
   aiOff: false,
+  instagram: null,
+  extraPhones: [],
+  email: null,
+  birthday: null,
+  city: null,
+  archivedAt: null,
   ...overrides,
 });
 
@@ -229,5 +235,65 @@ describe('the note of what did not move', () => {
     );
     expect(text).not.toBeNull();
     expect(text!.length).toBeLessThanOrEqual(2_000);
+  });
+});
+
+/** The profile a manager writes (stage 10, part 46). */
+describe('the profile of the record that stays', () => {
+  it('keeps its own Instagram, e-mail, birthday and city, and fills the rest from the other', () => {
+    const merged = mergedCustomerValues(
+      profile({ instagram: 'mine', email: null, birthday: '1990-05-01', city: null }),
+      profile({ instagram: 'theirs', email: 'a@b.kg', birthday: '1991-01-01', city: 'Ош' }),
+    );
+    expect(merged).toMatchObject({
+      instagram: 'mine',
+      email: 'a@b.kg',
+      birthday: '1990-05-01',
+      city: 'Ош',
+    });
+  });
+
+  it('keeps every number of both, the main one of the record first and once', () => {
+    expect(
+      mergedCustomerValues(
+        profile({ phone: '996555000001', extraPhones: ['996555000002'] }),
+        profile({ phone: '996555000001', extraPhones: ['996555000003', '996555000002'] }),
+      ).extraPhones,
+    ).toEqual(['996555000002', '996555000003']);
+    expect(
+      mergedCustomerValues(
+        profile(),
+        profile({ phone: '996555000009', extraPhones: ['996555000008'] }),
+      ).extraPhones,
+    ).toEqual(['996555000008']);
+  });
+
+  it('stays in the archive only when both records were there', () => {
+    const at = new Date('2026-12-01T08:00:00Z');
+    expect(
+      mergedCustomerValues(profile({ archivedAt: at }), profile({ archivedAt: at })).archivedAt,
+    ).toEqual(at);
+    expect(mergedCustomerValues(profile({ archivedAt: at }), profile()).archivedAt).toBeNull();
+    expect(mergedCustomerValues(profile(), profile({ archivedAt: at })).archivedAt).toBeNull();
+  });
+
+  it('names the other Instagram, e-mail, birthday and city the record did not take', () => {
+    const survivor = profile({
+      instagram: 'mine',
+      email: 'me@x.kg',
+      birthday: '1990-05-01',
+      city: 'Бишкек',
+    });
+    const other = profile({
+      instagram: 'theirs',
+      email: 'they@x.kg',
+      birthday: '1991-01-01',
+      city: 'Ош',
+    });
+    const text = mergeNoteText(survivor, other, mergedCustomerValues(survivor, other));
+    expect(text).toContain('Instagram — theirs');
+    expect(text).toContain('почта — they@x.kg');
+    expect(text).toContain('день рождения — 1991-01-01');
+    expect(text).toContain('город — Ош');
   });
 });

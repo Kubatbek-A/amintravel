@@ -4,7 +4,17 @@ import {
   type CustomerListItem,
   formatPhoneNumber,
 } from '@amin/contracts';
-import { Alert, Anchor, Badge, Button, Group, NativeSelect, Text, TextInput } from '@mantine/core';
+import {
+  Alert,
+  Anchor,
+  Badge,
+  Button,
+  Group,
+  NativeSelect,
+  Switch,
+  Text,
+  TextInput,
+} from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconPlus, IconSearch } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
@@ -35,6 +45,7 @@ function filtersOf(params: URLSearchParams): CustomerFilters {
     tag: text('tag')?.toLowerCase(),
     manager: text('manager'),
     openDeal: CUSTOMER_OPEN_DEAL_FILTERS.find((value) => value === params.get('openDeal')),
+    archived: params.get('archived') === 'yes' ? 'yes' : undefined,
   };
 }
 
@@ -225,6 +236,12 @@ export function CustomersPage() {
           ]}
           onChange={(event) => write('openDeal', event.currentTarget.value)}
         />
+        <Switch
+          label={t('customers.archived')}
+          checked={filters.archived === 'yes'}
+          onChange={(event) => write('archived', event.currentTarget.checked ? 'yes' : undefined)}
+          mb={6}
+        />
         {narrowed && (
           <Button
             variant="subtle"
@@ -240,7 +257,13 @@ export function CustomersPage() {
       <ListState
         query={customers}
         empty={rows.length === 0}
-        emptyTitle={t(narrowed ? 'customers.emptyFiltered' : 'customers.empty')}
+        emptyTitle={t(
+          filters.archived === 'yes'
+            ? 'customers.emptyArchive'
+            : narrowed
+              ? 'customers.emptyFiltered'
+              : 'customers.empty',
+        )}
         emptyText={narrowed ? undefined : t('customers.emptyHint')}
       >
         <DataTable

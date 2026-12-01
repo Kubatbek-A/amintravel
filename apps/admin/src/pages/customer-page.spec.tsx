@@ -12,7 +12,6 @@ import {
 } from '../test/conversations.js';
 import {
   CUSTOMER,
-  customerCalls,
   customerCard,
   customerDeal,
   customerRoute,
@@ -51,9 +50,10 @@ describe('the card of a customer', () => {
     const { user } = renderAt(page);
 
     expect(await screen.findByRole('heading', { name: 'Айгуль' })).toBeInTheDocument();
-    expect(screen.getByText(formatPhoneNumber('996555123456'))).toBeInTheDocument();
+    // Under the name, and in the list of the numbers.
+    expect(screen.getAllByText(formatPhoneNumber('996555123456'))).toHaveLength(2);
     expect(screen.getByRole('combobox', { name: 'Источник' })).toHaveValue('ad');
-    expect(screen.getByRole('textbox', { name: 'Уточнение' })).toHaveValue('Реклама весной');
+    expect(screen.getByText('Реклама весной')).toBeInTheDocument();
     expect(screen.getByText('vip')).toBeInTheDocument();
     // The conversations, the deals and the notes are tabs; the conversations open first.
     expect(screen.getByRole('link', { name: 'WhatsApp' })).toHaveAttribute(
@@ -108,7 +108,7 @@ describe('the card of a customer', () => {
     expect(screen.getByText(/Длинноеимя/).style.overflowWrap).toBe('anywhere');
   });
 
-  it('saves only what changed and shows the answer', async () => {
+  it('saves the source at once when it is chosen, and shows the answer', async () => {
     const api = signedIn(STAFF);
     withCustomer(api);
     api.on('PATCH', customerRoute, {
@@ -118,19 +118,17 @@ describe('the card of a customer', () => {
     const { user } = renderAt(page);
 
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Источник' }), 'Реклама');
-    await user.click(screen.getByRole('button', { name: 'Сохранить' }));
 
     await waitFor(() =>
       expect(api.calls().find((call) => call.route === `PATCH /api${customerRoute}`)?.body).toEqual(
-        {
-          source: 'ad',
-        },
+        { source: 'ad' },
       ),
     );
     expect(await screen.findByText('vip')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Сохранить' })).not.toBeInTheDocument();
   });
 
-  it('adds a tag in lower case and sends the whole list', async () => {
+  it('adds a tag in lower case and saves the whole list at once', async () => {
     const api = signedIn(STAFF);
     withCustomer(api, customerCard({ tags: ['vip'] }));
     api.on('PATCH', customerRoute, {
@@ -140,13 +138,10 @@ describe('the card of a customer', () => {
     const { user } = renderAt(page);
 
     await user.type(await tagsInput(), 'МОРЕ{Enter}');
-    await user.click(screen.getByRole('button', { name: 'Сохранить' }));
 
     await waitFor(() =>
       expect(api.calls().find((call) => call.route === `PATCH /api${customerRoute}`)?.body).toEqual(
-        {
-          tags: ['vip', 'море'],
-        },
+        { tags: ['vip', 'море'] },
       ),
     );
   });
@@ -162,21 +157,159 @@ describe('the card of a customer', () => {
     expect(screen.queryByText('лишняя')).not.toBeInTheDocument();
   });
 
-  it('says so when a colleague took the tags over the limit, and does not save', async () => {
+  it('changes a field in place: Enter saves, the answer is shown (stage 10, part 46)', async () => {
     const api = signedIn(STAFF);
-    const tags = Array.from({ length: CUSTOMER_TAGS_MAX + 1 }, (_, i) => `tag-${i}`);
-    withCustomer(api, customerCard({ tags }));
+    withCustomer(api);
+    api.on('PATCH', customerRoute, { status: 200, body: customerCard({ city: 'Бишкек' }) });
     const { user } = renderAt(page);
 
-    await user.selectOptions(await screen.findByRole('combobox', { name: 'Источник' }), 'Реклама');
+    await user.click(await screen.findByRole('button', { name: 'Изменить: Город' }));
+    await user.type(screen.getByRole('textbox', { name: 'Город' }), 'Бишкек{Enter}');
+
+    await waitFor(() =>
+      expect(api.calls().find((call) => call.route === `PATCH /api${customerRoute}`)?.body).toEqual(
+        { city: 'Бишкек' },
+      ),
+    );
+    expect(await screen.findByRole('button', { name: 'Изменить: Город' })).toHaveTextContent(
+      'Бишкек',
+    );
+  });
+
+  it('shows what the server refused under the field and keeps it open', async () => {
+    const api = signedIn(STAFF);
+    withCustomer(api);
+    api.on('PATCH', customerRoute, {
+      status: 400,
+      body: {
+        statusCode: 400,
+        code: 'VALIDATION_FAILED',
+        message: 'Request validation failed',
+        issues: [{ path: ['email'], code: 'invalid_format', message: 'Not an e-mail' }],
+      },
+    });
+    const { user } = renderAt(page);
+
+    await user.click(await screen.findByRole('button', { name: 'Изменить: Почта' }));
+    await user.type(screen.getByRole('textbox', { name: 'Почта' }), 'aigul@mail{Enter}');
+
+    expect(await screen.findByText('Адрес почты вида name@mail.kg')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Почта' })).toHaveValue('aigul@mail');
+  });
+
+  it('checks an Instagram username before asking the server', async () => {
+    const api = signedIn(STAFF);
+    withCustomer(api);
+    const { user } = renderAt(page);
+
+    await user.click(await screen.findByRole('button', { name: 'Изменить: Instagram' }));
+    await user.type(screen.getByRole('textbox', { name: 'Instagram' }), 'не ник{Enter}');
 
     expect(
-      screen.getByText('Меток больше 20: коллега добавил свои. Уберите лишние, чтобы сохранить.'),
+      screen.getByText('Имя пользователя Instagram: латинские буквы, цифры, точка и _'),
     ).toBeInTheDocument();
-    const save = screen.getByRole('button', { name: 'Сохранить' });
-    expect(save).toBeDisabled();
-    await user.click(save);
-    expect(api.calls().filter((call) => call.route === `PATCH /api${customerRoute}`)).toEqual([]);
+    expect(api.calls().some((call) => call.route === `PATCH /api${customerRoute}`)).toBe(false);
+  });
+
+  it('adds a number, makes it the main one and takes one away, each saved at once', async () => {
+    const api = signedIn(STAFF);
+    withCustomer(api);
+    api.on('PATCH', customerRoute, (init) => {
+      const body = JSON.parse(init.body as string) as { phones: string[] };
+      return { status: 200, body: customerCard({ phones: body.phones }) };
+    });
+    const { user } = renderAt(page);
+
+    await user.click(await screen.findByRole('button', { name: 'Добавить номер' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Новый номер' }),
+      '+7 701 000 00 00{Enter}',
+    );
+    await waitFor(() =>
+      expect(api.calls().at(-1)?.body).toEqual({ phones: ['996555123456', '77010000000'] }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Сделать основным +77010000000' }));
+    await waitFor(() =>
+      expect(api.calls().at(-1)?.body).toEqual({ phones: ['77010000000', '996555123456'] }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Убрать номер +996555123456' }));
+    await waitFor(() => expect(api.calls().at(-1)?.body).toEqual({ phones: ['77010000000'] }));
+  });
+
+  it('says so when another customer has the number', async () => {
+    const api = signedIn(STAFF);
+    withCustomer(api);
+    api.on('PATCH', customerRoute, {
+      status: 409,
+      body: { statusCode: 409, code: CustomerErrorCode.contactTaken, message: 'taken' },
+    });
+    const { user } = renderAt(page);
+
+    await user.click(await screen.findByRole('button', { name: 'Добавить номер' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Новый номер' }),
+      '+996 700 11 22 33{Enter}',
+    );
+
+    expect(await screen.findByText(/Этот номер уже записан у другого клиента/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Найти клиента с этим номером' })).toHaveAttribute(
+      'href',
+      `/customers?q=${encodeURIComponent('+996 700 11 22 33')}`,
+    );
+  });
+
+  it('puts the customer into the archive and brings them back', async () => {
+    const api = signedIn(STAFF);
+    withCustomer(api);
+    api.on('PATCH', customerRoute, (init) => {
+      const archived = (JSON.parse(init.body as string) as { archived: boolean }).archived;
+      return { status: 200, body: customerCard({ archivedAt: archived ? AT : null }) };
+    });
+    const { user } = renderAt(page);
+
+    await user.click(await screen.findByRole('button', { name: 'В архив' }));
+    expect(await screen.findByText(/Клиент в архиве с/)).toBeInTheDocument();
+    expect(api.calls().at(-1)?.body).toEqual({ archived: true });
+    await user.click(screen.getByRole('button', { name: 'Вернуть из архива' }));
+    await waitFor(() => expect(screen.queryByText(/Клиент в архиве с/)).not.toBeInTheDocument());
+    expect(api.calls().at(-1)?.body).toEqual({ archived: false });
+  });
+
+  it('shows the history: who, when, what was and what is', async () => {
+    const api = signedIn(STAFF);
+    withCustomer(
+      api,
+      customerCard({
+        changes: [
+          {
+            id: NOTE,
+            at: AT,
+            manager: { id: STAFF.id, name: 'Анна' },
+            field: 'phones',
+            before: '996555123456',
+            after: '996555123456, 77010000000',
+          },
+          {
+            id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7c02',
+            at: AT,
+            manager: null,
+            field: 'source',
+            before: null,
+            after: 'call',
+          },
+        ],
+      }),
+    );
+    const { user } = renderAt(page);
+
+    await user.click(await screen.findByRole('tab', { name: 'История · 2' }));
+    const panel = screen.getByRole('tabpanel');
+    expect(within(panel).getByText('Телефоны')).toBeInTheDocument();
+    expect(within(panel).getByText('было: +996555123456')).toBeInTheDocument();
+    expect(within(panel).getByText('стало: +996555123456, +77010000000')).toBeInTheDocument();
+    expect(within(panel).getByText('стало: Звонок')).toBeInTheDocument();
+    expect(within(panel).getByText('было: пусто')).toBeInTheDocument();
+    expect(within(panel).getByText(/^Система,/)).toBeInTheDocument();
   });
 
   it('asks for the suggestions of tags only while typing', async () => {
@@ -215,6 +348,31 @@ describe('the card of a customer', () => {
     await user.click(screen.getByRole('button', { name: 'Удалить заметку' }));
     await waitFor(() =>
       expect(api.calls().some((call) => call.route === `DELETE /api/notes/${NOTE}`)).toBe(true),
+    );
+  });
+
+  it('changes the text of a note in place (stage 10, part 46)', async () => {
+    const api = signedIn(STAFF);
+    withCustomer(api, customerCard({ notes: [NOTE_VIEW] }));
+    api.on('PATCH', `/notes/${NOTE}`, {
+      status: 200,
+      body: { ...NOTE_VIEW, text: 'Перезвонить в пятницу' },
+    });
+    const { user } = renderAt(`${page}?ctab=notes`);
+
+    await user.click(await screen.findByRole('button', { name: 'Изменить заметку' }));
+    const field = screen.getByRole('textbox', { name: 'Изменить заметку' });
+    await user.clear(field);
+    await user.type(field, 'Перезвонить в пятницу');
+    await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+    await waitFor(() =>
+      expect(api.calls().find((call) => call.route === `PATCH /api/notes/${NOTE}`)?.body).toEqual({
+        text: 'Перезвонить в пятницу',
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('textbox', { name: 'Изменить заметку' })).not.toBeInTheDocument(),
     );
   });
 
@@ -268,22 +426,28 @@ describe('the card of a customer', () => {
     expect(screen.getByText('Источник: Реклама')).toBeInTheDocument();
     expect(screen.queryByLabelText('Метки', { selector: 'input' })).not.toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Новая заметка' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Изменить имя' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Изменить: Имя' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'В архив' })).not.toBeInTheDocument();
   });
 
-  it('reads the card again after the name is changed', async () => {
+  it('gives the customer a name in place', async () => {
     const api = signedIn(STAFF);
     withCustomer(api);
-    api.on('PUT', `${customerRoute}/name`, { status: 200, body: { manualName: 'Гуля' } });
+    api.on('PATCH', customerRoute, {
+      status: 200,
+      body: customerCard({ customer: customer({ manualName: 'Гуля' }) }),
+    });
     const { user } = renderAt(page);
-    await user.click(await screen.findByRole('button', { name: 'Изменить имя' }));
-    const reads = customerCalls(api).length;
 
-    await user.type(screen.getByRole('textbox', { name: 'Имя клиента' }), 'Гуля');
-    // The name's form comes first on the page, before the one of the source.
-    await user.click(screen.getAllByRole('button', { name: 'Сохранить' })[0]!);
+    await user.click(await screen.findByRole('button', { name: 'Изменить: Имя' }));
+    await user.type(screen.getByRole('textbox', { name: 'Имя' }), 'Гуля{Enter}');
 
-    await waitFor(() => expect(customerCalls(api).length).toBeGreaterThan(reads));
+    await waitFor(() =>
+      expect(api.calls().find((call) => call.route === `PATCH /api${customerRoute}`)?.body).toEqual(
+        { name: 'Гуля' },
+      ),
+    );
+    expect(await screen.findByRole('heading', { name: 'Гуля' })).toBeInTheDocument();
   });
 
   it('says so when there is no such customer, and offers to try again otherwise', async () => {

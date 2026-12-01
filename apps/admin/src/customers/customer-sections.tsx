@@ -5,7 +5,7 @@ import { amountText, NOTHING, STAGE_COLOR, tripDates } from '../deals/deal-text.
 import { useDealsTranslation } from '../deals/deals-i18n.js';
 import { NotesBlock } from '../deals/notes-block.js';
 import { formatDateTime } from '../format.js';
-import { useAddCustomerNote, useDeleteCustomerNote } from './use-customer.js';
+import { useAddCustomerNote, useDeleteCustomerNote, useEditCustomerNote } from './use-customer.js';
 
 /** Every conversation of the customer, each a link to its page. */
 export function CustomerConversations({ card }: { card: CustomerCard }) {
@@ -92,5 +92,6 @@ export function CustomerDeals({ card }: { card: CustomerCard }) {
 export function CustomerNotes({ card }: { card: CustomerCard }) {
   const add = useAddCustomerNote(card.customer.id);
   const remove = useDeleteCustomerNote(card.customer.id);
-  return <NotesBlock notes={card.notes} add={add} remove={remove} />;
+  const edit = useEditCustomerNote(card.customer.id);
+  return <NotesBlock notes={card.notes} add={add} remove={remove} edit={edit} />;
 }

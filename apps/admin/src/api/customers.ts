@@ -15,7 +15,8 @@ import {
   type CustomerMergeRequest,
   type CustomerMergeResponse,
   CustomerMergeResponseSchema,
-  type CustomerUpdate,
+  type CustomerUpdateInput,
+  type NoteUpdate,
   type DealNoteCreate,
   type DealNoteView,
   DealNoteViewSchema,
@@ -31,6 +32,7 @@ export interface CustomerFilters {
   tag?: string;
   manager?: string;
   openDeal?: string;
+  archived?: string;
 }
 
 /** A page of the list, the latest contact first; `before` — the cursor of the page before. */
@@ -65,7 +67,7 @@ export function getCustomer(id: string, signal?: AbortSignal): Promise<CustomerC
 }
 
 /** Answers with the card as it is after the change. */
-export function updateCustomer(id: string, change: CustomerUpdate): Promise<CustomerCard> {
+export function updateCustomer(id: string, change: CustomerUpdateInput): Promise<CustomerCard> {
   return apiRequest(customerPath(id), {
     method: 'PATCH',
     body: change,
@@ -122,5 +124,14 @@ export function suggestTags(prefix: string, signal?: AbortSignal): Promise<CrmTa
   return apiRequest(`/crm/tags?prefix=${encodeURIComponent(prefix)}`, {
     schema: CrmTagsResponseSchema,
     signal,
+  });
+}
+
+/** A new text of a note; answers with the note. */
+export function editNote(noteId: string, body: NoteUpdate): Promise<DealNoteView> {
+  return apiRequest(`/notes/${encodeURIComponent(noteId)}`, {
+    method: 'PATCH',
+    body,
+    schema: DealNoteViewSchema,
   });
 }
