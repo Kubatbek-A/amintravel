@@ -575,6 +575,13 @@
       "when": 1796050000000,
       "tag": "0081_sales_extras",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1796100000000,
+      "tag": "0082_sales_inputs",
+      "breakpoints": true
     }
   ]
 }
