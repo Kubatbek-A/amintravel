@@ -1178,6 +1178,33 @@ describe('the tool get_search_options', () => {
   });
 });
 
+describe('the steps of the model before a search (stage 10, part 49)', () => {
+  it('tells the model not to call get_search_options before search_tours: the search checks the names itself', () => {
+    const tools = toolsWith({
+      departures: [],
+      countries: [],
+      resorts: [],
+      meals: [],
+      stars: [],
+      suppliers: [],
+      unavailable: null,
+    });
+    const description =
+      tools.definitions.find((one) => one.name === 'get_search_options')?.description ?? '';
+
+    expect(description).toMatch(/^Справочник каталога поставщика/u);
+    for (const words of [
+      'Перед search_tours не вызывай: названия search_tours сверяет сам',
+      'unknown_name без подходящего варианта',
+      'откуда или куда можно полететь',
+      'country_not_sold_from',
+      'season_notes',
+    ]) {
+      expect([words, description.includes(words)]).toEqual([words, true]);
+    }
+  });
+});
+
 describe('the country of get_search_options not sold from the city (stage 10, part 49)', () => {
   const context = { conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12' };
   /** The catalog: Thailand is sold from Almaty only, Hainan is a place of China, Turkey from Bishkek. */
