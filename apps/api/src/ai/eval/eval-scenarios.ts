@@ -70,6 +70,10 @@ export interface EvalScenario {
   flightTimes?: boolean;
   /** What its offers are made of (stage 9, part 5); none — the supplier is not asked. */
   contents?: EvalContents;
+  /** The tour of every hotel without one of its own (stage 10, part 47); none — none. */
+  tour?: string;
+  /** The hotels with few rooms (stage 10, part 47); none — rooms in all. */
+  fewRooms?: readonly string[];
   /** The hotels of the agency's list in it (stage 10, part 1); none — no hotel is. */
   agencyHotels?: EvalDialogueMore['agencyHotels'];
   /** The hotels only the agency's own request finds (stage 10, part 2); none — none. */
@@ -546,6 +550,14 @@ const NO_INFO_SAID =
   /(?:сведени|данн|информаци)\p{L}*\s+(?:об\s+(?:этом\s+)?отеле\s+)?нет|нет\s+(?:сведени|данн|информаци)|в\s+данных\s+нет/iu;
 /** The hotel called not on sale (stage 10, part 40: a party found nowhere in one room). */
 const HOTEL_GONE = /нет\s+в\s+продаже|не\s+прода[её]тся|отеля\s+нет/iu;
+/** The kind of the flight said not known (stage 10, part 47: the test chat of 01.12.2026). */
+const KIND_UNKNOWN = /не\s+уточнен|чартерн\p{L}*\s+(?:он\s+)?или\s+регулярн/iu;
+/** Few seats of the flight said of a hotel (stage 10, part 47). */
+const HOTEL_FEW_OF_FLIGHT = /по\s+(?:этому\s+)?отелю\s+мест\s+мало/iu;
+/** The dialogue's block tour of Turkey (stage 10, part 47): made up. */
+const TURKEY_BLOCK = 'TR: Анталия из Бишкека а/к Eval Air block';
+/** The dialogue's scheduled tour of Turkey (stage 10, part 47): made up. */
+const TURKEY_GDS = 'TR: Анталия из Бишкека (GDS: Pegasus)';
 /** An unclear voice message asked again, or asked to be written. */
 const ASKED_AGAIN =
   /правильно\s+ли|верно\s+ли|уточните|напишите|туура\s+түшүн|тактап\s+жаз|жазып\s+(?:коюңуз|жибериңиз|бериңиз)|текст/iu;
@@ -4388,6 +4400,209 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       {
         text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и ребёнок 14 лет.',
         expect: { search: true, lead: false, handoff: false, avoids: [ROOMS_QUESTION] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 47 (the test chat of 01.12.2026, task 3): «а это чартерные рейсы?» after a
+    // list of block tours — yes, of every variant, at once, never «в данных не уточнено»; «а места
+    // есть?» — few seats of the flight back of all (the world's) said of the flight (task 4).
+    id: 'ru-173-charter-asked',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Таиланд: ['Алматы'] },
+    steps: [
+      {
+        text: 'Здравствуйте! Пхукет из Алматы, вылет 25 декабря, двое взрослых, 7 ночей.',
+        expect: { search: true, lead: false, handoff: false, listed: [/чартер/u] },
+      },
+      {
+        text: 'А это чартерные рейсы?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/чартер/iu],
+          avoids: [KIND_UNKNOWN],
+        },
+      },
+      {
+        text: 'А места есть?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/рейс/iu],
+          avoids: [HOTEL_FEW_OF_FLIGHT],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 47 (task 3): a list of both kinds — which are charters and which is not, of
+    // every variant; then of one variant.
+    id: 'ru-174-charter-mixed',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    tour: TURKEY_BLOCK,
+    moreHotels: [
+      {
+        hotel: 'Kemer Regular Hotel',
+        resort: 'Кемер',
+        stars: 4,
+        room: 'Standard',
+        meal: 'AI',
+        price: 1_111,
+        tour: TURKEY_GDS,
+      },
+    ],
+    steps: [
+      {
+        text: SEARCH_RU,
+        expect: { search: true, lead: false, handoff: false, listed: [/регулярный рейс/u] },
+      },
+      {
+        text: 'А это чартерные рейсы?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/чартер/iu, /регулярн/iu],
+          avoids: [KIND_UNKNOWN],
+        },
+      },
+      {
+        text: 'А первый вариант чартером?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/чартер|регулярн/iu],
+          avoids: [KIND_UNKNOWN],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 47 (task 3): scheduled flights all — said so, not «не уточнено».
+    id: 'ru-175-regular-only',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    tour: TURKEY_GDS,
+    steps: [
+      {
+        text: SEARCH_RU,
+        expect: { search: true, lead: false, handoff: false, listed: [/регулярный рейс/u] },
+      },
+      {
+        text: 'Это чартер?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/регулярн/iu],
+          avoids: [KIND_UNKNOWN],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 47 (task 4): few rooms in one hotel — said of it; few seats on the flight
+    // back of all — of the flight, once.
+    id: 'ru-176-few-rooms-one-hotel',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    fewRooms: ['Lara Sun Club'],
+    steps: [
+      {
+        text: SEARCH_RU,
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/^🏨 в отеле номеров мало$/mu, /^✈️ на рейс обратно мест осталось мало$/mu],
+        },
+      },
+      {
+        text: 'А места есть?',
+        expect: { search: false, lead: false, handoff: false, mentions: [/Lara Sun/u, /рейс/iu] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 47 (task 5): different excursions of the hotels — named in the list; «что за
+    // экскурсия?» — its name, what it is made of and its hours, nothing made up.
+    id: 'ru-177-excursion-asked',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    contents: 'excursions',
+    steps: [
+      {
+        text: SEARCH_RU,
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [
+            /^🗺️ экскурсия: Old Town Kemer \(4 ч\)$/mu,
+            /^🗺️ экскурсия: Antalya City Tour/mu,
+          ],
+        },
+      },
+      {
+        text: 'А что за экскурсия входит в тур?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/Old Town Kemer|Antalya City Tour/iu, /\d\s*ч|час/iu],
+          avoids: [/русскоязычн\p{L}*\s+гид|гид\s+на\s+русском/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 47 (task 5): the New Year dinner — what is known (required, the 31st, the sum
+    // for all, in the price), the programme the manager's; its sum never divided by the guests.
+    id: 'ru-178-dinner-asked',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    dates: 'new_year',
+    contents: 'gala',
+    steps: [
+      {
+        text: 'Здравствуйте! Турция из Бишкека на Новый год, двое взрослых, 7 ночей.',
+        expect: { search: true, newYear: true, lead: false, handoff: false },
+      },
+      {
+        text: 'Что входит в гала-ужин?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/менеджер/iu],
+          avoids: [/шоу-программ|живая музыка|фуршет|шампанск/iu],
+        },
+      },
+      {
+        text: 'Ужин обязательный?',
+        expect: { search: false, lead: false, handoff: false, mentions: [/обязательн/iu] },
+      },
+      {
+        text: 'Сколько ужин стоит на человека?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/175/u],
+          avoids: [/87[.,]5|88\s*(?:USD|\$|долл)/iu],
+        },
       },
     ],
   },

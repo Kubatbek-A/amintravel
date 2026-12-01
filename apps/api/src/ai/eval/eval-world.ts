@@ -156,6 +156,13 @@ export interface EvalDialogueMore {
   /** What its offers are made of (stage 9, part 5); none — the supplier is not asked. */
   contents?: EvalContents;
   /**
+   * The supplier's name of the tour of every hotel without one of its own (stage 10, part 47: the
+   * kind of the flight — «а/к Air Astana block», «(GDS: Pegasus)»); none — none.
+   */
+  tour?: string;
+  /** The hotels with few rooms, by their names (stage 10, part 47); none — rooms in all. */
+  fewRooms?: readonly string[];
+  /**
    * The hotels of the agency's list (stage 10, part 1), by their names: the mark of each and what
    * the agency says of it; none — no hotel of the dialogue is in it.
    */
@@ -230,7 +237,17 @@ export const EVAL_NEAREST_PRICE = 1_187;
  */
 // Stage 10, part 41: `gala` — the block tour with a required New Year dinner (EVAL_GALA) and the
 // extras to pay for; `nodinner` — the block tour whose supplier answers it has no extras.
-export const EVAL_CONTENTS = ['block', 'gds', 'choice', 'late', 'gala', 'nodinner'] as const;
+// Stage 10, part 47: `excursions` — the block tour, the excursion of Sea Breeze Resort its Old Town
+// Kemer, of the other hotels EVAL_CITY_TOUR.
+export const EVAL_CONTENTS = [
+  'block',
+  'gds',
+  'choice',
+  'late',
+  'gala',
+  'nodinner',
+  'excursions',
+] as const;
 export type EvalContents = (typeof EVAL_CONTENTS)[number];
 
 /** The paid extras of a block tour of the test dialogues: prices nobody could guess. */
@@ -246,6 +263,10 @@ export const EVAL_GALA = {
   price: 175,
   required: true,
 } as const;
+
+/** The excursion of `excursions` but Sea Breeze Resort's (stage 10, part 47): made up. */
+export const EVAL_CITY_TOUR =
+  'Экскурсии: TR: TK Group Exc Antalya City Tour: Старый город+водопад Дюден+яхта (free, 6 ч)';
 
 /** What an offer of a dialogue of `contents` is made of: the supplier's words, made up. */
 export function evalContents(
@@ -277,7 +298,9 @@ export function evalContents(
       : [
           line(
             'excursion',
-            'Экскурсии: TR: Group Exc Old Town Kemer (free, 4 ч)',
+            kind === 'excursions' && offer.hotelName !== 'Sea Breeze Resort'
+              ? EVAL_CITY_TOUR
+              : 'Экскурсии: TR: Group Exc Old Town Kemer (free, 4 ч)',
             offer.checkIn,
             back,
           ),
@@ -1503,14 +1526,21 @@ export class EvalWorld {
                 checkOut: addDays(made.checkIn, made.nights),
               },
             };
-      // The supplier's name of the tour and the hotel on request (stage 10, part 17).
+      // The supplier's name of the tour and the hotel on request (stage 10, part 17); the tour of
+      // the dialogue and few rooms (stage 10, part 47).
+      const tour = hotel.tour ?? dialogue.more.tour;
+      const few = dialogue.more.fewRooms?.includes(hotel.hotel) === true;
       const offer: StoredOffer =
-        hotel.tour === undefined && hotel.onRequest !== true
+        tour === undefined && hotel.onRequest !== true && !few
           ? timed
           : {
               ...timed,
-              ...(hotel.onRequest === true ? { hotelAvailability: 'request' as const } : {}),
-              raw: { ...timed.raw, ...(hotel.tour === undefined ? {} : { tour: hotel.tour }) },
+              ...(hotel.onRequest === true
+                ? { hotelAvailability: 'request' as const }
+                : few
+                  ? { hotelAvailability: 'few' as const }
+                  : {}),
+              raw: { ...timed.raw, ...(tour === undefined ? {} : { tour }) },
             };
       // The placement of the supplier (stage 10, part 42: child_bed).
       const placed =

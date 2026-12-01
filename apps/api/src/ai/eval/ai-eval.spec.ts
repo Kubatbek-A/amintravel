@@ -1472,8 +1472,9 @@ describe('the test dialogues of the AI as written', () => {
     );
     // Stage 10, part 15: 122 dialogues — the limit is 130; part 18: 133 — the limit is 140; part
     // 26: 143 — the limit is 150; part 32a: 151 — the limit is 160; part 34c: 160 — the limit is 180;
-    // part 39: 181 — the limit is 200.
-    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(200);
+    // part 39: 181 — the limit is 200; part 47: 200 — the limit is 220 (a number of this test: a
+    // run takes up to 500, EvalRunRequest).
+    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(220);
     expect(EVAL_SCENARIOS.map((found) => found.id)).toEqual(
       expect.arrayContaining([
         'ru-132-airline-of-tour',
