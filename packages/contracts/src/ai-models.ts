@@ -4,8 +4,9 @@ import * as z from 'zod';
  * The models the AI may use (stage 4: OpenAI, the owner's decision of 2026-10-12), with their
  * prices and what a request to each may ask. The list is code, not a setting: a new model is a
  * release, after its prices and its features are read from OpenAI's own pages
- * (developers.openai.com/api/docs/pricing and /docs/models/<id>, checked 2026-10-12). The setting
- * `ai.model` picks one of these; `GET /api/models` shows them in the «AI» section.
+ * (developers.openai.com/api/docs/pricing, /api/docs/models and /api/docs/models/<id>; the five
+ * models below checked 2026-12-01, stage 10, part 48). The setting `ai.model` picks one of these;
+ * `GET /api/models` shows them in the «AI» section.
  */
 
 /** The values of `reasoning.effort` of the Responses API, from the least to the most. */
@@ -18,7 +19,7 @@ export interface AiModelPrices {
   readonly input: number;
   /** Input read from the cache of the prompt. */
   readonly cachedInput: number;
-  /** Input written to the cache of the prompt. */
+  /** Input written to the cache of the prompt (kept 30 minutes). */
   readonly cacheWrite: number;
   /** Output, the reasoning's included. */
   readonly output: number;
@@ -43,28 +44,47 @@ export interface AiModel {
   readonly maxOutputTokens: number;
 }
 
-/** Twice every price: what OpenAI charges for a request longer than the threshold. */
-const doubled = (prices: AiModelPrices): AiModelPrices => ({
+/**
+ * What OpenAI charges for a request of more input than the threshold, for all of it: the input and
+ * the cache, read and written, twice; the output one and a half times. The rule of the page of
+ * every model below and the table of long context of /pricing (checked 2026-12-01). Until stage
+ * 10, part 48 the output was doubled too; the costs `ai_runs` keep were counted when each run was
+ * made and stay as they were.
+ */
+const longContext = (prices: AiModelPrices): AiModelPrices => ({
   input: prices.input * 2,
   cachedInput: prices.cachedInput * 2,
   cacheWrite: prices.cacheWrite * 2,
-  output: prices.output * 2,
+  output: prices.output * 1.5,
 });
+
+/** Every value of `reasoning.effort`; the models of the Sol and Astra lines have no `none`. */
+const ALL_EFFORTS = AI_EFFORTS;
+const NO_NONE = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 
 const LUNA_PRICES: AiModelPrices = {
   input: 0.1,
   cachedInput: 0.01,
-  // Not on the model's page: 1.25 times the input, the rule of the guide to prompt caching for
-  // GPT-5.6 and later. Checked again before the live check of stage 4 (stage 4 plan, section 9).
+  // 1.25 times the input, the rule of the guide to prompt caching for GPT-5.6 and later; on the
+  // model's page and in /pricing since (checked 2026-12-01).
   cacheWrite: 0.125,
   output: 0.5,
 };
+const TERRA_PRICES: AiModelPrices = { input: 1, cachedInput: 0.05, cacheWrite: 1.25, output: 5 };
+/** gpt-6.1-sol and gpt-6.2-sol cost the same. */
 const SOL_PRICES: AiModelPrices = { input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 10 };
+const ASTRA_PRICES: AiModelPrices = { input: 8, cachedInput: 0.4, cacheWrite: 10, output: 40 };
 
 /**
- * Every model the AI may use, the default first. `gpt-6-luna` — the cheapest, for frequent narrow
- * tasks: the default (the owner's decision); `gpt-6.1-sol` — close to the large models, about 20
- * times dearer: only to compare on the test conversations (stage 4 plan, section 8).
+ * Every model the AI may use, the default first, then from the cheapest (stage 10, part 48; the
+ * prices, the window and the efforts from OpenAI's pages, checked 2026-12-01):
+ * - `gpt-6-luna` — the cheapest, for frequent narrow tasks: the default (the owner's decision);
+ * - `gpt-6.1-terra` — the middle step, 10 times Luna;
+ * - `gpt-6.1-sol` — 20 times Luna; kept, the runs of `ai_runs` name it;
+ * - `gpt-6.2-sol` — the newer Sol at the same price;
+ * - `gpt-6.2-astra` — the strongest, 80 times Luna: to compare once on the test conversations, not
+ *   for the bot.
+ * Which one the bot runs on is the owner's decision after a comparison on the test conversations.
  */
 export const AI_MODELS = [
   {
@@ -72,8 +92,19 @@ export const AI_MODELS = [
     name: 'GPT-6 Luna',
     prices: LUNA_PRICES,
     longContextTokens: 272_000,
-    longContextPrices: doubled(LUNA_PRICES),
-    efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+    longContextPrices: longContext(LUNA_PRICES),
+    efforts: ALL_EFFORTS,
+    defaultEffort: 'medium',
+    contextWindow: 1_050_000,
+    maxOutputTokens: 128_000,
+  },
+  {
+    id: 'gpt-6.1-terra',
+    name: 'GPT-6.1 Terra',
+    prices: TERRA_PRICES,
+    longContextTokens: 272_000,
+    longContextPrices: longContext(TERRA_PRICES),
+    efforts: ALL_EFFORTS,
     defaultEffort: 'medium',
     contextWindow: 1_050_000,
     maxOutputTokens: 128_000,
@@ -83,9 +114,36 @@ export const AI_MODELS = [
     name: 'GPT-6.1 Sol',
     prices: SOL_PRICES,
     longContextTokens: 272_000,
-    longContextPrices: doubled(SOL_PRICES),
+    longContextPrices: longContext(SOL_PRICES),
     // No `none`: this model always reasons.
-    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+    efforts: NO_NONE,
+    defaultEffort: 'medium',
+    contextWindow: 1_050_000,
+    maxOutputTokens: 128_000,
+  },
+  {
+    id: 'gpt-6.2-sol',
+    name: 'GPT-6.2 Sol',
+    prices: SOL_PRICES,
+    longContextTokens: 272_000,
+    longContextPrices: longContext(SOL_PRICES),
+    // The API refuses `none` (the model's page).
+    efforts: NO_NONE,
+    // Not on the model's page nor in the guide to reasoning: the default of `reasoning.effort` in
+    // the reference of the Responses API, `"medium"` (checked 2026-12-01).
+    defaultEffort: 'medium',
+    contextWindow: 1_050_000,
+    maxOutputTokens: 128_000,
+  },
+  {
+    id: 'gpt-6.2-astra',
+    name: 'GPT-6.2 Astra',
+    prices: ASTRA_PRICES,
+    longContextTokens: 272_000,
+    longContextPrices: longContext(ASTRA_PRICES),
+    // The API refuses `none` (the model's page).
+    efforts: NO_NONE,
+    // As gpt-6.2-sol's: the reference of the Responses API, not the model's page.
     defaultEffort: 'medium',
     contextWindow: 1_050_000,
     maxOutputTokens: 128_000,
@@ -104,8 +162,8 @@ export function aiModel(id: string): AiModel | undefined {
 
 /**
  * The effort a request to `model` asks for when the setting says `effort`: the same, when the model
- * takes it; otherwise the nearest larger one it takes (`gpt-6.1-sol` has no `none`: `low`); its own
- * default when it takes none of them.
+ * takes it; otherwise the nearest larger one it takes (the Sols and Astra have no `none`: `low`);
+ * its own default when it takes none of them.
  */
 export function effortFor(model: AiModel, effort: AiEffort): AiEffort {
   const from = AI_EFFORTS.indexOf(effort);

@@ -170,7 +170,10 @@ describe('the settings registry', () => {
     // The ranges reach the live suppliers: changing one is a decision, not an edit in passing.
     expect(Object.fromEntries(SETTING_KEYS.map((key) => [key, SETTINGS[key].input]))).toEqual({
       'ai.enabled': { kind: 'switch' },
-      'ai.model': { kind: 'choice', options: ['gpt-6-luna', 'gpt-6.1-sol'] },
+      'ai.model': {
+        kind: 'choice',
+        options: ['gpt-6-luna', 'gpt-6.1-terra', 'gpt-6.1-sol', 'gpt-6.2-sol', 'gpt-6.2-astra'],
+      },
       'ai.effort': {
         kind: 'choice',
         options: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],

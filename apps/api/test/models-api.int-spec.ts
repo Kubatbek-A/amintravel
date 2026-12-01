@@ -49,6 +49,18 @@ describe('GET /api/models', () => {
       prices: { input: 0.1, cachedInput: 0.01, cacheWrite: 0.125, output: 0.5 },
       defaultEffort: 'medium',
     });
-    expect(body.models[1]!.efforts).not.toContain('none');
+    // gpt-6.1-terra takes `none`; the Sols and Astra do not (stage 10, part 48).
+    expect(body.models.map((model) => model.efforts.includes('none'))).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+    ]);
+    expect(body.models.find((model) => model.id === 'gpt-6.2-sol')).toMatchObject({
+      prices: { input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 10 },
+      longContextPrices: { input: 4, cachedInput: 0.2, cacheWrite: 5, output: 15 },
+      defaultEffort: 'medium',
+    });
   });
 });
