@@ -1,13 +1,10 @@
 import {
   DealErrorCode,
   formatPhoneNumber,
-  LEAD_BOOKING_REF_MAX,
   LEAD_COMMENT_MAX,
-  LEAD_NOTE_MAX,
   LEAD_STATUSES,
   type LeadDetails,
   type LeadUpdate,
-  LeadUpdateSchema,
 } from '@amin/contracts';
 import {
   Alert,
@@ -23,7 +20,6 @@ import {
   Stack,
   Text,
   Textarea,
-  TextInput,
   Title,
   useMatches,
 } from '@mantine/core';
@@ -36,8 +32,9 @@ import { errorMessage } from '../api/error-message.js';
 import { DealLostDialog, type LostChoice } from '../deals/deal-lost-dialog.js';
 import { dealErrorMessage } from '../deals/deals-error.js';
 import { useDealsTranslation } from '../deals/deals-i18n.js';
-import { formatDateTime, formatDay, formatDecimal, parseDecimal } from '../format.js';
+import { formatDateTime, formatDay, formatDecimal } from '../format.js';
 import { priceLine, STATUS_COLOR } from '../leads/lead-text.js';
+import { LeadFieldsForm } from '../leads/lead-fields-form.js';
 import { useLead, useUpdateLead } from '../leads/use-leads.js';
 import { OfferDetailsModal } from '../search/offer-details.js';
 import { priceText } from '../search/search-text.js';
@@ -163,95 +160,6 @@ function StatusForm({ lead }: { lead: LeadDetails }) {
   );
 }
 
-/** The text of a field as typed: empty is "none". */
-const orNull = (text: string): string | null => (text.trim() === '' ? null : text.trim());
-
-/** The booking number at the supplier, the commission and the note; each written in the history. */
-function FieldsForm({ lead }: { lead: LeadDetails }) {
-  const { t } = useTranslation();
-  const update = useUpdateLead(lead.id);
-  const [bookingRef, setBookingRef] = useState(lead.supplierBookingRef ?? '');
-  const [commission, setCommission] = useState(
-    lead.commissionAmount === null ? '' : String(lead.commissionAmount).replace('.', ','),
-  );
-  const [note, setNote] = useState(lead.note ?? '');
-  const [invalid, setInvalid] = useState(false);
-  // What the form started from (see StatusForm): the fields another manager changed are not sent back.
-  const [base, setBase] = useState(() => ({
-    bookingRef: lead.supplierBookingRef,
-    commission: lead.commissionAmount,
-    note: lead.note,
-  }));
-
-  const amount = parseDecimal(commission);
-  const change: LeadUpdate = {
-    ...(orNull(bookingRef) === base.bookingRef ? {} : { supplierBookingRef: orNull(bookingRef) }),
-    ...((amount ?? null) === base.commission ? {} : { commissionAmount: amount ?? null }),
-    ...(orNull(note) === base.note ? {} : { note: orNull(note) }),
-  };
-  const empty = Object.keys(change).length === 0;
-
-  const onSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    if (empty) return;
-    const parsed = LeadUpdateSchema.safeParse(change);
-    if (!parsed.success) {
-      setInvalid(true);
-      return;
-    }
-    update.mutate(parsed.data, {
-      onSuccess: (saved) =>
-        setBase({
-          bookingRef: saved.supplierBookingRef,
-          commission: saved.commissionAmount,
-          note: saved.note,
-        }),
-    });
-  };
-
-  return (
-    <form onSubmit={onSubmit} noValidate>
-      <Stack gap="xs">
-        <Title order={4}>{t('leads.card.fieldsTitle')}</Title>
-        <TextInput
-          label={t('leads.card.bookingRef')}
-          maxLength={LEAD_BOOKING_REF_MAX}
-          value={bookingRef}
-          onChange={(event) => setBookingRef(event.currentTarget.value)}
-        />
-        <TextInput
-          label={t('leads.card.commission', { currency: lead.currency })}
-          description={t('leads.card.commissionHint')}
-          inputMode="decimal"
-          value={commission}
-          onChange={(event) => {
-            setCommission(event.currentTarget.value);
-            setInvalid(false);
-          }}
-          error={invalid ? t('leads.card.commissionInvalid') : undefined}
-        />
-        <Textarea
-          label={t('leads.card.note')}
-          rows={3}
-          maxLength={LEAD_NOTE_MAX}
-          value={note}
-          onChange={(event) => setNote(event.currentTarget.value)}
-        />
-        {update.error && (
-          <Alert color="red" role="alert">
-            {changeError(update.error, t)}
-          </Alert>
-        )}
-        <Group>
-          <Button type="submit" disabled={empty} loading={update.isPending}>
-            {t('leads.card.saveFields')}
-          </Button>
-        </Group>
-      </Stack>
-    </form>
-  );
-}
-
 /** The history of the lead, oldest first: who changed what, and their comments. */
 function History({ lead }: { lead: LeadDetails }) {
   const { t } = useTranslation();
@@ -344,29 +252,38 @@ export function LeadPage() {
           <Fact label={t('leads.card.assigned')}>
             {current.assignedManager?.name ?? t('leads.nobody')}
           </Fact>
-          <Fact label={t('leads.card.hotel')}>
-            {offer.category === null ? offer.hotel : `${offer.hotel} ${offer.category}`}
-          </Fact>
-          <Fact label={t('leads.card.resort')}>{offer.resort}</Fact>
-          <Fact label={t('leads.card.supplier')}>{offer.supplier}</Fact>
-          <Fact label={t('leads.card.dates')}>
-            {t('leads.card.datesValue', { date: formatDay(offer.checkIn), nights: offer.nights })}
-          </Fact>
-          <Fact label={t('leads.card.party')}>
-            {offer.childrenAges.length === 0
-              ? t('leads.card.adults', { adults: offer.adults })
-              : t('leads.card.adultsChildren', {
-                  adults: offer.adults,
-                  ages: offer.childrenAges.join(', '),
+          {offer !== null && (
+            <>
+              <Fact label={t('leads.card.offerHotel')}>
+                {offer.category === null ? offer.hotel : `${offer.hotel} ${offer.category}`}
+              </Fact>
+              <Fact label={t('leads.card.resort')}>{offer.resort}</Fact>
+              <Fact label={t('leads.card.supplier')}>{offer.supplier}</Fact>
+              <Fact label={t('leads.card.dates')}>
+                {t('leads.card.datesValue', {
+                  date: formatDay(offer.checkIn),
+                  nights: offer.nights,
                 })}
-          </Fact>
-          <Fact label={t('leads.card.room')}>{`${offer.room}, ${offer.meal}`}</Fact>
+              </Fact>
+              <Fact label={t('leads.card.party')}>
+                {offer.childrenAges.length === 0
+                  ? t('leads.card.adults', { adults: offer.adults })
+                  : t('leads.card.adultsChildren', {
+                      adults: offer.adults,
+                      ages: offer.childrenAges.join(', '),
+                    })}
+              </Fact>
+              <Fact label={t('leads.card.room')}>{`${offer.room}, ${offer.meal}`}</Fact>
+            </>
+          )}
           <Fact label={t('leads.card.prices')}>{priceLine(current, t)}</Fact>
-          <Fact label={t('leads.card.priceKgs')}>
-            {offer.priceKgs === null
-              ? t('leads.card.noKgs')
-              : t('leads.card.kgs', { value: formatDecimal(offer.priceKgs, 0) })}
-          </Fact>
+          {offer !== null && (
+            <Fact label={t('leads.card.priceKgs')}>
+              {offer.priceKgs === null
+                ? t('leads.card.noKgs')
+                : t('leads.card.kgs', { value: formatDecimal(offer.priceKgs, 0) })}
+            </Fact>
+          )}
           <Fact label={t('leads.card.commissionNow')}>
             {current.commissionAmount === null
               ? t('leads.card.none')
@@ -377,9 +294,11 @@ export function LeadPage() {
             {current.supplierBookingRef ?? t('leads.card.none')}
           </Fact>
         </SimpleGrid>
-        <Text size="xs" c="dimmed">
-          {t('leads.card.priceNote')}
-        </Text>
+        {offer !== null && (
+          <Text size="xs" c="dimmed">
+            {t('leads.card.priceNote')}
+          </Text>
+        )}
       </Stack>
     </Paper>
   );
@@ -389,7 +308,7 @@ export function LeadPage() {
         <StatusForm key={`status-${current.id}`} lead={current} />
       </Paper>
       <Paper withBorder p="md">
-        <FieldsForm key={`fields-${current.id}`} lead={current} />
+        <LeadFieldsForm lead={current} />
       </Paper>
     </Stack>
   );
@@ -411,12 +330,19 @@ export function LeadPage() {
       }
       actions={
         <>
-          <Button variant="default" onClick={() => setCard(offer.id)}>
-            {t('search.card.title')}
+          {offer !== null && (
+            <Button variant="default" onClick={() => setCard(offer.id)}>
+              {t('search.card.title')}
+            </Button>
+          )}
+          <Button variant="default" component={Link} to={`/customers/${current.customerId}`}>
+            {t('leads.card.customerCard')}
           </Button>
-          <Button component={Link} to={`/conversations/${current.conversationId}`}>
-            {t('leads.card.conversation')}
-          </Button>
+          {current.conversationId !== null && (
+            <Button component={Link} to={`/conversations/${current.conversationId}`}>
+              {t('leads.card.conversation')}
+            </Button>
+          )}
         </>
       }
     >

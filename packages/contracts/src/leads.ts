@@ -63,7 +63,10 @@ export type LeadsQuery = z.infer<typeof LeadsQuerySchema>;
 /** A lead as the queue of the «Заявки» section shows it. */
 export const LeadSummarySchema = z.object({
   id: z.uuid(),
-  conversationId: z.uuid(),
+  /** The conversation; null for a lead a manager wrote by hand (stage 10, part 46). */
+  conversationId: z.uuid().nullable(),
+  /** The offer the customer chose; null for a lead by hand. */
+  offerId: z.uuid().nullable(),
   customerId: z.uuid(),
   source: z.enum(LEAD_SOURCES),
   status: z.enum(LEAD_STATUSES),
@@ -71,10 +74,22 @@ export const LeadSummarySchema = z.object({
   customerName: z.string(),
   /** Digits of the international number, from the channel; null when it has none. */
   phone: z.string().nullable(),
+  /**
+   * What the manager wrote, else what the offer says (stage 10, part 46): the hotel and the place
+   * (empty when neither is known), the date and the nights (null when not known).
+   */
   hotel: z.string(),
   resort: z.string(),
-  checkIn: z.iso.date(),
-  nights: z.int(),
+  checkIn: z.iso.date().nullable(),
+  nights: z.int().nullable(),
+  /** Who travels as the manager wrote it; null — as the offer has it, or not known. */
+  adults: z.int().nullable(),
+  childrenAges: z.array(z.int()).nullable(),
+  /** The sum a manager wrote, in `currency`; null — the price of the offer. */
+  amount: z.number().nullable(),
+  paymentDueOn: z.iso.date().nullable(),
+  /** The tour in a manager's words: the room, the meal, the operator. */
+  tour: z.string().nullable(),
   /** The price when the offer was found, and the one the recheck found (null when none). */
   priceAtSearch: z.number(),
   priceAtRecheck: z.number().nullable(),
@@ -110,8 +125,8 @@ export type LeadEventView = z.infer<typeof LeadEventViewSchema>;
 
 /** Response of `GET /api/leads/:id` and `PATCH /api/leads/:id`: the card of a lead. */
 export const LeadDetailsSchema = LeadSummarySchema.extend({
-  /** The offer as it was found (the snapshot the AI showed). */
-  offer: OfferSummarySchema,
+  /** The offer as it was found (the snapshot the AI showed); null for a lead by hand. */
+  offer: OfferSummarySchema.nullable(),
   supplierBookingRef: z.string().nullable(),
   commissionAmount: z.number().nullable(),
   note: z.string().nullable(),
@@ -119,6 +134,95 @@ export const LeadDetailsSchema = LeadSummarySchema.extend({
   events: z.array(LeadEventViewSchema),
 });
 export type LeadDetails = z.infer<typeof LeadDetailsSchema>;
+
+/** The longest hotel, place and tour a manager writes in a lead (stage 10, part 46). */
+export const LEAD_HOTEL_MAX = 200;
+export const LEAD_RESORT_MAX = 100;
+export const LEAD_TOUR_MAX = 500;
+export const LEAD_NIGHTS_MAX = 60;
+/** The largest sum `leads.amount` (numeric 12, 2) takes, rounded down. */
+export const LEAD_AMOUNT_MAX = 9_999_999_999;
+
+/** One line a manager typed: trimmed, never NUL. */
+const leadLine = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine((text) => !text.includes('\0'), { message: 'NUL is not allowed' });
+
+/** A date of a lead: a day of the years 2000 to 2100. */
+const LeadDateSchema = z.iso
+  .date()
+  .refine((date) => Number(date.slice(0, 4)) >= 2000 && Number(date.slice(0, 4)) <= 2100, {
+    message: 'The year is out of range',
+  });
+
+/**
+ * What a manager writes in a lead over its offer (stage 10, part 46; task 3, item 6), each null to
+ * take it away: the hotel, the place, the date and the nights, who travels, the sum (with its
+ * currency; the lead's own when not given), the date payment is due, the tour, the manager.
+ */
+const LEAD_FIELDS = {
+  hotel: leadLine(LEAD_HOTEL_MAX).nullable().optional(),
+  resort: leadLine(LEAD_RESORT_MAX).nullable().optional(),
+  checkIn: LeadDateSchema.nullable().optional(),
+  nights: z.int().min(1).max(LEAD_NIGHTS_MAX).nullable().optional(),
+  adults: z.int().min(1).max(20).nullable().optional(),
+  childrenAges: z.array(z.int().min(0).max(17)).max(10).nullable().optional(),
+  amount: z.number().min(0).max(LEAD_AMOUNT_MAX).multipleOf(0.01).nullable().optional(),
+  currency: z
+    .string()
+    .regex(/^[A-Z]{3}$/)
+    .optional(),
+  paymentDueOn: LeadDateSchema.nullable().optional(),
+  tour: leadLine(LEAD_TOUR_MAX).nullable().optional(),
+  assignedManagerId: z
+    .uuid()
+    .transform((id) => id.toLowerCase())
+    .nullable()
+    .optional(),
+};
+
+/**
+ * Body of `POST /api/leads`: a lead by hand (stage 10, part 46), of a deal (`dealId`, an open one)
+ * or of a customer (`customerId`: their open deal, or a new one at «Заявка»), with what is known.
+ * Its status is `new`; the manager asking holds it unless another is named.
+ */
+export const LeadCreateSchema = z
+  .strictObject({
+    dealId: z
+      .uuid()
+      .transform((id) => id.toLowerCase())
+      .optional(),
+    customerId: z
+      .uuid()
+      .transform((id) => id.toLowerCase())
+      .optional(),
+    ...LEAD_FIELDS,
+    note: z.string().trim().min(1).max(LEAD_NOTE_MAX).optional(),
+  })
+  .refine(({ dealId, customerId }) => (dealId === undefined) !== (customerId === undefined), {
+    message: 'A deal or a customer, one of the two',
+  })
+  .refine(
+    ({ amount, currency }) => currency === undefined || (amount !== undefined && amount !== null),
+    { path: ['currency'], message: 'A currency goes with a sum' },
+  );
+export type LeadCreate = z.infer<typeof LeadCreateSchema>;
+export type LeadCreateInput = z.input<typeof LeadCreateSchema>;
+
+/** Response of `POST /api/leads`: the new lead's id (its card is `GET /leads/:id`). */
+export const LeadCreatedSchema = z.object({ id: z.uuid(), dealId: z.uuid() });
+export type LeadCreated = z.infer<typeof LeadCreatedSchema>;
+
+export const LeadErrorCode = {
+  /** 404: `POST /leads` names a deal or a customer that is not there. */
+  ownerNotFound: 'LEAD_OWNER_NOT_FOUND',
+  /** 400: the manager to hold the lead does not exist or is not active. */
+  managerUnknown: 'LEAD_MANAGER_UNKNOWN',
+} as const;
 
 /**
  * Body of `PATCH /api/leads/:id`: what a manager changes — the status (written in the history,
@@ -140,6 +244,7 @@ export const LeadUpdateSchema = z
       .nullable()
       .optional(),
     note: z.string().trim().min(1).max(LEAD_NOTE_MAX).nullable().optional(),
+    ...LEAD_FIELDS,
     lostReason: z.enum(DEAL_LOST_REASONS).optional(),
     lostComment: z
       .string()
@@ -152,6 +257,10 @@ export const LeadUpdateSchema = z
   .refine((update) => Object.values(update).some((value) => value !== undefined), {
     message: 'Nothing to change',
   })
+  .refine(
+    ({ amount, currency }) => currency === undefined || (amount !== undefined && amount !== null),
+    { path: ['currency'], message: 'A currency goes with a sum' },
+  )
   .refine(({ status, lostReason }) => lostReason === undefined || status === 'cancelled', {
     path: ['lostReason'],
     message: 'A reason goes with the cancelling of the lead',
@@ -165,3 +274,4 @@ export const LeadUpdateSchema = z
     message: 'The reason `other` needs a comment',
   });
 export type LeadUpdate = z.infer<typeof LeadUpdateSchema>;
+export type LeadUpdateInput = z.input<typeof LeadUpdateSchema>;

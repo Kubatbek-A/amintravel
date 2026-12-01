@@ -1,5 +1,6 @@
 import type { LeadStatus, LeadSummary } from '@amin/contracts';
 import type { TFunction } from 'i18next';
+import { formatDay } from '../format.js';
 import { priceText } from '../search/search-text.js';
 
 /** The color of the badge of a status: what waits for a manager stands out. */
@@ -16,6 +17,9 @@ export const STATUS_COLOR: Record<LeadStatus, string> = {
  * or not confirmed (the supplier did not answer).
  */
 export function priceLine(lead: LeadSummary, t: TFunction): string {
+  // The sum a manager wrote stands first; a lead by hand has nothing else (stage 10, part 46).
+  if (lead.amount !== null) return priceText(lead.amount, lead.currency);
+  if (lead.offerId === null) return t('leads.prices.none');
   const found = priceText(lead.priceAtSearch, lead.currency);
   switch (lead.recheckStatus) {
     case 'same':
@@ -30,4 +34,21 @@ export function priceLine(lead: LeadSummary, t: TFunction): string {
     case 'unconfirmed':
       return t('leads.prices.unconfirmed', { found });
   }
+}
+
+/**
+ * Where and when, in a line (stage 10, part 46: a lead by hand may lack any of them): `Анталья,
+ * 01.06.2027, ночей: 7`; an empty string when nothing is known.
+ */
+export function tripLine(
+  lead: { resort: string; checkIn: string | null; nights: number | null },
+  t: TFunction,
+): string {
+  return [
+    lead.resort === '' ? null : lead.resort,
+    lead.checkIn === null ? null : formatDay(lead.checkIn),
+    lead.nights === null ? null : t('leads.nights', { count: lead.nights }),
+  ]
+    .filter((part) => part !== null)
+    .join(', ');
 }

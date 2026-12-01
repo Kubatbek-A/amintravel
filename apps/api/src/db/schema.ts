@@ -2282,16 +2282,16 @@ export const leads = pgTable(
     id: uuid('id')
       .primaryKey()
       .default(sql`uuidv7()`),
-    // No cascade: a conversation and a customer are never deleted while they have leads.
-    conversationId: uuid('conversation_id')
-      .notNull()
-      .references(() => conversations.id),
+    /*
+     * No cascade: a conversation and a customer are never deleted while they have leads. A lead a
+     * manager writes by hand (stage 10, part 46: from the card of a customer or of a deal) has no
+     * conversation and no offer: its hotel, dates and sum are its own columns below.
+     */
+    conversationId: uuid('conversation_id').references(() => conversations.id),
     customerId: uuid('customer_id')
       .notNull()
       .references(() => customers.id),
-    offerId: uuid('offer_id')
-      .notNull()
-      .references(() => offers.id, { onDelete: 'restrict' }),
+    offerId: uuid('offer_id').references(() => offers.id, { onDelete: 'restrict' }),
     source: text('source', { enum: LEAD_SOURCES }).notNull(),
     status: text('status', { enum: LEAD_STATUSES }).notNull().default('new'),
     /** The price of the offer when it was found, in `currency`. */
@@ -2316,6 +2316,21 @@ export const leads = pgTable(
       onDelete: 'set null',
     }),
     note: text('note'),
+    /*
+     * What a manager writes in the lead (stage 10, part 46; task 3, item 6), over what the offer
+     * says: the hotel, the place, the date and the nights, who travels, the sum (in `currency`),
+     * the date payment is due, the tour (room, meal, operator). Empty — as the offer has it; a lead
+     * by hand has only these.
+     */
+    hotelName: text('hotel_name'),
+    resortName: text('resort_name'),
+    checkIn: date('check_in', { mode: 'string' }),
+    nights: smallint('nights'),
+    adults: smallint('adults'),
+    childrenAges: smallint('children_ages').array(),
+    amount: numeric('amount', { precision: 12, scale: 2, mode: 'number' }),
+    paymentDueOn: date('payment_due_on', { mode: 'string' }),
+    tour: text('tour'),
     /**
      * The deal of the lead (stage 8). Empty until `deal.sweep` links it, within a minute: a lead is
      * made on the AI's way, where the CRM writes nothing. Empty for good when the customer's data
@@ -2355,6 +2370,10 @@ export const leads = pgTable(
     ),
     check('leads_customer_name_check', sql`char_length(${t.customerName}) between 1 and 200`),
     check('leads_phone_check', sql`${t.phone} ~ ${PHONE_NUMBER_SQL}`),
+    check(
+      'leads_manual_check',
+      sql`(${t.offerId} is not null or ${t.source} = 'manager') and char_length(${t.hotelName}) between 1 and 200 and char_length(${t.resortName}) between 1 and 100 and char_length(${t.tour}) between 1 and 500 and ${t.nights} between 1 and 60 and ${t.amount} >= 0 and ${t.adults} between 1 and ${sql.raw(String(TOURISTS_ADULTS_MAX))} and cardinality(${t.childrenAges}) <= ${sql.raw(String(TOURISTS_CHILDREN_MAX))} and 0 <= all(${t.childrenAges}) and 17 >= all(${t.childrenAges})`,
+    ),
   ],
 );
 

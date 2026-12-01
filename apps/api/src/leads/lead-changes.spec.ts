@@ -27,3 +27,59 @@ describe('the entry of the history a change of the fields of a lead makes', () =
     ).toBeNull();
   });
 });
+
+/** The fields a manager writes over the offer (stage 10, part 46). */
+describe('the entry of the history of the fields of the trip', () => {
+  const NONE = {
+    ...EMPTY,
+    hotelName: null,
+    resortName: null,
+    checkIn: null,
+    nights: null,
+    adults: null,
+    childrenAges: null,
+    amount: null,
+    currency: 'USD',
+    paymentDueOn: null,
+    tour: null,
+    assignedManager: null,
+  };
+
+  it('tells each one, before and after', () => {
+    expect(
+      fieldChangesText(NONE, {
+        hotelName: 'Rixos',
+        resortName: 'Кемер',
+        checkIn: '2027-06-01',
+        nights: 7,
+        adults: 2,
+        childrenAges: [5, 9],
+        amount: 2400,
+        paymentDueOn: '2027-05-20',
+        tour: 'DBL, AI',
+      }),
+    ).toBe(
+      [
+        'Отель: не задан → Rixos',
+        'Направление: не задано → Кемер',
+        'Заезд: не задан → 01.06.2027',
+        'Ночей: не задано → 7',
+        'Взрослых: не задано → 2',
+        'Дети: не заданы → 5, 9',
+        'Сумма: не задана → 2400 USD',
+        'Срок оплаты: не задан → 20.05.2027',
+        'Тур: не задан → DBL, AI',
+      ].join('\n'),
+    );
+  });
+
+  it('tells the manager by name, and a change of the currency with the sum', () => {
+    expect(
+      fieldChangesText(
+        { ...NONE, amount: 100, assignedManager: 'Анна' },
+        { amount: 120, currency: 'EUR', assignedManager: 'Бакыт' },
+      ),
+    ).toBe('Сумма: 100 USD → 120 EUR\nМенеджер: Анна → Бакыт');
+    expect(fieldChangesText({ ...NONE, childrenAges: [5] }, { childrenAges: [5] })).toBeNull();
+  });
+});

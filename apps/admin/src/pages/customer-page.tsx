@@ -22,6 +22,7 @@ import {
   IconArrowMerge,
   IconBriefcase,
   IconDots,
+  IconFileText,
 } from '@tabler/icons-react';
 import { type MouseEvent, Suspense, useState } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -52,6 +53,11 @@ const MergeCustomersDialog = lazySection(() =>
 /** «Новая сделка» (stage 10, part 46): rarely opened, a file of its own. */
 const NewDealDialog = lazySection(() =>
   import('../deals/new-deal-dialog.js').then((module) => module.NewDealDialog),
+);
+
+/** «Новая заявка» (stage 10, part 46): a file of its own. */
+const NewLeadDialog = lazySection(() =>
+  import('../leads/new-lead-dialog.js').then((module) => module.NewLeadDialog),
 );
 
 /** The card of a deal: the conversation with it is heavy, a file of its own. */
@@ -123,6 +129,7 @@ export function CustomerPage() {
   const [merged, setMerged] = useState(false);
   const archive = useUpdateCustomer(id);
   const [creatingDeal, setCreatingDeal] = useState(false);
+  const [creatingLead, setCreatingLead] = useState(false);
   const wide = useMatches({ base: false, lg: true });
 
   // Where the manager came from: the browser's history, when this tab has one.
@@ -249,6 +256,13 @@ export function CustomerPage() {
             </Button>
             <Button
               variant="default"
+              leftSection={<IconFileText size={16} aria-hidden />}
+              onClick={() => setCreatingLead(true)}
+            >
+              {common('leads.create.open')}
+            </Button>
+            <Button
+              variant="default"
               leftSection={
                 card.archivedAt === null ? (
                   <IconArchive size={16} aria-hidden />
@@ -302,6 +316,17 @@ export function CustomerPage() {
           {profile}
           {sections}
         </Stack>
+      )}
+      {creatingLead && (
+        <Suspense fallback={null}>
+          <NewLeadDialog
+            opened
+            owner={{ customerId: card.customer.id }}
+            dealStage={card.deals.find((deal) => deal.closedAt === null)?.stage ?? null}
+            onClose={() => setCreatingLead(false)}
+            onCreated={(leadId) => void navigate(`/leads/${leadId}`)}
+          />
+        </Suspense>
       )}
       {creatingDeal && (
         <Suspense fallback={null}>

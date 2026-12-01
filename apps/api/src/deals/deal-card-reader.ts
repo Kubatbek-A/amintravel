@@ -21,6 +21,13 @@ import {
   offers,
 } from '../db/schema.js';
 import { DealsReader } from './deals-reader.js';
+import {
+  LEAD_CHECK_IN,
+  LEAD_HOTEL,
+  LEAD_NIGHTS,
+  LEAD_PRICE,
+  LEAD_RESORT,
+} from '../leads/lead-fields.js';
 
 const managerOf = (id: string | null, name: string | null) =>
   id === null || name === null ? null : { id, name };
@@ -66,17 +73,16 @@ export class DealCardReader {
           .select({
             id: leads.id,
             status: leads.status,
-            hotel: offers.hotelName,
-            resort: offers.resortName,
-            checkIn: offers.checkIn,
-            nights: offers.nights,
-            priceAtSearch: leads.priceAtSearch,
-            priceAtRecheck: leads.priceAtRecheck,
+            hotel: LEAD_HOTEL,
+            resort: LEAD_RESORT,
+            checkIn: LEAD_CHECK_IN,
+            nights: LEAD_NIGHTS,
+            price: LEAD_PRICE,
             currency: leads.currency,
             createdAt: leads.createdAt,
           })
           .from(leads)
-          .innerJoin(offers, eq(offers.id, leads.offerId))
+          .leftJoin(offers, eq(offers.id, leads.offerId))
           .where(eq(leads.dealId, id))
           .orderBy(desc(leads.createdAt), desc(leads.id)),
         this.db
@@ -133,7 +139,7 @@ export class DealCardReader {
           resort: lead.resort,
           checkIn: lead.checkIn,
           nights: lead.nights,
-          price: lead.priceAtRecheck ?? lead.priceAtSearch,
+          price: lead.price,
           currency: lead.currency,
           createdAt: lead.createdAt.toISOString(),
         })),

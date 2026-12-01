@@ -366,7 +366,8 @@ export class CustomerErasure {
     }
     const erasedLeads = await tx
       .update(leads)
-      .set({ customerName: ERASED_LEAD_NAME, phone: null, note: null })
+      // The tour of a lead by hand (stage 10, part 46) is a manager's free words: it goes too.
+      .set({ customerName: ERASED_LEAD_NAME, phone: null, note: null, tour: null })
       .where(
         and(
           eq(leads.customerId, customerId),
@@ -374,6 +375,7 @@ export class CustomerErasure {
             sql`${leads.customerName} <> ${ERASED_LEAD_NAME}`,
             isNotNull(leads.phone),
             isNotNull(leads.note),
+            isNotNull(leads.tour),
           ),
         ),
       )

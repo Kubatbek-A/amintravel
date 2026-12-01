@@ -16,12 +16,13 @@ import {
   Title,
 } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
+import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { ConversationThread } from '../conversations/conversation-thread.js';
 import { customerTitle } from '../conversations/conversation-text.js';
-import { formatDay } from '../format.js';
-import { STATUS_COLOR } from '../leads/lead-text.js';
+import { STATUS_COLOR, tripLine } from '../leads/lead-text.js';
+import { NewLeadDialog } from '../leads/new-lead-dialog.js';
 import { priceText } from '../search/search-text.js';
 import { DealControls } from './deal-controls.js';
 import { DealDetailsForm } from './deal-details-form.js';
@@ -72,11 +73,41 @@ function DealConversations({ card }: { card: DealCard }) {
   );
 }
 
-/** The leads of the deal, newest first, each a link to its own card. */
+/**
+ * The leads of the deal, newest first, each a link to its own card; «Новая заявка» adds one by hand
+ * to an open deal (stage 10, part 46).
+ */
 function DealLeads({ card }: { card: DealCard }) {
   const { t, common } = useDealsTranslation();
+  const navigate = useNavigate();
+  const [creating, setCreating] = useState(false);
+  const open = card.closedAt === null && card.customer.erasedAt === null;
   return (
     <Stack gap="xs">
+      {open && (
+        <Group>
+          <Button
+            size="compact-sm"
+            variant="light"
+            leftSection={<IconPlus size={14} aria-hidden />}
+            onClick={() => setCreating(true)}
+          >
+            {common('leads.create.open')}
+          </Button>
+        </Group>
+      )}
+      {creating && (
+        <NewLeadDialog
+          opened
+          owner={{ dealId: card.id }}
+          dealStage={card.stage}
+          onClose={() => setCreating(false)}
+          onCreated={(leadId) => {
+            setCreating(false);
+            void navigate(`/leads/${leadId}`);
+          }}
+        />
+      )}
       {card.leads.length === 0 ? (
         <Text c="dimmed">{t('drawer.noLeads')}</Text>
       ) : (
@@ -85,16 +116,18 @@ function DealLeads({ card }: { card: DealCard }) {
             <Group justify="space-between" wrap="nowrap" align="flex-start">
               <Stack gap={0}>
                 <Anchor component={Link} to={`/leads/${lead.id}`} size="sm" fw={600}>
-                  {lead.hotel}
+                  {lead.hotel === '' ? t('drawer.leadWithoutHotel') : lead.hotel}
                 </Anchor>
-                <Text size="xs" c="dimmed">
-                  {lead.resort},{' '}
-                  {common('leads.card.datesValue', {
-                    date: formatDay(lead.checkIn),
-                    nights: lead.nights,
-                  })}
+                {tripLine(lead, common) !== '' && (
+                  <Text size="xs" c="dimmed">
+                    {tripLine(lead, common)}
+                  </Text>
+                )}
+                <Text size="sm">
+                  {lead.price === null
+                    ? common('leads.prices.none')
+                    : priceText(lead.price, lead.currency)}
                 </Text>
-                <Text size="sm">{priceText(lead.price, lead.currency)}</Text>
               </Stack>
               <Group gap={6}>
                 {lead.id === card.mainLeadId && (

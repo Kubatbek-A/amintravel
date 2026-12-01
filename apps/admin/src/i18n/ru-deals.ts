@@ -358,6 +358,7 @@ export const deals = {
     },
     leads: 'Заявки',
     noLeads: 'Заявок нет.',
+    leadWithoutHotel: 'Заявка без отеля',
     mainLead: 'Основная',
     stage: 'Стадия',
     bookedWithoutBooking:

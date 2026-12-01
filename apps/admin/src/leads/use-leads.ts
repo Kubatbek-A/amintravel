@@ -1,6 +1,7 @@
-import type { LeadStatus, LeadUpdate } from '@amin/contracts';
+import type { LeadCreate, LeadStatus, LeadUpdate } from '@amin/contracts';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getLead, listLeads, updateLead } from '../api/leads.js';
+import { createLead, getLead, listLeads, updateLead } from '../api/leads.js';
+import { customerCardKey, dealCardKey } from '../deals/deals-keys.js';
 
 /**
  * Cache keys of the «Заявки» section: the lists (by status) and the card of one lead. The live
@@ -35,6 +36,21 @@ export function useUpdateLead(id: string) {
     onSuccess: (lead) => {
       client.setQueryData(leadKey(id), lead);
       void client.invalidateQueries({ queryKey: leadListsKey() });
+    },
+  });
+}
+
+/** A lead by hand: the lists, the deal and the customer read again. */
+export function useCreateLead(customerId: string | undefined) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: LeadCreate) => createLead(body),
+    onSuccess: (made) => {
+      void client.invalidateQueries({ queryKey: leadListsKey() });
+      void client.invalidateQueries({ queryKey: dealCardKey(made.dealId) });
+      if (customerId !== undefined) {
+        void client.invalidateQueries({ queryKey: customerCardKey(customerId) });
+      }
     },
   });
 }

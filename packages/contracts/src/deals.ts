@@ -314,10 +314,14 @@ export const DealLeadViewSchema = z.object({
   status: z.enum(LEAD_STATUSES),
   hotel: z.string(),
   resort: z.string(),
-  checkIn: z.iso.date(),
-  nights: z.int(),
-  /** The price of the recheck, or of the search without one. */
-  price: z.number(),
+  /** Null for a lead by hand without a date (stage 10, part 46). */
+  checkIn: z.iso.date().nullable(),
+  nights: z.int().nullable(),
+  /**
+   * The sum a manager wrote, else the price of the recheck, or of the search without one; null for
+   * a lead by hand without a sum.
+   */
+  price: z.number().nullable(),
   currency: z.string(),
   createdAt: Iso,
 });
