@@ -556,7 +556,8 @@ describe('the flights of every group and what each variant includes (stage 10, p
     // The time of the supplier's stand-in flight is not told to the model (stage 10, part 32).
     expect(offers[0]).not.toHaveProperty('departure_time');
     const lines = result.list!.text.split('\n');
-    expect(lines.filter((one) => one.startsWith('✈️'))).toEqual(['✈️ Air Astana']);
+    // Stage 10, part 47: «Regular» and «GDS» — scheduled flights all.
+    expect(lines.filter((one) => one.startsWith('✈️'))).toEqual(['✈️ Air Astana, регулярный рейс']);
     expect(lines.filter((one) => one.startsWith('✅'))).toEqual([
       '✅ входит: перелёт, проживание',
       '✅ входит: перелёт, проживание',
@@ -602,7 +603,7 @@ describe('the flights of every group and what each variant includes (stage 10, p
       'Sunday Airlines',
     ]);
     const lines = result.list!.text.split('\n');
-    expect(lines.filter((one) => one.startsWith('✈️'))).toEqual(['✈️ Sunday Airlines']);
+    expect(lines.filter((one) => one.startsWith('✈️'))).toEqual(['✈️ Sunday Airlines, чартер']);
     expect(result.list!.text).not.toMatch(/Scat/u);
   });
 });

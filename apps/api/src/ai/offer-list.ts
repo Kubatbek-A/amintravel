@@ -8,7 +8,7 @@ import {
 import type { ReplyList } from '../conversations/reply-list.js';
 import type { Channel } from '../db/schema.js';
 import { customerPlaceName } from '../search/ai-scope.js';
-import { isRegularOffer } from '../search/flight-kind.js';
+import { type FlightKind, isRegularOffer, offerFlightKind } from '../search/flight-kind.js';
 import { readOfferRaw } from '../search/offer-details.js';
 import { addDays } from '../search/search-plan.js';
 import { OWN_BED_FROM_AGE } from '../search/suitable-variant.js';
@@ -24,9 +24,16 @@ import {
 } from './ai-format.js';
 import { knownAirline } from './airlines.js';
 import { offerLabel, type ShownOffer } from './conversation-offers.js';
+import { type Excursion, excursionTitle } from './excursions.js';
 import type { OfferCharges } from '../search/offer-charges.js';
 import { chargedTotal, chargeLines } from './list-charges.js';
-import { commonIncludes, INCLUDED_HEAD, includedPoints, includesLine } from './list-includes.js';
+import {
+  commonIncludes,
+  INCLUDED_HEAD,
+  type IncludedMore,
+  includedPoints,
+  includesLine,
+} from './list-includes.js';
 import {
   chargeText,
   type ChoiceWords,
@@ -34,6 +41,7 @@ import {
   KY_LIST_WORDS,
   type ListLanguage,
   type ListWords,
+  type SeatLegs,
 } from './list-words.js';
 import { partyKey, perRoom, type RoomPart, roomsOf, sameRoomsOf } from './room-search.js';
 import { INSTAGRAM_TEXT_MAX_BYTES } from '../channels/instagram/instagram-text.js';
@@ -66,7 +74,9 @@ export type ListedOffer = Pick<
   | 'price'
   | 'currency'
   | 'raw'
->;
+> &
+  // The places the supplier says (stage 10, part 47): the lines of few seats and few rooms.
+  Partial<Pick<ShownOffer, 'hotelAvailability' | 'flightThere' | 'flightBack'>>;
 
 export interface OfferListInput {
   /**
@@ -131,6 +141,12 @@ export interface OfferListInput {
    * the price written is the total, the extras in it a line under it; none — the price of the tour.
    */
   charges?: Readonly<Record<string, OfferCharges>>;
+  /**
+   * The excursions of the package of each offer, by its id (stage 10, part 47: excursionsOf): the
+   * same of every offer — by its name in the block of the head, else a line under each; none —
+   * the word «экскурсия» alone, as before.
+   */
+  excursions?: Readonly<Record<string, readonly Excursion[]>>;
   /** What of the list the settings say (stage 10, part 11); none — their defaults. */
   texts?: ListTexts;
   /**
@@ -258,6 +274,8 @@ const AIRLINE_MARK = /(?:^|[\s(])а\s*\/\s*к\s/iu;
 const AFTER_MARK = /(?:^|[\s(])а\s*\/\s*к\s+([^(),]+?)\s*(?:[(,].*|\s[-–—]\s.*)?$/iu;
 /** The kind of a flight at the end of the name of an airline: «GDS», «block», «Charter», «+1». */
 const FLIGHT_KIND_TAIL = /(?:^|\s+)(?:gds|block|regular|charter|soft\s+block|fix|\+\s*\d+)\s*$/iu;
+/** The kind of a flight inside the name and what follows it: « block Ст 2», « GDS +1». */
+const KIND_AND_NOTE = /\s+(?:gds|block|regular|charter|soft\s+block)(?:\s.*)?$/iu;
 
 /**
  * The airline a tour names after «а/к» (stage 10, part 32a: «а/к Air Astana GDS», «а/к Sunday
@@ -266,7 +284,9 @@ const FLIGHT_KIND_TAIL = /(?:^|\s+)(?:gds|block|regular|charter|soft\s+block|fix
  * short name of capitals is its own); undefined — no Latin letter in it.
  */
 function airlineAfterMark(text: string): string | undefined {
-  let name = AFTER_MARK.exec(text)?.[1]?.trim() ?? '';
+  // A note after the kind of the flight cut with it (stage 10, part 47: «а/к Air Astana block Ст
+  // 2» of the dialogue of 01.12.2026 was «Air Astana block Ст 2»).
+  let name = (AFTER_MARK.exec(text)?.[1] ?? '').replace(KIND_AND_NOTE, '').trim();
   for (let before = ''; before !== name;) {
     before = name;
     name = name.replace(FLIGHT_KIND_TAIL, '').trim();
@@ -523,16 +543,125 @@ function includedLines(
   flight: string,
   meal: string | null,
   words: ListWords,
+  more: IncludedMore = {},
 ): string[] {
   const meals = meal === null ? [] : [meal];
-  if (allInclude === undefined) return [...(flight === '' ? [] : [`✈️ ${flight}`]), ...meals];
-  return [words.includedHead, ...includedPoints(allInclude, flight, words.included), ...meals];
+  if (allInclude === undefined) {
+    // The kind of the flight of every variant after the airline (stage 10, part 47).
+    const line = [flight, more.kind ?? ''].filter((part) => part !== '').join(', ');
+    return [...(line === '' ? [] : [`✈️ ${line}`]), ...meals];
+  }
+  return [
+    words.includedHead,
+    ...includedPoints(allInclude, flight, words.included, more),
+    ...meals,
+  ];
 }
 
 /** The same value of every item, or undefined when they differ or one has none. */
 function common<T>(values: readonly (T | undefined)[]): T | undefined {
   const [first] = values;
   return first !== undefined && values.every((value) => value === first) ? first : undefined;
+}
+
+/**
+ * What a list says of the flights of its offers (stage 10, part 47 — the owner, 01.12.2026: the
+ * kind «одним словом в строке перелёта»; few seats on the flight of every variant — one line of the
+ * head, else under the variant): the kind of each (offerFlightKind), the one of all, both among
+ * them (`mixed`: «регулярный рейс» under each scheduled one), the flights with few seats of every
+ * offer of a list of several (`fewAll`).
+ */
+interface FlightsSaid {
+  kinds: (FlightKind | undefined)[];
+  kind: FlightKind | undefined;
+  mixed: boolean;
+  fewAll: SeatLegs | undefined;
+}
+
+function flightsSaid(offers: readonly ListedOffer[]): FlightsSaid {
+  const kinds = offers.map((offer) => offerFlightKind(offer.raw) ?? undefined);
+  return {
+    kinds,
+    kind: common(kinds),
+    mixed: new Set(kinds.filter((kind) => kind !== undefined)).size > 1,
+    fewAll: offers.length > 1 ? common(offers.map(fewSeatsOf)) : undefined,
+  };
+}
+
+/** The flights of an offer with few seats (stage 10, part 47); undefined — none. */
+function fewSeatsOf(offer: Pick<ListedOffer, 'flightThere' | 'flightBack'>): SeatLegs | undefined {
+  const there = offer.flightThere === 'few';
+  const back = offer.flightBack === 'few';
+  if (there && back) return 'both';
+  return there ? 'there' : back ? 'back' : undefined;
+}
+
+/** What the head says of the flight and the excursion of every offer (includedPoints). */
+function moreOf(said: FlightsSaid, excursions: ExcursionsSaid, words: ListWords): IncludedMore {
+  return {
+    ...(said.kind === undefined ? {} : { kind: words.flightKind[said.kind] }),
+    ...(excursions.all === undefined ? {} : { excursion: words.excursion(excursions.all) }),
+  };
+}
+
+/**
+ * The flight of an offer of its own line (stage 10, part 47): its airline when the offers differ
+ * in it, «регулярный рейс» of a scheduled one in a list of both kinds; '' — neither.
+ */
+function ownFlight(
+  airline: string | undefined,
+  said: FlightsSaid,
+  at: number,
+  words: ListWords,
+): string {
+  const kind = said.mixed && said.kinds[at] === 'regular' ? words.flightKind.regular : undefined;
+  return [airline, kind].filter((part) => part !== undefined).join(', ');
+}
+
+/**
+ * The lines of the places under an offer of a list of hotels (stage 10, part 47): few seats on
+ * its flights, unless the head says it of all, and few rooms in its hotel.
+ */
+function placesLines(offer: ListedOffer, said: FlightsSaid, words: ListWords): string[] {
+  const few = said.fewAll === undefined ? fewSeatsOf(offer) : undefined;
+  return [
+    ...(few === undefined ? [] : [words.seatsFew(few)]),
+    ...(offer.hotelAvailability === 'few' ? [words.hotelFew] : []),
+  ];
+}
+
+/**
+ * The excursions of the offers of a list (stage 10, part 47): the titles of each offer, and the
+ * ones of every offer, the same, when the block of the head has the excursion (`all`).
+ */
+interface ExcursionsSaid {
+  of: string[][];
+  all: string[] | undefined;
+}
+
+function excursionsSaid(
+  input: Pick<OfferListInput, 'excursions'>,
+  offers: readonly ListedOffer[],
+  allInclude: readonly string[] | undefined,
+  words: ListWords,
+): ExcursionsSaid {
+  const of = offers.map((offer) =>
+    (input.excursions?.[offer.id] ?? []).map((one) => excursionTitle(one, words.hours)),
+  );
+  const key = common(of.map((titles) => titles.join('|')));
+  const named = allInclude?.includes('экскурсия') === true && key !== undefined && key !== '';
+  return { of, all: named ? of[0] : undefined };
+}
+
+/** The mark of the line of an excursion (stage 10, part 47), as its point of the block. */
+const EXCURSION_MARK = '🗺️';
+
+/** «🗺️ экскурсия: City Tour Pattaya (4 ч)» under an offer whose excursion the head does not name. */
+function excursionLines(said: ExcursionsSaid, at: number, words: ListWords): string[] {
+  const titles = said.of[at] ?? [];
+  return said.all !== undefined || titles.length === 0
+    ? []
+    : [`${EXCURSION_MARK} ${words.excursion(titles)}`];
 }
 
 /**
@@ -607,6 +736,9 @@ export function offerListText(input: OfferListInput): string {
     offers.map((offer) => offer.id),
     input.includes,
   );
+  // The kind of the flights, their seats and the excursions of the offers (stage 10, part 47).
+  const said = flightsSaid(offers);
+  const excursions = excursionsSaid(input, offers, allInclude, words);
   // The airline (and the class) of every offer (stage 10, part 32a): what is included is the
   // supplier's package of each offer, in the head or under its offers — never a setting's text.
   lines.push(
@@ -615,6 +747,7 @@ export function offerListText(input: OfferListInput): string {
       flight,
       oneMeal ? `🍽️ ${words.meal(first.meal, texts.meals)}` : words.mealsDiffer,
       words,
+      moreOf(said, excursions, words),
     ),
   );
   if (oneStay) lines.push(`📆 ${words.tourNights(stays[0]!.nights, stays[0]!.hotelNights)}`);
@@ -627,6 +760,8 @@ export function offerListText(input: OfferListInput): string {
   // Every hotel of the list on request (stage 10, part 17): one line here, none under the offers.
   const allOnRequest = allHotelsOnRequest(input, offers);
   if (allOnRequest) lines.push(words.onRequestAll);
+  // Few seats on the flight of every offer (stage 10, part 47): one line here, none under them.
+  if (said.fewAll !== undefined) lines.push(words.seatsFew(said.fewAll));
 
   for (const [at, offer] of offers.entries()) {
     const room = roomLine(offer, raws[at]!.placement);
@@ -664,6 +799,8 @@ export function offerListText(input: OfferListInput): string {
       const arrival = input.arrivals?.[offer.id];
       if (arrival !== undefined) lines.push(arrivalLineText(arrival));
       if (!allOnRequest && input.onRequest?.has(offer.id) === true) lines.push(words.onRequest);
+      // Few seats on its flights and few rooms in its hotel (stage 10, part 47).
+      lines.push(...placesLines(offer, said, words));
     }
     if (!oneStay) {
       const stay = stays[at]!;
@@ -675,10 +812,14 @@ export function offerListText(input: OfferListInput): string {
     if (time !== undefined) lines.push(`🕐 ${words.flightAt(shortDayOf(offer.checkIn), time)}`);
     // The airline of each tour when they differ (part 5i — the owner: «сразу указывал перелёты»).
     const ownAirline = airline === undefined ? airlines[at] : undefined;
-    if (ownAirline !== undefined) lines.push(`✈️ ${ownAirline}`);
+    // «регулярный рейс» of a scheduled one in a list of both kinds (stage 10, part 47).
+    const flightOf = ownFlight(ownAirline, said, at, words);
+    if (flightOf !== '') lines.push(`✈️ ${flightOf}`);
     // What its tour includes, when the offers differ in it (stage 10, part 32a).
     const own = allInclude === undefined ? input.includes?.[offer.id] : undefined;
     if (own !== undefined) lines.push(words.includes(own));
+    // Its excursion by name, when the head does not name it (stage 10, part 47).
+    lines.push(...excursionLines(excursions, at, words));
     // The price with the required extras, and what they are under it (stage 10, part 41).
     const charges = input.charges?.[offer.id];
     const total = chargedTotal(offer, charges);
@@ -750,6 +891,9 @@ function hotelDatesText(
     offers.map((offer) => offer.id),
     input.includes,
   );
+  // The kind of the flights, their seats and the excursions of the dates (stage 10, part 47).
+  const said = flightsSaid(offers);
+  const excursions = excursionsSaid(input, offers, allInclude, words);
   // The airline of every date (stage 10, part 32a); what is included — by the supplier's package.
   lines.push(
     ...includedLines(
@@ -757,12 +901,15 @@ function hotelDatesText(
       flight,
       oneMeal ? `🍽️ ${words.meal(first.meal, texts.meals)}` : words.mealsDiffer,
       words,
+      moreOf(said, excursions, words),
     ),
   );
   if (oneRoom) lines.push(`🛏️ ${rooms[0]!}`);
   lines.push(
     `👫 ${words.party(first.adults, first.childrenAges)}`,
     words.priceLine(texts.priceLine),
+    // Few seats on the flight of every date (stage 10, part 47).
+    ...(said.fewAll === undefined ? [] : [words.seatsFew(said.fewAll)]),
     '',
   );
   for (const [at, offer] of offers.entries()) {
@@ -779,10 +926,12 @@ function hotelDatesText(
     ].join(', ');
     // The airline of each date when they differ (stage 10, part 24: the agency's task 8).
     const own = airline === undefined ? airlines[at] : undefined;
+    // «регулярный рейс» of a scheduled date of both kinds (stage 10, part 47).
+    const flightOf = ownFlight(own, said, at, words);
     const when = [
       shortDayOf(offer.checkIn),
       ...timeWords(offer, words),
-      ...(own === undefined ? [] : [`✈️ ${own}`]),
+      ...(flightOf === '' ? [] : [`✈️ ${flightOf}`]),
     ];
     const ofRooms = parts[at];
     // With the required extras, and what they are under it (stage 10, part 41).
@@ -798,6 +947,8 @@ function hotelDatesText(
     // What its tour includes, when the dates differ in it (stage 10, part 32a).
     const included = allInclude === undefined ? input.includes?.[offer.id] : undefined;
     if (included !== undefined) lines.push(words.includes(included));
+    // Its excursion by name, when the head does not name it (stage 10, part 47).
+    lines.push(...excursionLines(excursions, at, words));
   }
   return lines.join('\n');
 }
@@ -912,13 +1063,23 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
   );
   // The airline of every hotel under the head (stage 10, part 32a), then what all include.
   // Stage 10, part 39: the block «В стоимость входит:»; the meal is in the block of each hotel.
-  const head = [top, ...includedLines(allInclude, flight, null, words)].join('\n');
+  // The kind of the flights, their seats and the excursions of the hotels (stage 10, part 47).
+  const said = flightsSaid(offers);
+  const excursions = excursionsSaid(input, offers, allInclude, words);
+  const head = [
+    top,
+    ...includedLines(allInclude, flight, null, words, moreOf(said, excursions, words)),
+  ].join('\n');
   // Every hotel of the list on request (stage 10, part 17): one line after the prices.
   const allOnRequest = allHotelsOnRequest(input, offers);
-  // The last block (stage 10, part 32b): the prices, all on request — and the question alone after
-  // a blank line.
+  // The last block (stage 10, part 32b): the prices, all on request, few seats on the flight of
+  // all (stage 10, part 47) — and the question alone after a blank line.
   const tail = [
-    [words.priceLine(texts.priceLine), ...(allOnRequest ? [words.onRequestAll] : [])].join('\n'),
+    [
+      words.priceLine(texts.priceLine),
+      ...(allOnRequest ? [words.onRequestAll] : []),
+      ...(said.fewAll === undefined ? [] : [words.seatsFew(said.fewAll)]),
+    ].join('\n'),
     words.question,
   ].join('\n\n');
   const blockOf = (offer: ListedOffer, withChoice: boolean): string => {
@@ -933,6 +1094,9 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
     const arrival = input.arrivals?.[offer.id];
     // The airline of each hotel when they differ (stage 10, part 24: the agency's task 8).
     const ownAirline = airline === undefined ? airlines.get(offer.id) : undefined;
+    // «регулярный рейс» of a scheduled one in a list of both kinds (stage 10, part 47).
+    const at = offers.indexOf(offer);
+    const flightOf = ownFlight(ownAirline, said, at, words);
     // A variant of several rooms (stage 10, part 13): a short line a room, the meal in it when
     // the rooms differ in it, and the sum.
     const parts = alike === undefined ? roomsOf(offer.raw) : undefined;
@@ -964,14 +1128,18 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
       ].join(', ')}`,
       ...(stay.length === 0 ? [] : [`${MEAL_MARK} ${stay.join(', ')}`]),
       ...(parts === undefined ? [] : parts.map(partLine)),
-      ...(ownAirline === undefined ? [] : [`✈️ ${ownAirline}`]),
+      ...(flightOf === '' ? [] : [`✈️ ${flightOf}`]),
       // Where the tour lands (stage 10, part 17), the beach, a family's choice (stage 9, part 6b).
       ...(arrival === undefined ? [] : [arrivalLineText(arrival)]),
       ...(beach === null ? [] : [beach]),
       ...(told === null ? [] : [told]),
       ...(included === undefined ? [] : [words.includes(included)]),
+      // Its excursion by name, when the head does not name it (stage 10, part 47).
+      ...excursionLines(excursions, at, words),
       // The hotel on request (stage 10, part 17).
       ...(!allOnRequest && input.onRequest?.has(offer.id) === true ? [words.onRequest] : []),
+      // Few seats on its flights and few rooms in its hotel (stage 10, part 47).
+      ...placesLines(offer, said, words),
       `${PRICE_MARK} ${parts === undefined ? listPrice(offer, alike, total) : roomsTotal(parts.length, { price: total, currency: offer.currency }, words)}`,
       // What the required extras in the price are (stage 10, part 41).
       ...chargeLines(charges, words, alike?.count ?? 1),
@@ -1194,6 +1362,16 @@ const RU_LIST_WORDS: ListWords = {
   chargesApart: (parts) =>
     `сверх этой цены: ${parts.map((part) => chargeText(part, RU_DINNER)).join('; ')}; сумму в валюте тура уточнит менеджер`,
   chargesUnknown: 'обязательные доплаты уточнит менеджер',
+  // Stage 10, part 47.
+  flightKind: { charter: 'чартер', regular: 'регулярный рейс' },
+  seatsFew: (legs) =>
+    legs === 'both'
+      ? '✈️ на рейсы туда и обратно мест осталось мало'
+      : `✈️ на рейс ${legs === 'there' ? 'туда' : 'обратно'} мест осталось мало`,
+  hotelFew: '🏨 в отеле номеров мало',
+  excursion: (titles) =>
+    titles.length === 1 ? `экскурсия: ${titles[0]!}` : `экскурсии: ${titles.join(', ')}`,
+  hours: 'ч',
 };
 
 /** The words of a list in `language`: Kyrgyz, else Russian (none, or a language not known). */

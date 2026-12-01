@@ -70,27 +70,45 @@ const POINTS: readonly { of: (word: string) => boolean; mark: string }[] = [
 const OTHER_MARK = '➕';
 
 /**
+ * What the block says beside the words (stage 10, part 47): `kind` — the kind of the flight of
+ * every variant after the airline («чартер»); `excursion` — the point of the excursion of every
+ * variant with its name («экскурсия: Discovery Tour Phuket (5 ч)»).
+ */
+export interface IncludedMore {
+  kind?: string;
+  excursion?: string;
+}
+
+/**
  * The points of the block (stage 10, part 39): `words` of includesWords in the order of POINTS,
  * each «mark words» in the words of the list (`say`); the flight with `flight` — the airline and the
- * class of every variant, '' when not known; no flight among them and the airline known — its line
- * first, as the head had it.
+ * class of every variant, '' when not known — and the kind of the flight (stage 10, part 47:
+ * «авиаперелёт Air Astana, чартер»); no flight among them and the airline or the kind known — its
+ * line first, as the head had it. The excursion — by its name when every variant has the same.
  */
 export function includedPoints(
   words: readonly string[],
   flight: string,
   say: (word: string) => string,
+  more: IncludedMore = {},
 ): string[] {
   const rank = (word: string) => {
     const at = POINTS.findIndex((point) => point.of(word));
     return at === -1 ? POINTS.length : at;
   };
+  const kind = more.kind === undefined ? [] : [more.kind];
   const points = [...words]
     .sort((a, b) => rank(a) - rank(b))
     .map((word) => {
       const mark = POINTS[rank(word)]?.mark ?? OTHER_MARK;
-      return `${mark} ${word === 'перелёт' && flight !== '' ? `${say(word)} ${flight}` : say(word)}`;
+      if (word === 'перелёт') {
+        return `${mark} ${[`${say(word)}${flight === '' ? '' : ` ${flight}`}`, ...kind].join(', ')}`;
+      }
+      if (word === 'экскурсия' && more.excursion !== undefined) return `${mark} ${more.excursion}`;
+      return `${mark} ${say(word)}`;
     });
-  return words.includes('перелёт') || flight === '' ? points : [`✈️ ${flight}`, ...points];
+  const line = [flight, ...kind].filter((part) => part !== '').join(', ');
+  return words.includes('перелёт') || line === '' ? points : [`✈️ ${line}`, ...points];
 }
 
 /**

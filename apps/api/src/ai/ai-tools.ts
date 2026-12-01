@@ -3000,6 +3000,8 @@ export class AiTools {
       ...(Object.keys(arrivals).length === 0 ? {} : { arrivals: listArrivals }),
       ...(Object.keys(airlines).length === 0 ? {} : { airlines }),
       ...(Object.keys(includes).length === 0 ? {} : { includes }),
+      // The excursions by name (stage 10, part 47).
+      ...(Object.keys(excursions).length === 0 ? {} : { excursions }),
       ...(onRequest.size === 0 ? {} : { onRequest }),
       place,
       key: `hotels:${normalizeName(query.country)}|${[...query.resorts].map(normalizeName).sort().join('|')}`,
@@ -4530,6 +4532,7 @@ export class AiTools {
           ...(context.channel === undefined ? {} : { channel: context.channel }),
           ...(Object.keys(airlines).length === 0 ? {} : { airlines }),
           ...(Object.keys(includes).length === 0 ? {} : { includes }),
+          ...(Object.keys(excursions).length === 0 ? {} : { excursions }),
           texts: await this.#listTexts(),
           language: context.language ?? null,
         });
@@ -4873,6 +4876,7 @@ export class AiTools {
           links: linksOf(found.offers),
           ...(Object.keys(airlines).length === 0 ? {} : { airlines }),
           ...(Object.keys(includes).length === 0 ? {} : { includes }),
+          ...(Object.keys(excursions).length === 0 ? {} : { excursions }),
           place: null,
           key: `hotel_dates:${first.key}`,
           departure: base.departure,
@@ -5094,6 +5098,7 @@ export class AiTools {
       ...(Object.keys(charges).length === 0 ? {} : { charges }),
       ...(Object.keys(airlines).length === 0 ? {} : { airlines }),
       ...(Object.keys(includes).length === 0 ? {} : { includes }),
+      ...(Object.keys(excursions).length === 0 ? {} : { excursions }),
       place: null,
       key: `hotel_dates:${hotelKey}`,
       departure: base.departure,
