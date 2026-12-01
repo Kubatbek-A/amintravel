@@ -923,3 +923,29 @@ describe('the airline of the offer by its flights (stage 10, part 34c)', () => {
     expect(regular.output['airline']).toBe('Flydubai');
   });
 });
+
+describe('the kind of the flight and the places of the offer (stage 10, part 47)', () => {
+  it('tells the kind of the flight and the places of the hotel and of each flight apart, as the list', async () => {
+    const scheduled = await details(toolsWith({ status: 'none' }).tools);
+    const block = {
+      ...OFFER,
+      hotelAvailability: 'request' as const,
+      flightThere: 'yes' as const,
+      flightBack: 'few' as const,
+      raw: { ...OFFER.raw, tour: 'VN: Фукуок из Алматы (BLOCK: Scat)' },
+    };
+    const charter = await details(toolsWith({ status: 'none' }, block).tools);
+
+    expect(scheduled.output).toMatchObject({
+      flight_kind: 'regular',
+      hotel_places: 'есть',
+      flight_seats: 'на рейсе туда мест мало - если вариант нравится, стоит бронировать быстрее',
+    });
+    expect(charter.output).toMatchObject({
+      flight_kind: 'charter',
+      hotel_places: 'отель под запрос - менеджер подтвердит',
+      flight_seats: 'на рейсе обратно мест мало - если вариант нравится, стоит бронировать быстрее',
+    });
+    expect(scheduled.output).not.toHaveProperty('availability');
+  });
+});

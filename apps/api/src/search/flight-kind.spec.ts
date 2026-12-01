@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { dropTwinOffers } from './search-results.js';
-import { dropRegularBesideCharter, flightKindOf, isRegularOffer } from './flight-kind.js';
+import {
+  dropRegularBesideCharter,
+  flightKindOf,
+  isRegularOffer,
+  offerFlightKind,
+} from './flight-kind.js';
 
 describe('the kind of the flight of a tour (stage 10, part 31)', () => {
   it('reads the live names of the tours: block and charter are charters, GDS and Regular scheduled', () => {
@@ -47,6 +52,46 @@ describe('the kind of the flight of a tour (stage 10, part 31)', () => {
     expect(isRegularOffer({ tour: 'Bishkek Phu Quoc', regularFlight: false })).toBe(false);
     expect(isRegularOffer({ regularFlight: true })).toBe(true);
     expect(isRegularOffer(null)).toBe(false);
+  });
+});
+
+describe('the kind of the flight told of an offer (stage 10, part 47)', () => {
+  it('tells the kind by the name of the tour, then by the mark of the supplier', () => {
+    // The tour of the dialogue of 01.12.2026, and the soft block the owner confirmed a charter.
+    expect(
+      offerFlightKind({
+        tour: 'TH: Курорты Андаманского моря из Алматы (прилет Пхукет) а/к Air Astana block Ст 2',
+        regularFlight: true,
+      }),
+    ).toBe('charter');
+    expect(offerFlightKind({ tour: 'UZB: Ташкент из Алматы (Soft Block: AirAstana)' })).toBe(
+      'charter',
+    );
+    expect(offerFlightKind({ tour: 'AE: Дубай из Бишкека (GDS: Flydubai)' })).toBe('regular');
+    // Crystal Bay's names say neither: its mark tells.
+    expect(offerFlightKind({ tour: 'Bishkek Phu Quoc', regularFlight: false })).toBe('charter');
+    expect(offerFlightKind({ tour: 'Almaty Phu Quoc Scat Airline', regularFlight: true })).toBe(
+      'regular',
+    );
+  });
+
+  it('tells none of a package without a flight, or of a tour nothing is said of', () => {
+    expect(offerFlightKind({ tour: 'TH: Пхукет (BLOCK)', packetType: 2 })).toBeNull();
+    expect(offerFlightKind({ tour: 'Bishkek Phu Quoc' })).toBeNull();
+    expect(offerFlightKind({})).toBeNull();
+    expect(offerFlightKind(null)).toBeNull();
+  });
+
+  it('reads the tour only: «Block» in the name of a room is no kind of a flight', () => {
+    // «Guest Room - Block» of Courtyard by Marriott in the list of the dialogue: the room is not in
+    // `raw`, and a room named so in it is not read either.
+    expect(offerFlightKind({ room: 'Guest Room - Block', regularFlight: true })).toBe('regular');
+    expect(
+      offerFlightKind({
+        room: 'Guest Room - Block',
+        tour: 'TH: Курорты Андаманского моря из Алматы (прилет Пхукет) а/к Air Astana GDS',
+      }),
+    ).toBe('regular');
   });
 });
 

@@ -272,11 +272,13 @@ describe('the city of the arrival and the hotel on request (stage 10, part 17)',
     expect(asked).toHaveLength(1);
     const offers = result.output['offers'] as Record<string, unknown>[];
     expect(offers.map((offer) => offer['arrival'] ?? null)).toEqual([ARRIVAL, ARRIVAL, null]);
-    expect(offers.map((offer) => offer['availability'])).toEqual([
+    // Stage 10, part 47: the rooms of the hotel apart from the seats of the flights.
+    expect(offers.map((offer) => offer['hotel_places'])).toEqual([
       'отель под запрос - менеджер подтвердит',
-      null,
-      null,
+      'есть',
+      'есть',
     ]);
+    expect(offers.some((offer) => 'availability' in offer)).toBe(false);
     const text = result.list!.text;
     expect(text.match(/✈️ прилёт в Шарджу/gu)).toHaveLength(2);
     expect(text.match(/🏨 отель под запрос - менеджер подтвердит/gu)).toHaveLength(1);

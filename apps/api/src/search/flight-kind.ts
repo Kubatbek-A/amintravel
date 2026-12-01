@@ -36,6 +36,22 @@ export function isRegularOffer(raw: unknown): boolean {
   return flightKindOf(tour, regularFlight) === 'regular';
 }
 
+/**
+ * The kind of the flight of a stored offer as the model and the customer's list are told it (stage
+ * 10, part 47 — the dialogue of 01.12.2026: «а это чартерные рейсы?» was answered «в данных не
+ * уточнено» of the tour «а/к Air Astana block»): flightKindOf of its tour and the supplier's mark;
+ * null — a package without a flight (`packetType` 2), or a tour whose name says neither and no
+ * mark of the supplier (SAMO marks every price: `freightExternal`) — nothing read, nothing told.
+ * The order of a list still takes such a tour for a charter (isRegularOffer).
+ */
+export function offerFlightKind(raw: unknown): FlightKind | null {
+  const { tour, regularFlight, packetType } = readOfferRaw(raw);
+  if (packetType === 2) return null;
+  const named = tour !== undefined && (CHARTER_TOUR.test(tour) || REGULAR_TOUR.test(tour));
+  if (!named && regularFlight === undefined) return null;
+  return flightKindOf(tour, regularFlight);
+}
+
 /** What dropRegularBesideCharter reads of an offer. */
 interface FlightOffer {
   hotelKey?: string | null;

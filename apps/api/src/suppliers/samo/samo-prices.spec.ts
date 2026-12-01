@@ -484,6 +484,8 @@ describe('places', () => {
     ['YYYY', 'yes'],
     ['YYFY', 'few'],
     ['YFRY', 'request'],
+    // Stage 10, part 47: a part of the stay on request is the whole on request, not «few».
+    ['YYYR', 'request'],
     ['YYYN', 'no'],
     ['YX?N', 'no'],
     ['YYXY', 'unknown'],
