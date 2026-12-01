@@ -4,7 +4,7 @@ import { inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
-import { searches, suppliers } from '../src/db/schema.js';
+import { searches, supplierMeals, suppliers } from '../src/db/schema.js';
 import { HotelLinks } from '../src/hotels/hotel-links.js';
 import { HotelMatches } from '../src/hotels/hotel-matches.js';
 import { KompasPages } from '../src/hotels/kompas-pages.js';
@@ -149,6 +149,10 @@ describe('the AI’s search without the offers of no meal (stage 10, part 42)', 
       crystalbay: rows.find((row) => row.code === 'crystalbay')!.id,
     };
     await seedSearchCatalog(db, ids);
+    // Kompas's meal group without a meal (stage 10, part 42: the meals asked of the supplier).
+    await db
+      .insert(supplierMeals)
+      .values({ supplierId: ids.kompas, externalId: '125', name: 'Room Only' });
   });
 
   afterEach(() => {
@@ -220,5 +224,40 @@ describe('the AI’s search without the offers of no meal (stage 10, part 42)', 
     });
 
     expect(near?.rows.map((row) => row.price)).toEqual([800]);
+  });
+
+  it('asks the supplier only the meals with a meal, so that a cheaper row without one does not hide the breakfast', async () => {
+    // As SAMO: the cheapest row of a hotel of the meals asked — Kompas Four's breakfast is the
+    // second row of the hotel, behind a cheaper one without a meal.
+    const cheapRoomOnly = (row: ScriptedPrice) => row.fields?.['id'] === '0xro-1002';
+    const four: ScriptedPrice[] = [
+      ...BOTH.slice(0, 2),
+      { ...BOTH[2]!, fields: { id: '0xro-1002', meal: 'Room Only' } },
+      {
+        hotelKey: '1002',
+        hotel: 'Kompas Four',
+        price: 900,
+        fields: { id: '0xbb-1002', meal: 'BB' },
+      },
+    ];
+    kompasFake.reply('SearchTour_PRICES', (params) =>
+      pricesAnswer(
+        params,
+        four.filter((row) => params['MEALS'] === undefined || !cheapRoomOnly(row)),
+      ),
+    );
+    crystalFake.reply('SearchTour_PRICES', (params) => pricesAnswer(params, []));
+    const found = await search();
+
+    const asked = kompasFake.requests.find((one) => one.params['MEALS'] !== undefined);
+    expect(asked?.params['MEALS']).toBe('126,127');
+    expect(offersOf(found)).toEqual([
+      ['Kompas Five', 'UAI', 800],
+      ['Kompas Four', 'BB', 900],
+    ]);
+    // Asked for them, the supplier is asked no meals.
+    kompasFake.requests.length = 0;
+    await search({ forAi: true, pageSize: 5, withRoomOnly: true }, ['Room Only']);
+    expect(kompasFake.requests.every((one) => one.params['MEALS'] !== '126,127')).toBe(true);
   });
 });

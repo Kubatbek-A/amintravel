@@ -88,6 +88,7 @@ describe('the bed of a child in a placement of the live answers (stage 9, part 6
     ['2Adult+1chd(6-11.99)sharing', [9], 'no'],
     ['4Adult+1chd(6-11.99)sharing', [16, 9], 'no'],
     ['2AD+1CHD(6-11.99)Sharing', [9], 'no'],
+    ['2AD+1CHD Sharing', [9], 'no'],
     ['4AD+1CHD(6-11.99)Sharing', [16, 9], 'no'],
     ['4ADL+1 CHD EXB (5-15.99)', [16, 9], 'yes'],
     ['2ADL+1 CHD EXB (2-11.99)', [9], 'yes'],

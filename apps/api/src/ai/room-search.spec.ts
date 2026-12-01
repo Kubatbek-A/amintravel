@@ -441,6 +441,28 @@ describe('the rooms of a family with a bed for each child (stage 10, part 42)', 
     expect(combos.map((one) => roomsOf(one.raw)?.[0]?.offerId)).toEqual(['a-share', 'b-exb']);
   });
 
+  it('takes the variant where the child shares when only it is within the budget, not nothing', () => {
+    const offers = new Map([
+      [
+        partyKey(FAMILY),
+        [
+          stored({ id: 'share', childrenAges: [9], price: 900, priceKgs: null, raw: SHARING }),
+          stored({ id: 'exb', childrenAges: [9], price: 1300, priceKgs: null, raw: EXTRA_BED }),
+        ],
+      ],
+      [partyKey(TWO), [stored({ id: 'two', price: 800, priceKgs: null })]],
+    ]);
+    const combos = combineRooms([FAMILY, TWO], offers, COMPANY, { max: 2000, currency: 'USD' }, {});
+
+    expect(combos.map((one) => one.price)).toEqual([1700]);
+    expect(roomsOf(combos[0]!.raw)?.[0]?.offerId).toBe('share');
+    expect(
+      combineRooms([FAMILY, TWO], offers, COMPANY, { max: 2200, currency: 'USD' }, {}).map(
+        (one) => roomsOf(one.raw)?.[0]?.offerId,
+      ),
+    ).toEqual(['exb']);
+  });
+
   it('reads no bed of a child of an age that needs none', () => {
     const offers = new Map([
       [

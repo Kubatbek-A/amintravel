@@ -1880,14 +1880,15 @@ export const ONLY_ROOM_ONLY =
 export const ADULT_FROM_AGE = 12;
 
 /**
- * The company whose rooms are asked before the first search (stage 10, part 42 — the dialogue of
- * 01.12.2026: two adults and children of 21, 16 and 9 searched as one room): three adults and more
- * (a child of ADULT_FROM_AGE and older one of them), or five people and more. Two adults and two
- * children — the room of a family, not asked.
+ * The company whose rooms are asked before the first search (stage 10, part 42 - the dialogue of
+ * 01.12.2026: two adults and children of 21, 16 and 9 searched as one room): three adults and more,
+ * or five people and more, or four of whom three of ADULT_FROM_AGE and older (a child of that age is
+ * an adult here). A family with a teenager - two adults and a child of 14 - is not asked.
  */
 export function roomsToAsk(adults: number, childrenAges: readonly number[]): boolean {
+  const all = adults + childrenAges.length;
   const grown = adults + childrenAges.filter((age) => age >= ADULT_FROM_AGE).length;
-  return grown >= 3 || adults + childrenAges.length >= 5;
+  return adults >= 3 || all >= 5 || (grown >= 3 && all >= 4);
 }
 
 /** What the model does of a big company without its rooms (stage 10, part 42). */
@@ -3702,7 +3703,7 @@ export class AiTools {
       };
     }
     // Nothing but the offers without a meal for every room (stage 10, part 42): told, no list.
-    if (results.every((one) => one.onlyRoomOnly === true)) {
+    if (results.some((one) => one.onlyRoomOnly === true)) {
       return onlyRoomOnlyOutcome({ rooms: rooms.length }, null, []);
     }
     const offersOf = new Map(
@@ -4870,7 +4871,7 @@ export class AiTools {
       const offersOf = new Map<string, StoredOffer[]>();
       let partial = false;
       let searchId: string | undefined;
-      let roomOnly = true;
+      let roomOnly = false;
       for (const one of parties) {
         // Past the limit no party is begun, as search_tours of rooms.
         if (offersOf.size > 0 && Date.now() - startedAt > ROOMS_SEARCH_LIMIT_MS) {
@@ -4886,7 +4887,7 @@ export class AiTools {
         if (got.kind !== 'results' || allFailed(got)) return { kind: 'failed' };
         partial ||= got.partial;
         if (got.total === 0) return { kind: 'none', partial, notMatched: false };
-        roomOnly &&= got.onlyRoomOnly === true;
+        roomOnly ||= got.onlyRoomOnly === true;
         searchId ??= got.searchId;
         offersOf.set(partyKey(one), await searchOffers(got.searchId, ROOM_OFFERS_MAX));
       }

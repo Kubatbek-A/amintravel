@@ -110,6 +110,8 @@ interface More {
   direction?: string;
   /** Every search found nothing but the offers without a meal (stage 10, part 42). */
   roomOnly?: boolean;
+  /** Only the search of this many adults finds nothing but them (stage 10, part 42). */
+  roomOnlyOf?: number;
   /** The variants each search studied, by its id (stage 10, part 42: `choices`, offersByIds). */
   studied?: Record<string, StoredOffer[]>;
   /** What each search has of the flights (stage 10, part 42: the airline asked of the rooms). */
@@ -158,7 +160,9 @@ function world(failing?: number, lead?: AiLeadOutcome, more: More = {}) {
       total: offers.length,
       offers: offers.map((offer) => toOfferSummary(offer)),
       ...(more.direction === undefined ? {} : { direction: more.direction }),
-      ...(more.roomOnly === true ? { onlyRoomOnly: true as const } : {}),
+      ...(more.roomOnly === true || more.roomOnlyOf === query.adults
+        ? { onlyRoomOnly: true as const }
+        : {}),
       ...(more.studied?.[`s${query.adults}`] === undefined
         ? {}
         : {
@@ -259,6 +263,8 @@ describe('the rooms of a big company asked before the first search (stage 10, pa
     [2, [5, 9], false],
     [2, [], false],
     [1, [12], false],
+    [2, [14], false],
+    [1, [13, 15], false],
   ] as const)('%i adults and children %j — asked: %s', (adults, ages, asked) => {
     expect(roomsToAsk(adults, ages)).toBe(asked);
   });
@@ -372,6 +378,18 @@ describe('search_tours of rooms with the flight asked, and without a meal (stage
 
   it('tells nothing but the offers without a meal of the rooms, no list', async () => {
     const { tools } = world(undefined, undefined, { roomOnly: true });
+    const result = await tools.call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, rooms: ROOMS }),
+      context,
+    );
+
+    expect(result.output).toEqual({ status: 'only_room_only', rooms: 2, message: ONLY_ROOM_ONLY });
+    expect(result.list).toBeUndefined();
+  });
+
+  it('tells it too when only one of the rooms has nothing but the offers without a meal, no list', async () => {
+    const { tools } = world(undefined, undefined, { roomOnlyOf: 1 });
     const result = await tools.call(
       'search_tours',
       JSON.stringify({ ...SEARCH, rooms: ROOMS }),

@@ -212,10 +212,14 @@ export function combineRooms(
   const best = new Map<string, { offer: StoredOffer; shared: number }>();
   for (const group of groups.values()) {
     if (keys.some((key) => !group.has(key))) continue;
-    const of = (key: string, meal?: string): StoredOffer | undefined => {
+    const of = (
+      key: string,
+      meal: string | undefined,
+      bedded: boolean,
+    ): StoredOffer | undefined => {
       const all = group.get(key)!.filter((offer) => meal === undefined || offer.meal === meal);
-      const bedded = all.filter((offer) => bedOf(key, offer) !== 'no');
-      return [...(bedded.length > 0 ? bedded : all)].sort(
+      const beds = bedded ? all.filter((offer) => bedOf(key, offer) !== 'no') : [];
+      return [...(beds.length > 0 ? beds : all)].sort(
         (one, other) =>
           priceOrder(one, other) || rankOf(key, one) - rankOf(key, other) || one.rank - other.rank,
       )[0];
@@ -224,23 +228,29 @@ export function combineRooms(
       keys.every((key) => group.get(key)!.some((offer) => offer.meal === meal)),
     );
     let parts: StoredOffer[] | undefined;
-    for (const meal of meals) {
-      const one = keys.map((key) => of(key, meal)!);
-      if (
-        parts === undefined ||
-        sharedOf(one) < sharedOf(parts) ||
-        (sharedOf(one) === sharedOf(parts) &&
-          sumOf(one.map((o) => o.price)) < sumOf(parts.map((o) => o.price)))
-      ) {
-        parts = one;
+    let combined: StoredOffer | undefined;
+    // Of each meal, the rooms with a bed for each child and the cheapest: the fewest rooms where a
+    // child shares within the budget, then the cheapest.
+    for (const meal of meals.length > 0 ? meals : [undefined]) {
+      for (const bedded of [true, false]) {
+        const one = keys.map((key) => of(key, meal, bedded)!);
+        const made = combinedOffer(one, party);
+        if (budget !== undefined) {
+          const price = priceInBudgetCurrency(made, budget, rates);
+          if (price !== undefined && price > budget.max) continue;
+        }
+        if (
+          parts === undefined ||
+          sharedOf(one) < sharedOf(parts) ||
+          (sharedOf(one) === sharedOf(parts) &&
+            sumOf(one.map((o) => o.price)) < sumOf(parts.map((o) => o.price)))
+        ) {
+          parts = one;
+          combined = made;
+        }
       }
     }
-    parts ??= keys.map((key) => of(key)!);
-    const combined = combinedOffer(parts, party);
-    if (budget !== undefined) {
-      const price = priceInBudgetCurrency(combined, budget, rates);
-      if (price !== undefined && price > budget.max) continue;
-    }
+    if (parts === undefined || combined === undefined) continue;
     const shared = sharedOf(parts);
     const before = best.get(hotelOf(combined));
     if (

@@ -534,6 +534,44 @@ export class SearchCatalog {
     return ids;
   }
 
+  /**
+   * The meal groups of each supplier of `plans` that are not without a meal (stage 10, part 42:
+   * mealClassOf not `room_only`; a group of no class — «по программе» — kept), by the supplier's
+   * id; a supplier without a group of no meal is not in it (nothing to leave out).
+   */
+  async mealIdsWithMeal(plans: readonly SupplierPlan[]): Promise<Map<string, string[]>> {
+    const ids = new Map<string, string[]>();
+    if (plans.length === 0) return ids;
+    const rows = await this.db
+      .select({
+        supplierId: supplierMeals.supplierId,
+        externalId: supplierMeals.externalId,
+        name: supplierMeals.name,
+        latinName: supplierMeals.latinName,
+      })
+      .from(supplierMeals)
+      .where(
+        and(
+          inArray(
+            supplierMeals.supplierId,
+            plans.map((plan) => plan.supplier.id),
+          ),
+          sql`${supplierMeals.active}`,
+        ),
+      );
+    const withRoomOnly = new Set<string>();
+    for (const row of rows) {
+      if (mealClassOf(row.name, row.latinName) === 'room_only') {
+        withRoomOnly.add(row.supplierId);
+        continue;
+      }
+      ids.set(row.supplierId, [...(ids.get(row.supplierId) ?? []), row.externalId]);
+    }
+    for (const supplier of [...ids.keys()]) if (!withRoomOnly.has(supplier)) ids.delete(supplier);
+    for (const [supplier, list] of ids) ids.set(supplier, [...new Set(list)].sort(compareIds));
+    return ids;
+  }
+
   /** The meal groups asked for as each supplier's ids; an unknown one is the answer. */
   async #meals(query: SearchQuery, plans: SupplierPlan[]): Promise<SearchUnknown | undefined> {
     if (query.meals.length === 0) return undefined;

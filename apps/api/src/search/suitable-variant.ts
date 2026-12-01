@@ -75,6 +75,7 @@ export function childBedOf(
   const places = PLACES.exec(text);
   if (places !== null && Number(places[1]) + Number(places[2]) <= 2) return 'yes';
   const children = [...text.matchAll(CHILD_PLACE)];
+  if (children.length === 0 && SHARING.test(text)) return 'no';
   if (children.length === 0) return 'yes';
   if (ROOM_WITHOUT_EXTRA_BED.test(text) || SHARING.test(text)) {
     return children.length > infants ? 'no' : 'unknown';
