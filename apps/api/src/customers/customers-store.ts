@@ -1,16 +1,86 @@
-import type { CustomerUpdate, DealNoteView } from '@amin/contracts';
+import type { CustomerCreate, CustomerMatch, CustomerUpdate, DealNoteView } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { handToManagers } from '../conversations/conversation-modes.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
+import { type LockedIdentity, lockIdentities } from '../conversations/identity-locks.js';
 import { addModeNote } from '../conversations/system-notes.js';
 import { announce } from '../db/change-notifications.js';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
-import { conversations, customerNotes, customers, customerTags } from '../db/schema.js';
+import {
+  conversations,
+  customerIdentities,
+  customerNotes,
+  customers,
+  customerTags,
+} from '../db/schema.js';
 import { lockCustomer } from '../deals/deal-links.js';
 import type { NoteAuthor } from '../deals/deals-store.js';
+
+/** What `POST /customers` did: added the customer, or found the one with this number or username. */
+export type CustomerCreateOutcome =
+  { created: true; id: string } | { created: false; id: string; matchedBy: CustomerMatch };
+
+/** The identity a number a manager writes is known by: WhatsApp names a chat by the number. */
+export const phoneIdentity = (phone: string): LockedIdentity & { kind: 'phone' } => ({
+  channel: 'whatsapp',
+  kind: 'phone',
+  externalId: phone,
+});
+
+/** The identity an Instagram username a manager writes is known by. */
+export const instagramIdentity = (
+  username: string,
+): LockedIdentity & { kind: 'instagram_username' } => ({
+  channel: 'instagram',
+  kind: 'instagram_username',
+  externalId: username,
+});
+
+/**
+ * The customer (not erased) a number or an Instagram username already names: an identity of a
+ * channel or of a manager, or the stored number of a customer the channel gave no identity of the
+ * number (a WhatsApp LID first). Under the locks of the identities (lockIdentities).
+ */
+export async function customerOfContact(
+  tx: Tx,
+  contact: { kind: CustomerMatch; value: string },
+  except?: string,
+): Promise<string | undefined> {
+  const identity =
+    contact.kind === 'phone' ? phoneIdentity(contact.value) : instagramIdentity(contact.value);
+  const [known] = await tx
+    .select({ id: customerIdentities.customerId })
+    .from(customerIdentities)
+    .innerJoin(customers, eq(customers.id, customerIdentities.customerId))
+    .where(
+      and(
+        eq(customerIdentities.kind, identity.kind),
+        eq(customerIdentities.externalId, identity.externalId),
+        isNull(customers.erasedAt),
+        except === undefined ? undefined : sql`${customers.id} <> ${except}`,
+      ),
+    )
+    .orderBy(asc(customerIdentities.createdAt))
+    .limit(1);
+  if (known !== undefined) return known.id;
+  const column = contact.kind === 'phone' ? customers.phone : customers.instagram;
+  const [stored] = await tx
+    .select({ id: customers.id })
+    .from(customers)
+    .where(
+      and(
+        eq(column, contact.value),
+        isNull(customers.erasedAt),
+        except === undefined ? undefined : sql`${customers.id} <> ${except}`,
+      ),
+    )
+    .orderBy(asc(customers.createdAt))
+    .limit(1);
+  return stored?.id;
+}
 
 export type CustomerChangeOutcome = 'changed' | 'unchanged' | 'missing' | 'customer_erased';
 
@@ -27,6 +97,58 @@ interface Saved {
 @Injectable()
 export class CustomersStore {
   constructor(@Inject(DATABASE_POOL) private readonly pool: pg.Pool) {}
+
+  /**
+   * A customer a manager adds (stage 10, part 46): one who phoned or came in. The number and the
+   * Instagram username are locked as the store of a message locks them (lockIdentities), so a
+   * manager adding a customer and the customer's first message, or two managers adding the same
+   * number, make one customer: whoever comes second finds the first. The number and the username
+   * become identities of the customer (`manual`): the customer's later message in WhatsApp from this
+   * number, or in Instagram from this username, finds this customer (ConversationsStore). The unique
+   * index of the identities keeps it so in the database as well.
+   */
+  async create(input: CustomerCreate): Promise<CustomerCreateOutcome> {
+    return withoutCustomerData('add a customer', () =>
+      withTransaction(this.pool, async (tx): Promise<CustomerCreateOutcome> => {
+        const identities = [
+          ...(input.phone === undefined ? [] : [phoneIdentity(input.phone)]),
+          ...(input.instagram === undefined ? [] : [instagramIdentity(input.instagram)]),
+        ];
+        await lockIdentities(tx, identities);
+        const contacts = [
+          ...(input.phone === undefined ? [] : [{ kind: 'phone' as const, value: input.phone }]),
+          ...(input.instagram === undefined
+            ? []
+            : [{ kind: 'instagram' as const, value: input.instagram }]),
+        ];
+        for (const contact of contacts) {
+          const found = await customerOfContact(tx, contact);
+          if (found !== undefined) return { created: false, id: found, matchedBy: contact.kind };
+        }
+        const [created] = await tx
+          .insert(customers)
+          .values({
+            manualName: input.name,
+            phone: input.phone ?? null,
+            instagram: input.instagram ?? null,
+            source: input.source ?? null,
+            sourceNote: input.sourceNote ?? null,
+          })
+          .returning({ id: customers.id });
+        const id = created!.id;
+        if (identities.length > 0) {
+          await tx
+            .insert(customerIdentities)
+            .values(identities.map((identity) => ({ customerId: id, manual: true, ...identity })));
+        }
+        if (input.tags !== undefined && input.tags.length > 0) {
+          await tx.insert(customerTags).values(input.tags.map((tag) => ({ customerId: id, tag })));
+        }
+        await announce(tx, { type: 'customer.updated', customerId: id });
+        return { created: true, id };
+      }),
+    );
+  }
 
   /**
    * The tags as a whole, the source and the words about it, «AI не отвечает этому клиенту» (stage

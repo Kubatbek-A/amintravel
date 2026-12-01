@@ -1,5 +1,6 @@
 import type { ManagerRole } from '@amin/contracts';
 import {
+  IconAddressBook,
   IconAlertTriangle,
   IconBook2,
   IconBriefcase,
@@ -24,6 +25,7 @@ import {
 export type NavLabel =
   | 'today'
   | 'conversations'
+  | 'customers'
   | 'deals'
   | 'leads'
   | 'search'
@@ -69,6 +71,7 @@ export const NAV: readonly NavGroup[] = [
     items: [
       { to: '/', label: 'today', icon: IconHome, end: true },
       { to: '/conversations', label: 'conversations', icon: IconMessages, badge: 'unread' },
+      { to: '/customers', label: 'customers', icon: IconAddressBook },
       { to: '/deals', label: 'deals', icon: IconBriefcase },
       { to: '/leads', label: 'leads', icon: IconFileText },
       { to: '/search', label: 'search', icon: IconSearch },

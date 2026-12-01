@@ -922,8 +922,15 @@ export const CUSTOMER_SOURCES = [
   'whatsapp',
   'repeat',
   'other',
+  'call',
+  'office',
 ] as const;
 export const CUSTOMER_SOURCE_NOTE_MAX = 200;
+/**
+ * An Instagram username as kept (stage 10, part 46): lower case, without `@`, the letters, digits,
+ * dots and underscores Instagram allows, at most 30 (`InstagramUsernameSchema` of @amin/contracts).
+ */
+const INSTAGRAM_USERNAME_SQL = sql.raw(`'^[a-z0-9._]{1,30}$'`);
 
 /** A customer: one person, whatever channels they wrote through. */
 export const customers = pgTable(
@@ -976,6 +983,12 @@ export const customers = pgTable(
      * conversations. Stays after an erasure; a merge keeps it when either record had it.
      */
     aiOff: boolean('ai_off').notNull().default(false),
+    /**
+     * The customer's Instagram username as a manager wrote it (stage 10, part 46); empty — none
+     * written. A message of Instagram finds the customer by the identity of the kind
+     * `instagram_username` added with it. Goes with an erasure.
+     */
+    instagram: text('instagram'),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -995,6 +1008,7 @@ export const customers = pgTable(
       'customers_source_note_check',
       sql`char_length(${t.sourceNote}) between 1 and ${sql.raw(String(CUSTOMER_SOURCE_NOTE_MAX))}`,
     ),
+    check('customers_instagram_check', sql`${t.instagram} ~ ${INSTAGRAM_USERNAME_SQL}`),
   ],
 );
 
@@ -1014,6 +1028,12 @@ export const customerIdentities = pgTable(
     channel: text('channel', { enum: CHANNELS }).notNull(),
     kind: text('kind', { enum: IDENTITY_KINDS }).notNull(),
     externalId: text('external_id').notNull(),
+    /**
+     * Written by a manager in the card (stage 10, part 46: a number, an Instagram username), not
+     * seen in a message of the channel. A manager who takes the number or the username away takes
+     * such an identity with it; one the channel gave stays (its messages keep finding the customer).
+     */
+    manual: boolean('manual').notNull().default(false),
     createdAt: createdAt(),
   },
   (t) => [

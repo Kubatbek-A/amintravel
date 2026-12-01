@@ -49,6 +49,9 @@ const ConversationPage = lazySection(() =>
 const DealsPage = lazySection(() =>
   import('./pages/deals-page.js').then((module) => module.DealsPage),
 );
+const CustomersPage = lazySection(() =>
+  import('./pages/customers-page.js').then((module) => module.CustomersPage),
+);
 const CustomerPage = lazySection(() =>
   import('./pages/customer-page.js').then((module) => module.CustomerPage),
 );
@@ -118,6 +121,7 @@ export function AppRoutes() {
         <Route path="deals" element={<DealsPage />} />
         <Route path="conversations" element={<ConversationsPage />} />
         <Route path="conversations/:id" element={<ConversationPage />} />
+        <Route path="customers" element={<CustomersPage />} />
         <Route path="customers/:id" element={<CustomerPage />} />
         <Route path="leads" element={<LeadsPage />} />
         <Route path="leads/:id" element={<LeadPage />} />

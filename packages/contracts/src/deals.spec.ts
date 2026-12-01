@@ -58,6 +58,8 @@ describe('the values of a deal', () => {
       'whatsapp',
       'repeat',
       'other',
+      'call',
+      'office',
     ]);
   });
 });

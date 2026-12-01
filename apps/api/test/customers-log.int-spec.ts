@@ -1,3 +1,4 @@
+import { CustomerCreateResponseSchema } from '@amin/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -50,5 +51,32 @@ describe('the log of the card of a customer', () => {
       .find((entry) => entry['msg'] === 'customer changed' && entry['customerId'] === customerId);
     expect(line).toMatchObject({ managerId: manager.manager.id, tags: 1, source: true });
     expect(capture.text()).not.toContain('секретная');
+  });
+
+  it('adding a customer (stage 10, part 46) names the outcome, never the name or the contacts', async () => {
+    const phone = `9967${String(Date.now()).slice(-8)}`;
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/customers',
+      headers: { cookie: manager.cookie },
+      payload: { name: 'Секретное Имя', phone, instagram: 'secret.name', sourceNote: 'секретная' },
+    });
+    expect(response.statusCode).toBe(201);
+    const id = CustomerCreateResponseSchema.parse(response.json()).customer.customer.id;
+    const line = capture
+      .entries()
+      .find((entry) => entry['msg'] === 'customer added' && entry['customerId'] === id);
+    expect(line).toMatchObject({
+      managerId: manager.manager.id,
+      created: true,
+      phone: true,
+      instagram: true,
+    });
+    const text = capture.text();
+    expect(text).not.toContain('Секретное');
+    expect(text).not.toContain(phone);
+    expect(text).not.toContain('secret.name');
+    expect(text).not.toContain('секретная');
+    await db.delete(customers).where(eq(customers.id, id));
   });
 });

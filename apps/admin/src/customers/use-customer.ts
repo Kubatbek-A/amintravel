@@ -1,9 +1,17 @@
-import type { CustomerUpdate, DealNoteCreate } from '@amin/contracts';
+import type { CustomerCreateInput, CustomerUpdate, DealNoteCreate } from '@amin/contracts';
 import { useDebouncedValue } from '@mantine/hooks';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { addCustomerNote, getCustomer, suggestTags, updateCustomer } from '../api/customers.js';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  addCustomerNote,
+  createCustomer,
+  type CustomerFilters,
+  getCustomer,
+  listCustomers,
+  suggestTags,
+  updateCustomer,
+} from '../api/customers.js';
 import { deleteDealNote } from '../api/deals.js';
-import { crmTagsKey, customerCardKey } from '../deals/deals-keys.js';
+import { crmTagsKey, customerCardKey, customerListsKey } from '../deals/deals-keys.js';
 
 export function useCustomer(id: string) {
   return useQuery({
@@ -48,5 +56,26 @@ export function useCrmTags(typed: string) {
     queryFn: ({ signal }) => suggestTags(prefix, signal),
     enabled: prefix !== '',
     staleTime: 30_000,
+  });
+}
+
+/** The list of the «Клиенты» section, page by page. */
+export function useCustomers(filters: CustomerFilters) {
+  return useInfiniteQuery({
+    queryKey: [...customerListsKey(), filters],
+    queryFn: ({ pageParam, signal }) => listCustomers(filters, pageParam, signal),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.nextBefore ?? undefined,
+  });
+}
+
+/** A customer by hand; the list loads again when one was added. */
+export function useCreateCustomer() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CustomerCreateInput) => createCustomer(body),
+    onSuccess: (response) => {
+      if (response.created) void client.invalidateQueries({ queryKey: customerListsKey() });
+    },
   });
 }

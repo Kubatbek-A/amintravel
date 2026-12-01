@@ -106,6 +106,8 @@ const SOURCE_WORDS: Record<NonNullable<MergeProfile['source']>, string> = {
   whatsapp: 'WhatsApp',
   repeat: 'Повторный',
   other: 'Другое',
+  call: 'Звонок',
+  office: 'Офис',
 };
 
 /** Any value of a customer in the note: the note keeps within its own limit of 2 000. */

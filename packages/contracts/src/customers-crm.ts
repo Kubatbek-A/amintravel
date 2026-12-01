@@ -4,6 +4,9 @@ import {
   CONVERSATION_MODES,
   CONVERSATION_STATUSES,
 } from './conversations.js';
+import { CUSTOMER_NAME_MAX } from './conversations.js';
+import { ErrorLogCursorSchema } from './error-log.js';
+import { normalizePhoneNumber } from './phone-numbers.js';
 import {
   CUSTOMER_SOURCE_NOTE_MAX,
   CUSTOMER_SOURCES,
@@ -132,6 +135,141 @@ export type CrmTagsQuery = z.infer<typeof CrmTagsQuerySchema>;
 /** Response of `GET /api/crm/tags`: the tags alone, never who has them. */
 export const CrmTagsResponseSchema = z.object({ tags: z.array(z.string()) });
 export type CrmTagsResponse = z.infer<typeof CrmTagsResponseSchema>;
+
+/*
+ * Customers by hand (stage 10, part 46; task 3 of 2026-12-01): the list of the «Клиенты» section and
+ * a customer a manager adds — one who phoned or came in.
+ */
+
+/** Customers on a page of the list. */
+export const CUSTOMERS_PAGE_SIZE = 50;
+/** The longest search text of the list. */
+export const CUSTOMERS_SEARCH_MAX = 100;
+/** The longest Instagram username (Instagram's own limit). */
+export const INSTAGRAM_USERNAME_MAX = 30;
+
+/** Text a manager typed: trimmed, one line, never a control character (NUL would be a 500). */
+const lineOf = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .regex(/^\P{Cc}*$/u, { message: 'A control character is not allowed' });
+
+/**
+ * An Instagram username as typed — `@name`, `name`, `instagram.com/name/` — in the stored form:
+ * lower case, without `@` and the address; undefined for anything Instagram would not allow.
+ */
+export function normalizeInstagramUsername(text: string): string | undefined {
+  const bare = text
+    .trim()
+    .replace(/^(?:https?:\/\/)?(?:www\.)?instagram\.com\//i, '')
+    .replace(/[/?#].*$/, '')
+    .replace(/^@/, '')
+    .toLowerCase();
+  return /^[a-z0-9._]{1,30}$/.test(bare) ? bare : undefined;
+}
+
+/** A phone number as typed, in the stored form (`phone-numbers.ts`); anything else is refused. */
+export const PhoneInputSchema = z.string().transform((text, context) => {
+  const phone = normalizePhoneNumber(text);
+  if (phone === undefined) {
+    context.addIssue({ code: 'custom', message: 'Not an international phone number' });
+    return z.NEVER;
+  }
+  return phone;
+});
+
+/** An Instagram username as typed, in the stored form. */
+export const InstagramInputSchema = z.string().transform((text, context) => {
+  const username = normalizeInstagramUsername(text);
+  if (username === undefined) {
+    context.addIssue({ code: 'custom', message: 'Not an Instagram username' });
+    return z.NEVER;
+  }
+  return username;
+});
+
+/**
+ * Body of `POST /api/customers`: the name (as the manager gives it, `manualName`), the number,
+ * the Instagram username, the source and the words about it, the tags. A number or a username
+ * another customer already has gives that customer, and no second one is made.
+ */
+export const CustomerCreateSchema = z.strictObject({
+  name: lineOf(CUSTOMER_NAME_MAX),
+  phone: PhoneInputSchema.optional(),
+  instagram: InstagramInputSchema.optional(),
+  source: z.enum(CUSTOMER_SOURCES).optional(),
+  sourceNote: SourceNoteSchema.optional(),
+  tags: TagListSchema.optional(),
+});
+export type CustomerCreate = z.infer<typeof CustomerCreateSchema>;
+export type CustomerCreateInput = z.input<typeof CustomerCreateSchema>;
+
+/** Whether the customer has an open deal: `yes`, `no`; not given — either. */
+export const CUSTOMER_OPEN_DEAL_FILTERS = ['yes', 'no'] as const;
+
+/**
+ * Query of `GET /api/customers`: the latest contact first, page by page. `q` — a part of a name, of
+ * the Instagram username or of a tag; only digits (as a number is written) — of a number. `manager`
+ * — the manager of the customer's open deal.
+ */
+export const CustomersQuerySchema = z.object({
+  q: lineOf(CUSTOMERS_SEARCH_MAX).optional(),
+  source: z.enum(CUSTOMER_SOURCES).optional(),
+  tag: CustomerTagSchema.optional(),
+  manager: z
+    .uuid()
+    .transform((id) => id.toLowerCase())
+    .optional(),
+  openDeal: z.enum(CUSTOMER_OPEN_DEAL_FILTERS).optional(),
+  before: ErrorLogCursorSchema.optional(),
+});
+export type CustomersQuery = z.infer<typeof CustomersQuerySchema>;
+
+/** The open deal of a customer in the list, shortly. */
+export const CustomerOpenDealSchema = z.object({
+  id: z.uuid(),
+  stage: z.enum(DEAL_ALL_STAGES),
+  assignedManager: ManagerRefSchema.nullable(),
+});
+
+/** A customer as the list of the «Клиенты» section shows it. */
+export const CustomerListItemSchema = z.object({
+  customer: DealCustomerSchema,
+  instagram: z.string().nullable(),
+  source: z.enum(CUSTOMER_SOURCES).nullable(),
+  tags: z.array(z.string()),
+  /** The customer's latest message in any channel; when there is none, when they were added. */
+  lastContactAt: Iso,
+  openDeal: CustomerOpenDealSchema.nullable(),
+  createdAt: Iso,
+});
+export type CustomerListItem = z.infer<typeof CustomerListItemSchema>;
+
+/** Response of `GET /api/customers`. */
+export const CustomersResponseSchema = z.object({
+  customers: z.array(CustomerListItemSchema),
+  /** Pass as `before` for the next page; null when there is none. */
+  nextBefore: ErrorLogCursorSchema.nullable(),
+});
+export type CustomersResponse = z.infer<typeof CustomersResponseSchema>;
+
+/** By what an existing customer was found instead of adding one. */
+export const CUSTOMER_MATCHES = ['phone', 'instagram'] as const;
+export type CustomerMatch = (typeof CUSTOMER_MATCHES)[number];
+
+/**
+ * Response of `POST /api/customers`: `created` — added (201); otherwise (200) the customer who has
+ * this number or username already, and by which of the two (`matchedBy`).
+ */
+export const CustomerCreateResponseSchema = z.object({
+  created: z.boolean(),
+  matchedBy: z.enum(CUSTOMER_MATCHES).nullable(),
+  customer: CustomerListItemSchema,
+});
+export type CustomerCreateResponse = z.infer<typeof CustomerCreateResponseSchema>;
 
 export const CustomerErrorCode = {
   /** 404: no such customer. */

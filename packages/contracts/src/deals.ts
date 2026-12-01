@@ -68,7 +68,10 @@ export const DEAL_EVENT_FACTS = [
 ] as const;
 export type DealEventFact = (typeof DEAL_EVENT_FACTS)[number];
 
-/** Where a customer came from; empty — not known. */
+/**
+ * Where a customer came from; empty — not known. `call` and `office` (stage 10, part 46): a
+ * customer who phoned or came in, added by a manager.
+ */
 export const CUSTOMER_SOURCES = [
   'ad',
   'referral',
@@ -76,6 +79,8 @@ export const CUSTOMER_SOURCES = [
   'whatsapp',
   'repeat',
   'other',
+  'call',
+  'office',
 ] as const;
 export type CustomerSource = (typeof CUSTOMER_SOURCES)[number];
 

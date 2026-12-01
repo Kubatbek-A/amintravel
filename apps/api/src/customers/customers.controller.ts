@@ -1,6 +1,12 @@
 import {
   type CustomerCard,
+  type CustomerCreate,
+  type CustomerCreateResponse,
+  CustomerCreateSchema,
   CustomerErrorCode,
+  type CustomersQuery,
+  CustomersQuerySchema,
+  type CustomersResponse,
   type CustomerUpdate,
   CustomerUpdateSchema,
   type DealNoteCreate,
@@ -16,13 +22,17 @@ import {
   Param,
   Patch,
   Post,
+  Query,
+  Res,
 } from '@nestjs/common';
+import type { FastifyReply } from 'fastify';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import * as z from 'zod';
 import type { AuthContext } from '../auth/auth-context.js';
 import { CurrentAuth, Roles } from '../auth/auth.decorators.js';
 import { dealRefusal } from '../deals/deal-refusals.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
+import { CustomersList } from './customers-list.js';
 import { CustomersReader } from './customers-reader.js';
 import { CustomersStore } from './customers-store.js';
 
@@ -46,8 +56,51 @@ export class CustomersController {
   constructor(
     private readonly reader: CustomersReader,
     private readonly store: CustomersStore,
+    private readonly customers: CustomersList,
     @InjectPinoLogger(CustomersController.name) private readonly logger: PinoLogger,
   ) {}
+
+  /** The «Клиенты» section (stage 10, part 46): the latest contact first, with the filters. */
+  @Get()
+  list(
+    @Query(new ZodValidationPipe(CustomersQuerySchema)) query: CustomersQuery,
+  ): Promise<CustomersResponse> {
+    return this.customers.list(query);
+  }
+
+  /**
+   * A customer by hand (stage 10, part 46): 201 with the new one, or 200 with the customer who has
+   * this number or Instagram username already. The log names the outcome and which contacts were
+   * given — never a name, a number or a username.
+   */
+  @Post()
+  async create(
+    @Body(new ZodValidationPipe(CustomerCreateSchema)) body: CustomerCreate,
+    @CurrentAuth() auth: AuthContext,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<CustomerCreateResponse> {
+    const outcome = await this.store.create(body);
+    this.logger.info(
+      {
+        customerId: outcome.id,
+        managerId: auth.manager.id,
+        created: outcome.created,
+        matchedBy: outcome.created ? undefined : outcome.matchedBy,
+        phone: body.phone !== undefined,
+        instagram: body.instagram !== undefined,
+        tags: body.tags?.length,
+      },
+      outcome.created ? 'customer added' : 'customer found instead of added',
+    );
+    const customer = await this.customers.one(outcome.id);
+    if (customer === undefined) throw customerMissing();
+    void reply.status(outcome.created ? HttpStatus.CREATED : HttpStatus.OK);
+    return {
+      created: outcome.created,
+      matchedBy: outcome.created ? null : outcome.matchedBy,
+      customer,
+    };
+  }
 
   @Get(':id')
   async card(@Param('id', customerIdPipe) id: string): Promise<CustomerCard> {
