@@ -1,8 +1,9 @@
-import type { Budget, KgsRates, RecheckResponse } from '@amin/contracts';
+import type { Budget, ChildBed, KgsRates, RecheckResponse } from '@amin/contracts';
 import * as z from 'zod';
 import { readOfferRaw } from '../search/offer-details.js';
 import { priceInBudgetCurrency } from '../search/search-results.js';
 import type { StoredOffer } from '../search/search-store.js';
+import { childBedOf, OWN_BED_FROM_AGE } from '../search/suitable-variant.js';
 
 /*
  * The rooms of a company that lives apart (stage 10, part 13; the agency's correction 5 «уточнять,
@@ -40,6 +41,11 @@ const RoomPartSchema = z.object({
   price: z.number(),
   currency: z.string(),
   priceKgs: z.number().nullable(),
+  /**
+   * The placement of the supplier (stage 10, part 42: how the children of the room sleep); none —
+   * an offer kept before it, or a placement not written.
+   */
+  placement: z.string().optional(),
 });
 /** A room of an offer of several rooms, as the offer keeps it. */
 export type RoomPart = z.infer<typeof RoomPartSchema>;
@@ -110,13 +116,16 @@ export function sameRoomsOf(raw: unknown): { count: number; room: RoomPart } | u
 }
 const hotelOf = (offer: StoredOffer): string =>
   offer.hotelKey ?? `${offer.supplierId}:${offer.hotelExternalId}`;
-/** By the som price when both have one, else by the price; then by the rank of the search. */
-const cheaper = (one: StoredOffer, other: StoredOffer): number =>
-  (one.priceKgs !== null && other.priceKgs !== null
+/** By the som price when both have one, else by the price. */
+const priceOrder = (one: StoredOffer, other: StoredOffer): number =>
+  one.priceKgs !== null && other.priceKgs !== null
     ? cents(one.priceKgs) - cents(other.priceKgs)
-    : cents(one.price) - cents(other.price)) || one.rank - other.rank;
-const cheapestOf = (offers: readonly StoredOffer[]): StoredOffer | undefined =>
-  [...offers].sort(cheaper)[0];
+    : cents(one.price) - cents(other.price);
+/** By the price (priceOrder), then by the rank of the search. */
+const cheaper = (one: StoredOffer, other: StoredOffer): number =>
+  priceOrder(one, other) || one.rank - other.rank;
+/** At one price, a bed of its own for each child first (stage 10, part 42). */
+const BED_RANK: Record<ChildBed, number> = { yes: 0, unknown: 1, no: 2 };
 
 /**
  * The offer of the rooms: the first room's (its id, supplier, tour and request — the details, the
@@ -134,16 +143,21 @@ function combinedOffer(parts: readonly StoredOffer[], party: RoomParty): StoredO
     priceKgs: kgs.every((one) => one !== null) ? sumOf(kgs) : null,
     raw: {
       ...first.raw,
-      [ROOMS_RAW_KEY]: parts.map((part): RoomPart => ({
-        offerId: part.id,
-        adults: part.adults,
-        childrenAges: [...part.childrenAges],
-        room: part.room,
-        meal: part.meal,
-        price: part.price,
-        currency: part.currency,
-        priceKgs: part.priceKgs,
-      })),
+      [ROOMS_RAW_KEY]: parts.map((part): RoomPart => {
+        const placement = readOfferRaw(part.raw).placement;
+        return {
+          offerId: part.id,
+          adults: part.adults,
+          childrenAges: [...part.childrenAges],
+          room: part.room,
+          meal: part.meal,
+          price: part.price,
+          currency: part.currency,
+          priceKgs: part.priceKgs,
+          // How the children of the room sleep (stage 10, part 42).
+          ...(placement === undefined || placement === '' ? {} : { placement }),
+        };
+      }),
     },
   };
 }
@@ -153,7 +167,12 @@ function combinedOffer(parts: readonly StoredOffer[], party: RoomParty): StoredO
  * first. `offersOf` — the offers of each party's search by partyKey; `party` — the whole company;
  * the budget applies to the sum. `sameTour` false (stage 10, part 35b: compare_departures — the
  * task of 26.11, Almaty's two rooms of Pullman of two tours): the rooms of any tours of the
- * supplier put together, whether they can be booked together is the manager's.
+ * supplier put together, whether they can be booked together is the manager's. Stage 10, part 42
+ * (the owner of 01.12.2026: «когда есть дети или нужны доп места и кровати нужно сразу с ними
+ * искать»): the room of a party with a child of `ownBedFrom` and older — of its offers with a bed
+ * of its own for each child (childBedOf: not `no`) when any has one, the cheapest, at one price
+ * `yes` first; of the meals and of a hotel's groups — the fewest rooms where a child shares, then
+ * the cheapest.
  */
 export function combineRooms(
   rooms: readonly RoomParty[],
@@ -162,8 +181,24 @@ export function combineRooms(
   budget: Budget | undefined,
   rates: KgsRates,
   sameTour = true,
+  ownBedFrom: number = OWN_BED_FROM_AGE,
 ): StoredOffer[] {
   const keys = rooms.map(partyKey);
+  const agesOf = new Map(rooms.map((room) => [partyKey(room), room.childrenAges]));
+  // Whether each child of the party that needs one has a bed of its own; null — none needs one.
+  const bedOf = (key: string, offer: StoredOffer): ChildBed | null => {
+    const ages = agesOf.get(key) ?? [];
+    return ages.some((age) => age >= ownBedFrom)
+      ? childBedOf(readOfferRaw(offer.raw).placement, ages, ownBedFrom)
+      : null;
+  };
+  const rankOf = (key: string, offer: StoredOffer): number => {
+    const bed = bedOf(key, offer);
+    return bed === null ? 0 : BED_RANK[bed];
+  };
+  // The rooms of `parts` (in the order of `keys`) where a child has no bed of its own.
+  const sharedOf = (parts: readonly StoredOffer[]): number =>
+    parts.filter((part, at) => bedOf(keys[at]!, part) === 'no').length;
   const groups = new Map<string, Map<string, StoredOffer[]>>();
   for (const [key, offers] of offersOf) {
     for (const offer of offers) {
@@ -174,11 +209,17 @@ export function combineRooms(
       group.set(key, [...(group.get(key) ?? []), offer]);
     }
   }
-  const best = new Map<string, StoredOffer>();
+  const best = new Map<string, { offer: StoredOffer; shared: number }>();
   for (const group of groups.values()) {
     if (keys.some((key) => !group.has(key))) continue;
-    const of = (key: string, meal?: string) =>
-      cheapestOf(group.get(key)!.filter((offer) => meal === undefined || offer.meal === meal));
+    const of = (key: string, meal?: string): StoredOffer | undefined => {
+      const all = group.get(key)!.filter((offer) => meal === undefined || offer.meal === meal);
+      const bedded = all.filter((offer) => bedOf(key, offer) !== 'no');
+      return [...(bedded.length > 0 ? bedded : all)].sort(
+        (one, other) =>
+          priceOrder(one, other) || rankOf(key, one) - rankOf(key, other) || one.rank - other.rank,
+      )[0];
+    };
     const meals = [...new Set(group.get(keys[0]!)!.map((offer) => offer.meal))].filter((meal) =>
       keys.every((key) => group.get(key)!.some((offer) => offer.meal === meal)),
     );
@@ -187,7 +228,9 @@ export function combineRooms(
       const one = keys.map((key) => of(key, meal)!);
       if (
         parts === undefined ||
-        sumOf(one.map((o) => o.price)) < sumOf(parts.map((o) => o.price))
+        sharedOf(one) < sharedOf(parts) ||
+        (sharedOf(one) === sharedOf(parts) &&
+          sumOf(one.map((o) => o.price)) < sumOf(parts.map((o) => o.price)))
       ) {
         parts = one;
       }
@@ -198,11 +241,17 @@ export function combineRooms(
       const price = priceInBudgetCurrency(combined, budget, rates);
       if (price !== undefined && price > budget.max) continue;
     }
+    const shared = sharedOf(parts);
     const before = best.get(hotelOf(combined));
-    if (before === undefined || cheaper(combined, before) < 0)
-      best.set(hotelOf(combined), combined);
+    if (
+      before === undefined ||
+      shared < before.shared ||
+      (shared === before.shared && cheaper(combined, before.offer) < 0)
+    ) {
+      best.set(hotelOf(combined), { offer: combined, shared });
+    }
   }
-  return [...best.values()].sort(cheaper);
+  return [...best.values()].map((one) => one.offer).sort(cheaper);
 }
 
 /**
@@ -216,6 +265,7 @@ export function combineHotelRooms(
   party: RoomParty,
   rates: KgsRates,
   sameTour = true,
+  ownBedFrom: number = OWN_BED_FROM_AGE,
 ): StoredOffer[] {
   const dateOf = (offer: StoredOffer) => `${offer.checkIn}|${offer.nights}`;
   const dates = new Set([...offersOf.values()].flat().map(dateOf));
@@ -232,6 +282,7 @@ export function combineHotelRooms(
       undefined,
       rates,
       sameTour,
+      ownBedFrom,
     ),
   );
 }

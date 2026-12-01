@@ -1,4 +1,9 @@
-import { type SearchQuery, type SettingKey, settingDefinition } from '@amin/contracts';
+import {
+  type OfferChoice,
+  type SearchQuery,
+  type SettingKey,
+  settingDefinition,
+} from '@amin/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { StoredOffer } from '../search/search-store.js';
 import { toOfferSummary } from '../search/search-store.js';
@@ -99,6 +104,8 @@ interface More {
   direction?: string;
   /** Every search found nothing but the offers without a meal (stage 10, part 42). */
   roomOnly?: boolean;
+  /** The variants each search studied, by its id (stage 10, part 42: `choices`, offersByIds). */
+  studied?: Record<string, StoredOffer[]>;
   /** What each search has of the flights (stage 10, part 42: the airline asked of the rooms). */
   flights?: AiSearchResults['flights'];
 }
@@ -146,6 +153,13 @@ function world(failing?: number, lead?: AiLeadOutcome, more: More = {}) {
       offers: offers.map((offer) => toOfferSummary(offer)),
       ...(more.direction === undefined ? {} : { direction: more.direction }),
       ...(more.roomOnly === true ? { onlyRoomOnly: true as const } : {}),
+      ...(more.studied?.[`s${query.adults}`] === undefined
+        ? {}
+        : {
+            choices: Object.fromEntries(
+              more.studied[`s${query.adults}`]!.map((one) => [one.id, {} as OfferChoice]),
+            ),
+          }),
       ...(more.flights === undefined ? {} : { flights: more.flights }),
     };
   };
@@ -174,6 +188,16 @@ function world(failing?: number, lead?: AiLeadOutcome, more: More = {}) {
         return Promise.resolve(listed);
       },
       ...(more.nearDates === undefined ? {} : { nearDates: more.nearDates }),
+      ...(more.studied === undefined
+        ? {}
+        : {
+            offersByIds: (ids: readonly string[]) =>
+              Promise.resolve(
+                Object.values(more.studied!)
+                  .flat()
+                  .filter((one) => ids.includes(one.id)),
+              ),
+          }),
     },
     { options: unused },
     {
@@ -271,6 +295,39 @@ describe('search_tours of rooms with the flight asked, and without a meal (stage
       flight_asked: 'Flydubai',
       message: ROOMS_NOTHING_FLIGHT,
     });
+  });
+
+  it('takes the variant a room’s search studied for the child, and tells how the child sleeps of each room', async () => {
+    const family: StoredOffer = {
+      ...stored('v2', 2, 'Sea Hotel', 'Family Suite', 950),
+      childrenAges: [9],
+      raw: { tour: 'TR: Анталья из Бишкека', placement: '2ADL+1 CHD EXB (2-11.99)' },
+    };
+    const { tools } = world(undefined, undefined, { studied: { s2: [family] } });
+    const result = await tools.call(
+      'search_tours',
+      JSON.stringify({
+        ...SEARCH,
+        children_ages: [9],
+        rooms: [
+          { adults: 2, children_ages: [9] },
+          { adults: 1, children_ages: [] },
+        ],
+      }),
+      context,
+    );
+
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers[0]).toMatchObject({
+      hotel: 'Sea Hotel',
+      rooms: [
+        { party: '2 взрослых, 1 ребёнок (9 лет)', room: 'Family Suite', child_bed: 'own' },
+        { party: '1 взрослый', room: 'Single' },
+      ],
+    });
+    expect((offers[0]!['rooms'] as Record<string, unknown>[])[1]).not.toHaveProperty('child_bed');
+    expect(offers[0]).not.toHaveProperty('child_bed');
+    expect(result.list?.text).toContain('Family Suite, AI, у ребёнка своё спальное место - ');
   });
 
   it('tells nothing but the offers without a meal of the rooms, no list', async () => {

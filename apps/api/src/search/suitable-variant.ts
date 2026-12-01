@@ -14,7 +14,10 @@ import { FAMILY_ROOM, NO_WINDOW, ROOM_ONLY } from './offer-pick.js';
  * parties, 794 variants; the table — the reference of SAMO, section 11). Kompas marks the place of
  * each child (`2+2(2-11,99)E-BED(2-11,99)NO E-BED`), Crystal Bay the extra beds of the whole room at
  * the end (`2+1(2-5,99) No EXB`, `… 1 EXB`); a placement without places of children (`TRPL`,
- * `3 PAX`, `DOUBLE+ADL(E-BED)`) puts everyone on a place of an adult. The `childNoBed` flag of a
+ * `3 PAX`, `DOUBLE+ADL(E-BED)`) puts everyone on a place of an adult. Stage 10, part 42 (the
+ * dialogue of 01.12.2026, the Emirates): `2Adult+1chd(6-11.99)sharing`, `2AD+1CHD(6-11.99)Sharing`
+ * — the adults with letters, the age with a dot, the child sharing a bed; `4ADL+1 CHD EXB
+ * (5-15.99)` — an extra bed of the child before its place. The `childNoBed` flag of a
  * price is not read: the live answers set it for a bunk bed and an extra bed too (`BUNK-BED`,
  * `4+1(2-11,99)E-BED`), and for `ABF` at one hotel of two. What a placement does not tell is
  * `unknown`, never a guess.
@@ -31,10 +34,17 @@ export const NIGHT_FLIGHT_UNTIL = SETTINGS['search.nightFlightUntil'].default.ti
 /** At one price: a bed of its own for each child first. */
 const CHILD_BED_RANK: Record<ChildBed, number> = { yes: 0, unknown: 1, no: 2 };
 
-/** The adults and the children on places of children at the start of a placement (`2+1`). */
-const PLACES = /^\s*(\d+)\s*\+\s*(\d+)/u;
-/** A place of a child (`(2-11,99)`) and its mark, up to the next place. */
-const CHILD_PLACE = /\((\d+)-(\d+),\d+\)([^(]*)/gu;
+/**
+ * The adults and the children on places of children at the start of a placement (`2+1`; stage 10,
+ * part 42 — `2Adult+1chd`, `4ADL+1 CHD`, `2AD+1CHD`).
+ */
+const PLACES = /^\s*(\d+)\s*(?:adults?|adl|ad)?\s*\+\s*(\d+)/iu;
+/** A place of a child (`(2-11,99)`, `(6-11.99)`) and its mark, up to the next place. */
+const CHILD_PLACE = /\((\d+)-(\d+)[,.]\d+\)([^(]*)/gu;
+/** The Emirates (stage 10, part 42): the child shares a bed — `(6-11.99)sharing`. */
+const SHARING = /\bshar(?:e|ed|ing)\b/iu;
+/** The Emirates (stage 10, part 42): the extra beds of the children — `1 CHD EXB`. */
+const CHILD_EXTRA_BEDS = /(\d+)\s*chd\s*exb\b/iu;
 /** Crystal Bay: no extra bed in the room (`No EXB`). */
 const ROOM_WITHOUT_EXTRA_BED = /\bno\s*exb\b/iu;
 /** Crystal Bay: the extra beds of the room (`1 EXB`). */
@@ -66,8 +76,10 @@ export function childBedOf(
   if (places !== null && Number(places[1]) + Number(places[2]) <= 2) return 'yes';
   const children = [...text.matchAll(CHILD_PLACE)];
   if (children.length === 0) return 'yes';
-  if (ROOM_WITHOUT_EXTRA_BED.test(text)) return children.length > infants ? 'no' : 'unknown';
-  const extraBeds = ROOM_EXTRA_BEDS.exec(text);
+  if (ROOM_WITHOUT_EXTRA_BED.test(text) || SHARING.test(text)) {
+    return children.length > infants ? 'no' : 'unknown';
+  }
+  const extraBeds = ROOM_EXTRA_BEDS.exec(text) ?? CHILD_EXTRA_BEDS.exec(text);
   if (extraBeds !== null) return Number(extraBeds[1]) >= children.length ? 'yes' : 'unknown';
   const marks = children.map((child) => child[3] ?? '');
   const without = marks.filter((mark) => PLACE_WITHOUT_BED.test(mark)).length;

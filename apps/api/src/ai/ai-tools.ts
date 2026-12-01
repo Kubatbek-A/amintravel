@@ -118,10 +118,11 @@ import {
   SearchQueryError,
   SearchService,
 } from '../search/search.service.js';
-import { nightFlight } from '../search/suitable-variant.js';
+import { nightFlight, OWN_BED_FROM_AGE } from '../search/suitable-variant.js';
 import { settingOf } from '../settings/setting-value.js';
 import { SettingsService } from '../settings/settings.service.js';
 import {
+  childBedForAi,
   formatKgs,
   formatMoney,
   hotelNameForAi,
@@ -315,6 +316,8 @@ export const AI_SEARCH_METHODS = [
   'nearDates',
   'searchOffers',
   'agencyHotels',
+  // Stage 10, part 42: the variants the search of a room studied.
+  'offersByIds',
 ] as const satisfies readonly (keyof SearchService)[];
 export type AiSearchMethod = (typeof AI_SEARCH_METHODS)[number];
 
@@ -1625,8 +1628,29 @@ const VARIANTS_OTHER_FLIGHT =
 const VARIANT_PRICE_ASKED =
   'Клиент спросил цену определённого номера — назови цену этого номера одной строкой, как в price, с его номером в подборке; остальные варианты не перечисляй.';
 /** An offer shown as the model reads it: its place in its list, with its placement (part 5g). */
-const shownView = (offer: ShownOffer) =>
-  offerView(toOfferSummary(offer), offer.index, readOfferRaw(offer.raw).placement ?? null);
+/**
+ * How the children of a room sleep (stage 10, part 42: childBedForAi): `child_bed`; none — no child
+ * needs a bed of its own.
+ */
+const childBedView = (
+  placement: string | null | undefined,
+  adults: number,
+  childrenAges: readonly number[],
+  ownBedFrom: number,
+): { child_bed?: 'own' | 'shared' | 'unknown' } => {
+  const bed = childBedForAi(placement, adults, childrenAges, ownBedFrom);
+  return bed === null ? {} : { child_bed: bed };
+};
+/** An offer as the model reads it; `child_bed` of one room (of several — roomsView's). */
+const shownView = (offer: ShownOffer, ownBedFrom: number = OWN_BED_FROM_AGE) => {
+  const placement = readOfferRaw(offer.raw).placement ?? null;
+  return {
+    ...offerView(toOfferSummary(offer), offer.index, placement),
+    ...(roomsOf(offer.raw) === undefined
+      ? childBedView(placement, offer.adults, offer.childrenAges, ownBedFrom)
+      : {}),
+  };
+};
 /** The time of the flight there of an offer, when the data of its tour has it (stage 9, part 3). */
 const departureTimeOf = (offer: ShownOffer): { departure_time?: string } => {
   // Not of a scheduled flight (stage 10, part 32): the supplier's flight is a stand-in, as in the list.
@@ -1666,7 +1690,7 @@ function packageWithoutData(packetType: number | undefined): string[] {
  * list says, `same_rooms` — how many, `room_party` — whom one is for, `total_all_rooms` — the sum
  * the code made, told only when the customer asks.
  */
-const roomsView = (offer: ShownOffer) => {
+const roomsView = (offer: ShownOffer, ownBedFrom: number = OWN_BED_FROM_AGE) => {
   const same = sameRoomsOf(offer.raw);
   if (same !== undefined) {
     return {
@@ -1676,6 +1700,8 @@ const roomsView = (offer: ShownOffer) => {
       room_party: partyWords(same.room.adults, same.room.childrenAges),
       total_all_rooms: formatMoney(offer.price, offer.currency),
       total_all_rooms_kgs: formatKgs(offer.priceKgs),
+      // How the children of one of the rooms sleep (stage 10, part 42).
+      ...childBedView(same.room.placement, same.room.adults, same.room.childrenAges, ownBedFrom),
     };
   }
   const parts = roomsOf(offer.raw);
@@ -1687,12 +1713,14 @@ const roomsView = (offer: ShownOffer) => {
           room: plain(part.room, 80),
           meal: plain(part.meal, 40),
           price: formatMoney(part.price, part.currency),
+          // How the children of the room sleep (stage 10, part 42).
+          ...childBedView(part.placement, part.adults, part.childrenAges, ownBedFrom),
         })),
       };
 };
-const listedView = (offer: ShownOffer) => ({
-  ...shownView(offer),
-  ...roomsView(offer),
+const listedView = (offer: ShownOffer, ownBedFrom: number = OWN_BED_FROM_AGE) => ({
+  ...shownView(offer, ownBedFrom),
+  ...roomsView(offer, ownBedFrom),
   ...departureTimeOf(offer),
   ...(spansNewYear(offer.checkIn, offer.nights) ? { over_new_year: true } : {}),
 });
@@ -2886,7 +2914,7 @@ export class AiTools {
         // The level of price of a list without a budget (stage 10, part 19): for the advice.
         const level = data.priceLevels?.[source(offer)];
         return {
-          ...listedView(offer),
+          ...listedView(offer, listInput.texts.ownBedFrom),
           // The total with the required extras, the extras, the New Year dinner (stage 10, part 41).
           ...chargesForAi(offer, charges[offer.id]),
           // Why the search picked it (stage 9, part 3); the best rated — as the others (part 35a),
@@ -3646,6 +3674,21 @@ export class AiTools {
         ),
       ),
     );
+    // The variants the search of a party with children studied (stage 10, part 42 — the owner: «нужно
+    // сразу с ними искать, норм подходящие номера»: `choices` of its list, a bed of its own for each
+    // child): besides its offers, for the rooms to be put together of them too.
+    const offersByIds = this.search.offersByIds?.bind(this.search);
+    if (offersByIds !== undefined) {
+      for (const [at, one] of results.entries()) {
+        const studied = Object.keys(one.choices ?? {});
+        if (studied.length === 0) continue;
+        const key = partyKey(parties[at]!);
+        const own = offersOf.get(key) ?? [];
+        const ids = new Set(own.map((offer) => offer.id));
+        const more = (await offersByIds(studied)).filter((offer) => !ids.has(offer.id));
+        offersOf.set(key, [...own, ...more]);
+      }
+    }
     // The agency's hotels of the searches, and what the agency says of them (stage 10, part 1): by
     // the agency's list over every hotel of each search (stage 10, part 40 — not by the choice of a
     // room's list: a family's is stored under ids of its own, and holds 8 hotels).
@@ -3668,6 +3711,9 @@ export class AiTools {
       { adults: query.adults, childrenAges: query.childrenAges },
       budget,
       rates,
+      true,
+      // A bed of its own for each child (stage 10, part 42).
+      await settingOf(this.settings, 'search.ownBedFromAge'),
     );
     // The flight asked (stage 10, part 42): what the searches have of it, none of it — told.
     const flight = flightAskOf(input.charter_only === true, input.airline);
@@ -4333,6 +4379,8 @@ export class AiTools {
         // The flights and what each variant includes, read before the list (stage 10, part 32a).
         const { flightsOf, includes, charges } = offerFacts(await this.#listFacts(listed, true));
         const airlines = listAirlines(listed, flightsOf);
+        // A bed of its own from this age (stage 10, part 42: child_bed).
+        const ownBedFrom = await settingOf(this.settings, 'search.ownBedFromAge');
         const list = offerList({
           kind: 'variants',
           // The total with the required extras (stage 10, part 41).
@@ -4353,7 +4401,7 @@ export class AiTools {
             ...about,
             found: found.total,
             offers: listed.map((offer) => ({
-              ...shownView(offer),
+              ...shownView(offer, ownBedFrom),
               ...chargesForAi(offer, charges[offer.id]),
               includes: includes[offer.id] ?? null,
             })),
@@ -4557,7 +4605,6 @@ export class AiTools {
         let base: SearchQuery = query.data;
         // The AI's results (stage 10, part 42: `onlyRoomOnly`).
         let found: AiSearchResponse;
-
         let status: 'found' | 'found_other_dates' | 'found_other_flight' = 'found';
         // The near dates of the flight asked beside the hotel of another flight (stage 10, part 34c).
         let flightDates: ReturnType<typeof lengthView>[] | undefined;
@@ -4703,7 +4750,7 @@ export class AiTools {
                   ),
                 }),
             offers: listed.map((offer) => ({
-              ...listedView(offer),
+              ...listedView(offer, listInput.texts.ownBedFrom),
               ...chargesForAi(offer, charges[offer.id]),
               // The airline of the list (stage 10, part 34c): the model names it as the customer reads it.
               airline: airlines[offer.id] ?? airlineOf(readOfferRaw(offer.raw).tour) ?? null,
@@ -4745,9 +4792,11 @@ export class AiTools {
     if (searchOffers === undefined || aiList === undefined) {
       return failed('rooms_failed', { message: ROOMS_FAILED });
     }
-    const [pageSize, rates] = await Promise.all([
+    const [pageSize, rates, ownBedFrom] = await Promise.all([
       this.settings.get('search.offersForAi'),
       this.settings.get('business.kgsRates'),
+      // A bed of its own for each child (stage 10, part 42).
+      settingOf(this.settings, 'search.ownBedFromAge'),
     ]);
     const parties = distinctParties(rooms);
     const startedAt = Date.now();
@@ -4788,7 +4837,7 @@ export class AiTools {
         offersOf.set(partyKey(one), await searchOffers(got.searchId, ROOM_OFFERS_MAX));
       }
       if (roomOnly) return { kind: 'room_only' };
-      const combos = combineHotelRooms(rooms, offersOf, party, rates);
+      const combos = combineHotelRooms(rooms, offersOf, party, rates, true, ownBedFrom);
       return combos.length === 0 || searchId === undefined
         ? { kind: 'none', partial, notMatched: true }
         : { kind: 'found', combos, searchId, partial };
@@ -4910,7 +4959,7 @@ export class AiTools {
               departure_note: departureNote(wanted.departure, moved, 'not_sold'),
             }),
         offers: listed.map((offer) => ({
-          ...listedView(offer),
+          ...listedView(offer, listInput.texts.ownBedFrom),
           ...chargesForAi(offer, charges[offer.id]),
           airline: airlines[offer.id] ?? airlineOf(readOfferRaw(offer.raw).tour) ?? null,
           includes: includes[offer.id] ?? null,

@@ -24,6 +24,8 @@ export interface ChoiceWords {
   rooms: Readonly<Record<FamilyRoom, string>>;
   /** «у ребёнка своё спальное место»; `each` — of more than one child. */
   bed(each: boolean): string;
+  /** «ребёнок без отдельной кровати» (stage 10, part 42); `each` — of more than one child. */
+  shared(each: boolean): string;
   /** What the cheapest variant of the hotel lacks, by the reason: «без питания». */
   lacks: Readonly<Record<OfferChoice['why'][number], string>>;
   /** The cheapest variant lacks nothing told: «другой вариант этого отеля». */
@@ -212,6 +214,7 @@ const KY_CHOICE_WORDS: ChoiceWords = {
     connecting: 'бири-бирине кошулган номерлер',
   },
   bed: (each) => (each ? 'ар бир балага өзүнчө уктоочу орун' : 'балага өзүнчө уктоочу орун'),
+  shared: (each) => (each ? 'балдарга өзүнчө керебет жок' : 'балага өзүнчө керебет жок'),
   lacks: {
     child_bed: 'балага өзүнчө керебетсиз',
     family_room: 'жөнөкөй номерде',

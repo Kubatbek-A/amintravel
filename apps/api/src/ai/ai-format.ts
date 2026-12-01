@@ -1,5 +1,26 @@
 import type { OfferSummary } from '@amin/contracts';
+import { childBedOf, OWN_BED_FROM_AGE } from '../search/suitable-variant.js';
 import { offerLabel } from './conversation-offers.js';
+
+/**
+ * How the children of a room sleep, for the model and the list (stage 10, part 42 — «у ребёнка доп
+ * кровать есть?» was told «уточнит менеджер» three times of `2Adult+1chd(6-11.99)sharing`): `own` —
+ * each child of `ownBedFrom` and older has a bed of its own by the placement (childBedOf), `shared`
+ * — not (`sharing`, `No EXB`, `NO E-BED`), `unknown` — the placement does not tell; null — no child
+ * needs one (none, infants only; one adult and a child — the two places of a room for two).
+ */
+export function childBedForAi(
+  placement: string | null | undefined,
+  adults: number,
+  childrenAges: readonly number[],
+  ownBedFrom: number = OWN_BED_FROM_AGE,
+): 'own' | 'shared' | 'unknown' | null {
+  if (!childrenAges.some((age) => age >= ownBedFrom) || adults + childrenAges.length <= 2) {
+    return null;
+  }
+  const bed = childBedOf(placement, childrenAges, ownBedFrom);
+  return bed === 'yes' ? 'own' : bed === 'no' ? 'shared' : 'unknown';
+}
 
 /*
  * How the AI's tools write what the model reads. Prices come written out, ready to be said: the

@@ -197,7 +197,10 @@ describe('find_hotel_tours of a company in several rooms (stage 10, part 40)', (
         room: 'Deluxe',
         meal: 'BB',
         price: formatMoney(3_000, 'USD'),
+        // Stage 10, part 42: the placement of the room is not known — how the children sleep too.
+        child_bed: 'unknown',
       },
+
       {
         party: '1 взрослый, 1 ребёнок (9 лет)',
         room: 'Deluxe',

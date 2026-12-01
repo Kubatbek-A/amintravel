@@ -1360,6 +1360,14 @@ export class SearchService {
   }
 
   /**
+   * The offers of `ids` as stored (stage 10, part 42: the variants the search of a room of a family
+   * studied — `choices` of its list — for the rooms to be put together of them too).
+   */
+  async offersByIds(ids: readonly string[]): Promise<StoredOffer[]> {
+    return this.store.offersByIds(ids);
+  }
+
+  /**
    * The agency's hotels of the search `searchId`, by their hotel keys (stage 10, part 40 — Phu
    * Quoc in two rooms, 30.11: none of the agency's hotels in the list of the rooms, though seven had
    * both): what the agency's list says of every hotel of the search, as the AI's list reads it
