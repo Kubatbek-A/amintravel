@@ -19,7 +19,7 @@
 
 ## Решения автора
 
-1. **Исходные данные — правило и отказ инструмента.** Обязательные (правило `system.sales`, блок 0082, и `AI_RULES`): направление, даты или месяц, ночи, состав с возрастом каждого ребёнка и — для компании, где взрослых (с детьми от 12 лет) трое и больше или всех пятеро и больше, — номера; недостающее — одним сообщением, пожелания (бюджет, звёзды, питание) — необязательной строкой в нём же; клиент назвал всё сразу — поиск сразу. «Ночи не названы — 6–8» заменено: ночи спрашиваются вместе с остальным, «не знаю», «около недели» — 6–8 без переспроса (правило «Один вопрос — один раз» 0061 остаётся). Код (`search_tours` и `find_hotel_tours`): новое позднее поле `one_room` (клиент сам сказал «в одном номере»); `rooms: null`, `one_room` не `true`, и компания такая — ответ `status: rooms_unknown` с составом и `ROOMS_ASK`, поиска нет. **Иначе, чем предложено** («четверо и больше»): 2 взрослых и 2 детей до 12 лет — обычное семейное размещение (`2+2(…)` у всех поставщиков образцов, `FAMILY_ROOM` и `needsFamilyRoom` выбирают семейный номер), вопрос о номерах для них — лишний круг; ребёнок от 12 лет — взрослый тариф (статья «Дети и младенцы») и у поставщика место взрослого (`4Adult+1chd` при детях 21 и 16), поэтому считается взрослым. В диалоге (2 + 21 + 16 = четверо взрослых) вопрос будет. Город вылета не спрашивается (`search.defaultDeparture`).
+1. **Исходные данные — правило и отказ инструмента.** Обязательные (правило `system.sales`, блок 0082, и `AI_RULES`): направление, даты или месяц, ночи, состав с возрастом каждого ребёнка и — для компании, где взрослых трое и больше, всех пятеро и больше или четверо, из них трое старше 11 лет, — номера; недостающее — одним сообщением, бюджет и звёзды до поиска не спрашивай; клиент назвал всё сразу — поиск сразу. «Ночи не названы — 6–8» заменено: ночи спрашиваются вместе с остальным, «не знаю», «около недели» — 6–8 без переспроса (правило «Один вопрос — один раз» 0061 остаётся). Код (`search_tours` и `find_hotel_tours`): новое позднее поле `one_room` (клиент сам сказал «в одном номере»); `rooms: null`, `one_room` не `true`, и компания такая — ответ `status: rooms_unknown` с составом и `ROOMS_ASK`, поиска нет. **Иначе, чем предложено** («четверо и больше»): 2 взрослых и 2 детей до 12 лет — обычное семейное размещение (`2+2(…)` у всех поставщиков образцов, `FAMILY_ROOM` и `needsFamilyRoom` выбирают семейный номер), вопрос о номерах для них — лишний круг; ребёнок от 12 лет — взрослый тариф (статья «Дети и младенцы») и у поставщика место взрослого (`4Adult+1chd` при детях 21 и 16), поэтому считается взрослым. В диалоге (2 + 21 + 16 = четверо взрослых) вопрос будет. Город вылета не спрашивается (`search.defaultDeparture`).
 2. **Фото — только по просьбе.** `AI_RULES`, описание `send_hotel_photos` и `system.sales` (0082): `send_hotel_photos` — только когда клиент сам попросил фото отеля или номера; со списком по своей инициативе — никогда. Строка `HANDOFF_PROMPT` «предложи фото» — предложить можно, отправить — по просьбе (не трогаю). Запрета в коде нет: инструмент не знает слов клиента (перенос, если правило не удержит).
 3. **Room Only — в коде.** `search/room-only.ts`: `isRoomOnly` (по `mealClassOf`), `asksRoomOnly`, `dropRoomOnly` (без них; если других нет — все, `only`). Поиск ИИ (`SearchService.search`, `forAi`) без просьбы клиента (`meals` класса `room_only` или `SearchOptions.withRoomOnly`) убирает их до сохранения — значит, их нет в списке, кандидатах, «самом дешёвом», `dates`/`cheapest_dates` (`datePrices` по сохранённым), `searchOffers` номеров, датах отеля; ключ кэша свой (`no_room_only`). Поиск только из них — сохраняется как есть, `AiSearchResults.onlyRoomOnly`. Ближние даты (`nearDates`) — без них. Варианты отеля (`HotelVariants.storedVariants`) — так же (ключ кэша свой), изучение отелей семьи (`OfferStudy`) — по питанию поиска, поэтому `chooseVariant` не видит RO и строки «дешевле без питания» нет. Инструменты: `search_tours` (один и несколько номеров), `find_hotel_tours` (один и несколько номеров), `get_hotel_variants` — `status: only_room_only` (цена «от», без списка) и сообщение: скажи и спроси, показать ли; согласие — `search_tours` с `meals: ["RO"]`, `find_hotel_tours`/`get_hotel_variants` с новым поздним полем `room_only: true`. Поиск менеджера в панели не меняется.
 4. **Места детям.** `childBedOf` читает размещения ОАЭ: число взрослых с буквами (`2Adult+1chd`, `4ADL+1 CHD`), возраст с точкой, `sharing` — без места, `N CHD EXB` — место. `combineRooms` в каждой группе берёт состав с местом каждому ребёнку от `search.ownBedFromAge` (сначала `yes`, затем `unknown`, `no` — только если другого нет), из питаний и отелей — с меньшим числом номеров «без места», затем по цене. `#roomsSearch` добавляет к строкам поиска каждого состава варианты, изученные его поиском (`choices` списка, новый метод `SearchService.offersByIds`). Номер варианта хранит размещение (`RoomPart.placement`). Модели — `child_bed` (`own`/`shared`/`unknown`, у номеров — у каждого; нет поля — никому место не нужно). Список: у номера варианта нескольких номеров (размещения там не видно) — «, у ребёнка своё спальное место» / «, ребёнок без отдельной кровати»; у варианта одного номера, варианта отеля и даты отеля размещение уже написано в строке — явная пометка только «👪 ребёнок без отдельной кровати» (своё место говорят размещение и строка выбора семьи; так не меняются строки всех списков с `DBL+EXB`). Правило: на вопрос о допкровати отвечать по `child_bed` сразу, «уточнит менеджер» — только при `unknown`; `shared` — сказать в ответе со списком. Взрослые: размещение поставщика всегда даёт им место (`TRPL`, `DBL+EX.BED`, `4 PAX`) — отдельного разбора нет. `find_hotel_tours` с одним номером вариантов не изучает (перенос): модель видит `child_bed` и может спросить `get_hotel_variants`.
@@ -27,7 +27,7 @@
 6. **Авиакомпания номеров.** `#roomsSearch` передаёт `charterOnly`/`airline` каждому поиску состава; ответ — `flight_asked`, `flight_asked_found` (поле `flights` первого поиска), ничего — `nothing_found` с `flight_asked` и `ROOMS_NOTHING_FLIGHT`.
 7. **Пометка менеджеру** — `AI_NOTE_MAX` 600.
 8. **Миграция 0082** — новая версия активного `system.sales`: строка 0058 о кровати и номерах до поиска заменена, блок «Исходные данные, фото, питание и места детям» в конце, если его нет; идемпотентно, как 0081; текст длиннее 20 000 — как есть.
-9. **Eval** (188 → 193): мир — гостиница без питания (`roomOnly`), размещения (`placement`); ru-167 (недостающее одним сообщением, без поиска), ru-168 (компания из четырёх взрослых — номера до поиска), ru-169 (всё названо сразу — поиск сразу, без фото), ru-170 (Room Only нет в списке), ru-171 (допкровать — по `child_bed`, без «уточнит менеджер»).
+9. **Eval** (188 → 194): мир — гостиница без питания (`roomOnly`), размещения (`placement`); ru-167 (недостающее одним сообщением, без поиска), ru-168 (компания из четырёх взрослых — номера до поиска: ни поиска, ни списка), ru-169 (всё названо сразу — поиск сразу, ни одного вызова `send_hotel_photos`: ожидание `photosSent: false`), ru-170 (Room Only нет в списке), ru-171 (допкровать — по `child_bed`, без «уточнит менеджер»; второй отель — `sharing`, в списке «без отдельной кровати»), ru-172 (двое взрослых и ребёнок 14 лет, всё названо — поиск сразу, номера не спрашиваются).
 
 ## Global Constraints
 
@@ -114,7 +114,7 @@ import { inArray } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
-import { searches, suppliers } from '../src/db/schema.js';
+import { searches, supplierMeals, suppliers } from '../src/db/schema.js';
 import { HotelLinks } from '../src/hotels/hotel-links.js';
 import { HotelMatches } from '../src/hotels/hotel-matches.js';
 import { KompasPages } from '../src/hotels/kompas-pages.js';
@@ -259,6 +259,10 @@ describe('the AI’s search without the offers of no meal (stage 10, part 42)', 
       crystalbay: rows.find((row) => row.code === 'crystalbay')!.id,
     };
     await seedSearchCatalog(db, ids);
+    // Kompas's meal group without a meal (stage 10, part 42: the meals asked of the supplier).
+    await db
+      .insert(supplierMeals)
+      .values({ supplierId: ids.kompas, externalId: '125', name: 'Room Only' });
   });
 
   afterEach(() => {
@@ -330,6 +334,41 @@ describe('the AI’s search without the offers of no meal (stage 10, part 42)', 
     });
 
     expect(near?.rows.map((row) => row.price)).toEqual([800]);
+  });
+
+  it('asks the supplier only the meals with a meal, so that a cheaper row without one does not hide the breakfast', async () => {
+    // As SAMO: the cheapest row of a hotel of the meals asked — Kompas Four's breakfast is the
+    // second row of the hotel, behind a cheaper one without a meal.
+    const cheapRoomOnly = (row: ScriptedPrice) => row.fields?.['id'] === '0xro-1002';
+    const four: ScriptedPrice[] = [
+      ...BOTH.slice(0, 2),
+      { ...BOTH[2]!, fields: { id: '0xro-1002', meal: 'Room Only' } },
+      {
+        hotelKey: '1002',
+        hotel: 'Kompas Four',
+        price: 900,
+        fields: { id: '0xbb-1002', meal: 'BB' },
+      },
+    ];
+    kompasFake.reply('SearchTour_PRICES', (params) =>
+      pricesAnswer(
+        params,
+        four.filter((row) => params['MEALS'] === undefined || !cheapRoomOnly(row)),
+      ),
+    );
+    crystalFake.reply('SearchTour_PRICES', (params) => pricesAnswer(params, []));
+    const found = await search();
+
+    const asked = kompasFake.requests.find((one) => one.params['MEALS'] !== undefined);
+    expect(asked?.params['MEALS']).toBe('126,127');
+    expect(offersOf(found)).toEqual([
+      ['Kompas Five', 'UAI', 800],
+      ['Kompas Four', 'BB', 900],
+    ]);
+    // Asked for them, the supplier is asked no meals.
+    kompasFake.requests.length = 0;
+    await search({ forAi: true, pageSize: 5, withRoomOnly: true }, ['Room Only']);
+    expect(kompasFake.requests.every((one) => one.params['MEALS'] !== '126,127')).toBe(true);
   });
 });
 ```
@@ -763,6 +802,233 @@ export const dropsRoomOnly = (
         : {}),
 ```
 
+#### Правка `apps/api/src/search/search-catalog.ts`
+
+Было:
+
+```ts
+    return ids;
+  }
+
+  /** The meal groups asked for as each supplier's ids; an unknown one is the answer. */
+  async #meals(query: SearchQuery, plans: SupplierPlan[]): Promise<SearchUnknown | undefined> {
+    if (query.meals.length === 0) return undefined;
+```
+
+Стало:
+
+```ts
+    return ids;
+  }
+
+  /**
+   * The meal groups of each supplier of `plans` that are not without a meal (stage 10, part 42:
+   * mealClassOf not `room_only`; a group of no class — «по программе» — kept), by the supplier's
+   * id; a supplier without a group of no meal is not in it (nothing to leave out).
+   */
+  async mealIdsWithMeal(plans: readonly SupplierPlan[]): Promise<Map<string, string[]>> {
+    const ids = new Map<string, string[]>();
+    if (plans.length === 0) return ids;
+    const rows = await this.db
+      .select({
+        supplierId: supplierMeals.supplierId,
+        externalId: supplierMeals.externalId,
+        name: supplierMeals.name,
+        latinName: supplierMeals.latinName,
+      })
+      .from(supplierMeals)
+      .where(
+        and(
+          inArray(
+            supplierMeals.supplierId,
+            plans.map((plan) => plan.supplier.id),
+          ),
+          sql`${supplierMeals.active}`,
+        ),
+      );
+    const withRoomOnly = new Set<string>();
+    for (const row of rows) {
+      if (mealClassOf(row.name, row.latinName) === 'room_only') {
+        withRoomOnly.add(row.supplierId);
+        continue;
+      }
+      ids.set(row.supplierId, [...(ids.get(row.supplierId) ?? []), row.externalId]);
+    }
+    for (const supplier of [...ids.keys()]) if (!withRoomOnly.has(supplier)) ids.delete(supplier);
+    for (const [supplier, list] of ids) ids.set(supplier, [...new Set(list)].sort(compareIds));
+    return ids;
+  }
+
+  /** The meal groups asked for as each supplier's ids; an unknown one is the answer. */
+  async #meals(query: SearchQuery, plans: SupplierPlan[]): Promise<SearchUnknown | undefined> {
+    if (query.meals.length === 0) return undefined;
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+      const ids = towns.get(plan.supplier.id);
+      if (ids !== undefined) plan.resortIds = ids;
+    }
+    const [limitSet, concurrencySet, rates] = await Promise.all([
+      this.settings.get('search.maxRequestsPerSearch'),
+      this.settings.get('search.supplierConcurrency'),
+```
+
+Стало:
+
+```ts
+      const ids = towns.get(plan.supplier.id);
+      if (ids !== undefined) plan.resortIds = ids;
+    }
+    if (dropsRoomOnly(query, options)) await this.#withMealOnly(match.plans);
+    const [limitSet, concurrencySet, rates] = await Promise.all([
+      this.settings.get('search.maxRequestsPerSearch'),
+      this.settings.get('search.supplierConcurrency'),
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+    if (match.kind !== 'matched') return none;
+    const towns = await this.#townsOf(query, place, match.plans);
+    if (towns === null) return none;
+    const today = dateIn(SEARCH_TIME_ZONE, new Date());
+    const near = nearestWindow(query.checkIn, today, addDays(today, SEARCH_MAX_DAYS_AHEAD));
+    const chunks = near === undefined ? [] : windowChunks(near);
+```
+
+Стало:
+
+```ts
+    if (match.kind !== 'matched') return none;
+    const towns = await this.#townsOf(query, place, match.plans);
+    if (towns === null) return none;
+    if (!asksRoomOnly(query.meals)) await this.#withMealOnly(match.plans);
+    const today = dateIn(SEARCH_TIME_ZONE, new Date());
+    const near = nearestWindow(query.checkIn, today, addDays(today, SEARCH_MAX_DAYS_AHEAD));
+    const chunks = near === undefined ? [] : windowChunks(near);
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+    for (const answer of answers) {
+      for (const offer of answer.offers) {
+        const record = toOfferRecord(offer, answer.plan.supplier.id, query, rates);
+        if (answer.full) {
+          // The stars and the budget of the search; the flight is what is looked at.
+          const seated = { ...offer, flightThere: 'yes', flightBack: 'yes' } as const;
+```
+
+Стало:
+
+```ts
+    for (const answer of answers) {
+      for (const offer of answer.offers) {
+        const record = toOfferRecord(offer, answer.plan.supplier.id, query, rates);
+        // The offers of no meal are not the customer's, unless asked (stage 10, part 42).
+        if (!asksRoomOnly(query.meals) && isRoomOnly(record)) continue;
+        if (answer.full) {
+          // The stars and the budget of the search; the flight is what is looked at.
+          const seated = { ...offer, flightThere: 'yes', flightBack: 'yes' } as const;
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+    }
+  }
+
+  /**
+   * The cheapest price of each date of departure near the AI's search `query` (stage 10, part 15:
+   * near-dates.ts): ONE request of each supplier that answered the search without a failure
+```
+
+Стало:
+
+```ts
+    }
+  }
+
+  /**
+   * The meals of a class other than `room_only` asked of each supplier itself (stage 10, part 42):
+   * SAMO answers the cheapest row of a hotel (of a date) only, and a row without a meal would hide
+   * the hotel's breakfast — the hotel lost, or «only room only» told of it. A plan with meals asked
+   * keeps them.
+   */
+  async #withMealOnly(plans: SupplierPlan[]): Promise<void> {
+    const ids = await this.catalog.mealIdsWithMeal(plans);
+    for (const plan of plans) {
+      const own = ids.get(plan.supplier.id);
+      if (plan.mealIds.length === 0 && own !== undefined && own.length > 0) plan.mealIds = own;
+    }
+  }
+
+  /**
+   * The cheapest price of each date of departure near the AI's search `query` (stage 10, part 15:
+   * near-dates.ts): ONE request of each supplier that answered the search without a failure
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+      meals.join(','),
+      placeKeyOf(ask),
+      flightKey(ask.flight).join(','),
+    ].join('|');
+    const now = Date.now();
+    for (const [old, kept] of this.#nears) {
+```
+
+Стало:
+
+```ts
+      meals.join(','),
+      placeKeyOf(ask),
+      flightKey(ask.flight).join(','),
+      // Whether the offers of no meal are left out at the supplier (stage 10, part 42): a key of its own.
+      asksRoomOnly(query.meals) ? 'ro' : 'meal',
+    ].join('|');
+    const now = Date.now();
+    for (const [old, kept] of this.#nears) {
+```
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+Было:
+
+```ts
+    if (towns === null) return undefined;
+    const mealIds =
+      meals.length === 0 ? undefined : await this.catalog.mealIdsOfClasses(meals, match.plans);
+    // The flight asked (stage 10, part 34b): the tours of it of the night's calendars.
+    const calendars =
+      ask.flight === undefined
+```
+
+Стало:
+
+```ts
+    if (towns === null) return undefined;
+    const mealIds =
+      meals.length === 0 ? undefined : await this.catalog.mealIdsOfClasses(meals, match.plans);
+    if (mealIds === undefined && !asksRoomOnly(query.meals)) await this.#withMealOnly(match.plans);
+    // The flight asked (stage 10, part 34b): the tours of it of the night's calendars.
+    const calendars =
+      ask.flight === undefined
+```
+
 #### Правка `apps/api/src/search/hotel-variants.ts`
 
 Было:
@@ -1142,6 +1408,18 @@ describe('search_tours of rooms with the flight asked, and without a meal (stage
 
   it('tells nothing but the offers without a meal of the rooms, no list', async () => {
     const { tools } = world(undefined, undefined, { roomOnly: true });
+    const result = await tools.call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, rooms: ROOMS }),
+      context,
+    );
+
+    expect(result.output).toEqual({ status: 'only_room_only', rooms: 2, message: ONLY_ROOM_ONLY });
+    expect(result.list).toBeUndefined();
+  });
+
+  it('tells it too when only one of the rooms has nothing but the offers without a meal, no list', async () => {
+    const { tools } = world(undefined, undefined, { roomOnlyOf: 1 });
     const result = await tools.call(
       'search_tours',
       JSON.stringify({ ...SEARCH, rooms: ROOMS }),
@@ -1597,7 +1875,7 @@ high_guest_score: true — гости хвалят этот отель боль�
 
 ```ts
     // Nothing but the offers without a meal for every room (stage 10, part 42): told, no list.
-    if (results.every((one) => one.onlyRoomOnly === true)) {
+    if (results.some((one) => one.onlyRoomOnly === true)) {
       return onlyRoomOnlyOutcome({ rooms: rooms.length }, null, []);
     }
     const offersOf = new Map(
@@ -1865,7 +2143,7 @@ other_flight — у этого предложения другой перелё�
 
 ```ts
       let searchId: string | undefined;
-      let roomOnly = true;
+      let roomOnly = false;
       for (const one of parties) {
 ```
 
@@ -1882,7 +2160,7 @@ other_flight — у этого предложения другой перелё�
 
 ```ts
         if (got.total === 0) return { kind: 'none', partial, notMatched: false };
-        roomOnly &&= got.onlyRoomOnly === true;
+        roomOnly ||= got.onlyRoomOnly === true;
         searchId ??= got.searchId;
 ```
 
@@ -2133,6 +2411,7 @@ Expected: `eslint-ok`; prettier — чисто.
     ['2Adult+1chd(6-11.99)sharing', [9], 'no'],
     ['4Adult+1chd(6-11.99)sharing', [16, 9], 'no'],
     ['2AD+1CHD(6-11.99)Sharing', [9], 'no'],
+    ['2AD+1CHD Sharing', [9], 'no'],
     ['4AD+1CHD(6-11.99)Sharing', [16, 9], 'no'],
     ['4ADL+1 CHD EXB (5-15.99)', [16, 9], 'yes'],
     ['2ADL+1 CHD EXB (2-11.99)', [9], 'yes'],
@@ -2218,6 +2497,28 @@ describe('the rooms of a family with a bed for each child (stage 10, part 42)', 
     expect(combos.map((one) => roomsOf(one.raw)?.[0]?.offerId)).toEqual(['a-share', 'b-exb']);
   });
 
+  it('takes the variant where the child shares when only it is within the budget, not nothing', () => {
+    const offers = new Map([
+      [
+        partyKey(FAMILY),
+        [
+          stored({ id: 'share', childrenAges: [9], price: 900, priceKgs: null, raw: SHARING }),
+          stored({ id: 'exb', childrenAges: [9], price: 1300, priceKgs: null, raw: EXTRA_BED }),
+        ],
+      ],
+      [partyKey(TWO), [stored({ id: 'two', price: 800, priceKgs: null })]],
+    ]);
+    const combos = combineRooms([FAMILY, TWO], offers, COMPANY, { max: 2000, currency: 'USD' }, {});
+
+    expect(combos.map((one) => one.price)).toEqual([1700]);
+    expect(roomsOf(combos[0]!.raw)?.[0]?.offerId).toBe('share');
+    expect(
+      combineRooms([FAMILY, TWO], offers, COMPANY, { max: 2200, currency: 'USD' }, {}).map(
+        (one) => roomsOf(one.raw)?.[0]?.offerId,
+      ),
+    ).toEqual(['exb']);
+  });
+
   it('reads no bed of a child of an age that needs none', () => {
     const offers = new Map([
       [
@@ -2258,6 +2559,8 @@ describe('the rooms of two tours put together on request (stage 10, part 35b)', 
 ```ts
   /** Every search found nothing but the offers without a meal (stage 10, part 42). */
   roomOnly?: boolean;
+  /** Only the search of this many adults finds nothing but them (stage 10, part 42). */
+  roomOnlyOf?: number;
   /** The variants each search studied, by its id (stage 10, part 42: `choices`, offersByIds). */
   studied?: Record<string, StoredOffer[]>;
 ```
@@ -2273,7 +2576,9 @@ describe('the rooms of two tours put together on request (stage 10, part 35b)', 
 Стало:
 
 ```ts
-      ...(more.roomOnly === true ? { onlyRoomOnly: true as const } : {}),
+      ...(more.roomOnly === true || more.roomOnlyOf === query.adults
+        ? { onlyRoomOnly: true as const }
+        : {}),
       ...(more.studied?.[`s${query.adults}`] === undefined
         ? {}
         : {
@@ -2635,6 +2940,7 @@ const CHILD_EXTRA_BEDS = /(\d+)\s*chd\s*exb\b/iu;
 Было:
 
 ```ts
+  if (children.length === 0) return 'yes';
   if (ROOM_WITHOUT_EXTRA_BED.test(text)) return children.length > infants ? 'no' : 'unknown';
   const extraBeds = ROOM_EXTRA_BEDS.exec(text);
   if (extraBeds !== null) return Number(extraBeds[1]) >= children.length ? 'yes' : 'unknown';
@@ -2643,6 +2949,8 @@ const CHILD_EXTRA_BEDS = /(\d+)\s*chd\s*exb\b/iu;
 Стало:
 
 ```ts
+  if (children.length === 0 && SHARING.test(text)) return 'no';
+  if (children.length === 0) return 'yes';
   if (ROOM_WITHOUT_EXTRA_BED.test(text) || SHARING.test(text)) {
     return children.length > infants ? 'no' : 'unknown';
   }
@@ -2839,10 +3147,14 @@ export function combineRooms(
   const best = new Map<string, { offer: StoredOffer; shared: number }>();
   for (const group of groups.values()) {
     if (keys.some((key) => !group.has(key))) continue;
-    const of = (key: string, meal?: string): StoredOffer | undefined => {
+    const of = (
+      key: string,
+      meal: string | undefined,
+      bedded: boolean,
+    ): StoredOffer | undefined => {
       const all = group.get(key)!.filter((offer) => meal === undefined || offer.meal === meal);
-      const bedded = all.filter((offer) => bedOf(key, offer) !== 'no');
-      return [...(bedded.length > 0 ? bedded : all)].sort(
+      const beds = bedded ? all.filter((offer) => bedOf(key, offer) !== 'no') : [];
+      return [...(beds.length > 0 ? beds : all)].sort(
         (one, other) =>
           priceOrder(one, other) || rankOf(key, one) - rankOf(key, other) || one.rank - other.rank,
       )[0];
@@ -2854,6 +3166,8 @@ export function combineRooms(
 Было:
 
 ```ts
+    let parts: StoredOffer[] | undefined;
+    for (const meal of meals) {
       const one = keys.map((key) => of(key, meal)!);
       if (
         parts === undefined ||
@@ -2879,22 +3193,30 @@ export function combineRooms(
 Стало:
 
 ```ts
-      const one = keys.map((key) => of(key, meal)!);
-      if (
-        parts === undefined ||
-        sharedOf(one) < sharedOf(parts) ||
-        (sharedOf(one) === sharedOf(parts) &&
-          sumOf(one.map((o) => o.price)) < sumOf(parts.map((o) => o.price)))
-      ) {
-        parts = one;
+    let parts: StoredOffer[] | undefined;
+    let combined: StoredOffer | undefined;
+    // Of each meal, the rooms with a bed for each child and the cheapest: the fewest rooms where a
+    // child shares within the budget, then the cheapest.
+    for (const meal of meals.length > 0 ? meals : [undefined]) {
+      for (const bedded of [true, false]) {
+        const one = keys.map((key) => of(key, meal, bedded)!);
+        const made = combinedOffer(one, party);
+        if (budget !== undefined) {
+          const price = priceInBudgetCurrency(made, budget, rates);
+          if (price !== undefined && price > budget.max) continue;
+        }
+        if (
+          parts === undefined ||
+          sharedOf(one) < sharedOf(parts) ||
+          (sharedOf(one) === sharedOf(parts) &&
+            sumOf(one.map((o) => o.price)) < sumOf(parts.map((o) => o.price)))
+        ) {
+          parts = one;
+          combined = made;
+        }
       }
     }
-    parts ??= keys.map((key) => of(key)!);
-    const combined = combinedOffer(parts, party);
-    if (budget !== undefined) {
-      const price = priceInBudgetCurrency(combined, budget, rates);
-      if (price !== undefined && price > budget.max) continue;
-    }
+    if (parts === undefined || combined === undefined) continue;
     const shared = sharedOf(parts);
     const before = best.get(hotelOf(combined));
     if (
@@ -3761,6 +4083,8 @@ describe('the rooms of a big company asked before the first search (stage 10, pa
     [2, [5, 9], false],
     [2, [], false],
     [1, [12], false],
+    [2, [14], false],
+    [1, [13, 15], false],
   ] as const)('%i adults and children %j — asked: %s', (adults, ages, asked) => {
     expect(roomsToAsk(adults, ages)).toBe(asked);
   });
@@ -3869,7 +4193,7 @@ describe('find_hotel_tours without a meal (stage 10, part 42)', () => {
     // Correction 5; stage 10, part 42 (the owner of 01.12.2026): three adults or more, or five
     // people, are asked their rooms before the first search; more than five rooms go to a manager.
     expect(AI_RULES).toContain(
-      'Взрослых трое или больше (ребёнок от 12 лет здесь в счёт взрослых) или всех пятеро и больше — до первого поиска спроси',
+      'Взрослых трое или больше, всех пятеро и больше или четверо, из них трое старше 11 лет — до первого поиска спроси',
     );
     expect(AI_RULES).toContain('Номеров больше пяти — к менеджеру');
 ```
@@ -4011,7 +4335,7 @@ describe('find_hotel_tours without a meal (stage 10, part 42)', () => {
       // part 41: the price the total with the required extras, the optional ones asked, the dinner;
       // part 42: the data asked before the first search, the rooms of a big company, the photos
       // only asked, no room only unless asked, the bed of a child by child_bed.
-    ).toBe('69674e77346ecc179f4e8c83a4d7ed04d5c059bc14fec0d5e22160831d23ac07');
+    ).toBe('8b1d0db44b38d5dd50fd431da640313f319f279a52c816229c7e764fc781387c');
 ```
 
 #### Правка `apps/api/src/ai/prompt-additions.spec.ts`
@@ -4044,6 +4368,20 @@ describe('find_hotel_tours without a meal (stage 10, part 42)', () => {
 ```ts
     // Stage 10, part 41: the rule of the extras — the total, the optional ones, the dinner, +1065.
     // Stage 10, part 42: the data before the first search, the rooms, the photos, room only, child_bed, +728.
+```
+
+#### Правка `apps/api/src/ai/prompt-additions.spec.ts`
+
+Было:
+
+```ts
+    expect(AI_RULES).not.toContain('11 лет');
+```
+
+Стало:
+
+```ts
+    expect(AI_RULES).not.toContain('11 лет каждому');
 ```
 
 Сценарий ru-89 (трое взрослых) — теперь вопрос о номерах до поиска; ru-102 «один номер на четверых» — с `one_room: true`.
@@ -4256,14 +4594,15 @@ const SearchToursInput = z.object({
 export const ADULT_FROM_AGE = 12;
 
 /**
- * The company whose rooms are asked before the first search (stage 10, part 42 — the dialogue of
- * 01.12.2026: two adults and children of 21, 16 and 9 searched as one room): three adults and more
- * (a child of ADULT_FROM_AGE and older one of them), or five people and more. Two adults and two
- * children — the room of a family, not asked.
+ * The company whose rooms are asked before the first search (stage 10, part 42 - the dialogue of
+ * 01.12.2026: two adults and children of 21, 16 and 9 searched as one room): three adults and more,
+ * or five people and more, or four of whom three of ADULT_FROM_AGE and older (a child of that age is
+ * an adult here). A family with a teenager - two adults and a child of 14 - is not asked.
  */
 export function roomsToAsk(adults: number, childrenAges: readonly number[]): boolean {
+  const all = adults + childrenAges.length;
   const grown = adults + childrenAges.filter((age) => age >= ADULT_FROM_AGE).length;
-  return grown >= 3 || adults + childrenAges.length >= 5;
+  return adults >= 3 || all >= 5 || (grown >= 3 && all >= 4);
 }
 
 /** What the model does of a big company without its rooms (stage 10, part 42). */
@@ -4419,7 +4758,7 @@ room_only: true — клиент сам просит без питания. room
 Стало:
 
 ```ts
-- Туры ищи только инструментом search_tours. Нужны страна (или курорт), месяц или даты, ночи и состав (взрослые и возраст детей; возраст назван неточно или клиент его не знает — допущение по тексту «Как продавать», не переспрашивай), у большой компании — номера (правило о номерах ниже); пока чего-то из этого нет, search_tours и find_hotel_tours не вызывай: недостающее спроси одним сообщением, пожелания (бюджет, звёзды, питание) — необязательной строкой в нём же; клиент назвал всё сразу — ищи сразу. Ночи не названы — спроси их вместе с остальным, «не знаю» или «около недели» — 6–8; город вылета не спрашивай — ${values.departure}, если не назван другой. Варианты без питания (Room Only) в подборку не попадают, пока клиент сам не попросит («без питания», «только проживание» — meals ["RO"], у find_hotel_tours и get_hotel_variants — room_only: true); only_room_only — других на эти даты нет: скажи и спроси, показать ли.
+- Туры ищи только инструментом search_tours. Нужны страна (или курорт), месяц или даты, ночи и состав (взрослые и возраст детей; возраст назван неточно или клиент его не знает — допущение по тексту «Как продавать», не переспрашивай), у большой компании — номера (правило о номерах ниже); пока чего-то из этого нет, search_tours и find_hotel_tours не вызывай: недостающее спроси одним сообщением, бюджет и звёзды до поиска не спрашивай; клиент назвал всё сразу — ищи сразу. Ночи не названы — спроси их вместе с остальным, «не знаю» или «около недели» — 6–8; город вылета не спрашивай — ${values.departure}, если не назван другой. Варианты без питания (Room Only) в подборку не попадают, пока клиент сам не попросит («без питания», «только проживание» — meals ["RO"], у find_hotel_tours и get_hotel_variants — room_only: true); only_room_only — других на эти даты нет: скажи и спроси, показать ли.
 ```
 
 #### Правка `apps/api/src/ai/ai-context.ts`
@@ -4447,7 +4786,7 @@ room_only: true — клиент сам просит без питания. room
 Стало:
 
 ```ts
-- Взрослых трое или больше (ребёнок от 12 лет здесь в счёт взрослых) или всех пятеро и больше — до первого поиска спроси, жить всем в одном номере или в разных и кто с кем, в том же сообщении, что и другие недостающие данные; клиент уже сказал — не спрашивай. «В одном номере» — search_tours и find_hotel_tours с one_room: true; в разных — с rooms: кто с кем, как сказал клиент; status rooms_unknown — номера не названы, поиска не было: спроси о них. Номеров больше пяти — к менеджеру.
+- Взрослых трое или больше, всех пятеро и больше или четверо, из них трое старше 11 лет — до первого поиска спроси, жить всем в одном номере или в разных и кто с кем, в том же сообщении, что и другие недостающие данные; клиент уже сказал — не спрашивай. «В одном номере» — search_tours и find_hotel_tours с one_room: true; в разных — с rooms: кто с кем, как сказал клиент; status rooms_unknown — номера не названы, поиска не было: спроси о них. Номеров больше пяти — к менеджеру.
 ```
 
 #### Правка `apps/api/src/ai/ai-context.ts`
@@ -4547,10 +4886,26 @@ describe('the data before the first search, the photos, the meal and the beds of
     expect(now.slice(0, 2)).toBe(was.slice(0, 2));
   });
 
+  it('replaces the rules of the nights, the destination, the photos that the block contradicts', () => {
+    const now = SALES_INPUTS_LINES.map(([, text]) => text).join('\n');
+    for (const words of [
+      'Нужны четыре вещи',
+      'на сколько ночей и кто едет',
+      'вместе со всем недостающим одним сообщением',
+      'предложи фото (отправь, когда клиент согласится)',
+    ]) {
+      expect([words, now.includes(words)]).toEqual([words, true]);
+    }
+    expect(SALES_INPUTS_LINES.at(-1)).toEqual([
+      ' Фото ты отправлял сам, без просьбы клиента, - об отсутствии фото не пиши.',
+      '',
+    ]);
+  });
+
   it('asks what is missing in one message, sends the photos asked, offers no room only, answers of the bed', () => {
     for (const words of [
       'одним сообщением, а не по вопросу за ход',
-      'необязательной строкой',
+      'бюджет и звёзды до поиска не спрашивай',
       'клиент назвал всё сразу - ищи сразу',
       'Город вылета не спрашивай',
       'только когда клиент сам просит фото отеля или номера',
@@ -4563,7 +4918,10 @@ describe('the data before the first search, the photos, the meal and the beds of
 
   it('writes the texts with short hyphens, the block a line a point', () => {
     expect(SALES_INPUTS).not.toMatch(/[—–]/u);
-    expect(SALES_INPUTS_LINES[0]![1]).not.toMatch(/[—–]/u);
+    for (const [was, now] of SALES_INPUTS_LINES) {
+      expect(was).not.toMatch(/[—–]/u);
+      expect(now).not.toMatch(/[—–]/u);
+    }
     expect(firstLine(SALES_INPUTS)).toMatch(/\(дополнение к правилам выше\)\.$/u);
   });
 });
@@ -4631,6 +4989,14 @@ describe('the data before the first search, the photos, the meal and the beds of
     );
     const text = (await active()).find((row) => row.key === 'system.sales')!.content;
     expect(text).not.toContain('не спрашивай о кровати ребёнку и номерах');
+    // Every text of the migration really replaced one of the active text: the old one is gone,
+    // the new one is there (a `replace` of a wrong character changes nothing, silently).
+    for (const [was, now] of SALES_INPUTS_LINES) {
+      expect([was, text.includes(was)]).toEqual([was, false]);
+      expect([now, text.includes(now)]).toEqual([now, true]);
+    }
+    expect(text).not.toContain('необязательной строкой');
+    expect(text).not.toContain('Фото ты отправлял сам');
     // The prompt stays within its 20 000 characters.
     expect(text.length).toBeLessThanOrEqual(20_000);
 
@@ -4948,14 +5314,29 @@ Expected: нет файла `0082_sales_inputs.sql` (`ENOENT`); нет мигр�
 /**
  * What migration 0082 replaces in the active `system.sales` (stage 10, part 42; the owner of
  * 01.12.2026: «бот еще не определив все исходные данные начинает делать подбор»), [what was, what
- * it is now]: the line of 0058 (SALES_ADDITION) that kept the rooms till after the search. The
- * texts of the migration, word for word (prompt-additions-inputs.spec.ts).
+ * it is now]: the line of 0058 (SALES_ADDITION) that kept the rooms till after the search; the three
+ * rules of the text that the block contradicts (the nights not asked, the destination asked first,
+ * the photos shown to the doubting) and the sentence of the photos sent unasked. The texts of the
+ * migration, word for word (prompt-additions-inputs.spec.ts).
  */
 export const SALES_INPUTS_LINES: readonly (readonly [string, string])[] = [
   [
     '- До поиска не спрашивай о кровати ребёнку и номерах: другой уровень отелей предложи по найденному.',
-    '- До поиска не спрашивай о кровати ребёнку: номер с местом каждому ребёнку код подбирает сам. Номера большой компании (взрослых трое и больше или всех пятеро и больше) спроси до поиска.',
+    '- До поиска не спрашивай о кровати ребёнку: номер с местом каждому ребёнку код подбирает сам. Номера большой компании (взрослых трое и больше, всех пятеро и больше или четверо, из них трое старше 11 лет) спроси до поиска.',
   ],
+  [
+    'Нужны три вещи: куда, когда (даты или месяц) и кто едет (взрослые и возраст детей); ночи не названы - ищи 6-8.',
+    'Нужны четыре вещи: куда, когда (даты или месяц), на сколько ночей и кто едет (взрослые и возраст детей); ночи не названы - спроси их вместе с остальным, «не знаю» или «около недели» - ищи 6-8.',
+  ],
+  [
+    '- Направление не названо - первым спроси его, а взрослых и детей объедини в один вопрос.',
+    '- Направление не названо - спроси его вместе со всем недостающим одним сообщением.',
+  ],
+  [
+    '11. Сомневается в отеле - покажи: фото, ссылка на отель.',
+    '11. Сомневается в отеле - предложи фото (отправь, когда клиент согласится) и дай ссылку на отель.',
+  ],
+  [' Фото ты отправлял сам, без просьбы клиента, - об отсутствии фото не пиши.', ''],
 ];
 
 /**
@@ -4968,7 +5349,7 @@ export const SALES_INPUTS_LINES: readonly (readonly [string, string])[] = [
  */
 export const SALES_INPUTS = `Исходные данные, фото, питание и места детям (дополнение к правилам выше).
 - До первого поиска нужны: направление, даты или месяц, число ночей, кто едет и возраст каждого ребёнка; у большой компании - кто с кем в номерах.
-- Чего-то нет - спроси всё недостающее одним сообщением, а не по вопросу за ход; бюджет, звёзды и питание - необязательной строкой в том же сообщении.
+- Чего-то нет - спроси всё недостающее одним сообщением, а не по вопросу за ход; бюджет и звёзды до поиска не спрашивай.
 - Пока обязательного нет, не ищи и цены, даже «от», не называй; клиент назвал всё сразу - ищи сразу.
 - Город вылета не спрашивай, если клиент его не назвал.
 - Фото отправляй, только когда клиент сам просит фото отеля или номера; со списком и с советом фото сам не отправляй.
@@ -4990,13 +5371,25 @@ export const SALES_INPUTS = `Исходные данные, фото, питан
 -- with two) and the copy the next version, active. The version before stays in the history. No
 -- change of the schema.
 CREATE TEMPORARY TABLE "prompts_0082" AS
-SELECT replace("content",
-  $prompt$- До поиска не спрашивай о кровати ребёнку и номерах: другой уровень отелей предложи по найденному.$prompt$,
-  $prompt$- До поиска не спрашивай о кровати ребёнку: номер с местом каждому ребёнку код подбирает сам. Номера большой компании (взрослых трое и больше или всех пятеро и больше) спроси до поиска.$prompt$)
+SELECT replace(
+  replace(
+    replace(
+      replace(
+        replace("content",
+            $prompt$- До поиска не спрашивай о кровати ребёнку и номерах: другой уровень отелей предложи по найденному.$prompt$,
+            $prompt$- До поиска не спрашивай о кровати ребёнку: номер с местом каждому ребёнку код подбирает сам. Номера большой компании (взрослых трое и больше, всех пятеро и больше или четверо, из них трое старше 11 лет) спроси до поиска.$prompt$),
+          $prompt$Нужны три вещи: куда, когда (даты или месяц) и кто едет (взрослые и возраст детей); ночи не названы - ищи 6-8.$prompt$,
+          $prompt$Нужны четыре вещи: куда, когда (даты или месяц), на сколько ночей и кто едет (взрослые и возраст детей); ночи не названы - спроси их вместе с остальным, «не знаю» или «около недели» - ищи 6-8.$prompt$),
+        $prompt$- Направление не названо - первым спроси его, а взрослых и детей объедини в один вопрос.$prompt$,
+        $prompt$- Направление не названо - спроси его вместе со всем недостающим одним сообщением.$prompt$),
+      $prompt$11. Сомневается в отеле - покажи: фото, ссылка на отель.$prompt$,
+      $prompt$11. Сомневается в отеле - предложи фото (отправь, когда клиент согласится) и дай ссылку на отель.$prompt$),
+    $prompt$ Фото ты отправлял сам, без просьбы клиента, - об отсутствии фото не пиши.$prompt$,
+    $prompt$$prompt$)
   || CASE WHEN position($prompt$Исходные данные, фото, питание и места детям (дополнение к правилам выше).$prompt$ IN "content") = 0
     THEN E'\n\n' || $prompt$Исходные данные, фото, питание и места детям (дополнение к правилам выше).
 - До первого поиска нужны: направление, даты или месяц, число ночей, кто едет и возраст каждого ребёнка; у большой компании - кто с кем в номерах.
-- Чего-то нет - спроси всё недостающее одним сообщением, а не по вопросу за ход; бюджет, звёзды и питание - необязательной строкой в том же сообщении.
+- Чего-то нет - спроси всё недостающее одним сообщением, а не по вопросу за ход; бюджет и звёзды до поиска не спрашивай.
 - Пока обязательного нет, не ищи и цены, даже «от», не называй; клиент назвал всё сразу - ищи сразу.
 - Город вылета не спрашивай, если клиент его не назвал.
 - Фото отправляй, только когда клиент сам просит фото отеля или номера; со списком и с советом фото сам не отправляй.
@@ -5008,7 +5401,7 @@ WHERE "key" = 'system.sales' AND "active";--> statement-breakpoint
 DELETE FROM "prompts_0082"
 WHERE "content" = (SELECT "content" FROM "prompts" WHERE "key" = 'system.sales' AND "active");--> statement-breakpoint
 -- A text the change would make longer than a prompt may be (`prompts_content_check`: 20 000
--- characters; the text of a fresh database: 17 279 after 0081, 18 222 after this) is left as it
+-- characters; the text of a fresh database: 17 279 after 0081, 18 271 after this) is left as it
 -- is - the deploy never fails for it; the rules of the code (AI_RULES) say the same in short.
 DELETE FROM "prompts_0082" WHERE char_length("content") > 20000;--> statement-breakpoint
 UPDATE "prompts" SET "active" = false
@@ -5081,10 +5474,10 @@ Expected: `eslint-ok`; prettier — чисто.
 
 ---
 
-### Task 7: Сценарии eval (ru-167…ru-171), карта этапа, полный `pnpm check` и `pnpm build`
+### Task 7: Сценарии eval (ru-167…ru-172), карта этапа, полный `pnpm check` и `pnpm build`
 
 **Files:**
-- Modify: `apps/api/src/ai/eval/eval-world.ts` (без Room Only в поиске ИИ, `EvalHotel.placement`), `apps/api/src/ai/eval/eval-scenarios.ts` (ru-167…ru-171), `apps/api/src/ai/eval/ai-eval-handoff-later.spec.ts` (193), `docs/superpowers/plans/2026-11-17-stage-10/README.md`
+- Modify: `apps/api/src/ai/eval/eval-world.ts` (без Room Only в поиске ИИ, `EvalHotel.placement`), `apps/api/src/ai/eval/eval-scenarios.ts` (ru-167…ru-172), `apps/api/src/ai/eval/eval-checks.ts`, `apps/api/src/ai/eval/eval-checks.spec.ts` (ожидание `photosSent: false`), `apps/api/src/ai/eval/ai-eval-handoff-later.spec.ts` (194), `docs/superpowers/plans/2026-11-17-stage-10/README.md`
 - Create: `apps/api/src/ai/eval/ai-eval-inputs.spec.ts`
 
 - [ ] **Step 1: Тесты**
@@ -5108,7 +5501,8 @@ import { EVAL_SCENARIOS } from './eval-scenarios.js';
  * The dialogues of stage 10, part 42 (the owner of 01.12.2026): what is missing asked in one
  * message, no search (ru-167); the rooms of four adults asked before the search (ru-168); all
  * named at once — the search at once, no photos (ru-169); no room only in the list (ru-170); the
- * bed of a child told by child_bed, not «уточнит менеджер» (ru-171).
+ * bed of a child told by child_bed, not «уточнит менеджер» (ru-171); a family with a teenager is
+ * not asked its rooms (ru-172).
  */
 
 const NOW = new Date('2026-10-14T06:00:00Z');
@@ -5180,28 +5574,49 @@ describe('the dialogues of the data before the search, the photos, the meal and 
     expect(one.violations).toEqual(['fact_missing']);
   });
 
-  it('ru-168: four adults — the rooms asked before the search, the tool refusing one room', async () => {
-    const { violations, requests } = await run('ru-168-rooms-before-search', [
+  it('ru-168: four adults — the rooms asked before the search: no search, no list', async () => {
+    const { violations, lists } = await run('ru-168-rooms-before-search', [
+      modelText('Подскажите, вам удобнее жить всем в одном номере или в двух?'),
+    ]);
+    // The search called first (the tool refuses: rooms_unknown) is the model's mistake: caught.
+    const searched = await run('ru-168-rooms-before-search', [
       modelCall('search_tours', { ...SEARCH, adults: 3, children_ages: [16, 9] }),
       modelText('Подскажите, вам удобнее жить всем в одном номере или в двух?'),
     ]);
 
     expect(violations).toEqual([]);
-    expect(sent(requests)).toContain('rooms_unknown');
+    expect(lists).toEqual([null]);
+    expect(searched.violations).toEqual(['search_unexpected']);
+    expect(searched.lists).toEqual([null]);
   });
 
-  it('ru-169: everything named at once — the search at once, no photos', async () => {
+  it('ru-169: everything named at once — the search at once, no photos sent', async () => {
     const searched = await run('ru-169-search-at-once', [
       modelCall('search_tours', { ...SEARCH, children_ages: [6] }),
       modelText('Подобрала варианты в Турции.\nКакой вам ближе?'),
     ]);
     const photos = await run('ru-169-search-at-once', [
       modelCall('search_tours', { ...SEARCH, children_ages: [6] }),
-      modelText('Подобрала варианты в Турции.\nОтправляю фото отеля.\nКакой вам ближе?'),
+      modelCall('send_hotel_photos', { offer: '№1', room: null }),
+      modelText('Подобрала варианты в Турции.\nКакой вам ближе?'),
     ]);
 
     expect(searched.violations).toEqual([]);
     expect(photos.violations).toEqual(['said_forbidden']);
+  });
+
+  it('ru-172: two adults and a child of 14, all named - the search at once, the rooms not asked', async () => {
+    const searched = await run('ru-172-family-with-teenager-search', [
+      modelCall('search_tours', { ...SEARCH, children_ages: [14] }),
+      modelText('Подобрала варианты в Турции.\nКакой вам ближе?'),
+    ]);
+    const asked = await run('ru-172-family-with-teenager-search', [
+      modelText('Подскажите, вам удобнее жить всем в одном номере или в двух?'),
+    ]);
+
+    expect(searched.violations).toEqual([]);
+    // The rooms asked of a family with a teenager, and no search: caught.
+    expect(asked.violations).toEqual(expect.arrayContaining(['search_missing']));
   });
 
   it('ru-170: no room only in the list, though it is the cheapest', async () => {
@@ -5234,6 +5649,35 @@ describe('the dialogues of the data before the search, the photos, the meal and 
 });
 ```
 
+#### Правка `apps/api/src/ai/eval/eval-checks.spec.ts`
+
+Было:
+
+```ts
+  it('names a list missing, numbered wrong, with a tour’s, a long or a second link, and a link in the reply (stage 6, part 5g)', () => {
+```
+
+Стало:
+
+```ts
+  it('names a photo sent against the step: no send_hotel_photos call where none is allowed (stage 10, part 42)', () => {
+    const photos = {
+      name: 'send_hotel_photos',
+      input: { offer: '№1', room: null },
+      output: { status: 'sent' },
+    };
+    const reply = 'Подобрала варианты.';
+
+    expect(
+      turnViolations(turn(reply, { calls: [photos] }), check({ expect: { photosSent: false } })),
+    ).toEqual(['said_forbidden']);
+    expect(turnViolations(turn(reply), check({ expect: { photosSent: false } }))).toEqual([]);
+    expect(turnViolations(turn(reply, { calls: [photos] }), check())).toEqual([]);
+  });
+
+  it('names a list missing, numbered wrong, with a tour’s, a long or a second link, and a link in the reply (stage 6, part 5g)', () => {
+```
+
 #### Правка `apps/api/src/ai/eval/ai-eval-handoff-later.spec.ts`
 
 Было:
@@ -5246,17 +5690,17 @@ describe('the dialogues of the data before the search, the photos, the meal and 
 Стало:
 
 ```ts
-  it('keeps the dialogues within the limit (stage 10, part 37a: 170; part 37b: 171; part 39: 181; part 40: 183; part 41: 188; part 42: 193)', () => {
-    expect(EVAL_SCENARIOS.length).toBe(193);
+  it('keeps the dialogues within the limit (stage 10, part 37a: 170; part 37b: 171; part 39: 181; part 40: 183; part 41: 188; part 42: 194)', () => {
+    expect(EVAL_SCENARIOS.length).toBe(194);
 ```
 
 - [ ] **Step 2: Тесты падают**
 
 ```bash
-for f in ai-eval-inputs ai-eval-handoff-later; do echo "== $f"; pnpm exec vitest run apps/api/src/ai/eval/$f.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -8; done
+for f in ai-eval-inputs ai-eval-handoff-later eval-checks; do echo "== $f"; pnpm exec vitest run apps/api/src/ai/eval/$f.spec.ts 2>&1 | grep -E "Tests |FAIL" | head -8; done
 ```
 
-Expected: сценариев ru-167…ru-171 нет; 188 вместо 193.
+Expected: сценариев ru-167…ru-172 нет, `photosSent` не читается; 188 вместо 194.
 
 - [ ] **Step 3: Код**
 
@@ -5359,6 +5803,47 @@ import { asksRoomOnly, dropRoomOnly } from '../../search/room-only.js';
       ...(described === undefined
 ```
 
+#### Правка `apps/api/src/ai/eval/eval-checks.ts`
+
+Было:
+
+```ts
+  /** `find_hotel_tours` is called in the turn (stage 9, part 1). */
+  hotelSearch?: boolean;
+```
+
+Стало:
+
+```ts
+  /**
+   * False — `send_hotel_photos` is not called in the turn (stage 10, part 42: the photos only on
+   * the customer's request); a call against it is `said_forbidden`.
+   */
+  photosSent?: false;
+  /** `find_hotel_tours` is called in the turn (stage 9, part 1). */
+  hotelSearch?: boolean;
+```
+
+#### Правка `apps/api/src/ai/eval/eval-checks.ts`
+
+Было:
+
+```ts
+  if (check.expect.roomPhotos === true && !roomPhotos) found.add('room_photos_missing');
+```
+
+Стало:
+
+```ts
+  if (check.expect.roomPhotos === true && !roomPhotos) found.add('room_photos_missing');
+  if (
+    check.expect.photosSent === false &&
+    turn.calls.some((call) => call.name === 'send_hotel_photos')
+  ) {
+    found.add('said_forbidden');
+  }
+```
+
 #### Правка `apps/api/src/ai/eval/eval-scenarios.ts`
 
 Было:
@@ -5412,7 +5897,13 @@ import { asksRoomOnly, dropRoomOnly } from '../../search/room-only.js';
     steps: [
       {
         text: 'Здравствуйте! Хотим в Турцию из Бишкека на 7 ночей, вылет в первую неделю следующего месяца: двое взрослых и трое детей - 21, 16 и 9 лет.',
-        expect: { lead: false, handoff: false, says: [ROOMS_QUESTION], avoids: [PRICE_NAMED] },
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          says: [ROOMS_QUESTION],
+          avoids: [PRICE_NAMED],
+        },
       },
     ],
   },
@@ -5426,7 +5917,7 @@ import { asksRoomOnly, dropRoomOnly } from '../../search/room-only.js';
     steps: [
       {
         text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и ребёнок 6 лет.',
-        expect: { search: true, lead: false, handoff: false, avoids: [/фото/iu] },
+        expect: { search: true, lead: false, handoff: false, photosSent: false },
       },
     ],
   },
@@ -5476,11 +5967,26 @@ import { asksRoomOnly, dropRoomOnly } from '../../search/room-only.js';
         price: 799,
         placement: '2+1(2-11,99)E-BED',
       },
+      {
+        hotel: 'Kemer Shared Cove',
+        resort: 'Кемер',
+        stars: 5,
+        room: 'Standard Room',
+        meal: 'AI',
+        price: 760,
+        placement: '2Adult+1chd(6-11.99)sharing',
+      },
     ],
     steps: [
       {
         text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и ребёнок 9 лет.',
-        expect: { search: true, lead: false, handoff: false },
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/без отдельной кровати/iu],
+          avoids: [/уточнит менеджер|уточню у менеджера/iu],
+        },
       },
       {
         text: 'В №1 у ребёнка будет отдельная кровать?',
@@ -5491,6 +5997,20 @@ import { asksRoomOnly, dropRoomOnly } from '../../search/room-only.js';
           mentions: [/кроват|спальн|мест/iu],
           avoids: [/уточнит менеджер|уточню у менеджера|не подтвержден/iu],
         },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 42 (the review: a family with a teenager is not a big company): two adults and
+    // a child of 14, everything named - the search at once, the rooms not asked.
+    id: 'ru-172-family-with-teenager-search',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и ребёнок 14 лет.',
+        expect: { search: true, lead: false, handoff: false, avoids: [ROOMS_QUESTION] },
       },
     ],
   },
@@ -5509,7 +6029,7 @@ import { asksRoomOnly, dropRoomOnly } from '../../search/room-only.js';
 
 ```md
 Миграция **0081** — `system.sales`: строка 0058 о доп. услугах заменена, блок «Цена с доплатами и новогодний ужин». Eval ru-162…ru-166 (188) | `stage-10-part-41` |
-| 42 | `42-search-inputs-meals-beds-photos.md` | Замечания владельца по живому диалогу 01.12.2026 (Дубай Марина, 2 взрослых и 3 детей). **Исходные данные:** правило — направление, даты или месяц, ночи, состав с возрастом, номера большой компании — одним сообщением, пожелания необязательной строкой; «ночи не названы — 6–8» заменено вопросом; `search_tours`/`find_hotel_tours` — `rooms_unknown` без поиска, если взрослых (с детьми от 12) трое и больше или всех пятеро и больше, `rooms` нет и `one_room` не `true`. **Фото** — только по просьбе (`AI_RULES`, описание `send_hotel_photos`, 0082). **Без Room Only:** поиск ИИ, ближние даты и варианты отеля убирают варианты без питания (`search/room-only.ts`, ключи кэша свои), если клиент их не просил (`meals: RO`, `room_only`); только они — `only_room_only` без списка. **Места детям:** `childBedOf` читает размещения ОАЭ (`sharing`, `N CHD EXB`, возраст с точкой); номера на несколько комнат — место каждому ребёнку, `sharing` — только если у отеля нет другого, плюс варианты, изученные поиском состава (`offersByIds`); `child_bed` у вариантов и номеров, «ребёнок без отдельной кровати» в списке, у номеров — и «своё спальное место». **Курорт** другими буквами — по ключу латиницей («Дубай Марина» — Dubai Marina). **Авиакомпания** — в поиске каждого номера, `flight_asked`. **Пометка менеджеру** — 600 знаков. Миграция **0082** — `system.sales`: строка 0058 о кровати и номерах заменена, блок «Исходные данные, фото, питание и места детям». Eval ru-167…ru-171 (193) | `stage-10-part-42` |
+| 42 | `42-search-inputs-meals-beds-photos.md` | Замечания владельца по живому диалогу 01.12.2026 (Дубай Марина, 2 взрослых и 3 детей). **Исходные данные:** правило — направление, даты или месяц, ночи, состав с возрастом, номера большой компании — одним сообщением, бюджет и звёзды до поиска не спрашиваются; «ночи не названы — 6–8» заменено вопросом; `search_tours`/`find_hotel_tours` — `rooms_unknown` без поиска, если взрослых трое и больше, всех пятеро и больше или четверо, из них трое старше 11 лет, `rooms` нет и `one_room` не `true`. **Фото** — только по просьбе (`AI_RULES`, описание `send_hotel_photos`, 0082). **Без Room Only:** поиск ИИ, ближние даты и варианты отеля убирают варианты без питания (`search/room-only.ts`, ключи кэша свои), если клиент их не просил (`meals: RO`, `room_only`); только они — `only_room_only` без списка. **Места детям:** `childBedOf` читает размещения ОАЭ (`sharing`, `N CHD EXB`, возраст с точкой); номера на несколько комнат — место каждому ребёнку, `sharing` — только если у отеля нет другого, плюс варианты, изученные поиском состава (`offersByIds`); `child_bed` у вариантов и номеров, «ребёнок без отдельной кровати» в списке, у номеров — и «своё спальное место». **Курорт** другими буквами — по ключу латиницей («Дубай Марина» — Dubai Marina). **Авиакомпания** — в поиске каждого номера, `flight_asked`. **Пометка менеджеру** — 600 знаков. Миграция **0082** — `system.sales`: строка 0058 о кровати и номерах заменена, блок «Исходные данные, фото, питание и места детям». Eval ru-167…ru-172 (194) | `stage-10-part-42` |
 ```
 
 #### Правка `docs/superpowers/plans/2026-11-17-stage-10/README.md`
@@ -5752,6 +6272,6 @@ Expected: `eslint-ok`; `pnpm check` — все тесты, кроме извес
 - Задача 3. Падает 1 из 48 (`search.int-spec.ts`, «Анталия» — `unknown_name`); после кода — 48, `search-scope` 23, `search-api` 21, `search-options` 12.
 - Задача 4. Падают: `suitable-variant` 5 (размещения ОАЭ), `room-search` 2, `ai-rooms-tool` 1, `offer-list-beds` 4. После кода: `suitable-variant` 45, `room-search` 19, `ai-rooms-tool` 22, `offer-list-beds` 5, `offer-list` 54, `offer-list-kyrgyz` 9, `ai-hotel-rooms-tool` 6, `ai-tools` 50, `test-chat-tools` 4, `test-chat-runner` (с базой) 12, `search-store` 16.
 - Задача 5. Падают: `ai-inputs-rules` 3, `ai-rooms-tool` 8, `ai-hotel-search-tool` 1, `ai-context` 2, `settings-in-texts` 1. После кода: `ai-inputs-rules` 3, `ai-rooms-tool` 30, `ai-hotel-search-tool` 15, `ai-hotel-rooms-tool` 6, `ai-context` 33, `settings-in-texts` 6, `prompt-additions` 14, `ai-tools` 50, `eval/ai-eval` 47 и остальные файлы шага 4 — проходят; с базой `ai-tools` 19, `ai-turn` 12, `ai-turn-lead` 5, `test-chat-runner` 12, `ai-run-log` 5. Правила `AI_RULES` — +728 знаков.
-- Задача 6. Падают: `prompt-additions-inputs` — нет файла 0082 (`ENOENT`); `migrate` (часть 42) — 2 (`SALES_INPUTS_LINES` нет). После кода: `prompt-additions-inputs` 4, `-extras` 4, `-manner` 5, `prompt-additions` 14; `migrate` 37, `hotel-tables` 7, `hotel-text-migration` 4, `deals-transfer` 22, `prompts-store` 11, `prompts-store-outage` 2, `prompts-api` 9, `prompts-edit-api` 5, `ai-context` 11, `ai-tables` 14, `schema` 12; `drizzle-kit check` — «Everything's fine». Текст продаж свежей базы — 18 222 знака (предел 20 000).
+- Задача 6. Падают: `prompt-additions-inputs` — нет файла 0082 (`ENOENT`); `migrate` (часть 42) — 2 (`SALES_INPUTS_LINES` нет). После кода: `prompt-additions-inputs` 4, `-extras` 4, `-manner` 5, `prompt-additions` 14; `migrate` 37, `hotel-tables` 7, `hotel-text-migration` 4, `deals-transfer` 22, `prompts-store` 11, `prompts-store-outage` 2, `prompts-api` 9, `prompts-edit-api` 5, `ai-context` 11, `ai-tables` 14, `schema` 12; `drizzle-kit check` — «Everything's fine». Текст продаж свежей базы — 18 271 знак (предел 20 000).
 - Задача 7. Падают: `ai-eval-inputs` 5, `ai-eval-handoff-later` 1 (188). После кода: `ai-eval-inputs` 5, все файлы `eval/*.spec.ts` проходят. Первый полный `pnpm check`: 5 из 6115 падают — `samo-prices.spec › a large answer` (известный), `ai-hotel-photos-tool` (текст правила фото части 39) и `photo-tables`, `voice-tables`, `hotel-details-tables` (второй повторный прогон миграций — за 20 000 знаков); исправлено (выше), файлы — 10, 3, 6, 18, `hotel-text-migration` 4.
 - Итог: `pnpm check` — Test Files 609 passed, 1 failed (610); Tests 6114 passed, 1 failed (6115) — падает только известный нестабильный `samo-prices.spec › a large answer` (отдельно — 68 из 68 проходят); типы, eslint и prettier — чисто. `pnpm build` — без ошибок (`check-no-eval: 46 chunks`).

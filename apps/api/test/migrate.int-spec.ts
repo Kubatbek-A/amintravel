@@ -27,6 +27,7 @@ import {
   SALES_EXTRAS_LINES,
   SALES_INPUTS,
   SALES_INPUTS_LINES,
+  SALES_INPUTS_REST_LINES,
   SALES_FIRST_LIST,
   SALES_FLEXIBILITY,
   SALES_MANNER,
@@ -95,8 +96,8 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    // Stage 10, part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082; part 46: 0084, 0085, 0086, 0087, 0088.
-    expect(result).toEqual({ applied: 88 });
+    // Stage 10, part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088.
+    expect(result).toEqual({ applied: 89 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -294,7 +295,7 @@ describe('runMigrations', () => {
       // Migration 0078 (stage 10, part 38): the line of the language of the turn.
       { key: 'system.style', version: 6, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '88' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '89' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -439,7 +440,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '88' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '89' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -470,8 +471,8 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 88 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '88' }]);
+    expect(results).toEqual([{ applied: 89 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '89' }]);
   });
 
   it('brings a catalog of 0053 to the regions of its towns, empty until the next sync (stage 10, part 3)', async () => {
@@ -495,8 +496,8 @@ describe('runMigrations', () => {
     // part 27 (0066).
     // The account of Instagram of part 29 (0067).
     // The texts of Kyrgyz, the handoff and the time of part 30 (0068).
-    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082; part 46: 0084, 0085, 0086, 0087, 0088.
-    expect(await runMigrations(url)).toEqual({ applied: 34 });
+    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088.
+    expect(await runMigrations(url)).toEqual({ applied: 35 });
 
     expect(
       await query(
@@ -524,8 +525,8 @@ describe('runMigrations', () => {
     // of Instagram of part 26 (0065), the other dates of part 27 (0066).
     // The account of Instagram of part 29 (0067).
     // The texts of Kyrgyz, the handoff and the time of part 30 (0068).
-    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082; part 46: 0084, 0085, 0086, 0087, 0088.
-    expect(await runMigrations(url)).toEqual({ applied: 33 });
+    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088.
+    expect(await runMigrations(url)).toEqual({ applied: 34 });
 
     expect(
       await query(
@@ -550,8 +551,8 @@ describe('runMigrations', () => {
     // part 26 (0065), the other dates of part 27 (0066).
     // The account of Instagram of part 29 (0067).
     // The texts of Kyrgyz, the handoff and the time of part 30 (0068).
-    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082; part 46: 0084, 0085, 0086, 0087, 0088.
-    expect(await runMigrations(url)).toEqual({ applied: 28 });
+    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088.
+    expect(await runMigrations(url)).toEqual({ applied: 29 });
     expect(await query(url, 'SELECT name, ai_off FROM customers')).toEqual([
       { name: 'Айгуль', ai_off: false },
     ]);
@@ -596,8 +597,8 @@ describe('runMigrations', () => {
     // Instagram of part 26 (0065), the other dates of part 27 (0066).
     // The account of Instagram of part 29 (0067).
     // The texts of Kyrgyz, the handoff and the time of part 30 (0068).
-    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082; part 46: 0084, 0085, 0086, 0087, 0088.
-    expect(await runMigrations(url)).toEqual({ applied: 26 });
+    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088.
+    expect(await runMigrations(url)).toEqual({ applied: 27 });
     expect(await rows()).toEqual(untouched);
 
     const sql = await readFile(join(MIGRATIONS_FOLDER, '0062_page_rejected.sql'), 'utf8');
@@ -656,8 +657,8 @@ describe('runMigrations', () => {
     // part 25 (0064), the phone of Instagram of part 26 (0065), the other dates of part 27 (0066).
     // The account of Instagram of part 29 (0067).
     // The texts of Kyrgyz, the handoff and the time of part 30 (0068).
-    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082; part 46: 0084, 0085, 0086, 0087, 0088.
-    expect(await runMigrations(url)).toEqual({ applied: 37 });
+    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088.
+    expect(await runMigrations(url)).toEqual({ applied: 38 });
 
     const all = await query<{ version: number; active: boolean; content: string }>(
       url,
@@ -770,7 +771,7 @@ describe('runMigrations', () => {
       await query(url, "SELECT kind FROM system_alerts WHERE kind = 'dead_letter'"),
     ).toHaveLength(1);
     await query(url, "INSERT INTO system_alerts (kind, value) VALUES ('model_rate_limited', 3)");
-    expect(await appliedRows(url)).toEqual([{ count: '88' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '89' }]);
   });
 
   it('adds the moved rules once: 0058 run again keeps the versions, an owner’s text is kept (stage 10, part 12)', async () => {
@@ -2336,6 +2337,14 @@ describe('runMigrations', () => {
     );
     const text = (await active()).find((row) => row.key === 'system.sales')!.content;
     expect(text).not.toContain('не спрашивай о кровати ребёнку и номерах');
+    // Every text of the migration really replaced one of the active text: the old one is gone,
+    // the new one is there (a `replace` of a wrong character changes nothing, silently).
+    for (const [was, now] of SALES_INPUTS_LINES) {
+      expect([was, text.includes(was)]).toEqual([was, false]);
+      expect([now, text.includes(now)]).toEqual([now, true]);
+    }
+    expect(text).not.toContain('необязательной строкой');
+    expect(text).not.toContain('Фото ты отправлял сам');
     // The prompt stays within its 20 000 characters.
     expect(text.length).toBeLessThanOrEqual(20_000);
 
@@ -2365,6 +2374,77 @@ describe('runMigrations', () => {
     expect((await sales()).filter((row) => row.active)).toEqual([
       { version: 41, active: true, content: `Свои правила продаж.\n\n${SALES_INPUTS}` },
     ]);
+  });
+
+  it('brings the text of the first form of 0082 to the text of a fresh database by 0083; a fresh one and a second run stay (stage 10, part 42)', async () => {
+    const fresh = await freshDatabase();
+    await runMigrations(fresh);
+    const freshSales = () =>
+      query<{ version: number; active: boolean; content: string }>(
+        fresh,
+        "SELECT version, active, content FROM prompts WHERE key = 'system.sales' ORDER BY version",
+      );
+    const freshText = (await freshSales()).find((row) => row.active)!.content;
+
+    // The server: 0081, the first form of 0082 (as it was applied), then the owner's edit.
+    const url = await freshDatabase();
+    const upTo0081 = await migrationsUpTo('0081_sales_extras');
+    try {
+      await runMigrations(url, { migrationsFolder: upTo0081.folder });
+    } finally {
+      await upTo0081.remove();
+    }
+    // 0082 as it was applied on the server (commit 11c2cbb7), kept as a file.
+    const firstForm = await readFile(
+      join(import.meta.dirname, 'support/sales-inputs-0082-first-form.sql'),
+      'utf8',
+    );
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+      for (const statement of firstForm.split('--> statement-breakpoint')) {
+        await client.query(statement);
+      }
+    } finally {
+      await client.end();
+    }
+    const sales = () =>
+      query<{ version: number; active: boolean; content: string }>(
+        url,
+        "SELECT version, active, content FROM prompts WHERE key = 'system.sales' ORDER BY version",
+      );
+    const before = (await sales()).find((row) => row.active)!;
+    for (const [was] of SALES_INPUTS_REST_LINES) {
+      expect([was, before.content.includes(was)]).toEqual([was, true]);
+    }
+
+    const sql = await readFile(join(MIGRATIONS_FOLDER, '0083_sales_inputs_rest.sql'), 'utf8');
+    const run0083 = async (target: string) => {
+      const one = new pg.Client({ connectionString: target });
+      await one.connect();
+      try {
+        for (const statement of sql.split('--> statement-breakpoint')) {
+          await one.query(statement);
+        }
+      } finally {
+        await one.end();
+      }
+    };
+    await run0083(url);
+    const after = await sales();
+    const active = after.filter((row) => row.active);
+    expect(active).toHaveLength(1);
+    expect(active[0]!.version).toBe(before.version + 1);
+    expect(active[0]!.content).toBe(freshText);
+    expect(freshText.length).toBeLessThanOrEqual(20_000);
+    for (const [was] of SALES_INPUTS_REST_LINES) expect(freshText.includes(was)).toBe(false);
+
+    // A second run, and the fresh database: nothing new.
+    await run0083(url);
+    expect(await sales()).toEqual(after);
+    const freshBefore = await freshSales();
+    await run0083(fresh);
+    expect(await freshSales()).toEqual(freshBefore);
   });
 
   it('leaves a text the block of 0082 would make longer than 20 000 characters as it is (stage 10, part 42)', async () => {

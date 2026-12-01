@@ -584,6 +584,13 @@
       "breakpoints": true
     },
     {
+      "idx": 83,
+      "version": "7",
+      "when": 1796105000000,
+      "tag": "0083_sales_inputs_rest",
+      "breakpoints": true
+    },
+    {
       "idx": 84,
       "version": "7",
       "when": 1796112000000,

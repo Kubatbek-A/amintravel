@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { SALES_ADDITION, SALES_INPUTS, SALES_INPUTS_LINES } from './prompt-additions.js';
+import {
+  SALES_ADDITION,
+  SALES_INPUTS,
+  SALES_INPUTS_LINES,
+  SALES_INPUTS_REST_LINES,
+} from './prompt-additions.js';
 
 const MIGRATION_0082 = readFileSync(
   join(import.meta.dirname, '../../drizzle/0082_sales_inputs.sql'),
@@ -10,6 +15,10 @@ const MIGRATION_0082 = readFileSync(
 /** The texts of a migration between `$prompt$`, in their order. */
 const quotedIn = (sql: string) =>
   [...sql.matchAll(/\$prompt\$([\s\S]*?)\$prompt\$/g)].map((one) => one[1]);
+const MIGRATION_0083 = readFileSync(
+  join(import.meta.dirname, '../../drizzle/0083_sales_inputs_rest.sql'),
+  'utf8',
+);
 const firstLine = (text: string) => text.split('\n')[0]!;
 
 describe('the data before the first search, the photos, the meal and the beds of the sales (stage 10, part 42)', () => {
@@ -32,10 +41,26 @@ describe('the data before the first search, the photos, the meal and the beds of
     expect(now.slice(0, 2)).toBe(was.slice(0, 2));
   });
 
+  it('replaces the rules of the nights, the destination, the photos that the block contradicts', () => {
+    const now = SALES_INPUTS_LINES.map(([, text]) => text).join('\n');
+    for (const words of [
+      'Нужны четыре вещи',
+      'на сколько ночей и кто едет',
+      'вместе со всем недостающим одним сообщением',
+      'предложи фото (отправь, когда клиент согласится)',
+    ]) {
+      expect([words, now.includes(words)]).toEqual([words, true]);
+    }
+    expect(SALES_INPUTS_LINES.at(-1)).toEqual([
+      ' Фото ты отправлял сам, без просьбы клиента, - об отсутствии фото не пиши.',
+      '',
+    ]);
+  });
+
   it('asks what is missing in one message, sends the photos asked, offers no room only, answers of the bed', () => {
     for (const words of [
       'одним сообщением, а не по вопросу за ход',
-      'необязательной строкой',
+      'бюджет и звёзды до поиска не спрашивай',
       'клиент назвал всё сразу - ищи сразу',
       'Город вылета не спрашивай',
       'только когда клиент сам просит фото отеля или номера',
@@ -48,7 +73,19 @@ describe('the data before the first search, the photos, the meal and the beds of
 
   it('writes the texts with short hyphens, the block a line a point', () => {
     expect(SALES_INPUTS).not.toMatch(/[—–]/u);
-    expect(SALES_INPUTS_LINES[0]![1]).not.toMatch(/[—–]/u);
+    for (const [was, now] of SALES_INPUTS_LINES) {
+      expect(was).not.toMatch(/[—–]/u);
+      expect(now).not.toMatch(/[—–]/u);
+    }
     expect(firstLine(SALES_INPUTS)).toMatch(/\(дополнение к правилам выше\)\.$/u);
+  });
+
+  it('is the text of migration 0083, word for word: what 0082 of the first form left, replaced', () => {
+    expect(quotedIn(MIGRATION_0083)).toEqual(SALES_INPUTS_REST_LINES.flat());
+    expect(MIGRATION_0083).toContain(`WHERE "key" = 'system.sales' AND "active"`);
+    for (const [was, now] of SALES_INPUTS_REST_LINES) {
+      expect(now).not.toContain(was === '' ? '\u0000' : was);
+      expect(now).not.toMatch(/[—–]/u);
+    }
   });
 });

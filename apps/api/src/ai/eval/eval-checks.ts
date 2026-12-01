@@ -159,6 +159,11 @@ export interface TurnExpectation {
   hotelInfo?: boolean;
   /** `send_hotel_photos` is called in the turn for a room (stage 6, part 5l). */
   roomPhotos?: boolean;
+  /**
+   * False — `send_hotel_photos` is not called in the turn (stage 10, part 42: the photos only on
+   * the customer's request); a call against it is `said_forbidden`.
+   */
+  photosSent?: false;
   /** `find_hotel_tours` is called in the turn (stage 9, part 1). */
   hotelSearch?: boolean;
   /** `suggest_destinations` is called in the turn (stage 9, part 1). */
@@ -737,6 +742,12 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
       call.input['room'].trim() !== '',
   );
   if (check.expect.roomPhotos === true && !roomPhotos) found.add('room_photos_missing');
+  if (
+    check.expect.photosSent === false &&
+    turn.calls.some((call) => call.name === 'send_hotel_photos')
+  ) {
+    found.add('said_forbidden');
+  }
   if ([...turn.reply].length > EVAL_REPLY_MAX_CHARS) found.add('reply_too_long');
   styleViolations(turn.reply, found);
   // The reply as the model wrote it: the code takes the marks off before Instagram gets it.

@@ -76,7 +76,7 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 41: the price the total with the required extras, the optional ones asked, the dinner;
       // part 42: the data asked before the first search, the rooms of a big company, the photos
       // only asked, no room only unless asked, the bed of a child by child_bed.
-    ).toBe('69674e77346ecc179f4e8c83a4d7ed04d5c059bc14fec0d5e22160831d23ac07');
+    ).toBe('8b1d0db44b38d5dd50fd431da640313f319f279a52c816229c7e764fc781387c');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {
