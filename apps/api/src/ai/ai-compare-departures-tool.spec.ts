@@ -89,6 +89,8 @@ const offerOf = (searchId: string, row: Row): StoredOffer => {
  */
 function world(rows: readonly Row[], notSold: readonly string[] = []) {
   const searches: { query: SearchQuery; options: SearchOptions }[] = [];
+  /** The searches and the reads of their offers in the order they began (stage 10, part 49). */
+  const events: string[] = [];
   const scopes: unknown[] = [];
   const stored = new Map<string, StoredOffer[]>();
   let numbered = 0;
@@ -98,6 +100,7 @@ function world(rows: readonly Row[], notSold: readonly string[] = []) {
   const search = {
     search: (query: SearchQuery, options: SearchOptions = {}): Promise<SearchResponse> => {
       searches.push({ query, options });
+      events.push(`search ${query.departure}`);
       if (notSold.includes(query.departure)) {
         return Promise.resolve({
           kind: 'unknown',
@@ -141,6 +144,7 @@ function world(rows: readonly Row[], notSold: readonly string[] = []) {
     },
     searchOffers: (searchId: string, limit: number, scope?: unknown) => {
       scopes.push(scope);
+      events.push(`offers ${searchId}`);
       return Promise.resolve((stored.get(searchId) ?? []).slice(0, limit));
     },
   };
@@ -166,7 +170,7 @@ function world(rows: readonly Row[], notSold: readonly string[] = []) {
     undefined,
     { find: () => Promise.resolve([PULLMAN]) },
   );
-  return { tools, searches, scopes, numbered: () => numbered };
+  return { tools, searches, scopes, events, numbered: () => numbered };
 }
 
 const ask = (tools: AiTools, extra: Record<string, unknown> = {}) =>
@@ -197,7 +201,7 @@ const BISHKEK = 'CN: Санья из Бишкека';
 
 describe('the tool compare_departures (stage 10, part 35b)', () => {
   it('gives the prices of the hotel of the same room from each city, the cheaper and by how much; no list, nothing numbered', async () => {
-    const { tools, searches, numbered } = world([
+    const { tools, searches, events, numbered } = world([
       {
         departure: 'Алматы',
         adults: 2,
@@ -227,6 +231,13 @@ describe('the tool compare_departures (stage 10, part 35b)', () => {
     const result = await ask(tools);
 
     expect(searches.map((one) => one.query.departure)).toEqual(['Алматы', 'Бишкек']);
+    // The cities at once (stage 10, part 49: 29 s on average, one after the other).
+    expect(events).toEqual([
+      'search Алматы',
+      'search Бишкек',
+      'offers search-1',
+      'offers search-2',
+    ]);
     for (const { query, options } of searches) {
       expect(query).toMatchObject({
         country: 'Китай',
@@ -236,7 +247,12 @@ describe('the tool compare_departures (stage 10, part 35b)', () => {
         adults: 2,
       });
       expect(query.checkIn).toEqual({ from: DATE, to: DATE });
-      expect(options).toMatchObject({ forAi: true, hotel: { key: PULLMAN.key, at: PULLMAN.at } });
+      // The search of search_tours, without the list of the AI: no study, no flights, no links.
+      expect(options).toMatchObject({
+        forAi: true,
+        listless: true,
+        hotel: { key: PULLMAN.key, at: PULLMAN.at },
+      });
       expect(options.direction).toBeUndefined();
     }
     expect(result.output).toMatchObject({
@@ -311,10 +327,11 @@ describe('the tool compare_departures (stage 10, part 35b)', () => {
       ],
     });
 
+    // The cities at once, the rooms of each one after the other (stage 10, part 49).
     expect(searches.map((one) => [one.query.departure, one.query.childrenAges])).toEqual([
       ['Алматы', [1]],
-      ['Алматы', [8, 10]],
       ['Бишкек', [1]],
+      ['Алматы', [8, 10]],
       ['Бишкек', [8, 10]],
     ]);
     const [almaty, bishkek] = result.output['departures'] as Record<string, unknown>[];
@@ -436,7 +453,7 @@ describe('the tool compare_departures (stage 10, part 35b)', () => {
 
     for (const { query, options } of searches) {
       expect(query).toMatchObject({ country: 'Китай', stars: [4, 5] });
-      expect(options).toMatchObject({ forAi: true, direction: 'Санья бэй' });
+      expect(options).toMatchObject({ forAi: true, listless: true, direction: 'Санья бэй' });
       expect(options.hotel).toBeUndefined();
     }
     expect(scopes).toEqual([
@@ -526,12 +543,17 @@ describe('the tool compare_departures (stage 10, part 35b)', () => {
           { adults: 1, children_ages: [] },
         ],
       });
-      // The second room of the first city is not searched: the limit is checked between the rooms.
-      expect(searches).toHaveLength(1);
+      // The first room of each city at once; the second room of a city is not searched: the limit
+      // is checked between the rooms (stage 10, part 49: the cities begin together).
+      expect(searches.map((one) => [one.query.departure, one.query.adults])).toEqual([
+        ['Алматы', 2],
+        ['Бишкек', 2],
+      ]);
+      // Bishkek has no tours of the first room: told so, not «not answered».
       expect(result.output).toMatchObject({
         departures: [
           { departure: 'Алматы', status: 'failed' },
-          { departure: 'Бишкек', status: 'failed' },
+          { departure: 'Бишкек', status: 'nothing_found' },
         ],
       });
     } finally {

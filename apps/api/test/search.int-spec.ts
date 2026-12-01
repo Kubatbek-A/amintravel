@@ -1212,6 +1212,30 @@ describe('SearchService', () => {
       ]);
     });
 
+    it('studies nothing and picks no list for a caller that reads the offers itself (stage 10, part 49: compare_departures)', async () => {
+      answer(kompasFake, familyHotels);
+      const before = asked.length;
+
+      const found = await serviceWith(
+        { 'search.studyHotels': 12 },
+        5_000,
+        app.get(SuppliersService),
+        app.get(PriorityHotels),
+        study,
+      ).search(
+        { ...QUERY, checkIn: { from: daysFromToday(66), to: daysFromToday(72) } },
+        { forAi: true, listless: true, pageSize: 5 },
+      );
+
+      if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
+      searchIds.push(found.searchId);
+      expect(asked).toHaveLength(before);
+      expect(found.total).toBeGreaterThan(0);
+      expect(found.picks).toBeUndefined();
+      expect(found.choices).toBeUndefined();
+      expect(found).not.toHaveProperty('flights');
+    });
+
     it('lists as the search found it when the study fails, and studies nothing for a couple', async () => {
       answer(kompasFake, familyHotels);
       const broken = { study: () => Promise.reject(new Error('the database is down')) };

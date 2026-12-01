@@ -5307,16 +5307,11 @@ export class AiTools {
           rates,
           startedAt,
         };
-        const found: CityFound[] = [];
+        let found: CityFound[];
         try {
-          for (const city of cities) {
-            // Past the limit no city is begun (the turn has 480 s): told as not answered.
-            if (found.length > 0 && Date.now() - startedAt > ROOMS_SEARCH_LIMIT_MS) {
-              found.push({ city, status: 'failed' });
-              continue;
-            }
-            found.push(await this.#cityOffers(city, ask));
-          }
+          // The cities at once (stage 10, part 49: 29 s on average one after the other); the rooms of
+          // a city one after the other, within the limit (#cityOffers).
+          found = await Promise.all(cities.map((city) => this.#cityOffers(city, ask)));
         } catch (error) {
           if (!(error instanceof SearchQueryError)) throw error;
           const issue = error.issues[0];
@@ -5383,9 +5378,10 @@ export class AiTools {
 
   /**
    * The variants of one city compared (#compareDepartures, stage 10, part 35b): each party's search
-   * from the city — of the hotel, or of the country in the direction of the search — read whole by
-   * price (searchOffers, in the scope of the list without a hotel), the rooms of a company put
-   * together (combineRooms; of no one tour — across the tours).
+   * from the city — of the hotel, or of the country in the direction of the search; stage 10, part
+   * 49: without the list of the AI (`listless`) — read whole by price (searchOffers, in the scope of
+   * the list without a hotel), the rooms of a company put together (combineRooms; of no one tour —
+   * across the tours). The cities run at once, the rooms of one city one after the other.
    */
   async #cityOffers(city: string, ask: CityAsk): Promise<CityFound> {
     const offersOf = new Map<string, StoredOffer[]>();
@@ -5400,6 +5396,8 @@ export class AiTools {
         conversationId: ask.conversationId,
         pageSize: ask.pageSize,
         forAi: true,
+        // The offers are read whole below: no list of the AI (stage 10, part 49).
+        listless: true,
         ...(ask.hotel === undefined ? {} : { hotel: { key: ask.hotel.key, at: ask.hotel.at } }),
         ...(direction === null ? {} : { direction }),
       });

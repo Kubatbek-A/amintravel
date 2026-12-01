@@ -192,6 +192,13 @@ export interface SearchOptions {
    */
   forAi?: boolean;
   /**
+   * The AI's search of a caller that reads the offers itself (stage 10, part 49:
+   * `compare_departures` — 29 s on average): the search as `forAi` makes it (by days, without twins
+   * and Room Only, the same key of the cache), but no list of the AI — no study of a family's
+   * hotels, no flights of the list, no searches of the links: the page of the panel.
+   */
+  listless?: boolean;
+  /**
    * The search of one hotel (stage 9, part 1: `find_hotel_tours`): each supplier is asked for its
    * own of these hotels only — one that has none of them, or cannot search by hotel, is not asked —
    * and the offers of other hotels are dropped; the page is one offer per date of the departure.
@@ -2081,9 +2088,11 @@ export class SearchService {
     pageSize: number,
     options: SearchOptions,
   ): Promise<AiSearchResults> {
+    // The list of the AI, unless the caller reads the offers itself (stage 10, part 49: listless).
+    const aiList = options.forAi === true && options.listless !== true;
     const [page, missing] = await Promise.all([
       // One hotel: its best offer of each date (stage 9, part 1); the AI's list — picked (part 3).
-      options.hotel === undefined && options.forAi === true
+      options.hotel === undefined && aiList
         ? this.#aiPage(search, pageSize, options)
         : this.store
             .page(
@@ -2107,9 +2116,7 @@ export class SearchService {
     ]);
     // What the whole search has of the flights (stage 10, part 34b): of the AI's list only.
     const flights =
-      options.hotel === undefined && options.forAi === true
-        ? await this.#flightsTold(search, options)
-        : undefined;
+      options.hotel === undefined && aiList ? await this.#flightsTold(search, options) : undefined;
     const {
       offers,
       picks,
@@ -2122,9 +2129,7 @@ export class SearchService {
       told,
     } = page;
     // The candidates have the offers of the list among them (stage 9, part 7).
-    const links = await this.links.linksFor(candidates?.offers ?? offers, {
-      ensure: options.forAi === true,
-    });
+    const links = await this.links.linksFor(candidates?.offers ?? offers, { ensure: aiList });
     return {
       kind: 'results',
       searchId: search.id,
