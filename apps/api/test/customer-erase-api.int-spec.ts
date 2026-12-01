@@ -24,6 +24,7 @@ import type { Db } from '../src/db/client.js';
 import { DATABASE, DATABASE_POOL } from '../src/db/database.module.js';
 import {
   aiRuns,
+  aiToolTraces,
   aiTurns,
   attachments,
   channelEvents,
@@ -229,6 +230,16 @@ describe('the erasure of a customer', () => {
       status: 'ok',
       durationMs: 5,
     });
+    // The trace of the call without the customer's data (stage 10, part 49).
+    await db.insert(aiToolTraces).values({
+      aiRunId: run!.id,
+      step: 1,
+      name: 'create_lead',
+      params: { offer: '№1' },
+      result: { status: 'created' },
+      status: 'ok',
+      durationMs: 5,
+    });
     await db.insert(mediaRuns).values({
       attachmentId: file!.id,
       conversationId: conversation.id,
@@ -380,6 +391,13 @@ describe('the erasure of a customer', () => {
     expect(await db.select().from(toolCalls).where(eq(toolCalls.aiRunId, seeded.runId))).toEqual(
       [],
     );
+    // The trace of the calls stays (the owner, 2026-12-01): nothing of it is the customer's.
+    expect(
+      await db
+        .select({ name: aiToolTraces.name, params: aiToolTraces.params })
+        .from(aiToolTraces)
+        .where(eq(aiToolTraces.aiRunId, seeded.runId)),
+    ).toEqual([{ name: 'create_lead', params: { offer: '№1' } }]);
     const [run] = await db.select().from(aiRuns).where(eq(aiRuns.id, seeded.runId));
     expect(run?.costUsd).toBe(0.0004);
     const spent = await db

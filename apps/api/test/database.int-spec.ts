@@ -35,6 +35,7 @@ describe('database module', () => {
       'ai_eval_runs',
       'ai_runs',
       'ai_test_turns',
+      'ai_tool_traces',
       'ai_turns',
       'attachments',
       'channel_events',

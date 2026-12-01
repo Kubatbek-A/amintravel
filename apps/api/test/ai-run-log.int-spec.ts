@@ -9,6 +9,7 @@ import { loadConfig } from '../src/config/config.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
 import {
   aiRuns,
+  aiToolTraces,
   aiTurns,
   conversations,
   customers,
@@ -177,6 +178,125 @@ describe('the record of a pass of the AI', () => {
         input: { offer: '№9' },
       },
     ]);
+  });
+
+  it('traces every call without the customer’s data, of the test chat and of an erased customer too (stage 10, part 49)', async () => {
+    const { runId } = await start();
+    await log.addToolCall({
+      aiRunId: runId,
+      step: 1,
+      name: 'search_tours',
+      input: { country: 'Турция', nights_from: 7, adults: 2, children_ages: [5] },
+      output: { status: 'found', total: 40, offers: [{}, {}, {}], message: 'Список уйдёт клиенту' },
+      durationMs: 2_400.4,
+    });
+    await log.addToolCall({
+      aiRunId: runId,
+      step: 2,
+      name: 'create_lead',
+      input: { offer: '№1', list: null, customer_name: 'Айгуль', customer_phone: '+996700123456' },
+      output: { error: 'price_changed', new_price: '1 300 USD' },
+      error: 'price_changed',
+      durationMs: 800,
+    });
+    const traces = () =>
+      db
+        .select({
+          step: aiToolTraces.step,
+          name: aiToolTraces.name,
+          params: aiToolTraces.params,
+          result: aiToolTraces.result,
+          status: aiToolTraces.status,
+          error: aiToolTraces.error,
+          durationMs: aiToolTraces.durationMs,
+        })
+        .from(aiToolTraces)
+        .where(eq(aiToolTraces.aiRunId, runId))
+        .orderBy(aiToolTraces.step);
+    expect(await traces()).toEqual([
+      {
+        step: 1,
+        name: 'search_tours',
+        params: { country: 'Турция', nights_from: 7, adults: 2, children_ages: [5] },
+        result: { status: 'found', total: 40, lists: { offers: 3 } },
+        status: 'ok',
+        error: null,
+        durationMs: 2_400,
+      },
+      {
+        step: 2,
+        name: 'create_lead',
+        params: { offer: '№1', list: null },
+        result: { error: 'price_changed' },
+        status: 'error',
+        error: 'price_changed',
+        durationMs: 800,
+      },
+    ]);
+
+    // A customer erased meanwhile: the calls of the tools are not kept, the trace is.
+    const [conversation] = await db
+      .select({ customerId: conversations.customerId })
+      .from(conversations)
+      .innerJoin(aiRuns, eq(aiRuns.conversationId, conversations.id))
+      .where(eq(aiRuns.id, runId));
+    await db
+      .update(customers)
+      .set({ erasedAt: new Date() })
+      .where(eq(customers.id, conversation!.customerId));
+    await log.addToolCall({
+      aiRunId: runId,
+      step: 3,
+      name: 'note_for_manager',
+      input: { note: 'Айгуль спросила про визу' },
+      output: { status: 'noted' },
+      durationMs: 3,
+    });
+    expect((await traces()).map((one) => [one.step, one.params, one.result])).toEqual([
+      [1, expect.any(Object) as unknown, expect.any(Object) as unknown],
+      [2, expect.any(Object) as unknown, expect.any(Object) as unknown],
+      [3, {}, { status: 'noted' }],
+    ]);
+    expect(
+      (await db.select().from(toolCalls).where(eq(toolCalls.aiRunId, runId))).map(
+        (one) => one.step,
+      ),
+    ).toEqual([1, 2]);
+
+    // A pass of the test chat: no conversation, no calls kept — the trace is.
+    const testRun = await log.start({
+      turnId: null,
+      conversationId: null,
+      triggerMessageId: null,
+      model: LUNA.id,
+      effort: 'low',
+      promptVersions: {},
+      source: 'test_chat',
+    });
+    try {
+      await log.addToolCall({
+        aiRunId: testRun,
+        step: 1,
+        name: 'get_search_options',
+        input: { departure: null, country: 'Таиланд' },
+        output: { country_not_sold_from: true, sold_from: ['Алматы'] },
+        durationMs: 12,
+      });
+      expect(
+        await db
+          .select({ params: aiToolTraces.params, result: aiToolTraces.result })
+          .from(aiToolTraces)
+          .where(eq(aiToolTraces.aiRunId, testRun)),
+      ).toEqual([
+        {
+          params: { departure: null, country: 'Таиланд' },
+          result: { country_not_sold_from: true, lists: { sold_from: 1 } },
+        },
+      ]);
+      expect(await db.select().from(toolCalls).where(eq(toolCalls.aiRunId, testRun))).toEqual([]);
+    } finally {
+      await db.delete(aiRuns).where(eq(aiRuns.id, testRun));
+    }
   });
 
   it('ends a failed pass with its code, and leaves a pass that ended alone', async () => {

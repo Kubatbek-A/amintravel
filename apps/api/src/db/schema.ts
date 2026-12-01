@@ -2117,6 +2117,50 @@ export const toolCalls = pgTable(
   ],
 );
 
+/**
+ * The trace of every call of a tool of a run without the customer's data (stage 10, part 49 — the
+ * task of 01.12: «нечем разбирать ошибки», every live conversation of the 14 days erased with its
+ * calls; the owner, 2026-12-01: 30 days, without the name, the phone and the text of the
+ * messages, and it stays when the customer is erased): the tool, the parameters of the search
+ * (TRACE_PARAMS of ai/tool-trace.ts), what came back (the status, the codes, the numbers, the
+ * lengths of the lists), how long. Of the test chat too. Kept 30 days (the cleanup job); the run
+ * itself (`ai_runs`) stays for good.
+ */
+export const aiToolTraces = pgTable(
+  'ai_tool_traces',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    aiRunId: uuid('ai_run_id')
+      .notNull()
+      .references(() => aiRuns.id, { onDelete: 'cascade' }),
+    /** The request to the model that asked for it, from 1. */
+    step: smallint('step').notNull(),
+    name: text('name').notNull(),
+    /** The parameters of the search the model gave (traceParams). */
+    params: jsonb('params').$type<Record<string, unknown>>().notNull(),
+    /** What the answer was (traceResult): no text. */
+    result: jsonb('result').$type<Record<string, unknown>>().notNull(),
+    status: text('status', { enum: TOOL_CALL_STATUSES }).notNull(),
+    /** The code of a failure, as `tool_calls.error`. */
+    error: text('error'),
+    durationMs: integer('duration_ms').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // The steps of a run, in order.
+    index('ai_tool_traces_ai_run_id_idx').on(t.aiRunId, t.step),
+    // The cleanup, oldest first; the reports of a range of days.
+    index('ai_tool_traces_created_at_idx').on(t.createdAt),
+    check('ai_tool_traces_status_check', sql`${t.status} in ${sqlList(TOOL_CALL_STATUSES)}`),
+    check('ai_tool_traces_step_check', sql`${t.step} >= 1`),
+    check('ai_tool_traces_name_check', sql`char_length(${t.name}) between 1 and 64`),
+    check('ai_tool_traces_error_check', sql`char_length(${t.error}) between 1 and 200`),
+    check('ai_tool_traces_duration_ms_check', sql`${t.durationMs} >= 0`),
+  ],
+);
+
 /** The way of a turn of the test chat: TEST_CHAT_TURN_STATUSES of @amin/contracts (a test checks). */
 export const TEST_CHAT_TURN_STATUSES = ['queued', 'running', 'done', 'failed'] as const;
 export type TestChatTurnStatus = (typeof TEST_CHAT_TURN_STATUSES)[number];
