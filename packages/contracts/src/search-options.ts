@@ -47,9 +47,9 @@ export const SearchOptionsResponseSchema = z.object({
   stars: boundedList(z.int().min(1).max(5), 5),
   /**
    * The suppliers a search asks (stage 10, part 45: the ticks of the form), by their order of the
-   * environment; empty when none can be searched.
+   * environment; empty when none can be searched (and of an answer of before: absent).
    */
-  suppliers: z.array(z.object({ code: z.string(), name: z.string() })),
+  suppliers: z.array(z.object({ code: z.string(), name: z.string() })).default([]),
   /**
    * Why there is nothing to search now, whatever the form says (the reasons of the search's own
    * `unavailable` answer); null when there is.
