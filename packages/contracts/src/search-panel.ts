@@ -4,6 +4,7 @@ import { PRIORITY_HOTEL_MARKS } from './priority-hotels.js';
 import {
   boundedList,
   OfferSummarySchema,
+  SEARCH_MAX_RESORTS,
   SearchNameSchema,
   SearchQuerySchema,
   SearchSupplierStatusSchema,
@@ -195,3 +196,49 @@ export const PanelHotelOptionsResponseSchema = z.object({
   hotels: z.array(PanelHotelOptionSchema),
 });
 export type PanelHotelOptionsResponse = z.infer<typeof PanelHotelOptionsResponseSchema>;
+
+/**
+ * The hotels of a direction the list of the form gets at most (stage 10, part 50); more are left
+ * out and told (`truncated`). Above a country of the catalogs (a few thousand hotels of both
+ * suppliers), it only bounds the answer.
+ */
+export const SEARCH_PANEL_HOTEL_LIST_MAX = 6_000;
+
+/** One resort from the address (`resorts=Кемер`), or several (`resorts=Кемер&resorts=Белек`). */
+const ResortsQuerySchema = z.preprocess(
+  (value) => (typeof value === 'string' ? [value] : value),
+  boundedList(SearchNameSchema, SEARCH_MAX_RESORTS),
+);
+
+/** Query of `GET /api/search/hotel-list`: the city and the country of the form, its resorts. */
+export const PanelHotelListQuerySchema = z.object({
+  departure: SearchNameSchema,
+  country: SearchNameSchema,
+  /** None — every resort of the country. */
+  resorts: ResortsQuerySchema.optional(),
+});
+export type PanelHotelListQuery = z.infer<typeof PanelHotelListQuerySchema>;
+
+/**
+ * A hotel of the list of the form: its key (the `hotelKey` of a card), the name, stars and resort
+ * of its first row, its other names (Latin, another supplier's: the search of the list reads them
+ * too), the agency's mark (`priority_hotels`), its ids at the suppliers — as a hotel the form names
+ * (SearchPanelHotelAskSchema) takes them.
+ */
+export const PanelHotelListItemSchema = z.object({
+  key: z.string().min(1).max(200),
+  name: z.string(),
+  stars: z.string().nullable(),
+  resort: z.string(),
+  aliases: z.array(z.string()),
+  agency: z.enum(PRIORITY_HOTEL_MARKS).nullable(),
+  at: z.array(SupplierHotelRefSchema).min(1).max(SEARCH_PANEL_SUPPLIERS_MAX),
+});
+export type PanelHotelListItem = z.infer<typeof PanelHotelListItemSchema>;
+
+/** Response of `GET /api/search/hotel-list`: the agency's hotels first, then by name. */
+export const PanelHotelListResponseSchema = z.object({
+  hotels: z.array(PanelHotelListItemSchema).max(SEARCH_PANEL_HOTEL_LIST_MAX),
+  truncated: z.boolean(),
+});
+export type PanelHotelListResponse = z.infer<typeof PanelHotelListResponseSchema>;

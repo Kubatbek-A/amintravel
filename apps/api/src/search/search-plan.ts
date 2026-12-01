@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { daysBetween, type SearchQuery } from '@amin/contracts';
+import { daysBetween, normalizeName, type SearchQuery } from '@amin/contracts';
 
 /*
  * The plan of a search, before any supplier is asked: names compared as people write them, the key
@@ -35,12 +35,10 @@ export const AGENCY_WINDOW_DAYS = 7;
 export const SEARCH_TIME_ZONE = 'Asia/Bishkek';
 
 /**
- * A name as it is compared: Unicode compatibility form, spaces trimmed and collapsed, lower case,
- * `ё` as `е` («Алания» and « алания », «Шарм-эль-Шейх» and «шарм-эль-шейх» are one name).
+ * A name as it is compared (in the contracts since stage 10, part 50: the list of hotels of the
+ * search form compares names as the search does).
  */
-export function normalizeName(name: string): string {
-  return name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase().replaceAll('ё', 'е');
-}
+export { normalizeName };
 
 /** Without repeats, in code-unit order: the same on every machine, whatever its locale. */
 const uniqueNames = (names: readonly string[]): string[] => [...new Set(names)].sort();

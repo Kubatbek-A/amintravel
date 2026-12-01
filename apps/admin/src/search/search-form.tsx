@@ -3,13 +3,10 @@ import {
   type BudgetCurrency,
   MEAL_CLASSES,
   type MealClass,
-  type PanelHotelOption,
   SEARCH_MAX_ADULTS,
   SEARCH_MAX_CHILD_AGE,
   SEARCH_MAX_CHILDREN,
   SEARCH_MAX_RESORTS,
-  SEARCH_PANEL_HOTELS_MAX,
-  type SearchPanelHotelAsk,
   type SearchPanelRequestInput,
 } from '@amin/contracts';
 import {
@@ -27,11 +24,11 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
-import { useDebouncedValue } from '@mantine/hooks';
 import { IconSearch } from '@tabler/icons-react';
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorMessage } from '../api/error-message.js';
+import { HotelListField } from './hotel-list-field.js';
 import type { PanelFilters } from './panel-model.js';
 import {
   initialSearchForm,
@@ -41,7 +38,7 @@ import {
   toPanelRequest,
   toSearchQuery,
 } from './search-form-values.js';
-import { useBudgetCurrencies, usePanelHotelOptions, useSearchOptions } from './use-search.js';
+import { useBudgetCurrencies, useSearchOptions } from './use-search.js';
 
 /** The filters of the form that apply to the results at once (stage 10, part 45). */
 export type FormFilters = Pick<PanelFilters, 'charterOnly' | 'placesOnly' | 'agencyOnly'>;
@@ -51,76 +48,6 @@ const MEAL_LEVELS: readonly MealClass[] = MEAL_CLASSES.filter((one) => one !== '
 
 /** A new id of a search's progress: random, the page's own. */
 const newProgressId = (): string => crypto.randomUUID();
-
-/**
- * «Отели» of the form (stage 10, part 45): the hotels of the country by words of their name, a few
- * at a time, chosen several; the server's list is the one shown, as it found it.
- */
-function HotelsField({
-  country,
-  value,
-  onChange,
-}: {
-  country: string | null;
-  value: SearchPanelHotelAsk[];
-  onChange: (hotels: SearchPanelHotelAsk[]) => void;
-}) {
-  const { t } = useTranslation();
-  const [words, setWords] = useState('');
-  const [debounced] = useDebouncedValue(words, 300);
-  const found = usePanelHotelOptions(country, debounced);
-  const options: PanelHotelOption[] = useMemo(() => found.data?.hotels ?? [], [found.data]);
-  const known = useMemo(() => {
-    const all = new Map<string, SearchPanelHotelAsk>();
-    for (const hotel of value) all.set(hotel.key, hotel);
-    for (const hotel of options)
-      all.set(hotel.key, { key: hotel.key, name: hotel.name, at: hotel.at });
-    return all;
-  }, [value, options]);
-  const labelOf = (hotel: PanelHotelOption) =>
-    [hotel.name, hotel.stars, hotel.resort]
-      .filter((part) => part !== null && part !== '')
-      .join(', ');
-  const data = [
-    ...value.map((hotel) => ({ value: hotel.key, label: hotel.name })),
-    ...options
-      .filter((hotel) => !value.some((chosen) => chosen.key === hotel.key))
-      .map((hotel) => ({ value: hotel.key, label: labelOf(hotel) })),
-  ];
-  const nothing =
-    debounced.trim().length < 3
-      ? t('search.form.hotelsHint')
-      : found.isError
-        ? t('search.form.hotelsFailed')
-        : found.isFetching
-          ? t('app.loading')
-          : t('search.form.hotelsNone');
-  return (
-    <MultiSelect
-      label={t('search.form.hotels')}
-      placeholder={value.length === 0 ? t('search.form.hotelsAny') : undefined}
-      data={data}
-      value={value.map((hotel) => hotel.key)}
-      onChange={(keys) =>
-        onChange(
-          keys.flatMap((key) => {
-            const hotel = known.get(key);
-            return hotel === undefined ? [] : [hotel];
-          }),
-        )
-      }
-      searchable
-      searchValue={words}
-      onSearchChange={setWords}
-      // The server has found them by the words: nothing more is filtered here.
-      filter={({ options: all }) => all}
-      nothingFoundMessage={nothing}
-      maxValues={SEARCH_PANEL_HOTELS_MAX}
-      disabled={country === null}
-      clearable
-    />
-  );
-}
 
 /** `0` to `n` as the options of a native select. */
 const numbers = (from: number, to: number): string[] =>
@@ -354,8 +281,12 @@ export function SearchForm({
             searchable
             clearable
           />
-          <HotelsField
+          <HotelListField
+            // Another city or country: a new list, the words of its search gone with the hotels.
+            key={`${values.departure ?? ''}|${values.country ?? ''}`}
+            departure={values.departure}
             country={values.country}
+            resorts={values.resorts}
             value={values.hotels}
             onChange={(hotels) => set({ hotels })}
           />

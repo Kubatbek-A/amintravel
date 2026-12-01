@@ -1,18 +1,20 @@
-import type {
-  OfferSummary,
-  PanelHotel,
-  PanelOffer,
-  RecheckResponse,
-  SearchOptionsResponse,
-  SearchPanelResponse,
-  SearchResults,
-  SearchSupplierStatus,
+import {
+  type OfferSummary,
+  type PanelHotel,
+  type PanelHotelListItem,
+  type PanelOffer,
+  type RecheckResponse,
+  SEARCH_PANEL_HOTELS_MAX,
+  type SearchOptionsResponse,
+  type SearchPanelResponse,
+  type SearchResults,
+  type SearchSupplierStatus,
 } from '@amin/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatDateTime, formatDay } from '../format.js';
 import { bishkekDate } from '../search/search-form-values.js';
-import { type FetchMock, mockFetch } from '../test/fetch-mock.js';
+import { type FetchMock, type MockResponse, mockFetch } from '../test/fetch-mock.js';
 import { CUSTOMER, customerCard, withCustomer } from '../test/customers.js';
 import { AT, customer } from '../test/conversations.js';
 import { MANAGER, renderApp } from '../test/render-app.js';
@@ -201,6 +203,7 @@ function signedIn(who: typeof MANAGER | typeof STAFF = STAFF): FetchMock {
   const api = mockFetch();
   api.on('GET', '/auth/me', { status: 200, body: who });
   api.on('GET', '/search/options', (_init, url) => ({ status: 200, body: optionsFor(url) }));
+  api.on('GET', '/search/hotel-list', { status: 200, body: { hotels: [], truncated: false } });
   api.on('POST', `/searches/${SEARCH_ID}/charges`, { status: 200, body: { charges: {} } });
   return api;
 }
@@ -638,29 +641,280 @@ describe('the «Поиск туров» section', () => {
     expect(screen.getByRole('button', { name: 'Найти туры' })).toBeDisabled();
   });
 
-  it('names the hotels of the form found by words of the name', async () => {
-    const api = signedIn();
-    answers(api);
-    const at = [{ supplierId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e01', hotelExternalId: '77' }];
-    api.on('GET', '/search/hotels', {
-      status: 200,
-      body: {
-        hotels: [{ key: KOMPAS_LOTUS, name: 'Ttc Lotus', stars: '4*', resort: 'Фукуок', at }],
-      },
+  // «Отели» of the form (stage 10, part 50 — the owner, 2026-12-02: «должен быть весь список
+  // отелей которые есть по данному направлению и плюс поиск»).
+  describe('«Отели»: every hotel of the direction and a search by the name', () => {
+    const KOMPAS = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e01';
+    const CRYSTAL = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e02';
+    const LOTUS_AT = [
+      { supplierId: KOMPAS, hotelExternalId: '77' },
+      { supplierId: CRYSTAL, hotelExternalId: '9' },
+    ];
+    const listed = (
+      name: string,
+      fields: Partial<PanelHotelListItem> = {},
+    ): PanelHotelListItem => ({
+      key: `k:${name}`,
+      name,
+      stars: '4*',
+      resort: 'Фукуок',
+      aliases: [],
+      agency: null,
+      at: [{ supplierId: KOMPAS, hotelExternalId: name }],
+      ...fields,
     });
-    const { user } = renderApp('/search');
-    await chooseVietnam(user);
+    const LIST = [
+      listed('Wyndham Grand', { agency: 'first', stars: '5*' }),
+      listed('Ttc Lotus', { key: KOMPAS_LOTUS, aliases: ['TTC Lotus Phu Quoc'], at: LOTUS_AT }),
+      listed('Sea Star', { stars: '3*', resort: 'Дуонг Донг' }),
+    ];
+    const LOTUS = 'Ttc Lotus, 4*, Фукуок';
+    const STAR = 'Sea Star, 3*, Дуонг Донг';
 
-    await user.type(screen.getByRole('combobox', { name: 'Отели' }), 'lot');
-    await user.click(await screen.findByRole('option', { name: 'Ttc Lotus, 4*, Фукуок' }));
-    await user.click(screen.getByRole('button', { name: 'Найти туры' }));
+    /** The list of the direction; the resorts of the address narrow it, as the server does. */
+    function withList(api: FetchMock, hotels: PanelHotelListItem[] = LIST) {
+      api.on('GET', '/search/hotel-list', (_init, url) => {
+        const resorts = url.searchParams.getAll('resorts');
+        return {
+          status: 200,
+          body: {
+            hotels:
+              resorts.length === 0 ? hotels : hotels.filter((one) => resorts.includes(one.resort)),
+            truncated: false,
+          },
+        };
+      });
+    }
+    const field = () => within(screen.getByRole('group', { name: 'Отели' }));
+    const rows = () =>
+      field()
+        .getAllByRole('checkbox')
+        .map((box) => box.getAttribute('aria-label'));
+    const searchBox = () => field().getByRole('textbox', { name: 'Поиск отеля по названию' });
 
-    await screen.findByRole('article', { name: 'Ttc Lotus' });
-    expect(requests(api, 'GET /api/search/hotels')[0]?.search).toBe(
-      `?country=${encodeURIComponent('Вьетнам')}&q=lot`,
-    );
-    expect(requests(api, 'POST /api/search')[0]?.body).toMatchObject({
-      hotels: [{ key: KOMPAS_LOTUS, name: 'Ttc Lotus', at }],
+    it("shows every hotel of the direction once the city and the country are chosen, the agency's first", async () => {
+      const api = signedIn();
+      withList(api);
+      const { user } = renderApp('/search');
+
+      expect(
+        await screen.findByText(
+          'Выберите город вылета и страну — здесь появятся отели направления.',
+        ),
+      ).toBeInTheDocument();
+      await chooseVietnam(user);
+
+      await field().findAllByRole('checkbox');
+      expect(rows()).toEqual(['Wyndham Grand, 5*, Фукуок, Отель турфирмы', LOTUS, STAR]);
+      expect(field().getByText('Отелей: 3')).toBeInTheDocument();
+      expect(field().getByText('не выбраны — ищем по всем')).toBeInTheDocument();
+      expect(requests(api, 'GET /api/search/hotel-list').map((call) => call.search)).toEqual([
+        `?departure=${encodeURIComponent('Бишкек')}&country=${encodeURIComponent('Вьетнам')}`,
+      ]);
+      expect(requests(api, 'GET /api/search/hotels')).toEqual([]);
+    });
+
+    it('narrows the list to the resorts chosen', async () => {
+      const api = signedIn();
+      withList(api);
+      const { user } = renderApp('/search');
+      await chooseVietnam(user);
+      await field().findByRole('checkbox', { name: STAR });
+
+      await user.click(screen.getByRole('combobox', { name: 'Курорты' }));
+      await user.click(await screen.findByRole('option', { name: 'Дуонг Донг' }));
+
+      await waitFor(() => expect(rows()).toEqual([STAR]));
+      const last = requests(api, 'GET /api/search/hotel-list').at(-1);
+      expect(new URLSearchParams(last?.search).getAll('resorts')).toEqual(['Дуонг Донг']);
+    });
+
+    it('narrows by words of the name, Latin or Cyrillic, any of its names, and keeps the hotels chosen', async () => {
+      const api = signedIn();
+      withList(api);
+      const { user } = renderApp('/search');
+      await chooseVietnam(user);
+      await user.click(await field().findByRole('checkbox', { name: LOTUS }));
+      expect(field().getByText('выбрано 1 из 10')).toBeInTheDocument();
+
+      await user.type(searchBox(), 'сеа');
+
+      await waitFor(() => expect(rows()).toEqual([STAR]));
+      expect(field().getByText('Найдено 1 из 3')).toBeInTheDocument();
+      const chosen = within(field().getByRole('list', { name: 'Выбранные отели' }));
+      expect(chosen.getByText('Ttc Lotus')).toBeInTheDocument();
+
+      await user.clear(searchBox());
+      await user.type(searchBox(), 'lotus phu');
+
+      await waitFor(() => expect(rows()).toEqual([LOTUS]));
+      expect(field().getByRole('checkbox', { name: LOTUS })).toBeChecked();
+      expect(requests(api, 'GET /api/search/hotel-list')).toHaveLength(1);
+      expect(requests(api, 'GET /api/search/hotels')).toEqual([]);
+    });
+
+    it('is worked from the keyboard: the search, then a box with the space', async () => {
+      const api = signedIn();
+      withList(api);
+      const { user } = renderApp('/search');
+      await chooseVietnam(user);
+      await field().findAllByRole('checkbox');
+
+      searchBox().focus();
+      await user.keyboard('lotus');
+      await waitFor(() => expect(rows()).toEqual([LOTUS]));
+      await user.tab();
+      expect(field().getByRole('checkbox', { name: LOTUS })).toHaveFocus();
+      await user.keyboard(' ');
+
+      expect(field().getByRole('checkbox', { name: LOTUS })).toBeChecked();
+    });
+
+    it('forgets the hotels chosen when the country changes', async () => {
+      const api = signedIn();
+      withList(api);
+      const { user } = renderApp('/search');
+      await chooseVietnam(user);
+      await user.click(await field().findByRole('checkbox', { name: LOTUS }));
+
+      await user.click(screen.getByRole('combobox', { name: /^Страна/ }));
+      await user.click(await screen.findByRole('option', { name: 'Турция' }));
+
+      await field().findAllByRole('checkbox');
+      expect(field().queryByRole('list', { name: 'Выбранные отели' })).toBeNull();
+      expect(field().getByRole('checkbox', { name: LOTUS })).not.toBeChecked();
+      const last = requests(api, 'GET /api/search/hotel-list').at(-1);
+      expect(new URLSearchParams(last?.search).get('country')).toBe('Турция');
+    });
+
+    it('searches the hotels chosen as before: their keys, names and ids at the suppliers', async () => {
+      const api = signedIn();
+      answers(api);
+      withList(api);
+      const { user } = renderApp('/search');
+      await chooseVietnam(user);
+      await user.click(await field().findByRole('checkbox', { name: LOTUS }));
+      await user.click(field().getByRole('checkbox', { name: STAR }));
+
+      await user.click(screen.getByRole('button', { name: 'Найти туры' }));
+
+      await screen.findByRole('article', { name: 'Ttc Lotus' });
+      const body = requests(api, 'POST /api/search')[0]?.body as { hotels: unknown };
+      expect(body.hotels).toEqual([
+        { key: KOMPAS_LOTUS, name: 'Ttc Lotus', at: LOTUS_AT },
+        {
+          key: 'k:Sea Star',
+          name: 'Sea Star',
+          at: [{ supplierId: KOMPAS, hotelExternalId: 'Sea Star' }],
+        },
+      ]);
+    });
+
+    it('stops at the limit of the search with a hint; a hotel is taken off, «Снять все» clears', async () => {
+      const api = signedIn();
+      withList(
+        api,
+        Array.from({ length: SEARCH_PANEL_HOTELS_MAX + 1 }, (_, index) =>
+          listed(`Hotel ${index + 1}`),
+        ),
+      );
+      const { user } = renderApp('/search');
+      await chooseVietnam(user);
+      const boxes = await field().findAllByRole('checkbox');
+
+      for (const box of boxes.slice(0, SEARCH_PANEL_HOTELS_MAX)) await user.click(box);
+
+      expect(boxes[SEARCH_PANEL_HOTELS_MAX]).toBeDisabled();
+      expect(
+        field().getByText(
+          'Выбрано 10 отелей — это предел поиска. Снимите один, чтобы выбрать другой.',
+        ),
+      ).toBeInTheDocument();
+      await user.click(field().getByRole('button', { name: 'Убрать «Hotel 1»' }));
+      expect(boxes[0]).not.toBeChecked();
+      expect(boxes[SEARCH_PANEL_HOTELS_MAX]).toBeEnabled();
+      await user.click(field().getByRole('button', { name: 'Снять все' }));
+      expect(boxes.filter((box) => (box as HTMLInputElement).checked)).toEqual([]);
+    });
+
+    it('shows a hundred hotels at a time', async () => {
+      const api = signedIn();
+      withList(
+        api,
+        Array.from({ length: 130 }, (_, index) =>
+          listed(`Hotel ${String(index + 1).padStart(3, '0')}`),
+        ),
+      );
+      const { user } = renderApp('/search');
+      await chooseVietnam(user);
+
+      expect(await field().findAllByRole('checkbox')).toHaveLength(100);
+      await user.click(field().getByRole('button', { name: 'Показать ещё (осталось 30)' }));
+
+      expect(field().getAllByRole('checkbox')).toHaveLength(130);
+    });
+
+    it('says while the list loads, that it failed with a retry, and that a direction has none', async () => {
+      const api = signedIn();
+      let answer: (reply: MockResponse) => void = () => undefined;
+      api.on(
+        'GET',
+        '/search/hotel-list',
+        () =>
+          new Promise<MockResponse>((resolve) => {
+            answer = resolve;
+          }),
+      );
+      const { user } = renderApp('/search');
+      await chooseVietnam(user);
+
+      expect(await field().findByText('Загружаем отели направления…')).toBeInTheDocument();
+      answer({
+        status: 500,
+        body: { statusCode: 500, code: 'INTERNAL_ERROR', message: 'Internal server error' },
+      });
+      expect(await field().findByText('Отели не загрузились.')).toBeInTheDocument();
+
+      withList(api, []);
+      await user.click(field().getByRole('button', { name: 'Повторить' }));
+
+      expect(
+        await field().findByText('В каталогах поставщиков у этого направления нет отелей.'),
+      ).toBeInTheDocument();
+    });
+
+    it('offers the names alike when no hotel of the list has the words', async () => {
+      const api = signedIn();
+      withList(api);
+      api.on('GET', '/search/hotels', {
+        status: 200,
+        body: {
+          hotels: [
+            {
+              key: 'k:alike',
+              name: 'Lotus Garden',
+              stars: null,
+              resort: 'Фукуок',
+              at: [{ supplierId: KOMPAS, hotelExternalId: '88' }],
+            },
+          ],
+        },
+      });
+      const { user } = renderApp('/search');
+      await chooseVietnam(user);
+      await field().findAllByRole('checkbox');
+
+      await user.type(searchBox(), 'lotsu');
+
+      expect(
+        await field().findByText('Точно таких названий нет. Похожие в этой стране:'),
+      ).toBeInTheDocument();
+      await user.click(field().getByRole('checkbox', { name: 'Lotus Garden, Фукуок' }));
+      expect(requests(api, 'GET /api/search/hotels').at(-1)?.search).toBe(
+        `?country=${encodeURIComponent('Вьетнам')}&q=lotsu`,
+      );
+      const chosen = within(field().getByRole('list', { name: 'Выбранные отели' }));
+      expect(chosen.getByText('Lotus Garden')).toBeInTheDocument();
     });
   });
 
