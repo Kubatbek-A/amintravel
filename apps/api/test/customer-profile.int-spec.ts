@@ -208,9 +208,15 @@ describe('the profile of a customer', () => {
     expect(username.statusCode).toBe(409);
     expect(world.codeOf(username)).toBe(CustomerErrorCode.contactTaken);
 
+    // A free number with a taken username: nothing of the change is kept, not even the number.
+    const free = numberOf();
+    const both = await patch(id, { phones: [free], instagram: 'taken.name' });
+    expect(both.statusCode).toBe(409);
+
     const card = await read(id);
     expect(card).toMatchObject({ phones: [], instagram: null, city: null });
     expect(history(card).map((entry) => entry.field)).toEqual(['created']);
+    expect(await identitiesOf(id)).toEqual([]);
   });
 
   it.each([

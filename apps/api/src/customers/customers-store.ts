@@ -307,6 +307,10 @@ export class CustomersStore {
             return { outcome: 'phone_taken', aiOff: null, named: false };
           }
         }
+        // The username is checked before anything is written: a refusal leaves no trace.
+        if (await this.#instagramTaken(tx, id, change.instagram, customer.instagram)) {
+          return { outcome: 'instagram_taken', aiOff: null, named: false };
+        }
         await this.#syncIdentities(tx, id, before.map(phoneIdentity), after.map(phoneIdentity));
         values.phone = after[0] ?? null;
         values.extraPhones = after.slice(1);
@@ -314,11 +318,7 @@ export class CustomersStore {
       }
     }
     if (change.instagram !== undefined && change.instagram !== customer.instagram) {
-      if (
-        change.instagram !== null &&
-        (await customerOfContact(tx, { kind: 'instagram', value: change.instagram }, id)) !==
-          undefined
-      ) {
+      if (await this.#instagramTaken(tx, id, change.instagram, customer.instagram)) {
         return { outcome: 'instagram_taken', aiOff: null, named: false };
       }
       await this.#syncIdentities(
@@ -358,6 +358,17 @@ export class CustomersStore {
       aiOff: values.aiOff ?? (change.aiOff === true ? true : null),
       named: values.manualName !== undefined,
     };
+  }
+
+  /** Whether another customer has the username a change gives. */
+  async #instagramTaken(
+    tx: Tx,
+    id: string,
+    next: string | null | undefined,
+    current: string | null,
+  ): Promise<boolean> {
+    if (next === undefined || next === null || next === current) return false;
+    return (await customerOfContact(tx, { kind: 'instagram', value: next }, id)) !== undefined;
   }
 
   /**
