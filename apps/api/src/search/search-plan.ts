@@ -81,9 +81,12 @@ export function queryHash(
   newYear: boolean | DateWindow = false,
   towns: readonly string[] = [],
   flights: readonly string[] = [],
+  noRoomOnly = false,
 ): string {
   const normalized = normalizeQuery(query);
   const canonical = JSON.stringify([
+    // The AI's search without the offers of no meal (stage 10, part 42: dropsRoomOnly).
+    ...(noRoomOnly ? ['no_room_only'] : []),
     // The AI's search that asks for the hotels of the agency's list apart (stage 10, part 2).
     ...(agency ? ['agency'] : []),
     // The towns of the direction chosen asked of the suppliers (stage 10, part 34a: townsKey).

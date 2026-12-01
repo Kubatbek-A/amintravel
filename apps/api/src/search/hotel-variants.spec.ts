@@ -131,6 +131,115 @@ describe('the variants of a hotel (stage 6, part 5e)', () => {
     expect(variantsHash({ ...KEY, flight: [] })).toBe(variantsHash(KEY));
   });
 
+  it('leaves the variants without a meal out unless asked, under a key of their own; of nothing else — keeps them (stage 10, part 42)', async () => {
+    const saved: { queryHash: string; offers: OfferRecord[] }[] = [];
+    const store = {
+      findReusable: () => Promise.resolve(undefined),
+      save: (input: { queryHash: string; offers: OfferRecord[] }) => {
+        saved.push(input);
+        return Promise.resolve({
+          id: `s${saved.length}`,
+          query: {},
+          resultCount: input.offers.length,
+        });
+      },
+      findOffer: () => Promise.resolve(offer),
+      findSearch: () => Promise.resolve({ query: { departure: 'Дубай', country: 'ОАЭ' } }),
+      page: (searchId: string) =>
+        Promise.resolve(
+          saved[Number(searchId.slice(1)) - 1]!.offers.map((one, at) => ({
+            ...one,
+            id: `v${at}`,
+            searchId,
+            rank: at + 1,
+            supplierCode: 'kompas',
+            hotelKey: null,
+            createdAt: new Date('2026-12-01T00:00:00.000Z'),
+          })),
+        ),
+    } as unknown as SearchStore;
+    let rows: SupplierOffer[] = [];
+    const row = (room: string, meal: string, price: number): SupplierOffer => ({
+      externalId: `0x${room}-${meal}-${price}`,
+      hotelExternalId: KEY.hotelExternalId,
+      hotelName: 'Millennium Place Marina',
+      resortExternalId: '7',
+      resortName: 'Dubai Marina',
+      category: '****',
+      room,
+      meal,
+      checkIn: KEY.checkIn,
+      nights: 7,
+      price,
+      currency: 'USD',
+      hotelAvailability: 'yes',
+      flightThere: 'yes',
+      flightBack: 'yes',
+      stopSale: false,
+      request: {},
+      details: {},
+    });
+    const adapter = {
+      capabilities: new Set(['hotelVariants']),
+      listHotelVariants: () => Promise.resolve({ items: rows }),
+    };
+    const variants = new HotelVariants(
+      store,
+      {
+        findById: () =>
+          Promise.resolve({ id: KEY.supplierId, code: 'kompas', name: 'Kompas', enabled: true }),
+        adapterFor: () => adapter,
+      } as never,
+      {
+        get: (key: string) =>
+          Promise.resolve(
+            key === 'search.cacheMinutes' ? 5 : key === 'search.hotelVariants' ? 15 : {},
+          ),
+      } as never,
+      { info: () => undefined },
+      5_000,
+      { linksFor: () => Promise.resolve(new Map()) },
+    );
+    const offer = {
+      id: 'o-1',
+      searchId: 'parent',
+      supplierId: KEY.supplierId,
+      supplierCode: 'kompas',
+      hotelExternalId: KEY.hotelExternalId,
+      hotelKey: null,
+      externalOfferId: '0x1',
+      checkIn: KEY.checkIn,
+      nights: KEY.nights,
+      adults: KEY.adults,
+      childrenAges: KEY.childrenAges,
+      price: 1_937,
+      currency: 'USD',
+      request: {},
+    } as unknown as StoredOffer;
+    const parent = { query: { departure: 'Бишкек', country: 'ОАЭ' } } as never;
+
+    rows = [row('Superior', 'ROOM ONLY', 1_937), row('Superior', 'BB', 2_161)];
+    await variants.storedVariants(offer, parent);
+    await variants.storedVariants(offer, parent, { roomOnly: true });
+    rows = [row('Superior', 'ROOM ONLY', 1_937), row('Deluxe', 'RO', 2_100)];
+    const only = await variants.variantsOf(offer.id);
+
+    expect(saved.map((one) => one.offers.map((record) => [record.meal, record.price]))).toEqual([
+      [['BB', 2_161]],
+      [
+        ['ROOM ONLY', 1_937],
+        ['BB', 2_161],
+      ],
+      [
+        ['ROOM ONLY', 1_937],
+        ['RO', 2_100],
+      ],
+    ]);
+    expect(saved[1]!.queryHash).not.toBe(saved[0]!.queryHash);
+    expect(variantsHash({ ...KEY, roomOnly: false })).toBe(variantsHash(KEY));
+    expect(only).toMatchObject({ kind: 'found', onlyRoomOnly: true });
+  });
+
   it('hashes the key of the variants apart from any request, the ages in any order', () => {
     const hash = variantsHash(KEY);
 
