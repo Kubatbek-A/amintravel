@@ -222,6 +222,8 @@ export const LeadErrorCode = {
   ownerNotFound: 'LEAD_OWNER_NOT_FOUND',
   /** 400: the manager to hold the lead does not exist or is not active. */
   managerUnknown: 'LEAD_MANAGER_UNKNOWN',
+  /** 400: a lead with an offer keeps the currency of its prices (stage 10, part 46). */
+  currencyFixed: 'LEAD_CURRENCY_FIXED',
 } as const;
 
 /**

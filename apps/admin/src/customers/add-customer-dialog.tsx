@@ -25,7 +25,7 @@ import { customerTitle } from '../conversations/conversation-text.js';
 import { dealErrorMessage } from '../deals/deals-error.js';
 import { useDealsTranslation } from '../deals/deals-i18n.js';
 import { fieldsOfError } from './field-errors.js';
-import { useCreateCustomer, useCrmTags } from './use-customer.js';
+import { useCreateCustomer, useCrmTags, useUpdateCustomer } from './use-customer.js';
 
 /** The fields of the form, as typed. */
 interface Draft {
@@ -68,6 +68,40 @@ function bodyOf(draft: Draft): CustomerCreateInput {
     ...(text(draft.sourceNote) === undefined ? {} : { sourceNote: draft.sourceNote.trim() }),
     ...(draft.tags.length === 0 ? {} : { tags: draft.tags }),
   };
+}
+
+/** «Вернуть из архива» for a customer the form found there: then their card opens. */
+function RestoreFromArchive({
+  customer,
+  onRestored,
+}: {
+  customer: CustomerListItem;
+  onRestored: (customer: CustomerListItem) => void;
+}) {
+  const { t, common } = useDealsTranslation();
+  const update = useUpdateCustomer(customer.customer.id);
+  return (
+    <>
+      <Button
+        size="xs"
+        variant="light"
+        loading={update.isPending}
+        onClick={() =>
+          update.mutate(
+            { archived: false },
+            { onSuccess: () => onRestored({ ...customer, archivedAt: null }) },
+          )
+        }
+      >
+        {t('customers.add.found.restore')}
+      </Button>
+      {update.error !== null && (
+        <Alert color="red" role="alert">
+          {dealErrorMessage(update.error, t, common)}
+        </Alert>
+      )}
+    </>
+  );
 }
 
 export interface AddCustomerFormProps {
@@ -184,6 +218,12 @@ export function AddCustomerForm({ onAdded, onOpen, onCancel, submitLabel }: AddC
               {t(`customers.add.found.${found.matchedBy ?? 'phone'}`, {
                 name: customerTitle(found.customer.customer, common),
               })}
+              {found.customer.archivedAt !== null && (
+                <>
+                  {t('customers.add.found.archived')}
+                  <RestoreFromArchive customer={found.customer} onRestored={onOpen} />
+                </>
+              )}
               <Button size="xs" variant="light" onClick={() => onOpen(found.customer)}>
                 {t('customers.add.found.open')}
               </Button>

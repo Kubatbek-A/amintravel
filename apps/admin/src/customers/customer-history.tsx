@@ -44,6 +44,10 @@ function lineOf(
   t: TFunction<'deals'>,
 ): { title: string; rest: string[] } {
   if (change.field === 'created') return { title: t('customer.history.created'), rest: [] };
+  // The customer in the archive wrote again: the system took them out of it.
+  if (change.field === 'archived' && change.manager === null && change.after === 'false') {
+    return { title: t('customer.history.returnedFromArchive'), rest: [] };
+  }
   if (change.field === 'note') {
     if (change.before === null) {
       return { title: t('customer.history.noteAdded'), rest: [change.after ?? ''] };

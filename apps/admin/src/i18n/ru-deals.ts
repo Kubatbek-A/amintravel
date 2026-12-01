@@ -210,6 +210,8 @@ export const deals = {
         phone: 'Клиент с этим номером уже есть: {{name}}.',
         instagram: 'Клиент с этим Instagram уже есть: {{name}}.',
         open: 'Открыть карточку',
+        archived: 'Клиент в архиве: в списке «Клиенты» его не видно.',
+        restore: 'Вернуть из архива',
       },
     },
   },
@@ -293,6 +295,7 @@ export const deals = {
       noteAdded: 'Заметка добавлена',
       noteChanged: 'Заметка изменена',
       noteRemoved: 'Заметка удалена',
+      returnedFromArchive: 'Возвращён из архива — написал сам',
       fields: {
         created: 'Клиент добавлен',
         name: 'Имя',

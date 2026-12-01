@@ -424,10 +424,16 @@ export class CustomerErasure {
           })),
         );
       }
+      // A reminder is a manager's free words too (stage 10, part 46): «перезвонить Айгуль».
       await tx
         .update(deals)
-        .set({ lostComment: null })
-        .where(and(inArray(deals.id, dealIds), isNotNull(deals.lostComment)));
+        .set({ lostComment: null, reminderOn: null, reminderText: null })
+        .where(
+          and(
+            inArray(deals.id, dealIds),
+            or(isNotNull(deals.lostComment), isNotNull(deals.reminderText)),
+          ),
+        );
       counts.dealEvents =
         (
           await tx

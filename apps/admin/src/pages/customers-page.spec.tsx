@@ -151,6 +151,32 @@ describe('the list of the customers', () => {
     await waitFor(() => expect(pathNow()).toBe(`/customers/${CUSTOMER}`));
   });
 
+  it('says that the customer who has the number is in the archive, and brings them back', async () => {
+    const api = signedIn(STAFF);
+    withList(api);
+    withCustomer(api, customerCard({ archivedAt: AT }));
+    api.on('POST', '/customers', {
+      status: 200,
+      body: { created: false, matchedBy: 'phone', customer: item({ archivedAt: AT }) },
+    });
+    api.on('PATCH', `/customers/${CUSTOMER}`, {
+      status: 200,
+      body: customerCard({ archivedAt: null }),
+    });
+    const { user } = renderAt('/customers');
+    await user.click(await screen.findByRole('button', { name: 'Добавить клиента' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Новый клиент' });
+    await user.type(within(dialog).getByRole('textbox', { name: /Имя/ }), 'Другая');
+    await user.type(within(dialog).getByRole('textbox', { name: /Телефон/ }), '+996555123456');
+    await user.click(within(dialog).getByRole('button', { name: 'Добавить' }));
+
+    expect(await within(dialog).findByText(/Клиент в архиве/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Вернуть из архива' }));
+    await waitFor(() => expect(pathNow()).toBe(`/customers/${CUSTOMER}`));
+    const patch = api.calls().find((call) => call.route === `PATCH /api/customers/${CUSTOMER}`);
+    expect(patch?.body).toEqual({ archived: false });
+  });
+
   it('puts the error of the server under its field', async () => {
     const api = signedIn(STAFF);
     withList(api);

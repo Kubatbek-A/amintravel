@@ -132,6 +132,12 @@ export function LeadFieldsForm({ lead }: { lead: LeadDetails }) {
           placeholder={t('leads.fields.amountNone')}
           onSave={(typed) => {
             const sum = sumOf(typed, lead.currency);
+            // The sum of a lead with an offer is in the currency of the offer's prices.
+            if (lead.offerId !== null && sum !== undefined && sum !== null) {
+              if (sum.currency !== lead.currency) {
+                throw new Error(t('leads.fields.amountCurrency', { currency: lead.currency }));
+              }
+            }
             return save('amount')(
               sum === undefined
                 ? undefined

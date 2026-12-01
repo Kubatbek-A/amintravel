@@ -1,6 +1,8 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type pg from 'pg';
+import { changeOf, markText, recordChanges } from '../customers/customer-changes.js';
+import { announce } from '../db/change-notifications.js';
 import { createDb, type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
 import {
@@ -380,6 +382,21 @@ export class ConversationsStore {
       customerId = created!.id;
     } else {
       customerId = found.customerId;
+      // A customer in the archive who writes again is back in the list (stage 10, part 46).
+      const [back] = await tx
+        .update(customers)
+        .set({ archivedAt: null, updatedAt: sql`now()` })
+        .where(and(eq(customers.id, customerId), isNotNull(customers.archivedAt)))
+        .returning({ id: customers.id });
+      if (back !== undefined) {
+        await recordChanges(
+          tx,
+          customerId,
+          null,
+          changeOf('archived', markText(true), markText(false)),
+        );
+        await announce(tx, { type: 'customer.updated', customerId });
+      }
       // What the customer did not have yet: a number, a name. Written only when there is one to
       // add; the condition is built here, so the statement never reaches another customer's row.
       const fill = [

@@ -7,7 +7,7 @@ import {
   LeadErrorCode,
   LeadsResponseSchema,
 } from '@amin/contracts';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { deals, leads } from '../src/db/schema.js';
 import { DealWorld } from './support/deal-world.js';
@@ -192,6 +192,24 @@ describe('a lead by hand', () => {
     expect(lead).toMatchObject({ hotel: '', amount: null });
   });
 
+  it('a lead and a deal opened at the same moment for a customer without a deal meet in one deal, no 500', async () => {
+    for (let round = 0; round < 3; round += 1) {
+      const customerId = await customer();
+      const [lead, opened] = await Promise.all([
+        world.call('POST', '/leads', { body: { customerId, hotel: 'Гонка' } }),
+        world.call('POST', '/deals', { body: { customerId } }),
+      ]);
+      expect(lead.statusCode).toBe(201);
+      expect([201, 409]).toContain(opened.statusCode);
+      const open = await world.db
+        .select({ id: deals.id })
+        .from(deals)
+        .where(and(eq(deals.customerId, customerId), isNull(deals.closedAt)));
+      expect(open).toHaveLength(1);
+      expect(LeadCreatedSchema.parse(lead.json()).dealId).toBe(open[0]!.id);
+    }
+  });
+
   it('a lead of the AI takes a manager’s hotel and sum over its offer', async () => {
     const { leadIds, id: dealId } = await world.deal('lead', ['in_progress']);
     const before = await read(leadIds[0]!);
@@ -199,6 +217,20 @@ describe('a lead by hand', () => {
     const after = await patch(leadIds[0]!, { hotel: 'Как сказал клиент', amount: 999 });
     expect(after).toMatchObject({ hotel: 'Как сказал клиент', amount: 999 });
     expect(after.offer?.hotel).toBe(before.offer?.hotel);
+    // The sum is written in the currency of the offer's prices: another one is refused, and the
+    // sum cleared gives the offer's price back in its own currency.
+    const other = before.currency === 'EUR' ? 'USD' : 'EUR';
+    const refused = await world.call('PATCH', `/leads/${leadIds[0]!}`, {
+      body: { amount: 1_400, currency: other },
+    });
+    expect(refused.statusCode).toBe(400);
+    expect(refused.json()).toMatchObject({ code: LeadErrorCode.currencyFixed });
+    expect(await read(leadIds[0]!)).toMatchObject({ amount: 999, currency: before.currency });
+    expect(await patch(leadIds[0]!, { amount: 1_400 })).toMatchObject({
+      amount: 1_400,
+      currency: before.currency,
+    });
+    expect(await patch(leadIds[0]!, { amount: 999 })).toMatchObject({ amount: 999 });
     expect((await dealOf(dealId)).leads[0]).toMatchObject({
       hotel: 'Как сказал клиент',
       price: 999,

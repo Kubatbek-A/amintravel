@@ -105,6 +105,7 @@ export const leads = {
     childrenAges: 'Дети, возраст',
     amount: 'Сумма',
     amountNone: 'Как в подборе',
+    amountCurrency: 'Сумма этой заявки — в {{currency}}',
     paymentDueOn: 'Срок оплаты',
     tour: 'Тур: номер, питание, туроператор',
     manager: 'Ведёт',

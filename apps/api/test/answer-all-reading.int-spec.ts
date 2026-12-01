@@ -205,6 +205,36 @@ describe('reading the events of WhatsApp answering all', () => {
     ).toEqual([{ mode: 'human', preexisting: true }]);
   });
 
+  it('asks about the first message of a customer a manager added by hand: the account may have written to the number before the connection', async () => {
+    const phone = number();
+    const [added] = await db.insert(customers).values({ manualName: 'Айгуль', phone }).returning();
+    await db.insert(customerIdentities).values({
+      customerId: added!.id,
+      channel: 'whatsapp',
+      kind: 'phone',
+      externalId: phone,
+      manual: true,
+    });
+    const waha = fakeWaha({ history: new Set([`${phone}@c.us`]) });
+
+    const update = await readMessage(readerOf(waha.client), `${phone}@c.us`);
+    if (update.kind !== 'inbound') throw new Error(`read as ${update.kind}`);
+
+    expect(waha.asked).toEqual([`history ${phone}@c.us`]);
+    expect(update.message.preexisting).toBe(true);
+    const outcome = await store.recordInbound(update.message);
+    if (outcome.outcome === 'refused') throw new Error('refused');
+    const [conversation] = await db
+      .select({
+        mode: conversations.mode,
+        preexisting: conversations.preexisting,
+        customerId: conversations.customerId,
+      })
+      .from(conversations)
+      .where(eq(conversations.id, outcome.conversationId));
+    expect(conversation).toEqual({ mode: 'human', preexisting: true, customerId: added!.id });
+  });
+
   it('gives a new contact to a manager when WAHA does not answer, and logs no number', async () => {
     const phone = number();
     const waha = fakeWaha({ down: true });

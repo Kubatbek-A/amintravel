@@ -8,6 +8,7 @@ import {
   CustomerCreateResponseSchema,
   CustomerErrorCode,
   CustomersResponseSchema,
+  DealCardSchema,
   DealErrorCode,
   DealNoteViewSchema,
 } from '@amin/contracts';
@@ -20,6 +21,7 @@ import {
   customerChanges,
   customerIdentities,
   customers,
+  deals,
 } from '../src/db/schema.js';
 import { SettingsService } from '../src/settings/settings.service.js';
 import { signIn, type SignedInManager } from './support/auth.js';
@@ -366,11 +368,20 @@ describe('the profile of a customer', () => {
         birthday: '1990-01-01',
         city: 'Ош',
       });
+      const opened = await world.call('POST', '/deals', { body: { customerId: id } });
+      expect(opened.statusCode).toBe(201);
+      const dealId = DealCardSchema.parse(opened.json()).id;
+      const reminded = await world.call('PATCH', `/deals/${dealId}`, {
+        body: { reminder: { on: '2031-01-01', text: 'перезвонить Айгуль' } },
+      });
+      expect(reminded.statusCode).toBe(200);
       const erase = await world.call('POST', `/customers/${id}/erase`, {
         body: { confirm: CUSTOMER_ERASE_WORD },
         as: world.admin,
       });
       expect(erase.statusCode).toBe(200);
+      const [deal] = await world.db.select().from(deals).where(eq(deals.id, dealId));
+      expect(deal).toMatchObject({ reminderText: null, reminderOn: null });
       const [row] = await world.db.select().from(customers).where(eq(customers.id, id));
       expect(row).toMatchObject({
         manualName: null,

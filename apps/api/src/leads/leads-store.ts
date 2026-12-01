@@ -54,7 +54,8 @@ export type LeadUpdateOutcome =
   | 'missing'
   | 'lost_reason_required'
   | 'customer_erased'
-  | 'manager_unknown';
+  | 'manager_unknown'
+  | 'currency_fixed';
 
 /** What `POST /leads` did (stage 10, part 46). */
 export type LeadCreateOutcome =
@@ -351,6 +352,7 @@ export class LeadsStore {
         note: leads.note,
         assignedManagerId: leads.assignedManagerId,
         dealId: leads.dealId,
+        offerId: leads.offerId,
         hotelName: leads.hotelName,
         resortName: leads.resortName,
         checkIn: leads.checkIn,
@@ -385,6 +387,15 @@ export class LeadsStore {
       values.commissionAmount = change.commissionAmount;
     }
     if (change.note !== undefined && change.note !== lead.note) values.note = change.note;
+    // A lead with an offer keeps the currency of its prices (the search, the recheck, the
+    // commission): a manager's sum is written in it, so clearing the sum gives the offer's back.
+    if (
+      lead.offerId !== null &&
+      change.currency !== undefined &&
+      change.currency !== lead.currency
+    ) {
+      return 'currency_fixed';
+    }
     // What a manager writes over the offer (stage 10, part 46).
     const trip = tripValuesOf(lead, change);
     Object.assign(values, trip);
@@ -540,7 +551,7 @@ export class LeadsStore {
             .where(eq(conversations.customerId, customerId))
             .orderBy(sql`${conversations.lastCustomerMessageAt} desc nulls last`, conversations.id)
             .limit(1);
-          [deal] = await tx
+          const [made] = await tx
             .insert(deals)
             .values({
               customerId,
@@ -554,18 +565,30 @@ export class LeadsStore {
               touchedAt: at,
               createdAt: at,
             })
+            .onConflictDoNothing()
             .returning();
-          await tx.insert(dealEvents).values({
-            dealId: deal!.id,
-            at,
-            kind: 'created',
-            actor: 'manager',
-            managerId,
-            toStage: 'lead',
-            fact: 'lead_created',
-          });
+          if (made === undefined) {
+            // The job or another manager opened the customer's deal meanwhile: the lead joins it.
+            [deal] = await tx
+              .select()
+              .from(deals)
+              .where(and(eq(deals.customerId, customerId), DEAL_IS_OPEN))
+              .for('update');
+            if (deal === undefined) throw new Error('the open deal of a customer is gone');
+          } else {
+            deal = made;
+            await tx.insert(dealEvents).values({
+              dealId: made.id,
+              at,
+              kind: 'created',
+              actor: 'manager',
+              managerId,
+              toStage: 'lead',
+              fact: 'lead_created',
+            });
+          }
         }
-        const owner = deal!;
+        const owner = deal;
         const [created] = await tx
           .insert(leads)
           .values({

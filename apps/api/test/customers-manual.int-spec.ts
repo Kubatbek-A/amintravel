@@ -10,6 +10,7 @@ import { ContactPolicy } from '../src/conversations/contact-policy.js';
 import { ConversationsStore } from '../src/conversations/conversations-store.js';
 import {
   conversations,
+  customerChanges,
   customerIdentities,
   customers,
   customerTags,
@@ -257,6 +258,94 @@ describe('customers by hand', () => {
     });
   });
 
+  describe('the customer writes at the same moment, or from the archive', () => {
+    const storeFor = (phone: string) =>
+      new ConversationsStore(
+        world.pool,
+        new ContactPolicy(
+          new SettingsService(
+            {
+              load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: [phone] }]),
+            },
+            { warn: () => undefined },
+          ),
+        ),
+      );
+    const writes = (store: ConversationsStore, phone: string) =>
+      store.recordInbound({
+        channel: 'whatsapp',
+        identities: [{ kind: 'phone', externalId: phone }],
+        externalId: `manual-${crypto.randomUUID()}`,
+        type: 'text',
+        text: 'Здравствуйте',
+        occurredAt: new Date(),
+      });
+
+    it('a manager adding the number while the customer writes it: one customer', async () => {
+      for (let round = 0; round < 3; round += 1) {
+        const phone = numberOf();
+        const [response, outcome] = await Promise.all([
+          add({ name: 'Гонка', phone }),
+          writes(storeFor(phone), phone),
+        ]);
+        expect([200, 201]).toContain(response.statusCode);
+        if (outcome.outcome === 'refused') throw new Error('refused');
+        const rows = await world.db
+          .select({ id: customerIdentities.customerId })
+          .from(customerIdentities)
+          .where(
+            and(eq(customerIdentities.kind, 'phone'), eq(customerIdentities.externalId, phone)),
+          );
+        expect(rows).toHaveLength(1);
+        expect(rows[0]!.id).toBe(outcome.customerId);
+        expect(CustomerCreateResponseSchema.parse(response.json()).customer.customer.id).toBe(
+          outcome.customerId,
+        );
+      }
+    });
+
+    it('a customer in the archive who writes again comes back from it, with a line in the history', async () => {
+      const phone = numberOf();
+      const body = await added({ name: 'Из архива', phone });
+      const id = body.customer.customer.id;
+      expect(
+        (await world.call('PATCH', `/customers/${id}`, { body: { archived: true } })).statusCode,
+      ).toBe(200);
+      expect(idsOf((await list('?archived=yes')).customers)).toContain(id);
+
+      const outcome = await writes(storeFor(phone), phone);
+      if (outcome.outcome === 'refused') throw new Error('refused');
+      expect(outcome.customerId).toBe(id);
+
+      const [row] = await world.db.select().from(customers).where(eq(customers.id, id));
+      expect(row!.archivedAt).toBeNull();
+      expect(idsOf((await list('?archived=yes')).customers)).not.toContain(id);
+      const history = await world.db
+        .select({
+          field: customerChanges.field,
+          before: customerChanges.before,
+          after: customerChanges.after,
+          managerId: customerChanges.managerId,
+        })
+        .from(customerChanges)
+        .where(and(eq(customerChanges.customerId, id), eq(customerChanges.field, 'archived')))
+        .orderBy(asc(customerChanges.at), asc(customerChanges.id));
+      expect(history.at(-1)).toEqual({
+        field: 'archived',
+        before: 'true',
+        after: 'false',
+        managerId: null,
+      });
+      // Written again, nothing more is recorded.
+      await writes(storeFor(phone), phone);
+      const again = await world.db
+        .select()
+        .from(customerChanges)
+        .where(and(eq(customerChanges.customerId, id), eq(customerChanges.field, 'archived')));
+      expect(again).toHaveLength(history.length);
+    });
+  });
+
   describe('GET /customers', () => {
     let named: CustomerListItem;
     let tagged: CustomerListItem;
@@ -332,6 +421,24 @@ describe('customers by hand', () => {
       const second = await list(`?before=${first.nextBefore}`);
       const all = [...idsOf(first.customers), ...idsOf(second.customers)];
       expect(new Set(all).size).toBe(all.length);
+    });
+
+    it('finds a customer by the number as it is dialled at home: a 0 for the country code', async () => {
+      const phone = numberOf();
+      const body = await added({ name: 'Набирают с нуля', phone });
+      const local = `0${phone.slice(-9)}`;
+      const spaced = `${local.slice(0, 4)} ${local.slice(4, 7)} ${local.slice(7)}`;
+      for (const q of [local, spaced]) {
+        expect(idsOf((await list(`?q=${encodeURIComponent(q)}`)).customers)).toEqual([
+          body.customer.customer.id,
+        ]);
+      }
+    });
+
+    it('takes a search of spaces alone for no search', async () => {
+      const all = await list();
+      const blank = await list(`?q=${encodeURIComponent('   ')}`);
+      expect(idsOf(blank.customers)).toEqual(idsOf(all.customers));
     });
 
     it('refuses a malformed filter', async () => {

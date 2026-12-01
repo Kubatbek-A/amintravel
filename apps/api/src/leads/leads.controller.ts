@@ -101,6 +101,13 @@ export class LeadsController {
     const outcome = await this.store.update(id, auth.manager.id, body);
     if (outcome === 'missing') throw missing();
     if (outcome === 'manager_unknown') throw managerUnknown();
+    if (outcome === 'currency_fixed') {
+      throw new HttpException(
+        'The currency of a lead with an offer is its own',
+        HttpStatus.BAD_REQUEST,
+        { errorCode: LeadErrorCode.currencyFixed },
+      );
+    }
     if (outcome === 'lost_reason_required' || outcome === 'customer_erased') {
       throw dealRefusal(outcome);
     }

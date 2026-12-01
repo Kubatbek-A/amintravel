@@ -176,7 +176,11 @@ export const CUSTOMER_OPEN_DEAL_FILTERS = ['yes', 'no'] as const;
  * — the manager of the customer's open deal.
  */
 export const CustomersQuerySchema = z.object({
-  q: lineOf(CUSTOMERS_SEARCH_MAX).optional(),
+  // A search of spaces alone is no search: the whole list, not a refusal.
+  q: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    lineOf(CUSTOMERS_SEARCH_MAX).optional(),
+  ),
   source: z.enum(CUSTOMER_SOURCES).optional(),
   tag: CustomerTagSchema.optional(),
   manager: z

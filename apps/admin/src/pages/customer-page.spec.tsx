@@ -312,6 +312,31 @@ describe('the card of a customer', () => {
     expect(within(panel).getByText(/^Система,/)).toBeInTheDocument();
   });
 
+  it('says a customer came back from the archive by their own message', async () => {
+    const api = signedIn(STAFF);
+    withCustomer(
+      api,
+      customerCard({
+        changes: [
+          {
+            id: NOTE,
+            at: AT,
+            manager: null,
+            field: 'archived',
+            before: 'true',
+            after: 'false',
+          },
+        ],
+      }),
+    );
+    const { user } = renderAt(page);
+
+    await user.click(await screen.findByRole('tab', { name: 'История · 1' }));
+    expect(
+      within(screen.getByRole('tabpanel')).getByText('Возвращён из архива — написал сам'),
+    ).toBeInTheDocument();
+  });
+
   it('asks for the suggestions of tags only while typing', async () => {
     const api = signedIn(STAFF);
     withCustomer(api);

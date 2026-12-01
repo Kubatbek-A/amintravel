@@ -37,7 +37,8 @@ const TAGS = sql<
 export function customerListSearch(q: string): SQL {
   const digits = q.replace(/[\s()+.-]/g, '');
   if (/^\d+$/.test(digits)) {
-    const pattern = contains(digits);
+    // A local number (`0555 123 456`) is the stored one without the country code and its 0.
+    const pattern = contains(digits.replace(/^0+(?=\d)/, ''));
     return sql`(${customers.phone} like ${pattern} or array_to_string(${customers.extraPhones}, ',') like ${pattern} or exists (select 1 from customer_identities i where i.customer_id = ${customers.id} and i.kind = 'phone' and i.external_id like ${pattern}))`;
   }
   const pattern = contains(q.replace(/^@/, ''));
