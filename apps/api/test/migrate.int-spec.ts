@@ -348,7 +348,7 @@ describe('runMigrations', () => {
     await query(url, 'DROP TABLE supplier_errors');
     await query(
       url,
-      'DROP TABLE media_runs, attachments, messages, conversations, customer_identities, customers, channel_events',
+      'DROP TABLE customer_changes, media_runs, attachments, messages, conversations, customer_identities, customers, channel_events',
     );
     await query(url, 'DROP SCHEMA pgboss CASCADE');
     await query(

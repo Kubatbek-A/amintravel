@@ -171,6 +171,8 @@ describe('schema constraints', () => {
       'conversations_status_last_message_at_idx',
       'conversations_unread_idx',
       'conversations_waiting_idx',
+      'customer_changes_customer_id_idx',
+      'customer_changes_pkey',
       'customer_identities_channel_kind_external_id_key',
       'customer_identities_customer_id_idx',
       'customer_identities_pkey',

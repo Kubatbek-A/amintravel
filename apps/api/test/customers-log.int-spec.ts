@@ -77,7 +77,7 @@ describe('the log of the card of a customer', () => {
       .filter((entry) => entry['msg'] === 'customer changed' && entry['customerId'] === customerId)
       .at(-1);
     expect(line).toMatchObject({
-      fields: ['name', 'phones', 'email', 'city', 'birthday'],
+      fields: ['name', 'phones', 'email', 'birthday', 'city'],
       phones: 1,
     });
     const text = capture.text();
