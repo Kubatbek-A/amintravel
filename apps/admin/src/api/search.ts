@@ -12,6 +12,9 @@ import {
   OfferHotelResponseSchema,
   type PanelChargesResponse,
   PanelChargesResponseSchema,
+  type PanelHotelListQuery,
+  type PanelHotelListResponse,
+  PanelHotelListResponseSchema,
   type PanelHotelOptionsResponse,
   PanelHotelOptionsResponseSchema,
   type RecheckResponse,
@@ -93,6 +96,19 @@ export function searchHotelMore(
     method: 'POST',
     body: { hotelKey, ...ask },
     schema: SearchPanelResponseSchema,
+  });
+}
+
+/** Every hotel of the direction for the list of the form (stage 10, part 50). */
+export function getPanelHotelList(
+  query: PanelHotelListQuery,
+  signal?: AbortSignal,
+): Promise<PanelHotelListResponse> {
+  const params = new URLSearchParams({ departure: query.departure, country: query.country });
+  for (const resort of query.resorts ?? []) params.append('resorts', resort);
+  return apiRequest(`/search/hotel-list?${params.toString()}`, {
+    schema: PanelHotelListResponseSchema,
+    signal,
   });
 }
 

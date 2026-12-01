@@ -6,6 +6,7 @@ import {
   getOfferDetails,
   getOfferHotel,
   getPanelCharges,
+  getPanelHotelList,
   getPanelHotelOptions,
   getSearchOptions,
   getSearchPanel,
@@ -18,6 +19,8 @@ import {
 
 /** The server keeps the lists a minute; the panel does not ask again sooner. */
 const OPTIONS_STALE_MS = 60_000;
+/** The list of hotels of a direction is kept ten minutes within the page (the server — five). */
+const HOTEL_LIST_STALE_MS = 10 * 60_000;
 
 /** The lists of the form for the city and the country chosen so far (null: not chosen). */
 export function useSearchOptions(departure: string | null, country: string | null) {
@@ -83,13 +86,44 @@ export function useHotelMore(searchId: string) {
   });
 }
 
-/** The hotels of the country the form may name, by three letters of the name at least. */
-export function usePanelHotelOptions(country: string | null, words: string) {
+/**
+ * Every hotel of the direction for the list of the form (stage 10, part 50), of the resorts chosen
+ * when there are: kept while the form is worked with — the catalog changes once a day.
+ */
+export function usePanelHotelList(
+  departure: string | null,
+  country: string | null,
+  resorts: readonly string[],
+) {
+  const chosen = [...resorts].sort();
+  return useQuery({
+    queryKey: ['search', 'hotel-list', departure, country, chosen],
+    queryFn: ({ signal }) =>
+      getPanelHotelList(
+        {
+          departure: departure!,
+          country: country!,
+          ...(chosen.length === 0 ? {} : { resorts: chosen }),
+        },
+        signal,
+      ),
+    enabled: departure !== null && country !== null,
+    staleTime: HOTEL_LIST_STALE_MS,
+    gcTime: HOTEL_LIST_STALE_MS,
+    retry: false,
+  });
+}
+
+/**
+ * The hotels of the country by three letters of the name at least: the names alike the list of the
+ * form offers when none of its own has the words (stage 10, part 50); `enabled` — when they are.
+ */
+export function usePanelHotelOptions(country: string | null, words: string, enabled = true) {
   const trimmed = words.trim();
   return useQuery({
     queryKey: ['search', 'hotel-options', country, trimmed.toLowerCase()],
     queryFn: ({ signal }) => getPanelHotelOptions(country!, trimmed, signal),
-    enabled: country !== null && trimmed.length >= 3,
+    enabled: enabled && country !== null && trimmed.length >= 3,
     staleTime: OPTIONS_STALE_MS,
     placeholderData: keepPreviousData,
     retry: false,
