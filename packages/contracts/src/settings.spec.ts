@@ -103,6 +103,7 @@ describe('the settings registry', () => {
       'hotels.kompasPages': true,
       'hotels.bookingLinks': true,
       'hotels.bookingDailyLimit': 100,
+      'hotels.bookingNightly': 50,
       'hotels.sendPhotos': true,
       'instagram.maxReplyAgeMinutes': 120,
       'business.kgsRates': {},
@@ -243,6 +244,7 @@ describe('the settings registry', () => {
       'hotels.kompasPages': { kind: 'switch' },
       'hotels.bookingLinks': { kind: 'switch' },
       'hotels.bookingDailyLimit': { kind: 'integer', min: 0, max: 1000, unit: 'count' },
+      'hotels.bookingNightly': { kind: 'integer', min: 0, max: 1000, unit: 'count' },
       'hotels.sendPhotos': { kind: 'switch' },
       'instagram.maxReplyAgeMinutes': { kind: 'integer', min: 5, max: 1440, unit: 'minutes' },
       'business.kgsRates': {

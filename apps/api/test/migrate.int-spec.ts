@@ -98,8 +98,8 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    // Stage 10, part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089.
-    expect(result).toEqual({ applied: 90 });
+    // Stage 10, part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089; part 49: 0090.
+    expect(result).toEqual({ applied: 91 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -299,7 +299,7 @@ describe('runMigrations', () => {
       // Migration 0078 (stage 10, part 38): the line of the language of the turn.
       { key: 'system.style', version: 6, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '90' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '91' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -444,7 +444,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '90' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '91' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -475,8 +475,8 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 90 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '90' }]);
+    expect(results).toEqual([{ applied: 91 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '91' }]);
   });
 
   it('brings a catalog of 0053 to the regions of its towns, empty until the next sync (stage 10, part 3)', async () => {
@@ -500,8 +500,8 @@ describe('runMigrations', () => {
     // part 27 (0066).
     // The account of Instagram of part 29 (0067).
     // The texts of Kyrgyz, the handoff and the time of part 30 (0068).
-    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089.
-    expect(await runMigrations(url)).toEqual({ applied: 36 });
+    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089; part 49: 0090.
+    expect(await runMigrations(url)).toEqual({ applied: 37 });
 
     expect(
       await query(
@@ -529,8 +529,8 @@ describe('runMigrations', () => {
     // of Instagram of part 26 (0065), the other dates of part 27 (0066).
     // The account of Instagram of part 29 (0067).
     // The texts of Kyrgyz, the handoff and the time of part 30 (0068).
-    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089.
-    expect(await runMigrations(url)).toEqual({ applied: 35 });
+    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089; part 49: 0090.
+    expect(await runMigrations(url)).toEqual({ applied: 36 });
 
     expect(
       await query(
@@ -555,8 +555,8 @@ describe('runMigrations', () => {
     // part 26 (0065), the other dates of part 27 (0066).
     // The account of Instagram of part 29 (0067).
     // The texts of Kyrgyz, the handoff and the time of part 30 (0068).
-    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089.
-    expect(await runMigrations(url)).toEqual({ applied: 30 });
+    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089; part 49: 0090.
+    expect(await runMigrations(url)).toEqual({ applied: 31 });
     expect(await query(url, 'SELECT name, ai_off FROM customers')).toEqual([
       { name: 'Айгуль', ai_off: false },
     ]);
@@ -601,13 +601,67 @@ describe('runMigrations', () => {
     // Instagram of part 26 (0065), the other dates of part 27 (0066).
     // The account of Instagram of part 29 (0067).
     // The texts of Kyrgyz, the handoff and the time of part 30 (0068).
-    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089.
-    expect(await runMigrations(url)).toEqual({ applied: 28 });
+    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089; part 49: 0090.
+    expect(await runMigrations(url)).toEqual({ applied: 29 });
     expect(await rows()).toEqual(untouched);
 
     const sql = await readFile(join(MIGRATIONS_FOLDER, '0062_page_rejected.sql'), 'utf8');
     await query(url, sql.replaceAll('--> statement-breakpoint', ''));
     expect(await rows()).toEqual(untouched);
+  });
+
+  it('marks the hotels the customers were shown by the numbers of the conversations, and 0090 runs again unchanged (stage 10, part 49)', async () => {
+    const url = await freshDatabase();
+    const before = await migrationsUpTo('0089_sales_seats');
+    try {
+      await runMigrations(url, { migrationsFolder: before.folder });
+    } finally {
+      await before.remove();
+    }
+    // Two hotels of Kompas: 9001 shown twice (once by its twin of Crystal Bay), 9002 never.
+    await query(
+      url,
+      `WITH k AS (SELECT id FROM suppliers WHERE code = 'kompas'), c AS (SELECT id FROM suppliers WHERE code = 'crystalbay'),
+        cu AS (INSERT INTO customers DEFAULT VALUES RETURNING id),
+        co AS (INSERT INTO conversations (customer_id, channel, mode) SELECT id, 'whatsapp', 'ai' FROM cu RETURNING id),
+        s AS (INSERT INTO searches (query, query_hash, partial, result_count, supplier_results, duration_ms)
+          VALUES ('{}', 'migrate-0090', false, 2, '[]', 1) RETURNING id),
+        o AS (INSERT INTO offers (search_id, rank, supplier_id, external_offer_id, request, hotel_external_id, hotel_name,
+            resort_external_id, resort_name, room, meal, check_in, nights, adults, price, currency, hotel_availability,
+            flight_there, flight_back, raw, hotel_key)
+          SELECT s.id, n, CASE WHEN n = 1 THEN k.id ELSE c.id END, '0x' || n, '{}', CASE WHEN n = 1 THEN '9001' ELSE '9501' END,
+            'Sunny Bay', '50', 'Анталья', 'STD', 'AI', '2026-12-01', 7, 2, 700, 'USD', 'yes', 'yes', 'yes', '{}', k.id::text || ':9001'
+          FROM s, k, c, generate_series(1, 2) AS n RETURNING id, rank)
+      INSERT INTO conversation_offers (conversation_id, number, offer_id, shown_at)
+      SELECT co.id, o.rank, o.id, now() - (o.rank || ' days')::interval FROM co, o`,
+    );
+    await query(
+      url,
+      "INSERT INTO hotel_links (supplier_id, external_id) SELECT id, unnest(ARRAY['9001', '9002']) FROM suppliers WHERE code = 'kompas'",
+    );
+
+    const upTo0090 = await migrationsUpTo('0090_hotel_links_shown');
+    try {
+      expect(await runMigrations(url, { migrationsFolder: upTo0090.folder })).toEqual({
+        applied: 1,
+      });
+    } finally {
+      await upTo0090.remove();
+    }
+    const rows = () =>
+      query<{ external_id: string; shown: boolean; days: number | null; shown_count: number }>(
+        url,
+        'SELECT external_id, shown_at IS NOT NULL AS shown, round(extract(epoch FROM now() - shown_at) / 86400)::int AS days, shown_count FROM hotel_links ORDER BY external_id',
+      );
+    const marked = [
+      { external_id: '9001', shown: true, days: 1, shown_count: 2 },
+      { external_id: '9002', shown: false, days: null, shown_count: 0 },
+    ];
+    expect(await rows()).toEqual(marked);
+
+    const sql = await readFile(join(MIGRATIONS_FOLDER, '0090_hotel_links_shown.sql'), 'utf8');
+    await query(url, sql.replaceAll('--> statement-breakpoint', ''));
+    expect(await rows()).toEqual(marked);
   });
 
   it('dates the migrations in their order: drizzle skips one dated before the newest applied', async () => {
@@ -661,8 +715,8 @@ describe('runMigrations', () => {
     // part 25 (0064), the phone of Instagram of part 26 (0065), the other dates of part 27 (0066).
     // The account of Instagram of part 29 (0067).
     // The texts of Kyrgyz, the handoff and the time of part 30 (0068).
-    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089.
-    expect(await runMigrations(url)).toEqual({ applied: 39 });
+    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089; part 49: 0090.
+    expect(await runMigrations(url)).toEqual({ applied: 40 });
 
     const all = await query<{ version: number; active: boolean; content: string }>(
       url,
@@ -781,7 +835,7 @@ describe('runMigrations', () => {
       await query(url, "SELECT kind FROM system_alerts WHERE kind = 'dead_letter'"),
     ).toHaveLength(1);
     await query(url, "INSERT INTO system_alerts (kind, value) VALUES ('model_rate_limited', 3)");
-    expect(await appliedRows(url)).toEqual([{ count: '90' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '91' }]);
   });
 
   it('adds the moved rules once: 0058 run again keeps the versions, an owner’s text is kept (stage 10, part 12)', async () => {

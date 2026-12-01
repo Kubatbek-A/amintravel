@@ -771,9 +771,15 @@ export const SETTINGS = {
   'hotels.bookingLinks': switchSetting('hotels', true),
   /**
    * Hotels searched for a page with reviews a day, at most (about $0.01 a search over the tokens,
-   * two searches at most a hotel); half of them at night, the hotels of the recent searches (part 5h).
+   * two searches at most a hotel); the night's searches (`hotels.bookingNightly`) count too.
    */
   'hotels.bookingDailyLimit': integerSetting('hotels', { min: 0, max: 1000, unit: 'count' }, 100),
+  /**
+   * The hotels searched at night (stage 10, part 49; the owner, 2026-12-01: only the hotels really
+   * shown): those shown to a customer or opened by a manager in the last 30 days and not searched
+   * yet, the most shown first. 0 — none at night: a hotel shown the first time is searched at once.
+   */
+  'hotels.bookingNightly': integerSetting('hotels', { min: 0, max: 1000, unit: 'count' }, 50),
   /** The AI sends the customer photos of a hotel (up to three, from its page at Kompas), in any channel. */
   'hotels.sendPhotos': switchSetting('hotels', true),
   /** Som per unit of a supplier's currency, for the som price shown next to it. */

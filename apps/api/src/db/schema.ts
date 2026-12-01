@@ -2943,11 +2943,19 @@ export const hotelLinks = pgTable(
     pageRejectedUrl: text('page_rejected_url'),
     pageRejectedName: text('page_rejected_name'),
     pageRejectedAt: timestamp('page_rejected_at', { withTimezone: true }),
+    /**
+     * When the hotel was last shown to a customer or opened by a manager (stage 10, part 49: the
+     * night searches the links of the hotels of the last 30 days only), and how many times; empty
+     * and 0 — never since the part (0090 marks those the conversations were shown).
+     */
+    shownAt: timestamp('shown_at', { withTimezone: true }),
+    shownCount: integer('shown_count').notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     uniqueIndex('hotel_links_supplier_id_external_id_key').on(t.supplierId, t.externalId),
+    check('hotel_links_shown_count_check', sql`${t.shownCount} >= 0`),
     check(
       'hotel_links_texts_check',
       sql`char_length(${t.name}) <= 200 and char_length(${t.country}) <= 100 and char_length(${t.resort}) <= 100`,

@@ -35,6 +35,7 @@ import {
   type TestSettings,
 } from './support/worker-test-module.js';
 
+const DAY_MS = 24 * 60 * 60 * 1000;
 const QUERY = {
   departure: 'Бишкек',
   country: 'Турция',
@@ -138,6 +139,17 @@ describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
       .from(hotelLinks)
       .where(and(eq(hotelLinks.supplierId, supplierId), eq(hotelLinks.externalId, externalId)))
       .then((rows) => rows[0]);
+  /** How often the hotel was shown or opened, and whether just now (stage 10, part 49). */
+  const shown = (externalId: string) =>
+    db
+      .select({ at: hotelLinks.shownAt, count: hotelLinks.shownCount })
+      .from(hotelLinks)
+      .where(and(eq(hotelLinks.supplierId, ids.kompas), eq(hotelLinks.externalId, externalId)))
+      .then(([one]) =>
+        one === undefined
+          ? undefined
+          : { count: one.count, recent: one.at !== null && Date.now() - one.at.getTime() < 60_000 },
+      );
   const runs = () =>
     db
       .select({
@@ -459,16 +471,38 @@ describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
     ]);
   });
 
-  it('names the hotels still to be searched and queues the night’s searches, the most offered first (part 5h)', async () => {
+  it('names the hotels still to be searched and queues the night’s searches: of the hotels shown or opened in 30 days, the most shown first (part 5h; stage 10, part 49)', async () => {
     const { kompas, crystal } = await storeOffers();
     await links().linksFor([kompas], { ensure: true });
+    expect(await shown('9001')).toEqual({ count: 1, recent: true });
+    // The twin stands for the same hotel; the card of a tour counts as shown; the panel's search not.
+    await links().linksFor([kompas, crystal], { ensure: true });
+    await links().linksOf(crystal);
+    await links().linksFor([kompas]);
+    expect(await shown('9001')).toEqual({ count: 3, recent: true });
 
     expect(await links().pendingSearches([kompas, crystal])).toEqual([job(ids.kompas, '9001')]);
+    // A hotel shown more often, one shown 31 days ago and one never: the most shown first, the
+    // others not at all.
+    await db.insert(hotelLinks).values([
+      { supplierId: ids.kompas, externalId: '9002', shownAt: new Date(), shownCount: 5 },
+      {
+        supplierId: ids.kompas,
+        externalId: '9003',
+        shownAt: new Date(Date.now() - 31 * DAY_MS),
+        shownCount: 9,
+      },
+      { supplierId: ids.kompas, externalId: '9004' },
+    ]);
     queued = [];
-    expect(await links().queueBackfill(10)).toBe(1);
+    expect(await links().queueBackfill(10)).toBe(2);
     expect(queued.map((one) => [one.queue, one.data])).toEqual([
+      ['hotel.link', job(ids.kompas, '9002')],
       ['hotel.link', job(ids.kompas, '9001')],
     ]);
+    queued = [];
+    expect(await links().queueBackfill(1)).toBe(1);
+    expect(queued.map((one) => one.data)).toEqual([job(ids.kompas, '9002')]);
     expect(await links().queueBackfill(0)).toBe(0);
 
     settings['hotels.bookingLinks'] = false;
