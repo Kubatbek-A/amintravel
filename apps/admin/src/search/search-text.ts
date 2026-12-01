@@ -1,4 +1,4 @@
-import type { RecheckResponse, SearchSupplierStatus, SearchUnknown } from '@amin/contracts';
+import type { RecheckResponse, SearchUnknown } from '@amin/contracts';
 import type { TFunction } from 'i18next';
 import { formatDecimal } from '../format.js';
 
@@ -8,42 +8,6 @@ export const UNKNOWN_OPTIONS_SHOWN = 30;
 /** `1234.5` and `USD` → `1 234,5 USD`. */
 export function priceText(price: number, currency: string): string {
   return `${formatDecimal(price)} ${currency}`;
-}
-
-/**
- * How a supplier took part in the search, in a sentence. A supplier whose every failure was our own
- * queue (`busy`: the requests waited for slots our other searches held) did not fail to answer:
- * that is said apart from «не ответил».
- */
-export function supplierStatusText(status: SearchSupplierStatus, t: TFunction): string {
-  const { name, offers } = status;
-  if (status.busy && status.outcome === 'failed') return t('search.suppliers.busyFailed', { name });
-  const reason = status.busy
-    ? t('search.suppliers.busy')
-    : status.narrowed
-      ? t('search.suppliers.narrowed')
-      : status.error === null
-        ? ''
-        : t(`search.errorKinds.${status.error}`);
-  switch (status.outcome) {
-    case 'ok':
-      return t('search.suppliers.ok', { name, offers });
-    case 'partial':
-      return reason === ''
-        ? t('search.suppliers.partialNoReason', { name, offers })
-        : t('search.suppliers.partial', { name, offers, reason });
-    case 'failed':
-      return reason === ''
-        ? t('search.suppliers.failedNoReason', { name })
-        : t('search.suppliers.failed', { name, reason });
-    case 'not_searched':
-      return status.skipReason === null
-        ? t('search.suppliers.notSearchedNoReason', { name })
-        : t('search.suppliers.notSearched', {
-            name,
-            reason: t(`search.skipReasons.${status.skipReason}`),
-          });
-  }
 }
 
 /** A name no supplier knows: what was not found, and the names that would work there. */

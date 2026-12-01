@@ -4,6 +4,7 @@ import {
   formErrorsOf,
   initialSearchForm,
   type SearchFormValues,
+  toPanelRequest,
   toSearchQuery,
 } from './search-form-values.js';
 
@@ -100,5 +101,49 @@ describe('formErrorsOf', () => {
         { path: ['resorts'], code: 'too_big' },
       ]),
     ).toEqual({ nights: 'nights', other: 'other' });
+  });
+});
+
+describe('toPanelRequest (stage 10, part 45)', () => {
+  const PROGRESS = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f00';
+  const query = () => {
+    const made = toSearchQuery(FILLED);
+    if (!('query' in made)) throw new Error('the form is filled');
+    return made.query;
+  };
+  const HOTEL = {
+    key: 'k:1002',
+    name: 'Kompas Four',
+    at: [{ supplierId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e01', hotelExternalId: '1002' }],
+  };
+
+  it('names nothing more than the request and the id of its progress by default', () => {
+    expect(toPanelRequest(query(), FILLED, ['kompas', 'crystalbay'], PROGRESS)).toEqual({
+      ...query(),
+      progressId: PROGRESS,
+    });
+  });
+
+  it('names the meal level, the hotels and the suppliers left ticked', () => {
+    expect(
+      toPanelRequest(
+        query(),
+        { mealFrom: 'breakfast', hotels: [HOTEL], skippedSuppliers: ['crystalbay'] },
+        ['kompas', 'crystalbay'],
+        PROGRESS,
+      ),
+    ).toEqual({
+      ...query(),
+      mealFrom: 'breakfast',
+      hotels: [HOTEL],
+      suppliers: ['kompas'],
+      progressId: PROGRESS,
+    });
+  });
+
+  it('names no suppliers when the one unticked is gone from the list', () => {
+    expect(
+      toPanelRequest(query(), { ...FILLED, skippedSuppliers: ['voyager'] }, ['kompas'], PROGRESS),
+    ).not.toHaveProperty('suppliers');
   });
 });

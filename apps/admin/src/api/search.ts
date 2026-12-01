@@ -10,14 +10,20 @@ import {
   OfferDetailsSchema,
   type OfferHotelResponse,
   OfferHotelResponseSchema,
+  type PanelChargesResponse,
+  PanelChargesResponseSchema,
+  type PanelHotelOptionsResponse,
+  PanelHotelOptionsResponseSchema,
   type RecheckResponse,
   RecheckResponseSchema,
-  type SearchOffersResponse,
-  SearchOffersResponseSchema,
   type SearchOptionsQuery,
   type SearchOptionsResponse,
   SearchOptionsResponseSchema,
-  type SearchQueryInput,
+  type SearchPanelRequestInput,
+  type SearchPanelResponse,
+  SearchPanelResponseSchema,
+  type SearchProgressResponse,
+  SearchProgressResponseSchema,
   type SearchResponse,
   SearchResponseSchema,
 } from '@amin/contracts';
@@ -35,19 +41,66 @@ export function getSearchOptions(
   return apiRequest(`/search/options${search}`, { schema: SearchOptionsResponseSchema, signal });
 }
 
-/** Searches: up to about 30 seconds, the suppliers are asked while the request waits. */
-export function searchTours(body: SearchQueryInput): Promise<SearchResponse> {
+/**
+ * Searches: up to about 30 seconds, the suppliers are asked while the request waits; with what the
+ * page asks besides the request (stage 10, part 45).
+ */
+export function searchTours(body: SearchPanelRequestInput): Promise<SearchResponse> {
   return apiRequest('/search', { method: 'POST', body, schema: SearchResponseSchema });
 }
 
-/** A further page of a search's offers. */
-export function getSearchOffers(
-  searchId: string,
-  page: number,
+/** Who has answered the search the page named `progressId` so far (stage 10, part 45). */
+export function getSearchProgress(
+  progressId: string,
   signal?: AbortSignal,
-): Promise<SearchOffersResponse> {
-  return apiRequest(`/searches/${encodeURIComponent(searchId)}/offers?page=${page}`, {
-    schema: SearchOffersResponseSchema,
+): Promise<SearchProgressResponse> {
+  return apiRequest(`/search/progress/${encodeURIComponent(progressId)}`, {
+    schema: SearchProgressResponseSchema,
+    signal,
+  });
+}
+
+/** Every offer of a search with its hotel, as the page shows them (stage 10, part 45). */
+export function getSearchPanel(
+  searchId: string,
+  signal?: AbortSignal,
+): Promise<SearchPanelResponse> {
+  return apiRequest(`/searches/${encodeURIComponent(searchId)}/panel`, {
+    schema: SearchPanelResponseSchema,
+    signal,
+  });
+}
+
+/** The required extras of offers of a search, asked of their suppliers (up to about 6 s). */
+export function getPanelCharges(
+  searchId: string,
+  offerIds: readonly string[],
+): Promise<PanelChargesResponse> {
+  return apiRequest(`/searches/${encodeURIComponent(searchId)}/charges`, {
+    method: 'POST',
+    body: { offerIds },
+    schema: PanelChargesResponseSchema,
+  });
+}
+
+/** Every variant of one hotel of a search (a search of that hotel, up to about 30 s). */
+export function searchHotelMore(searchId: string, hotelKey: string): Promise<SearchPanelResponse> {
+  return apiRequest(`/searches/${encodeURIComponent(searchId)}/hotel-more`, {
+    method: 'POST',
+    body: { hotelKey },
+    schema: SearchPanelResponseSchema,
+  });
+}
+
+/** The hotels of a country the form may name, by words of the name. */
+export function getPanelHotelOptions(
+  country: string,
+  words: string,
+  signal?: AbortSignal,
+): Promise<PanelHotelOptionsResponse> {
+  const params = new URLSearchParams({ country, q: words });
+  return apiRequest(`/search/hotels?${params.toString()}`, {
+    schema: PanelHotelOptionsResponseSchema,
     signal,
   });
 }

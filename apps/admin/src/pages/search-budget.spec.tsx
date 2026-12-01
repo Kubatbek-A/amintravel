@@ -1,4 +1,4 @@
-import type { SearchOptionsResponse, SearchResults } from '@amin/contracts';
+import type { SearchOptionsResponse, SearchPanelResponse, SearchResults } from '@amin/contracts';
 import { screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { budgetText } from '../search/search-form-values.js';
@@ -11,6 +11,7 @@ const LISTS: SearchOptionsResponse = {
   resorts: [],
   meals: [],
   stars: [],
+  suppliers: [],
   unavailable: null,
 };
 
@@ -25,6 +26,28 @@ const RESULTS: SearchResults = {
   offers: [],
 };
 
+/** The search as the page shows it (stage 10, part 45): nothing found. */
+const PANEL: SearchPanelResponse = {
+  searchId: RESULTS.searchId,
+  query: {
+    departure: 'Бишкек',
+    country: 'ОАЭ',
+    resorts: [],
+    checkIn: { from: '2026-11-01', to: '2026-11-07' },
+    nights: { from: 7, to: 10 },
+    adults: 2,
+    childrenAges: [],
+    meals: [],
+    stars: [],
+  },
+  partial: false,
+  searchedAt: RESULTS.searchedAt,
+  suppliers: [],
+  hotels: [],
+  offers: [],
+  truncated: false,
+};
+
 /** Chooses Bishkek and the Emirates, a budget of `budget` in `currency`, and searches. */
 async function search(user: ReturnType<typeof renderApp>['user'], budget = '', currency = '') {
   await user.click(await screen.findByRole('combobox', { name: /^Город вылета/ }));
@@ -37,7 +60,7 @@ async function search(user: ReturnType<typeof renderApp>['user'], budget = '', c
   if (currency !== '') {
     await user.selectOptions(screen.getByRole('combobox', { name: /^Валюта бюджета/ }), currency);
   }
-  await user.click(screen.getByRole('button', { name: 'Искать' }));
+  await user.click(screen.getByRole('button', { name: 'Найти туры' }));
 }
 
 const currencyOptions = () =>
@@ -94,6 +117,7 @@ describe('a budget in the «Поиск туров» section (stage 4, part 7)', 
     const api = signedIn();
     api.on('GET', '/search/options', { status: 200, body: LISTS });
     api.on('POST', '/search', { status: 200, body: RESULTS });
+    api.on('GET', `/searches/${RESULTS.searchId}/panel`, { status: 200, body: PANEL });
     const { user } = renderApp('/search');
 
     await search(user);
@@ -136,6 +160,7 @@ describe('a budget in the «Поиск туров» section (stage 4, part 7)', 
     const api = signedIn();
     api.on('GET', '/search/options', { status: 200, body: LISTS });
     api.on('POST', '/search', { status: 200, body: RESULTS });
+    api.on('GET', `/searches/${RESULTS.searchId}/panel`, { status: 200, body: PANEL });
     const { user } = renderApp('/search');
 
     await search(user, '130 000', 'KGS');
