@@ -131,7 +131,13 @@ import {
   type PutBackReason,
   type RequiredReason,
 } from './offer-pick.js';
-import { fitsSearch, OfferStudy, offerChoiceOf, studiedVariant } from './offer-study.js';
+import {
+  fitsSearch,
+  OfferStudy,
+  offerChoiceOf,
+  studiedVariant,
+  studyTally,
+} from './offer-study.js';
 import {
   asksRoomOnly,
   dropRoomOnly,
@@ -2460,6 +2466,13 @@ export class SearchService {
         options,
         Math.max(limit, studyHotels),
       );
+      if (pool !== all) {
+        this.#tellStudy(
+          search.id,
+          pool,
+          list.map(({ offer }) => offer.stored.id),
+        );
+      }
       const picks: Record<string, OfferPickReason> = {};
       const agencyNotes: Record<string, string> = {};
       const beachLines: Record<string, number> = {};
@@ -2498,6 +2511,13 @@ export class SearchService {
     }
     // Charters first (stage 10, part 34b): the agency's hotels first among them.
     const picked = pickChartersFirst(pool, options);
+    if (pool !== all) {
+      this.#tellStudy(
+        search.id,
+        pool,
+        picked.map(({ offer }) => offer.stored.id),
+      );
+    }
     // A variant studied is an offer of a search of its own, and a list is the offers of one search
     // (ConversationOffers): a list with a variant is stored as one.
     const offers = picked.some(({ offer }) => offer.stored.searchId !== search.id)
@@ -2536,6 +2556,15 @@ export class SearchService {
   }
 
   /**
+   * The line `ai list studied` of a family's list (stage 10, part 49): how many hotels of the
+   * shortlist were studied and listed, and the farthest place listed (studyTally) — after the list
+   * is picked; `search done` comes before it, and not at all of a search the cache gave back.
+   */
+  #tellStudy(searchId: string, pool: readonly AiCandidate[], listed: readonly string[]): void {
+    this.logger.info({ searchId, ...studyTally(pool, new Set(listed)) }, 'ai list studied');
+  }
+
+  /**
    * The candidates of a family's list (stage 9, part 6): the hotels pickOffers lists in the places
    * of `shortlist`, studied whole (OfferStudy). A hotel studied — by its variant that suits the
    * party (chooseVariant) of those the search allows (fitsSearch: the budget, the meal named), with
@@ -2554,12 +2583,14 @@ export class SearchService {
   ): Promise<AiCandidate[]> {
     // The hotels on a charter studied first (stage 10, part 34b).
     const short = pickChartersFirst(all, shortlist);
+    // The variants studied are kept longer than the search (stage 10, part 49).
+    const reuseMinutes = await this.settings.get('search.studyCacheMinutes');
     const [studied, rates, ownBedFrom, nightUntil] = await Promise.all([
       this.study
         .study(
           short.map(({ offer }) => offer.stored),
           search,
-          conversationId === undefined ? {} : { conversationId },
+          { ...(conversationId === undefined ? {} : { conversationId }), reuseMinutes },
         )
         .catch((error: unknown) => {
           // The study only fits the list to the family: failed, the list is that of the search.

@@ -74,6 +74,7 @@ describe('the settings registry', () => {
       'search.offersForAi': 8,
       'search.priorityPlaces': 20,
       'search.studyHotels': 12,
+      'search.studyCacheMinutes': 30,
       'search.modelPicks': false,
       'search.fallbackDepartures': { cities: 'Алматы' },
       'search.defaultMeals': {
@@ -220,6 +221,7 @@ describe('the settings registry', () => {
       'search.offersForAi': { kind: 'integer', min: 1, max: 20, unit: 'count' },
       'search.priorityPlaces': { kind: 'integer', min: 0, max: 20, unit: 'count' },
       'search.studyHotels': { kind: 'integer', min: 0, max: 20, unit: 'count' },
+      'search.studyCacheMinutes': { kind: 'integer', min: 0, max: 240, unit: 'minutes' },
       'search.modelPicks': { kind: 'switch' },
       'search.fallbackDepartures': { kind: 'texts', fields: ['cities'], maxLength: 200 },
       'search.defaultMeals': { kind: 'texts', fields: ['rules'], maxLength: 1000 },

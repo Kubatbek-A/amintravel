@@ -687,6 +687,12 @@ export const SETTINGS = {
    */
   'search.studyHotels': integerSetting('search', { min: 0, max: 20, unit: 'count' }, 12),
   /**
+   * How long the variants of a hotel studied for a family are reused (stage 10, part 49 — the
+   * dialogue of 01.12: the customer asked again 8 minutes later, and the 13 requests of the study
+   * went to the supplier again); the price is checked again before a lead anyway. 0 — not reused.
+   */
+  'search.studyCacheMinutes': integerSetting('search', { min: 0, max: 240, unit: 'minutes' }, 30),
+  /**
    * The model chooses the AI's list (stage 9, part 7 — the owner: «код отсеивает, модель
    * выбирает»): the code gives it the hotels of a shortlist of `search.studyHotels` places (a
    * family's studied) with what is known of each, keeps the places of the rules — the cheapest

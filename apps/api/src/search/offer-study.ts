@@ -35,6 +35,46 @@ export interface StudyOptions {
   conversationId?: string;
   /** Instead of STUDY_DEADLINE_MS (tests). */
   deadlineMs?: number;
+  /** How long the variants studied are reused (stage 10, part 49: `search.studyCacheMinutes`). */
+  reuseMinutes?: number;
+}
+
+/** What the log `ai list studied` tells of a family's list (stage 10, part 49). */
+export interface StudyTally {
+  /** The hotels of the shortlist. */
+  shortlist: number;
+  /** Those studied (a variant chosen). */
+  studied: number;
+  /** The hotels of the list. */
+  listed: number;
+  /** Of them, the studied. */
+  listedStudied: number;
+  /** The farthest place in the shortlist of a hotel of the list, from 1; 0 — none listed. */
+  deepest: number;
+}
+
+/**
+ * How many hotels of a family's shortlist were studied and listed (stage 10, part 49 — the task of
+ * 01.12: «сколько из 12-13 изученных отелей попадает в ответ»): `pool` — the candidates of the
+ * shortlist in its order (a studied one with its `choice`), `listed` — the ids of the offers of the
+ * list. `deepest` tells whether a shorter shortlist would give the same list.
+ */
+export function studyTally(
+  pool: readonly { hotel: string; choice?: unknown; stored: { id: string } }[],
+  listed: ReadonlySet<string>,
+): StudyTally {
+  const hotels = [...new Set(pool.map((one) => one.hotel))];
+  const studied = new Set(pool.filter((one) => one.choice !== undefined).map((one) => one.hotel));
+  const shown = [
+    ...new Set(pool.filter((one) => listed.has(one.stored.id)).map((one) => one.hotel)),
+  ];
+  return {
+    shortlist: hotels.length,
+    studied: studied.size,
+    listed: shown.length,
+    listedStudied: shown.filter((hotel) => studied.has(hotel)).length,
+    deepest: Math.max(0, ...shown.map((hotel) => hotels.indexOf(hotel) + 1)),
+  };
 }
 
 /** Where OfferStudy writes its lines (ids, codes and numbers). PinoLogger fits it. */
@@ -154,6 +194,8 @@ export class OfferStudy {
             : { conversationId: options.conversationId }),
           // The variants without a meal only of a search that asked for them (stage 10, part 42).
           ...(asksRoomOnly(parent.query.meals) ? { roomOnly: true } : {}),
+          // Kept longer than the search (stage 10, part 49).
+          ...(options.reuseMinutes === undefined ? {} : { reuseMinutes: options.reuseMinutes }),
           signal,
         });
         if (found.kind !== 'found') {

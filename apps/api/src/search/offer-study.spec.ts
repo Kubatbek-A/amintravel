@@ -2,7 +2,13 @@ import type { OfferChoice } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import type { Search } from '../db/schema.js';
 import type { StoredVariants } from './hotel-variants.js';
-import { fitsSearch, OfferStudy, offerChoiceOf, studiedVariant } from './offer-study.js';
+import {
+  fitsSearch,
+  OfferStudy,
+  offerChoiceOf,
+  studiedVariant,
+  studyTally,
+} from './offer-study.js';
 import { normalizeName } from './search-plan.js';
 import type { StoredOffer } from './search-store.js';
 import { chooseVariant } from './suitable-variant.js';
@@ -124,6 +130,63 @@ describe('the study of the hotels of a family’s list (stage 9, part 6)', () =>
     await study.study([stored('b')], { query: { meals: ['RO'] } } as never);
 
     expect(calls).toEqual([{ id: 'a' }, { id: 'b', roomOnly: true }]);
+  });
+
+  it('keeps the variants of the study as long as the search says (stage 10, part 49)', async () => {
+    const calls: (number | undefined)[] = [];
+    const study = new OfferStudy(
+      {
+        storedVariants: (_offer, _parent, options = {}) => {
+          calls.push(options.reuseMinutes);
+          return Promise.resolve({ kind: 'found', search: searchOf('s', 0), cached: true });
+        },
+      },
+      { page: () => Promise.resolve([]) },
+      { info: () => undefined, warn: () => undefined },
+    );
+
+    await study.study([stored('a')], PARENT, { reuseMinutes: 30 });
+    await study.study([stored('b')], PARENT);
+
+    expect(calls).toEqual([30, undefined]);
+  });
+
+  it('tells how many hotels of the shortlist were studied and listed, and the farthest place listed (stage 10, part 49)', () => {
+    const one = (id: string, hotel: string, studied = false) => ({
+      hotel,
+      stored: { id },
+      ...(studied ? { choice: {} } : {}),
+    });
+    // The shortlist in its order: h1 studied (two variants), h2 not, h3 studied, h4 studied.
+    const pool = [
+      one('a', 'h1', true),
+      one('a2', 'h1', true),
+      one('b', 'h2'),
+      one('c', 'h3', true),
+      one('d', 'h4', true),
+    ];
+
+    expect(studyTally(pool, new Set(['a', 'a2', 'c']))).toEqual({
+      shortlist: 4,
+      studied: 3,
+      listed: 2,
+      listedStudied: 2,
+      deepest: 3,
+    });
+    expect(studyTally(pool, new Set(['b']))).toEqual({
+      shortlist: 4,
+      studied: 3,
+      listed: 1,
+      listedStudied: 0,
+      deepest: 2,
+    });
+    expect(studyTally([], new Set())).toEqual({
+      shortlist: 0,
+      studied: 0,
+      listed: 0,
+      listedStudied: 0,
+      deepest: 0,
+    });
   });
 
   it('asks nothing of no hotels', async () => {
