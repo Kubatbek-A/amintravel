@@ -40,7 +40,8 @@ const MOVED_AT =
     deals.stageChangedAt,
   );
 /** Since when the customer is silent: a conversation without their message, from its start. */
-const SILENT_SINCE = sql`coalesce(${conversations.lastCustomerMessageAt}, ${conversations.createdAt})`;
+// A deal without a conversation (stage 10, part 46) is silent since it was opened.
+const SILENT_SINCE = sql`coalesce(${conversations.lastCustomerMessageAt}, ${conversations.createdAt}, ${deals.createdAt})`;
 /** The place of the stage on the way of a deal; `lost` is last. */
 const STAGE_RANK = sql`array_position(array[${sql.raw(
   DEAL_ALL_STAGES.map((stage) => `'${stage}'`).join(', '),
@@ -177,6 +178,8 @@ const SUMMARY = {
   amount: deals.amount,
   currency: deals.currency,
   paymentDueOn: deals.paymentDueOn,
+  adults: deals.adults,
+  childrenAges: deals.childrenAges,
   lostReason: deals.lostReason,
   assignedId: managers.id,
   assignedName: managers.name,
@@ -190,7 +193,7 @@ function summariesOf(db: Db, where: SQL | undefined, sort: SortOf, limit: number
   return db
     .select({ ...SUMMARY, cursorValue: sort.cursorText })
     .from(deals)
-    .innerJoin(conversations, eq(conversations.id, deals.conversationId))
+    .leftJoin(conversations, eq(conversations.id, deals.conversationId))
     .innerJoin(customers, eq(customers.id, deals.customerId))
     .leftJoin(managers, eq(managers.id, deals.assignedManagerId))
     .where(where)
@@ -218,7 +221,7 @@ export function dealCountsQuery(db: Db, query: DealCountsQuery, managerId: strin
   return db
     .select({ stage: deals.stage, count: sql<number>`count(*)::int` })
     .from(deals)
-    .innerJoin(conversations, eq(conversations.id, deals.conversationId))
+    .leftJoin(conversations, eq(conversations.id, deals.conversationId))
     .innerJoin(customers, eq(customers.id, deals.customerId))
     .where(whereOf(query, managerId))
     .groupBy(deals.stage);
@@ -339,6 +342,8 @@ export class DealsReader {
         amount: row.amount,
         currency: row.currency,
         paymentDueOn: row.paymentDueOn,
+        adults: row.adults,
+        childrenAges: row.childrenAges,
         lostReason: row.lostReason,
         assignedManager:
           row.assignedId === null || row.assignedName === null

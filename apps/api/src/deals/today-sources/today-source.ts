@@ -12,7 +12,7 @@ export interface TodayAudience {
 export interface TodayRow {
   readonly kind: TodayKind;
   readonly since: Date;
-  readonly conversationId: string;
+  readonly conversationId: string | null;
   readonly customerId: string;
   readonly channel: TodayItem['channel'];
   readonly dealId: string | null;

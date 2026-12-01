@@ -16,7 +16,13 @@ import {
   Title,
   useMatches,
 } from '@mantine/core';
-import { IconArchive, IconArchiveOff, IconArrowMerge, IconDots } from '@tabler/icons-react';
+import {
+  IconArchive,
+  IconArchiveOff,
+  IconArrowMerge,
+  IconBriefcase,
+  IconDots,
+} from '@tabler/icons-react';
 import { type MouseEvent, Suspense, useState } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { isApiRequestError } from '../api/client.js';
@@ -41,6 +47,11 @@ import { Page } from '../ui/page.js';
 /** The window of a merge: rarely opened, a file of its own. */
 const MergeCustomersDialog = lazySection(() =>
   import('../customers/merge-customers.js').then((module) => module.MergeCustomersDialog),
+);
+
+/** «Новая сделка» (stage 10, part 46): rarely opened, a file of its own. */
+const NewDealDialog = lazySection(() =>
+  import('../deals/new-deal-dialog.js').then((module) => module.NewDealDialog),
 );
 
 /** The card of a deal: the conversation with it is heavy, a file of its own. */
@@ -111,6 +122,7 @@ export function CustomerPage() {
   const [merging, setMerging] = useState(false);
   const [merged, setMerged] = useState(false);
   const archive = useUpdateCustomer(id);
+  const [creatingDeal, setCreatingDeal] = useState(false);
   const wide = useMatches({ base: false, lg: true });
 
   // Where the manager came from: the browser's history, when this tab has one.
@@ -230,6 +242,12 @@ export function CustomerPage() {
         erased ? undefined : (
           <>
             <Button
+              leftSection={<IconBriefcase size={16} aria-hidden />}
+              onClick={() => setCreatingDeal(true)}
+            >
+              {t('newDeal.open')}
+            </Button>
+            <Button
               variant="default"
               leftSection={
                 card.archivedAt === null ? (
@@ -284,6 +302,25 @@ export function CustomerPage() {
           {profile}
           {sections}
         </Stack>
+      )}
+      {creatingDeal && (
+        <Suspense fallback={null}>
+          <NewDealDialog
+            opened
+            onClose={() => setCreatingDeal(false)}
+            customer={{
+              id: card.customer.id,
+              title: customerTitle(card.customer, common),
+              openDealId: card.deals.find((deal) => deal.closedAt === null)?.id ?? null,
+            }}
+            onOpened={(dealId) => {
+              setCreatingDeal(false);
+              const next = new URLSearchParams(params);
+              next.set('deal', dealId);
+              setParams(next, { replace: true });
+            }}
+          />
+        </Suspense>
       )}
       {drawerWanted && (
         <Suspense fallback={null}>

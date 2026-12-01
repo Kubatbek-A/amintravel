@@ -67,9 +67,11 @@ function TodayRow({
             {t(`stages.${item.stage}`)}
           </Badge>
         )}
-        <Text size="sm" c="dimmed">
-          {common(`conversations.channels.${item.channel}`)}
-        </Text>
+        {item.channel !== null && (
+          <Text size="sm" c="dimmed">
+            {common(`conversations.channels.${item.channel}`)}
+          </Text>
+        )}
         <Text size="sm">{item.assignedManager?.name ?? t('nobody')}</Text>
       </Group>
     </Group>

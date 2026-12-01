@@ -49,9 +49,10 @@ export const TodayItemSchema = z.object({
   since: Iso,
   /** The deal of the customer; null when the job has not read the conversation yet. */
   dealId: z.uuid().nullable(),
-  conversationId: z.uuid(),
+  /** The conversation; null for a deal of a customer who has not written (stage 10, part 46). */
+  conversationId: z.uuid().nullable(),
   customer: DealCustomerSchema,
-  channel: z.enum(CONVERSATION_CHANNELS),
+  channel: z.enum(CONVERSATION_CHANNELS).nullable(),
   /** The stage of the deal; null when there is no deal yet. */
   stage: z.enum(DEAL_ALL_STAGES).nullable(),
   assignedManager: z.object({ id: z.uuid(), name: z.string() }).nullable(),

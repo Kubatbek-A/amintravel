@@ -150,11 +150,16 @@ export function DealsTable({
       key: 'channel',
       header: t('columns.channel'),
       from: 1200,
-      cell: (deal) => (
-        <Anchor component={Link} to={`/conversations/${deal.conversationId}`} size="sm">
-          {common(`conversations.channels.${deal.channel}`)}
-        </Anchor>
-      ),
+      cell: (deal) =>
+        deal.conversationId === null || deal.channel === null ? (
+          <Text size="sm" c="dimmed">
+            {t('noConversation')}
+          </Text>
+        ) : (
+          <Anchor component={Link} to={`/conversations/${deal.conversationId}`} size="sm">
+            {common(`conversations.channels.${deal.channel}`)}
+          </Anchor>
+        ),
     },
     {
       key: 'idle',

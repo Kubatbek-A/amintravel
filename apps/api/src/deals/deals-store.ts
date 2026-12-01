@@ -1,12 +1,13 @@
-import type { DealLose, DealNoteView, DealStage, DealUpdate } from '@amin/contracts';
+import type { DealCreate, DealLose, DealNoteView, DealStage, DealUpdate } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { ConversationsDataError, withoutCustomerData } from '../conversations/data-error.js';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
 import { PgErrorCode } from '../db/errors.js';
 import {
+  conversations,
   customerNotes,
   DEAL_IS_OPEN,
   dealEvents,
@@ -34,7 +35,15 @@ import {
 } from './deal-links.js';
 
 export type DealCreateOutcome =
-  { id: string } | 'conversation_missing' | 'customer_erased' | 'open_exists';
+  | { id: string }
+  | 'conversation_missing'
+  | 'customer_missing'
+  | 'customer_erased'
+  | 'open_exists'
+  | 'manager_unknown';
+
+/** What a deal for a customer is opened with (`POST /deals` with `customerId`). */
+export type DealForCustomer = Extract<DealCreate, { customerId: string }>;
 
 export type DealChangeOutcome =
   | 'changed'
@@ -126,6 +135,104 @@ export class DealsStore {
     return { id: made.id };
   }
 
+  /**
+   * A deal by hand for a customer (stage 10, part 46; task 3, item 5): one who phoned or came in,
+   * written or not. On the conversation the customer wrote to last, or on none — `deal.sweep` gives
+   * it the conversation when the customer writes. The manager given (the one asking otherwise)
+   * holds it; a stage given is the manager's (the job leaves it alone), `new_contact` stays the
+   * job's to raise from the facts after this moment. The place, the dates and the sum given are the
+   * manager's too (`details_by_manager`). The customer is locked `FOR KEY SHARE`, as everywhere: an
+   * erasure is waited for and refused after; the unique index of the open deals makes a rival one
+   * `open_exists`.
+   */
+  async createForCustomer(input: DealForCustomer, managerId: string): Promise<DealCreateOutcome> {
+    const made = await withoutCustomerData('open a deal', () =>
+      withTransaction(this.pool, async (tx) => {
+        const customer = await lockCustomer(tx, input.customerId);
+        if (customer === undefined) return 'customer_missing' as const;
+        if (customer.erasedAt !== null) return 'customer_erased' as const;
+        const holder = input.assignedManagerId === undefined ? managerId : input.assignedManagerId;
+        if (holder !== null && !(await this.#isActive(tx, holder))) {
+          return 'manager_unknown' as const;
+        }
+        const [conversation] = await tx
+          .select({ id: conversations.id, channel: conversations.channel })
+          .from(conversations)
+          .where(eq(conversations.customerId, input.customerId))
+          .orderBy(
+            sql`${conversations.lastCustomerMessageAt} desc nulls last`,
+            asc(conversations.id),
+          )
+          .limit(1);
+        const [previous] = await tx
+          .select({ id: deals.id })
+          .from(deals)
+          .where(eq(deals.customerId, input.customerId))
+          .orderBy(sql`${deals.closedAt} desc nulls last`)
+          .limit(1);
+        const at = new Date();
+        const stage = input.stage ?? openedStage;
+        const details =
+          input.destination !== undefined ||
+          input.tripFrom !== undefined ||
+          input.tripTo !== undefined ||
+          input.amount !== undefined;
+        const [created] = await tx
+          .insert(deals)
+          .values({
+            customerId: input.customerId,
+            conversationId: conversation?.id ?? null,
+            previousDealId: previous?.id ?? null,
+            stage,
+            stageSource: stage === openedStage ? 'auto' : 'manager',
+            stageChangedAt: at,
+            factsSince: at,
+            assignedManagerId: holder,
+            destination: input.destination ?? null,
+            tripFrom: input.tripFrom ?? null,
+            tripTo: input.tripTo ?? null,
+            adults: input.adults ?? null,
+            childrenAges: input.childrenAges ?? null,
+            amount: input.amount ?? null,
+            currency: input.currency ?? null,
+            paymentDueOn: input.paymentDueOn ?? null,
+            detailsByManager: details,
+            touchedAt: at,
+            createdAt: at,
+          })
+          .onConflictDoNothing()
+          .returning({ id: deals.id });
+        if (created === undefined) return 'open_exists' as const;
+        await tx.insert(dealEvents).values([
+          {
+            dealId: created.id,
+            at,
+            kind: 'created',
+            actor: 'manager',
+            managerId,
+            toStage: stage,
+            comment: input.comment ?? null,
+          },
+          ...(holder !== null && holder !== managerId
+            ? [
+                {
+                  dealId: created.id,
+                  at,
+                  kind: 'assigned' as const,
+                  actor: 'manager' as const,
+                  managerId: holder,
+                },
+              ]
+            : []),
+        ]);
+        return { id: created.id, channel: conversation?.channel ?? null };
+      }),
+    );
+    if (typeof made === 'string') return made;
+    if (made.channel === 'instagram') await noteInstagramSource(this.db, input.customerId);
+    return { id: made.id };
+  }
+
   /** A change (`PATCH /deals/:id`): what differs is written, in one row of history per kind. */
   async update(id: string, managerId: string, change: DealUpdate): Promise<DealChangeOutcome> {
     return withoutCustomerData('change a deal', () =>
@@ -192,7 +299,17 @@ export class DealsStore {
           change.paymentDueOn !== undefined && change.paymentDueOn !== deal.paymentDueOn;
         if (change.paymentDueOn !== undefined && paymentDue)
           values.paymentDueOn = change.paymentDueOn;
-        if (Object.keys(details).length > 0 || paymentDue) events.push(event({ kind: 'details' }));
+        // Who travels (stage 10, part 46): the manager's alone, the job never writes it.
+        const sameAges = (a: readonly number[] | null, b: readonly number[] | null) =>
+          (a ?? []).join(',') === (b ?? []).join(',') && (a === null) === (b === null);
+        const adults = change.adults !== undefined && change.adults !== deal.adults;
+        const ages =
+          change.childrenAges !== undefined && !sameAges(change.childrenAges, deal.childrenAges);
+        if (adults) values.adults = change.adults;
+        if (ages) values.childrenAges = change.childrenAges;
+        if (Object.keys(details).length > 0 || paymentDue || adults || ages) {
+          events.push(event({ kind: 'details' }));
+        }
 
         const holder = values.assignedManagerId;
         if (stage !== undefined || typeof holder === 'string') {

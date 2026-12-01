@@ -394,50 +394,73 @@ describe('the card of a deal, changing it', () => {
     expect(screen.queryByRole('dialog', { name: 'Снять ответственного?' })).not.toBeInTheDocument();
   });
 
-  it('saves only the trip fields that changed', async () => {
+  it('saves a field of the trip at once, in place', async () => {
     const { api, panel, user } = await opened(dealCard(), undefined, 'details');
-    const field = await within(panel).findByRole('textbox', { name: 'Куда' });
+    await user.click(await within(panel).findByRole('button', { name: 'Изменить: Куда' }));
+    const field = within(panel).getByRole('textbox', { name: 'Куда' });
     await user.clear(field);
-    await user.type(field, 'Египет');
-
-    await user.click(within(panel).getByRole('button', { name: 'Сохранить' }));
+    await user.type(field, 'Египет{Enter}');
 
     await waitFor(() => expect(calls(api, PATCH)).toHaveLength(1));
     expect(calls(api, PATCH)[0]?.body).toEqual({ destination: 'Египет' });
+    expect(within(panel).queryByRole('button', { name: 'Сохранить' })).not.toBeInTheDocument();
   });
 
-  it('saves what was typed and leaves alone what a colleague changed meanwhile', async () => {
+  it('shows what a colleague changed meanwhile in the fields of the trip', async () => {
     vi.stubGlobal('WebSocket', FakeSocket);
-    const { api, panel, user } = await opened(dealCard(), undefined, 'details');
-    await user.type(await within(panel).findByRole('textbox', { name: 'Куда' }), 'Анталья');
+    const { api, panel } = await opened(dealCard(), undefined, 'details');
+    await within(panel).findByRole('button', { name: 'Изменить: Куда' });
     await waitFor(() => expect(FakeSocket.last).toBeDefined());
     FakeSocket.last?.open();
     api.on('GET', `/deals/${DEAL}`, {
       status: 200,
-      body: dealCard({ stage: 'discovery', amount: 500 }),
+      body: dealCard({ destination: 'Египет', amount: 500 }),
     });
 
     FakeSocket.last?.deliver({ type: 'deal.updated', dealId: DEAL, customerId: customer().id });
-    await waitFor(() =>
-      expect(within(panel).getByRole('combobox', { name: 'Стадия' })).toHaveValue('discovery'),
-    );
-    expect(within(panel).getByRole('textbox', { name: 'Сумма' })).toHaveValue('500');
-    await user.click(within(panel).getByRole('button', { name: 'Сохранить' }));
 
-    await waitFor(() => expect(calls(api, PATCH)).toHaveLength(1));
-    const body = calls(api, PATCH)[0]?.body;
-    expect(body).toHaveProperty('destination', expect.stringContaining('Анталья'));
-    expect(body).not.toHaveProperty('amount');
-    expect(body).not.toHaveProperty('currency');
+    await waitFor(() =>
+      expect(within(panel).getByRole('button', { name: 'Изменить: Куда' })).toHaveTextContent(
+        'Египет',
+      ),
+    );
+    expect(within(panel).getByRole('button', { name: 'Изменить: Сумма' })).toHaveTextContent('500');
+    expect(calls(api, PATCH)).toHaveLength(0);
   });
 
-  it('refuses a sum without its currency before asking the server', async () => {
+  it('saves a sum with its currency, the deal’s own when none is typed', async () => {
+    const { api, panel, user } = await opened(dealCard({ currency: 'EUR' }), undefined, 'details');
+    await user.click(await within(panel).findByRole('button', { name: 'Изменить: Сумма' }));
+    const field = within(panel).getByRole('textbox', { name: 'Сумма' });
+    await user.clear(field);
+    await user.type(field, '1 500,50{Enter}');
+
+    await waitFor(() => expect(calls(api, PATCH)).toHaveLength(1));
+    expect(calls(api, PATCH)[0]?.body).toEqual({ amount: 1500.5, currency: 'EUR' });
+  });
+
+  it('saves who travels', async () => {
     const { api, panel, user } = await opened(dealCard(), undefined, 'details');
-    await user.clear(await within(panel).findByRole('textbox', { name: 'Валюта' }));
+    await user.click(await within(panel).findByRole('button', { name: 'Изменить: Взрослых' }));
+    await user.type(within(panel).getByRole('textbox', { name: 'Взрослых' }), '2{Enter}');
+    await waitFor(() => expect(calls(api, PATCH)).toHaveLength(1));
+    await user.click(await within(panel).findByRole('button', { name: 'Изменить: Дети, возраст' }));
+    await user.type(within(panel).getByRole('textbox', { name: 'Дети, возраст' }), '5, 9{Enter}');
+    await waitFor(() => expect(calls(api, PATCH)).toHaveLength(2));
+    expect(calls(api, PATCH).map((call) => call.body)).toEqual([
+      { adults: 2 },
+      { childrenAges: [5, 9] },
+    ]);
+  });
 
-    await user.click(within(panel).getByRole('button', { name: 'Сохранить' }));
+  it('refuses a sum that is not one under its field, before asking the server', async () => {
+    const { api, panel, user } = await opened(dealCard(), undefined, 'details');
+    await user.click(await within(panel).findByRole('button', { name: 'Изменить: Сумма' }));
+    const field = within(panel).getByRole('textbox', { name: 'Сумма' });
+    await user.clear(field);
+    await user.type(field, 'много{Enter}');
 
-    expect(await within(panel).findByText(/заполняются вместе/)).toBeInTheDocument();
+    expect(await within(panel).findByText(/Сумма числом/)).toBeInTheDocument();
     expect(calls(api, PATCH)).toHaveLength(0);
   });
 
@@ -461,8 +484,8 @@ describe('the card of a deal, changing it', () => {
       }),
     ).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('textbox', { name: /Комментарий/ })).not.toBeInTheDocument();
-    expect(within(panel).queryByRole('button', { name: 'Сохранить' })).not.toBeInTheDocument();
-    expect(within(panel).getByRole('textbox', { name: 'Куда' })).toBeDisabled();
+    expect(within(panel).queryByRole('button', { name: 'Изменить: Куда' })).not.toBeInTheDocument();
+    expect(within(panel).getByText('Турция')).toBeInTheDocument();
   });
 
   it('offers no way back for an erased customer', async () => {

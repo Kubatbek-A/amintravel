@@ -931,6 +931,9 @@ export const CUSTOMER_SOURCE_NOTE_MAX = 200;
  * dots and underscores Instagram allows, at most 30 (`InstagramUsernameSchema` of @amin/contracts).
  */
 const INSTAGRAM_USERNAME_SQL = sql.raw(`'^[a-z0-9._]{1,30}$'`);
+/** Who travels (stage 10, part 46): `TOURISTS_ADULTS_MAX`, `TOURISTS_CHILDREN_MAX` of @amin/contracts. */
+export const TOURISTS_ADULTS_MAX = 20;
+export const TOURISTS_CHILDREN_MAX = 10;
 /** The longest e-mail, city of a customer (stage 10, part 46; CUSTOMER_EMAIL_MAX, CUSTOMER_CITY_MAX). */
 export const CUSTOMER_EMAIL_MAX = 200;
 export const CUSTOMER_CITY_MAX = 100;
@@ -2441,10 +2444,12 @@ export const deals = pgTable(
     customerId: uuid('customer_id')
       .notNull()
       .references(() => customers.id),
-    /** The conversation the customer wrote to last. */
-    conversationId: uuid('conversation_id')
-      .notNull()
-      .references(() => conversations.id),
+    /**
+     * The conversation the customer wrote to last. Empty for a deal a manager opened for a customer
+     * who has not written (stage 10, part 46: one who phoned or came in); `deal.sweep` fills it
+     * when the customer writes.
+     */
+    conversationId: uuid('conversation_id').references(() => conversations.id),
     /** The deal before this one, of a customer who came back. */
     previousDealId: uuid('previous_deal_id').references((): AnyPgColumn => deals.id),
     stage: text('stage', { enum: DEAL_ALL_STAGES }).notNull(),
@@ -2464,6 +2469,12 @@ export const deals = pgTable(
     /** A manager edited the place, the dates or the sum: the job no longer writes them. */
     detailsByManager: boolean('details_by_manager').notNull().default(false),
     paymentDueOn: date('payment_due_on', { mode: 'string' }),
+    /**
+     * Who travels, as a manager wrote it (stage 10, part 46): the adults and the age of each child;
+     * empty — not known.
+     */
+    adults: smallint('adults'),
+    childrenAges: smallint('children_ages').array(),
     lostReason: text('lost_reason', { enum: DEAL_ALL_LOST_REASONS }),
     lostComment: text('lost_comment'),
     lostFromStage: text('lost_from_stage', { enum: DEAL_STAGES }),
@@ -2495,6 +2506,10 @@ export const deals = pgTable(
     check('deals_stage_check', sql`${t.stage} in ${sqlList(DEAL_ALL_STAGES)}`),
     check('deals_stage_source_check', sql`${t.stageSource} in ${sqlList(DEAL_STAGE_SOURCES)}`),
     check('deals_destination_check', sql`char_length(${t.destination}) between 1 and 100`),
+    check(
+      'deals_tourists_check',
+      sql`${t.adults} between 1 and ${sql.raw(String(TOURISTS_ADULTS_MAX))} and cardinality(${t.childrenAges}) <= ${sql.raw(String(TOURISTS_CHILDREN_MAX))} and 0 <= all(${t.childrenAges}) and 17 >= all(${t.childrenAges})`,
+    ),
     check(
       'deals_amount_check',
       sql`(${t.amount} is null) = (${t.currency} is null) and ${t.amount} >= 0`,

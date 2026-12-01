@@ -53,68 +53,32 @@ export function reopenStageOf(card: DealCard): DealReopen['stage'] {
 }
 
 /** The fields of the form of a trip, as typed. */
-export interface DealDetailsDraft {
-  destination: string;
-  tripFrom: string;
-  tripTo: string;
-  amount: string;
-  currency: string;
-  paymentDueOn: string;
+/**
+ * A sum as a manager types it in place (stage 10, part 46): `1 500`, `1500,50 USD`, `2400 eur`; the
+ * currency, when not typed, is the deal's own, else USD. Empty — no sum (null); anything else —
+ * undefined, refused under the field.
+ */
+export function sumOf(
+  text: string,
+  currency: string | null,
+): { amount: number; currency: string } | null | undefined {
+  const trimmed = text.trim();
+  if (trimmed === '') return null;
+  const match = /^([\d\s\u00a0]+(?:[.,]\d{1,2})?)\s*([a-zA-Z]{3})?$/.exec(trimmed);
+  if (match === null) return undefined;
+  const amount = parseDecimal(match[1]!.replace(/[\s\u00a0]/g, ''));
+  if (amount === undefined || Number.isNaN(amount)) return undefined;
+  return { amount, currency: match[2]?.toUpperCase() ?? currency ?? 'USD' };
 }
 
-export const draftOf = (card: DealCard): DealDetailsDraft => ({
-  destination: card.destination ?? '',
-  tripFrom: card.tripFrom ?? '',
-  tripTo: card.tripTo ?? '',
-  amount: card.amount === null ? '' : String(card.amount).replace('.', ','),
-  currency: card.currency ?? '',
-  paymentDueOn: card.paymentDueOn ?? '',
-});
-
-export const sameDraft = (a: DealDetailsDraft, b: DealDetailsDraft): boolean =>
-  JSON.stringify(a) === JSON.stringify(b);
-
 /**
- * The form after the deal changed under it: what the manager typed stays, every field they did not
- * touch takes the new value; otherwise a save would send the old values back.
+ * The ages of the children as typed: `5, 9` or `5 9`; empty — none (an empty list). Undefined for
+ * anything else: not a number, not a whole one, past 17.
  */
-export function rebaseDraft(
-  draft: DealDetailsDraft,
-  base: DealDetailsDraft,
-  fresh: DealDetailsDraft,
-): DealDetailsDraft {
-  const next = { ...fresh };
-  for (const field of Object.keys(fresh) as (keyof DealDetailsDraft)[]) {
-    if (draft[field] !== base[field]) next[field] = draft[field];
-  }
-  // A sum is one value with its currency: touching either keeps both as the manager has them.
-  if (draft.amount !== base.amount || draft.currency !== base.currency) {
-    next.amount = draft.amount;
-    next.currency = draft.currency;
-  }
-  return next;
-}
-
-const orNull = (text: string): string | null => (text.trim() === '' ? null : text.trim());
-
-/**
- * What the form changes, for `DealUpdateSchema` to check: only what differs from `base`, a sum
- * always with its currency. A sum that is no number stays NaN, so the schema refuses it.
- */
-export function detailsChange(
-  base: DealDetailsDraft,
-  draft: DealDetailsDraft,
-): Record<string, unknown> {
-  const change: Record<string, unknown> = {};
-  for (const field of ['destination', 'tripFrom', 'tripTo', 'paymentDueOn'] as const) {
-    if (orNull(draft[field]) !== orNull(base[field])) change[field] = orNull(draft[field]);
-  }
-  if (
-    orNull(draft.amount) !== orNull(base.amount) ||
-    orNull(draft.currency) !== orNull(base.currency)
-  ) {
-    change.amount = parseDecimal(draft.amount) ?? null;
-    change.currency = orNull(draft.currency)?.toUpperCase() ?? null;
-  }
-  return change;
+export function agesOf(text: string): number[] | undefined {
+  const parts = text.split(/[\s,;]+/).filter((part) => part !== '');
+  const ages = parts.map(Number);
+  return ages.every((age) => Number.isInteger(age) && age >= 0 && age <= 17) && ages.length <= 10
+    ? ages
+    : undefined;
 }

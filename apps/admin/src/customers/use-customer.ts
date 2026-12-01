@@ -70,8 +70,9 @@ export function useCrmTags(typed: string) {
 }
 
 /** The list of the «Клиенты» section, page by page. */
-export function useCustomers(filters: CustomerFilters) {
+export function useCustomers(filters: CustomerFilters, enabled = true) {
   return useInfiniteQuery({
+    enabled,
     queryKey: [...customerListsKey(), filters],
     queryFn: ({ pageParam, signal }) => listCustomers(filters, pageParam, signal),
     initialPageParam: undefined as string | undefined,

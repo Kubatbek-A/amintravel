@@ -65,7 +65,8 @@ export function fromConversations(
 
 /**
  * The cases over the open deals: the conversation of the deal gives the channel and the holder when
- * the deal has none; the customers' erased ones are out.
+ * the deal has none; a deal without a conversation (stage 10, part 46) has neither. The customers'
+ * erased ones are out.
  */
 export function dealRowsQuery(
   db: Db,
@@ -89,7 +90,7 @@ export function dealRowsQuery(
       paymentDueOn: deals.paymentDueOn,
     })
     .from(deals)
-    .innerJoin(conversations, eq(conversations.id, deals.conversationId))
+    .leftJoin(conversations, eq(conversations.id, deals.conversationId))
     .innerJoin(customers, and(eq(customers.id, deals.customerId), isNull(customers.erasedAt)))
     .where(and(condition, inAudience(audience, holder)))
     .orderBy(asc(since), asc(deals.id))

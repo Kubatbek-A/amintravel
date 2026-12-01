@@ -32,7 +32,7 @@ function oneForEachDeal(rows: readonly Ranked[]): Ranked[] {
   );
   const kept = new Map<string, Ranked>();
   for (const row of senior) {
-    const key = row.dealId ?? row.conversationId;
+    const key = row.dealId ?? row.conversationId ?? row.customerId;
     const first = kept.get(key);
     if (first === undefined) kept.set(key, row);
     // Within one priority a case keeps the longest wait of its deal.
@@ -46,7 +46,7 @@ function oneForEachDeal(rows: readonly Ranked[]): Ranked[] {
 const inQueueOrder = (a: Ranked, b: Ranked) =>
   a.rank - b.rank ||
   a.since.getTime() - b.since.getTime() ||
-  (a.conversationId < b.conversationId ? -1 : 1);
+  ((a.conversationId ?? a.dealId ?? '') < (b.conversationId ?? b.dealId ?? '') ? -1 : 1);
 
 function zeroCounts(): Record<TodayKind, number> {
   return Object.fromEntries(TODAY_KINDS.map((kind) => [kind, 0])) as Record<TodayKind, number>;

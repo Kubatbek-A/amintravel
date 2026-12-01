@@ -1,4 +1,5 @@
 import {
+  type DealCreate,
   type DealAssigneesResponse,
   DealAssigneesResponseSchema,
   type DealCard,
@@ -83,4 +84,9 @@ export function createDealFilter(body: DealFilterCreate): Promise<DealFilterView
 
 export function deleteDealFilter(id: string): Promise<undefined> {
   return apiRequest(`/deal-filters/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+/** A deal by hand (stage 10, part 46): for a customer, or on a conversation. Answers with its card. */
+export function createDeal(body: DealCreate): Promise<DealCard> {
+  return apiRequest('/deals', { method: 'POST', body, schema: DealCardSchema });
 }

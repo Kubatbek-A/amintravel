@@ -1,14 +1,15 @@
-import type { DealLose, DealNoteCreate, DealReopen, DealUpdate } from '@amin/contracts';
+import type { DealCreate, DealLose, DealNoteCreate, DealReopen, DealUpdate } from '@amin/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   addDealNote,
+  createDeal,
   deleteDealNote,
   getDeal,
   loseDeal,
   reopenDeal,
   updateDeal,
 } from '../api/deals.js';
-import { dealCardKey } from './deals-keys.js';
+import { customerCardKey, customerListsKey, dealCardKey } from './deals-keys.js';
 
 export function useDeal(id: string) {
   return useQuery({
@@ -27,6 +28,22 @@ export function useUpdateDeal(id: string) {
   return useMutation({
     mutationFn: (change: DealUpdate) => updateDeal(id, change),
     onSuccess: (card) => client.setQueryData(dealCardKey(id), card),
+  });
+}
+
+/**
+ * A deal by hand (stage 10, part 46): its card is kept; the customer's card and the list of the
+ * customers read again (the list of the deals follows `deal.created`).
+ */
+export function useCreateDeal() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: DealCreate) => createDeal(body),
+    onSuccess: (card) => {
+      client.setQueryData(dealCardKey(card.id), card);
+      void client.invalidateQueries({ queryKey: customerCardKey(card.customer.id) });
+      void client.invalidateQueries({ queryKey: customerListsKey() });
+    },
   });
 }
 

@@ -36,8 +36,11 @@ import { useDeal } from './use-deal.js';
  * wrote in several.
  */
 function DealConversations({ card }: { card: DealCard }) {
-  const { common } = useDealsTranslation();
+  const { t, common } = useDealsTranslation();
   const [chosen, setChosen] = useState(card.conversationId);
+  if (card.conversationId === null) {
+    return <Text c="dimmed">{t('drawer.noConversation')}</Text>;
+  }
   if (card.conversations.length < 2) {
     return <ConversationThread compact conversationId={card.conversationId} />;
   }
@@ -173,9 +176,11 @@ function DealPanel({ id }: { id: string }) {
               <Anchor component={Link} to={`/customers/${card.customer.id}`} size="sm">
                 {t('drawer.openCustomer')}
               </Anchor>
-              <Anchor component={Link} to={`/conversations/${card.conversationId}`} size="sm">
-                {t('drawer.openConversation')}
-              </Anchor>
+              {card.conversationId !== null && (
+                <Anchor component={Link} to={`/conversations/${card.conversationId}`} size="sm">
+                  {t('drawer.openConversation')}
+                </Anchor>
+              )}
             </Group>
           )}
         </Group>

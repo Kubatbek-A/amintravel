@@ -97,7 +97,7 @@ export function stageBackToAuto(
  */
 export function latestConversation<T extends { id: string; lastCustomerMessageAt: Date | null }>(
   rows: readonly T[],
-  currentId: string,
+  currentId: string | null,
 ): T | undefined {
   const time = (row: T) => row.lastCustomerMessageAt?.getTime() ?? -Infinity;
   let best = rows.find((row) => row.id === currentId) ?? rows[0];

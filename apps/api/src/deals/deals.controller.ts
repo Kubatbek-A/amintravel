@@ -91,7 +91,10 @@ export class DealsController {
     @Body(new ZodValidationPipe(DealCreateSchema)) body: DealCreate,
     @CurrentAuth() auth: AuthContext,
   ): Promise<DealCard> {
-    const made = await this.store.create(body.conversationId, auth.manager.id);
+    const made =
+      'conversationId' in body
+        ? await this.store.create(body.conversationId, auth.manager.id)
+        : await this.store.createForCustomer(body, auth.manager.id);
     if (typeof made === 'string') throw dealRefusal(made);
     return this.#cardOf(made.id);
   }

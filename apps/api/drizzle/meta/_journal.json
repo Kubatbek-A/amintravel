@@ -596,6 +596,13 @@
       "when": 1796113000000,
       "tag": "0085_customer_profile",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1796114000000,
+      "tag": "0086_deals_by_hand",
+      "breakpoints": true
     }
   ]
 }

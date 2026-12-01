@@ -1,5 +1,5 @@
 import { Alert, Button, Group, Paper, Text } from '@mantine/core';
-import { IconX } from '@tabler/icons-react';
+import { IconPlus, IconX } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { errorMessage } from '../api/error-message.js';
@@ -16,6 +16,7 @@ import { DealFilterBar } from '../deals/deal-filter-bar.js';
 import { DealSavedFilters } from '../deals/deal-saved-filters.js';
 import { useDealsTranslation } from '../deals/deals-i18n.js';
 import { DealsTable } from '../deals/deals-table.js';
+import { NewDealDialog } from '../deals/new-deal-dialog.js';
 import { useDealCounts, useDeals } from '../deals/use-deals.js';
 import { ListState, LoadMore } from '../ui/list-state.js';
 import { Page } from '../ui/page.js';
@@ -57,6 +58,7 @@ export function DealsPage() {
     write(next, true);
   };
   const select = (id: string | null) => write(searchOf(addressOf(latest.current), id), false);
+  const [creating, setCreating] = useState(false);
 
   const rows = deals.data === undefined ? [] : uniqueDeals(deals.data.pages);
   const list = (
@@ -104,7 +106,15 @@ export function DealsPage() {
   );
 
   return (
-    <Page title={t('title')} description={t('intro')}>
+    <Page
+      title={t('title')}
+      description={t('intro')}
+      actions={
+        <Button leftSection={<IconPlus size={16} aria-hidden />} onClick={() => setCreating(true)}>
+          {t('newDeal.open')}
+        </Button>
+      }
+    >
       <Paper withBorder p="sm">
         <DealFilterBar
           address={address}
@@ -142,6 +152,14 @@ export function DealsPage() {
       </Paper>
       {list}
       <DealDrawer id={selected} onClose={() => select(null)} />
+      <NewDealDialog
+        opened={creating}
+        onClose={() => setCreating(false)}
+        onOpened={(id) => {
+          setCreating(false);
+          select(id);
+        }}
+      />
     </Page>
   );
 }
