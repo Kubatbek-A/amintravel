@@ -165,7 +165,7 @@ export function SettingsList({
                   <Text size="sm" fw={500}>
                     {name}
                   </Text>
-                  <Text size="xs" c="dimmed">
+                  <Text size="xs" c="dimmed" style={{ whiteSpace: 'pre-line' }}>
                     {settingHint(setting.key, t)}
                   </Text>
                 </Stack>

@@ -263,7 +263,7 @@ export function EditSettingDialog({
     <Modal opened onClose={onClose} title={label}>
       <form onSubmit={onSubmit} noValidate>
         <Stack>
-          <Text size="sm" c="dimmed">
+          <Text size="sm" c="dimmed" style={{ whiteSpace: 'pre-line' }}>
             {settingHint(setting.key, t)}
           </Text>
           <Text size="xs" c="dimmed">
