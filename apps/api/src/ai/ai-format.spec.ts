@@ -1,11 +1,12 @@
 import type { OfferSummary } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import {
-  availabilityNote,
+  flightSeatsNote,
   formatKgs,
   formatMoney,
   formerHotelNames,
   hotelNameForAi,
+  hotelPlacesNote,
   offerLine,
   offerView,
   placementForAi,
@@ -54,37 +55,73 @@ describe('the prices the model reads', () => {
 });
 
 describe('the words of the places and the rooms (stage 6, part 5d)', () => {
-  it('says few or no places in words, and nothing of «по запросу»', () => {
-    expect(availabilityNote(OFFER)).toBe(
-      'мест мало — если вариант нравится, стоит бронировать быстрее',
+  // Stage 10, part 47: the rooms of the hotel and the seats of each flight apart — «по этому
+  // отелю мест мало» was said of few seats on the flight there.
+  it('says the rooms of the hotel in words: there are, few, on request, none, not known', () => {
+    expect(hotelPlacesNote('yes')).toBe('есть');
+    expect(hotelPlacesNote('few')).toBe('в отеле номеров мало');
+    expect(hotelPlacesNote('request')).toBe('отель под запрос - менеджер подтвердит');
+    expect(hotelPlacesNote('no')).toBe('в отеле номеров нет - этот вариант не предлагай');
+    expect(hotelPlacesNote('unknown')).toBeNull();
+  });
+
+  it('says the seats of the flights with the flight they are of, nothing of one on request', () => {
+    const few = 'мест мало - если вариант нравится, стоит бронировать быстрее';
+    expect(flightSeatsNote('few', 'yes')).toBe(`на рейсе туда ${few}`);
+    expect(flightSeatsNote('yes', 'few')).toBe(`на рейсе обратно ${few}`);
+    expect(flightSeatsNote('few', 'few')).toBe(`на рейсах туда и обратно ${few}`);
+    expect(flightSeatsNote('few', 'request')).toBe(`на рейсе туда ${few}`);
+    expect(flightSeatsNote('yes', 'yes')).toBe('есть');
+    expect(flightSeatsNote('no', 'few')).toBe('на рейсе туда мест нет - этот вариант не предлагай');
+    expect(flightSeatsNote('yes', 'no')).toBe(
+      'на рейсе обратно мест нет - этот вариант не предлагай',
     );
-    expect(availabilityNote({ ...OFFER, hotelAvailability: 'no' })).toBe(
-      'мест нет — этот вариант не предлагай',
+    expect(flightSeatsNote('no', 'no')).toBe(
+      'на рейсах туда и обратно мест нет - этот вариант не предлагай',
     );
-    for (const flag of ['yes', 'unknown'] as const) {
-      expect(
-        availabilityNote({
-          ...OFFER,
-          hotelAvailability: flag,
-          flightThere: flag,
-          flightBack: flag,
-        }),
-      ).toBeNull();
+    for (const [there, back] of [
+      ['yes', 'request'],
+      ['request', 'request'],
+      ['unknown', 'yes'],
+      ['unknown', 'unknown'],
+    ] as const) {
+      expect(flightSeatsNote(there, back)).toBeNull();
     }
-    // Stage 10, part 17: the hotel on request is said apart from the seats of the flights.
-    const onRequest = { ...OFFER, hotelAvailability: 'request' as const };
-    expect(availabilityNote({ ...onRequest, flightThere: 'yes', flightBack: 'yes' })).toBe(
+  });
+
+  it('tells the model the hotel and the flights apart, in every combination of the task', () => {
+    const view = (
+      flags: Pick<OfferSummary, 'hotelAvailability' | 'flightThere' | 'flightBack'>,
+    ) => {
+      const { hotel_places, flight_seats } = offerView({ ...OFFER, ...flags }, 1);
+      return [hotel_places, flight_seats];
+    };
+    // Few rooms in the hotel; few seats there; few seats back; on request and few seats; all
+    // there; none somewhere.
+    expect(view({ hotelAvailability: 'few', flightThere: 'yes', flightBack: 'yes' })).toEqual([
+      'в отеле номеров мало',
+      'есть',
+    ]);
+    expect(view({ hotelAvailability: 'yes', flightThere: 'few', flightBack: 'yes' })).toEqual([
+      'есть',
+      'на рейсе туда мест мало - если вариант нравится, стоит бронировать быстрее',
+    ]);
+    expect(view({ hotelAvailability: 'yes', flightThere: 'yes', flightBack: 'few' })).toEqual([
+      'есть',
+      'на рейсе обратно мест мало - если вариант нравится, стоит бронировать быстрее',
+    ]);
+    expect(view({ hotelAvailability: 'request', flightThere: 'few', flightBack: 'yes' })).toEqual([
       'отель под запрос - менеджер подтвердит',
-    );
-    expect(availabilityNote({ ...onRequest, flightThere: 'request', flightBack: 'request' })).toBe(
-      'отель под запрос - менеджер подтвердит',
-    );
-    expect(availabilityNote({ ...onRequest, flightThere: 'few', flightBack: 'yes' })).toBe(
-      'мест мало — если вариант нравится, стоит бронировать быстрее; отель под запрос - менеджер подтвердит',
-    );
-    expect(availabilityNote({ ...onRequest, flightThere: 'no', flightBack: 'yes' })).toBe(
-      'мест нет — этот вариант не предлагай',
-    );
+      'на рейсе туда мест мало - если вариант нравится, стоит бронировать быстрее',
+    ]);
+    expect(view({ hotelAvailability: 'yes', flightThere: 'yes', flightBack: 'yes' })).toEqual([
+      'есть',
+      'есть',
+    ]);
+    expect(view({ hotelAvailability: 'no', flightThere: 'yes', flightBack: 'no' })).toEqual([
+      'в отеле номеров нет - этот вариант не предлагай',
+      'на рейсе обратно мест нет - этот вариант не предлагай',
+    ]);
   });
 
   it('writes a room of capitals word by word in normal case, keeps the codes, and leaves the rest alone (stage 6, part 5g)', () => {
@@ -158,9 +195,14 @@ describe('offerView', () => {
       children_ages: [5],
       price: '1 235 USD',
       price_kgs: '≈ 108 019 сом',
-      availability: 'мест мало — если вариант нравится, стоит бронировать быстрее',
+      // Stage 10, part 47: the hotel and the flights apart; the flight back on request — nothing.
+      hotel_places: 'в отеле номеров мало',
+      flight_seats: null,
       placement: null,
     });
+    // The kind of the flight, when told (stage 10, part 47).
+    expect(offerView(OFFER, 3, null, 'charter')).toMatchObject({ flight_kind: 'charter' });
+    expect(view).not.toHaveProperty('flight_kind');
     // No link of the hotel, none of the tour (stage 6, part 5g): the customer's list carries the
     // hotel's, get_offer_details the one link of the hotel asked about.
     const linked = offerView(

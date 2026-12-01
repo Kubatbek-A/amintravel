@@ -217,6 +217,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // Stage 10, part 39 (task 3): high_guest_score without a figure, no photos told unasked, +197.
     // Stage 10, part 41: the rule of the extras — the total, the optional ones, the dinner, +1065.
     // Stage 10, part 42: the data before the first search, the rooms, the photos, room only, child_bed, +728.
+    // Stage 10, part 47: hotel_places and flight_seats for availability, flight_kind, excursions, +78.
+    // Stage 10, part 47 (the review): «есть» only to a question of the places, +46.
     expect(now).toBeLessThanOrEqual(
       AI_RULES_BEFORE * 1.05 +
         242 +
@@ -235,7 +237,9 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
         411 +
         197 +
         1065 +
-        728,
+        728 +
+        78 +
+        46,
     );
   });
 

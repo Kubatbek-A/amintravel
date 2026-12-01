@@ -29,6 +29,9 @@ END AS "content"
 FROM "prompts"
 WHERE "key" = 'system.sales' AND "active"
   AND position($prompt$- Клиент просит чартер («чартерным рейсом», «чартером») - сразу новый search_tours с теми же условиями и charter_only: true; называет авиакомпанию («эйр астана», «Air Astana», «скат») - новый search_tours с airline латиницей, как в названиях туров. Не отвечай по прежнему списку.$prompt$ IN "content") = 0;--> statement-breakpoint
+-- Never over a prompt's 20 000 characters (stage 10, part 47: run again over the text of 0089, whose
+-- line this one looks for is changed, the lines would be added once more) - as 0061 and 0081-0089.
+DELETE FROM "prompts_0072" WHERE char_length("content") > 20000;--> statement-breakpoint
 UPDATE "prompts" SET "active" = false
 WHERE "key" = 'system.sales' AND "active" AND EXISTS (SELECT 1 FROM "prompts_0072");--> statement-breakpoint
 INSERT INTO "prompts" ("key", "version", "content", "active")

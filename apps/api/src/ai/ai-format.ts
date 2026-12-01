@@ -1,4 +1,5 @@
 import type { OfferSummary } from '@amin/contracts';
+import type { FlightKind } from '../search/flight-kind.js';
 import { childBedOf, OWN_BED_FROM_AGE } from '../search/suitable-variant.js';
 import { offerLabel } from './conversation-offers.js';
 
@@ -51,22 +52,54 @@ export function formatKgs(priceKgs: number | null): string | null {
 /** The hotel of an offer is on request (stage 10, part 17): what the model and the list say. */
 export const HOTEL_ON_REQUEST = 'отель под запрос - менеджер подтвердит';
 
+/** What the model is told of few seats on a flight, after the flight (flightSeatsNote). */
+export const SEATS_FEW = 'мест мало - если вариант нравится, стоит бронировать быстрее';
+
 /**
- * What the model may tell of the places of an offer, in words (stage 6, part 5d): the supplier's
- * flags («наличие по запросу») are not for a customer. `few` of the hotel or a flight — few places;
- * `no` — none; `yes`, `unknown` and a flight on request — nothing to say (a manager checks at the
- * booking). The hotel on request (stage 10, part 17: the agency's task 8) — said apart from the
- * seats of the flights: HOTEL_ON_REQUEST.
+ * The rooms of the hotel of an offer in words for the model (stage 6, part 5d: the supplier's
+ * flags are not for a customer; stage 10, part 47 — the dialogue of 01.12.2026: «по этому отелю
+ * мест мало» was said of few seats on the flight there, the one line `availability` had the hotel
+ * and both flights): `yes` — «есть» (the model says it when asked), few, on request
+ * (HOTEL_ON_REQUEST, stage 10, part 17: a part of the stay on request is the whole — hotelAvailabilityOf),
+ * none; null — not known.
  */
-export function availabilityNote(offer: OfferSummary): string | null {
-  const flags = [offer.hotelAvailability, offer.flightThere, offer.flightBack];
-  if (flags.includes('no')) return 'мест нет — этот вариант не предлагай';
-  const said: string[] = [];
-  if (flags.includes('few')) {
-    said.push('мест мало — если вариант нравится, стоит бронировать быстрее');
+export function hotelPlacesNote(hotel: OfferSummary['hotelAvailability']): string | null {
+  switch (hotel) {
+    case 'yes':
+      return 'есть';
+    case 'few':
+      return 'в отеле номеров мало';
+    case 'request':
+      return HOTEL_ON_REQUEST;
+    case 'no':
+      return 'в отеле номеров нет - этот вариант не предлагай';
+    default:
+      return null;
   }
-  if (offer.hotelAvailability === 'request') said.push(HOTEL_ON_REQUEST);
-  return said.length === 0 ? null : said.join('; ');
+}
+
+/**
+ * The seats of the flights of an offer in words for the model (stage 10, part 47), with the flight
+ * they are of: none on one — «на рейсе обратно мест нет - …»; few — «на рейсе туда мест мало - …»
+ * (both — «на рейсах туда и обратно»); seats on both — «есть»; a flight on request or not known says
+ * nothing (a manager checks at the booking), as before.
+ */
+export function flightSeatsNote(
+  there: OfferSummary['flightThere'],
+  back: OfferSummary['flightBack'],
+): string | null {
+  const on = (flag: OfferSummary['flightThere']): string | null => {
+    const legs = [there === flag ? 'туда' : null, back === flag ? 'обратно' : null].filter(
+      (leg) => leg !== null,
+    );
+    if (legs.length === 0) return null;
+    return legs.length === 2 ? 'на рейсах туда и обратно' : `на рейсе ${legs[0]!}`;
+  };
+  const none = on('no');
+  if (none !== null) return `${none} мест нет - этот вариант не предлагай`;
+  const few = on('few');
+  if (few !== null) return `${few} ${SEATS_FEW}`;
+  return there === 'yes' && back === 'yes' ? 'есть' : null;
 }
 
 /**
@@ -187,8 +220,12 @@ export interface OfferView {
   children_ages: number[];
   price: string;
   price_kgs: string | null;
-  /** The places, in words (availabilityNote); null — nothing to say. */
-  availability: string | null;
+  /** The rooms of the hotel, in words (hotelPlacesNote, stage 10, part 47); null — not known. */
+  hotel_places: string | null;
+  /** The seats of the flights, in words (flightSeatsNote); null — nothing to say. */
+  flight_seats: string | null;
+  /** The kind of the flight (offerFlightKind, stage 10, part 47); none — not known. */
+  flight_kind?: FlightKind;
 }
 
 /** A supplier's text on one line, at most `max` characters: what the model reads of a supplier. */
@@ -206,6 +243,7 @@ export function offerView(
   offer: OfferSummary,
   index: number,
   placement: string | null = null,
+  flightKind: FlightKind | null = null,
 ): OfferView {
   return {
     offer: offerLabel(index),
@@ -222,7 +260,9 @@ export function offerView(
     children_ages: offer.childrenAges,
     price: formatMoney(offer.price, offer.currency),
     price_kgs: formatKgs(offer.priceKgs),
-    availability: availabilityNote(offer),
+    hotel_places: hotelPlacesNote(offer.hotelAvailability),
+    flight_seats: flightSeatsNote(offer.flightThere, offer.flightBack),
+    ...(flightKind === null ? {} : { flight_kind: flightKind }),
   };
 }
 

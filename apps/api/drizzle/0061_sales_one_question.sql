@@ -22,6 +22,10 @@ SELECT "content" || E'\n\n' || $prompt$Один вопрос — один раз
 FROM "prompts"
 WHERE "key" = 'system.sales' AND "active"
   AND position($prompt$Один вопрос — один раз (дополнение к правилам выше).$prompt$ IN "content") = 0;--> statement-breakpoint
+-- Stage 10, part 47: run again over a text of after 0064 (its first line has the short hyphen since)
+-- the block would come once more; a text it would make longer than a prompt may be (20 000) is left
+-- as it is. Applied everywhere before this line; it changes only the runs again of the tests.
+DELETE FROM "prompts_0061" WHERE char_length("content") > 20000;--> statement-breakpoint
 UPDATE "prompts" SET "active" = false
 WHERE "key" = 'system.sales' AND "active" AND EXISTS (SELECT 1 FROM "prompts_0061");--> statement-breakpoint
 INSERT INTO "prompts" ("key", "version", "content", "active")

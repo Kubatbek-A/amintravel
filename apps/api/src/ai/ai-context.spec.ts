@@ -556,7 +556,11 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
     // Stage 10, part 32c: the advice names the hotel; the customer has not seen the numbers yet.
     expect(AI_RULES).not.toContain('№2 турфирма советует');
     // Stage 10, part 7: the line of the beach, and no distance made up.
-    expect(AI_RULES).toContain('block_package, beach_line, availability');
+    expect(AI_RULES).toContain(
+      'block_package, flight_kind, beach_line, hotel_places, flight_seats',
+    );
+    // Stage 10, part 47: no field `availability` any more.
+    expect(AI_RULES).not.toMatch(/\bavailability\b/u);
     expect(AI_RULES).toContain(
       'Просят ближе к морю или первую линию — советуй варианты с beach_line 1; таких нет — скажи, что отелей с отметкой первой линии в подборке нет, и предложи уточнить у менеджера; расстояний до моря не придумывай.',
     );
@@ -718,6 +722,12 @@ describe('«откуда дешевле» in the rules (stage 10, part 35b)', ()
     );
     expect(AI_RULES).toContain(
       'спрашивает, откуда дешевле, или «а из Алматы?» — не новая подборка: compare_departures (об отеле, о котором говорили, — с ним);',
+    );
+  });
+
+  it('lets «есть» of hotel_places and flight_seats be told only to a question of the places (stage 10, part 47, the review)', () => {
+    expect(AI_RULES).toContain(
+      'и только если поле не null («есть» — только на вопрос клиента о местах);',
     );
   });
 });

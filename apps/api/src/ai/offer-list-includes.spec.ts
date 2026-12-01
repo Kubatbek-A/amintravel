@@ -46,7 +46,8 @@ const base = {
 /** The block of what every variant includes, in the order of the managers' sample (part 39). */
 const KOMPAS_BLOCK = [
   'В стоимость входит:',
-  '✈️ авиаперелёт Air Astana',
+  // Stage 10, part 47: «а/к Air Astana GDS» — a scheduled flight.
+  '✈️ авиаперелёт Air Astana, регулярный рейс',
   '🏨 проживание',
   '🚗 групповой трансфер',
   '➕ страховка',
@@ -95,8 +96,11 @@ describe('what the tour of each variant includes, in the list (stage 10, part 32
     expect(lines.some((line) => line.startsWith('✅'))).toBe(false);
     expect(lines).not.toContain('В стоимость входит:');
     // The tours differ in their airline: each under its offer; the scheduled one is named by the
-    // flights read (`airlines`) only — here none.
-    expect(lines.filter((line) => line.startsWith('✈️'))).toEqual(['✈️ Air Astana']);
+    // flights read (`airlines`) only — here none. Stage 10, part 47: both scheduled — in the head.
+    expect(lines.filter((line) => line.startsWith('✈️'))).toEqual([
+      '✈️ регулярный рейс',
+      '✈️ Air Astana',
+    ]);
     // Both are scheduled («GDS», «Regular»): the times of their prices are the supplier's stand-ins.
     expect(lines.some((line) => line.startsWith('🕐'))).toBe(false);
   });
@@ -108,8 +112,8 @@ describe('what the tour of each variant includes, in the list (stage 10, part 32
       airlines: { crystal: 'Air Astana' },
     }).split('\n');
 
-    expect(lines).toContain('✈️ Air Astana');
-    expect(lines.filter((line) => line === '✈️ Air Astana')).toHaveLength(1);
+    expect(lines).toContain('✈️ Air Astana, регулярный рейс');
+    expect(lines.filter((line) => line === '✈️ Air Astana, регулярный рейс')).toHaveLength(1);
   });
 
   it('writes the same in the list of the dates of a hotel and of the variants of a hotel', () => {
@@ -134,7 +138,7 @@ describe('what the tour of each variant includes, in the list (stage 10, part 32
     const block = variants.indexOf('В стоимость входит:');
     expect(variants.slice(block, block + 4)).toEqual([
       'В стоимость входит:',
-      '✈️ авиаперелёт Air Astana',
+      '✈️ авиаперелёт Air Astana, регулярный рейс',
       '🏨 проживание',
       '🍽️ питание на базе завтрака',
     ]);
@@ -150,7 +154,7 @@ describe('what the tour of each variant includes, in the list (stage 10, part 32
     const head = same.indexOf('В стоимость входит:');
     expect(same.slice(head, head + 3)).toEqual([
       'В стоимость входит:',
-      '✈️ авиаперелёт Air Astana',
+      '✈️ авиаперелёт Air Astana, регулярный рейс',
       '🏨 проживание',
     ]);
     expect(same.at(-1)).toBe('№2 14.01 - 6 ночей - 2 400 USD');
@@ -228,7 +232,7 @@ describe('what the tour of each variant includes, in the list (stage 10, part 32
 
     expect(head.slice(block, block + 3)).toEqual([
       'В стоимость входит:',
-      '✈️ авиаперелёт Air Astana',
+      '✈️ авиаперелёт Air Astana, регулярный рейс',
       '🏨 проживание',
     ]);
     expect(list.text.split('\n').at(-1)).not.toMatch(/^✅/u);
@@ -245,7 +249,7 @@ describe('what the tour of each variant includes, in the list (stage 10, part 32
 
     expect(lines.slice(head, head + 6)).toEqual([
       'Баасына кирет:',
-      '✈️ авиабилет Air Astana',
+      '✈️ авиабилет Air Astana, регулярдуу рейс',
       '🏨 отелде жашоо',
       '🚗 топтук трансфер',
       '➕ камсыздандыруу',

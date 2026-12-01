@@ -139,7 +139,8 @@ function baggageLine(leg: FlightLeg): string | null {
  * One flight for the model: its number (without the star of the supplier), airline, both ends,
  * the baggage. The seats of the flight are not given: the monitor of the flights tells the seats
  * of the block, and a scheduled flight of a price on sale has none there (GDS Almaty — Bangkok,
- * 2026-11-17); the seats a customer is told are those of the price (`availability`).
+ * 2026-11-17); the seats a customer is told are those of the price (`flight_seats`, stage 10,
+ * part 47).
  */
 export function flightForAi(leg: FlightLeg): FlightForAi {
   return {

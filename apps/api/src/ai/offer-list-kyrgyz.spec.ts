@@ -88,7 +88,7 @@ describe('the list in Kyrgyz (stage 10, part 37b)', () => {
       [
         '28.12.2026-05.01.2027',
         'Хайнань, Алматыдан учуу',
-        '✈️ Air Astana, эконом',
+        '✈️ Air Astana, эконом, чартер',
         '🍽️ эртең мененки тамак',
         '📆 9 күн / 8 түн',
         '👫 2 чоң киши, 1 бала (7 жаш)',
@@ -200,7 +200,7 @@ describe('the list in Kyrgyz (stage 10, part 37b)', () => {
         '17.12.2026-24.12.2026',
         'Milana Beach Resort & Spa 4* (Фукуок), Бишкектен учуу',
         link,
-        '✈️ Vietjet Air',
+        '✈️ Vietjet Air, чартер',
         '🍽️ тамак - ар бир варианттын өз сабында',
         '📆 8 күн / 7 түн',
         '👫 2 чоң киши, 1 бала (4 жаш)',
@@ -257,7 +257,7 @@ describe('the list in Kyrgyz (stage 10, part 37b)', () => {
       [
         'Wyndham Dubai Marina 4* (Дубай), Бишкектен учуу',
         'https://www.booking.com/hotel/ae/wyndham-dubai-marina.html',
-        '✈️ Flydubai',
+        '✈️ Flydubai, чартер',
         '🍽️ эртең мененки тамак',
         '🛏️ Standard Room / DBL',
         '👫 2 чоң киши',
@@ -496,7 +496,7 @@ describe('the list in Kyrgyz (stage 10, part 37b)', () => {
 
     expect(list.text).toBe(
       [
-        'Пхукет, Алматыдан учуу, 2 чоң киши, 3 бала (3, 5 жана 11 жаш)\nБаасына кирет:\n✈️ авиабилет Air Astana, эконом\n🚗 топтук трансфер',
+        'Пхукет, Алматыдан учуу, 2 чоң киши, 3 бала (3, 5 жана 11 жаш)\nБаасына кирет:\n✈️ авиабилет Air Astana, эконом, чартер\n🚗 топтук трансфер',
         [
           '№1 Ramada Phuket Deevana 4★',
           '📍 Пхукет',

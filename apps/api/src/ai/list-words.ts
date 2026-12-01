@@ -1,4 +1,5 @@
 import type { OfferChoice } from '@amin/contracts';
+import type { FlightKind } from '../search/flight-kind.js';
 import { plain, supplierCase } from './ai-format.js';
 
 /*
@@ -33,6 +34,9 @@ export interface ChoiceWords {
   /** «дешевле без питания - 4 051 USD». */
   cheaper(what: string, price: string): string;
 }
+
+/** The flights of an offer with few seats (stage 10, part 47): there, back or both. */
+export type SeatLegs = 'there' | 'back' | 'both';
 
 /** The words of a list (offer-list), each a line or a piece of one. */
 /** A required extra under a price (stage 10, part 41): «новогодний ужин», its day «31.12», its price. */
@@ -113,6 +117,16 @@ export interface ListWords {
   chargesApart(parts: readonly ChargeWords[]): string;
   /** «обязательные доплаты уточнит менеджер»: not every room answered (stage 10, part 41). */
   chargesUnknown: string;
+  /** The kind of a flight in the line of the flight (stage 10, part 47): «чартер», «регулярный рейс». */
+  flightKind: Readonly<Record<FlightKind, string>>;
+  /** «✈️ на рейс туда мест осталось мало» (stage 10, part 47): few seats on the flights `legs`. */
+  seatsFew(legs: SeatLegs): string;
+  /** «🏨 в отеле номеров мало» (stage 10, part 47). */
+  hotelFew: string;
+  /** «экскурсия: Discovery Tour Phuket (5 ч)» (stage 10, part 47): the titles of excursionTitle. */
+  excursion(titles: readonly string[]): string;
+  /** The word of the hours of an excursion: «ч». */
+  hours: string;
 }
 
 const capitalize = (text: string): string =>
@@ -266,4 +280,13 @@ export const KY_LIST_WORDS: ListWords = {
   chargesApart: (parts) =>
     `бул баадан тышкары: ${parts.map((part) => chargeText(part, KY_DINNER)).join('; ')}; тур валютасындагы сумманы менеджер тактайт`,
   chargesUnknown: 'милдеттүү кошумча төлөмдөрдү менеджер тактайт',
+  // Stage 10, part 47.
+  flightKind: { charter: 'чартер', regular: 'регулярдуу рейс' },
+  seatsFew: (legs) =>
+    legs === 'both'
+      ? '✈️ барчу жана кайтчу рейстерде орун аз калды'
+      : `✈️ ${legs === 'there' ? 'барчу' : 'кайтчу'} рейсте орун аз калды`,
+  hotelFew: '🏨 отелде номер аз калды',
+  excursion: (titles) => `экскурсия: ${titles.join(', ')}`,
+  hours: 'саат',
 };
