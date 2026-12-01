@@ -1,6 +1,20 @@
+import {
+  AI_MODEL_IDS,
+  type AiEffort,
+  type AiModelId,
+  type SettingKey,
+  type SettingValue,
+} from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
+import type { SettingsService } from '../../settings/settings.service.js';
 import { EVAL_DEFAULT_BUDGET_USD } from './ai-eval.js';
-import { parseEvalArgs } from './eval-args.js';
+import { evalModelAndEffort, parseEvalArgs } from './eval-args.js';
+
+/** Settings of `ai.model` and `ai.effort` only, as the server keeps them. */
+const settingsOf = (model: AiModelId, effort: AiEffort): Pick<SettingsService, 'get'> => ({
+  get: <K extends SettingKey>(key: K): Promise<SettingValue<K>> =>
+    Promise.resolve((key === 'ai.model' ? model : effort) as SettingValue<K>),
+});
 
 describe('the arguments of ai-eval', () => {
   it('runs every dialogue on the settings’ model, within $2, when given nothing', () => {
@@ -38,6 +52,50 @@ describe('the arguments of ai-eval', () => {
         budgetUsd: 10,
         scenarios: ['ru-03-lead', 'ky-02-lead'],
       },
+    });
+  });
+
+  it('takes every model of the code, the new ones too (stage 10, part 48)', () => {
+    for (const model of AI_MODEL_IDS) {
+      expect(parseEvalArgs(['--model', model])).toMatchObject({ ok: true, args: { model } });
+    }
+    expect(AI_MODEL_IDS).toContain('gpt-6.2-sol');
+  });
+
+  it('runs on the settings’ model and effort when none is asked (stage 10, part 48)', async () => {
+    const server = settingsOf('gpt-6.2-sol', 'high');
+
+    expect(await evalModelAndEffort({ model: undefined, effort: undefined }, server)).toEqual({
+      modelId: 'gpt-6.2-sol',
+      effort: 'high',
+    });
+    // A flag is above the setting, each on its own.
+    expect(await evalModelAndEffort({ model: 'gpt-6.1-terra', effort: undefined }, server)).toEqual(
+      { modelId: 'gpt-6.1-terra', effort: 'high' },
+    );
+    expect(await evalModelAndEffort({ model: undefined, effort: 'medium' }, server)).toEqual({
+      modelId: 'gpt-6.2-sol',
+      effort: 'medium',
+    });
+    // The effort a request asks: a Sol has no `none`, Luna has.
+    expect(await evalModelAndEffort({ model: undefined, effort: 'none' }, server)).toEqual({
+      modelId: 'gpt-6.2-sol',
+      effort: 'low',
+    });
+    expect(
+      await evalModelAndEffort(
+        { model: undefined, effort: undefined },
+        settingsOf('gpt-6-luna', 'none'),
+      ),
+    ).toEqual({ modelId: 'gpt-6-luna', effort: 'none' });
+  });
+
+  it('names the model it asks: one the code no longer has is the default (stage 10, part 48)', async () => {
+    const gone = settingsOf('gpt-5-gone' as AiModelId, 'low');
+
+    expect(await evalModelAndEffort({ model: undefined, effort: undefined }, gone)).toEqual({
+      modelId: 'gpt-6-luna',
+      effort: 'low',
     });
   });
 

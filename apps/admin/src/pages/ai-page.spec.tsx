@@ -167,6 +167,19 @@ describe('the «AI» section', () => {
     const luna = within(models).getByRole('row', { name: /GPT-6 Luna/ });
     expect(within(luna).getByText('Используется')).toBeInTheDocument();
     expect(within(luna).getByText('$0,125')).toBeInTheDocument();
+    // Five models of the code (stage 10, part 48): a header and a row each, prices and efforts.
+    expect(within(models).getAllByRole('row')).toHaveLength(6);
+    const terra = within(models).getByRole('row', { name: /GPT-6\.1 Terra/ });
+    expect(within(terra).getByText('$1,25')).toBeInTheDocument();
+    expect(within(terra).getByText('none, low, medium, high, xhigh, max')).toBeInTheDocument();
+    const sol = within(models).getByRole('row', { name: /GPT-6\.2 Sol/ });
+    expect(within(sol).getByText('$2,5')).toBeInTheDocument();
+    expect(within(sol).getByText('low, medium, high, xhigh, max')).toBeInTheDocument();
+    expect(within(sol).queryByText('Используется')).not.toBeInTheDocument();
+    const astra = within(models).getByRole('row', { name: /GPT-6\.2 Astra/ });
+    expect(within(astra).getByText('$8')).toBeInTheDocument();
+    expect(within(astra).getByText('$40')).toBeInTheDocument();
+    expect(screen.getByText(/Запрос длиннее 272 тыс\. токенов входа/)).toBeInTheDocument();
     // The settings of the AI in four sections; the price of the models under «Модель и расход».
     const model = await screen.findByRole('table', { name: 'Модель и расход' });
     expect(within(model).getByRole('row', { name: /Дневной предел расхода/ })).toBeInTheDocument();

@@ -1,4 +1,13 @@
-import { AI_EFFORTS, AI_MODEL_IDS, type AiEffort, type AiModelId } from '@amin/contracts';
+import {
+  AI_EFFORTS,
+  AI_MODEL_IDS,
+  type AiEffort,
+  aiModel,
+  type AiModelId,
+  DEFAULT_AI_MODEL,
+  effortFor,
+} from '@amin/contracts';
+import type { SettingsService } from '../../settings/settings.service.js';
 import { EVAL_DEFAULT_BUDGET_USD, EVAL_MAX_BUDGET_USD } from './ai-eval.js';
 import { EVAL_SCENARIOS } from './eval-scenarios.js';
 
@@ -28,6 +37,23 @@ const failed = (message: string): ParsedEvalArgs => ({
   ok: false,
   message: `${message}\n${EVAL_USAGE}`,
 });
+
+/**
+ * The model and the effort of a run (stage 10, part 48): those of `--model` and `--effort`, each
+ * on its own; without them the settings in force, `ai.model` and `ai.effort` — the bot's own, the
+ * command has no model of its own. The effort is the one a request to the model asks (effortFor:
+ * `none` to a model without it — `low`); a model of the settings the code no longer has — the
+ * default one, and its id is the one named.
+ */
+export async function evalModelAndEffort(
+  args: Pick<EvalArgs, 'model' | 'effort'>,
+  settings: Pick<SettingsService, 'get'>,
+): Promise<{ modelId: AiModelId; effort: AiEffort }> {
+  const asked = args.model ?? (await settings.get('ai.model'));
+  const model = aiModel(asked) ?? aiModel(DEFAULT_AI_MODEL)!;
+  const effort = effortFor(model, args.effort ?? (await settings.get('ai.effort')));
+  return { modelId: model.id as AiModelId, effort };
+}
 
 /** Reads the arguments of `ai-eval`: each flag with its value; `--scenario` may come again. */
 export function parseEvalArgs(argv: readonly string[]): ParsedEvalArgs {
