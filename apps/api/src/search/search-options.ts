@@ -53,7 +53,7 @@ const isNamed = (row: NamedRow, name: string): boolean =>
   (row.latinName !== null && normalizeName(row.latinName) === name);
 
 /** A supplier's country: the pair the resorts and hotels of the country are read by. */
-interface SupplierCountry {
+export interface SupplierCountry {
   supplierId: string;
   countryId: string;
 }
@@ -109,16 +109,7 @@ export class SearchOptionsService {
   async #read(ids: string[], departure: string, country: string): Promise<SearchOptionsResponse> {
     if (ids.length === 0) return { ...nothing(), unavailable: 'no_suppliers' };
     const [departures, meals] = await Promise.all([
-      this.db
-        .select({
-          supplierId: supplierDepartures.supplierId,
-          externalId: supplierDepartures.externalId,
-          name: supplierDepartures.name,
-          latinName: supplierDepartures.latinName,
-        })
-        .from(supplierDepartures)
-        .where(and(inArray(supplierDepartures.supplierId, ids), sql`${supplierDepartures.active}`))
-        .limit(SEARCH_OPTIONS_MAX_ROWS),
+      this.#departures(ids),
       this.db
         .select({ supplierId: supplierMeals.supplierId, name: supplierMeals.name })
         .from(supplierMeals)
@@ -146,6 +137,43 @@ export class SearchOptionsService {
     options.resorts = distinctNames(resorts, ids);
     options.stars = stars;
     return options;
+  }
+
+  /**
+   * The suppliers' countries a city and a country of the form name (stage 10, part 50: the list of
+   * hotels of the form): of the suppliers the search would ask (`ids`, in their order), those with
+   * an active route from the city to the country — the suppliers the search asks for them.
+   */
+  async countriesSold(
+    departure: string,
+    country: string,
+  ): Promise<{ ids: string[]; sold: SupplierCountry[] }> {
+    const ids = (await this.suppliers.searchable()).map(({ supplier }) => supplier.id);
+    if (ids.length === 0) return { ids, sold: [] };
+    const city = normalizeName(departure);
+    const named = normalizeName(country);
+    const departures = await this.#departures(ids);
+    const routes = await this.#countriesFrom(departures.filter((row) => isNamed(row, city)));
+    return {
+      ids,
+      sold: routes
+        .filter((row) => isNamed(row, named))
+        .map((row) => ({ supplierId: row.supplierId, countryId: row.externalId })),
+    };
+  }
+
+  /** The active departure cities of these suppliers. */
+  async #departures(ids: string[]): Promise<NamedRow[]> {
+    return this.db
+      .select({
+        supplierId: supplierDepartures.supplierId,
+        externalId: supplierDepartures.externalId,
+        name: supplierDepartures.name,
+        latinName: supplierDepartures.latinName,
+      })
+      .from(supplierDepartures)
+      .where(and(inArray(supplierDepartures.supplierId, ids), sql`${supplierDepartures.active}`))
+      .limit(SEARCH_OPTIONS_MAX_ROWS);
   }
 
   /** The active countries of active routes from these departure cities. */

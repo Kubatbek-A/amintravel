@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { SearchCoreModule } from './search-core.module.js';
+import { SearchHotelList } from './search-hotel-list.js';
 import { SearchPanel } from './search-panel.js';
 import { SearchProgress } from './search-progress.js';
 import { SearchOptionsController } from './search-options.controller.js';
@@ -13,8 +14,13 @@ import { SearchController } from './search.controller.js';
 @Module({
   imports: [SearchCoreModule],
   controllers: [SearchController, SearchOptionsController],
-  // The «Поиск туров» page (stage 10, part 45): its offers, and who has answered while it runs.
-  providers: [SearchPanel, { provide: SearchProgress, useFactory: () => new SearchProgress() }],
+  // The «Поиск туров» page (stage 10, part 45): its offers, and who has answered while it runs;
+  // the list of hotels of its form (part 50).
+  providers: [
+    SearchPanel,
+    SearchHotelList,
+    { provide: SearchProgress, useFactory: () => new SearchProgress() },
+  ],
   exports: [SearchCoreModule],
 })
 export class SearchModule {}
