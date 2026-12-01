@@ -1178,6 +1178,80 @@ describe('the tool get_search_options', () => {
   });
 });
 
+describe('the country of get_search_options not sold from the city (stage 10, part 49)', () => {
+  const context = { conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12' };
+  /** The catalog: Thailand is sold from Almaty only, Hainan is a place of China, Turkey from Bishkek. */
+  const tools = (withCities = true) =>
+    new AiTools(
+      withCities
+        ? {
+            search: unused,
+            departuresTo: (country: string) =>
+              Promise.resolve(
+                country === 'Таиланд' ? ['Алматы'] : country === 'Турция' ? ['Бишкек'] : [],
+              ),
+            countriesOfPlace: (place: string) =>
+              Promise.resolve(place === 'Хайнань' ? ['Китай'] : []),
+          }
+        : { search: unused },
+      {
+        options: (query) =>
+          Promise.resolve({
+            departures: ['Алматы', 'Бишкек'],
+            countries: ['Турция'],
+            resorts: query.country === 'Турция' ? ['Кемер'] : [],
+            meals: [],
+            stars: query.country === 'Турция' ? [4, 5] : [],
+            suppliers: [],
+            unavailable: null,
+          }),
+      },
+      { number: unused, find: unused, current: unused },
+      settings,
+      { create: unused },
+      { active: unused },
+    );
+  const ask = (country: string, withCities = true) =>
+    tools(withCities).call(
+      'get_search_options',
+      JSON.stringify({ departure: null, country }),
+      context,
+    );
+
+  it('names the cities a country is sold from when the city asked sells none of it', async () => {
+    const result = await ask('Таиланд');
+
+    expect(result.error).toBeUndefined();
+    expect(result.output).toMatchObject({
+      departure: 'Бишкек',
+      country: 'Таиланд',
+      resorts: [],
+      country_not_sold_from: true,
+      sold_from: ['Алматы'],
+    });
+  });
+
+  it('names the country of a place, and tells a country no catalog has', async () => {
+    expect((await ask('Хайнань')).output).toMatchObject({ place_countries: ['Китай'] });
+    expect((await ask('Хайнань')).output).not.toHaveProperty('country_unknown');
+    expect((await ask('Атлантида')).output).toMatchObject({ country_unknown: true });
+  });
+
+  it('tells nothing more of a country sold from the city, or without the cities of the catalog', async () => {
+    const sold = await ask('Турция');
+    expect(sold.output).toMatchObject({ resorts: ['Кемер'] });
+    for (const field of [
+      'country_not_sold_from',
+      'sold_from',
+      'country_unknown',
+      'place_countries',
+    ]) {
+      expect(sold.output).not.toHaveProperty(field);
+      expect((await ask('Таиланд', false)).output).not.toHaveProperty(field);
+    }
+  });
+});
+
 describe('the directions not sold now (stage 6, part 5l)', () => {
   const context = { conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12' };
   const reason = settingDefinition('ai.stoppedDestinations').default as { reason: string };

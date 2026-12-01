@@ -38,6 +38,59 @@ export const AI_PROMPT_CACHE_KEY = 'amin-ai';
 export const AI_TEXT_VERBOSITY = 'low';
 
 /**
+ * The tools a pass never answers again from its own answers (stage 10, part 49): they do something
+ * — a lead, a handoff, a note, photos sent — or choose the list of the model.
+ */
+export const NOT_REPEATED: ReadonlySet<string> = new Set([
+  'create_lead',
+  'handoff_to_human',
+  'note_for_manager',
+  'send_hotel_photos',
+  CHOOSE_OFFERS,
+]);
+
+/** JSON of a value with the keys of every object in order: the same arguments, the same text. */
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const fields = value as Record<string, unknown>;
+    const keys = Object.keys(fields).sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${stableJson(fields[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+/**
+ * The key of a call a pass may answer again from its own answers (stage 10, part 49 — the test
+ * chat of 18.11-01.12: get_search_options twice in a row 4 times, search_tours twice 4 times): the
+ * tool and its arguments as JSON with the keys in order; undefined — a tool of NOT_REPEATED, or
+ * arguments that are not a JSON object.
+ */
+export function repeatKey(name: string, args: string): string | undefined {
+  if (NOT_REPEATED.has(name)) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(args);
+  } catch {
+    return undefined;
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+  return `${name}\n${stableJson(parsed)}`;
+}
+
+/**
+ * Whether the answer of a call may be given again in its pass: not a failure (the supplier may
+ * answer now), not a choice still to make (`choose`), not partial (a full one may come).
+ */
+function answersAgain(result: ToolCallResult): boolean {
+  return (
+    result.error === undefined &&
+    result.output['status'] !== 'choose' &&
+    result.output['partial'] !== true
+  );
+}
+
+/**
  * What a pass writes of itself: AiRunLog in the worker (`ai_runs`, `tool_calls`); the test
  * dialogues of `ai-eval` keep it in memory (stage 4, part 6).
  */
@@ -192,6 +245,8 @@ export class AiTurn {
     // The lists of the offers to send after the reply (stage 6, part 5g): every call's — two
     // destinations asked at once give two — the later of one destination only (addReplyList).
     let lists: ReplyList[] = [];
+    // The answers of the calls of the pass by repeatKey (stage 10, part 49).
+    const answers = new Map<string, Pick<ToolCallResult, 'name' | 'input' | 'output'>>();
     // One per pass: the new prices told in it (create_lead).
     const toolContext: ToolContext = {
       conversationId,
@@ -320,9 +375,20 @@ export class AiTurn {
             if (settled !== undefined) lists = addReplyList(lists, settled);
           }
           const callStarted = performance.now();
+          // The same tool with the same arguments again in the pass: its answer, the tool not
+          // called (stage 10, part 49); the list and the photos of the first call are the pass's.
+          const key = repeatKey(call.name, call.arguments);
+          const before = key === undefined ? undefined : answers.get(key);
           let result: ToolCallResult;
           try {
-            result = await this.tools.call(call.name, call.arguments, toolContext);
+            result =
+              before === undefined
+                ? await this.tools.call(call.name, call.arguments, toolContext)
+                : {
+                    name: before.name,
+                    input: before.input,
+                    output: { ...before.output, same_as_before: true },
+                  };
           } catch (error) {
             await this.runs.addToolCall({
               aiRunId: runId,
@@ -356,6 +422,14 @@ export class AiTurn {
           if (result.handoff !== undefined && handoff?.reason !== 'lead') handoff = result.handoff;
           if (result.photos !== undefined) photos = result.photos;
           if (result.list !== undefined) lists = addReplyList(lists, result.list);
+          if (before !== undefined) {
+            this.logger.info(
+              { runId, conversationId, tool: result.name, step },
+              'AI tool answered again from the pass',
+            );
+          } else if (key !== undefined && answersAgain(result)) {
+            answers.set(key, { name: result.name, input: result.input, output: result.output });
+          }
           input.push({
             type: 'function_call_output',
             call_id: call.call_id,
