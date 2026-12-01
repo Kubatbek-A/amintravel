@@ -1827,6 +1827,7 @@ export class EvalWorld {
       resorts: country === true ? [...new Set(EVAL_HOTELS.map((hotel) => hotel.resort))] : [],
       meals: [...EVAL_MEALS],
       stars: country === true ? [3, 4, 5] : [],
+      suppliers: [],
       unavailable: null,
     });
   }

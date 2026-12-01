@@ -57,6 +57,7 @@ import {
   newYearDays,
   occasionWindows,
   normalizeName,
+  panelKey,
   planRequests,
   queryHash,
   type RequestRange,
@@ -131,7 +132,14 @@ import {
   type RequiredReason,
 } from './offer-pick.js';
 import { fitsSearch, OfferStudy, offerChoiceOf, studiedVariant } from './offer-study.js';
-import { asksRoomOnly, dropRoomOnly, isRoomOnly, onlyRoomOnly } from './room-only.js';
+import {
+  asksRoomOnly,
+  dropRoomOnly,
+  fitsMealFrom,
+  isRoomOnly,
+  mealClassesFrom,
+  onlyRoomOnly,
+} from './room-only.js';
 import { SEARCH_DEADLINE, SEARCH_DEADLINE_MS } from './search-deadline.js';
 import { type RequestTally, tallyRequests } from '../suppliers/request-tally.js';
 import {
@@ -236,7 +244,27 @@ export interface SearchOptions {
    * `room_only`): the AI's search keeps them (dropsRoomOnly).
    */
   withRoomOnly?: boolean;
+  /** What the panel's page asks besides the request (stage 10, part 45: PanelAsk). */
+  panel?: PanelAsk;
 }
+
+/**
+ * What the «Поиск туров» page asks besides the request (stage 10, part 45 — the owner, 2026-12-01:
+ * «как поиск на tourvisor.ru»): `mealFrom` — the meal of this class and above («BB и лучше»: each
+ * supplier asked for its meal groups of those classes, an offer of a lower class dropped; RO below
+ * BB); `suppliers` — the codes ticked, the others not asked (none — every one); `more` — «Найти
+ * больше туров»: the later pages of each window too (PANEL_MORE_PAGES requests beyond the
+ * windows); `onSupplier` — told as each supplier answers, the page shows who has.
+ */
+export interface PanelAsk {
+  mealFrom?: MealClass;
+  suppliers?: readonly string[];
+  more?: boolean;
+  onSupplier?: (status: SearchSupplierStatus) => void;
+}
+
+/** The later pages «Найти больше туров» reads at most, beyond the windows (stage 10, part 45). */
+export const PANEL_MORE_PAGES = 24;
 
 /**
  * The AI's search leaves out the offers without a meal (stage 10, part 42: dropRoomOnly — the
@@ -326,6 +354,12 @@ interface PlanAsks {
   pagesUntil: number;
   /** The flight the customer asked for (stage 10, part 34b); none — any. */
   flight: FlightAsk | undefined;
+  /** «Найти больше туров» (stage 10, part 45): the later pages within PANEL_MORE_PAGES requests. */
+  morePages: boolean;
+  /** Told as each supplier answers (stage 10, part 45: PanelAsk.onSupplier). */
+  onSupplier: ((status: SearchSupplierStatus) => void) | undefined;
+  /** The offer kept of the page's ask (stage 10, part 45: the meal of a class and above). */
+  keep: ((record: OfferRecord) => boolean) | undefined;
 }
 /**
  * The search of tours (spec, section 6): checks the request against the catalogs, picks the
@@ -710,6 +744,8 @@ export class SearchService {
       flightKey(flight),
       // Without the offers of no meal (stage 10, part 42): a key of its own.
       dropsRoomOnly(query, options),
+      // What the panel's page asks besides the request (stage 10, part 45).
+      panelKey(options.panel),
     );
     const cacheMinutes = await this.settings.get('search.cacheMinutes');
     if (cacheMinutes > 0) {
@@ -717,8 +753,20 @@ export class SearchService {
       if (earlier) return this.#results(earlier, true, pageSize, options);
     }
 
-    const match = early ?? (await this.catalog.match(query, await this.suppliers.searchable()));
+    // The suppliers the page ticked (stage 10, part 45): the others are neither asked nor told.
+    const ticked = options.panel?.suppliers;
+    const match =
+      early ??
+      (await this.catalog.match(
+        query,
+        (await this.suppliers.searchable()).filter(
+          ({ supplier }) =>
+            ticked === undefined || ticked.length === 0 || ticked.includes(supplier.code),
+        ),
+      ));
     if (match.kind !== 'matched') return match;
+    const mealFrom = query.meals.length === 0 ? options.panel?.mealFrom : undefined;
+    if (mealFrom !== undefined) await this.#withMealFrom(match.plans, mealFrom);
     for (const plan of match.plans) {
       const ids = towns.get(plan.supplier.id);
       if (ids !== undefined) plan.resortIds = ids;
@@ -777,9 +825,12 @@ export class SearchService {
         deadline: this.#deadline(deadlineMs),
         pagesUntil: performance.now() + deadlineMs * LATER_PAGES_SHARE,
         flight,
+        morePages: options.panel?.more === true && !byDays,
+        onSupplier: options.panel?.onSupplier,
+        keep: mealFrom === undefined ? undefined : (record) => fitsMealFrom(record, mealFrom),
       };
       const outcomes = await this.#askPlans(asked, query, options, asks);
-      return { outcomes, found: this.#recordsOf(outcomes, hotelIds, query, rates) };
+      return { outcomes, found: this.#recordsOf(outcomes, hotelIds, query, rates, asks.keep) };
     };
     // One search by days at a time in the process (stage 10, part 31): the queue of a supplier
     // (8 places) is shared by every search, and the wait for a place counts into the time of a
@@ -815,7 +866,10 @@ export class SearchService {
     const meals = dropsRoomOnly(query, options)
       ? dropRoomOnly(chartered)
       : { kept: chartered, dropped: 0, only: false };
-    const { kept: offersKept, dropped: twins } = dropTwinOffers(meals.kept);
+    // The twins of the same tour at the other supplier (stage 6, part 5c) go from the AI's search;
+    // the panel's page shows the variants of every supplier side by side (stage 10, part 45).
+    const { kept: offersKept, dropped: twins } =
+      options.forAi === true ? dropTwinOffers(meals.kept) : { kept: meals.kept, dropped: 0 };
     // The pages of the hotels at Kompas, from its prices (stage 6, part 5c); nothing stops a search.
     const pagesSupplier = asked.find((plan) => plan.supplier.code === HOTEL_PAGES_SUPPLIER);
     if (pagesSupplier !== undefined) {
@@ -1133,6 +1187,19 @@ export class SearchService {
    * the hotel's breakfast — the hotel lost, or «only room only» told of it. A plan with meals asked
    * keeps them.
    */
+  /**
+   * The meal of `from` and above (stage 10, part 45: «BB и лучше»): each supplier asked for its
+   * meal groups of those classes; one with none of them is not asked (`meals`).
+   */
+  async #withMealFrom(plans: SupplierPlan[], from: MealClass): Promise<void> {
+    const ids = await this.catalog.mealIdsOfClasses(mealClassesFrom(from), plans);
+    for (const plan of plans) {
+      const own = ids.get(plan.supplier.id);
+      if (own !== undefined && own.length > 0) plan.mealIds = own;
+      else plan.skipReason ??= 'meals';
+    }
+  }
+
   async #withMealOnly(plans: SupplierPlan[]): Promise<void> {
     const ids = await this.catalog.mealIdsWithMeal(plans);
     for (const plan of plans) {
@@ -1500,7 +1567,9 @@ export class SearchService {
       return { windows: found.length > 0 ? found : [...ranges], days, charters };
     });
     const spare = {
-      left: Math.max(0, limit - own.reduce((sum, one) => sum + one.windows.length, 0)),
+      left:
+        Math.max(0, limit - own.reduce((sum, one) => sum + one.windows.length, 0)) +
+        (asks.morePages ? PANEL_MORE_PAGES : 0),
     };
     return Promise.all(
       searched.map(async (one, at) => {
@@ -1514,9 +1583,13 @@ export class SearchService {
           agencyIds?.then((ids) => ids.get(one.supplier.id)),
           agencyDates,
           asks.byDays,
-          asks.byDays ? { most: asks.concurrency, until: asks.pagesUntil } : undefined,
+          asks.byDays || asks.morePages
+            ? { most: asks.concurrency, until: asks.pagesUntil }
+            : undefined,
           own[at]!.charters,
         );
+        // The page shows who has answered while the search runs (stage 10, part 45).
+        asks.onSupplier?.(statusOf(one, outcome, offersOf(outcome)));
         const days = own[at]!.days;
         return days === undefined ? outcome : { ...outcome, calendarDays: days.length };
       }),
@@ -1532,6 +1605,7 @@ export class SearchService {
     hotelIds: ReadonlyMap<SupplierPlan, string[]>,
     query: SearchQuery,
     rates: KgsRates,
+    keep?: (record: OfferRecord) => boolean,
   ): { records: OfferRecord[]; kept: Map<string, number> } {
     const records: OfferRecord[] = [];
     const kept = new Map<string, number>();
@@ -1548,6 +1622,7 @@ export class SearchService {
           if (flight !== undefined && !detailsFit(offer.details, flight)) continue;
           const record = toOfferRecord(offer, outcome.plan.supplier.id, query, rates);
           if (!keepsOffer(offer, record, query, rates)) continue;
+          if (keep !== undefined && !keep(record)) continue;
           records.push(record);
           kept.set(outcome.plan.supplier.id, (kept.get(outcome.plan.supplier.id) ?? 0) + 1);
         }
@@ -2590,6 +2665,14 @@ export class SearchService {
     ]);
     return missingBudgetRates(budget, currencies, rates);
   }
+}
+
+/** The offers a supplier's outcome answered with, before any is dropped (stage 10, part 45). */
+function offersOf(outcome: SupplierOutcome): number {
+  return [...outcome.requests, ...outcome.agency, ...outcome.charters].reduce(
+    (sum, request) => sum + request.offers.length,
+    0,
+  );
 }
 
 /** The requests a supplier's outcome sent: its windows, their repeats, the agency's hotels. */

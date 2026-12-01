@@ -176,7 +176,12 @@ export async function configureHttpApp(
   });
 
   registerBodyParsers(app);
-  await app.register(fastifyHelmet);
+  // The photos of the hotels on the «Поиск туров» page are the suppliers' own addresses (stage 10,
+  // part 45): any `https:` image, nothing else loosened; no page is told where they are seen from
+  // (helmet's `Referrer-Policy: no-referrer`).
+  await app.register(fastifyHelmet, {
+    contentSecurityPolicy: { directives: { imgSrc: ["'self'", 'data:', 'https:'] } },
+  });
   // Parses the Cookie header into `request.cookies`; the session cookie is not signed: its
   // value is a random token that means nothing outside the sessions table.
   await app.register(fastifyCookie);

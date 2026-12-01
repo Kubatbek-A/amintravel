@@ -457,4 +457,6 @@ export const SearchErrorCode = {
   searchNotFound: 'SEARCH_NOT_FOUND',
   /** 404: no offer with this id. */
   offerNotFound: 'OFFER_NOT_FOUND',
+  /** 404: the search has no offer of this hotel, or its hotel cannot be searched now (part 45). */
+  hotelNotInSearch: 'SEARCH_HOTEL_NOT_FOUND',
 } as const;

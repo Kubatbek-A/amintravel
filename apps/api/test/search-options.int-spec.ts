@@ -103,6 +103,10 @@ describe('the lists of the search form', () => {
           resorts: ['Анталья', 'Кемер'],
           meals: ['AI', 'UAI'],
           stars: [4, 5],
+          suppliers: [
+            { code: 'kompas', name: 'Kompas' },
+            { code: 'crystalbay', name: 'Crystal Bay' },
+          ],
           unavailable: null,
         });
       }
@@ -129,6 +133,10 @@ describe('the lists of the search form', () => {
       resorts: [],
       meals: ['AI', 'UAI'],
       stars: [],
+      suppliers: [
+        { code: 'kompas', name: 'Kompas' },
+        { code: 'crystalbay', name: 'Crystal Bay' },
+      ],
       unavailable: null,
     });
   });
@@ -165,6 +173,7 @@ describe('the lists of the search form', () => {
       resorts: ['Анталья'],
       meals: ['AI'],
       stars: [4],
+      suppliers: [{ code: 'crystalbay', name: 'Crystal Bay' }],
       unavailable: null,
     });
   });
@@ -179,6 +188,7 @@ describe('the lists of the search form', () => {
       resorts: [],
       meals: [],
       stars: [],
+      suppliers: [],
       unavailable: 'no_catalog',
     });
 

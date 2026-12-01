@@ -6,13 +6,25 @@ import {
   type OfferDetails,
   type OfferHotelLinks,
   type OfferHotelResponse,
+  type PanelChargesRequest,
+  PanelChargesRequestSchema,
+  type PanelChargesResponse,
+  type PanelHotelMoreRequest,
+  PanelHotelMoreRequestSchema,
+  type PanelHotelOptionsQuery,
+  PanelHotelOptionsQuerySchema,
+  type PanelHotelOptionsResponse,
   type RecheckResponse,
+  SEARCH_PANEL_HOTEL_OPTIONS_MAX,
   SearchErrorCode,
   type SearchOffersQuery,
   SearchOffersQuerySchema,
   type SearchOffersResponse,
+  type SearchPanelRequest,
   type SearchQuery,
-  SearchQuerySchema,
+  SearchPanelRequestSchema,
+  type SearchPanelResponse,
+  type SearchProgressResponse,
   type SearchResponse,
 } from '@amin/contracts';
 import {
@@ -35,11 +47,60 @@ import { HotelLinks } from '../hotels/hotel-links.js';
 import { RequestValidationException } from '../http/request-validation.exception.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { HOTEL_DETAILS_CARD_WAIT_MS, HotelDetails } from './hotel-details.js';
+import { HotelFinder } from './hotel-finder.js';
 import { OFFER_CONTENTS_CARD_WAIT_MS, OfferContents } from './offer-contents.js';
 import { toOfferDetails, toOfferHotel } from './offer-details.js';
 import { OfferRecheck } from './offer-recheck.service.js';
+import { SearchPanel } from './search-panel.js';
+import { SearchProgress } from './search-progress.js';
 import { SearchStore } from './search-store.js';
-import { SearchQueryError, SearchService } from './search.service.js';
+import { type SearchOptions, SearchQueryError, SearchService } from './search.service.js';
+
+/**
+ * The options of a search of the page (stage 10, part 45): the meal of a class and above, the
+ * suppliers ticked, the later pages, who has answered under `progressId`; the hotels named — a
+ * search of those hotels only (each supplier asked for its own of them, as a search of one hotel).
+ */
+export function panelOptionsOf(
+  body: SearchPanelRequest,
+  progress: Pick<SearchProgress, 'tell'>,
+): Omit<SearchOptions, 'managerId'> {
+  const { hotels, mealFrom, suppliers, more, progressId: progressOf } = body;
+  return {
+    panel: {
+      ...(mealFrom === undefined ? {} : { mealFrom }),
+      ...(suppliers === undefined ? {} : { suppliers }),
+      ...(more === true ? { more } : {}),
+      ...(progressOf === undefined
+        ? {}
+        : { onSupplier: (status) => progress.tell(progressOf, status) }),
+    },
+    ...(hotels === undefined || hotels.length === 0
+      ? {}
+      : {
+          hotel: {
+            key: `panel:${[...new Set(hotels.map((hotel) => hotel.key))].sort().join(',')}`,
+            at: hotels.flatMap((hotel) => hotel.at),
+          },
+        }),
+  };
+}
+
+/** The request of a body of the page: the fields of SearchQuerySchema only. */
+function queryOf(body: SearchPanelRequest): SearchQuery {
+  return {
+    departure: body.departure,
+    country: body.country,
+    resorts: body.resorts,
+    checkIn: body.checkIn,
+    nights: body.nights,
+    adults: body.adults,
+    childrenAges: body.childrenAges,
+    meals: body.meals,
+    stars: body.stars,
+    ...(body.budget === undefined ? {} : { budget: body.budget }),
+  };
+}
 
 /** An id that is not a UUID is a malformed request (400), not a missing search or offer. */
 const IdSchema = z.uuid().transform((id) => id.toLowerCase());
@@ -61,6 +122,9 @@ export class SearchController {
     private readonly hotels: HotelDetails,
     private readonly links: HotelLinks,
     private readonly contents: OfferContents,
+    private readonly panel: SearchPanel,
+    private readonly progress: SearchProgress,
+    private readonly finder: HotelFinder,
   ) {}
 
   /**
@@ -70,15 +134,95 @@ export class SearchController {
   @Post('search')
   @HttpCode(HttpStatus.OK)
   async search(
-    @Body(new ZodValidationPipe(SearchQuerySchema)) query: SearchQuery,
+    @Body(new ZodValidationPipe(SearchPanelRequestSchema)) body: SearchPanelRequest,
     @CurrentAuth() auth: AuthContext,
   ): Promise<SearchResponse> {
     try {
-      return await this.searches.search(query, { managerId: auth.manager.id });
+      return await this.searches.search(queryOf(body), {
+        managerId: auth.manager.id,
+        ...panelOptionsOf(body, this.progress),
+      });
     } catch (error) {
       if (error instanceof SearchQueryError) throw new RequestValidationException(error.issues);
       throw error;
     }
+  }
+
+  /** Who has answered the search the page named `id` so far (stage 10, part 45). */
+  @Get('search/progress/:id')
+  progressOf(@Param('id', new ZodValidationPipe(IdSchema)) id: string): SearchProgressResponse {
+    return { suppliers: this.progress.of(id) };
+  }
+
+  /** The hotels of a country the form may name, by words of the name (stage 10, part 45). */
+  @Get('search/hotels')
+  async hotelOptions(
+    @Query(new ZodValidationPipe(PanelHotelOptionsQuerySchema)) query: PanelHotelOptionsQuery,
+  ): Promise<PanelHotelOptionsResponse> {
+    const found = await this.finder.find(
+      query.q,
+      { country: query.country },
+      SEARCH_PANEL_HOTEL_OPTIONS_MAX,
+    );
+    return {
+      hotels: found.map(({ key, name, stars, resort, at }) => ({ key, name, stars, resort, at })),
+    };
+  }
+
+  /**
+   * The offers of a search as the page shows them (stage 10, part 45): every offer with its hotel,
+   * flight and the required extras known, the hotels with what is stored of them.
+   */
+  @Get('searches/:id/panel')
+  async searchPanel(
+    @Param('id', new ZodValidationPipe(IdSchema)) id: string,
+  ): Promise<SearchPanelResponse> {
+    const found = await this.panel.panel(id);
+    if (!found) throw notFound('Search not found', SearchErrorCode.searchNotFound);
+    return found;
+  }
+
+  /**
+   * The required extras of offers of a search (stage 10, part 41), asked of their suppliers: the
+   * page asks them of the variants it shows, 20 at a time at most.
+   */
+  @Post('searches/:id/charges')
+  @HttpCode(HttpStatus.OK)
+  async charges(
+    @Param('id', new ZodValidationPipe(IdSchema)) id: string,
+    @Body(new ZodValidationPipe(PanelChargesRequestSchema)) body: PanelChargesRequest,
+  ): Promise<PanelChargesResponse> {
+    const found = await this.panel.charges(id, body.offerIds);
+    if (!found) throw notFound('Search not found', SearchErrorCode.searchNotFound);
+    return { charges: Object.fromEntries(found) };
+  }
+
+  /**
+   * «Найти больше туров» of one hotel of a search (stage 10, part 45): every variant of it, a search
+   * of that hotel at each supplier that has it, for the request of the search.
+   */
+  @Post('searches/:id/hotel-more')
+  @HttpCode(HttpStatus.OK)
+  async hotelMore(
+    @Param('id', new ZodValidationPipe(IdSchema)) id: string,
+    @Body(new ZodValidationPipe(PanelHotelMoreRequestSchema)) body: PanelHotelMoreRequest,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<SearchPanelResponse> {
+    const hotel = await this.panel.hotelRefs(id, body.hotelKey);
+    if (!hotel) throw notFound('No such hotel in the search', SearchErrorCode.hotelNotInSearch);
+    let found;
+    try {
+      found = await this.searches.search(hotel.search.query, {
+        managerId: auth.manager.id,
+        hotel: { key: body.hotelKey, at: hotel.at },
+      });
+    } catch (error) {
+      if (error instanceof SearchQueryError) throw new RequestValidationException(error.issues);
+      throw error;
+    }
+    const shown = found.kind === 'results' ? await this.panel.panel(found.searchId) : undefined;
+    if (!shown) throw notFound('The hotel cannot be searched', SearchErrorCode.hotelNotInSearch);
+    return shown;
   }
 
   /** A further page of a search's offers. */

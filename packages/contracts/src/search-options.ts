@@ -46,6 +46,11 @@ export const SearchOptionsResponseSchema = z.object({
   /** The stars (1 to 5) of the active hotels of the country; empty without a country. */
   stars: boundedList(z.int().min(1).max(5), 5),
   /**
+   * The suppliers a search asks (stage 10, part 45: the ticks of the form), by their order of the
+   * environment; empty when none can be searched.
+   */
+  suppliers: z.array(z.object({ code: z.string(), name: z.string() })),
+  /**
    * Why there is nothing to search now, whatever the form says (the reasons of the search's own
    * `unavailable` answer); null when there is.
    */

@@ -452,10 +452,12 @@ describe('the AI’s search by days, every supplier, charters first (stage 10, p
 
     crystalFake.reply('SearchTour_PRICES', (params) => pricesAnswer(params, CRYSTAL_HOTELS));
     const panel = await search(queryOn(143, 1), {}, { pageSize: 5 });
+    // Every variant, the twins of the other supplier too (stage 10, part 45: the page shows both).
     expect((await stored(panel.searchId)).map((offer) => offer.hotel)).toEqual([
       'Kompas Five',
       'Crystal Four',
       'Kompas Four',
+      'Kompas Five',
     ]);
   });
 });
