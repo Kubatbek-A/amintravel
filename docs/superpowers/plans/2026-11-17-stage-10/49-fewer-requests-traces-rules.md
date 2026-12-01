@@ -5303,4 +5303,4 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 **Задача 9.** Запросы выполнены на локальной копии без ошибок. Полный прогон (первый): typecheck, lint, format — чисто; `Test Files 2 failed | 632 passed (634)`, `Tests 2 failed | 6447 passed (6449)`: `settings-ai.spec` (подпись, исправлено `377e42b7`) и известный нестабильный `samo-prices.spec › a large answer` (не чинится; отдельно оба проходят: 76 из 76). `pnpm build` — exit 0.
 
-**Полный прогон после исправления подписи** (`377e42b7`): `pnpm check` — typecheck, lint, format чисто; `Test Files  634 passed (634)`, `Tests  6449 passed (6449)`; build в нём — `check-no-eval: 50 chunks load without new Function()`, exit 0. `pnpm build` (отдельно, после первого прогона) — exit 0. Новых тестов 45 (6404 → 6449 после частей 47–48 в `main`).
+**Полный прогон после исправления подписи** (`377e42b7`): `pnpm check` — typecheck, lint, format чисто; `Test Files  634 passed (634)`, `Tests  6449 passed (6449)`; build в нём — `check-no-eval: 50 chunks load without new Function()`, exit 0. `pnpm build` (отдельно, после первого прогона) — exit 0.
