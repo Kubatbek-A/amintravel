@@ -23,9 +23,11 @@ import {
   IconBriefcase,
   IconDots,
   IconFileText,
+  IconMessages,
+  IconSearch,
 } from '@tabler/icons-react';
 import { type MouseEvent, Suspense, useState } from 'react';
-import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { isApiRequestError } from '../api/client.js';
 import { useCurrentManager } from '../auth/session.js';
 import { errorMessage } from '../api/error-message.js';
@@ -172,6 +174,8 @@ export function CustomerPage() {
     return <Navigate replace to={`/customers/${card.customer.id}`} />;
   }
   const erased = card.customer.erasedAt !== null;
+  // The conversation the customer wrote to last: the card lists them so, newest first.
+  const latestChat = card.conversations[0];
   const chooseTab = (value: string | null) => {
     const next = new URLSearchParams(params);
     if (value === null || value === 'conversations') next.delete('ctab');
@@ -249,19 +253,6 @@ export function CustomerPage() {
         erased ? undefined : (
           <>
             <Button
-              leftSection={<IconBriefcase size={16} aria-hidden />}
-              onClick={() => setCreatingDeal(true)}
-            >
-              {t('newDeal.open')}
-            </Button>
-            <Button
-              variant="default"
-              leftSection={<IconFileText size={16} aria-hidden />}
-              onClick={() => setCreatingLead(true)}
-            >
-              {common('leads.create.open')}
-            </Button>
-            <Button
               variant="default"
               leftSection={
                 card.archivedAt === null ? (
@@ -297,6 +288,42 @@ export function CustomerPage() {
       }
     >
       {merged && <Alert color="green">{t('customer.merge.done')}</Alert>}
+      {!erased && (
+        <Group gap="xs" wrap="wrap" role="group" aria-label={t('customer.actions.title')}>
+          {latestChat !== undefined && (
+            <Button
+              component={Link}
+              to={`/conversations/${latestChat.id}`}
+              variant="light"
+              leftSection={<IconMessages size={16} aria-hidden />}
+            >
+              {t('customer.actions.conversation')}
+            </Button>
+          )}
+          <Button
+            variant="light"
+            leftSection={<IconBriefcase size={16} aria-hidden />}
+            onClick={() => setCreatingDeal(true)}
+          >
+            {t('newDeal.open')}
+          </Button>
+          <Button
+            variant="light"
+            leftSection={<IconFileText size={16} aria-hidden />}
+            onClick={() => setCreatingLead(true)}
+          >
+            {common('leads.create.open')}
+          </Button>
+          <Button
+            component={Link}
+            to={`/search?customer=${encodeURIComponent(card.customer.id)}`}
+            variant="light"
+            leftSection={<IconSearch size={16} aria-hidden />}
+          >
+            {t('customer.actions.search')}
+          </Button>
+        </Group>
+      )}
       {merging && (
         <Suspense fallback={null}>
           <MergeCustomersDialog

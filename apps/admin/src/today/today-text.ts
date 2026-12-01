@@ -54,5 +54,16 @@ export function reasonText(
       return t('today.reasons.stuck', { time });
     case 'payment_due':
       return paymentReason(item, now, t);
+    case 'reminder':
+      return reminderReason(item, now, t);
   }
+}
+
+/** A reminder (stage 10, part 46): its day — today, or how long overdue. */
+function reminderReason(item: TodayItem, now: number, t: TFunction<'deals'>): string {
+  if (item.reminder === null) return t('today.reasons.reminderToday');
+  const days = daysUntil(item.reminder.on, now);
+  return days >= 0
+    ? t('today.reasons.reminderToday')
+    : t('today.reasons.reminderOverdue', { days: t('today.time.days', { count: -days }) });
 }

@@ -2494,6 +2494,12 @@ export const deals = pgTable(
      */
     adults: smallint('adults'),
     childrenAges: smallint('children_ages').array(),
+    /**
+     * A manager's reminder on the deal (stage 10, part 46: «перезвонить»): the day it is due and its
+     * text; in «Сегодня» from that day in Bishkek until a manager clears it. Both or neither.
+     */
+    reminderOn: date('reminder_on', { mode: 'string' }),
+    reminderText: text('reminder_text'),
     lostReason: text('lost_reason', { enum: DEAL_ALL_LOST_REASONS }),
     lostComment: text('lost_comment'),
     lostFromStage: text('lost_from_stage', { enum: DEAL_STAGES }),
@@ -2522,6 +2528,13 @@ export const deals = pgTable(
     index('deals_payment_due_idx')
       .on(t.paymentDueOn)
       .where(sql`${t.stage} = 'booked'`),
+    index('deals_reminder_idx')
+      .on(t.reminderOn)
+      .where(sql`${t.reminderOn} is not null and ${t.stage} not in ('returned', 'lost')`),
+    check(
+      'deals_reminder_check',
+      sql`(${t.reminderOn} is null) = (${t.reminderText} is null) and char_length(${t.reminderText}) between 1 and 200`,
+    ),
     check('deals_stage_check', sql`${t.stage} in ${sqlList(DEAL_ALL_STAGES)}`),
     check('deals_stage_source_check', sql`${t.stageSource} in ${sqlList(DEAL_STAGE_SOURCES)}`),
     check('deals_destination_check', sql`char_length(${t.destination}) between 1 and 100`),

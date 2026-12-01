@@ -47,6 +47,7 @@ export const dealSummary = (overrides: Partial<DealSummary> = {}): DealSummary =
   paymentDueOn: null,
   adults: null,
   childrenAges: null,
+  reminder: null,
   lostReason: null,
   assignedManager: null,
   movedAt: AT,

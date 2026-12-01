@@ -1,4 +1,4 @@
-import { Alert, Button, Group, Paper, Text } from '@mantine/core';
+import { Alert, Button, Group, Paper, SegmentedControl, Text } from '@mantine/core';
 import { IconPlus, IconX } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -15,11 +15,24 @@ import { DealDrawer } from '../deals/deal-drawer.js';
 import { DealFilterBar } from '../deals/deal-filter-bar.js';
 import { DealSavedFilters } from '../deals/deal-saved-filters.js';
 import { useDealsTranslation } from '../deals/deals-i18n.js';
+import { DealsBoard } from '../deals/deals-board.js';
 import { DealsTable } from '../deals/deals-table.js';
 import { NewDealDialog } from '../deals/new-deal-dialog.js';
 import { useDealCounts, useDeals } from '../deals/use-deals.js';
 import { ListState, LoadMore } from '../ui/list-state.js';
 import { Page } from '../ui/page.js';
+
+type Layout = 'table' | 'board';
+const LAYOUT_KEY = 'amin.deals.layout';
+
+/** The view the manager chose last on this computer (stage 10, part 46); the table otherwise. */
+function storedLayout(): Layout {
+  try {
+    return window.localStorage.getItem(LAYOUT_KEY) === 'board' ? 'board' : 'table';
+  } catch {
+    return 'table';
+  }
+}
 
 /**
  * The «Сделки» section (stage 8, part 5; the spec of the CRM, section 8.3): the counters of the
@@ -59,6 +72,16 @@ export function DealsPage() {
   };
   const select = (id: string | null) => write(searchOf(addressOf(latest.current), id), false);
   const [creating, setCreating] = useState(false);
+  const [layout, setLayout] = useState<Layout>(storedLayout);
+  const chooseLayout = (value: string) => {
+    const next: Layout = value === 'board' ? 'board' : 'table';
+    setLayout(next);
+    try {
+      window.localStorage.setItem(LAYOUT_KEY, next);
+    } catch {
+      // No storage (a private window): the choice lasts while the page is open.
+    }
+  };
 
   const rows = deals.data === undefined ? [] : uniqueDeals(deals.data.pages);
   const list = (
@@ -75,15 +98,19 @@ export function DealsPage() {
         )
       }
     >
-      <DealsTable
-        deals={rows}
-        address={address}
-        selected={selected}
-        now={readAt}
-        busy={deals.isPlaceholderData}
-        onSort={(sort) => change((current) => ({ ...current, sort }))}
-        onSelect={select}
-      />
+      {layout === 'board' ? (
+        <DealsBoard deals={rows} onSelect={select} />
+      ) : (
+        <DealsTable
+          deals={rows}
+          address={address}
+          selected={selected}
+          now={readAt}
+          busy={deals.isPlaceholderData}
+          onSort={(sort) => change((current) => ({ ...current, sort }))}
+          onSelect={select}
+        />
+      )}
       {deals.isFetchNextPageError && (
         <Alert color="red" role="alert">
           {errorMessage(deals.error, common)}
@@ -110,9 +137,23 @@ export function DealsPage() {
       title={t('title')}
       description={t('intro')}
       actions={
-        <Button leftSection={<IconPlus size={16} aria-hidden />} onClick={() => setCreating(true)}>
-          {t('newDeal.open')}
-        </Button>
+        <>
+          <SegmentedControl
+            aria-label={t('board.layout')}
+            value={layout}
+            onChange={chooseLayout}
+            data={[
+              { value: 'table', label: t('board.table') },
+              { value: 'board', label: t('board.title') },
+            ]}
+          />
+          <Button
+            leftSection={<IconPlus size={16} aria-hidden />}
+            onClick={() => setCreating(true)}
+          >
+            {t('newDeal.open')}
+          </Button>
+        </>
       }
     >
       <Paper withBorder p="sm">

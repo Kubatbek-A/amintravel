@@ -610,6 +610,13 @@
       "when": 1796115000000,
       "tag": "0087_leads_by_hand",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1796116000000,
+      "tag": "0088_deal_reminders",
+      "breakpoints": true
     }
   ]
 }

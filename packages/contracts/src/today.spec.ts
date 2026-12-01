@@ -31,11 +31,18 @@ const ITEM = {
   assignedManager: { id: ID, name: 'Анна' },
   attention: null,
   paymentDueOn: null,
+  reminder: null,
 };
 
 describe('the queue «Сегодня»', () => {
-  it('has the four kinds of the owner, in order', () => {
-    expect(TODAY_KINDS).toEqual(['customer_waiting', 'handed_over', 'deal_stuck', 'payment_due']);
+  it('has the kinds of the owner and the reminder of a deal (stage 10, part 46), in order', () => {
+    expect(TODAY_KINDS).toEqual([
+      'customer_waiting',
+      'handed_over',
+      'reminder',
+      'deal_stuck',
+      'payment_due',
+    ]);
     expect(TODAY_ITEMS_MAX).toBe(200);
   });
 

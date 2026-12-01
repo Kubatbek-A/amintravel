@@ -142,6 +142,10 @@ export class TodayReader {
           assignedManager: holder === undefined ? null : { id: holder.id, name: holder.name },
           attention: row.attention,
           paymentDueOn: row.paymentDueOn,
+          reminder:
+            row.reminderOn === null || row.reminderText === null
+              ? null
+              : { on: row.reminderOn, text: row.reminderText },
         },
       ];
     });

@@ -194,6 +194,7 @@ describe('schema constraints', () => {
       'deals_open_stage_idx',
       'deals_payment_due_idx',
       'deals_pkey',
+      'deals_reminder_idx',
       'destination_calendar_direction_key',
       'destination_calendar_pkey',
       'file_removals_pkey',

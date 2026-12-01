@@ -3,6 +3,9 @@ import type { Db } from '../../db/client.js';
 import { conversations, customers, DEAL_IS_OPEN, deals } from '../../db/schema.js';
 import { inAudience, type TodayAudience, type TodayRow } from './today-source.js';
 
+/** A reminder of a deal that is due: its day in Bishkek is today or before (stage 10, part 46). */
+export const REMINDER_DUE = sql`${deals.reminderOn} <= (now() at time zone 'Asia/Bishkek')::date`;
+
 /**
  * The cases over the conversations: the customers' erased ones are out, and each row carries the
  * deal of its customer — the open one, or the newest closed one (the quiet term of section 4.3).
@@ -21,6 +24,16 @@ export function conversationRowsQuery(
       stage: deals.stage,
       assignedManagerId: deals.assignedManagerId,
       isOpen: sql<boolean>`${DEAL_IS_OPEN}`.as('is_open'),
+      reminderOn: sql<
+        string | null
+      >`case when ${DEAL_IS_OPEN} and ${REMINDER_DUE} then ${deals.reminderOn}::text end`.as(
+        'reminder_on',
+      ),
+      reminderText: sql<
+        string | null
+      >`case when ${DEAL_IS_OPEN} and ${REMINDER_DUE} then ${deals.reminderText} end`.as(
+        'reminder_text',
+      ),
     })
     .from(deals)
     .where(eq(deals.customerId, conversations.customerId))
@@ -42,6 +55,8 @@ export function conversationRowsQuery(
       attention: sql<
         TodayRow['attention']
       >`case when ${conversations.mode} = 'ai' then ${conversations.attention} end`,
+      reminderOn: deal.reminderOn,
+      reminderText: deal.reminderText,
     })
     .from(conversations)
     .innerJoin(
@@ -88,6 +103,8 @@ export function dealRowsQuery(
       assignedManagerId: holder,
       since,
       paymentDueOn: deals.paymentDueOn,
+      reminderOn: sql<string | null>`case when ${REMINDER_DUE} then ${deals.reminderOn}::text end`,
+      reminderText: sql<string | null>`case when ${REMINDER_DUE} then ${deals.reminderText} end`,
     })
     .from(deals)
     .leftJoin(conversations, eq(conversations.id, deals.conversationId))

@@ -33,7 +33,7 @@ export const deals = {
     list: 'Дела на сегодня',
     empty: 'Дел нет. Новые появятся сами.',
     emptyHint:
-      'Здесь появляются клиенты, которые ждут ответа, диалоги, переданные AI, застрявшие сделки и брони, которые пора оплатить.',
+      'Здесь появляются клиенты, которые ждут ответа, диалоги, переданные AI, напоминания по сделкам, застрявшие сделки и брони, которые пора оплатить.',
     emptyKind: 'Дел этого вида нет.',
     all: 'Все: {{value}}',
     noDeal: 'Сделки ещё нет',
@@ -49,6 +49,7 @@ export const deals = {
     kinds: {
       customer_waiting: 'Клиент ждёт',
       handed_over: 'Передан менеджеру',
+      reminder: 'Напоминания',
       deal_stuck: 'Застряли',
       payment_due: 'Оплата брони',
     },
@@ -61,7 +62,11 @@ export const deals = {
       dueTomorrow: 'Срок оплаты завтра',
       dueIn: 'Срок оплаты через {{days}}',
       overdue: 'Оплата просрочена на {{days}}',
+      reminderToday: 'Напоминание на сегодня',
+      reminderOverdue: 'Напоминание просрочено на {{days}}',
     },
+    reminder: 'Напоминание: {{text}}',
+    reminderDone: 'Готово',
     time: {
       now: 'меньше минуты',
       minutes: '{{count}} мин',
@@ -219,6 +224,12 @@ export const deals = {
     },
     notFound: 'Такого клиента нет.',
     erased: 'Данные клиента удалены. Остался учёт сделок.',
+    // In one press from the card (stage 10, part 46).
+    actions: {
+      title: 'Действия с клиентом',
+      conversation: 'Открыть диалог',
+      search: 'Подобрать тур',
+    },
     conversations: 'Диалоги',
     noConversations: 'Диалогов нет.',
     deals: 'Сделки клиента',
@@ -407,6 +418,21 @@ export const deals = {
       off: 'Снять',
       cancel: 'Отмена',
     },
+    reminder: {
+      title: 'Напоминание',
+      value: '{{date}}: {{text}}',
+      on: 'Когда',
+      text: 'Что сделать',
+      placeholder: 'Перезвонить',
+      set: 'Напомнить',
+      edit: 'Изменить',
+      done: 'Готово',
+      cancel: 'Отмена',
+      invalid: {
+        on: 'Укажите дату',
+        text: 'Напишите, что сделать: до 200 знаков',
+      },
+    },
     details: {
       title: 'Поездка и оплата',
       destination: 'Куда',
@@ -479,6 +505,22 @@ export const deals = {
       noteForbidden: 'Удалить заметку может её автор или администратор',
       merged: 'Сделка закрыта при объединении клиентов: её заявки перешли к другой сделке',
     },
+  },
+  // The board by stage (stage 10, part 46).
+  board: {
+    layout: 'Вид списка',
+    table: 'Таблица',
+    title: 'Доска',
+  },
+  // What a row of the table does without the card (stage 10, part 46).
+  quick: {
+    title: 'Быстрые действия',
+    open: 'Быстрые действия: {{name}}',
+    stage: 'Стадия',
+    manager: 'Ответственный',
+    note: 'Заметка',
+    card: 'Открыть карточку',
+    saved: 'Сохранено',
   },
   // «Новая сделка» (stage 10, part 46).
   newDeal: {

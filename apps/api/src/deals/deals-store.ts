@@ -307,7 +307,17 @@ export class DealsStore {
           change.childrenAges !== undefined && !sameAges(change.childrenAges, deal.childrenAges);
         if (adults) values.adults = change.adults;
         if (ages) values.childrenAges = change.childrenAges;
-        if (Object.keys(details).length > 0 || paymentDue || adults || ages) {
+        // A reminder (stage 10, part 46): the day and the text together; null clears it.
+        const reminder =
+          change.reminder !== undefined && (change.reminder?.on ?? null) !== deal.reminderOn
+            ? true
+            : change.reminder !== undefined &&
+              (change.reminder?.text ?? null) !== deal.reminderText;
+        if (reminder) {
+          values.reminderOn = change.reminder?.on ?? null;
+          values.reminderText = change.reminder?.text ?? null;
+        }
+        if (Object.keys(details).length > 0 || paymentDue || adults || ages || reminder) {
           events.push(event({ kind: 'details' }));
         }
 

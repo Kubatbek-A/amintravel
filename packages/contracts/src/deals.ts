@@ -254,6 +254,8 @@ export const DealSummarySchema = z.object({
   /** Who travels (stage 10, part 46): the adults and each child's age; null — not known. */
   adults: z.int().nullable(),
   childrenAges: z.array(z.int()).nullable(),
+  /** A manager's reminder (stage 10, part 46): the day and the text; null — none. */
+  reminder: z.object({ on: z.iso.date(), text: z.string() }).nullable(),
   lostReason: z.enum(DEAL_ALL_LOST_REASONS).nullable(),
   assignedManager: ManagerRefSchema.nullable(),
   /** The last move: of the stage, of a manager, or a message of the deal's conversation. */
@@ -401,6 +403,9 @@ const DealDateSchema = z.iso.date().refine(
   { message: 'The year is out of range' },
 );
 
+/** The longest text of a reminder on a deal (stage 10, part 46). */
+export const DEAL_REMINDER_MAX = 200;
+
 /** The most adults and children of one trip. */
 export const TOURISTS_ADULTS_MAX = 20;
 export const TOURISTS_CHILDREN_MAX = 10;
@@ -471,6 +476,11 @@ export const DealUpdateSchema = z
     /** Who travels (stage 10, part 46): null takes it away. */
     adults: AdultsSchema.nullable().optional(),
     childrenAges: ChildrenAgesSchema.nullable().optional(),
+    /** A reminder: the day and the text; null takes it away («Готово»). */
+    reminder: z
+      .strictObject({ on: DealDateSchema, text: typed(DEAL_REMINDER_MAX) })
+      .nullable()
+      .optional(),
     comment: typed(DEAL_COMMENT_MAX).optional(),
   })
   .refine((update) => Object.values(update).some((value) => value !== undefined), {

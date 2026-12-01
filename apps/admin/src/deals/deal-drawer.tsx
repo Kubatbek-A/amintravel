@@ -27,6 +27,7 @@ import { priceText } from '../search/search-text.js';
 import { DealControls } from './deal-controls.js';
 import { DealDetailsForm } from './deal-details-form.js';
 import { DealHistory } from './deal-history.js';
+import { DealReminder } from './deal-reminder.js';
 import { DealNotes } from './deal-notes.js';
 import { dealErrorMessage } from './deals-error.js';
 import { useDealsTranslation } from './deals-i18n.js';
@@ -236,7 +237,10 @@ function DealPanel({ id }: { id: string }) {
           )}
         </Tabs.Panel>
         <Tabs.Panel value="details" pt="sm" style={SCROLL} data-scroll="tab">
-          <DealDetailsForm card={card} />
+          <Stack gap="lg">
+            <DealDetailsForm card={card} />
+            <DealReminder key={card.reminder?.on ?? 'none'} card={card} />
+          </Stack>
         </Tabs.Panel>
         <Tabs.Panel value="leads" pt="sm" style={SCROLL} data-scroll="tab">
           <DealLeads card={card} />

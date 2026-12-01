@@ -1,11 +1,12 @@
 import { type DealSort, type DealSummary, formatPhoneNumber } from '@amin/contracts';
-import { Anchor, Badge, Text } from '@mantine/core';
+import { Anchor, Badge, Text, VisuallyHidden } from '@mantine/core';
 import { Link } from 'react-router';
 import { customerTitle } from '../conversations/conversation-text.js';
 import { formatDateTime } from '../format.js';
 import { type DealsAddress, searchOf } from './deal-address.js';
 import { amountText, idleDays, NOTHING, STAGE_COLOR, tripDates } from './deal-text.js';
 import { type Column, DataTable } from '../ui/data-table.js';
+import { DealQuickActions } from './deal-quick-actions.js';
 import { useDealsTranslation } from './deals-i18n.js';
 
 /** The customer of a row: the name is the link that opens the card, the number under it. */
@@ -184,6 +185,13 @@ export function DealsTable({
             })}
           </Text>
         ),
+    },
+    {
+      key: 'actions',
+      header: <VisuallyHidden>{t('quick.title')}</VisuallyHidden>,
+      align: 'right',
+      width: 44,
+      cell: (deal) => <DealQuickActions deal={deal} onOpen={onSelect} />,
     },
   ];
   return (
