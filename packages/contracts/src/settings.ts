@@ -950,6 +950,12 @@ export const SETTINGS = {
   'pace.silenceSeconds': integerSetting('pace', { min: 0, max: 60, unit: 'seconds' }, 8),
   /** The longest wait from the first message of a series; a longer series is answered anyway. */
   'pace.seriesMaxSeconds': integerSetting('pace', { min: 5, max: 300, unit: 'seconds' }, 40),
+  /**
+   * The silence after a later message of a series, while the turn waits (stage 10, part 49 — the
+   * task of 01.12: 7 % of the runs thrown away, the customer wrote again while the AI thought); a
+   * first message waits `pace.silenceSeconds`, the longer of the two counts. 0 — as the first.
+   */
+  'pace.seriesSilenceSeconds': integerSetting('pace', { min: 0, max: 60, unit: 'seconds' }, 15),
   /** Times in a row a turn starts over because the customer wrote meanwhile; then it answers. */
   'pace.maxRestarts': integerSetting('pace', { min: 0, max: 5, unit: 'count' }, 2),
   /*

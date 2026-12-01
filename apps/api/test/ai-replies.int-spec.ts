@@ -53,6 +53,7 @@ const SETTINGS: TestSettings = {
   'ai.enabled': true,
   'ai.dailyBudgetUsd': 100,
   'pace.silenceSeconds': 0,
+  'pace.seriesSilenceSeconds': 0,
 };
 
 type Pass = (conversationId: string, options: AiTurnOptions) => Promise<AiTurnReply>;
