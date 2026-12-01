@@ -64,6 +64,7 @@ describe('the settings registry', () => {
       'search.supplierHedgeSeconds': 7,
       'search.supplierStallSeconds': 3,
       'search.supplierStallRetries': 4,
+      'search.supplierWarmup': true,
       'search.bookingCalc': true,
       'search.supplierConcurrency': 8,
       'search.supplierMaxResponseMebibytes': 32,
@@ -200,6 +201,7 @@ describe('the settings registry', () => {
       'search.supplierHedgeSeconds': { kind: 'integer', min: 0, max: 60, unit: 'seconds' },
       'search.supplierStallSeconds': { kind: 'integer', min: 0, max: 30, unit: 'seconds' },
       'search.supplierStallRetries': { kind: 'integer', min: 0, max: 10, unit: 'count' },
+      'search.supplierWarmup': { kind: 'switch' },
       'search.bookingCalc': { kind: 'switch' },
       'search.supplierConcurrency': { kind: 'integer', min: 1, max: 10, unit: 'count' },
       'search.supplierMaxResponseMebibytes': {

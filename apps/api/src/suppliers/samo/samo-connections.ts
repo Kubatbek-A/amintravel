@@ -11,16 +11,20 @@ export const KEEP_ALIVE_MS = 10 * 60_000;
 export interface ConnectionLease {
   /** Requests on this connection go through it (`fetch(…, { dispatcher })`). */
   readonly dispatcher: Client;
-  /** The connection was open, kept from an earlier request, when it was given. */
+  /** The connection was open and had answered an earlier request, when it was given. */
   readonly reused: boolean;
+  /** Its socket was open when it was given: a request on it may find it closed by the supplier. */
+  readonly open: boolean;
   /** The request carried a whole large answer on it: it is warm (SamoTransport's warm-up). */
   markWarm(): void;
   /**
-   * Done with the connection: it goes back to the pool. `broken` — its answer was not read to the
-   * end (cut, failed, abandoned), so its socket is being closed: it counts as closed at once, before
-   * the client says so, and the next request on it opens a new one. Twice — nothing.
+   * Its answer was not read to the end (cut, failed, abandoned), so its socket is being closed: it
+   * counts as closed at once, before the client says so, and the next request on it opens a new
+   * one.
    */
-  release(broken?: boolean): void;
+  markClosed(): void;
+  /** Done with the connection: it goes back to the pool. Twice — nothing. */
+  release(): void;
 }
 
 /** A connection of the pool: one HTTP client, one request at a time. */
@@ -28,9 +32,14 @@ interface Slot {
   readonly client: Client;
   /** Its socket is open now. */
   connected: boolean;
+  /**
+   * Its socket answered a request to the end. Not the same as open: undici opens a new socket by
+   * itself after it closed one under a request, and such a socket has carried nothing yet.
+   */
+  used: boolean;
   /** It is given to a request now. */
   leased: boolean;
-  /** It carried a whole large answer since its socket opened. */
+  /** Its socket carried a whole large answer. */
   warm: boolean;
 }
 
@@ -48,8 +57,8 @@ export interface SupplierConnectionsOptions {
  * The connections of one supplier (stage 10, part 44 — Crystal Bay, the live requests of
  * 2026-12-01: about every other large answer on a new connection stops after its first 16 KB; on a
  * connection that has answered before, none of 58 did). Each is a client of its own, so a request
- * knows which connection it gets: an open warm one first, then any open one, then one whose socket
- * is closed (it opens a new one), and a new client when every one is busy. Open connections stay
+ * knows which connection it gets: a warm one first, then one that has answered before, then any
+ * other (a new socket, or one undici opened by itself), and a new client when every one is busy. Open connections stay
  * open between searches (KEEP_ALIVE_MS); idle clients beyond `target` (the setting of requests at a
  * time) are closed when they come back.
  */
@@ -72,34 +81,24 @@ export class SupplierConnections {
     this.#target = Math.max(1, target);
   }
 
-  /** The connections there are now, and how many of them are open, given, warm. */
-  get counts(): { slots: number; connected: number; leased: number; warm: number } {
-    return {
-      slots: this.#slots.length,
-      connected: this.#slots.filter((slot) => slot.connected).length,
-      leased: this.#slots.filter((slot) => slot.leased).length,
-      warm: this.#slots.filter((slot) => slot.warm).length,
-    };
-  }
-
   /** A connection for a request: the best free one, or a new one. Never waits. */
   lease(): ConnectionLease {
     const free = this.#slots.filter((slot) => !slot.leased);
     const slot =
-      free.find((candidate) => candidate.connected && candidate.warm) ??
-      free.find((candidate) => candidate.connected) ??
+      free.find((candidate) => candidate.warm) ??
+      free.find((candidate) => candidate.used) ??
       free[0] ??
       this.#add();
     return this.#give(slot);
   }
 
   /**
-   * A free connection whose socket is closed, for a warm-up: undefined when there is none (or the
-   * pool is closed). A request coming meanwhile gets another one.
+   * A free connection that is not warm, for a warm-up: undefined when there is none (or the pool
+   * is closed). A request coming meanwhile gets another one.
    */
   leaseCold(): ConnectionLease | undefined {
     if (this.#closed) return undefined;
-    const slot = this.#slots.find((candidate) => !candidate.leased && !candidate.connected);
+    const slot = this.#slots.find((candidate) => !candidate.leased && !candidate.warm);
     return slot && this.#give(slot);
   }
 
@@ -116,12 +115,13 @@ export class SupplierConnections {
       keepAliveTimeout: this.#keepAliveMs,
       keepAliveMaxTimeout: this.#keepAliveMs,
     });
-    const slot: Slot = { client, connected: false, leased: false, warm: false };
+    const slot: Slot = { client, connected: false, used: false, leased: false, warm: false };
     client.on('connect', () => {
       slot.connected = true;
     });
     client.on('disconnect', () => {
       slot.connected = false;
+      slot.used = false;
       slot.warm = false;
       if (!slot.leased && !this.#closed) this.#onIdleClosed?.();
     });
@@ -137,24 +137,30 @@ export class SupplierConnections {
 
   #give(slot: Slot): ConnectionLease {
     slot.leased = true;
-    const reused = slot.connected;
+    const open = slot.connected;
+    const reused = open && slot.used;
     let given = true;
+    let closed = false;
     return {
       dispatcher: slot.client,
       reused,
+      open,
       markWarm: () => {
         if (slot.connected) slot.warm = true;
       },
-      release: (broken = false) => {
+      markClosed: () => {
+        closed = true;
+        slot.used = false;
+        slot.warm = false;
+      },
+      release: () => {
         if (!given) return;
         given = false;
         slot.leased = false;
-        if (broken) {
-          slot.connected = false;
-          slot.warm = false;
-        }
+        // Its answer came to the end: the socket stays open for the next request.
+        if (!closed && slot.connected) slot.used = true;
         this.#trim();
-        if (!slot.connected && !this.#closed && this.#slots.includes(slot)) this.#onIdleClosed?.();
+        if (closed && !this.#closed && this.#slots.includes(slot)) this.#onIdleClosed?.();
       },
     };
   }
@@ -165,7 +171,7 @@ export class SupplierConnections {
     if (extra <= 0) return;
     const free = this.#slots
       .filter((slot) => !slot.leased)
-      .sort((a, b) => Number(a.connected) - Number(b.connected) || Number(a.warm) - Number(b.warm));
+      .sort((a, b) => Number(a.used) - Number(b.used) || Number(a.warm) - Number(b.warm));
     for (const slot of free) {
       if (extra <= 0) break;
       extra -= 1;

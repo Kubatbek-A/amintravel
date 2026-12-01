@@ -11,7 +11,7 @@ import {
 import { UNDOCUMENTED_AUTH_TEXT } from '../src/suppliers/samo/samo-errors.js';
 import { type RequestTally, tallyRequests } from '../src/suppliers/request-tally.js';
 import { SupplierError } from '../src/suppliers/supplier-error.js';
-import { FakeSamoServer } from './support/fake-samo-server.js';
+import { type FakeSamoReply, FakeSamoServer } from './support/fake-samo-server.js';
 
 /** Obviously fake, and recognisable in anything it might leak into. */
 const TOKEN = 'fake-samo-token-LEAKCHECK';
@@ -71,7 +71,8 @@ describe('SamoTransport against the fake SAMO server', () => {
       supplierCode: 'kompas',
       credentials: { baseUrl: fake.baseUrl, token: new Secret(TOKEN) },
       logger,
-      limits: () => ({ ...SAMO_TRANSPORT_DEFAULTS, ...limits }),
+      // No warm-up but in its own tests: it sends requests of its own.
+      limits: () => ({ ...SAMO_TRANSPORT_DEFAULTS, warmup: false, ...limits }),
     });
 
   beforeAll(async () => {
@@ -103,6 +104,7 @@ describe('SamoTransport against the fake SAMO server', () => {
       hedgeMs: 7_000,
       stallMs: 3_000,
       stallRetries: 4,
+      warmup: true,
     });
   });
 
@@ -609,6 +611,178 @@ describe('SamoTransport against the fake SAMO server', () => {
       const after = await supplierError(kompas.call('SearchTour_TOWNFROMS', z.unknown()));
       expect(after.code).toBe('unavailable');
       expect(fake.requests).toHaveLength(1);
+    });
+  });
+
+  describe('the warm-up of new connections (stage 10, part 44)', () => {
+    const large = (from: string): string =>
+      JSON.stringify({ SearchTour_PRICES: { from, rows: 'x'.repeat(60_000) } });
+    const whole = (from: string) => ({ raw: large(from), contentType: 'application/json' });
+    const stalled = (from: string) => ({ raw: large(from), stallAfterBytes: 16_083 });
+    /** The answer of each request of prices by its number; `whole` for the others. */
+    const byNumber = (replies: Record<number, FakeSamoReply>) => {
+      let at = 0;
+      fake.reply('SearchTour_PRICES', () => {
+        at += 1;
+        return replies[at] ?? whole(`request ${at}`);
+      });
+    };
+    const made: SamoTransport[] = [];
+    // A transport of an earlier test must not warm its connections in a later one.
+    afterEach(async () => {
+      await Promise.all(made.splice(0).map((transport) => transport.close()));
+    });
+    const crystal = (limits: Partial<SamoTransportLimits> = {}, activeMs?: number) => {
+      const transport = new SamoTransport({
+        supplierCode: 'crystalbay',
+        credentials: { baseUrl: fake.baseUrl, token: new Secret(TOKEN) },
+        logger,
+        limits: () => ({
+          ...SAMO_TRANSPORT_DEFAULTS,
+          maxConcurrency: 2,
+          stallMs: 200,
+          warmup: true,
+          ...limits,
+        }),
+        ...(activeMs === undefined ? {} : { warmup: { activeMs } }),
+      });
+      made.push(transport);
+      return transport;
+    };
+    const warmUps = () =>
+      logger.lines
+        .filter((line) => line.message.startsWith('supplier warm-up'))
+        .map((line) => line.fields.outcome);
+    const tally = (): RequestTally => ({
+      hedges: 0,
+      hedgesAnswered: 0,
+      stalls: 0,
+      newConnections: 0,
+      reusedConnections: 0,
+    });
+    /**
+     * Two requests at a time, the first answer stopping: one connection is cut, and once a large
+     * answer has come whole the transport knows its supplier needs warm connections and what to
+     * warm them with.
+     */
+    const stopOnce = async (transport: SamoTransport, counted = tally()) => {
+      await tallyRequests(counted, () =>
+        Promise.all([
+          transport.call('SearchTour_PRICES', z.unknown()),
+          transport.call('SearchTour_PRICES', z.unknown()),
+        ]),
+      );
+      return counted;
+    };
+
+    it('warms the connection an answer stopped on with the last large answer, outside the search', async () => {
+      byNumber({ 1: stalled('first') });
+      const transport = crystal();
+      const opened = fake.connectionsOpened;
+
+      const counted = await stopOnce(transport);
+
+      expect(await eventually(() => warmUps().length === 1, 2_000)).toBe(true);
+      expect(warmUps()).toEqual(['ok']);
+      expect(fake.requests).toHaveLength(4);
+      const earlier = fake.requests.slice(0, 3).map((request) => request.connection);
+      expect(earlier).not.toContain(fake.requests[3]!.connection);
+      expect(fake.requests[3]!.params).toEqual(fake.requests[1]!.params);
+      // The warm-up is not a request of the search.
+      expect(counted).toMatchObject({ stalls: 1, newConnections: 2, reusedConnections: 1 });
+      expect(
+        logger.lines.find((line) => line.message.startsWith('supplier warm-up')),
+      ).toMatchObject({
+        level: 'debug',
+        fields: { supplier: 'crystalbay', action: 'SearchTour_PRICES' },
+      });
+
+      // The next two requests at a time go over the two warm connections.
+      await stopOnce(transport);
+      expect(fake.connectionsOpened - opened).toBe(3);
+      expect(
+        logger.lines
+          .filter((line) => line.message === 'supplier request')
+          .slice(-2)
+          .map((line) => line.fields.connection),
+      ).toEqual(['reused', 'reused']);
+    });
+
+    it('cuts a warm-up that stops and warms the connection anew', async () => {
+      byNumber({ 1: stalled('first'), 4: stalled('warm-up') });
+
+      await stopOnce(crystal());
+
+      expect(await eventually(() => warmUps().length === 2, 2_000)).toBe(true);
+      expect(warmUps()).toEqual(['stalled', 'ok']);
+      expect(fake.requests).toHaveLength(5);
+      expect(fake.requests[4]!.connection).not.toBe(fake.requests[3]!.connection);
+    });
+
+    it('warms again the connections the supplier closed, while it was asked lately', async () => {
+      byNumber({ 1: stalled('first') });
+      const transport = crystal();
+      await stopOnce(transport);
+      expect(await eventually(() => warmUps().length === 1, 2_000)).toBe(true);
+
+      fake.closeIdleConnections();
+
+      expect(await eventually(() => warmUps().length === 3, 2_000)).toBe(true);
+      expect(warmUps()).toEqual(['ok', 'ok', 'ok']);
+      expect(fake.requests).toHaveLength(6);
+    });
+
+    it('warms nothing for a supplier whose answers never stopped, nor once it was not asked lately', async () => {
+      byNumber({});
+      await stopOnce(crystal());
+      fake.closeIdleConnections();
+      byNumber({ 1: stalled('first') });
+      await stopOnce(crystal({}, 0));
+      fake.closeIdleConnections();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      expect(warmUps()).toEqual([]);
+      expect(fake.requests).toHaveLength(5);
+    });
+
+    it('warms nothing with the warm-up switched off', async () => {
+      byNumber({ 1: stalled('first') });
+
+      await stopOnce(crystal({ warmup: false }));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      expect(warmUps()).toEqual([]);
+      expect(fake.requests).toHaveLength(3);
+    });
+
+    it('forgets an answer that no longer comes large, and warms with nothing then', async () => {
+      byNumber({ 1: stalled('first'), 4: { json: { SearchTour_PRICES: [] } } });
+      await stopOnce(crystal());
+      expect(await eventually(() => warmUps().length === 1, 2_000)).toBe(true);
+
+      fake.closeIdleConnections();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      expect(warmUps()).toEqual(['small']);
+      expect(fake.requests).toHaveLength(4);
+    });
+
+    it('stops a warm-up under way when it is closed, and sends nothing more', async () => {
+      byNumber({ 1: stalled('first'), 4: { ...whole('slow warm-up'), delayMs: 3_000 } });
+      const transport = crystal();
+      await stopOnce(transport);
+      expect(await eventually(() => fake.requests.length === 4, 2_000)).toBe(true);
+      const started = performance.now();
+      const open = fake.openConnections;
+
+      await transport.close();
+
+      expect(performance.now() - started).toBeLessThan(500);
+      expect(await eventually(() => fake.requests[3]!.closed, 1_000)).toBe(true);
+      expect(fake.requests[3]!.finished).toBe(false);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(fake.requests).toHaveLength(4);
+      expect(await eventually(() => fake.openConnections === open - 2, 1_000)).toBe(true);
     });
   });
 

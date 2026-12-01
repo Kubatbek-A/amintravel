@@ -24,6 +24,7 @@ describe('supplierLimits', () => {
       hedgeMs: SETTINGS['search.supplierHedgeSeconds'].default * 1_000,
       stallMs: SETTINGS['search.supplierStallSeconds'].default * 1_000,
       stallRetries: SETTINGS['search.supplierStallRetries'].default,
+      warmup: SETTINGS['search.supplierWarmup'].default,
     });
     // Stage 10, part 40: a request is not cut before the search's deadline, a repeat after 7 s.
     expect(SAMO_TRANSPORT_DEFAULTS.timeoutMs).toBe(90_000);
@@ -42,6 +43,7 @@ describe('supplierLimits', () => {
         'search.supplierHedgeSeconds': 5,
         'search.supplierStallSeconds': 2,
         'search.supplierStallRetries': 1,
+        'search.supplierWarmup': false,
       }),
     );
 
@@ -52,6 +54,7 @@ describe('supplierLimits', () => {
       hedgeMs: 5_000,
       stallMs: 2_000,
       stallRetries: 1,
+      warmup: false,
     });
   });
 });

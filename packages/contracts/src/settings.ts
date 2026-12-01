@@ -631,6 +631,12 @@ export const SETTINGS = {
    */
   'search.supplierStallRetries': integerSetting('search', { min: 0, max: 10, unit: 'count' }, 4),
   /**
+   * New connections of a supplier whose answers stop are warmed by a large answer before a search
+   * needs them (stage 10, part 44: SamoTransport — after an answer of the supplier stopped, while it
+   * was asked within 15 minutes, the request of the last large answer once more); off — never.
+   */
+  'search.supplierWarmup': switchSetting('search', true),
+  /**
    * The final price of a variant the customer chose by the price of a draft of a claim of the
    * supplier (stage 10, part 41: SAMO's `Booking_Init`, `Booking_GetClaimInfo`, `Booking_CalcClaim`
    * — nothing is booked): on — asked in the details of a variant and at the lead; off — the price
