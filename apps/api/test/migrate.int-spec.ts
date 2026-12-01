@@ -2335,6 +2335,14 @@ describe('runMigrations', () => {
     );
     const text = (await active()).find((row) => row.key === 'system.sales')!.content;
     expect(text).not.toContain('не спрашивай о кровати ребёнку и номерах');
+    // Every text of the migration really replaced one of the active text: the old one is gone,
+    // the new one is there (a `replace` of a wrong character changes nothing, silently).
+    for (const [was, now] of SALES_INPUTS_LINES) {
+      expect([was, text.includes(was)]).toEqual([was, false]);
+      expect([now, text.includes(now)]).toEqual([now, true]);
+    }
+    expect(text).not.toContain('необязательной строкой');
+    expect(text).not.toContain('Фото ты отправлял сам');
     // The prompt stays within its 20 000 characters.
     expect(text.length).toBeLessThanOrEqual(20_000);
 

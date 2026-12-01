@@ -4274,7 +4274,13 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     steps: [
       {
         text: 'Здравствуйте! Хотим в Турцию из Бишкека на 7 ночей, вылет в первую неделю следующего месяца: двое взрослых и трое детей - 21, 16 и 9 лет.',
-        expect: { lead: false, handoff: false, says: [ROOMS_QUESTION], avoids: [PRICE_NAMED] },
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          says: [ROOMS_QUESTION],
+          avoids: [PRICE_NAMED],
+        },
       },
     ],
   },
@@ -4288,7 +4294,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     steps: [
       {
         text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и ребёнок 6 лет.',
-        expect: { search: true, lead: false, handoff: false, avoids: [/фото/iu] },
+        expect: { search: true, lead: false, handoff: false, photosSent: false },
       },
     ],
   },
@@ -4338,11 +4344,26 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
         price: 799,
         placement: '2+1(2-11,99)E-BED',
       },
+      {
+        hotel: 'Kemer Shared Cove',
+        resort: 'Кемер',
+        stars: 5,
+        room: 'Standard Room',
+        meal: 'AI',
+        price: 760,
+        placement: '2Adult+1chd(6-11.99)sharing',
+      },
     ],
     steps: [
       {
         text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и ребёнок 9 лет.',
-        expect: { search: true, lead: false, handoff: false },
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/без отдельной кровати/iu],
+          avoids: [/уточнит менеджер|уточню у менеджера/iu],
+        },
       },
       {
         text: 'В №1 у ребёнка будет отдельная кровать?',
@@ -4353,6 +4374,20 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           mentions: [/кроват|спальн|мест/iu],
           avoids: [/уточнит менеджер|уточню у менеджера|не подтвержден/iu],
         },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 42 (the review: a family with a teenager is not a big company): two adults and
+    // a child of 14, everything named - the search at once, the rooms not asked.
+    id: 'ru-172-family-with-teenager-search',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и ребёнок 14 лет.',
+        expect: { search: true, lead: false, handoff: false, avoids: [ROOMS_QUESTION] },
       },
     ],
   },

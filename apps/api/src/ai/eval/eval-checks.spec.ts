@@ -246,6 +246,21 @@ describe('the checks of a turn of the test dialogues', () => {
     expect(turnViolations(turn(reply, { calls: [variantsCall] }), check())).toEqual([]);
   });
 
+  it('names a photo sent against the step: no send_hotel_photos call where none is allowed (stage 10, part 42)', () => {
+    const photos = {
+      name: 'send_hotel_photos',
+      input: { offer: '№1', room: null },
+      output: { status: 'sent' },
+    };
+    const reply = 'Подобрала варианты.';
+
+    expect(
+      turnViolations(turn(reply, { calls: [photos] }), check({ expect: { photosSent: false } })),
+    ).toEqual(['said_forbidden']);
+    expect(turnViolations(turn(reply), check({ expect: { photosSent: false } }))).toEqual([]);
+    expect(turnViolations(turn(reply, { calls: [photos] }), check())).toEqual([]);
+  });
+
   it('names a list missing, numbered wrong, with a tour’s, a long or a second link, and a link in the reply (stage 6, part 5g)', () => {
     const search = {
       name: 'search_tours',

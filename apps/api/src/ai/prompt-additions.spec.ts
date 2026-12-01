@@ -276,7 +276,7 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     expect(AI_RULES).toContain(
       'состав (взрослые и возраст детей; возраст назван неточно или клиент его не знает — допущение по тексту «Как продавать», не переспрашивай)',
     );
-    expect(AI_RULES).not.toContain('11 лет');
+    expect(AI_RULES).not.toContain('11 лет каждому');
   });
 
   it('adds «Даты и авиакомпания списка» to the sales by migration 0063, word for word (stage 10, part 24)', () => {

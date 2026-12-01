@@ -14,7 +14,8 @@ import { EVAL_SCENARIOS } from './eval-scenarios.js';
  * The dialogues of stage 10, part 42 (the owner of 01.12.2026): what is missing asked in one
  * message, no search (ru-167); the rooms of four adults asked before the search (ru-168); all
  * named at once — the search at once, no photos (ru-169); no room only in the list (ru-170); the
- * bed of a child told by child_bed, not «уточнит менеджер» (ru-171).
+ * bed of a child told by child_bed, not «уточнит менеджер» (ru-171); a family with a teenager is
+ * not asked its rooms (ru-172).
  */
 
 const NOW = new Date('2026-10-14T06:00:00Z');
@@ -86,28 +87,49 @@ describe('the dialogues of the data before the search, the photos, the meal and 
     expect(one.violations).toEqual(['fact_missing']);
   });
 
-  it('ru-168: four adults — the rooms asked before the search, the tool refusing one room', async () => {
-    const { violations, requests } = await run('ru-168-rooms-before-search', [
+  it('ru-168: four adults — the rooms asked before the search: no search, no list', async () => {
+    const { violations, lists } = await run('ru-168-rooms-before-search', [
+      modelText('Подскажите, вам удобнее жить всем в одном номере или в двух?'),
+    ]);
+    // The search called first (the tool refuses: rooms_unknown) is the model's mistake: caught.
+    const searched = await run('ru-168-rooms-before-search', [
       modelCall('search_tours', { ...SEARCH, adults: 3, children_ages: [16, 9] }),
       modelText('Подскажите, вам удобнее жить всем в одном номере или в двух?'),
     ]);
 
     expect(violations).toEqual([]);
-    expect(sent(requests)).toContain('rooms_unknown');
+    expect(lists).toEqual([null]);
+    expect(searched.violations).toEqual(['search_unexpected']);
+    expect(searched.lists).toEqual([null]);
   });
 
-  it('ru-169: everything named at once — the search at once, no photos', async () => {
+  it('ru-169: everything named at once — the search at once, no photos sent', async () => {
     const searched = await run('ru-169-search-at-once', [
       modelCall('search_tours', { ...SEARCH, children_ages: [6] }),
       modelText('Подобрала варианты в Турции.\nКакой вам ближе?'),
     ]);
     const photos = await run('ru-169-search-at-once', [
       modelCall('search_tours', { ...SEARCH, children_ages: [6] }),
-      modelText('Подобрала варианты в Турции.\nОтправляю фото отеля.\nКакой вам ближе?'),
+      modelCall('send_hotel_photos', { offer: '№1', room: null }),
+      modelText('Подобрала варианты в Турции.\nКакой вам ближе?'),
     ]);
 
     expect(searched.violations).toEqual([]);
     expect(photos.violations).toEqual(['said_forbidden']);
+  });
+
+  it('ru-172: two adults and a child of 14, all named - the search at once, the rooms not asked', async () => {
+    const searched = await run('ru-172-family-with-teenager-search', [
+      modelCall('search_tours', { ...SEARCH, children_ages: [14] }),
+      modelText('Подобрала варианты в Турции.\nКакой вам ближе?'),
+    ]);
+    const asked = await run('ru-172-family-with-teenager-search', [
+      modelText('Подскажите, вам удобнее жить всем в одном номере или в двух?'),
+    ]);
+
+    expect(searched.violations).toEqual([]);
+    // The rooms asked of a family with a teenager, and no search: caught.
+    expect(asked.violations).toEqual(expect.arrayContaining(['search_missing']));
   });
 
   it('ru-170: no room only in the list, though it is the cheapest', async () => {
