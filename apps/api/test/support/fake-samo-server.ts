@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, Socket } from 'node:net';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -39,6 +39,14 @@ export interface FakeSamoReply {
   chunkDelayMs?: number;
   /** Extra response headers (a redirect's Location; with `chunkBytes`, a declared Content-Length). */
   headers?: Record<string, string>;
+  /**
+   * Send the headers (with the Content-Length of the whole `raw`) and this many bytes of `raw`,
+   * then nothing more until the client goes away: the answer of Crystal Bay that stops after its
+   * headers (stage 10, part 44).
+   */
+  stallAfterBytes?: number;
+  /** Close the connection at once, answering nothing: a kept connection the server let go. */
+  drop?: boolean;
 }
 
 /**
@@ -60,6 +68,8 @@ export interface FakeSamoRequest {
   finished: boolean;
   /** The connection of this request is closed (answered in full, or the client went away). */
   closed: boolean;
+  /** The number of the connection it came by, from 1 in the order they were opened (part 44). */
+  connection: number;
 }
 
 /**
@@ -73,6 +83,9 @@ export class FakeSamoServer {
   /** Requests being answered right now, and the most there ever were at once. */
   inFlight = 0;
   maxInFlight = 0;
+  /** Connections opened since the start (not cleared by `reset`) and those open now. */
+  connectionsOpened = 0;
+  readonly #sockets = new Map<Socket, number>();
   readonly #replies = new Map<string, FakeSamoReply | FakeSamoResponder>();
   /** Bumped by `reset`: a request from before it no longer counts in `inFlight` when it closes. */
   #generation = 0;
@@ -94,6 +107,11 @@ export class FakeSamoServer {
       `http://127.0.0.1:${port}${BASE_PATH}`,
       options.fixturesDir ?? SAMO_FIXTURES_DIR,
     );
+    server.on('connection', (socket: Socket) => {
+      fake.connectionsOpened += 1;
+      fake.#sockets.set(socket, fake.connectionsOpened);
+      socket.on('close', () => fake.#sockets.delete(socket));
+    });
     server.on('request', (req, res) => {
       fake.handle(req, res).catch(() => res.destroy());
     });
@@ -117,6 +135,16 @@ export class FakeSamoServer {
     this.maxInFlight = 0;
   }
 
+  /** The connections open now. */
+  get openConnections(): number {
+    return this.#sockets.size;
+  }
+
+  /** Closes every connection that is not answering a request: the server lets kept ones go. */
+  closeIdleConnections(): void {
+    this.server.closeIdleConnections();
+  }
+
   async close(): Promise<void> {
     this.server.closeAllConnections();
     await new Promise<void>((resolve, reject) =>
@@ -137,6 +165,7 @@ export class FakeSamoServer {
       rawQuery: url.search.replace(/oauth_token=[^&]*/, 'oauth_token=…'),
       finished: false,
       closed: false,
+      connection: this.#sockets.get(req.socket) ?? 0,
     };
     this.requests.push(record);
     this.inFlight += 1;
@@ -162,6 +191,19 @@ export class FakeSamoServer {
     const reply = typeof scripted === 'function' ? scripted(params) : (scripted ?? {});
     if (reply.delayMs) await sleep(reply.delayMs);
     if (res.destroyed) return;
+    if (reply.drop) {
+      req.socket.destroy();
+      return;
+    }
+    if (reply.stallAfterBytes !== undefined) {
+      const body = Buffer.from(reply.raw ?? '');
+      res.writeHead(reply.status ?? 200, {
+        'content-type': reply.contentType ?? 'application/json; charset=utf-8',
+        'content-length': body.length,
+      });
+      res.write(body.subarray(0, reply.stallAfterBytes));
+      return;
+    }
     const status = reply.status ?? 200;
     if (reply.samoError !== undefined) {
       return sendJson(res, status, {

@@ -24,17 +24,22 @@ export const SUPPLIER_CLIENT_LOG_CONTEXT = 'SupplierClient';
 export async function supplierLimits(
   settings: Pick<SettingsService, 'get'>,
 ): Promise<SamoTransportLimits> {
-  const [timeoutSeconds, concurrency, maxMebibytes, hedgeSeconds] = await Promise.all([
-    settings.get('search.supplierTimeoutSeconds'),
-    settings.get('search.supplierConcurrency'),
-    settings.get('search.supplierMaxResponseMebibytes'),
-    settings.get('search.supplierHedgeSeconds'),
-  ]);
+  const [timeoutSeconds, concurrency, maxMebibytes, hedgeSeconds, stallSeconds, stallRetries] =
+    await Promise.all([
+      settings.get('search.supplierTimeoutSeconds'),
+      settings.get('search.supplierConcurrency'),
+      settings.get('search.supplierMaxResponseMebibytes'),
+      settings.get('search.supplierHedgeSeconds'),
+      settings.get('search.supplierStallSeconds'),
+      settings.get('search.supplierStallRetries'),
+    ]);
   return {
     timeoutMs: timeoutSeconds * 1_000,
     maxConcurrency: concurrency,
     maxResponseBytes: maxMebibytes * MEBIBYTE,
     hedgeMs: hedgeSeconds * 1_000,
+    stallMs: stallSeconds * 1_000,
+    stallRetries,
   };
 }
 

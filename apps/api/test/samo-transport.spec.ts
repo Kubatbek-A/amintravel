@@ -101,6 +101,8 @@ describe('SamoTransport against the fake SAMO server', () => {
       maxConcurrency: 8,
       maxResponseBytes: 32 * 1024 * 1024,
       hedgeMs: 7_000,
+      stallMs: 3_000,
+      stallRetries: 4,
     });
   });
 
@@ -239,6 +241,193 @@ describe('SamoTransport against the fake SAMO server', () => {
       expect(value).toEqual({ from: 'first' });
       expect(fake.requests).toHaveLength(1);
       expect(fake.maxInFlight).toBe(1);
+    });
+  });
+
+  describe('an answer that stops after its headers, sent again (stage 10, part 44)', () => {
+    /** An answer of prices of about 40 KB: Crystal Bay stops such a one after its first 16 KB. */
+    const large = (from: string): string =>
+      JSON.stringify({ SearchTour_PRICES: { from, rows: 'x'.repeat(40_000) } });
+    /** Headers and the first 16 KB of `large(from)`, then nothing. */
+    const stalled = (from: string) => ({ raw: large(from), stallAfterBytes: 16_083 });
+    const whole = (from: string) => ({ raw: large(from), contentType: 'application/json' });
+    const inTurn = (...replies: Parameters<FakeSamoServer['reply']>[1][]) => {
+      let at = 0;
+      return () => {
+        const reply = replies[Math.min(at, replies.length - 1)]!;
+        at += 1;
+        return typeof reply === 'function' ? reply({}) : reply;
+      };
+    };
+    const fromOf = (value: unknown) => (value as { from: string }).from;
+    const tally = (): RequestTally => ({ hedges: 0, hedgesAnswered: 0 });
+
+    it('cuts an answer silent after its headers and takes the answer of the request sent again', async () => {
+      fake.reply('SearchTour_PRICES', inTurn(stalled('first'), whole('second')));
+      const started = performance.now();
+
+      const value = await transport({ stallMs: 200 }).call('SearchTour_PRICES', z.unknown());
+
+      expect(fromOf(value)).toBe('second');
+      expect(performance.now() - started).toBeLessThan(1_500);
+      expect(fake.requests).toHaveLength(2);
+      expect(await eventually(() => fake.requests[0]!.closed, 1_000)).toBe(true);
+      expect(fake.requests[0]!.finished).toBe(false);
+      expect(logger.lines).toHaveLength(1);
+      expect(logger.lines[0]).toMatchObject({
+        level: 'debug',
+        message: 'supplier request',
+        fields: { outcome: 'ok', stalls: 1 },
+      });
+      expect(logger.lines[0]!.fields).not.toHaveProperty('repeated');
+    });
+
+    it('fails with timeout when every attempt stops, after the set number of repeats', async () => {
+      fake.reply('SearchTour_PRICES', stalled('every'));
+
+      const error = await supplierError(
+        transport({ stallMs: 100, stallRetries: 2 }).call('SearchTour_PRICES', z.unknown()),
+      );
+
+      expect(error.code).toBe('timeout');
+      expect(error.busy).toBe(false);
+      expect(error.detail).toBe('the answer stopped for 100 ms after its headers, 3 times');
+      expect(fake.requests).toHaveLength(3);
+      expect(logger.lines[0]).toMatchObject({
+        level: 'warn',
+        fields: { outcome: 'failed', code: 'timeout', stalls: 3 },
+      });
+    });
+
+    it('does not cut a body that is slow but keeps coming', async () => {
+      fake.reply('SearchTour_PRICES', {
+        raw: JSON.stringify({ SearchTour_PRICES: { from: 'slow' } }),
+        contentType: 'application/json',
+        chunkBytes: 4,
+        chunkDelayMs: 60,
+      });
+
+      const value = await transport({ stallMs: 200 }).call('SearchTour_PRICES', z.unknown());
+
+      expect(fromOf(value)).toBe('slow');
+      expect(fake.requests).toHaveLength(1);
+      expect(logger.lines[0]!.fields).not.toHaveProperty('stalls');
+    });
+
+    it('never sends a booking again, nor anything with the cut off', async () => {
+      fake.reply('Booking_Init', { raw: large('booking'), stallAfterBytes: 100 });
+      fake.reply('SearchTour_PRICES', stalled('off'));
+
+      const booking = await supplierError(
+        transport({ stallMs: 100, timeoutMs: 700 }).call(
+          'Booking_Init',
+          z.unknown(),
+          {},
+          {
+            method: 'POST',
+          },
+        ),
+      );
+      const off = await supplierError(
+        transport({ stallMs: 0, timeoutMs: 700 }).call('SearchTour_PRICES', z.unknown()),
+      );
+
+      expect(booking.code).toBe('timeout');
+      expect(booking.detail).toBe('no complete answer within 700 ms');
+      expect(off.code).toBe('timeout');
+      expect(fake.requests.map((request) => request.action)).toEqual([
+        'Booking_Init',
+        'SearchTour_PRICES',
+      ]);
+    });
+
+    it('stops sending again once the time of the request is over', async () => {
+      fake.reply('SearchTour_PRICES', stalled('every'));
+      const started = performance.now();
+
+      const error = await supplierError(
+        transport({ stallMs: 200, stallRetries: 10, timeoutMs: 700 }).call(
+          'SearchTour_PRICES',
+          z.unknown(),
+        ),
+      );
+
+      expect(error.code).toBe('timeout');
+      expect(error.detail).toBe('no complete answer within 700 ms');
+      expect(performance.now() - started).toBeLessThan(1_200);
+      expect(fake.requests.length).toBeGreaterThanOrEqual(3);
+      expect(fake.requests.length).toBeLessThanOrEqual(4);
+    });
+
+    it('sends nothing more once the caller gives up while an answer is stalled', async () => {
+      fake.reply('SearchTour_PRICES', stalled('every'));
+      const caller = new AbortController();
+      const reason = new Error('the search is over');
+      setTimeout(() => caller.abort(reason), 150);
+
+      const error: unknown = await transport({ stallMs: 300 })
+        .call('SearchTour_PRICES', z.unknown(), {}, { signal: caller.signal })
+        .catch((thrown: unknown) => thrown);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+
+      expect(error).toBe(reason);
+      expect(fake.requests).toHaveLength(1);
+      expect(logger.lines).toHaveLength(1);
+      expect(logger.lines[0]!.fields).toMatchObject({ outcome: 'cancelled' });
+    });
+
+    it('sends the first again when its body stops, without the repeat of a silent request', async () => {
+      fake.reply('SearchTour_PRICES', inTurn(stalled('first'), whole('second')));
+      const counted = tally();
+
+      const value = await tallyRequests(counted, () =>
+        transport({ hedgeMs: 100, stallMs: 300 }).call('SearchTour_PRICES', z.unknown()),
+      );
+
+      expect(fromOf(value)).toBe('second');
+      expect(fake.requests).toHaveLength(2);
+      expect(counted).toMatchObject({ hedges: 0, hedgesAnswered: 0 });
+    });
+
+    it('sends the repeat of a silent request again when its own body stops', async () => {
+      fake.reply(
+        'SearchTour_PRICES',
+        inTurn(
+          { delayMs: 3_000, raw: large('first'), contentType: 'application/json' },
+          stalled('repeat'),
+          whole('repeat again'),
+        ),
+      );
+      const counted = tally();
+
+      const value = await tallyRequests(counted, () =>
+        transport({ hedgeMs: 100, stallMs: 200 }).call('SearchTour_PRICES', z.unknown()),
+      );
+
+      expect(fromOf(value)).toBe('repeat again');
+      expect(fake.requests).toHaveLength(3);
+      expect(await eventually(() => fake.requests[0]!.closed, 1_000)).toBe(true);
+      expect(fake.requests[0]!.finished).toBe(false);
+      expect(counted).toMatchObject({ hedges: 1, hedgesAnswered: 1 });
+      expect(logger.lines[0]!.fields).toMatchObject({ repeated: true, hedged: true, stalls: 1 });
+    });
+
+    it('leaves no timer of its own behind', async () => {
+      const timers = () =>
+        process.getActiveResourcesInfo().filter((resource) => resource === 'Timeout').length;
+      fake.reply('SearchTour_PRICES', inTurn(stalled('first'), whole('second')));
+      const call = (limits: Partial<SamoTransportLimits>) =>
+        transport({ timeoutMs: 400, ...limits }).call('SearchTour_PRICES', z.unknown());
+      // Whatever the first call leaves (the pool of the HTTP client) is there before the count.
+      await call({ stallMs: 0 }).catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const before = timers();
+
+      await call({ stallMs: 100 });
+      // The time limit of the call (AbortSignal.timeout) is over by now.
+      await new Promise((resolve) => setTimeout(resolve, 500));
+
+      expect(timers()).toBeLessThanOrEqual(before);
     });
   });
 

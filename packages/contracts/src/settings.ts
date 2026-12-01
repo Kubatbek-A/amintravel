@@ -619,6 +619,18 @@ export const SETTINGS = {
    */
   'search.supplierHedgeSeconds': integerSetting('search', { min: 0, max: 60, unit: 'seconds' }, 7),
   /**
+   * An answer whose headers came and whose body then sends nothing this long is cut and the request
+   * sent again (stage 10, part 44 — Crystal Bay, the live requests of 2026-12-01: the first large
+   * answer on a new connection stops after 16 KB about every other time, the same request again
+   * answers within 0.6 s); 0 — never. Not for a booking.
+   */
+  'search.supplierStallSeconds': integerSetting('search', { min: 0, max: 30, unit: 'seconds' }, 3),
+  /**
+   * How many times a request whose answer stopped is sent again (stage 10, part 44: 15 large
+   * requests of 2026-12-01 needed at most 5 attempts), within the time of the request.
+   */
+  'search.supplierStallRetries': integerSetting('search', { min: 0, max: 10, unit: 'count' }, 4),
+  /**
    * The final price of a variant the customer chose by the price of a draft of a claim of the
    * supplier (stage 10, part 41: SAMO's `Booking_Init`, `Booking_GetClaimInfo`, `Booking_CalcClaim`
    * — nothing is booked): on — asked in the details of a variant and at the lead; off — the price
