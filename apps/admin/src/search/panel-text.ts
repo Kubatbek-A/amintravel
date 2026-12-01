@@ -49,6 +49,8 @@ export const requiredText = (price: ShownPrice): string => chargesText(price.req
 
 /** Why a supplier is «туров нет»: its reason of not being asked, else that it found nothing. */
 export function noneReason(status: SearchSupplierStatus, t: TFunction): string {
+  // It found tours, and the filters of the list hide them all.
+  if (status.offers > 0) return t('search.panel.noneFiltered');
   return status.outcome === 'not_searched' && status.skipReason !== null
     ? t(`search.skipReasons.${status.skipReason}`)
     : t('search.panel.noneAnswered');
@@ -57,7 +59,9 @@ export function noneReason(status: SearchSupplierStatus, t: TFunction): string {
 /** Why a supplier «не ответил»: our own queue, else the kind of its failure. */
 export function failedReason(status: SearchSupplierStatus, t: TFunction): string | null {
   if (status.busy) return t('search.suppliers.busy');
-  return status.error === null ? null : t(`search.errorKinds.${status.error}`);
+  if (status.error !== null) return t(`search.errorKinds.${status.error}`);
+  if (status.skipReason === 'request_cap') return t('search.skipReasons.request_cap');
+  return status.narrowed ? t('search.suppliers.narrowed') : null;
 }
 
 /** Why a supplier answered not in full. */

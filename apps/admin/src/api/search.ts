@@ -84,10 +84,14 @@ export function getPanelCharges(
 }
 
 /** Every variant of one hotel of a search (a search of that hotel, up to about 30 s). */
-export function searchHotelMore(searchId: string, hotelKey: string): Promise<SearchPanelResponse> {
+export function searchHotelMore(
+  searchId: string,
+  hotelKey: string,
+  ask: Pick<SearchPanelRequestInput, 'mealFrom' | 'suppliers'>,
+): Promise<SearchPanelResponse> {
   return apiRequest(`/searches/${encodeURIComponent(searchId)}/hotel-more`, {
     method: 'POST',
-    body: { hotelKey },
+    body: { hotelKey, ...ask },
     schema: SearchPanelResponseSchema,
   });
 }

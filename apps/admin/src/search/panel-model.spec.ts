@@ -280,6 +280,27 @@ describe('the summary of the suppliers (stage 10, part 45)', () => {
     expect(summary[0]!.best?.price.amount).toBe(1909);
   });
 
+  it('tells a supplier that answered not in full with nothing, or was stopped by the cap, «не ответил»', () => {
+    const summary = supplierSummary(
+      {
+        ...PANEL,
+        suppliers: [
+          status('kompas', { outcome: 'partial', error: 'timeout' }),
+          status('crystalbay', { outcome: 'not_searched', skipReason: 'request_cap' }),
+          status('voyager', { name: 'Voyager', outcome: 'not_searched', skipReason: 'meals' }),
+        ],
+        offers: [],
+      },
+      NO_FILTERS,
+    );
+
+    expect(summary.map((one) => [one.status.supplier, one.column])).toEqual([
+      ['kompas', 'failed'],
+      ['crystalbay', 'failed'],
+      ['voyager', 'none'],
+    ]);
+  });
+
   it('counts a supplier unticked all the same: its tick is in the summary', () => {
     const summary = supplierSummary(PANEL, { ...NO_FILTERS, hiddenSuppliers: ['crystalbay'] });
 

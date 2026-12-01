@@ -334,6 +334,31 @@ describe('the «Поиск туров» page (stage 10, part 45)', () => {
     expect(ApiErrorSchema.parse(missing.json()).code).toBe(SearchErrorCode.hotelNotInSearch);
   });
 
+  it('keeps the meal and the suppliers of the form under a hotel: no RO, no supplier unticked', async () => {
+    const found = await search(queryOf());
+    kompasFake.reset();
+    crystalFake.reset();
+    kompasFake.reply('SearchTour_PRICES', (params) =>
+      pricesAnswer(params, [
+        { ...KOMPAS_HOTELS[1]!, fields: { meal: 'RO', mealKey: '1' } },
+        { ...KOMPAS_HOTELS[1]!, fields: { meal: 'BB', mealKey: '125' } },
+      ]),
+    );
+    crystalFake.reply('SearchTour_PRICES', (params) => pricesAnswer(params, CRYSTAL_HOTELS));
+
+    const res = await call('POST', `/searches/${found.searchId}/hotel-more`, {
+      hotelKey: `${ids.kompas}:1002`,
+      mealFrom: 'breakfast',
+      suppliers: ['kompas'],
+    });
+
+    expect(res.statusCode).toBe(200);
+    const panel = SearchPanelResponseSchema.parse(res.json());
+    expect(crystalFake.requests).toEqual([]);
+    expect(panel.offers.some((offer) => offer.meal === 'RO')).toBe(false);
+    expect(panel.offers.some((offer) => offer.supplier === 'crystalbay')).toBe(false);
+  });
+
   it('searches the hotels the form names only, at each supplier by its own of them', async () => {
     const options = await call(
       'GET',

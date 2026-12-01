@@ -2,6 +2,7 @@ import { SEARCH_PANEL_DESCRIPTION_MAX } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import { CHARGES_RAW_KEY, type OfferCharges } from './offer-charges.js';
 import {
+  isHttps,
   offerHotelKey,
   panelChargesOf,
   panelHotelsOf,
@@ -104,6 +105,13 @@ describe('the hotels of a search as cards (stage 10, part 45)', () => {
       `${KOMPAS}:1002`,
       `${KOMPAS}:1001`,
     ]);
+  });
+
+  it('sends an address of a photo only that the contract reads, as the page reads it', () => {
+    expect(isHttps('https://img.example/1.jpg')).toBe(true);
+    expect(isHttps('https://%%/x')).toBe(false);
+    expect(isHttps('http://img.example/1.jpg')).toBe(false);
+    expect(isHttps('javascript:alert(1)')).toBe(false);
   });
 
   it('keeps an offer stored without a key its own hotel', () => {

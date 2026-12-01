@@ -11,6 +11,7 @@ import {
 } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray, or } from 'drizzle-orm';
+import * as z from 'zod';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import { hotelMatches, type Search, supplierHotelDetails } from '../db/schema.js';
@@ -323,4 +324,6 @@ export class SearchPanel {
   }
 }
 
-const isHttps = (url: string): boolean => /^https:\/\/[^\s]+$/u.test(url);
+const PhotoUrl = z.url({ protocol: /^https$/ });
+/** An address of a photo the contract reads as well (the page parses the answer with it). */
+export const isHttps = (url: string): boolean => PhotoUrl.safeParse(url).success;

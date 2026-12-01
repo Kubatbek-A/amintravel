@@ -109,6 +109,10 @@ export function SearchPage() {
             error: deeper.error === null ? null : errorMessage(deeper.error, t),
           }}
           onFindMore={onFindMore}
+          ask={{
+            ...(asked?.mealFrom === undefined ? {} : { mealFrom: asked.mealFrom }),
+            ...(asked?.suppliers === undefined ? {} : { suppliers: asked.suppliers }),
+          }}
         />
       )}
       {!search.isPending && response !== undefined && response.kind !== 'results' && (

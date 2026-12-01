@@ -5,6 +5,7 @@ import {
   SEARCH_PANEL_CHARGES_MAX,
   SEARCH_PANEL_MAX_OFFERS,
   SearchErrorCode,
+  type SearchPanelRequestInput,
   type SearchPanelResponse,
   type SearchResults,
 } from '@amin/contracts';
@@ -224,12 +225,15 @@ export function SearchResultsView({
   onFilters,
   findMore,
   onFindMore,
+  ask,
 }: {
   results: SearchResults;
   filters: PanelFilters;
   onFilters: (change: Partial<PanelFilters>) => void;
   findMore: FindMoreState;
   onFindMore: () => void;
+  /** The meal and the suppliers of the form: «Найти больше туров» under a hotel keeps them. */
+  ask: Pick<SearchPanelRequestInput, 'mealFrom' | 'suppliers'>;
 }) {
   const { t } = useTranslation();
   const loaded = useSearchPanel(results.searchId);
@@ -245,7 +249,7 @@ export function SearchResultsView({
   const [shownCount, setShownCount] = useState(CARDS_STEP);
   const [tourWindow, setTourWindow] = useState<{ offerId: string; list: readonly string[] }>();
   const top = useRef<HTMLHeadingElement>(null);
-  const chargesAsk = usePanelCharges(results.searchId);
+  const chargesAsk = usePanelCharges();
   const hotelMore = useHotelMore(results.searchId);
   const [moreState, setMoreState] = useState<
     ReadonlyMap<string, { failed: string | null; none: boolean }>
@@ -257,6 +261,16 @@ export function SearchResultsView({
     for (const [key, found] of more) merged = withHotelOffers(merged, key, found);
     return merged;
   }, [loaded.data, more]);
+  // The search each variant found under a hotel belongs to: its extras are asked there.
+  const searchOf = useMemo(
+    () =>
+      new Map(
+        [...more.values()].flatMap((found) =>
+          found.offers.map((offer) => [offer.id, found.searchId] as const),
+        ),
+      ),
+    [more],
+  );
   const cards = useMemo(
     () => (panel === undefined ? [] : hotelCards(panel, filters, sort, charges)),
     [panel, filters, sort, charges],
@@ -275,7 +289,7 @@ export function SearchResultsView({
   // The required extras of the variants shown: the best of each card and those of the cards open,
   // 20 at a time, each asked once.
   // The last ones asked count as asked until their answer is kept (`variables` stays till then).
-  const lastAsked = chargesAsk.variables ?? [];
+  const lastAsked = chargesAsk.variables?.offerIds ?? [];
   const wantedNow = chargesToAsk(
     shownCards,
     opened,
@@ -285,17 +299,26 @@ export function SearchResultsView({
   const wantedKey = wantedNow.join(',');
   const askPending = chargesAsk.isPending;
   // The offers whose extras are being asked: «проверяем доплаты…».
-  const askingNow: ReadonlySet<string> = new Set(askPending ? (chargesAsk.variables ?? []) : []);
+  const askingNow: ReadonlySet<string> = new Set(
+    askPending ? (chargesAsk.variables?.offerIds ?? []) : [],
+  );
   const askCharges = chargesAsk.mutate;
   useEffect(() => {
     if (askPending || wantedKey === '') return;
     const wanted = wantedKey.split(',');
-    askCharges(wanted, {
-      onSuccess: (answer) =>
-        setCharges((current) => new Map([...current, ...Object.entries(answer.charges)])),
-      onSettled: () => setAsked((current) => new Set([...current, ...wanted])),
-    });
-  }, [askPending, wantedKey, askCharges]);
+    const of = (id: string) => searchOf.get(id) ?? results.searchId;
+    // One search at a time: the variants of the later searches are asked in their turn.
+    const searchId = of(wanted[0]!);
+    const batch = wanted.filter((id) => of(id) === searchId);
+    askCharges(
+      { searchId, offerIds: batch },
+      {
+        onSuccess: (answer) =>
+          setCharges((current) => new Map([...current, ...Object.entries(answer.charges)])),
+        onSettled: () => setAsked((current) => new Set([...current, ...batch])),
+      },
+    );
+  }, [askPending, wantedKey, askCharges, searchOf, results.searchId]);
 
   const notices = (
     <>
@@ -370,33 +393,36 @@ export function SearchResultsView({
   };
   const askMore = (card: HotelCard) => {
     const key = card.hotel.key;
-    hotelMore.mutate(key, {
-      onSuccess: (found) => {
-        const own = found.offers.filter((offer) => offer.hotelKey === key);
-        setMore((current) => new Map([...current, [key, found]]));
-        setMoreState(
-          (current) =>
-            new Map([
-              ...current,
-              [key, { failed: null, none: own.length <= card.variants.length }],
-            ]),
-        );
+    hotelMore.mutate(
+      { hotelKey: key, form: ask },
+      {
+        onSuccess: (found) => {
+          const own = found.offers.filter((offer) => offer.hotelKey === key);
+          setMore((current) => new Map([...current, [key, found]]));
+          setMoreState(
+            (current) =>
+              new Map([
+                ...current,
+                [key, { failed: null, none: own.length <= card.variants.length }],
+              ]),
+          );
+        },
+        onError: (error) =>
+          setMoreState(
+            (current) =>
+              new Map([
+                ...current,
+                [
+                  key,
+                  {
+                    failed: `${t('search.panel.hotelMoreFailed')} ${resultsErrorMessage(error, t)}`,
+                    none: false,
+                  },
+                ],
+              ]),
+          ),
       },
-      onError: (error) =>
-        setMoreState(
-          (current) =>
-            new Map([
-              ...current,
-              [
-                key,
-                {
-                  failed: `${t('search.panel.hotelMoreFailed')} ${resultsErrorMessage(error, t)}`,
-                  none: false,
-                },
-              ],
-            ]),
-        ),
-    });
+    );
   };
   const cardView = (card: HotelCard) => (
     <HotelCardView
@@ -419,7 +445,7 @@ export function SearchResultsView({
       }
       onMore={() => askMore(card)}
       more={{
-        pending: hotelMore.isPending && hotelMore.variables === card.hotel.key,
+        pending: hotelMore.isPending && hotelMore.variables?.hotelKey === card.hotel.key,
         failed: moreState.get(card.hotel.key)?.failed ?? null,
         none: moreState.get(card.hotel.key)?.none ?? false,
       }}

@@ -66,15 +66,21 @@ export function useSearchPanel(searchId: string) {
 }
 
 /** The required extras of offers of a search, asked of their suppliers (stage 10, part 41). */
-export function usePanelCharges(searchId: string) {
+export function usePanelCharges() {
   return useMutation({
-    mutationFn: (offerIds: readonly string[]) => getPanelCharges(searchId, offerIds),
+    mutationFn: (ask: { searchId: string; offerIds: readonly string[] }) =>
+      getPanelCharges(ask.searchId, ask.offerIds),
   });
 }
 
 /** «Найти больше туров» of one hotel: a search of every variant of it (stage 10, part 45). */
 export function useHotelMore(searchId: string) {
-  return useMutation({ mutationFn: (hotelKey: string) => searchHotelMore(searchId, hotelKey) });
+  return useMutation({
+    mutationFn: (ask: {
+      hotelKey: string;
+      form: Pick<SearchPanelRequestInput, 'mealFrom' | 'suppliers'>;
+    }) => searchHotelMore(searchId, ask.hotelKey, ask.form),
+  });
 }
 
 /** The hotels of the country the form may name, by three letters of the name at least. */

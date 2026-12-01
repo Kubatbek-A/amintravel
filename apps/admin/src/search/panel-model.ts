@@ -276,8 +276,14 @@ export function supplierSummary(
       const price = shownPrice(offer, asked);
       if (best === null || comparePrices(price, best.price) < 0) best = { offer, price };
     }
+    // Not answered in full with nothing, or stopped by the cap of requests: not «ничего не нашёл».
     const column: SupplierSummary['column'] =
-      status.outcome === 'failed' ? 'failed' : own.length > 0 ? 'found' : 'none';
+      status.outcome === 'failed' ||
+      (own.length === 0 && (status.outcome === 'partial' || status.skipReason === 'request_cap'))
+        ? 'failed'
+        : own.length > 0
+          ? 'found'
+          : 'none';
     return {
       status,
       column,

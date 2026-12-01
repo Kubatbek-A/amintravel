@@ -365,13 +365,15 @@ export function SearchForm({
               value={suppliers
                 .map((supplier) => supplier.code)
                 .filter((code) => !values.skippedSuppliers.includes(code))}
-              onChange={(ticked) =>
+              onChange={(ticked) => {
+                // The last one stays: none ticked would ask every supplier.
+                if (ticked.length === 0) return;
                 set({
                   skippedSuppliers: suppliers
                     .map((supplier) => supplier.code)
                     .filter((code) => !ticked.includes(code)),
-                })
-              }
+                });
+              }}
             >
               <Group mt={4} gap="md">
                 {suppliers.map((supplier) => (

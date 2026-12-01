@@ -439,6 +439,11 @@ describe('the «Поиск туров» section', () => {
     expect(screen.getByRole('article', { name: 'Sea Star' })).toBeInTheDocument();
     await user.click(filters.getByRole('checkbox', { name: /^Только с местами/ }));
     expect(await screen.findByText('Под фильтры ничего не подходит.')).toBeInTheDocument();
+    // The suppliers have offers, all hidden by the filters: not «ничего не нашёл».
+    expect(summaryBlock().getAllByText('нет вариантов по фильтрам списка').length).toBeGreaterThan(
+      0,
+    );
+    expect(summaryBlock().queryByText('ничего не нашёл')).toBeNull();
     expect(requests(api, 'POST /api/search')).toHaveLength(1);
   });
 
@@ -676,6 +681,68 @@ describe('the «Поиск туров» section', () => {
     expect(requests(api, `POST /api/searches/${SEARCH_ID}/hotel-more`)[0]?.body).toEqual({
       hotelKey: KOMPAS_LOTUS,
     });
+  });
+
+  it('asks the extras of the variants found under a hotel of the search that found them', async () => {
+    const api = signedIn();
+    answers(api);
+    const extra = panelOffer(offer(9, { price: 1800, priceKgs: 1800 * 87.5, room: 'Bungalow' }));
+    api.on('POST', `/searches/${SEARCH_ID}/hotel-more`, {
+      status: 200,
+      body: { ...PANEL, searchId: MORE_ID, offers: [...PANEL.offers.slice(0, 2), extra] },
+    });
+    api.on('POST', `/searches/${MORE_ID}/charges`, { status: 200, body: { charges: {} } });
+    const { user } = renderApp('/search');
+    const card = within(await searchVietnam(user));
+    await user.click(card.getByRole('button', { name: 'Показать варианты: Ttc Lotus' }));
+
+    await user.click(card.getByRole('button', { name: 'Найти больше туров' }));
+
+    await card.findByText('Bungalow / 2 взр');
+    await vi.waitFor(() =>
+      expect(requests(api, `POST /api/searches/${MORE_ID}/charges`)).toHaveLength(1),
+    );
+    expect(
+      (requests(api, `POST /api/searches/${MORE_ID}/charges`)[0]?.body as { offerIds: string[] })
+        .offerIds,
+    ).toContain(extra.id);
+  });
+
+  it('keeps the meal and the suppliers of the form in «Найти больше туров» under a hotel', async () => {
+    const api = signedIn();
+    answers(api);
+    api.on('POST', `/searches/${SEARCH_ID}/hotel-more`, { status: 200, body: PANEL });
+    const { user } = renderApp('/search');
+    await chooseVietnam(user);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Питание' }), 'breakfast');
+    await user.click(screen.getByRole('checkbox', { name: 'Crystal Bay' }));
+    await user.click(screen.getByRole('button', { name: 'Найти туры' }));
+    const card = within(await screen.findByRole('article', { name: 'Ttc Lotus' }));
+    await user.click(card.getByRole('button', { name: 'Показать варианты: Ttc Lotus' }));
+
+    await user.click(card.getByRole('button', { name: 'Найти больше туров' }));
+
+    await vi.waitFor(() =>
+      expect(requests(api, `POST /api/searches/${SEARCH_ID}/hotel-more`)).toHaveLength(1),
+    );
+    expect(requests(api, `POST /api/searches/${SEARCH_ID}/hotel-more`)[0]?.body).toEqual({
+      hotelKey: KOMPAS_LOTUS,
+      mealFrom: 'breakfast',
+      suppliers: ['kompas'],
+    });
+  });
+
+  it('does not let the last supplier of the form be unticked', async () => {
+    const api = signedIn();
+    answers(api);
+    const { user } = renderApp('/search');
+    await chooseVietnam(user);
+
+    await user.click(screen.getByRole('checkbox', { name: 'Crystal Bay' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Kompas' }));
+
+    expect(screen.getByRole('checkbox', { name: 'Kompas' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Crystal Bay' })).not.toBeChecked();
   });
 
   it('asks the later pages for «Найти больше туров» at the bottom, the same request again', async () => {

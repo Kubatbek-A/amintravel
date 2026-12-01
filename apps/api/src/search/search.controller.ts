@@ -215,6 +215,10 @@ export class SearchController {
       found = await this.searches.search(hotel.search.query, {
         managerId: auth.manager.id,
         hotel: { key: body.hotelKey, at: hotel.at },
+        panel: {
+          ...(body.mealFrom === undefined ? {} : { mealFrom: body.mealFrom }),
+          ...(body.suppliers === undefined ? {} : { suppliers: body.suppliers }),
+        },
       });
     } catch (error) {
       if (error instanceof SearchQueryError) throw new RequestValidationException(error.issues);

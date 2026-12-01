@@ -162,8 +162,15 @@ export const PanelChargesResponseSchema = z.object({
 });
 export type PanelChargesResponse = z.infer<typeof PanelChargesResponseSchema>;
 
-/** Body of `POST /api/searches/:id/hotel-more`: the hotel of the search whose every variant is asked. */
-export const PanelHotelMoreRequestSchema = z.object({ hotelKey: z.string().min(1).max(200) });
+/**
+ * Body of `POST /api/searches/:id/hotel-more`: the hotel of the search whose every variant is asked,
+ * with the meal and the suppliers of the form (the list kept them; a hotel's search must too).
+ */
+export const PanelHotelMoreRequestSchema = z.object({
+  hotelKey: z.string().min(1).max(200),
+  mealFrom: z.enum(MEAL_CLASSES).optional(),
+  suppliers: boundedList(z.string().min(1).max(50), SEARCH_PANEL_SUPPLIERS_MAX).optional(),
+});
 export type PanelHotelMoreRequest = z.infer<typeof PanelHotelMoreRequestSchema>;
 
 /** Query of `GET /api/search/hotels`: the country of the form and words of the name. */

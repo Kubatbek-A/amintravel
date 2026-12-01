@@ -1182,12 +1182,6 @@ export class SearchService {
   }
 
   /**
-   * The meals of a class other than `room_only` asked of each supplier itself (stage 10, part 42):
-   * SAMO answers the cheapest row of a hotel (of a date) only, and a row without a meal would hide
-   * the hotel's breakfast — the hotel lost, or «only room only» told of it. A plan with meals asked
-   * keeps them.
-   */
-  /**
    * The meal of `from` and above (stage 10, part 45: «BB и лучше»): each supplier asked for its
    * meal groups of those classes; one with none of them is not asked (`meals`).
    */
@@ -1200,6 +1194,12 @@ export class SearchService {
     }
   }
 
+  /**
+   * The meals of a class other than `room_only` asked of each supplier itself (stage 10, part 42):
+   * SAMO answers the cheapest row of a hotel (of a date) only, and a row without a meal would hide
+   * the hotel's breakfast — the hotel lost, or «only room only» told of it. A plan with meals asked
+   * keeps them.
+   */
   async #withMealOnly(plans: SupplierPlan[]): Promise<void> {
     const ids = await this.catalog.mealIdsWithMeal(plans);
     for (const plan of plans) {
