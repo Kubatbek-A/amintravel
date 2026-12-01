@@ -437,7 +437,8 @@ describe('the offers of the turn’s message (stage 6, part 5d)', () => {
     // Stage 10, part 12: the questions before the search are of the prompt «Продажи»
     // (prompt-additions.spec.ts).
     expect(AI_RULES).not.toContain('Бюджет на всех');
-    expect(AI_RULES).toContain('ночи не названы — 6–8');
+    // Stage 10, part 42: the nights asked with the rest, «не знаю» — 6–8.
+    expect(AI_RULES).toContain('«не знаю» или «около недели» — 6–8');
     expect(AI_RULES).not.toContain('число ночей и состав');
     expect(AI_RULES).toContain('Разницу между ценами не вычисляй');
     expect(AI_RULES).toContain('не повторяй числом');
@@ -529,13 +530,12 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
   it('asks the family of the bed and the party of the rooms after the list, advises with a reason from the data and keeps to the hotels shown (stage 10, part 5)', () => {
     // The agency's correction 4: one question, in the reply of the list, when the line offers it.
     expect(AI_RULES).toContain('нужна ли ребёнку отдельная кровать или подойдёт вариант без неё');
-    // Correction 5: three adults or more, five at most; stage 10, part 18: six or more are asked
-    // their rooms before the search, more than five rooms go to a manager.
-    expect(AI_RULES).toContain('Взрослых трое или больше (дети не в счёт), а всех вместе до пяти');
+    // Correction 5; stage 10, part 42 (the owner of 01.12.2026): three adults or more, or five
+    // people, are asked their rooms before the first search; more than five rooms go to a manager.
     expect(AI_RULES).toContain(
-      'Всех шесть и больше — исключение из «до поиска не спрашивай о номерах»: до поиска одним сообщением спроси то, чего клиент не сказал: сколько взрослых, возраст детей, сколько номеров и кто с кем; всё сказал — сразу search_tours с rooms',
+      'Взрослых трое или больше (ребёнок от 12 лет здесь в счёт взрослых) или всех пятеро и больше — до первого поиска спроси',
     );
-    expect(AI_RULES).toContain('номеров больше пяти — к менеджеру');
+    expect(AI_RULES).toContain('Номеров больше пяти — к менеджеру');
     expect(AI_RULES).toContain(
       'Ребёнок от 12 лет может жить в отдельном номере без родителей: тогда он взрослый — и в rooms, и в общем adults; живёт с родителями — ребёнок со своим возрастом',
     );
@@ -546,7 +546,7 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
     expect(AI_RULES).not.toContain('группа от 6 человек');
     expect(AI_RULES).toContain('жить всем в одном номере или в разных');
     // Stage 10, part 13: «в разных» — the search of the rooms, not the manager.
-    expect(AI_RULES).toContain('Хотят в разных — снова search_tours с rooms');
+    expect(AI_RULES).toContain('в разных — с rooms: кто с кем, как сказал клиент');
     expect(AI_RULES).toContain('сам не складывай и не дели');
     expect(AI_RULES).not.toContain('расчёт на несколько номеров сделает менеджер');
     // Correction 6: a reason from the fields of the variant, tied to the customer's words.

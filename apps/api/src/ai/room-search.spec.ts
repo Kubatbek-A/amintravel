@@ -375,6 +375,117 @@ describe('the rooms of a company (stage 10, part 13)', () => {
   });
 });
 
+describe('the rooms of a family with a bed for each child (stage 10, part 42)', () => {
+  const FAMILY = { adults: 2, childrenAges: [9] };
+  const COMPANY = { adults: 4, childrenAges: [9] };
+  const SHARING = { tour: 'T', placement: '2AD+1CHD(6-11.99)Sharing' };
+  const EXTRA_BED = { tour: 'T', placement: '2ADL+1 CHD EXB (2-11.99)' };
+  const H2 = { hotelKey: 'sup:h2', hotelExternalId: 'h2', hotelName: 'B' };
+
+  it('takes the placement with a bed of the child’s own over a cheaper one where it shares, and keeps it of the room', () => {
+    const offers = new Map([
+      [
+        partyKey(FAMILY),
+        [
+          stored({ id: 'share', childrenAges: [9], price: 1937, priceKgs: null, raw: SHARING }),
+          stored({ id: 'exb', childrenAges: [9], price: 2161, priceKgs: null, raw: EXTRA_BED }),
+        ],
+      ],
+      [partyKey(TWO), [stored({ id: 'two', price: 1504, priceKgs: null })]],
+    ]);
+    const [combo] = combineRooms([FAMILY, TWO], offers, COMPANY, undefined, {});
+
+    expect(roomsOf(combo!.raw)?.map((part) => [part.offerId, part.placement])).toEqual([
+      ['exb', '2ADL+1 CHD EXB (2-11.99)'],
+      ['two', undefined],
+    ]);
+    expect(combo!.price).toBe(3665);
+  });
+
+  it('takes the one where the child shares only when the hotel has nothing else, and a date with a bed over a cheaper one without', () => {
+    const offers = new Map([
+      [
+        partyKey(FAMILY),
+        [
+          stored({ id: 'a-share', childrenAges: [9], price: 1900, priceKgs: null, raw: SHARING }),
+          stored({
+            id: 'b-share',
+            ...H2,
+            childrenAges: [9],
+            price: 1800,
+            priceKgs: null,
+            raw: SHARING,
+          }),
+          stored({
+            id: 'b-exb',
+            ...H2,
+            checkIn: '2026-12-12',
+            childrenAges: [9],
+            price: 2000,
+            priceKgs: null,
+            raw: EXTRA_BED,
+          }),
+        ],
+      ],
+      [
+        partyKey(TWO),
+        [
+          stored({ id: 'a-two', price: 1500, priceKgs: null }),
+          stored({ id: 'b-two', ...H2, price: 1500, priceKgs: null }),
+          stored({ id: 'b-two-12', ...H2, checkIn: '2026-12-12', price: 1500, priceKgs: null }),
+        ],
+      ],
+    ]);
+    const combos = combineRooms([FAMILY, TWO], offers, COMPANY, undefined, {});
+
+    expect(combos.map((one) => roomsOf(one.raw)?.[0]?.offerId)).toEqual(['a-share', 'b-exb']);
+  });
+
+  it('takes the variant where the child shares when only it is within the budget, not nothing', () => {
+    const offers = new Map([
+      [
+        partyKey(FAMILY),
+        [
+          stored({ id: 'share', childrenAges: [9], price: 900, priceKgs: null, raw: SHARING }),
+          stored({ id: 'exb', childrenAges: [9], price: 1300, priceKgs: null, raw: EXTRA_BED }),
+        ],
+      ],
+      [partyKey(TWO), [stored({ id: 'two', price: 800, priceKgs: null })]],
+    ]);
+    const combos = combineRooms([FAMILY, TWO], offers, COMPANY, { max: 2000, currency: 'USD' }, {});
+
+    expect(combos.map((one) => one.price)).toEqual([1700]);
+    expect(roomsOf(combos[0]!.raw)?.[0]?.offerId).toBe('share');
+    expect(
+      combineRooms([FAMILY, TWO], offers, COMPANY, { max: 2200, currency: 'USD' }, {}).map(
+        (one) => roomsOf(one.raw)?.[0]?.offerId,
+      ),
+    ).toEqual(['exb']);
+  });
+
+  it('reads no bed of a child of an age that needs none', () => {
+    const offers = new Map([
+      [
+        partyKey({ adults: 2, childrenAges: [1] }),
+        [
+          stored({ id: 'share', childrenAges: [1], price: 1000, priceKgs: null, raw: SHARING }),
+          stored({ id: 'exb', childrenAges: [1], price: 1100, priceKgs: null, raw: EXTRA_BED }),
+        ],
+      ],
+      [partyKey(TWO), [stored({ id: 'two', price: 1500, priceKgs: null })]],
+    ]);
+    const [combo] = combineRooms(
+      [{ adults: 2, childrenAges: [1] }, TWO],
+      offers,
+      { adults: 4, childrenAges: [1] },
+      undefined,
+      {},
+    );
+
+    expect(roomsOf(combo!.raw)?.[0]?.offerId).toBe('share');
+  });
+});
+
 describe('the rooms of two tours put together on request (stage 10, part 35b)', () => {
   it('puts no rooms of two tours together, unless asked: then the sum of the cheapest', () => {
     const offersOf = new Map([

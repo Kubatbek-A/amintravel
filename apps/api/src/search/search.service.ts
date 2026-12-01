@@ -132,6 +132,7 @@ import {
   type RequiredReason,
 } from './offer-pick.js';
 import { fitsSearch, OfferStudy, offerChoiceOf, studiedVariant } from './offer-study.js';
+import { asksRoomOnly, dropRoomOnly, isRoomOnly, onlyRoomOnly } from './room-only.js';
 import { SEARCH_DEADLINE, SEARCH_DEADLINE_MS } from './search-deadline.js';
 import { type RequestTally, tallyRequests } from '../suppliers/request-tally.js';
 import {
@@ -231,7 +232,23 @@ export interface SearchOptions {
    * one hotel too (`find_hotel_tours`) — a row a date and tour, each checked by its tour.
    */
   airline?: string | null;
+  /**
+   * The customer asked for the offers without a meal (stage 10, part 42: `find_hotel_tours` with
+   * `room_only`): the AI's search keeps them (dropsRoomOnly).
+   */
+  withRoomOnly?: boolean;
 }
+
+/**
+ * The AI's search leaves out the offers without a meal (stage 10, part 42: dropRoomOnly — the
+ * owner of 01.12.2026, «room only никогда не добавляем в подборку. только когда клиент просит»),
+ * unless the customer asked for them: a meal of that class named (`RO`), or `withRoomOnly`. The
+ * panel's search keeps every offer.
+ */
+export const dropsRoomOnly = (
+  query: Pick<SearchQuery, 'meals'>,
+  options: Pick<SearchOptions, 'forAi' | 'withRoomOnly'>,
+): boolean => options.forAi === true && options.withRoomOnly !== true && !asksRoomOnly(query.meals);
 
 /** What one request to a supplier ended with. */
 interface RequestOutcome {
@@ -467,6 +484,11 @@ export type AiSearchResults = SearchResults &
     cheapestOther?: CheapestOther;
     /** What the whole search has of the flights (stage 10, part 34b); none — not read. */
     flights?: FlightsTold;
+    /**
+     * Every offer of the search is without a meal, the customer having asked for none (stage 10,
+     * part 42: dropRoomOnly kept them): the tools tell it and show no list.
+     */
+    onlyRoomOnly?: true;
   };
 
 /** A direction of the AI's search as the results give it (stage 10, part 3). */
@@ -687,6 +709,8 @@ export class SearchService {
       occasion ?? newYear,
       townsKey(towns),
       flightKey(flight),
+      // Without the offers of no meal (stage 10, part 42): a key of its own.
+      dropsRoomOnly(query, options),
     );
     const cacheMinutes = await this.settings.get('search.cacheMinutes');
     if (cacheMinutes > 0) {
@@ -700,6 +724,7 @@ export class SearchService {
       const ids = towns.get(plan.supplier.id);
       if (ids !== undefined) plan.resortIds = ids;
     }
+    if (dropsRoomOnly(query, options)) await this.#withMealOnly(match.plans);
     const [limitSet, concurrencySet, rates] = await Promise.all([
       this.settings.get('search.maxRequestsPerSearch'),
       this.settings.get('search.supplierConcurrency'),
@@ -816,7 +841,12 @@ export class SearchService {
       options.forAi === true
         ? dropRegularBesideCharter(records, options.hotel !== undefined)
         : { kept: records, dropped: 0 };
-    const { kept: offersKept, dropped: twins } = dropTwinOffers(chartered);
+    // Without the offers of no meal (stage 10, part 42): the AI's search leaves them out, unless
+    // the customer asked for them or there is nothing else.
+    const meals = dropsRoomOnly(query, options)
+      ? dropRoomOnly(chartered)
+      : { kept: chartered, dropped: 0, only: false };
+    const { kept: offersKept, dropped: twins } = dropTwinOffers(meals.kept);
     // The pages of the hotels at Kompas, from its prices (stage 6, part 5c); nothing stops a search.
     const pagesSupplier = asked.find((plan) => plan.supplier.code === HOTEL_PAGES_SUPPLIER);
     if (pagesSupplier !== undefined) {
@@ -900,6 +930,9 @@ export class SearchService {
         offers: offersKept.length,
         twins,
         ...(regular === 0 ? {} : { regular }),
+        // The offers without a meal left out, or kept as all there is (stage 10, part 42).
+        ...(meals.dropped === 0 ? {} : { roomOnly: meals.dropped }),
+        ...(meals.only ? { onlyRoomOnly: true } : {}),
         suppliers: statuses.map((status) => ({
           supplier: status.supplier,
           outcome: status.outcome,
@@ -966,6 +999,7 @@ export class SearchService {
     if (match.kind !== 'matched') return none;
     const towns = await this.#townsOf(query, place, match.plans);
     if (towns === null) return none;
+    if (!asksRoomOnly(query.meals)) await this.#withMealOnly(match.plans);
     const today = dateIn(SEARCH_TIME_ZONE, new Date());
     const near = nearestWindow(query.checkIn, today, addDays(today, SEARCH_MAX_DAYS_AHEAD));
     const chunks = near === undefined ? [] : windowChunks(near);
@@ -1007,6 +1041,8 @@ export class SearchService {
     for (const answer of answers) {
       for (const offer of answer.offers) {
         const record = toOfferRecord(offer, answer.plan.supplier.id, query, rates);
+        // The offers of no meal are not the customer's, unless asked (stage 10, part 42).
+        if (!asksRoomOnly(query.meals) && isRoomOnly(record)) continue;
         if (answer.full) {
           // The stars and the budget of the search; the flight is what is looked at.
           const seated = { ...offer, flightThere: 'yes', flightBack: 'yes' } as const;
@@ -1119,6 +1155,20 @@ export class SearchService {
   }
 
   /**
+   * The meals of a class other than `room_only` asked of each supplier itself (stage 10, part 42):
+   * SAMO answers the cheapest row of a hotel (of a date) only, and a row without a meal would hide
+   * the hotel's breakfast — the hotel lost, or «only room only» told of it. A plan with meals asked
+   * keeps them.
+   */
+  async #withMealOnly(plans: SupplierPlan[]): Promise<void> {
+    const ids = await this.catalog.mealIdsWithMeal(plans);
+    for (const plan of plans) {
+      const own = ids.get(plan.supplier.id);
+      if (plan.mealIds.length === 0 && own !== undefined && own.length > 0) plan.mealIds = own;
+    }
+  }
+
+  /**
    * The cheapest price of each date of departure near the AI's search `query` (stage 10, part 15:
    * near-dates.ts): ONE request of each supplier that answered the search without a failure
    * (`searched` — its statuses), by date (SAMO `PARTITION_PRICE=128`), over the window of
@@ -1156,6 +1206,8 @@ export class SearchService {
       meals.join(','),
       placeKeyOf(ask),
       flightKey(ask.flight).join(','),
+      // Whether the offers of no meal are left out at the supplier (stage 10, part 42): a key of its own.
+      asksRoomOnly(query.meals) ? 'ro' : 'meal',
     ].join('|');
     const now = Date.now();
     for (const [old, kept] of this.#nears) {
@@ -1174,6 +1226,7 @@ export class SearchService {
     if (towns === null) return undefined;
     const mealIds =
       meals.length === 0 ? undefined : await this.catalog.mealIdsOfClasses(meals, match.plans);
+    if (mealIds === undefined && !asksRoomOnly(query.meals)) await this.#withMealOnly(match.plans);
     // The flight asked (stage 10, part 34b): the tours of it of the night's calendars.
     const calendars =
       ask.flight === undefined
@@ -1223,11 +1276,14 @@ export class SearchService {
     const answers = await Promise.all(asks);
     const failed = answers.filter((one) => one.failed).length;
     const sellable: OfferRecord[] = [];
+    // The near dates are the AI's (stage 10, part 42): without the offers of no meal, unless asked.
+    const withoutMeal = !asksRoomOnly(query.meals);
     for (const answer of answers) {
       for (const offer of answer.offers) {
         // The flight asked (stage 10, part 34b): each row checked by its tour.
         if (ask.flight !== undefined && !detailsFit(offer.details, ask.flight)) continue;
         const record = toOfferRecord(offer, answer.plan.supplier.id, query, rates);
+        if (withoutMeal && isRoomOnly(record)) continue;
         if (keepsOffer(offer, record, query, rates)) sellable.push(record);
       }
     }
@@ -1322,6 +1378,14 @@ export class SearchService {
     const search = await this.store.findSearch(searchId);
     if (search === undefined) return [...offers];
     return this.#storedList(search, offers, options.conversationId, performance.now());
+  }
+
+  /**
+   * The offers of `ids` as stored (stage 10, part 42: the variants the search of a room of a family
+   * studied — `choices` of its list — for the rooms to be put together of them too).
+   */
+  async offersByIds(ids: readonly string[]): Promise<StoredOffer[]> {
+    return this.store.offersByIds(ids);
   }
 
   /**
@@ -2040,6 +2104,10 @@ export class SearchService {
       // What the list is made of (stage 10, part 3): the directions to choose, the New Year.
       ...told,
       ...(flights === undefined ? {} : { flights }),
+      // Nothing but the offers without a meal, none asked (stage 10, part 42).
+      ...(dropsRoomOnly(search.query, options) && onlyRoomOnly(offers)
+        ? { onlyRoomOnly: true as const }
+        : {}),
       ...(picks === undefined ? {} : { picks }),
       ...(agencyNotes === undefined || Object.keys(agencyNotes).length === 0
         ? {}

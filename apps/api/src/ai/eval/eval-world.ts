@@ -73,6 +73,7 @@ import {
 } from '../../search/search-plan.js';
 import { offerCharges, type OfferCharges } from '../../search/offer-charges.js';
 import { type StoredOffer, toOfferSummary } from '../../search/search-store.js';
+import { asksRoomOnly, dropRoomOnly } from '../../search/room-only.js';
 import {
   aiDirectionOf,
   type AiSearchResponse,
@@ -635,6 +636,8 @@ export interface EvalHotel {
   tour?: string;
   /** Its hotel is on request (stage 10, part 17); none — there are places. */
   onRequest?: boolean;
+  /** The placement of the supplier (`raw.placement`, stage 10, part 42); none — none. */
+  placement?: string;
 }
 /** Names as spelled loosely, as the catalog reads them (looseName). */
 const sameLoosely = (one: string, other: string): boolean => looseName(one) === looseName(other);
@@ -1466,7 +1469,13 @@ export class EvalWorld {
     const searchId = randomUUID();
     this.#departures.set(searchId, query.departure);
     this.#windows.set(searchId, query.checkIn);
-    const offers = hotels.map((hotel, index) => {
+    // Without the offers of no meal (stage 10, part 42), as the AI's search: unless the customer
+    // asked for them, or there is nothing else.
+    const dropsMeal =
+      options.forAi === true && options.withRoomOnly !== true && !asksRoomOnly(query.meals);
+    const meals = dropRoomOnly(hotels.map((hotel) => ({ ...hotel, raw: {} })));
+    const withMeal: readonly EvalHotel[] = dropsMeal ? meals.kept : hotels;
+    const offers = withMeal.map((hotel, index) => {
       const sold = this.#soldOn(dialogue, query, newYear, occasion);
       const made = this.#offer(
         { ...hotel, price: hotel.price + sold.extra },
@@ -1503,8 +1512,13 @@ export class EvalWorld {
               ...(hotel.onRequest === true ? { hotelAvailability: 'request' as const } : {}),
               raw: { ...timed.raw, ...(hotel.tour === undefined ? {} : { tour: hotel.tour }) },
             };
-      this.#offers.set(offer.id, offer);
-      return offer;
+      // The placement of the supplier (stage 10, part 42: child_bed).
+      const placed =
+        hotel.placement === undefined
+          ? offer
+          : { ...offer, raw: { ...offer.raw, placement: hotel.placement } };
+      this.#offers.set(placed.id, placed);
+      return placed;
     });
     supplier.offers = offers.length;
     // The AI's list is picked as the real search picks it (stage 9, part 3); no hotel is rated.
@@ -1652,6 +1666,7 @@ export class EvalWorld {
         toOfferSummary(offer, evalHotelLink(offer.hotelName), evalTourLink(offer)),
       ),
       ...told,
+      ...(dropsMeal && meals.only ? { onlyRoomOnly: true as const } : {}),
       ...(described === undefined
         ? {}
         : { picks: Object.fromEntries(described.map(({ offer, why }) => [offer.id, why])) }),

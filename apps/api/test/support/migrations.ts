@@ -25,6 +25,27 @@ export async function reopenMigrationsFrom(client: pg.Client, tag: string): Prom
   return removed.rowCount ?? 0;
 }
 
+/** The newest version of the text of the sales (stage 10, part 42: salesBackTo). */
+export async function salesVersion(client: pg.Client): Promise<number> {
+  const { rows } = await client.query<{ version: number }>(
+    "SELECT max(version) AS version FROM prompts WHERE key = 'system.sales'",
+  );
+  return rows[0]!.version;
+}
+
+/**
+ * The text of the sales put back to its version `version` (stage 10, part 42): run again from an
+ * old migration, 0061 adds its block once more each time (its first line has the short hyphen of
+ * 0064 since), and with the block of 0082 a second run comes over the 20 000 characters of a
+ * prompt — a test that runs the migrations again puts the text back after the run.
+ */
+export async function salesBackTo(client: pg.Client, version: number): Promise<void> {
+  await client.query("DELETE FROM prompts WHERE key = 'system.sales' AND version > $1", [version]);
+  await client.query("UPDATE prompts SET active = (version = $1) WHERE key = 'system.sales'", [
+    version,
+  ]);
+}
+
 /**
  * A copy of the migrations that ends with `tag`: a database migrated from it stands as it stood
  * before the later ones, and a test can write rows of that time into it (stage 8, part 1). `remove`

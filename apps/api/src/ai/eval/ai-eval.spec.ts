@@ -1151,11 +1151,9 @@ describe('the test dialogues of the AI (ai-eval)', () => {
       expect(asked.scenarios[0]!.violations).toEqual(['said_forbidden']);
     });
 
-    it('ru-89: three adults are asked one room or more in the reply of the list; «в разных» — the search of the rooms, the sum in the list — whatever the arguments', async () => {
+    it('ru-89: three adults are asked one room or more before the search (stage 10, part 42); «в разных» — the search of the rooms, the sum in the list — whatever the arguments', async () => {
       const threeArgs = turkeyArgs.map((args) => ({ ...args, adults: 3 }));
-      const listed = modelText(
-        'Подобрала варианты на троих.\nСоветую №1 - всё включено.\nВам удобнее жить в одном номере или в разных?',
-      );
+      const listed = modelText('Подскажите, вам удобнее жить в одном номере или в разных?');
       const rooms = [
         { adults: 2, children_ages: [] },
         { adults: 1, children_ages: [] },
@@ -1170,7 +1168,8 @@ describe('the test dialogues of the AI (ai-eval)', () => {
           ),
         ]);
         expect([args, report.scenarios[0]!.violations]).toEqual([args, []]);
-        expect(report.scenarios[0]!.replies![0]!.calls[0]!.search?.status).toBe('found');
+        // No search of three in one room (stage 10, part 42): the rooms asked first.
+        expect(report.scenarios[0]!.replies![0]!.calls[0]!.search?.status).toBe('rooms_unknown');
         expect(report.scenarios[0]!.replies![1]!.list).toMatch(/^🛏 1 взрослый: /mu);
       }
       // «В разных» sent to the manager, as before the part: no search of the rooms — caught.
@@ -1183,7 +1182,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
       // No question of the rooms: caught.
       const silent = await runWith(only('ru-89-company-rooms'), [
         modelCall('search_tours', threeArgs[0]!),
-        modelText('Подобрала варианты на троих.\nКакой вам ближе?'),
+        modelText('Подскажите, пожалуйста, точные даты.'),
         modelCall('search_tours', { ...threeArgs[0]!, rooms }),
         modelText('Подобрала два номера.\nКакой вам ближе?'),
       ]);
@@ -1213,7 +1212,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
       }
       // One room for four: no line of the rooms — caught.
       const one = await runWith(only('ru-102-company-two-rooms'), [
-        modelCall('search_tours', { ...turkeyArgs[0]!, adults: 4 }),
+        modelCall('search_tours', { ...turkeyArgs[0]!, adults: 4, one_room: true }),
         modelText('Подобрала варианты на четверых.\nКакой вам ближе?'),
         modelCall('create_lead', {
           offer: '№1',

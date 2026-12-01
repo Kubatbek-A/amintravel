@@ -9,7 +9,7 @@ import type { HotelCandidate } from '../search/hotel-finder.js';
 import { addDays, dateIn, SEARCH_TIME_ZONE } from '../search/search-plan.js';
 import { type StoredOffer, toOfferSummary } from '../search/search-store.js';
 import type { SearchOptions } from '../search/search.service.js';
-import { AiTools, nearWindows } from './ai-tools.js';
+import { AiTools, nearWindows, ONLY_ROOM_ONLY, ROOMS_ASK } from './ai-tools.js';
 import { currentPlaced, findPlaced, placeOffers, type ShownOffer } from './conversation-offers.js';
 
 const unused = () => Promise.reject(new Error('not used by this test'));
@@ -78,7 +78,15 @@ const offerOn = (searchId: string, checkIn: string, price: number): StoredOffer 
 };
 
 /** What the search finds: by the call — the customer's dates, then the nearest ones. */
-type Supply = 'found' | 'other_dates' | 'none' | 'failed' | 'near_failed' | 'not_from_bishkek';
+type Supply =
+  | 'found'
+  | 'other_dates'
+  | 'none'
+  | 'failed'
+  | 'near_failed'
+  | 'not_from_bishkek'
+  // Stage 10, part 42: the offers of the customer's dates are without a meal only.
+  | 'room_only';
 
 /**
  * The tools over a finder giving `hotels` and a search that finds as `supply` says; the searches
@@ -115,7 +123,7 @@ function world(hotels: HotelCandidate[], supply: Supply, stopped = '') {
       const near = options.hotel?.windows !== undefined;
       const failing = supply === 'failed' || (supply === 'near_failed' && near);
       const rows =
-        (supply === 'found' || supply === 'not_from_bishkek') && !near
+        (supply === 'found' || supply === 'not_from_bishkek' || supply === 'room_only') && !near
           ? [
               offerOn(searchId, query.checkIn.from, 1_250),
               offerOn(searchId, addDays(query.checkIn.from, 2), 1_190),
@@ -150,6 +158,9 @@ function world(hotels: HotelCandidate[], supply: Supply, stopped = '') {
         offers: rows.map((row) =>
           toOfferSummary(row, 'https://www.booking.com/hotel/ae/wyndham-dubai-marina.html', null),
         ),
+        ...(supply === 'room_only' && options.withRoomOnly !== true
+          ? { onlyRoomOnly: true as const }
+          : {}),
       });
     },
     departuresTo: () => Promise.resolve(['Алматы']),
@@ -213,6 +224,44 @@ const ask = (
     }),
     context,
   );
+
+describe('find_hotel_tours of a big company (stage 10, part 42)', () => {
+  it('asks the rooms first, no search; «в одном номере» — the search', async () => {
+    const { tools, searches } = world([WYNDHAM], 'found');
+
+    const unknown = await ask(tools, { adults: 4 });
+    expect(unknown.output).toEqual({
+      status: 'rooms_unknown',
+      party: '4 взрослых',
+      message: ROOMS_ASK,
+    });
+    expect(searches).toEqual([]);
+
+    const one = await ask(tools, { adults: 4, one_room: true });
+    expect(one.output['status']).toBe('found');
+  });
+});
+
+describe('find_hotel_tours without a meal (stage 10, part 42)', () => {
+  it('tells the hotel has nothing but the offers without a meal, no list; asked for them — the list', async () => {
+    const { tools, searches } = world([WYNDHAM], 'room_only');
+
+    const only = await ask(tools);
+    const shown = await ask(tools, { room_only: true });
+
+    expect(only.output).toMatchObject({
+      status: 'only_room_only',
+      hotel: { name: 'Wyndham Dubai Marina' },
+      found: 2,
+      price_from: expect.stringContaining('190 USD') as string,
+      message: ONLY_ROOM_ONLY,
+    });
+    expect(only.list).toBeUndefined();
+    expect(searches[0]!.options.withRoomOnly).toBeUndefined();
+    expect(shown.output['status']).toBe('found');
+    expect(searches[1]!.options).toMatchObject({ withRoomOnly: true });
+  });
+});
 
 describe('the tool find_hotel_tours (stage 9, part 1)', () => {
   it('finds the hotel named and its offers on the customer’s dates: a new list from №1, the dates of one hotel', async () => {

@@ -83,7 +83,18 @@ describe('a note for the manager without a handoff (stage 10, part 37a)', () => 
     expect(aiNoteText(QUESTION)).toBe(
       `AI оставил пометку для менеджера (диалог не передан): ${QUESTION}`,
     );
-    expect(AI_NOTE_MAX).toBe(300);
+    // Stage 10, part 42: two notes of 330 and 360 characters were refused at 300.
+    expect(AI_NOTE_MAX).toBe(600);
+  });
+
+  it('takes a note of 600 characters (stage 10, part 42)', async () => {
+    const result = await toolsNoting().call(
+      'note_for_manager',
+      JSON.stringify({ note: 'а'.repeat(600) }),
+      context,
+    );
+
+    expect(result.output['status']).toBe('noted');
   });
 
   it('comes last: the cache of the prompt resets once', () => {

@@ -100,6 +100,32 @@ describe('the study of the hotels of a family’s list (stage 9, part 6)', () =>
     ]);
   });
 
+  it('asks the variants without a meal only of a search that asked for them (stage 10, part 42)', async () => {
+    const calls: { id: string; roomOnly?: boolean }[] = [];
+    const study = new OfferStudy(
+      {
+        storedVariants: (offer, _parent, options = {}) => {
+          calls.push({
+            id: offer.id,
+            ...(options.roomOnly === undefined ? {} : { roomOnly: options.roomOnly }),
+          });
+          return Promise.resolve({
+            kind: 'found',
+            search: searchOf(`search-${offer.id}`, 0),
+            cached: false,
+          });
+        },
+      },
+      { page: () => Promise.resolve([]) },
+      { info: () => undefined, warn: () => undefined },
+    );
+
+    await study.study([stored('a')], { query: { meals: [] } } as never);
+    await study.study([stored('b')], { query: { meals: ['RO'] } } as never);
+
+    expect(calls).toEqual([{ id: 'a' }, { id: 'b', roomOnly: true }]);
+  });
+
   it('asks nothing of no hotels', async () => {
     const study = new OfferStudy(
       { storedVariants: () => Promise.reject(new Error('not asked')) },

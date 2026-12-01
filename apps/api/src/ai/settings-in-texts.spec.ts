@@ -73,8 +73,10 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 35b: «откуда дешевле» — compare_departures, a search from another city when asked;
       // part 37a: the handoff when asked, agreed, displeased or twice not helped, a note otherwise; a voice message unclear;
       // part 39: high_guest_score without a figure, no photos told unasked;
-      // part 41: the price the total with the required extras, the optional ones asked, the dinner.
-    ).toBe('50c16bd20b297f0c4ab582129e4c2950a3a4af527bced6f02728799751f70d93');
+      // part 41: the price the total with the required extras, the optional ones asked, the dinner;
+      // part 42: the data asked before the first search, the rooms of a big company, the photos
+      // only asked, no room only unless asked, the bed of a child by child_bed.
+    ).toBe('69674e77346ecc179f4e8c83a4d7ed04d5c059bc14fec0d5e22160831d23ac07');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {
@@ -88,7 +90,7 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
         }),
       ),
     );
-    expect(rules).toContain('ночи не названы — 6–8, город вылета — Алматы, если не назван другой.');
+    expect(rules).toContain('город вылета не спрашивай — Алматы, если не назван другой.');
     expect(rules).toContain('Строку «цены на сегодня» система пишет в каждом списке вариантов');
     expect(rules).toContain('Питание по его коду называй словами (BB — завтраки): это не вопрос');
     expect(rules).toContain('\n- Сразу передавай менеджеру: группа от 10 человек; круиз.\n');

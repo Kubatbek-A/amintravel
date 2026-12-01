@@ -1,11 +1,22 @@
-import { type SearchQuery, type SettingKey, settingDefinition } from '@amin/contracts';
+import {
+  type OfferChoice,
+  type SearchQuery,
+  type SettingKey,
+  settingDefinition,
+} from '@amin/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { StoredOffer } from '../search/search-store.js';
 import { toOfferSummary } from '../search/search-store.js';
 import type { AiSearchResults } from '../search/search.service.js';
 import { formatKgs, formatMoney } from './ai-format.js';
 import type { AiLeadOutcome } from './ai-leads.js';
-import { AiTools } from './ai-tools.js';
+import {
+  AiTools,
+  ONLY_ROOM_ONLY,
+  ROOMS_ASK,
+  ROOMS_NOTHING_FLIGHT,
+  roomsToAsk,
+} from './ai-tools.js';
 import type { ShownOffer } from './conversation-offers.js';
 import { roomsOf } from './room-search.js';
 
@@ -97,6 +108,14 @@ interface More {
   listFlights?: NonNullable<ConstructorParameters<typeof AiTools>[13]>['listFlights'];
   /** The direction each search found (stage 10, part 3). */
   direction?: string;
+  /** Every search found nothing but the offers without a meal (stage 10, part 42). */
+  roomOnly?: boolean;
+  /** Only the search of this many adults finds nothing but them (stage 10, part 42). */
+  roomOnlyOf?: number;
+  /** The variants each search studied, by its id (stage 10, part 42: `choices`, offersByIds). */
+  studied?: Record<string, StoredOffer[]>;
+  /** What each search has of the flights (stage 10, part 42: the airline asked of the rooms). */
+  flights?: AiSearchResults['flights'];
 }
 
 /**
@@ -106,6 +125,8 @@ interface More {
  */
 function world(failing?: number, lead?: AiLeadOutcome, more: More = {}) {
   const asked: SearchQuery[] = [];
+  // The options of each search (stage 10, part 42).
+  const options: unknown[] = [];
   const scopes: unknown[] = [];
   // The searches running at once, and the most of them (stage 10, part 18: one at a time).
   let running = 0;
@@ -139,12 +160,24 @@ function world(failing?: number, lead?: AiLeadOutcome, more: More = {}) {
       total: offers.length,
       offers: offers.map((offer) => toOfferSummary(offer)),
       ...(more.direction === undefined ? {} : { direction: more.direction }),
+      ...(more.roomOnly === true || more.roomOnlyOf === query.adults
+        ? { onlyRoomOnly: true as const }
+        : {}),
+      ...(more.studied?.[`s${query.adults}`] === undefined
+        ? {}
+        : {
+            choices: Object.fromEntries(
+              more.studied[`s${query.adults}`]!.map((one) => [one.id, {} as OfferChoice]),
+            ),
+          }),
+      ...(more.flights === undefined ? {} : { flights: more.flights }),
     };
   };
   const tools = new AiTools(
     {
-      search: async (query) => {
+      search: async (query, asking) => {
         asked.push(query);
+        options.push(asking);
         running += 1;
         most = Math.max(most, running);
         await new Promise((done) => setTimeout(done, 1));
@@ -165,6 +198,16 @@ function world(failing?: number, lead?: AiLeadOutcome, more: More = {}) {
         return Promise.resolve(listed);
       },
       ...(more.nearDates === undefined ? {} : { nearDates: more.nearDates }),
+      ...(more.studied === undefined
+        ? {}
+        : {
+            offersByIds: (ids: readonly string[]) =>
+              Promise.resolve(
+                Object.values(more.studied!)
+                  .flat()
+                  .filter((one) => ids.includes(one.id)),
+              ),
+          }),
     },
     { options: unused },
     {
@@ -208,8 +251,172 @@ function world(failing?: number, lead?: AiLeadOutcome, more: More = {}) {
       ...(more.listFlights === undefined ? {} : { listFlights: more.listFlights }),
     },
   );
-  return { tools, asked, scopes, listed: () => listed, most: () => most };
+  return { tools, asked, options, scopes, listed: () => listed, most: () => most };
 }
+
+describe('the rooms of a big company asked before the first search (stage 10, part 42)', () => {
+  it.each([
+    [3, [], true],
+    [2, [16, 9], true],
+    [2, [21, 16, 9], true],
+    [2, [3, 5, 7], true],
+    [2, [5, 9], false],
+    [2, [], false],
+    [1, [12], false],
+    [2, [14], false],
+    [1, [13, 15], false],
+  ] as const)('%i adults and children %j — asked: %s', (adults, ages, asked) => {
+    expect(roomsToAsk(adults, ages)).toBe(asked);
+  });
+
+  it('asks the rooms of three adults, no search; «в одном номере» — the search', async () => {
+    const { tools, asked } = world();
+    const unknown = await tools.call('search_tours', JSON.stringify(SEARCH), context);
+
+    expect(unknown.output).toEqual({
+      status: 'rooms_unknown',
+      party: '3 взрослых',
+      message: ROOMS_ASK,
+    });
+    expect(asked).toEqual([]);
+
+    const one = await tools.call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, one_room: true }),
+      context,
+    );
+    expect(one.output['status']).not.toBe('rooms_unknown');
+    expect(asked[0]?.adults).toBe(3);
+  });
+});
+
+describe('search_tours of rooms with the flight asked, and without a meal (stage 10, part 42)', () => {
+  const ROOMS = [
+    { adults: 2, children_ages: [] },
+    { adults: 1, children_ages: [] },
+  ];
+
+  it('asks the search of every room for the airline named, and tells what was asked', async () => {
+    const { tools, options } = world(undefined, undefined, {
+      flights: { charterHotels: 0, asked: { name: 'Flydubai', hotels: 1 } },
+    });
+    const result = await tools.call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, rooms: ROOMS, airline: 'Flydubai' }),
+      context,
+    );
+
+    expect(options).toEqual([
+      expect.objectContaining({ airline: 'Flydubai' }),
+      expect.objectContaining({ airline: 'Flydubai' }),
+    ]);
+    expect(result.output).toMatchObject({
+      status: 'found',
+      flight_asked: 'Flydubai',
+      flight_asked_found: 1,
+    });
+  });
+
+  it('says so when no hotel has every room with the airline asked', async () => {
+    const { tools } = world(undefined, undefined, {
+      flights: { charterHotels: 0, asked: { name: 'Flydubai', hotels: 0 } },
+    });
+    const result = await tools.call(
+      'search_tours',
+      JSON.stringify({
+        ...SEARCH,
+        adults: 5,
+        rooms: [
+          { adults: 2, children_ages: [] },
+          { adults: 3, children_ages: [] },
+        ],
+        airline: 'Flydubai',
+      }),
+      context,
+    );
+
+    expect(result.output).toMatchObject({
+      status: 'nothing_found',
+      rooms_not_matched: true,
+      flight_asked: 'Flydubai',
+      message: ROOMS_NOTHING_FLIGHT,
+    });
+  });
+
+  it('takes the variant a room’s search studied for the child, and tells how the child sleeps of each room', async () => {
+    const family: StoredOffer = {
+      ...stored('v2', 2, 'Sea Hotel', 'Family Suite', 950),
+      childrenAges: [9],
+      raw: { tour: 'TR: Анталья из Бишкека', placement: '2ADL+1 CHD EXB (2-11.99)' },
+    };
+    const { tools } = world(undefined, undefined, { studied: { s2: [family] } });
+    const result = await tools.call(
+      'search_tours',
+      JSON.stringify({
+        ...SEARCH,
+        children_ages: [9],
+        rooms: [
+          { adults: 2, children_ages: [9] },
+          { adults: 1, children_ages: [] },
+        ],
+      }),
+      context,
+    );
+
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers[0]).toMatchObject({
+      hotel: 'Sea Hotel',
+      rooms: [
+        { party: '2 взрослых, 1 ребёнок (9 лет)', room: 'Family Suite', child_bed: 'own' },
+        { party: '1 взрослый', room: 'Single' },
+      ],
+    });
+    expect((offers[0]!['rooms'] as Record<string, unknown>[])[1]).not.toHaveProperty('child_bed');
+    expect(offers[0]).not.toHaveProperty('child_bed');
+    expect(result.list?.text).toContain('Family Suite, AI, у ребёнка своё спальное место - ');
+  });
+
+  it('tells nothing but the offers without a meal of the rooms, no list', async () => {
+    const { tools } = world(undefined, undefined, { roomOnly: true });
+    const result = await tools.call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, rooms: ROOMS }),
+      context,
+    );
+
+    expect(result.output).toEqual({ status: 'only_room_only', rooms: 2, message: ONLY_ROOM_ONLY });
+    expect(result.list).toBeUndefined();
+  });
+
+  it('tells it too when only one of the rooms has nothing but the offers without a meal, no list', async () => {
+    const { tools } = world(undefined, undefined, { roomOnlyOf: 1 });
+    const result = await tools.call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, rooms: ROOMS }),
+      context,
+    );
+
+    expect(result.output).toEqual({ status: 'only_room_only', rooms: 2, message: ONLY_ROOM_ONLY });
+    expect(result.list).toBeUndefined();
+  });
+
+  it('tells nothing but the offers without a meal of one room, the price «от», no list', async () => {
+    const { tools } = world(undefined, undefined, { roomOnly: true });
+    const result = await tools.call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, adults: 2 }),
+      context,
+    );
+
+    expect(result.output).toEqual({
+      status: 'only_room_only',
+      found: 2,
+      price_from: formatMoney(900, 'USD'),
+      message: ONLY_ROOM_ONLY,
+    });
+    expect(result.list).toBeUndefined();
+  });
+});
 
 describe('search_tours of a company in several rooms (stage 10, part 13)', () => {
   it('searches each room, lists the hotels that have every room, the price the sum — the room of each in the answer and in the list', async () => {
@@ -426,7 +633,7 @@ describe('search_tours of a group in up to five rooms (stage 10, part 18)', () =
     ]) {
       const result = await tools.call(
         'search_tours',
-        JSON.stringify({ ...SEARCH, ...party }),
+        JSON.stringify({ ...SEARCH, ...party, one_room: true }),
         context,
       );
       expect(result.output).toMatchObject({ error: 'bad_request', field: 'rooms' });

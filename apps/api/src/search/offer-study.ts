@@ -4,6 +4,7 @@ import { InjectPinoLogger } from 'nestjs-pino';
 import type { Search } from '../db/schema.js';
 import { HotelVariants } from './hotel-variants.js';
 import { readOfferRaw } from './offer-details.js';
+import { asksRoomOnly } from './room-only.js';
 import { normalizeName } from './search-plan.js';
 import { priceInBudgetCurrency } from './search-results.js';
 import { SearchStore, type StoredOffer } from './search-store.js';
@@ -151,6 +152,8 @@ export class OfferStudy {
           ...(options.conversationId === undefined
             ? {}
             : { conversationId: options.conversationId }),
+          // The variants without a meal only of a search that asked for them (stage 10, part 42).
+          ...(asksRoomOnly(parent.query.meals) ? { roomOnly: true } : {}),
           signal,
         });
         if (found.kind !== 'found') {

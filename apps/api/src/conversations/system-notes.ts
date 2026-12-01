@@ -14,8 +14,11 @@ export const HANDOFF_TOPICS = [
 export type HandoffTopic = (typeof HANDOFF_TOPICS)[number];
 /** The longest summary of the conversation `handoff_to_human` leaves for the manager. */
 export const HANDOFF_SUMMARY_MAX = 500;
-/** The longest note `note_for_manager` leaves without a handoff (stage 10, part 37a). */
-export const AI_NOTE_MAX = 300;
+/**
+ * The longest note `note_for_manager` leaves without a handoff (stage 10, part 37a; part 42 — two
+ * notes of 330 and 360 characters were refused at 300, a turn lost on each).
+ */
+export const AI_NOTE_MAX = 600;
 
 /**
  * The note of the system the AI leaves the manager without handing the conversation over (stage 10,

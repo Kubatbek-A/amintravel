@@ -17,6 +17,7 @@ import { SuppliersService } from '../suppliers/suppliers.service.js';
 import type { SupplierOffer } from '../suppliers/travel-supplier.js';
 import { detailsFit, type FlightAsk, flightKey } from './flight-filter.js';
 import { normalizeName } from './search-plan.js';
+import { dropRoomOnly, onlyRoomOnly } from './room-only.js';
 import { compareOffers, hotelKeyOf, keepsOffer, toOfferRecord } from './search-results.js';
 import { type OfferRecord, SearchStore, type StoredOffer, toOfferSummary } from './search-store.js';
 import { SEARCH_DEADLINE } from './search-deadline.js';
@@ -53,6 +54,11 @@ export interface HotelVariantsOptions {
    * rows of its tours (detailsFit), under a key of their own.
    */
   flight?: FlightAsk;
+  /**
+   * The customer asked for the variants without a meal (stage 10, part 42: `get_hotel_variants`
+   * with `room_only`, a search of a family with `RO`): kept; none — left out, unless nothing else.
+   */
+  roomOnly?: boolean;
 }
 
 /** The key of the variants of a hotel: one search per supplier, hotel, date, nights and party. */
@@ -67,6 +73,8 @@ export interface HotelVariantsKey {
   childrenAges: readonly number[];
   /** The flight asked (flightKey; stage 10, part 34c); none — the key as before. */
   flight?: readonly string[];
+  /** The variants without a meal kept (stage 10, part 42); none — left out, a key of its own. */
+  roomOnly?: boolean;
 }
 
 /**
@@ -85,6 +93,8 @@ export type HotelVariantsResult =
       offers: OfferSummary[];
       /** The city of the departure of the search (stage 6, part 5g: the head of the list). */
       departure?: string;
+      /** Every variant is without a meal (stage 10, part 42): the tool tells it first. */
+      onlyRoomOnly?: true;
     }
   | { kind: 'unknown_offer' }
   | { kind: 'failed'; error: SupplierErrorKind };
@@ -120,6 +130,8 @@ export function variantsHash(key: HotelVariantsKey): string {
     [...key.childrenAges].sort((a, b) => a - b),
     // The flight asked (stage 10, part 34c); none — the hash of before.
     ...(key.flight === undefined || key.flight.length === 0 ? [] : [['flight', ...key.flight]]),
+    // The variants without a meal left out (stage 10, part 42); kept — the hash of before.
+    ...(key.roomOnly === true ? [] : ['no_room_only']),
   ]);
   return createHash('sha256').update(canonical).digest('hex');
 }
@@ -223,6 +235,7 @@ export class HotelVariants {
       adults: offer.adults,
       childrenAges: offer.childrenAges,
       ...(options.flight === undefined ? {} : { flight: flightKey(options.flight) }),
+      ...(options.roomOnly === true ? { roomOnly: true } : {}),
     });
     const cacheMinutes = await this.settings.get('search.cacheMinutes');
     if (cacheMinutes > 0) {
@@ -282,7 +295,9 @@ export class HotelVariants {
     // The hotel the offer stands for (part 5c): the variants are its, twin or not.
     const hotelKey = offer.hotelKey ?? hotelKeyOf(offer.supplierId, offer.hotelExternalId);
     for (const record of records) record.hotelKey = hotelKey;
-    const variants = uniqueVariants(records);
+    // Without a meal (stage 10, part 42): left out unless asked, or kept as all there is.
+    const unique = uniqueVariants(records);
+    const variants = options.roomOnly === true ? unique : dropRoomOnly(unique).kept;
     const status: SearchSupplierStatus = {
       supplier: supplier.code,
       name: supplier.name,
@@ -331,6 +346,7 @@ export class HotelVariants {
       cached,
       total: search.resultCount,
       departure: search.query.departure,
+      ...(onlyRoomOnly(offers) ? { onlyRoomOnly: true as const } : {}),
       offers: offers.map((offer) =>
         toOfferSummary(
           offer,

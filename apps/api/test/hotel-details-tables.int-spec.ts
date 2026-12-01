@@ -2,7 +2,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { runMigrations } from '../src/db/migrate.js';
 import { createDatabase, dropDatabase } from './support/db-admin.js';
-import { reopenMigrationsFrom } from './support/migrations.js';
+import { reopenMigrationsFrom, salesBackTo, salesVersion } from './support/migrations.js';
 
 /** The constraint a statement broke; undefined when it went through. */
 async function brokenConstraint(work: Promise<unknown>): Promise<string | undefined> {
@@ -208,10 +208,12 @@ describe('the table of the descriptions of hotels', () => {
       (await client.query<{ count: string }>('SELECT count(*) FROM supplier_hotel_details')).rows;
     const before = await count();
 
+    const sales = await salesVersion(client);
     const reopened = await reopenMigrationsFrom(client, '0033_hotel_details');
 
     expect(reopened).toBeGreaterThanOrEqual(1);
     expect(await runMigrations(url)).toEqual({ applied: reopened });
+    await salesBackTo(client, sales);
     expect(await count()).toEqual(before);
     const { rows } = await client.query<{ hotel_details: boolean }>(
       "SELECT hotel_details FROM suppliers WHERE code = 'kompas'",

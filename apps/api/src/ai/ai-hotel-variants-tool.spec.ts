@@ -2,7 +2,7 @@ import { type SettingKey, settingDefinition } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import type { HotelVariants, HotelVariantsResult } from '../search/hotel-variants.js';
 import { toOfferSummary } from '../search/search-store.js';
-import { AiTools } from './ai-tools.js';
+import { AiTools, ONLY_ROOM_ONLY } from './ai-tools.js';
 import type { ShownOffer } from './conversation-offers.js';
 
 const unused = () => Promise.reject(new Error('not used by this test'));
@@ -134,6 +134,29 @@ function toolsWith(
 }
 const ask = (tools: AiTools, offer = '№1', list: number | null = null) =>
   tools.call('get_hotel_variants', JSON.stringify({ offer, list }), CONTEXT);
+
+describe('get_hotel_variants without a meal (stage 10, part 42)', () => {
+  it('tells the hotel has nothing but the variants without a meal, no list; asked for them — the list', async () => {
+    const asked: Record<string, unknown>[] = [];
+    const tools = toolsWith({ ...FOUND, onlyRoomOnly: true }, asked);
+
+    const only = await ask(tools);
+    const shown = await tools.call(
+      'get_hotel_variants',
+      JSON.stringify({ offer: '№1', list: null, room_only: true }),
+      CONTEXT,
+    );
+
+    expect(only.output).toMatchObject({
+      status: 'only_room_only',
+      found: 3,
+      message: ONLY_ROOM_ONLY,
+    });
+    expect(only.list).toBeUndefined();
+    expect(shown.output['status']).toBe('found');
+    expect(asked.map((one) => one['roomOnly'])).toEqual([undefined, true]);
+  });
+});
 
 describe('get_hotel_variants with the flight asked (stage 10, part 34c)', () => {
   const flightOf = (airline: string) =>

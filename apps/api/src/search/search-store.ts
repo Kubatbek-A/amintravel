@@ -447,6 +447,19 @@ export class SearchStore {
     }
   }
 
+  /**
+   * The offers of `ids`, in no order (stage 10, part 42: the variants the search of a room studied);
+   * an id gone — not there.
+   */
+  async offersByIds(ids: readonly string[]): Promise<StoredOffer[]> {
+    if (ids.length === 0) return [];
+    return this.db
+      .select({ ...getTableColumns(offers), supplierCode: suppliers.code })
+      .from(offers)
+      .innerJoin(suppliers, eq(suppliers.id, offers.supplierId))
+      .where(inArray(offers.id, [...ids]));
+  }
+
   async findOffer(id: string): Promise<StoredOffer | undefined> {
     const [offer] = await this.db
       .select({ ...getTableColumns(offers), supplierCode: suppliers.code })
