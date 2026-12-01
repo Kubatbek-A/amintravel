@@ -663,6 +663,24 @@ export const SALES_INPUTS_LINES: readonly (readonly [string, string])[] = [
 ];
 
 /**
+ * What migration 0083 replaces in the active `system.sales` (stage 10, part 42, the rest of the
+ * review): 0082 in its first form was applied on the server before these replacements joined it,
+ * [what was, what it is now]. A text of a fresh database has none of the old fragments. The texts
+ * of the migration, word for word (prompt-additions-inputs.spec.ts).
+ */
+export const SALES_INPUTS_REST_LINES: readonly (readonly [string, string])[] = [
+  [
+    '(взрослых трое и больше или всех пятеро и больше)',
+    '(взрослых трое и больше, всех пятеро и больше или четверо, из них трое старше 11 лет)',
+  ],
+  ...SALES_INPUTS_LINES.slice(1),
+  [
+    'бюджет, звёзды и питание - необязательной строкой в том же сообщении.',
+    'бюджет и звёзды до поиска не спрашивай.',
+  ],
+];
+
+/**
  * The block migration 0082 adds to the end of the active `system.sales` (stage 10, part 42; the
  * owner of 01.12.2026: the data before the selection, «нужно отправлять точные фото только по
  * запросу клиента», «room only никогда не добавляем в подборку», «когда есть дети … сразу с ними

@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { SALES_ADDITION, SALES_INPUTS, SALES_INPUTS_LINES } from './prompt-additions.js';
+import {
+  SALES_ADDITION,
+  SALES_INPUTS,
+  SALES_INPUTS_LINES,
+  SALES_INPUTS_REST_LINES,
+} from './prompt-additions.js';
 
 const MIGRATION_0082 = readFileSync(
   join(import.meta.dirname, '../../drizzle/0082_sales_inputs.sql'),
@@ -10,6 +15,10 @@ const MIGRATION_0082 = readFileSync(
 /** The texts of a migration between `$prompt$`, in their order. */
 const quotedIn = (sql: string) =>
   [...sql.matchAll(/\$prompt\$([\s\S]*?)\$prompt\$/g)].map((one) => one[1]);
+const MIGRATION_0083 = readFileSync(
+  join(import.meta.dirname, '../../drizzle/0083_sales_inputs_rest.sql'),
+  'utf8',
+);
 const firstLine = (text: string) => text.split('\n')[0]!;
 
 describe('the data before the first search, the photos, the meal and the beds of the sales (stage 10, part 42)', () => {
@@ -69,5 +78,14 @@ describe('the data before the first search, the photos, the meal and the beds of
       expect(now).not.toMatch(/[—–]/u);
     }
     expect(firstLine(SALES_INPUTS)).toMatch(/\(дополнение к правилам выше\)\.$/u);
+  });
+
+  it('is the text of migration 0083, word for word: what 0082 of the first form left, replaced', () => {
+    expect(quotedIn(MIGRATION_0083)).toEqual(SALES_INPUTS_REST_LINES.flat());
+    expect(MIGRATION_0083).toContain(`WHERE "key" = 'system.sales' AND "active"`);
+    for (const [was, now] of SALES_INPUTS_REST_LINES) {
+      expect(now).not.toContain(was === '' ? '\u0000' : was);
+      expect(now).not.toMatch(/[—–]/u);
+    }
   });
 });
