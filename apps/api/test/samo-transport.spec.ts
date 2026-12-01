@@ -632,7 +632,7 @@ describe('SamoTransport against the fake SAMO server', () => {
     afterEach(async () => {
       await Promise.all(made.splice(0).map((transport) => transport.close()));
     });
-    const crystal = (limits: Partial<SamoTransportLimits> = {}, activeMs?: number) => {
+    const crystal = (limits: Partial<SamoTransportLimits> = {}, activeMs?: number, quietMs = 0) => {
       const transport = new SamoTransport({
         supplierCode: 'crystalbay',
         credentials: { baseUrl: fake.baseUrl, token: new Secret(TOKEN) },
@@ -644,7 +644,7 @@ describe('SamoTransport against the fake SAMO server', () => {
           warmup: true,
           ...limits,
         }),
-        ...(activeMs === undefined ? {} : { warmup: { activeMs } }),
+        warmup: { quietMs, ...(activeMs === undefined ? {} : { activeMs }) },
       });
       made.push(transport);
       return transport;
@@ -765,6 +765,66 @@ describe('SamoTransport against the fake SAMO server', () => {
 
       expect(warmUps()).toEqual(['small']);
       expect(fake.requests).toHaveLength(4);
+    });
+
+    it('does not warm while a request runs, and stops a warm-up a request comes into', async () => {
+      byNumber({ 1: stalled('first'), 4: { ...whole('slow warm-up'), delayMs: 1_000 } });
+      const transport = crystal();
+      await stopOnce(transport);
+      expect(await eventually(() => fake.requests.length === 4, 2_000)).toBe(true);
+
+      await transport.call('SearchTour_TOWNFROMS', z.unknown());
+
+      expect(fake.requests[3]!.finished).toBe(false);
+      expect(await eventually(() => warmUps().includes('stopped'), 2_000)).toBe(true);
+    });
+
+    it('warms only after the quiet, not between the requests of one search', async () => {
+      byNumber({ 1: stalled('first') });
+      const transport = crystal({}, undefined, 300);
+      await stopOnce(transport);
+      for (let i = 0; i < 4; i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        await transport.call('SearchTour_TOWNFROMS', z.unknown());
+      }
+      expect(warmUps()).toEqual([]);
+
+      expect(await eventually(() => warmUps().length === 1, 2_000)).toBe(true);
+    });
+
+    it('sends no more warm-ups than twice the connections between two requests', async () => {
+      byNumber({ 1: stalled('first') });
+      const transport = crystal();
+      await stopOnce(transport);
+      expect(await eventually(() => warmUps().length === 1, 2_000)).toBe(true);
+      for (let closed = 2; closed <= 4; closed += 1) {
+        fake.closeIdleConnections();
+        expect(await eventually(() => warmUps().length >= closed, 2_000)).toBe(true);
+      }
+      expect(warmUps().length).toBe(4);
+
+      fake.closeIdleConnections();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      expect(warmUps().length).toBe(4);
+    });
+
+    it('forgets the sample once the supplier was not asked for the warm-up window', async () => {
+      byNumber({ 1: stalled('first') });
+      const transport = crystal({}, 400);
+      await stopOnce(transport);
+      expect(await eventually(() => warmUps().length === 1, 2_000)).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      fake.closeIdleConnections();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(warmUps()).toEqual(['ok']);
+
+      // The sample went with the window: a small answer is no sample, so a closed connection of the
+      // new window has nothing to be warmed with.
+      await transport.call('SearchTour_TOWNFROMS', z.unknown());
+      fake.closeIdleConnections();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(warmUps()).toEqual(['ok']);
     });
 
     it('stops a warm-up under way when it is closed, and sends nothing more', async () => {

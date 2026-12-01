@@ -110,6 +110,8 @@ export interface SamoTransportOptions {
   warmup?: {
     /** How long after the last request the connections are warmed; WARM_ACTIVE_MS when omitted. */
     activeMs?: number;
+    /** Quiet after the last request before warming; WARM_QUIET_MS when omitted. */
+    quietMs?: number;
   };
 }
 
@@ -196,6 +198,13 @@ const WARM_ATTEMPTS = 3;
 /** Time of one try of a warm-up. */
 const WARM_TIMEOUT_MS = 20_000;
 
+/**
+ * Quiet after the last request before a warm-up starts (stage 10, part 44): the requests of one
+ * search follow each other sooner, so a warm-up never runs beside them; a request that comes
+ * during a warm-up stops it (the connection it warmed was cold: nothing is lost).
+ */
+export const WARM_QUIET_MS = 2_000;
+
 /** The request a warm-up repeats: the last read whose answer came whole and large. */
 interface WarmSample {
   req: SamoRequest;
@@ -243,6 +252,10 @@ export class SamoTransport {
   // The warm-up (stage 10, part 44): whether an answer of this supplier ever stopped, what to warm
   // with, the limits of the last call, when it started, and the warm-up under way.
   readonly #warmActiveMs: number;
+  readonly #warmQuietMs: number;
+  #warmTimer: NodeJS.Timeout | undefined;
+  #warmRunStop: AbortController | undefined;
+  #warmSent = 0;
   #fragile = false;
   #sample: WarmSample | undefined;
   #lastLimits: SamoTransportLimits = SAMO_TRANSPORT_DEFAULTS;
@@ -258,6 +271,7 @@ export class SamoTransport {
     this.#limits = options.limits ?? (() => SAMO_TRANSPORT_DEFAULTS);
     this.#onFailure = options.onFailure;
     this.#warmActiveMs = options.warmup?.activeMs ?? WARM_ACTIVE_MS;
+    this.#warmQuietMs = options.warmup?.quietMs ?? WARM_QUIET_MS;
   }
 
   /**
@@ -303,6 +317,10 @@ export class SamoTransport {
       this.#lastLimits = limits;
       this.#lastCallAt = performance.now();
       this.#warmGaveUp = false;
+      this.#warmSent = 0;
+      // A request now: no warm-up beside it (stage 10, part 44).
+      clearTimeout(this.#warmTimer);
+      this.#warmRunStop?.abort();
       // Nobody waits while a slot is free: the call waits exactly when every slot is taken now.
       if (this.#limit.active >= this.#limit.max) queuedAt = performance.now();
       // A read only, and not one known to be slow (stage 10, part 40).
@@ -384,6 +402,9 @@ export class SamoTransport {
       // Either way the log has had its say: SuppliersService must not record it again.
       markHandled(failure);
       throw failure;
+    } finally {
+      // The quiet after the last request is when connections are warmed.
+      this.#scheduleWarm();
     }
   }
 
@@ -632,6 +653,7 @@ export class SamoTransport {
       this.#sample !== undefined &&
       this.#lastLimits.warmup &&
       !this.#warmGaveUp &&
+      this.#warmSent < 2 * this.#lastLimits.maxConcurrency &&
       performance.now() - this.#lastCallAt <= this.#warmActiveMs
     );
   }
@@ -643,24 +665,34 @@ export class SamoTransport {
    * time; told again while it runs — nothing.
    */
   #scheduleWarm(): void {
+    if (performance.now() - this.#lastCallAt > this.#warmActiveMs) this.#sample = undefined;
     if (this.#warmRun !== undefined || !this.#canWarm()) return;
-    const run = withoutTally(() =>
-      new Promise<void>((resolve) => setImmediate(resolve)).then(() => this.#warmAll()),
+    clearTimeout(this.#warmTimer);
+    this.#warmTimer = withoutTally(() =>
+      setTimeout(() => {
+        this.#warmTimer = undefined;
+        // A request runs: its end schedules the warm-up again.
+        if (this.#warmRun !== undefined || !this.#canWarm() || this.#limit.active > 0) return;
+        const stop = new AbortController();
+        this.#warmRunStop = stop;
+        this.#warmRun = this.#warmAll(stop.signal)
+          .catch(() => undefined)
+          .finally(() => {
+            this.#warmRun = undefined;
+            if (this.#warmRunStop === stop) this.#warmRunStop = undefined;
+          });
+      }, this.#warmQuietMs),
     );
-    this.#warmRun = run
-      .catch(() => undefined)
-      .finally(() => {
-        this.#warmRun = undefined;
-      });
+    this.#warmTimer.unref();
   }
 
-  async #warmAll(): Promise<void> {
-    while (this.#canWarm()) {
+  async #warmAll(stop: AbortSignal): Promise<void> {
+    while (this.#canWarm() && !stop.aborted && this.#limit.active === 0) {
       const lease = this.#connections?.leaseCold();
       if (lease === undefined) return;
       try {
-        if (!(await this.#warmOne(lease))) {
-          this.#warmGaveUp = true;
+        if (!(await this.#warmOne(lease, stop))) {
+          if (!stop.aborted) this.#warmGaveUp = true;
           return;
         }
       } finally {
@@ -675,10 +707,11 @@ export class SamoTransport {
    * WARM_ATTEMPTS; any other failure, or an answer no longer large — the sample is no good (its
    * dates passed), forgotten. False — not warmed.
    */
-  async #warmOne(lease: ConnectionLease): Promise<boolean> {
+  async #warmOne(lease: ConnectionLease, stop: AbortSignal): Promise<boolean> {
     for (let attempt = 1; attempt <= WARM_ATTEMPTS; attempt += 1) {
       const sample = this.#sample;
       if (sample === undefined || this.#closed) return false;
+      this.#warmSent += 1;
       const started = performance.now();
       const cut = new AbortController();
       const stallMs =
@@ -703,6 +736,7 @@ export class SamoTransport {
           sample.action,
           AbortSignal.any([
             this.#warmStop.signal,
+            stop,
             cut.signal,
             AbortSignal.timeout(WARM_TIMEOUT_MS),
           ]),
@@ -725,6 +759,10 @@ export class SamoTransport {
         return false;
       } catch (error) {
         if (this.#closed) return false;
+        if (stop.aborted) {
+          log('stopped');
+          return false;
+        }
         if (cut.signal.aborted) {
           log('stalled');
           continue;
@@ -757,6 +795,7 @@ export class SamoTransport {
   async close(): Promise<void> {
     this.#closed = true;
     this.#warmStop.abort();
+    clearTimeout(this.#warmTimer);
     await this.#warmRun;
     await this.#connections?.close();
   }
