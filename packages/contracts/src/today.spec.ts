@@ -5,6 +5,7 @@ import {
   TODAY_ITEMS_MAX,
   TODAY_KINDS,
   TODAY_SCOPES,
+  TodayItemSchema,
   TodayQuerySchema,
   TodayResponseSchema,
 } from './today.js';
@@ -61,7 +62,13 @@ describe('the queue «Сегодня»', () => {
 
   it('tells why the AI does not answer, beyond the marks of a conversation', () => {
     expect(TODAY_ATTENTIONS).toEqual([...CONVERSATION_ATTENTIONS, 'ai_disabled', 'ai_not_listed']);
-    const counts = { customer_waiting: 1, handed_over: 0, deal_stuck: 0, payment_due: 0 };
+    const counts = {
+      customer_waiting: 1,
+      handed_over: 0,
+      reminder: 0,
+      deal_stuck: 0,
+      payment_due: 0,
+    };
     for (const attention of ['ai_disabled', 'ai_not_listed']) {
       expect(
         TodayResponseSchema.safeParse({ items: [{ ...ITEM, attention }], counts, total: 1 })
@@ -78,7 +85,13 @@ describe('the queue «Сегодня»', () => {
   });
 
   it('reads an item with a deal, and one without', () => {
-    const counts = { customer_waiting: 1, handed_over: 0, deal_stuck: 0, payment_due: 0 };
+    const counts = {
+      customer_waiting: 1,
+      handed_over: 0,
+      reminder: 0,
+      deal_stuck: 0,
+      payment_due: 0,
+    };
     expect(TodayResponseSchema.parse({ items: [ITEM], counts, total: 1 }).items).toHaveLength(1);
     const withoutDeal = { ...ITEM, dealId: null, stage: null, assignedManager: null };
     expect(TodayResponseSchema.safeParse({ items: [withoutDeal], counts, total: 1 }).success).toBe(
@@ -87,6 +100,20 @@ describe('the queue «Сегодня»', () => {
     expect(
       TodayResponseSchema.safeParse({ items: [{ ...ITEM, kind: 'other' }], counts, total: 1 })
         .success,
+    ).toBe(false);
+  });
+
+  it('reads a reminder of a deal and a case without a conversation (stage 10, part 46)', () => {
+    const item = {
+      ...ITEM,
+      kind: 'reminder',
+      conversationId: null,
+      channel: null,
+      reminder: { on: '2026-12-01', text: 'Перезвонить' },
+    };
+    expect(TodayItemSchema.parse(item)).toMatchObject({ kind: 'reminder', conversationId: null });
+    expect(
+      TodayItemSchema.safeParse({ ...item, reminder: { on: 'завтра', text: 'x' } }).success,
     ).toBe(false);
   });
 });

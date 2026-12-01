@@ -182,7 +182,7 @@ describe('the conveniences of the CRM', () => {
           reminder: { on: '2027-01-15', text: 'Перезвонить' },
         }),
       );
-      expect(await within(panel).findByText('15.01.2027: Перезвонить')).toBeInTheDocument();
+      expect(await within(panel).findByText('15 янв. 2027 г.: Перезвонить')).toBeInTheDocument();
 
       await user.click(within(panel).getByRole('button', { name: 'Готово' }));
       await waitFor(() => expect(patches(api).at(-1)?.body).toEqual({ reminder: null }));
