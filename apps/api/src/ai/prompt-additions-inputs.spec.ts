@@ -32,10 +32,26 @@ describe('the data before the first search, the photos, the meal and the beds of
     expect(now.slice(0, 2)).toBe(was.slice(0, 2));
   });
 
+  it('replaces the rules of the nights, the destination, the photos that the block contradicts', () => {
+    const now = SALES_INPUTS_LINES.map(([, text]) => text).join('\n');
+    for (const words of [
+      'Нужны четыре вещи',
+      'на сколько ночей и кто едет',
+      'вместе со всем недостающим одним сообщением',
+      'предложи фото (отправь, когда клиент согласится)',
+    ]) {
+      expect([words, now.includes(words)]).toEqual([words, true]);
+    }
+    expect(SALES_INPUTS_LINES.at(-1)).toEqual([
+      ' Фото ты отправлял сам, без просьбы клиента, - об отсутствии фото не пиши.',
+      '',
+    ]);
+  });
+
   it('asks what is missing in one message, sends the photos asked, offers no room only, answers of the bed', () => {
     for (const words of [
       'одним сообщением, а не по вопросу за ход',
-      'необязательной строкой',
+      'бюджет и звёзды до поиска не спрашивай',
       'клиент назвал всё сразу - ищи сразу',
       'Город вылета не спрашивай',
       'только когда клиент сам просит фото отеля или номера',
@@ -48,7 +64,10 @@ describe('the data before the first search, the photos, the meal and the beds of
 
   it('writes the texts with short hyphens, the block a line a point', () => {
     expect(SALES_INPUTS).not.toMatch(/[—–]/u);
-    expect(SALES_INPUTS_LINES[0]![1]).not.toMatch(/[—–]/u);
+    for (const [was, now] of SALES_INPUTS_LINES) {
+      expect(was).not.toMatch(/[—–]/u);
+      expect(now).not.toMatch(/[—–]/u);
+    }
     expect(firstLine(SALES_INPUTS)).toMatch(/\(дополнение к правилам выше\)\.$/u);
   });
 });

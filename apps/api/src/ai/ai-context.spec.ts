@@ -533,7 +533,7 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
     // Correction 5; stage 10, part 42 (the owner of 01.12.2026): three adults or more, or five
     // people, are asked their rooms before the first search; more than five rooms go to a manager.
     expect(AI_RULES).toContain(
-      'Взрослых трое или больше (ребёнок от 12 лет здесь в счёт взрослых) или всех пятеро и больше — до первого поиска спроси',
+      'Взрослых трое или больше, всех пятеро и больше или четверо, из них трое старше 11 лет — до первого поиска спроси',
     );
     expect(AI_RULES).toContain('Номеров больше пяти — к менеджеру');
     expect(AI_RULES).toContain(
