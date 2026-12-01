@@ -41,6 +41,7 @@ describe('database module', () => {
       'channel_watch',
       'conversation_offers',
       'conversations',
+      'customer_changes',
       'customer_identities',
       'customer_merges',
       'customer_notes',
