@@ -18,6 +18,8 @@ const quotedIn = (sql: string) =>
 const firstLine = (text: string) => text.split('\n')[0]!;
 /** The length of `system.sales` on the server before 0089 (version 25, 2026-12-01). */
 const SERVER_SALES = 18_436;
+/** The length of `system.sales` of a fresh database after 0088. */
+const FRESH_SALES = 18_271;
 
 describe('the kind of the flight, the places, the excursion and the dinner of the sales (stage 10, part 47)', () => {
   it('is the text of migration 0089, word for word: the lines changed, the block added to the active text once', () => {
@@ -54,6 +56,27 @@ describe('the kind of the flight, the places, the excursion and the dinner of th
     }
   });
 
+  it('does not let «чартером?» of a list shown be a request for a new search (the line of 0072)', () => {
+    const [was, now] = SALES_SEATS_LINES[3]!;
+    expect(was).toContain(
+      '- Клиент просит чартер («чартерным рейсом», «чартером») - сразу новый search_tours',
+    );
+    expect(now).not.toContain('«чартером»');
+    for (const words of [
+      'просит чартер вместо показанного («хочу чартерным рейсом», «найдите чартером»)',
+      'сразу новый search_tours с теми же условиями и charter_only: true;',
+      'вопрос о показанном («это чартер?», «а первый чартером?») - не просьба: ответ по flight_kind, без поиска;',
+    ]) {
+      expect([words, now.includes(words)]).toEqual([words, true]);
+    }
+    expect(SALES_SEATS_LINES).toHaveLength(4);
+  });
+
+  it('does not give «на двоих» as the words of the sum of a dinner (a party of three may repeat it)', () => {
+    expect(SALES_SEATS).not.toContain('на двоих');
+    expect(SALES_SEATS).toContain('сумма за всех («на весь состав»)');
+  });
+
   it('tells few places of what they are of, the excursion by name, the dinner by what is known', () => {
     for (const words of [
       'flight_seats - о рейсе, hotel_places - об отеле',
@@ -88,6 +111,11 @@ describe('the kind of the flight, the places, the excursion and the dinner of th
       SALES_SEATS_LINES.reduce((sum, [was, now]) => sum + now.length - was.length, 0) +
       2 +
       SALES_SEATS.length;
+    // The growth: 439 of the four lines, 2 of the blank line, 1 010 of the block - 19 722 of a
+    // fresh database (18 271 after 0088), 19 887 of the server (18 436): within 20 000 both.
+    expect(added).toBe(1_451);
+    expect(FRESH_SALES + added).toBe(19_722);
+    expect(SERVER_SALES + added).toBe(19_887);
     expect(SERVER_SALES + added).toBeLessThan(20_000);
   });
 });

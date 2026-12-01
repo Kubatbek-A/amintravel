@@ -20,6 +20,8 @@ export interface Excursion {
   program: string | null;
   /** How many hours, «5»; null — not said. */
   hours: string | null;
+  /** The supplier marks it «paid»: it is not in the price (only set when so). */
+  paid?: true;
   /** The supplier stopped its sale. */
   stopped: boolean;
 }
@@ -29,12 +31,16 @@ const KIND = /^\s*(?:экскурси\p{L}*|excursions?)\s*:\s*/iu;
 /** The codes of the countries before the name: «TH: », «AE: ». */
 const COUNTRY = /^(?:[A-Za-z]{2}\s*:\s*)+/u;
 /** The supplier's words of the kind of a service before the name: «TK Group Exc», «SIC», «Ind». */
-const SERVICE_WORDS = /^(?:(?:TK|SIC|Group|Grp|Exc|Excursion|Ind|Individual)\b\.?\s*)+/iu;
+const SERVICE_WORDS = /^(?:(?:TK|SIC|Group|Grp|Exc|Excursion|Ind)\b\.?\s*)+/iu;
 /** The last brackets of the name. */
 const TAIL = /\s*\(([^()]*)\)\s*$/u;
 /** Brackets of the supplier's marks: «(free, 5 ч)», «(paid, 3.5 h)», «(6 часов)». */
 const MARKS =
   /(?:^|[\s,])(?:free|paid|бесплатн\p{L}*|платн\p{L}*)(?!\p{L})|\d\s*(?:ч|час\p{L}*|h|hours?)(?!\p{L})/iu;
+/** The mark «paid» in the brackets. */
+const PAID = /(?:^|[\s,])(?:paid|платн\p{L}*)(?!\p{L})/iu;
+/** The colon before what it is made of: not the one of a time of day, «10:00». */
+const PROGRAM_COLON = /(?<!\d):|:(?!\d)/u;
 /** The hours in the marks. */
 const HOURS = /(\d+(?:[.,]\d+)?)\s*(?:ч|час\p{L}*|h|hours?)(?!\p{L})/iu;
 
@@ -46,13 +52,15 @@ const HOURS = /(\d+(?:[.,]\d+)?)\s*(?:ч|час\p{L}*|h|hours?)(?!\p{L})/iu;
 export function excursionOf(name: string, stopped = false): Excursion | null {
   let text = plain(name, 300).replace(KIND, '').replace(COUNTRY, '');
   let hours: string | null = null;
+  let paid = false;
   const tail = TAIL.exec(text);
   if (tail !== null && MARKS.test(tail[1]!)) {
     hours = HOURS.exec(tail[1]!)?.[1]?.replace(',', '.') ?? null;
+    paid = PAID.test(tail[1]!);
     text = text.slice(0, tail.index);
   }
   text = text.replace(SERVICE_WORDS, '').trim();
-  const colon = text.indexOf(':');
+  const colon = text.search(PROGRAM_COLON);
   const title = (colon === -1 ? text : text.slice(0, colon)).trim();
   const parts = (colon === -1 ? '' : text.slice(colon + 1))
     .split('+')
@@ -60,9 +68,23 @@ export function excursionOf(name: string, stopped = false): Excursion | null {
     .filter((part) => part !== '');
   const program = parts.length === 0 ? null : plain(parts.join(', '), 200);
   if (title === '') {
-    return program === null ? null : { name: plain(program, 80), program: null, hours, stopped };
+    return program === null
+      ? null
+      : {
+          name: plain(program, 80),
+          program: null,
+          hours,
+          ...(paid ? { paid: true as const } : {}),
+          stopped,
+        };
   }
-  return { name: plain(title, 80), program, hours, stopped };
+  return {
+    name: plain(title, 80),
+    program,
+    hours,
+    ...(paid ? { paid: true as const } : {}),
+    stopped,
+  };
 }
 
 /** The excursions of a package (`PackageItem` of the kind `excursion`); none read — none. */
@@ -81,7 +103,10 @@ export interface ExcursionForAi {
   program: string | null;
   /** «5 ч»; null — not said. */
   duration: string | null;
-  in_price: true;
+  /** In the package, so in the price; not set of an excursion the supplier marks «paid». */
+  in_price?: true;
+  /** The supplier marks it «paid»: not in the price. */
+  paid?: true;
   /** The supplier stopped its sale: the manager tells. */
   stopped?: true;
 }
@@ -92,7 +117,7 @@ export function excursionsForAi(excursions: readonly Excursion[]): ExcursionForA
     name: excursion.name,
     program: excursion.program,
     duration: excursion.hours === null ? null : `${excursion.hours} ч`,
-    in_price: true,
+    ...(excursion.paid === true ? { paid: true as const } : { in_price: true as const }),
     ...(excursion.stopped ? { stopped: true as const } : {}),
   }));
 }

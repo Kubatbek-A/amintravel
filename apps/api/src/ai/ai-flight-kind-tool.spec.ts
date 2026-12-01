@@ -33,6 +33,7 @@ interface Variant {
   hotel?: OfferSummary['hotelAvailability'];
   there?: OfferSummary['flightThere'];
   back?: OfferSummary['flightBack'];
+  checkIn?: string;
 }
 
 const summaryOf = (at: number, variant: Variant): OfferSummary => ({
@@ -44,7 +45,7 @@ const summaryOf = (at: number, variant: Variant): OfferSummary => ({
   category: '4*',
   room: variant.room ?? 'Deluxe',
   meal: 'BB',
-  checkIn: '2026-12-25',
+  checkIn: variant.checkIn ?? '2026-12-25',
   nights: 7,
   adults: 2,
   childrenAges: [],
@@ -253,6 +254,20 @@ describe('the places of the hotel and of the flights apart (stage 10, part 47)',
       'в отеле номеров мало',
     ]);
     expect(offers.some((offer) => 'availability' in offer)).toBe(false);
+  });
+
+  it('does not say one flight of variants that fly on different days: the seats of each variant, none of the list', async () => {
+    // The review of part 47: few seats on each one's own flight are not «this flight».
+    const output = await search([
+      { tour: BLOCK, there: 'few' },
+      { tour: BLOCK, there: 'few', checkIn: '2026-12-27' },
+    ]);
+
+    expect(output).not.toHaveProperty('flight_seats_all');
+    expect(offersOf(output).map((offer) => offer['flight_seats'])).toEqual([
+      `на рейсе туда ${FEW}`,
+      `на рейсе туда ${FEW}`,
+    ]);
   });
 
   it('says the seats of each variant when they differ, with the flight', async () => {

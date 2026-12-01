@@ -55,6 +55,12 @@ describe('the kind of the flight in the list (stage 10, part 47)', () => {
     expect(airlineOf(BLOCK)).toBe('Air Astana');
     expect(airlineOf(`${GDS} +1 (my seat)`)).toBe('Air Astana');
     expect(airlineOf('UZB: Ташкент из Алматы а/к Air Astana Soft Block Ст 3')).toBe('Air Astana');
+    // The kind in the brackets as a tag, the note of the seats without a kind (the review of part 47).
+    expect(airlineOf('UZB: Ташкент из Алматы (Soft Block: AirAstana)')).toBe('Air Astana');
+    expect(airlineOf('UZB: Ташкент из Алматы (Block: Air Astana)')).toBe('Air Astana');
+    expect(airlineOf('UZB: Ташкент из Алматы а/к Air Astana Ст 2')).toBe('Air Astana');
+    // Nothing reliable — no airline, never a heap of words.
+    expect(airlineOf('UZB: Ташкент из Алматы (Soft Block: Ст 2)')).toBeUndefined();
   });
 
   it('writes the kind of every variant once, in the line of the flight', () => {
@@ -149,6 +155,67 @@ describe('the seats of the flight and the rooms of the hotel in the list (stage 
 
     const blocks = text.split('\n\n');
     expect(lines(blocks[1]!)).toContain('✈️ на рейс туда мест осталось мало');
+  });
+
+  it('does not say «one flight» of variants that fly on different days: the seats under each variant, none in the head', () => {
+    // The review of part 47: few seats on each one's own flight — not one flight of the list.
+    const offers = [
+      offer(1, { flightThere: 'few' }),
+      offer(2, { flightThere: 'few', checkIn: '2026-12-27' }),
+    ];
+
+    for (const text of [
+      offerListText({ ...base, offers }),
+      offerList({ ...base, offers, channel: 'instagram' })!.text,
+    ]) {
+      expect(text.match(/на рейс туда мест осталось мало/gu)).toHaveLength(2);
+      expect(text.split('\n\n')[0]).not.toContain('мест осталось мало');
+    }
+    // The same day and nights, but two airlines: one flight no more.
+    const airlines = offerListText({
+      ...base,
+      offers: [offer(1, { flightThere: 'few' }), offer(2, { flightThere: 'few' })],
+      airlines: { o1: 'Air Astana', o2: 'SCAT' },
+    });
+    expect(airlines.match(/на рейс туда мест осталось мало/gu)).toHaveLength(2);
+  });
+
+  it('writes the seats and the rooms under each variant of one hotel, of its dates, and of a list of one variant', () => {
+    const same = (one: ListedOffer): ListedOffer => ({ ...one, hotelName: 'Andaman Beach Hotel' });
+    const variants = [
+      offer(1, { flightThere: 'few', hotelAvailability: 'few' }),
+      offer(2, { flightBack: 'few' }),
+    ].map(same);
+    const text = offerListText({ ...base, kind: 'variants', offers: variants });
+    const blocks = text.split('\n\n');
+    expect(lines(blocks[1]!)).toContain('✈️ на рейс туда мест осталось мало');
+    expect(lines(blocks[1]!)).toContain('🏨 в отеле номеров мало');
+    expect(lines(blocks[2]!)).toContain('✈️ на рейс обратно мест осталось мало');
+
+    const one = offerListText({
+      ...base,
+      kind: 'variants',
+      offers: [same(offer(1, { flightThere: 'few', hotelAvailability: 'few' }))],
+    });
+    expect(lines(one)).toContain('✈️ на рейс туда мест осталось мало');
+    expect(lines(one)).toContain('🏨 в отеле номеров мало');
+
+    const dates = offerListText({
+      ...base,
+      kind: 'hotel_dates',
+      offers: [
+        offer(1, { flightThere: 'few', hotelAvailability: 'few' }),
+        offer(2, { checkIn: '2026-12-26' }),
+      ].map(same),
+    });
+    const at1 = lines(dates).findIndex((line) => line.startsWith('№1'));
+    expect(lines(dates).slice(at1, at1 + 3)).toContain('✈️ на рейс туда мест осталось мало');
+    expect(lines(dates)).toContain('🏨 в отеле номеров мало');
+    expect(
+      lines(dates)
+        .slice(at1 + 3)
+        .join('\n'),
+    ).not.toContain('мало');
   });
 
   it('writes the same in the list of Instagram and in Kyrgyz', () => {

@@ -47,6 +47,7 @@ describe('the name of an excursion of a package (stage 10, part 47)', () => {
       program: null,
       hours: '3.5',
       stopped: true,
+      paid: true,
     });
     expect(excursionOf('Excursion: SIC Phi Phi Islands (6 часов)')).toMatchObject({
       name: 'Phi Phi Islands',
@@ -54,6 +55,33 @@ describe('the name of an excursion of a package (stage 10, part 47)', () => {
     });
     // Nothing but the service words: no excursion to tell.
     expect(excursionOf('Экскурсии: TH: Group Exc')).toBeNull();
+  });
+
+  it('keeps «Individual» (it tells an individual from a group one), and a time of day does not split the name', () => {
+    expect(excursionOf('Экскурсии: TH: Individual Desert Safari (free, 5 ч)')).toMatchObject({
+      name: 'Individual Desert Safari',
+      program: null,
+    });
+    expect(excursionOf('Экскурсии: TH: Ind Exc Desert Safari')).toMatchObject({
+      name: 'Desert Safari',
+    });
+    expect(excursionOf('Экскурсии: TH: Sightseeing 10:00 Old Town')).toMatchObject({
+      name: 'Sightseeing 10:00 Old Town',
+      program: null,
+    });
+    expect(excursionOf('Экскурсии: TH: Sightseeing 10:00: Храм+рынок')).toMatchObject({
+      name: 'Sightseeing 10:00',
+      program: 'Храм, рынок',
+    });
+  });
+
+  it('gives the model a paid excursion as it is: «paid», not «in the price»', () => {
+    const paid = excursionOf('Экскурсии: VN: Ind Exc Grand World (paid, 3 ч)')!;
+    expect(paid.paid).toBe(true);
+    expect(excursionsForAi([paid])).toEqual([
+      { name: 'Grand World', program: null, duration: '3 ч', paid: true },
+    ]);
+    expect(excursionOf(PATTAYA)!.paid).toBeUndefined();
   });
 
   it('reads the excursions of a package, the other lines left out', () => {

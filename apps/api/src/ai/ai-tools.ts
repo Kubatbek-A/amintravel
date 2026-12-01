@@ -2141,11 +2141,16 @@ function listWide(views: readonly Record<string, unknown>[]): {
         ? kinds[0]
         : undefined;
   const seats = views[0]?.['flight_seats'];
+  // One flight of all (stage 10, part 47, the review): the same day, nights and airline.
+  const same = (key: string) => views.every((view) => view[key] === views[0]?.[key]);
   const all =
     views.length > 1 &&
     typeof seats === 'string' &&
     seats.endsWith(SEATS_FEW) &&
-    views.every((view) => view['flight_seats'] === seats)
+    views.every((view) => view['flight_seats'] === seats) &&
+    same('check_in') &&
+    same('nights') &&
+    same('airline')
       ? seats
       : undefined;
   return {

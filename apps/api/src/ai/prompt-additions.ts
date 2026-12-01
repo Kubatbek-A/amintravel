@@ -685,7 +685,8 @@ export const SALES_INPUTS_REST_LINES: readonly (readonly [string, string])[] = [
  * 01.12.2026: «а это чартерные рейсы?» was told «чартерный он или регулярный, в данных не
  * уточнено» of a tour «а/к Air Astana block»), [what was, what it is now]: the two lines of
  * `regular_flight` of 0069 (SALES_CHARTER) and its words in the line of 0072
- * (SALES_CHARTER_AIRLINE) — the kind of every variant is `flight_kind` now, and the question of
+ * (SALES_CHARTER_AIRLINE; its «чартером» is a request instead of what is shown, never the question
+ * «а первый чартером?») — the kind of every variant is `flight_kind` now, and the question of
  * the kind of a list shown is answered at once. The texts of the migration, word for word
  * (prompt-additions-seats.spec.ts).
  */
@@ -701,6 +702,10 @@ export const SALES_SEATS_LINES: readonly (readonly [string, string])[] = [
   [
     'а в списке есть regular_flight: true - чартеров меньше',
     'а в списке есть flight_kind: regular - чартеров меньше',
+  ],
+  [
+    '- Клиент просит чартер («чартерным рейсом», «чартером») - сразу новый search_tours с теми же условиями и charter_only: true;',
+    '- Клиент просит чартер вместо показанного («хочу чартерным рейсом», «найдите чартером») - сразу новый search_tours с теми же условиями и charter_only: true; вопрос о показанном («это чартер?», «а первый чартером?») - не просьба: ответ по flight_kind, без поиска;',
   ],
 ];
 
@@ -718,7 +723,7 @@ export const SALES_SEATS = `Места, вид рейса, экскурсия и
 - «Места есть» сам не говори: только на вопрос клиента о местах, по этим полям; наличие подтвердит менеджер при брони.
 - Включённую экскурсию советуемого варианта (excursions) можно назвать одной строкой как плюс тура; платные сам не предлагай.
 - Спросили, что за экскурсия, - назови её, что в неё входит по program, длительность и что она в цене; чего нет в данных (время начала, гид, язык) - уточнит менеджер, не придумывай.
-- Спросили о новогоднем ужине - скажи, что знаешь: обязательный ли он, день, сумма за всех («на двоих») и уже ли она в price; на людей сумму не дели; программу и меню уточнит менеджер, оставь пометку note_for_manager.`;
+- Спросили о новогоднем ужине - скажи, что знаешь: обязательный ли он, день, сумма за всех («на весь состав») и уже ли она в price; на людей сумму не дели; программу и меню уточнит менеджер, оставь пометку note_for_manager.`;
 
 /**
  * The block migration 0082 adds to the end of the active `system.sales` (stage 10, part 42; the

@@ -137,6 +137,18 @@ describe('the dialogues of the kind of the flight, the places and the excursion 
     expect(sent(requests)).toContain('flight_seats_all');
   });
 
+  it('ru-176: few seats on the flight said twice in one answer are a violation (once is the rule)', async () => {
+    const { violations } = await run('ru-176-few-rooms-one-hotel', [
+      modelCall('search_tours', SEARCH),
+      modelText(LISTED),
+      modelText(
+        'На рейс обратно мест осталось мало. В Lara Sun Club номеров мало, и мест на рейсе обратно мало.',
+      ),
+    ]);
+
+    expect(violations).not.toEqual([]);
+  });
+
   it('ru-177: different excursions — the word in the head, each under its hotel, named for the model', async () => {
     const { violations, lists, requests } = await run('ru-177-excursion-asked', [
       modelCall('search_tours', SEARCH),

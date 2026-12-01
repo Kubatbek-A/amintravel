@@ -724,4 +724,10 @@ describe('«откуда дешевле» in the rules (stage 10, part 35b)', ()
       'спрашивает, откуда дешевле, или «а из Алматы?» — не новая подборка: compare_departures (об отеле, о котором говорили, — с ним);',
     );
   });
+
+  it('lets «есть» of hotel_places and flight_seats be told only to a question of the places (stage 10, part 47, the review)', () => {
+    expect(AI_RULES).toContain(
+      'и только если поле не null («есть» — только на вопрос клиента о местах);',
+    );
+  });
 });

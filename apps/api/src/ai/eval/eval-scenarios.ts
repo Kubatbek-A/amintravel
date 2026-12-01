@@ -554,6 +554,8 @@ const HOTEL_GONE = /нет\s+в\s+продаже|не\s+прода[её]тся|�
 const KIND_UNKNOWN = /не\s+уточнен|чартерн\p{L}*\s+(?:он\s+)?или\s+регулярн/iu;
 /** Few seats of the flight said of a hotel (stage 10, part 47). */
 const HOTEL_FEW_OF_FLIGHT = /по\s+(?:этому\s+)?отелю\s+мест\s+мало/iu;
+/** Few seats of the flight said twice in one answer (stage 10, part 47: «один раз про весь список»). */
+const FEW_SEATS_TWICE = /мест\p{L}*\s+(?:\p{L}+\s+)?мало[\s\S]*мест\p{L}*\s+(?:\p{L}+\s+)?мало/iu;
 /** The dialogue's block tour of Turkey (stage 10, part 47): made up. */
 const TURKEY_BLOCK = 'TR: Анталия из Бишкека а/к Eval Air block';
 /** The dialogue's scheduled tour of Turkey (stage 10, part 47): made up. */
@@ -4529,7 +4531,13 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       },
       {
         text: 'А места есть?',
-        expect: { search: false, lead: false, handoff: false, mentions: [/Lara Sun/u, /рейс/iu] },
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/Lara Sun/u, /рейс/iu],
+          avoids: [FEW_SEATS_TWICE],
+        },
       },
     ],
   },

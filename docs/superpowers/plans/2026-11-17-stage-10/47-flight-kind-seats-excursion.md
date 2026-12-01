@@ -22,10 +22,10 @@
 
 1. **`flight_kind`** (`charter` | `regular`) — новая `offerFlightKind(raw)` (`flight-kind.ts`) поверх `flightKindOf`, без нового разбора: поля нет у пакета без перелёта (`packetType` 2) и у тура, о котором не сказано ничего (ни слова в названии, ни пометки поставщика) — тогда вид не говорится (в работе такого нет: SAMO ставит пометку в каждой цене; в тестах и мире eval без названия тура — так, и их списки не меняются). Порядок списков по-прежнему по `isRegularOffer`. `offerView` получает вид четвёртым параметром: поле у всех шести инструментов и у кандидатов; `comparedView` — тоже. В шапке ответа со списком (`search_tours`, `choose_offers`, кандидаты, `find_hotel_tours`, `get_hotel_variants`) — **`flight_kinds`**: `charter`, `regular` или `mixed` (у всех вариантов есть вид; два вида — `mixed`, даже если у одного вида нет). `regular_flight: true` оставлен (на него ссылается текст правил сервера, пока 0089 не применена; убрать — перенос).
 2. **Места раздельно**: `hotel_places` (`есть`, «в отеле номеров мало», «отель под запрос - менеджер подтвердит», «в отеле номеров нет - этот вариант не предлагай», `null` — не известно) и `flight_seats` с указанием рейса («на рейсе туда мест мало - если вариант нравится, стоит бронировать быстрее», «на рейсах туда и обратно …», «на рейсе обратно мест нет - этот вариант не предлагай», `есть` — оба рейса с местами, `null` — под запрос или не известно: молчим, как было). `availability` убран отовсюду. «Есть» — короткое слово, чтобы модель отвечала на «а места есть?» по полю, а не по догадке; правило: сам не говори. **`flight_seats_all`** в шапке — у всех вариантов (двух и больше) одна и та же фраза «мало» о рейсе: тогда у вариантов `flight_seats` нет (сказать один раз про список). Отель под запрос на часть ночей — «под запрос», как есть (тест `YYYR`).
-3. **Экскурсия** — `ai/excursions.ts`: `excursionOf` (чистит «Экскурсии:», коды страны «TH:», служебные «TK», «Group», «Exc», «SIC», «Ind»; «(free, 5 ч)» — длительность и `free`; после двоеточия — что входит, «+» — запятые), `excursionsForAi` (модели: `name`, `program`, `duration`, `in_price: true`, `stopped`), `excursionTitle` («Discovery Tour Phuket (5 ч)»). Модели — `excursions` у варианта, когда пакет прочитан и экскурсия в нём есть (все инструменты со списком через `offerFacts`, `get_offer_details` — из `contents.items`).
+3. **Экскурсия** — `ai/excursions.ts`: `excursionOf` (чистит «Экскурсии:», коды страны «TH:», служебные «TK», «Group», «Exc», «SIC», «Ind» (но не «Individual» — это содержательное слово); двоеточие времени «10:00» не делит название; пометка «paid» — `paid: true`; «(free, 5 ч)» — длительность и `free`; после двоеточия — что входит, «+» — запятые), `excursionsForAi` (модели: `name`, `program`, `duration`, `in_price: true` (у платной — `paid: true` вместо него), `stopped`), `excursionTitle` («Discovery Tour Phuket (5 ч)»). Модели — `excursions` у варианта, когда пакет прочитан и экскурсия в нём есть (все инструменты со списком через `offerFacts`, `get_offer_details` — из `contents.items`).
 4. **Список клиенту** (`offer-list.ts`, `list-includes.ts`, `list-words.ts`, по-русски и по-кыргызски, WhatsApp и Instagram): вид рейса одинаков у всех вариантов — «✈️ авиаперелёт Air Astana, чартер» (без авиакомпании — «авиаперелёт, чартер»; без пункта перелёта — «✈️ Air Astana, чартер»); вид разный — строка «✈️ регулярный рейс» под вариантом с регулярным (в списке дат отеля — в строке даты). Мало мест на рейсе у всех вариантов списка (двух и больше) одного вида — строка в шапке после строки цен («✈️ на рейс туда мест осталось мало»), иначе под вариантом; мало номеров — «🏨 в отеле номеров мало» под вариантом (список отелей). Экскурсия: у всех одна — «🗺️ экскурсия: Discovery Tour Phuket (5 ч)» в блоке «В стоимость входит»; разные — «🗺️ экскурсия» в шапке и название строкой под вариантом; блока нет (входит разное) — название строкой под вариантом; экскурсии нет — строки нет.
 5. **Ужин** — без нового кода: данных, кроме названия, дня и суммы за всех, у поставщика нет (выяснено п. 5); правило 0089: назвать известное, сумму на людей не делить, программу и меню — менеджер с пометкой `note_for_manager`.
-6. **Миграция 0089** — новая версия активного `system.sales` (как 0082/0083): три строки блока «Чартер и регулярный рейс» заменены (`regular_flight` → `flight_kind`, ответ на «это чартер?» сразу по всем вариантам, без «уточнит менеджер»), блок «Места, вид рейса, экскурсия и ужин» в конце, если его нет; длиннее 20 000 — как есть.
+6. **Миграция 0089** — новая версия активного `system.sales` (как 0082/0083): четыре строки заменены (две строки блока «Чартер и регулярный рейс» и слова строки 0072: `regular_flight` → `flight_kind`, ответ на «это чартер?» сразу по всем вариантам, без «уточнит менеджер»; четвёртая — «просит чартер» 0072: «чартером» там просьба вместо показанного, вопрос «а первый чартером?» — не просьба, ответ по `flight_kind` без поиска), блок «Места, вид рейса, экскурсия и ужин» в конце, если его нет; длиннее 20 000 — как есть.
 7. **Eval** (194 → 200, предел 200 → 220: число в тесте, не ограничение запуска): ru-173…ru-178 (чартеры; смешанный; регулярные; мало номеров в одном отеле; экскурсия; ужин), мир — `tour` всем отелям диалога, `fewRooms`, содержимое `excursions` (у отелей разные экскурсии).
 8. **По дороге:** авиакомпания «а/к Air Astana block Ст 2» (тур диалога) читалась с хвостом «block Ст 2» — `airlineAfterMark` отрезает вид рейса и всё после него; 0061 при повторном прогоне миграций в тестах добавляла блок ещё раз и выходила за 20 000 — проверка длины, как у 0081–0089. Список без экскурсий и список с разными экскурсиями — детерминированный код, проверены тестами списка, а не диалогами.
 
@@ -340,6 +340,18 @@ describe('the words of the places and the rooms (stage 6, part 5d)', () => {
     expect(AI_RULES).not.toMatch(/\bavailability\b/u);
 ```
 
+#### Правка `apps/api/src/ai/ai-context.spec.ts` (итоговая проверка: «есть» только на вопрос о местах)
+
+В конец последнего `describe` добавить:
+
+```ts
+  it('lets «есть» of hotel_places and flight_seats be told only to a question of the places (stage 10, part 47, the review)', () => {
+    expect(AI_RULES).toContain(
+      'и только если поле не null («есть» — только на вопрос клиента о местах);',
+    );
+  });
+```
+
 #### Правка `apps/api/src/ai/ai-list-flights.spec.ts`
 
 Было:
@@ -448,6 +460,7 @@ interface Variant {
   hotel?: OfferSummary['hotelAvailability'];
   there?: OfferSummary['flightThere'];
   back?: OfferSummary['flightBack'];
+  checkIn?: string;
 }
 
 const summaryOf = (at: number, variant: Variant): OfferSummary => ({
@@ -459,7 +472,7 @@ const summaryOf = (at: number, variant: Variant): OfferSummary => ({
   category: '4*',
   room: variant.room ?? 'Deluxe',
   meal: 'BB',
-  checkIn: '2026-12-25',
+  checkIn: variant.checkIn ?? '2026-12-25',
   nights: 7,
   adults: 2,
   childrenAges: [],
@@ -668,6 +681,20 @@ describe('the places of the hotel and of the flights apart (stage 10, part 47)',
       'в отеле номеров мало',
     ]);
     expect(offers.some((offer) => 'availability' in offer)).toBe(false);
+  });
+
+  it('does not say one flight of variants that fly on different days: the seats of each variant, none of the list', async () => {
+    // The review of part 47: few seats on each one's own flight are not «this flight».
+    const output = await search([
+      { tour: BLOCK, there: 'few' },
+      { tour: BLOCK, there: 'few', checkIn: '2026-12-27' },
+    ]);
+
+    expect(output).not.toHaveProperty('flight_seats_all');
+    expect(offersOf(output).map((offer) => offer['flight_seats'])).toEqual([
+      `на рейсе туда ${FEW}`,
+      `на рейсе туда ${FEW}`,
+    ]);
   });
 
   it('says the seats of each variant when they differ, with the flight', async () => {
@@ -1078,11 +1105,16 @@ function listWide(views: readonly Record<string, unknown>[]): {
         ? kinds[0]
         : undefined;
   const seats = views[0]?.['flight_seats'];
+  // One flight of all (stage 10, part 47, the review): the same day, nights and airline.
+  const same = (key: string) => views.every((view) => view[key] === views[0]?.[key]);
   const all =
     views.length > 1 &&
     typeof seats === 'string' &&
     seats.endsWith(SEATS_FEW) &&
-    views.every((view) => view['flight_seats'] === seats)
+    views.every((view) => view['flight_seats'] === seats) &&
+    same('check_in') &&
+    same('nights') &&
+    same('airline')
       ? seats
       : undefined;
   return {
@@ -1374,7 +1406,7 @@ availability («мест мало»/«мест нет») — своими сло
 Стало:
 
 ```ts
-hotel_places (номера отеля) и flight_seats (места на рейсе) — своими словами, каждое о своём, и только если поле не null;
+hotel_places (номера отеля) и flight_seats (места на рейсе) — своими словами, каждое о своём, и только если поле не null («есть» — только на вопрос клиента о местах);
 ```
 
 #### Правка `apps/api/src/ai/ai-context.ts`
@@ -1477,6 +1509,7 @@ describe('the name of an excursion of a package (stage 10, part 47)', () => {
       program: null,
       hours: '3.5',
       stopped: true,
+      paid: true,
     });
     expect(excursionOf('Excursion: SIC Phi Phi Islands (6 часов)')).toMatchObject({
       name: 'Phi Phi Islands',
@@ -1484,6 +1517,33 @@ describe('the name of an excursion of a package (stage 10, part 47)', () => {
     });
     // Nothing but the service words: no excursion to tell.
     expect(excursionOf('Экскурсии: TH: Group Exc')).toBeNull();
+  });
+
+  it('keeps «Individual» (it tells an individual from a group one), and a time of day does not split the name', () => {
+    expect(excursionOf('Экскурсии: TH: Individual Desert Safari (free, 5 ч)')).toMatchObject({
+      name: 'Individual Desert Safari',
+      program: null,
+    });
+    expect(excursionOf('Экскурсии: TH: Ind Exc Desert Safari')).toMatchObject({
+      name: 'Desert Safari',
+    });
+    expect(excursionOf('Экскурсии: TH: Sightseeing 10:00 Old Town')).toMatchObject({
+      name: 'Sightseeing 10:00 Old Town',
+      program: null,
+    });
+    expect(excursionOf('Экскурсии: TH: Sightseeing 10:00: Храм+рынок')).toMatchObject({
+      name: 'Sightseeing 10:00',
+      program: 'Храм, рынок',
+    });
+  });
+
+  it('gives the model a paid excursion as it is: «paid», not «in the price»', () => {
+    const paid = excursionOf('Экскурсии: VN: Ind Exc Grand World (paid, 3 ч)')!;
+    expect(paid.paid).toBe(true);
+    expect(excursionsForAi([paid])).toEqual([
+      { name: 'Grand World', program: null, duration: '3 ч', paid: true },
+    ]);
+    expect(excursionOf(PATTAYA)!.paid).toBeUndefined();
   });
 
   it('reads the excursions of a package, the other lines left out', () => {
@@ -1647,6 +1707,8 @@ export interface Excursion {
   program: string | null;
   /** How many hours, «5»; null — not said. */
   hours: string | null;
+  /** The supplier marks it «paid»: it is not in the price (only set when so). */
+  paid?: true;
   /** The supplier stopped its sale. */
   stopped: boolean;
 }
@@ -1656,12 +1718,16 @@ const KIND = /^\s*(?:экскурси\p{L}*|excursions?)\s*:\s*/iu;
 /** The codes of the countries before the name: «TH: », «AE: ». */
 const COUNTRY = /^(?:[A-Za-z]{2}\s*:\s*)+/u;
 /** The supplier's words of the kind of a service before the name: «TK Group Exc», «SIC», «Ind». */
-const SERVICE_WORDS = /^(?:(?:TK|SIC|Group|Grp|Exc|Excursion|Ind|Individual)\b\.?\s*)+/iu;
+const SERVICE_WORDS = /^(?:(?:TK|SIC|Group|Grp|Exc|Excursion|Ind)\b\.?\s*)+/iu;
 /** The last brackets of the name. */
 const TAIL = /\s*\(([^()]*)\)\s*$/u;
 /** Brackets of the supplier's marks: «(free, 5 ч)», «(paid, 3.5 h)», «(6 часов)». */
 const MARKS =
   /(?:^|[\s,])(?:free|paid|бесплатн\p{L}*|платн\p{L}*)(?!\p{L})|\d\s*(?:ч|час\p{L}*|h|hours?)(?!\p{L})/iu;
+/** The mark «paid» in the brackets. */
+const PAID = /(?:^|[\s,])(?:paid|платн\p{L}*)(?!\p{L})/iu;
+/** The colon before what it is made of: not the one of a time of day, «10:00». */
+const PROGRAM_COLON = /(?<!\d):|:(?!\d)/u;
 /** The hours in the marks. */
 const HOURS = /(\d+(?:[.,]\d+)?)\s*(?:ч|час\p{L}*|h|hours?)(?!\p{L})/iu;
 
@@ -1673,13 +1739,15 @@ const HOURS = /(\d+(?:[.,]\d+)?)\s*(?:ч|час\p{L}*|h|hours?)(?!\p{L})/iu;
 export function excursionOf(name: string, stopped = false): Excursion | null {
   let text = plain(name, 300).replace(KIND, '').replace(COUNTRY, '');
   let hours: string | null = null;
+  let paid = false;
   const tail = TAIL.exec(text);
   if (tail !== null && MARKS.test(tail[1]!)) {
     hours = HOURS.exec(tail[1]!)?.[1]?.replace(',', '.') ?? null;
+    paid = PAID.test(tail[1]!);
     text = text.slice(0, tail.index);
   }
   text = text.replace(SERVICE_WORDS, '').trim();
-  const colon = text.indexOf(':');
+  const colon = text.search(PROGRAM_COLON);
   const title = (colon === -1 ? text : text.slice(0, colon)).trim();
   const parts = (colon === -1 ? '' : text.slice(colon + 1))
     .split('+')
@@ -1687,9 +1755,23 @@ export function excursionOf(name: string, stopped = false): Excursion | null {
     .filter((part) => part !== '');
   const program = parts.length === 0 ? null : plain(parts.join(', '), 200);
   if (title === '') {
-    return program === null ? null : { name: plain(program, 80), program: null, hours, stopped };
+    return program === null
+      ? null
+      : {
+          name: plain(program, 80),
+          program: null,
+          hours,
+          ...(paid ? { paid: true as const } : {}),
+          stopped,
+        };
   }
-  return { name: plain(title, 80), program, hours, stopped };
+  return {
+    name: plain(title, 80),
+    program,
+    hours,
+    ...(paid ? { paid: true as const } : {}),
+    stopped,
+  };
 }
 
 /** The excursions of a package (`PackageItem` of the kind `excursion`); none read — none. */
@@ -1708,7 +1790,10 @@ export interface ExcursionForAi {
   program: string | null;
   /** «5 ч»; null — not said. */
   duration: string | null;
-  in_price: true;
+  /** In the package, so in the price; not set of an excursion the supplier marks «paid». */
+  in_price?: true;
+  /** The supplier marks it «paid»: not in the price. */
+  paid?: true;
   /** The supplier stopped its sale: the manager tells. */
   stopped?: true;
 }
@@ -1719,7 +1804,7 @@ export function excursionsForAi(excursions: readonly Excursion[]): ExcursionForA
     name: excursion.name,
     program: excursion.program,
     duration: excursion.hours === null ? null : `${excursion.hours} ч`,
-    in_price: true,
+    ...(excursion.paid === true ? { paid: true as const } : { in_price: true as const }),
     ...(excursion.stopped ? { stopped: true as const } : {}),
   }));
 }
@@ -2135,6 +2220,12 @@ describe('the kind of the flight in the list (stage 10, part 47)', () => {
     expect(airlineOf(BLOCK)).toBe('Air Astana');
     expect(airlineOf(`${GDS} +1 (my seat)`)).toBe('Air Astana');
     expect(airlineOf('UZB: Ташкент из Алматы а/к Air Astana Soft Block Ст 3')).toBe('Air Astana');
+    // The kind in the brackets as a tag, the note of the seats without a kind (the review of part 47).
+    expect(airlineOf('UZB: Ташкент из Алматы (Soft Block: AirAstana)')).toBe('Air Astana');
+    expect(airlineOf('UZB: Ташкент из Алматы (Block: Air Astana)')).toBe('Air Astana');
+    expect(airlineOf('UZB: Ташкент из Алматы а/к Air Astana Ст 2')).toBe('Air Astana');
+    // Nothing reliable — no airline, never a heap of words.
+    expect(airlineOf('UZB: Ташкент из Алматы (Soft Block: Ст 2)')).toBeUndefined();
   });
 
   it('writes the kind of every variant once, in the line of the flight', () => {
@@ -2229,6 +2320,67 @@ describe('the seats of the flight and the rooms of the hotel in the list (stage 
 
     const blocks = text.split('\n\n');
     expect(lines(blocks[1]!)).toContain('✈️ на рейс туда мест осталось мало');
+  });
+
+  it('does not say «one flight» of variants that fly on different days: the seats under each variant, none in the head', () => {
+    // The review of part 47: few seats on each one's own flight — not one flight of the list.
+    const offers = [
+      offer(1, { flightThere: 'few' }),
+      offer(2, { flightThere: 'few', checkIn: '2026-12-27' }),
+    ];
+
+    for (const text of [
+      offerListText({ ...base, offers }),
+      offerList({ ...base, offers, channel: 'instagram' })!.text,
+    ]) {
+      expect(text.match(/на рейс туда мест осталось мало/gu)).toHaveLength(2);
+      expect(text.split('\n\n')[0]).not.toContain('мест осталось мало');
+    }
+    // The same day and nights, but two airlines: one flight no more.
+    const airlines = offerListText({
+      ...base,
+      offers: [offer(1, { flightThere: 'few' }), offer(2, { flightThere: 'few' })],
+      airlines: { o1: 'Air Astana', o2: 'SCAT' },
+    });
+    expect(airlines.match(/на рейс туда мест осталось мало/gu)).toHaveLength(2);
+  });
+
+  it('writes the seats and the rooms under each variant of one hotel, of its dates, and of a list of one variant', () => {
+    const same = (one: ListedOffer): ListedOffer => ({ ...one, hotelName: 'Andaman Beach Hotel' });
+    const variants = [
+      offer(1, { flightThere: 'few', hotelAvailability: 'few' }),
+      offer(2, { flightBack: 'few' }),
+    ].map(same);
+    const text = offerListText({ ...base, kind: 'variants', offers: variants });
+    const blocks = text.split('\n\n');
+    expect(lines(blocks[1]!)).toContain('✈️ на рейс туда мест осталось мало');
+    expect(lines(blocks[1]!)).toContain('🏨 в отеле номеров мало');
+    expect(lines(blocks[2]!)).toContain('✈️ на рейс обратно мест осталось мало');
+
+    const one = offerListText({
+      ...base,
+      kind: 'variants',
+      offers: [same(offer(1, { flightThere: 'few', hotelAvailability: 'few' }))],
+    });
+    expect(lines(one)).toContain('✈️ на рейс туда мест осталось мало');
+    expect(lines(one)).toContain('🏨 в отеле номеров мало');
+
+    const dates = offerListText({
+      ...base,
+      kind: 'hotel_dates',
+      offers: [
+        offer(1, { flightThere: 'few', hotelAvailability: 'few' }),
+        offer(2, { checkIn: '2026-12-26' }),
+      ].map(same),
+    });
+    const at1 = lines(dates).findIndex((line) => line.startsWith('№1'));
+    expect(lines(dates).slice(at1, at1 + 3)).toContain('✈️ на рейс туда мест осталось мало');
+    expect(lines(dates)).toContain('🏨 в отеле номеров мало');
+    expect(
+      lines(dates)
+        .slice(at1 + 3)
+        .join('\n'),
+    ).not.toContain('мало');
   });
 
   it('writes the same in the list of Instagram and in Kyrgyz', () => {
@@ -2773,6 +2925,7 @@ const KOMPAS_BLOCK = [
 ```ts
     // Stage 10, part 42: the data before the first search, the rooms, the photos, room only, child_bed, +728.
     // Stage 10, part 47: hotel_places and flight_seats for availability, flight_kind, excursions, +78.
+    // Stage 10, part 47 (the review): «есть» only to a question of the places, +46.
 ```
 
 #### Правка `apps/api/src/ai/prompt-additions.spec.ts`
@@ -2790,7 +2943,8 @@ const KOMPAS_BLOCK = [
 ```ts
         1065 +
         728 +
-        78,
+        78 +
+        46,
     );
 ```
 
@@ -2807,8 +2961,9 @@ const KOMPAS_BLOCK = [
 
 ```ts
       // only asked, no room only unless asked, the bed of a child by child_bed;
-      // part 47: hotel_places and flight_seats for availability, flight_kind, excursions.
-    ).toBe('b7bff60a53d392f75cfb80f657aae873d9ebcab19498cf48a6b47f3e2be358ec');
+      // part 47: hotel_places and flight_seats for availability, flight_kind, excursions
+      // («есть» only to a question of the places: the review).
+    ).toBe('11629256b5ffce39d19a2a9ac1e4ccdb001312c2f09e3b6d0d0e61465e5ccd86');
 ```
 
 Применение: `node $T/apply-step.mjs $P 3 1 .`, `node $T/apply-edits.mjs $P 3 . 1`.
@@ -3003,7 +3158,10 @@ function airlineAfterMark(text: string): string | undefined {
 function airlineAfterMark(text: string): string | undefined {
   // A note after the kind of the flight cut with it (stage 10, part 47: «а/к Air Astana block Ст
   // 2» of the dialogue of 01.12.2026 was «Air Astana block Ст 2»).
-  let name = (AFTER_MARK.exec(text)?.[1] ?? '').replace(KIND_AND_NOTE, '').trim();
+  let name = (AFTER_MARK.exec(text)?.[1] ?? '')
+    .replace(KIND_AND_NOTE, '')
+    .replace(SEATS_NOTE, '')
+    .trim();
 ```
 
 #### Правка `apps/api/src/ai/offer-list.ts`
@@ -3020,6 +3178,56 @@ const FLIGHT_KIND_TAIL = /(?:^|\s+)(?:gds|block|regular|charter|soft\s+block|fix
 const FLIGHT_KIND_TAIL = /(?:^|\s+)(?:gds|block|regular|charter|soft\s+block|fix|\+\s*\d+)\s*$/iu;
 /** The kind of a flight inside the name and what follows it: « block Ст 2», « GDS +1». */
 const KIND_AND_NOTE = /\s+(?:gds|block|regular|charter|soft\s+block)(?:\s.*)?$/iu;
+/** The note of the seats after the name, without a kind: «Ст 2», «St 3». */
+const SEATS_NOTE = /\s+(?:ст|st)\.?\s*\d+.*$/iu;
+```
+
+#### Правка `apps/api/src/ai/offer-list.ts` (итоговая проверка: `airlineOf`)
+
+Было:
+
+```ts
+  const name = /\(\s*[A-Z]{2,12}\s*:\s*([^()]{2,40}?)\s*\)(?:\s*[-–,].*)?$/u.exec(text)?.[1];
+```
+
+Стало:
+
+```ts
+  const tagged = new RegExp(
+    `\\(\\s*${TAG}\\s*:\\s*([^()]{2,40}?)\\s*\\)(?:\\s*[-–,].*)?$`,
+    'u',
+  ).exec(text);
+  const name = tagged?.[2];
+```
+
+#### Правка `apps/api/src/ai/offer-list.ts` (итоговая проверка: `airlineOf`)
+
+Было:
+
+```ts
+  // A short name of capitals is the airline's own («SCAT»), not the supplier's capitals.
+  return /^[A-Z]{2,5}$/u.test(name) ? name : supplierCase(name);
+```
+
+Стало:
+
+```ts
+  // «Soft Block: AirAstana» (stage 10, part 47): the tag is the kind, the known name is the airline.
+  if (/^(?:[Ss]oft\s+[Bb]lock|[Bb]lock|[Cc]harter|[Rr]egular)$/u.test(tagged![1]!)) {
+    const known = knownAirline(name);
+    if (known !== undefined) return known;
+  }
+  // A short name of capitals is the airline's own («SCAT»), not the supplier's capitals.
+  return /^[A-Z]{2,5}$/u.test(name) ? name : supplierCase(name);
+```
+
+#### Правка `apps/api/src/ai/offer-list.ts` (итоговая проверка: `TAG`)
+
+Перед `AIRLINE_MARK` добавить:
+
+```ts
+/** The tag before the name in brackets: capitals of the supplier, or the kind of the flight. */
+const TAG = '([A-Z]{2,12}|[Ss]oft\\s+[Bb]lock|[Bb]lock|[Cc]harter|[Rr]egular)';
 ```
 
 #### Правка `apps/api/src/ai/offer-list.ts`
@@ -3194,14 +3402,28 @@ interface FlightsSaid {
   fewAll: SeatLegs | undefined;
 }
 
-function flightsSaid(offers: readonly ListedOffer[]): FlightsSaid {
+function flightsSaid(offers: readonly ListedOffer[], oneFlight: boolean): FlightsSaid {
   const kinds = offers.map((offer) => offerFlightKind(offer.raw) ?? undefined);
   return {
     kinds,
     kind: common(kinds),
     mixed: new Set(kinds.filter((kind) => kind !== undefined)).size > 1,
-    fewAll: offers.length > 1 ? common(offers.map(fewSeatsOf)) : undefined,
+    fewAll: offers.length > 1 && oneFlight ? common(offers.map(fewSeatsOf)) : undefined,
   };
+}
+
+/**
+ * The offers fly one flight (stage 10, part 47, the review): the same day and nights and one
+ * airline (`airlines` — of each offer; none named at all is one too).
+ */
+function oneFlightOf(
+  offers: readonly ListedOffer[],
+  airlines: readonly (string | undefined)[],
+): boolean {
+  return (
+    new Set(airlines).size <= 1 &&
+    new Set(offers.map((offer) => `${offer.checkIn}|${offer.nights}`)).size <= 1
+  );
 }
 
 /** The flights of an offer with few seats (stage 10, part 47); undefined — none. */
@@ -3302,7 +3524,7 @@ function excursionLines(said: ExcursionsSaid, at: number, words: ListWords): str
 
 ```ts
   // The kind of the flights, their seats and the excursions of the offers (stage 10, part 47).
-  const said = flightsSaid(offers);
+  const said = flightsSaid(offers, oneFlightOf(offers, airlines));
   const excursions = excursionsSaid(input, offers, allInclude, words);
   // The airline (and the class) of every offer (stage 10, part 32a): what is included is the
   // supplier's package of each offer, in the head or under its offers — never a setting's text.
@@ -3351,6 +3573,46 @@ function excursionLines(said: ExcursionsSaid, at: number, words: ListWords): str
       // Few seats on its flights and few rooms in its hotel (stage 10, part 47).
       lines.push(...placesLines(offer, said, words));
     }
+```
+
+#### Правка `apps/api/src/ai/offer-list.ts` (итоговая проверка: места под вариантом одного отеля)
+
+Было:
+
+```ts
+      const bed = bedLine(offer, raws[at]!.placement, alike, texts, words);
+      if (bed !== null) lines.push(bed);
+    } else {
+```
+
+Стало:
+
+```ts
+      const bed = bedLine(offer, raws[at]!.placement, alike, texts, words);
+      if (bed !== null) lines.push(bed);
+      // Few seats on its flights and few rooms in its hotel (stage 10, part 47).
+      lines.push(...placesLines(offer, said, words));
+    } else {
+```
+
+#### Правка `apps/api/src/ai/offer-list.ts` (итоговая проверка: места под датой отеля)
+
+Было:
+
+```ts
+    lines.push(...chargeLines(charges, words));
+    for (const part of ofRooms ?? []) lines.push(roomPartLine(part, words, texts.ownBedFrom));
+    // What its tour includes, when the dates differ in it (stage 10, part 32a).
+```
+
+Стало:
+
+```ts
+    lines.push(...chargeLines(charges, words));
+    for (const part of ofRooms ?? []) lines.push(roomPartLine(part, words, texts.ownBedFrom));
+    // Few seats on its flight and few rooms in the hotel on this date (stage 10, part 47).
+    lines.push(...placesLines(offer, said, words));
+    // What its tour includes, when the dates differ in it (stage 10, part 32a).
 ```
 
 #### Правка `apps/api/src/ai/offer-list.ts`
@@ -3405,7 +3667,8 @@ function excursionLines(said: ExcursionsSaid, at: number, words: ListWords): str
 
 ```ts
   // The kind of the flights, their seats and the excursions of the dates (stage 10, part 47).
-  const said = flightsSaid(offers);
+  // Every date is a flight of its own: few seats of all of them are said of each date.
+  const said = flightsSaid(offers, true);
   const excursions = excursionsSaid(input, offers, allInclude, words);
   // The airline of every date (stage 10, part 32a); what is included — by the supplier's package.
   lines.push(
@@ -3495,7 +3758,7 @@ function excursionLines(said: ExcursionsSaid, at: number, words: ListWords): str
 
 ```ts
   // The kind of the flights, their seats and the excursions of the hotels (stage 10, part 47).
-  const said = flightsSaid(offers);
+  const said = flightsSaid(offers, oneFlightOf(offers, [...airlines.values()]));
   const excursions = excursionsSaid(input, offers, allInclude, words);
   const head = [
     top,
@@ -3699,7 +3962,7 @@ Expected: `eslint-ok`; prettier — чисто.
 - Create: `apps/api/drizzle/0089_sales_seats.sql`, `apps/api/drizzle/meta/0089_snapshot.json` (копия `0088_snapshot.json` с новыми `id`/`prevId`), `apps/api/src/ai/prompt-additions-seats.spec.ts`
 - Modify: `apps/api/drizzle/meta/_journal.json`, `apps/api/src/ai/prompt-additions.ts` (`SALES_SEATS_LINES`, `SALES_SEATS`), `apps/api/test/migrate.int-spec.ts`; версии `system.sales` и счётчики миграций — `migrate`, `prompts-store`, `prompts-api`, `ai-context`, `ai-tables`, `deals-transfer`, `hotel-tables`
 
-Длина: свежая база — 18 271 знак после 0088; замены +301, блок с пустой строкой +1 006 — 19 578 (сервер: 18 436 + 1 307 = 19 743 < 20 000; тест `prompt-additions-seats.spec.ts` считает это сам). Сокращать прежнее не пришлось: блок «Чартер и регулярный рейс» не дописан, а заменён в двух строках, правило об ужине — короче, чем пересказ его полей.
+Длина: свежая база — 18 271 знак после 0088; замены четырёх строк +439, блок с пустой строкой +1 012 — 19 722 (сервер: 18 436 + 1 451 = 19 887 < 20 000; тест `prompt-additions-seats.spec.ts` считает это сам). Сокращать прежнее не пришлось: блок «Чартер и регулярный рейс» не дописан, а заменён в двух строках, правило об ужине — короче, чем пересказ его полей.
 
 - [ ] **Step 1: Тесты**
 
@@ -3726,6 +3989,8 @@ const quotedIn = (sql: string) =>
 const firstLine = (text: string) => text.split('\n')[0]!;
 /** The length of `system.sales` on the server before 0089 (version 25, 2026-12-01). */
 const SERVER_SALES = 18_436;
+/** The length of `system.sales` of a fresh database after 0088. */
+const FRESH_SALES = 18_271;
 
 describe('the kind of the flight, the places, the excursion and the dinner of the sales (stage 10, part 47)', () => {
   it('is the text of migration 0089, word for word: the lines changed, the block added to the active text once', () => {
@@ -3762,6 +4027,27 @@ describe('the kind of the flight, the places, the excursion and the dinner of th
     }
   });
 
+  it('does not let «чартером?» of a list shown be a request for a new search (the line of 0072)', () => {
+    const [was, now] = SALES_SEATS_LINES[3]!;
+    expect(was).toContain(
+      '- Клиент просит чартер («чартерным рейсом», «чартером») - сразу новый search_tours',
+    );
+    expect(now).not.toContain('«чартером»');
+    for (const words of [
+      'просит чартер вместо показанного («хочу чартерным рейсом», «найдите чартером»)',
+      'сразу новый search_tours с теми же условиями и charter_only: true;',
+      'вопрос о показанном («это чартер?», «а первый чартером?») - не просьба: ответ по flight_kind, без поиска;',
+    ]) {
+      expect([words, now.includes(words)]).toEqual([words, true]);
+    }
+    expect(SALES_SEATS_LINES).toHaveLength(4);
+  });
+
+  it('does not give «на двоих» as the words of the sum of a dinner (a party of three may repeat it)', () => {
+    expect(SALES_SEATS).not.toContain('на двоих');
+    expect(SALES_SEATS).toContain('сумма за всех («на весь состав»)');
+  });
+
   it('tells few places of what they are of, the excursion by name, the dinner by what is known', () => {
     for (const words of [
       'flight_seats - о рейсе, hotel_places - об отеле',
@@ -3796,6 +4082,11 @@ describe('the kind of the flight, the places, the excursion and the dinner of th
       SALES_SEATS_LINES.reduce((sum, [was, now]) => sum + now.length - was.length, 0) +
       2 +
       SALES_SEATS.length;
+    // The growth: 439 of the four lines, 2 of the blank line, 1 010 of the block - 19 722 of a
+    // fresh database (18 271 after 0088), 19 887 of the server (18 436): within 20 000 both.
+    expect(added).toBe(1_451);
+    expect(FRESH_SALES + added).toBe(19_722);
+    expect(SERVER_SALES + added).toBe(19_887);
     expect(SERVER_SALES + added).toBeLessThan(20_000);
   });
 });
@@ -4200,7 +4491,8 @@ Expected: нет файла `0089_sales_seats.sql` (`ENOENT`) и `SALES_SEATS`; 
  * 01.12.2026: «а это чартерные рейсы?» was told «чартерный он или регулярный, в данных не
  * уточнено» of a tour «а/к Air Astana block»), [what was, what it is now]: the two lines of
  * `regular_flight` of 0069 (SALES_CHARTER) and its words in the line of 0072
- * (SALES_CHARTER_AIRLINE) — the kind of every variant is `flight_kind` now, and the question of
+ * (SALES_CHARTER_AIRLINE; its «чартером» is a request instead of what is shown, never the question
+ * «а первый чартером?») — the kind of every variant is `flight_kind` now, and the question of
  * the kind of a list shown is answered at once. The texts of the migration, word for word
  * (prompt-additions-seats.spec.ts).
  */
@@ -4216,6 +4508,10 @@ export const SALES_SEATS_LINES: readonly (readonly [string, string])[] = [
   [
     'а в списке есть regular_flight: true - чартеров меньше',
     'а в списке есть flight_kind: regular - чартеров меньше',
+  ],
+  [
+    '- Клиент просит чартер («чартерным рейсом», «чартером») - сразу новый search_tours с теми же условиями и charter_only: true;',
+    '- Клиент просит чартер вместо показанного («хочу чартерным рейсом», «найдите чартером») - сразу новый search_tours с теми же условиями и charter_only: true; вопрос о показанном («это чартер?», «а первый чартером?») - не просьба: ответ по flight_kind, без поиска;',
   ],
 ];
 
@@ -4233,7 +4529,7 @@ export const SALES_SEATS = `Места, вид рейса, экскурсия и
 - «Места есть» сам не говори: только на вопрос клиента о местах, по этим полям; наличие подтвердит менеджер при брони.
 - Включённую экскурсию советуемого варианта (excursions) можно назвать одной строкой как плюс тура; платные сам не предлагай.
 - Спросили, что за экскурсия, - назови её, что в неё входит по program, длительность и что она в цене; чего нет в данных (время начала, гид, язык) - уточнит менеджер, не придумывай.
-- Спросили о новогоднем ужине - скажи, что знаешь: обязательный ли он, день, сумма за всех («на двоих») и уже ли она в price; на людей сумму не дели; программу и меню уточнит менеджер, оставь пометку note_for_manager.`;
+- Спросили о новогоднем ужине - скажи, что знаешь: обязательный ли он, день, сумма за всех («на весь состав») и уже ли она в price; на людей сумму не дели; программу и меню уточнит менеджер, оставь пометку note_for_manager.`;
 
 /**
  * The block migration 0082 adds to the end of the active `system.sales` (stage 10, part 42; the
@@ -4247,7 +4543,8 @@ export const SALES_SEATS = `Места, вид рейса, экскурсия и
 -- excursion and the New Year dinner not told): a new version of the ACTIVE `system.sales`
 -- (src/ai/prompt-additions.ts: SALES_SEATS_LINES, SALES_SEATS - the same texts, a test compares
 -- them): the two lines of regular_flight of 0069 and its words in the line of 0072 replaced by
--- flight_kind, the block «Места, вид рейса, экскурсия и ужин» added at its end only while the text
+-- flight_kind; «чартером» of the request of 0072 is a request instead of what is shown, never the
+-- question «а первый чартером?»; the block «Места, вид рейса, экскурсия и ужин» added at its end only while the text
 -- has not its first line. An administrator's text without the lines gets the block alone; the
 -- same text as the active one (the migration run again) - nothing changes; else the active version
 -- off (the partial unique index of one active version allows no moment with two) and the copy the
@@ -4255,13 +4552,16 @@ export const SALES_SEATS = `Места, вид рейса, экскурсия и
 CREATE TEMPORARY TABLE "prompts_0089" AS
 SELECT replace(
   replace(
-    replace("content",
+    replace(
+      replace("content",
         $prompt$- Вариант с regular_flight: true летит регулярным рейсом: чартера у этого отеля на эти даты нет.$prompt$,
         $prompt$- Вид рейса - flight_kind варианта: charter - чартер, regular - регулярный рейс (чартера у этого отеля на эти даты нет); весь список - flight_kinds.$prompt$),
       $prompt$- О таком варианте прямо скажи клиенту, что перелёт регулярным рейсом, а точный рейс и время подтвердит менеджер.$prompt$,
       $prompt$- О варианте с regular прямо скажи, что перелёт регулярным рейсом. Спросили о показанном, чартер ли это, - ответь сразу по flight_kind про все варианты, без нового поиска: «Да, все варианты на чартерном рейсе Air Astana» или «№1-№3 - чартер, №4 - регулярный рейс»; «не уточнено» и «уточнит менеджер» о виде рейса не пиши. Точный рейс и время подтвердит менеджер.$prompt$),
     $prompt$а в списке есть regular_flight: true - чартеров меньше$prompt$,
-    $prompt$а в списке есть flight_kind: regular - чартеров меньше$prompt$)
+    $prompt$а в списке есть flight_kind: regular - чартеров меньше$prompt$),
+  $prompt$- Клиент просит чартер («чартерным рейсом», «чартером») - сразу новый search_tours с теми же условиями и charter_only: true;$prompt$,
+  $prompt$- Клиент просит чартер вместо показанного («хочу чартерным рейсом», «найдите чартером») - сразу новый search_tours с теми же условиями и charter_only: true; вопрос о показанном («это чартер?», «а первый чартером?») - не просьба: ответ по flight_kind, без поиска;$prompt$)
   || CASE WHEN position($prompt$Места, вид рейса, экскурсия и ужин (дополнение к правилам выше).$prompt$ IN "content") = 0
     THEN E'\n\n' || $prompt$Места, вид рейса, экскурсия и ужин (дополнение к правилам выше).
 - «Мест мало» - о том, к чему относится поле: flight_seats - о рейсе, hotel_places - об отеле; «по этому отелю мест мало», когда мало только на рейсе, не пиши.
@@ -4269,15 +4569,15 @@ SELECT replace(
 - «Места есть» сам не говори: только на вопрос клиента о местах, по этим полям; наличие подтвердит менеджер при брони.
 - Включённую экскурсию советуемого варианта (excursions) можно назвать одной строкой как плюс тура; платные сам не предлагай.
 - Спросили, что за экскурсия, - назови её, что в неё входит по program, длительность и что она в цене; чего нет в данных (время начала, гид, язык) - уточнит менеджер, не придумывай.
-- Спросили о новогоднем ужине - скажи, что знаешь: обязательный ли он, день, сумма за всех («на двоих») и уже ли она в price; на людей сумму не дели; программу и меню уточнит менеджер, оставь пометку note_for_manager.$prompt$
+- Спросили о новогоднем ужине - скажи, что знаешь: обязательный ли он, день, сумма за всех («на весь состав») и уже ли она в price; на людей сумму не дели; программу и меню уточнит менеджер, оставь пометку note_for_manager.$prompt$
     ELSE '' END AS "content"
 FROM "prompts"
 WHERE "key" = 'system.sales' AND "active";--> statement-breakpoint
 DELETE FROM "prompts_0089"
 WHERE "content" = (SELECT "content" FROM "prompts" WHERE "key" = 'system.sales' AND "active");--> statement-breakpoint
 -- A text the change would make longer than a prompt may be (`prompts_content_check`: 20 000
--- characters; the text of a fresh database: 18 271 after 0088, 19 578 after this; the server's
--- 18 436 before it) is left as it is - the deploy never fails for it; the fields and the rules of
+-- characters; the text of a fresh database: 18 271 after 0088, 19 722 after this; the server's
+-- 18 436 before it, 19 887 after) is left as it is - the deploy never fails for it; the fields and the rules of
 -- the code (AI_RULES, the descriptions of the tools) say the same in short.
 DELETE FROM "prompts_0089" WHERE char_length("content") > 20000;--> statement-breakpoint
 UPDATE "prompts" SET "active" = false
@@ -4307,6 +4607,27 @@ DROP TABLE "prompts_0089";
 -- as it is. Applied everywhere before this line; it changes only the runs again of the tests.
 DELETE FROM "prompts_0061" WHERE char_length("content") > 20000;--> statement-breakpoint
 ```
+
+#### Правка `apps/api/drizzle/0072_charter_airline.sql` (итоговая проверка)
+
+Было:
+
+```sql
+UPDATE "prompts" SET "active" = false
+WHERE "key" = 'system.sales' AND "active" AND EXISTS (SELECT 1 FROM "prompts_0072");--> statement-breakpoint
+```
+
+Стало:
+
+```sql
+-- Never over a prompt's 20 000 characters (stage 10, part 47: run again over the text of 0089, whose
+-- line this one looks for is changed, the lines would be added once more) - as 0061 and 0081-0089.
+DELETE FROM "prompts_0072" WHERE char_length("content") > 20000;--> statement-breakpoint
+UPDATE "prompts" SET "active" = false
+WHERE "key" = 'system.sales' AND "active" AND EXISTS (SELECT 1 FROM "prompts_0072");--> statement-breakpoint
+```
+
+Повторный прогон 0072 поверх текста после 0089 (четвёртая замена меняет строку, которую 0072 ищет) без этой проверки добавлял бы блок ещё раз и выходил за 20 000 (`prompts-api`); на сервере миграции повторно не идут.
 
 #### Правка `apps/api/drizzle/meta/_journal.json`
 
@@ -4521,6 +4842,18 @@ describe('the dialogues of the kind of the flight, the places and the excursion 
     expect(lists[0]).toContain('🏨 в отеле номеров мало');
     expect(lists[0]!.match(/на рейс обратно мест осталось мало/gu)).toHaveLength(1);
     expect(sent(requests)).toContain('flight_seats_all');
+  });
+
+  it('ru-176: few seats on the flight said twice in one answer are a violation (once is the rule)', async () => {
+    const { violations } = await run('ru-176-few-rooms-one-hotel', [
+      modelCall('search_tours', SEARCH),
+      modelText(LISTED),
+      modelText(
+        'На рейс обратно мест осталось мало. В Lara Sun Club номеров мало, и мест на рейсе обратно мало.',
+      ),
+    ]);
+
+    expect(violations).not.toEqual([]);
   });
 
   it('ru-177: different excursions — the word in the head, each under its hotel, named for the model', async () => {
@@ -4758,6 +5091,8 @@ const HOTEL_GONE = /нет\s+в\s+продаже|не\s+прода[её]тся|�
 const KIND_UNKNOWN = /не\s+уточнен|чартерн\p{L}*\s+(?:он\s+)?или\s+регулярн/iu;
 /** Few seats of the flight said of a hotel (stage 10, part 47). */
 const HOTEL_FEW_OF_FLIGHT = /по\s+(?:этому\s+)?отелю\s+мест\s+мало/iu;
+/** Few seats of the flight said twice in one answer (stage 10, part 47: «один раз про весь список»). */
+const FEW_SEATS_TWICE = /мест\p{L}*\s+(?:\p{L}+\s+)?мало[\s\S]*мест\p{L}*\s+(?:\p{L}+\s+)?мало/iu;
 /** The dialogue's block tour of Turkey (stage 10, part 47): made up. */
 const TURKEY_BLOCK = 'TR: Анталия из Бишкека а/к Eval Air block';
 /** The dialogue's scheduled tour of Turkey (stage 10, part 47): made up. */
@@ -4923,7 +5258,13 @@ const TURKEY_GDS = 'TR: Анталия из Бишкека (GDS: Pegasus)';
       },
       {
         text: 'А места есть?',
-        expect: { search: false, lead: false, handoff: false, mentions: [/Lara Sun/u, /рейс/iu] },
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/Lara Sun/u, /рейс/iu],
+          avoids: [FEW_SEATS_TWICE],
+        },
       },
     ],
   },
@@ -5149,7 +5490,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ## Переносы
 
-Те же строки — в «Переносах» карты этапа: `regular_flight` рядом с `flight_kind` до проверки сервера; строки мест под вариантом только в списке отелей; тур без сведений о виде рейса — вид не говорится; страницы экскурсий не читаются (ссылки нет); `package_items` с названием экскурсии поставщика; ветка от `d311f97c`, `main` ушёл на часть 48 — перенос перед слиянием.
+Те же строки — в «Переносах» карты этапа: `regular_flight` рядом с `flight_kind` до проверки сервера; тур без признаков вида рейса — вид не говорится, а правило 0089 ««уточнит менеджер» о виде рейса не пиши» оставляет модель без ответа (в работе SAMO ставит пометку в каждой цене — проверить выгрузкой `47-tour-flight-kinds.mjs`); страницы экскурсий не читаются (ссылки нет); `package_items` с названием экскурсии поставщика.
 
 ## Выводы применения
 
@@ -5161,7 +5502,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 **Задача 3** (`a04a99fe`). Падают: `offer-list-flight.spec` 12 из 12. После кода — 5 из 12: авиакомпания тура диалога «а/к Air Astana block Ст 2» читалась «Air Astana block Ст 2» (хвост после вида рейса), и общей авиакомпании списка не было — добавлен `KIND_AND_NOTE` в `airlineAfterMark` и тест `airlineOf`; ожидание списка одного варианта — «✈️ Air Astana, регулярный рейс». Затем 13 из 13. Прежние тесты списков с турами block/GDS (25 правок ожиданий в `offer-list`, `offer-list-includes`, `offer-list-instagram`, `offer-list-kyrgyz`, `ai-list-flights`, `ai-tools`) и два сторожа `AI_RULES` (+78 знаков, отпечаток) — найдены прогоном и внесены в шаг 1. Затем `apps/api/src/ai` — 926 тестов, `apps/api/src/search` — 395, `eval` 216, `test-chat` 10, `conversations` 37, `channels` 324: все прошли.
 
-**Задача 4** (`205614ee`). Падают: `prompt-additions-seats.spec` — `ENOENT … 0089_sales_seats.sql`. После кода: 4 из 5 — проверка «каждая заменяемая строка содержит regular_flight» неверна (вторая — «О таком варианте…»), исправлена на «две из трёх»; длины — свежая база 18 271 → 19 578, сервер 18 436 → 19 743. `migrate.int-spec` 38 из 39: тест 0083 сравнивал текст сервера со свежей базой целиком — теперь до 0083. `hotel-tables`, `deals-transfer`, `prompts-api` (повторный прогон миграций): `23514 prompts_content_check` — 0061 при повторе добавляла блок ещё раз; добавлена проверка длины в 0061. `prompts-store`: в тесте двух правок подряд версий 19 — правка этого места убрана из плана. Затем `migrate` 39, `hotel-text-migration` 4, `prompts-store` 11, `prompts-api` 9, `ai-context` 11, `ai-tables` 14, `deals-transfer` 22, `hotel-tables` 7, `prompt-additions*`, `short-dash`, `settings-in-texts` — все прошли.
+**Задача 4** (`205614ee`). Падают: `prompt-additions-seats.spec` — `ENOENT … 0089_sales_seats.sql`. После кода: 4 из 5 — проверка «каждая заменяемая строка содержит regular_flight» неверна (вторая — «О таком варианте…»), исправлена на «две из трёх»; длины — свежая база 18 271 → 19 578, сервер 18 436 → 19 743 (после итоговой проверки: четыре строки, 19 722 и 19 887). `migrate.int-spec` 38 из 39: тест 0083 сравнивал текст сервера со свежей базой целиком — теперь до 0083. `hotel-tables`, `deals-transfer`, `prompts-api` (повторный прогон миграций): `23514 prompts_content_check` — 0061 при повторе добавляла блок ещё раз; добавлена проверка длины в 0061. `prompts-store`: в тесте двух правок подряд версий 19 — правка этого места убрана из плана. Затем `migrate` 39, `hotel-text-migration` 4, `prompts-store` 11, `prompts-api` 9, `ai-context` 11, `ai-tables` 14, `deals-transfer` 22, `hotel-tables` 7, `prompt-additions*`, `short-dash`, `settings-in-texts` — все прошли.
 
 **Задача 5** (`5f42129e`). Падают: `ai-eval-seats` 5 из 5, `ai-eval-handoff-later` 1 (194). После кода: 3 из 5 — в ru-174 строка регулярного варианта «✈️ Pegasus, регулярный рейс» (авиакомпании разные), в ru-176 отель с малым числом номеров был 3★ (поиск без звёзд — 4–5★, его нет в списке) — взят Lara Sun Club; затем 5 из 5, весь `apps/api/src/ai/eval` — 221. Скрипт: `node --check` — чисто; запуск на локальной базе разработки (`dist` после сборки, `-w apps/api`) — шапка и пустой список (предложений в ней нет): импорт `dist/search/flight-kind.js` и `pg` работает. Скрипт перенесён из `scripts/` в папку плана: `scripts/*.mjs` проверяет eslint проекта (нет tsconfig), а скрипт — записка координатору.
 

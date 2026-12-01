@@ -76,8 +76,9 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 41: the price the total with the required extras, the optional ones asked, the dinner;
       // part 42: the data asked before the first search, the rooms of a big company, the photos
       // only asked, no room only unless asked, the bed of a child by child_bed;
-      // part 47: hotel_places and flight_seats for availability, flight_kind, excursions.
-    ).toBe('b7bff60a53d392f75cfb80f657aae873d9ebcab19498cf48a6b47f3e2be358ec');
+      // part 47: hotel_places and flight_seats for availability, flight_kind, excursions
+      // («есть» only to a question of the places: the review).
+    ).toBe('11629256b5ffce39d19a2a9ac1e4ccdb001312c2f09e3b6d0d0e61465e5ccd86');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {

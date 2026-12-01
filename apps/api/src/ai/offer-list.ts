@@ -258,16 +258,27 @@ export function airlineOf(tour: string | null | undefined): string | undefined {
   const text = plain(tour, 200);
   // «… а/к Air Astana GDS» (stage 10, part 32a): before the brackets — a note may end the name.
   if (AIRLINE_MARK.test(text)) return airlineAfterMark(text);
-  const name = /\(\s*[A-Z]{2,12}\s*:\s*([^()]{2,40}?)\s*\)(?:\s*[-–,].*)?$/u.exec(text)?.[1];
+  const tagged = new RegExp(
+    `\\(\\s*${TAG}\\s*:\\s*([^()]{2,40}?)\\s*\\)(?:\\s*[-–,].*)?$`,
+    'u',
+  ).exec(text);
+  const name = tagged?.[2];
   if (name === undefined) {
     const bare = /\(\s*([^():]{2,40}?)\s*\)(?:\s*[-–,].*)?$/u.exec(text)?.[1];
     return bare === undefined ? undefined : knownAirline(bare);
   }
   if (!/[A-Za-z]/.test(name)) return undefined;
+  // «Soft Block: AirAstana» (stage 10, part 47): the tag is the kind, the known name is the airline.
+  if (/^(?:[Ss]oft\s+[Bb]lock|[Bb]lock|[Cc]harter|[Rr]egular)$/u.test(tagged![1]!)) {
+    const known = knownAirline(name);
+    if (known !== undefined) return known;
+  }
   // A short name of capitals is the airline's own («SCAT»), not the supplier's capitals.
   return /^[A-Z]{2,5}$/u.test(name) ? name : supplierCase(name);
 }
 
+/** The tag before the name in brackets: capitals of the supplier, or the kind of the flight. */
+const TAG = '([A-Z]{2,12}|[Ss]oft\\s+[Bb]lock|[Bb]lock|[Cc]harter|[Rr]egular)';
 /** «а/к» (авиакомпания) in the name of a tour of Kompas (stage 10, part 32a). */
 const AIRLINE_MARK = /(?:^|[\s(])а\s*\/\s*к\s/iu;
 /** «а/к X», a note in brackets after it left out. */
@@ -276,6 +287,8 @@ const AFTER_MARK = /(?:^|[\s(])а\s*\/\s*к\s+([^(),]+?)\s*(?:[(,].*|\s[-–—]
 const FLIGHT_KIND_TAIL = /(?:^|\s+)(?:gds|block|regular|charter|soft\s+block|fix|\+\s*\d+)\s*$/iu;
 /** The kind of a flight inside the name and what follows it: « block Ст 2», « GDS +1». */
 const KIND_AND_NOTE = /\s+(?:gds|block|regular|charter|soft\s+block)(?:\s.*)?$/iu;
+/** The note of the seats after the name, without a kind: «Ст 2», «St 3». */
+const SEATS_NOTE = /\s+(?:ст|st)\.?\s*\d+.*$/iu;
 
 /**
  * The airline a tour names after «а/к» (stage 10, part 32a: «а/к Air Astana GDS», «а/к Sunday
@@ -286,7 +299,10 @@ const KIND_AND_NOTE = /\s+(?:gds|block|regular|charter|soft\s+block)(?:\s.*)?$/i
 function airlineAfterMark(text: string): string | undefined {
   // A note after the kind of the flight cut with it (stage 10, part 47: «а/к Air Astana block Ст
   // 2» of the dialogue of 01.12.2026 was «Air Astana block Ст 2»).
-  let name = (AFTER_MARK.exec(text)?.[1] ?? '').replace(KIND_AND_NOTE, '').trim();
+  let name = (AFTER_MARK.exec(text)?.[1] ?? '')
+    .replace(KIND_AND_NOTE, '')
+    .replace(SEATS_NOTE, '')
+    .trim();
   for (let before = ''; before !== name;) {
     before = name;
     name = name.replace(FLIGHT_KIND_TAIL, '').trim();
@@ -578,14 +594,28 @@ interface FlightsSaid {
   fewAll: SeatLegs | undefined;
 }
 
-function flightsSaid(offers: readonly ListedOffer[]): FlightsSaid {
+function flightsSaid(offers: readonly ListedOffer[], oneFlight: boolean): FlightsSaid {
   const kinds = offers.map((offer) => offerFlightKind(offer.raw) ?? undefined);
   return {
     kinds,
     kind: common(kinds),
     mixed: new Set(kinds.filter((kind) => kind !== undefined)).size > 1,
-    fewAll: offers.length > 1 ? common(offers.map(fewSeatsOf)) : undefined,
+    fewAll: offers.length > 1 && oneFlight ? common(offers.map(fewSeatsOf)) : undefined,
   };
+}
+
+/**
+ * The offers fly one flight (stage 10, part 47, the review): the same day and nights and one
+ * airline (`airlines` — of each offer; none named at all is one too).
+ */
+function oneFlightOf(
+  offers: readonly ListedOffer[],
+  airlines: readonly (string | undefined)[],
+): boolean {
+  return (
+    new Set(airlines).size <= 1 &&
+    new Set(offers.map((offer) => `${offer.checkIn}|${offer.nights}`)).size <= 1
+  );
 }
 
 /** The flights of an offer with few seats (stage 10, part 47); undefined — none. */
@@ -737,7 +767,7 @@ export function offerListText(input: OfferListInput): string {
     input.includes,
   );
   // The kind of the flights, their seats and the excursions of the offers (stage 10, part 47).
-  const said = flightsSaid(offers);
+  const said = flightsSaid(offers, oneFlightOf(offers, airlines));
   const excursions = excursionsSaid(input, offers, allInclude, words);
   // The airline (and the class) of every offer (stage 10, part 32a): what is included is the
   // supplier's package of each offer, in the head or under its offers — never a setting's text.
@@ -774,6 +804,8 @@ export function offerListText(input: OfferListInput): string {
       // The child without a bed of its own in this placement (stage 10, part 42).
       const bed = bedLine(offer, raws[at]!.placement, alike, texts, words);
       if (bed !== null) lines.push(bed);
+      // Few seats on its flights and few rooms in its hotel (stage 10, part 47).
+      lines.push(...placesLines(offer, said, words));
     } else {
       lines.push(
         `${offerLabel(offer.index)} ${hotelTitle(offer, texts)}`,
@@ -892,7 +924,8 @@ function hotelDatesText(
     input.includes,
   );
   // The kind of the flights, their seats and the excursions of the dates (stage 10, part 47).
-  const said = flightsSaid(offers);
+  // Every date is a flight of its own: few seats of all of them are said of each date.
+  const said = flightsSaid(offers, true);
   const excursions = excursionsSaid(input, offers, allInclude, words);
   // The airline of every date (stage 10, part 32a); what is included — by the supplier's package.
   lines.push(
@@ -944,6 +977,8 @@ function hotelDatesText(
     lines.push(`${offerLabel(offer.index)} ${when.join(', ')} - ${stay} - ${price}`);
     lines.push(...chargeLines(charges, words));
     for (const part of ofRooms ?? []) lines.push(roomPartLine(part, words, texts.ownBedFrom));
+    // Few seats on its flight and few rooms in the hotel on this date (stage 10, part 47).
+    lines.push(...placesLines(offer, said, words));
     // What its tour includes, when the dates differ in it (stage 10, part 32a).
     const included = allInclude === undefined ? input.includes?.[offer.id] : undefined;
     if (included !== undefined) lines.push(words.includes(included));
@@ -1064,7 +1099,7 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
   // The airline of every hotel under the head (stage 10, part 32a), then what all include.
   // Stage 10, part 39: the block «В стоимость входит:»; the meal is in the block of each hotel.
   // The kind of the flights, their seats and the excursions of the hotels (stage 10, part 47).
-  const said = flightsSaid(offers);
+  const said = flightsSaid(offers, oneFlightOf(offers, [...airlines.values()]));
   const excursions = excursionsSaid(input, offers, allInclude, words);
   const head = [
     top,
