@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import { asc, eq } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type { AppConfig, SupplierCredentials } from '../config/config.js';
@@ -24,17 +24,31 @@ export const SUPPLIER_CLIENT_LOG_CONTEXT = 'SupplierClient';
 export async function supplierLimits(
   settings: Pick<SettingsService, 'get'>,
 ): Promise<SamoTransportLimits> {
-  const [timeoutSeconds, concurrency, maxMebibytes, hedgeSeconds] = await Promise.all([
+  const [
+    timeoutSeconds,
+    concurrency,
+    maxMebibytes,
+    hedgeSeconds,
+    stallSeconds,
+    stallRetries,
+    warmup,
+  ] = await Promise.all([
     settings.get('search.supplierTimeoutSeconds'),
     settings.get('search.supplierConcurrency'),
     settings.get('search.supplierMaxResponseMebibytes'),
     settings.get('search.supplierHedgeSeconds'),
+    settings.get('search.supplierStallSeconds'),
+    settings.get('search.supplierStallRetries'),
+    settings.get('search.supplierWarmup'),
   ]);
   return {
     timeoutMs: timeoutSeconds * 1_000,
     maxConcurrency: concurrency,
     maxResponseBytes: maxMebibytes * MEBIBYTE,
     hedgeMs: hedgeSeconds * 1_000,
+    stallMs: stallSeconds * 1_000,
+    stallRetries,
+    warmup,
   };
 }
 
@@ -67,7 +81,7 @@ export interface SearchableSupplier {
  * address and the token go nowhere but into the adapter.
  */
 @Injectable()
-export class SuppliersService {
+export class SuppliersService implements OnApplicationShutdown {
   readonly #adapters = new Map<string, TravelSupplier>();
 
   constructor(
@@ -77,6 +91,20 @@ export class SuppliersService {
     private readonly settings: SettingsService,
     private readonly errorLog: SupplierErrorLog,
   ) {}
+
+  /**
+   * The connections the adapters keep open to their suppliers are closed when the application
+   * stops (stage 10, part 44: SamoTransport's own connections, open between searches).
+   */
+  async onApplicationShutdown(): Promise<void> {
+    const adapters = [...this.#adapters.values()];
+    this.#adapters.clear();
+    await Promise.all(
+      adapters.map((adapter) =>
+        adapter.close === undefined ? Promise.resolve() : adapter.close().catch(() => undefined),
+      ),
+    );
+  }
 
   /** Every supplier, in the order of their environment numbers. A handful of rows: not paged. */
   async list(): Promise<SupplierState[]> {

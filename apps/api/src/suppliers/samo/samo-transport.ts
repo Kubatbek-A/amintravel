@@ -1,9 +1,10 @@
 import type { ReadableStreamReadResult } from 'node:stream/web';
 import { SETTINGS } from '@amin/contracts';
+import { fetch, type Response } from 'undici';
 import type * as z from 'zod';
 import type { SupplierCredentials } from '../../config/config.js';
 import { ConcurrencyLimit } from '../concurrency-limit.js';
-import { countHedge } from '../request-tally.js';
+import { countConnection, countHedge, countStall, withoutTally } from '../request-tally.js';
 import {
   revealsSecret,
   sanitizeDetail,
@@ -20,6 +21,7 @@ import {
   samoAuthDetail,
   samoReportKind,
 } from './samo-errors.js';
+import { type ConnectionLease, SupplierConnections } from './samo-connections.js';
 
 /** The limits of one call to a supplier. */
 export interface SamoTransportLimits {
@@ -37,6 +39,18 @@ export interface SamoTransportLimits {
    * SamoTransport.#send); 0 — never.
    */
   hedgeMs: number;
+  /**
+   * A read whose headers came and whose body then sends nothing this long is cut and sent again
+   * (stage 10, part 44: SamoTransport.#request); 0 — never.
+   */
+  stallMs: number;
+  /** How many times a read whose body stopped is sent again, within `timeoutMs`. */
+  stallRetries: number;
+  /**
+   * New connections of a supplier whose answers stop are warmed before a search needs them
+   * (stage 10, part 44: SamoTransport.#scheduleWarm).
+   */
+  warmup: boolean;
 }
 
 /**
@@ -61,6 +75,9 @@ export const SAMO_TRANSPORT_DEFAULTS: Readonly<SamoTransportLimits> = Object.fre
   maxConcurrency: SETTINGS['search.supplierConcurrency'].default,
   maxResponseBytes: SETTINGS['search.supplierMaxResponseMebibytes'].default * MEBIBYTE,
   hedgeMs: SETTINGS['search.supplierHedgeSeconds'].default * 1_000,
+  stallMs: SETTINGS['search.supplierStallSeconds'].default * 1_000,
+  stallRetries: SETTINGS['search.supplierStallRetries'].default,
+  warmup: SETTINGS['search.supplierWarmup'].default,
 });
 
 /** Where the transport writes its one line per request. PinoLogger fits it. */
@@ -89,6 +106,13 @@ export interface SamoTransportOptions {
    * change how the call ends.
    */
   onFailure?: SupplierFailureListener;
+  /** The warm-up; tests make its window short. */
+  warmup?: {
+    /** How long after the last request the connections are warmed; WARM_ACTIVE_MS when omitted. */
+    activeMs?: number;
+    /** Quiet after the last request before warming; WARM_QUIET_MS when omitted. */
+    quietMs?: number;
+  };
 }
 
 /** Method parameters; values are sent as given, so dates and flags arrive already encoded. */
@@ -114,6 +138,77 @@ export interface SamoCallOptions {
 interface SamoRequest {
   url: string;
   method: 'GET' | 'POST';
+}
+
+/** How a read whose body stops is cut and sent again; undefined — it is not. */
+interface StallRule {
+  /** Silence of the body, from its headers or its last bytes, that cuts it. */
+  ms: number;
+  /** Times it is sent again. */
+  retries: number;
+}
+
+/** What the attempts of one call did, for its log line. */
+interface CallStats {
+  /** Attempts cut because their body stopped. */
+  stalls: number;
+  /** Sent once more because a kept connection closed under it. */
+  reconnected: boolean;
+  /** The connection of the last attempt: a new one or one kept from an earlier request. */
+  connection?: 'new' | 'reused';
+}
+
+/** How the attempts of a call go on after a failure. */
+interface AttemptRules {
+  stall: StallRule | undefined;
+  /** A read: it may be sent again over another connection. */
+  repeatable: boolean;
+  /** Its whole large answer makes it the request warm-ups repeat. */
+  sample: boolean;
+  stats: CallStats;
+}
+
+/** What one attempt got to. */
+interface AttemptTrace {
+  /** Its connection had answered an earlier request. */
+  reused: boolean;
+  /** Its connection's socket was open when it was given (kept, or opened by undici itself). */
+  open: boolean;
+  /** The headers of its answer came. */
+  headers: boolean;
+}
+
+/**
+ * The size of an answer after which a connection counts as warm (stage 10, part 44): the answers of
+ * Crystal Bay stopped within the first 16–34 KB of a connection; one that has carried more, whole,
+ * did not stop again.
+ */
+export const WARM_MIN_BYTES = 48 * 1024;
+
+/**
+ * Connections are warmed while the supplier was asked this recently (stage 10, part 44): a quiet
+ * supplier is not sent warm-ups all night; the first search after a quiet hour has the repeat of a
+ * stopped answer instead.
+ */
+export const WARM_ACTIVE_MS = 15 * 60_000;
+
+/** Tries of one warm-up: a connection whose answer stops is closed and another one opened. */
+const WARM_ATTEMPTS = 3;
+
+/** Time of one try of a warm-up. */
+const WARM_TIMEOUT_MS = 20_000;
+
+/**
+ * Quiet after the last request before a warm-up starts (stage 10, part 44): the requests of one
+ * search follow each other sooner, so a warm-up never runs beside them; a request that comes
+ * during a warm-up stops it (the connection it warmed was cold: nothing is lost).
+ */
+export const WARM_QUIET_MS = 2_000;
+
+/** The request a warm-up repeats: the last read whose answer came whole and large. */
+interface WarmSample {
+  req: SamoRequest;
+  action: string;
 }
 
 /**
@@ -142,8 +237,8 @@ const PARAM_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
  * schema, and turns every failure into a SupplierError. One log line per call tells how it ended.
  *
  * The request URL holds the token, so it is never logged and never put into an error; errors of
- * `fetch` are reduced to their code. Connections are reused by Node's global HTTP agent, which
- * keeps a pool per origin, so each supplier has its own.
+ * `fetch` are reduced to their code. Each supplier has its own connections (SupplierConnections,
+ * stage 10, part 44), kept open between requests; `close` closes them.
  */
 export class SamoTransport {
   readonly supplierCode: string;
@@ -152,6 +247,22 @@ export class SamoTransport {
   readonly #limits: () => SamoTransportLimits | Promise<SamoTransportLimits>;
   readonly #limit = new ConcurrencyLimit(SAMO_TRANSPORT_DEFAULTS.maxConcurrency);
   readonly #onFailure: SupplierFailureListener | undefined;
+  #connections: SupplierConnections | undefined;
+  #closed = false;
+  // The warm-up (stage 10, part 44): whether an answer of this supplier ever stopped, what to warm
+  // with, the limits of the last call, when it started, and the warm-up under way.
+  readonly #warmActiveMs: number;
+  readonly #warmQuietMs: number;
+  #warmTimer: NodeJS.Timeout | undefined;
+  #warmRunStop: AbortController | undefined;
+  #warmSent = 0;
+  #fragile = false;
+  #sample: WarmSample | undefined;
+  #lastLimits: SamoTransportLimits = SAMO_TRANSPORT_DEFAULTS;
+  #lastCallAt = Number.NEGATIVE_INFINITY;
+  #warmRun: Promise<void> | undefined;
+  #warmGaveUp = false;
+  readonly #warmStop = new AbortController();
 
   constructor(options: SamoTransportOptions) {
     this.supplierCode = options.supplierCode;
@@ -159,6 +270,8 @@ export class SamoTransport {
     this.#logger = options.logger;
     this.#limits = options.limits ?? (() => SAMO_TRANSPORT_DEFAULTS);
     this.#onFailure = options.onFailure;
+    this.#warmActiveMs = options.warmup?.activeMs ?? WARM_ACTIVE_MS;
+    this.#warmQuietMs = options.warmup?.quietMs ?? WARM_QUIET_MS;
   }
 
   /**
@@ -177,12 +290,19 @@ export class SamoTransport {
     // Whether the call found every slot taken, and when it got one (undefined: never sent).
     let queuedAt: number | undefined;
     let sentAt: number | undefined;
+    const stats: CallStats = { stalls: 0, reconnected: false };
     const fields = () => ({
       supplier: this.supplierCode,
       action,
       // Names only: values can be personal (tourists' ages) and are never logged.
       params: Object.keys(params),
       durationMs: Math.round(performance.now() - started),
+      // Attempts cut because their answer stopped after its headers (stage 10, part 44).
+      ...(stats.stalls === 0 ? {} : { stalls: stats.stalls }),
+      // Sent once more because the kept connection closed under it (stage 10, part 44).
+      ...(stats.reconnected ? { reconnected: true } : {}),
+      // The connection of its last attempt: a new one, or one kept from an earlier request.
+      ...(stats.connection === undefined ? {} : { connection: stats.connection }),
     });
     try {
       const limits = await untilAborted(Promise.resolve(this.#limits()), options.signal);
@@ -193,15 +313,45 @@ export class SamoTransport {
       // Built (and its parameter names checked) before the wait: a bad name fails at once.
       const url = this.#url(action, params);
       this.#limit.setMax(limits.maxConcurrency);
+      this.#pool().setTarget(limits.maxConcurrency);
+      this.#lastLimits = limits;
+      this.#lastCallAt = performance.now();
+      this.#warmGaveUp = false;
+      this.#warmSent = 0;
+      // A request now: no warm-up beside it (stage 10, part 44).
+      clearTimeout(this.#warmTimer);
+      this.#warmRunStop?.abort();
       // Nobody waits while a slot is free: the call waits exactly when every slot is taken now.
       if (this.#limit.active >= this.#limit.max) queuedAt = performance.now();
       // A read only, and not one known to be slow (stage 10, part 40).
       const hedgeMs =
         options.minTimeoutMs === undefined && !NEVER_REPEATED.test(action) ? limits.hedgeMs : 0;
+      // Every read, the slow ones too (stage 10, part 44): a body that stops is not a slow one.
+      const stall: StallRule | undefined =
+        limits.stallMs > 0 && !NEVER_REPEATED.test(action)
+          ? { ms: limits.stallMs, retries: limits.stallRetries }
+          : undefined;
       const req: SamoRequest = { url, method: options.method ?? 'GET' };
-      const got = await this.#send(req, action, signal, limits.maxResponseBytes, hedgeMs, () => {
-        sentAt ??= performance.now();
-      });
+      const got = await this.#send(
+        req,
+        action,
+        signal,
+        limits.maxResponseBytes,
+        hedgeMs,
+        {
+          stall,
+          stats,
+          repeatable: !NEVER_REPEATED.test(action),
+          // A read of usual time, by GET: what a warm-up may repeat.
+          sample:
+            req.method === 'GET' &&
+            options.minTimeoutMs === undefined &&
+            !NEVER_REPEATED.test(action),
+        },
+        () => {
+          sentAt ??= performance.now();
+        },
+      );
       const parsed = schema.safeParse(got.value);
       if (!parsed.success) throw this.#unexpected(action, parsed.error);
       this.#logger.debug(
@@ -252,6 +402,9 @@ export class SamoTransport {
       // Either way the log has had its say: SuppliersService must not record it again.
       markHandled(failure);
       throw failure;
+    } finally {
+      // The quiet after the last request is when connections are warmed.
+      this.#scheduleWarm();
     }
   }
 
@@ -297,13 +450,14 @@ export class SamoTransport {
     signal: AbortSignal,
     maxResponseBytes: number,
     hedgeMs: number,
+    rules: AttemptRules,
     onSent: () => void,
   ): Promise<{ value: unknown; repeated: boolean; hedged: boolean }> {
     if (hedgeMs <= 0) {
       return this.#limit
         .run(() => {
           onSent();
-          return this.#request(req, action, signal, maxResponseBytes);
+          return this.#request(req, action, signal, maxResponseBytes, rules);
         }, signal)
         .then((value) => ({ value, repeated: false, hedged: false }));
     }
@@ -323,8 +477,9 @@ export class SamoTransport {
               onSent();
               timer = setTimeout(repeat, hedgeMs);
             }
-            return this.#request(req, action, attemptSignal, maxResponseBytes, () => {
-              // The answer of the first has begun: no repeat for a body that is only slow.
+            return this.#request(req, action, attemptSignal, maxResponseBytes, rules, () => {
+              // The answer of the first has begun: no repeat for a body that is only slow (a body
+              // that stops is sent again by #request itself).
               if (which === 'first') clearTimeout(timer);
             });
           }, attemptSignal)
@@ -359,21 +514,299 @@ export class SamoTransport {
     });
   }
 
+  /**
+   * The request, sent again while its answer stops after its headers (stage 10, part 44 — Crystal
+   * Bay, the live requests of 2026-12-01: on a new connection about every other large answer stops
+   * after its first 16 KB, the connection stays open and nothing more comes; the same request again
+   * answers within 0.6 s): a body silent `stall.ms` from its headers or its last bytes is cut (its
+   * connection closes with it) and the request sent again, up to `stall.retries` times, as long as
+   * `signal` lets it; every attempt stopped — `timeout`. A read that fails without an answer on a
+   * kept connection (the supplier closed it as it was sent) is sent once more, on another. Every
+   * other failure ends the call.
+   */
   async #request(
     req: SamoRequest,
     action: string,
     signal: AbortSignal,
     maxResponseBytes: number,
+    rules: AttemptRules,
     onHeaders?: () => void,
   ): Promise<unknown> {
-    const response = await fetch(req.url, {
-      method: req.method,
-      headers: { accept: 'application/json' },
-      // A redirect would carry the token to wherever it points: it is a failure instead.
-      redirect: 'manual',
-      signal,
+    const { stall, stats } = rules;
+    for (let stalled = 0; ;) {
+      const cut = new AbortController();
+      const trace: AttemptTrace = { reused: false, open: false, headers: false };
+      try {
+        return await this.#attempt(
+          req,
+          action,
+          stall === undefined ? signal : AbortSignal.any([signal, cut.signal]),
+          maxResponseBytes,
+          stall === undefined ? undefined : { ms: stall.ms, cut: () => cut.abort() },
+          trace,
+          {
+            onHeaders,
+            onWhole: rules.sample ? (bytes) => this.#keepSample(req, action, bytes) : undefined,
+          },
+        );
+      } catch (error) {
+        // The caller, the time limit or the other of a hedge abort `signal`: that ends the call.
+        if (signal.aborted) throw error;
+        // Only the watchdog aborts `cut`.
+        if (stall !== undefined && cut.signal.aborted) {
+          stalled += 1;
+          stats.stalls += 1;
+          countStall();
+          // This supplier's answers stop: its new connections are warmed from now on.
+          this.#fragile = true;
+          if (stalled > stall.retries) {
+            throw this.#fail(action, {
+              code: 'timeout',
+              detail: `the answer stopped for ${stall.ms} ms after its headers, ${stalled} times`,
+            });
+          }
+          continue;
+        }
+        const closedUnder = trace.open && !trace.headers && isFetchFailure(error);
+        if (!closedUnder || !rules.repeatable || stats.reconnected) throw error;
+        stats.reconnected = true;
+      } finally {
+        stats.connection = trace.reused ? 'reused' : 'new';
+        countConnection(trace.reused);
+      }
+    }
+  }
+
+  /**
+   * One attempt, on a connection of the pool (or `on.lease`, which stays given); `watch` — the body
+   * is cut (`watch.cut`) once silent `watch.ms`; `trace` — whether the connection was a kept one and
+   * the headers came; `on.onWhole` — the size of an answer read whole.
+   */
+  async #attempt(
+    req: SamoRequest,
+    action: string,
+    signal: AbortSignal,
+    maxResponseBytes: number,
+    watch: { ms: number; cut: () => void } | undefined,
+    trace: AttemptTrace,
+    on: {
+      onHeaders?: (() => void) | undefined;
+      onWhole?: ((bytes: number) => void) | undefined;
+      lease?: ConnectionLease;
+    } = {},
+  ): Promise<unknown> {
+    const lease = on.lease ?? this.#pool().lease();
+    trace.reused = lease.reused;
+    trace.open = lease.open;
+    // Whether the answer was read to its end: otherwise its connection is being closed.
+    let ended = false;
+    try {
+      const response = await fetch(req.url, {
+        method: req.method,
+        headers: { accept: 'application/json' },
+        // A redirect would carry the token to wherever it points: it is a failure instead.
+        redirect: 'manual',
+        signal,
+        dispatcher: lease.dispatcher,
+      });
+      trace.headers = true;
+      on.onHeaders?.();
+      // From the headers on, every piece of the body puts the cut off again.
+      const silence = watch === undefined ? undefined : setTimeout(watch.cut, watch.ms);
+      let bytes = 0;
+      try {
+        const value = await this.#answer(action, response, maxResponseBytes, (piece, end) => {
+          bytes += piece;
+          silence?.refresh();
+          // Read to its end: a SAMO error read whole leaves the connection as it is too.
+          if (end) ended = true;
+        });
+        // A whole large answer came over it: the start of the connection is past.
+        if (bytes >= WARM_MIN_BYTES) lease.markWarm();
+        on.onWhole?.(bytes);
+        return value;
+      } finally {
+        clearTimeout(silence);
+      }
+    } finally {
+      if (!ended) lease.markClosed();
+      if (on.lease === undefined) lease.release();
+    }
+  }
+
+  /** A read answered whole: a large answer is what warm-ups repeat from now on. */
+  #keepSample(req: SamoRequest, action: string, bytes: number): void {
+    if (bytes < WARM_MIN_BYTES) return;
+    this.#sample = { req, action };
+    this.#scheduleWarm();
+  }
+
+  /**
+   * Whether new connections are warmed now (stage 10, part 44): an answer of this supplier stopped,
+   * there is a large answer to repeat, the setting is on, the supplier was asked within
+   * `#warmActiveMs`, and the last warm-up did not give up since the last request.
+   */
+  #canWarm(): boolean {
+    return (
+      !this.#closed &&
+      this.#fragile &&
+      this.#sample !== undefined &&
+      this.#lastLimits.warmup &&
+      !this.#warmGaveUp &&
+      this.#warmSent < 2 * this.#lastLimits.maxConcurrency &&
+      performance.now() - this.#lastCallAt <= this.#warmActiveMs
+    );
+  }
+
+  /**
+   * Warms, one after another, the free connections whose socket is closed (a cut answer closed
+   * it, or the supplier did) — after the request that let them go, outside its tally, never in
+   * its way: a request coming meanwhile takes another connection or a new one. One warm-up at a
+   * time; told again while it runs — nothing.
+   */
+  #scheduleWarm(): void {
+    if (performance.now() - this.#lastCallAt > this.#warmActiveMs) this.#sample = undefined;
+    if (this.#warmRun !== undefined || !this.#canWarm()) return;
+    clearTimeout(this.#warmTimer);
+    this.#warmTimer = withoutTally(() =>
+      setTimeout(() => {
+        this.#warmTimer = undefined;
+        // A request runs: its end schedules the warm-up again.
+        if (this.#warmRun !== undefined || !this.#canWarm() || this.#limit.active > 0) return;
+        const stop = new AbortController();
+        this.#warmRunStop = stop;
+        this.#warmRun = this.#warmAll(stop.signal)
+          .catch(() => undefined)
+          .finally(() => {
+            this.#warmRun = undefined;
+            if (this.#warmRunStop === stop) this.#warmRunStop = undefined;
+          });
+      }, this.#warmQuietMs),
+    );
+    this.#warmTimer.unref();
+  }
+
+  async #warmAll(stop: AbortSignal): Promise<void> {
+    while (this.#canWarm() && !stop.aborted && this.#limit.active === 0) {
+      const lease = this.#connections?.leaseCold();
+      if (lease === undefined) return;
+      try {
+        if (!(await this.#warmOne(lease, stop))) {
+          if (!stop.aborted) this.#warmGaveUp = true;
+          return;
+        }
+      } finally {
+        lease.release();
+      }
+    }
+  }
+
+  /**
+   * One connection warmed: the sample sent over it, its answer read whole (a large one) — warm;
+   * the answer stopped — the connection is closed with it and the next try opens another, up to
+   * WARM_ATTEMPTS; any other failure, or an answer no longer large — the sample is no good (its
+   * dates passed), forgotten. False — not warmed.
+   */
+  async #warmOne(lease: ConnectionLease, stop: AbortSignal): Promise<boolean> {
+    for (let attempt = 1; attempt <= WARM_ATTEMPTS; attempt += 1) {
+      const sample = this.#sample;
+      if (sample === undefined || this.#closed) return false;
+      this.#warmSent += 1;
+      const started = performance.now();
+      const cut = new AbortController();
+      const stallMs =
+        this.#lastLimits.stallMs > 0 ? this.#lastLimits.stallMs : SAMO_TRANSPORT_DEFAULTS.stallMs;
+      let bytes = 0;
+      const log = (outcome: string, extra: Record<string, unknown> = {}) =>
+        this.#logger.debug(
+          {
+            supplier: this.supplierCode,
+            action: sample.action,
+            outcome,
+            attempt,
+            bytes,
+            durationMs: Math.round(performance.now() - started),
+            ...extra,
+          },
+          'supplier warm-up',
+        );
+      try {
+        await this.#attempt(
+          sample.req,
+          sample.action,
+          AbortSignal.any([
+            this.#warmStop.signal,
+            stop,
+            cut.signal,
+            AbortSignal.timeout(WARM_TIMEOUT_MS),
+          ]),
+          this.#lastLimits.maxResponseBytes,
+          { ms: stallMs, cut: () => cut.abort() },
+          { reused: false, open: false, headers: false },
+          {
+            lease,
+            onWhole: (whole) => {
+              bytes = whole;
+            },
+          },
+        );
+        if (bytes >= WARM_MIN_BYTES) {
+          log('ok');
+          return true;
+        }
+        this.#sample = undefined;
+        log('small');
+        return false;
+      } catch (error) {
+        if (this.#closed) return false;
+        if (stop.aborted) {
+          log('stopped');
+          return false;
+        }
+        if (cut.signal.aborted) {
+          log('stalled');
+          continue;
+        }
+        if (error instanceof SupplierError) this.#sample = undefined;
+        log('failed', { code: error instanceof SupplierError ? error.code : 'unavailable' });
+        return false;
+      }
+    }
+    this.#logger.warn(
+      { supplier: this.supplierCode, attempts: WARM_ATTEMPTS },
+      'supplier warm-up gave up: every answer stopped',
+    );
+    return false;
+  }
+
+  /** The connections of this supplier, made at the first request. */
+  #pool(): SupplierConnections {
+    this.#connections ??= new SupplierConnections(new URL(this.#credentials.baseUrl).origin, {
+      onIdleClosed: () => this.#scheduleWarm(),
     });
-    onHeaders?.();
+    if (this.#closed) void this.#connections.close();
+    return this.#connections;
+  }
+
+  /**
+   * Closes the connections to the supplier (the application stops): what runs fails, nothing more
+   * is sent.
+   */
+  async close(): Promise<void> {
+    this.#closed = true;
+    this.#warmStop.abort();
+    clearTimeout(this.#warmTimer);
+    await this.#warmRun;
+    await this.#connections?.close();
+  }
+
+  /** The value of an answer whose headers came; `onBytes` — a piece of its body came, or its end. */
+  async #answer(
+    action: string,
+    response: Response,
+    maxResponseBytes: number,
+    onBytes: (bytes: number, end: boolean) => void,
+  ): Promise<unknown> {
     const status = response.status;
     if (status >= 300 && status < 400) {
       await response.body?.cancel();
@@ -383,7 +816,7 @@ export class SamoTransport {
         detail: 'the supplier redirects the request; check its base URL',
       });
     }
-    const text = await this.#readText(action, response, maxResponseBytes);
+    const text = await this.#readText(action, response, maxResponseBytes, onBytes);
     let body: unknown;
     try {
       body = JSON.parse(text);
@@ -448,7 +881,12 @@ export class SamoTransport {
    * arrives, so the bytes are not held next to the text; bytes that are not UTF-8 fail rather than
    * turn into `�` in the catalog.
    */
-  async #readText(action: string, response: Response, maxBytes: number): Promise<string> {
+  async #readText(
+    action: string,
+    response: Response,
+    maxBytes: number,
+    onBytes: (bytes: number, end: boolean) => void,
+  ): Promise<string> {
     const tooLarge = () =>
       this.#fail(action, {
         code: 'unknown',
@@ -460,7 +898,10 @@ export class SamoTransport {
       await response.body?.cancel();
       throw tooLarge();
     }
-    if (!response.body) return '';
+    if (!response.body) {
+      onBytes(0, true);
+      return '';
+    }
     const reader = response.body.getReader();
     const decoder = new TextDecoder('utf-8', { fatal: true });
     const parts: string[] = [];
@@ -469,7 +910,11 @@ export class SamoTransport {
       for (;;) {
         // Node types the body of a global Response loosely; its chunks are bytes.
         const { done, value } = (await reader.read()) as ReadableStreamReadResult<Uint8Array>;
-        if (done) break;
+        if (done) {
+          onBytes(0, true);
+          break;
+        }
+        onBytes(value.byteLength, false);
         received += value.byteLength;
         if (received > maxBytes) {
           await reader.cancel();

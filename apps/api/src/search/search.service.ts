@@ -769,8 +769,15 @@ export class SearchService {
     const first = main.length > 0 ? main : asked;
     const later = asked.filter((plan) => !first.includes(plan));
     const deadlineMs = await this.#deadlineMs();
-    // The requests sent once more (stage 10, part 40: SamoTransport), for `search done`.
-    const tally: RequestTally = { hedges: 0, hedgesAnswered: 0 };
+    // The requests sent once more (stage 10, part 40: SamoTransport), the answers cut after their
+    // headers and the connections of the attempts (part 44), for `search done`.
+    const tally: RequestTally = {
+      hedges: 0,
+      hedgesAnswered: 0,
+      stalls: 0,
+      newConnections: 0,
+      reusedConnections: 0,
+    };
     // The suppliers asked (the main one first, the others when it has no offer of the request).
     const poll = async (): Promise<{
       outcomes: SupplierOutcome[];
@@ -947,6 +954,12 @@ export class SearchService {
         ...(tally.hedges === 0
           ? {}
           : { hedges: tally.hedges, hedgesAnswered: tally.hedgesAnswered }),
+        // The answers cut after their headers and sent again, and the attempts over a new
+        // connection and over a kept one (stage 10, part 44).
+        ...(tally.stalls === 0 ? {} : { stalls: tally.stalls }),
+        ...(tally.newConnections + tally.reusedConnections === 0
+          ? {}
+          : { connections: { new: tally.newConnections, reused: tally.reusedConnections } }),
         // The towns of the direction asked of the suppliers (stage 10, part 34a).
         ...(towns.size === 0 ? {} : { towns: [...towns.values()].flat().length }),
         // The flight asked, the requests of the charters (stage 10, part 34b).

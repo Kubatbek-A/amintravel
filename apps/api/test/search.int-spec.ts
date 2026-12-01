@@ -594,6 +594,46 @@ describe('SearchService', () => {
     });
   });
 
+  it('tells in `search done` the answers cut after their headers, apart from the repeats, and the new and kept connections (stage 10, part 44)', async () => {
+    const real = app.get(SuppliersService);
+    const kompas = new SamoAdapter(
+      new SamoTransport({
+        supplierCode: 'kompas',
+        credentials: { baseUrl: kompasFake.baseUrl, token: new Secret(KOMPAS_TOKEN) },
+        logger: { debug: () => undefined, warn: () => undefined },
+        limits: () => ({ ...SAMO_TRANSPORT_DEFAULTS, stallMs: 200 }),
+      }),
+    );
+    const onlyKompas = {
+      searchable: async () =>
+        (await real.list())
+          .filter((supplier: SupplierState) => supplier.code === 'kompas')
+          .map((supplier: SupplierState) => ({ supplier, adapter: kompas })),
+    } as unknown as SuppliersService;
+    // The first answer of prices stops after its headers (Crystal Bay, 2026-12-01); the same again
+    // answers.
+    let asked = 0;
+    kompasFake.reply('SearchTour_PRICES', (params) => {
+      const answer = pricesAnswer(params, KOMPAS_HOTELS);
+      return asked++ === 0 ? { raw: JSON.stringify(answer.json), stallAfterBytes: 10 } : answer;
+    });
+
+    const response = await serviceWith(
+      { 'search.maxRequestsPerSearch': 1 },
+      5_000,
+      onlyKompas,
+    ).search(QUERY);
+    if (response.kind === 'results') searchIds.push(response.searchId);
+
+    expect(response).toMatchObject({ kind: 'results', partial: false });
+    const done = lines.find((line) => line.message === 'search done')?.fields;
+    expect(done).toMatchObject({ stalls: 1 });
+    expect(done).not.toHaveProperty('hedges');
+    const connections = done?.['connections'] as { new: number; reused: number };
+    expect(connections.new).toBeGreaterThanOrEqual(2);
+    expect(connections.new + connections.reused).toBe(kompasFake.requests.length);
+  });
+
   it('never reuses partial results', async () => {
     const query = { checkIn: { from: daysFromToday(34), to: daysFromToday(40) } };
     const cache = { 'search.cacheMinutes': 5 };
