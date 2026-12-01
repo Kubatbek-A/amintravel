@@ -355,6 +355,11 @@ export class SamoAdapter implements TravelSupplier {
 
   constructor(private readonly transport: SamoTransport) {}
 
+  /** Closes the connections of its transport (stage 10, part 44). */
+  close(): Promise<void> {
+    return this.transport.close();
+  }
+
   async listDepartures(options: SupplierCallOptions = {}): Promise<SupplierDeparture[]> {
     const towns = await this.#call('SearchTour_TOWNFROMS', TownFromsSchema, {}, options);
     return towns.map((town) => ({ externalId: town.id, ...samoNames(town) }));

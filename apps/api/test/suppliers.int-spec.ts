@@ -174,4 +174,28 @@ describe('SuppliersService', () => {
       await worker?.close();
     }
   });
+
+  it('closes the connections of its adapters when the application stops (stage 10, part 44)', async () => {
+    const worker = await createWorkerApp(
+      loadConfig({
+        NODE_ENV: 'test',
+        LOG_LEVEL: 'silent',
+        DATABASE_URL: inject('databaseUrl'),
+        SUPPLIER_1_BASE_URL: fake.baseUrl,
+        SUPPLIER_1_API_TOKEN: TOKEN,
+      }),
+    );
+    const fromWorker = worker.get(SuppliersService);
+    const kompas = (await fromWorker.findByCode('kompas'))!;
+    await fromWorker.adapterFor(kompas)!.listDepartures();
+    const open = fake.openConnections;
+
+    await worker.close();
+
+    const until = performance.now() + 1_000;
+    while (fake.openConnections > open - 1 && performance.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(fake.openConnections).toBe(open - 1);
+  });
 });

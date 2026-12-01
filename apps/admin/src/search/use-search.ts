@@ -1,13 +1,17 @@
-import type { OfferHotelLinks, OfferHotelResponse, SearchQueryInput } from '@amin/contracts';
+import type { OfferHotelLinks, OfferHotelResponse, SearchPanelRequestInput } from '@amin/contracts';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getBudgetCurrencies,
   getOfferContents,
   getOfferDetails,
   getOfferHotel,
-  getSearchOffers,
+  getPanelCharges,
+  getPanelHotelOptions,
   getSearchOptions,
+  getSearchPanel,
+  getSearchProgress,
   recheckOffer,
+  searchHotelMore,
   searchTours,
   setBookingLink,
 } from '../api/search.js';
@@ -35,17 +39,60 @@ export function useSearchOptions(departure: string | null, country: string | nul
 
 /** A search. Its result is kept by the page; nothing is cached by the panel. */
 export function useSearchTours() {
-  return useMutation({ mutationFn: (query: SearchQueryInput) => searchTours(query) });
+  return useMutation({ mutationFn: (body: SearchPanelRequestInput) => searchTours(body) });
 }
 
-/** Page `page` of a search's offers; page 1 comes with the search, so it is never asked for. */
-export function useSearchOffersPage(searchId: string, page: number) {
+/** How often the page asks who has answered a search that runs (stage 10, part 45). */
+export const PROGRESS_POLL_MS = 1_000;
+
+/** Who has answered the search `progressId` so far, asked a second at a time while it runs. */
+export function useSearchProgress(progressId: string | undefined, running: boolean) {
   return useQuery({
-    queryKey: ['search', 'offers', searchId, page],
-    queryFn: ({ signal }) => getSearchOffers(searchId, page, signal),
-    enabled: page > 1,
+    queryKey: ['search', 'progress', progressId],
+    queryFn: ({ signal }) => getSearchProgress(progressId!, signal),
+    enabled: progressId !== undefined && running,
+    refetchInterval: running ? PROGRESS_POLL_MS : false,
+    retry: false,
+  });
+}
+
+/** Every offer of a search with its hotel (stage 10, part 45); a search never changes. */
+export function useSearchPanel(searchId: string) {
+  return useQuery({
+    queryKey: ['search', 'panel', searchId],
+    queryFn: ({ signal }) => getSearchPanel(searchId, signal),
     staleTime: Infinity,
+  });
+}
+
+/** The required extras of offers of a search, asked of their suppliers (stage 10, part 41). */
+export function usePanelCharges() {
+  return useMutation({
+    mutationFn: (ask: { searchId: string; offerIds: readonly string[] }) =>
+      getPanelCharges(ask.searchId, ask.offerIds),
+  });
+}
+
+/** «Найти больше туров» of one hotel: a search of every variant of it (stage 10, part 45). */
+export function useHotelMore(searchId: string) {
+  return useMutation({
+    mutationFn: (ask: {
+      hotelKey: string;
+      form: Pick<SearchPanelRequestInput, 'mealFrom' | 'suppliers'>;
+    }) => searchHotelMore(searchId, ask.hotelKey, ask.form),
+  });
+}
+
+/** The hotels of the country the form may name, by three letters of the name at least. */
+export function usePanelHotelOptions(country: string | null, words: string) {
+  const trimmed = words.trim();
+  return useQuery({
+    queryKey: ['search', 'hotel-options', country, trimmed.toLowerCase()],
+    queryFn: ({ signal }) => getPanelHotelOptions(country!, trimmed, signal),
+    enabled: country !== null && trimmed.length >= 3,
+    staleTime: OPTIONS_STALE_MS,
     placeholderData: keepPreviousData,
+    retry: false,
   });
 }
 

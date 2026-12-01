@@ -5,6 +5,7 @@ import type {
   OfferHotelResponse,
   OfferSummary,
   SearchOptionsResponse,
+  SearchPanelResponse,
   SearchResults,
 } from '@amin/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
@@ -147,12 +148,74 @@ const RESULTS: SearchResults = {
   offers: [summary],
 };
 
+/** The search as the page shows it (stage 10, part 45): the hotel's card and its variant. */
+const PANEL: SearchPanelResponse = {
+  searchId: RESULTS.searchId,
+  query: {
+    departure: 'Бишкек',
+    country: 'ОАЭ',
+    resorts: [],
+    checkIn: { from: CHECK_IN, to: CHECK_IN },
+    nights: { from: 7, to: 7 },
+    adults: 2,
+    childrenAges: [5],
+    meals: [],
+    stars: [],
+  },
+  partial: false,
+  searchedAt: FOUND_AT,
+  suppliers: [],
+  hotels: [
+    {
+      key: 'kompas:red',
+      name: 'Red Castle Hotel',
+      stars: 4,
+      category: '4*',
+      resort: 'Шарджа',
+      rating: null,
+      reviews: null,
+      photos: [],
+      description: null,
+      agency: null,
+      beachLine: null,
+    },
+  ],
+  offers: [
+    {
+      ...summary,
+      hotelKey: 'kompas:red',
+      flightKind: 'regular',
+      program: 'AE: Дубай из Бишкека (GDS: Flydubai)',
+      flight: null,
+      mealClass: 'room_only',
+      charges: null,
+    },
+  ],
+  truncated: false,
+};
+
+/** The search of the page answered: its offers, their required extras not known. */
+function answerSearch(api: FetchMock) {
+  api.on('POST', '/search', { status: 200, body: RESULTS });
+  api.on('GET', `/searches/${RESULTS.searchId}/panel`, { status: 200, body: PANEL });
+  api.on('POST', `/searches/${RESULTS.searchId}/charges`, { status: 200, body: { charges: {} } });
+}
+
+/** Opens the variants of the hotel and the window of its tour (stage 10, part 45). */
+async function openVariant(user: ReturnType<typeof renderApp>['user']) {
+  await user.click(
+    await screen.findByRole('button', { name: 'Показать варианты: Red Castle Hotel' }),
+  );
+  await user.click(await screen.findByRole('button', { name: /^Открыть тур:/ }));
+}
+
 const LISTS: SearchOptionsResponse = {
   departures: ['Бишкек'],
   countries: ['ОАЭ'],
   resorts: [],
   meals: [],
   stars: [],
+  suppliers: [],
   unavailable: null,
 };
 
@@ -205,19 +268,18 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
   it('opens the card of a tour from a row of the results of the search', async () => {
     const api = signedIn();
     api.on('GET', '/search/options', { status: 200, body: LISTS });
-    api.on('POST', '/search', { status: 200, body: RESULTS });
+    answerSearch(api);
     api.on('GET', `/offers/${OFFER_ID}`, { status: 200, body: CARD });
     const { user } = renderApp('/search');
     await user.click(await screen.findByRole('combobox', { name: /^Город вылета/ }));
     await user.click(await screen.findByRole('option', { name: 'Бишкек' }));
     await user.click(screen.getByRole('combobox', { name: /^Страна/ }));
     await user.click(await screen.findByRole('option', { name: 'ОАЭ' }));
-    await user.click(screen.getByRole('button', { name: 'Искать' }));
+    await user.click(screen.getByRole('button', { name: 'Найти туры' }));
 
-    const table = await screen.findByRole('table', { name: 'Предложения' });
-    const row = within(table).getByRole('row', { name: /Red Castle Hotel/ });
+    await screen.findByRole('article', { name: 'Red Castle Hotel' });
     expect(calls(api, `GET /api/offers/${OFFER_ID}`)).toHaveLength(0);
-    await user.click(within(row).getByRole('button', { name: 'Подробнее' }));
+    await openVariant(user);
 
     await expectCard(api);
   });
@@ -225,7 +287,7 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
   it('says when the offer is gone', async () => {
     const api = signedIn();
     api.on('GET', '/search/options', { status: 200, body: LISTS });
-    api.on('POST', '/search', { status: 200, body: RESULTS });
+    answerSearch(api);
     api.on('GET', `/offers/${OFFER_ID}`, {
       status: 404,
       body: { statusCode: 404, code: 'OFFER_NOT_FOUND', message: 'Offer not found' },
@@ -235,8 +297,8 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
     await user.click(await screen.findByRole('option', { name: 'Бишкек' }));
     await user.click(screen.getByRole('combobox', { name: /^Страна/ }));
     await user.click(await screen.findByRole('option', { name: 'ОАЭ' }));
-    await user.click(screen.getByRole('button', { name: 'Искать' }));
-    await user.click(await screen.findByRole('button', { name: 'Подробнее' }));
+    await user.click(screen.getByRole('button', { name: 'Найти туры' }));
+    await openVariant(user);
 
     const dialog = within(await screen.findByRole('dialog', { name: 'Подробнее о туре' }));
     expect(await dialog.findByRole('alert')).toBeInTheDocument();
@@ -343,23 +405,25 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
     return { api, user, dialog };
   }
 
-  it('shows the description of the hotel and its photos as links to the supplier (stage 5, part 6)', async () => {
-    const { api, dialog } = await openFromConversation((api) => {
+  it('shows the description of the hotel and its photos, each opened in a window (stage 5, part 6; stage 10, part 45)', async () => {
+    const { api, dialog, user } = await openFromConversation((api) => {
       api.on('GET', `/offers/${OFFER_ID}/hotel`, { status: 200, body: HOTEL });
     });
 
     expect(await dialog.findByText('Об отеле')).toBeInTheDocument();
     expect(dialog.getByText(/^Отель на первой линии\./)).toBeInTheDocument();
     expect(dialog.getByText('В 15 км от аэропорта Шарджи.')).toBeInTheDocument();
-    const first = dialog.getByRole('link', { name: 'Фото 1: Главный корпус' });
-    expect(first).toHaveAttribute('href', 'https://img.example/1.jpg');
-    expect(first).toHaveAttribute('target', '_blank');
-    expect(first).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(dialog.getByRole('link', { name: 'Фото 2' })).toHaveAttribute(
-      'href',
-      'https://img.example/2.jpg',
+    expect(dialog.getByRole('img', { name: 'Фото 1: Главный корпус' })).toHaveAttribute(
+      'src',
+      'https://img.example/1.jpg',
     );
-    expect(dialog.queryByRole('img')).toBeNull();
+    expect(dialog.getByRole('img', { name: 'Фото 2' })).toHaveAttribute(
+      'referrerpolicy',
+      'no-referrer',
+    );
+    await user.click(dialog.getByRole('button', { name: 'Фото 2' }));
+    const photos = within(await screen.findByRole('dialog', { name: 'Фото: Red Castle Hotel' }));
+    expect(photos.getByText('Фото 2 из 2')).toBeInTheDocument();
     expect(
       dialog.getByText(`Описание поставщика от ${formatDateTime(FOUND_AT)}`),
     ).toBeInTheDocument();
@@ -604,7 +668,7 @@ describe('«Подробнее о туре»: the package, the flights and the p
   /** The card of the offer of the results of a search, opened. */
   async function openCard(api: FetchMock) {
     api.on('GET', '/search/options', { status: 200, body: LISTS });
-    api.on('POST', '/search', { status: 200, body: RESULTS });
+    answerSearch(api);
     api.on('GET', `/offers/${OFFER_ID}`, {
       status: 200,
       body: { ...CARD, hotelCheckIn: bishkekDate(31), hotelCheckOut: null },
@@ -614,8 +678,8 @@ describe('«Подробнее о туре»: the package, the flights and the p
     await user.click(await screen.findByRole('option', { name: 'Бишкек' }));
     await user.click(screen.getByRole('combobox', { name: /^Страна/ }));
     await user.click(await screen.findByRole('option', { name: 'ОАЭ' }));
-    await user.click(screen.getByRole('button', { name: 'Искать' }));
-    await user.click(await screen.findByRole('button', { name: 'Подробнее' }));
+    await user.click(screen.getByRole('button', { name: 'Найти туры' }));
+    await openVariant(user);
     return within(await screen.findByRole('dialog', { name: 'Подробнее о туре' }));
   }
 

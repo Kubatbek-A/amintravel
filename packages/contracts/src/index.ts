@@ -28,6 +28,7 @@ export * from './priority-hotels.js';
 export * from './prompts.js';
 export * from './realtime.js';
 export * from './search-options.js';
+export * from './search-panel.js';
 export * from './search.js';
 export * from './settings-api.js';
 export * from './settings.js';

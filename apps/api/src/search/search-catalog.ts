@@ -49,6 +49,11 @@ export interface SupplierPlan extends SearchableSupplier {
 export interface CatalogMatched {
   kind: 'matched';
   plans: SupplierPlan[];
+  /**
+   * The searchable suppliers that do not sell the country from the departure city (stage 10,
+   * part 45): nobody asks them; the panel shows them as «туров нет».
+   */
+  unsold?: SearchableSupplier[];
 }
 
 export type CatalogMatch = CatalogMatched | SearchUnknown | SearchUnavailable;
@@ -174,6 +179,7 @@ export class SearchCatalog {
       ? (row: NamedRow) => isNamed(row, country)
       : (row: NamedRow) => isLooselyNamed(row, looseName(query.country));
     const plans: SupplierPlan[] = [];
+    const unsold: SearchableSupplier[] = [];
     for (const searchable of suppliers) {
       const [route] = sold
         .filter((row) => row.supplierId === searchable.supplier.id && named(row))
@@ -182,7 +188,10 @@ export class SearchCatalog {
             compareIds(one.departureId, other.departureId) ||
             compareIds(one.externalId, other.externalId),
         );
-      if (route === undefined) continue;
+      if (route === undefined) {
+        unsold.push(searchable);
+        continue;
+      }
       plans.push({
         ...searchable,
         departureId: route.departureId,
@@ -199,7 +208,7 @@ export class SearchCatalog {
     const meals = await this.#meals(query, plans);
     if (meals) return meals;
     await this.#starGroups(query, plans);
-    return { kind: 'matched', plans };
+    return { kind: 'matched', plans, unsold };
   }
 
   /**

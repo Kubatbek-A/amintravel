@@ -420,6 +420,12 @@ export function isSellable(offer: SupplierOffer): boolean {
 export interface TravelSupplier {
   readonly capabilities: ReadonlySet<SupplierCapability>;
 
+  /**
+   * Closes what the adapter keeps open — its connections to the supplier (stage 10, part 44) — when
+   * the application stops; none — nothing to close.
+   */
+  close?(): Promise<void>;
+
   /** `reference`: the cities tours depart from. */
   listDepartures(options?: SupplierCallOptions): Promise<SupplierDeparture[]>;
 

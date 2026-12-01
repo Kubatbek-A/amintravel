@@ -376,10 +376,15 @@ describe('SearchService', () => {
     });
   });
 
-  it('asks only the suppliers that sell the country from the city', async () => {
+  it('asks only the suppliers that sell the country from the city; the others told «no_route»', async () => {
     const found = await results({ country: 'Egypt' });
 
-    expect(found.suppliers.map((status) => status.supplier)).toEqual(['kompas']);
+    // Stage 10, part 45: Crystal Bay is told, not asked — «туров нет» of the panel.
+    expect(found.suppliers.map((status) => [status.supplier, status.skipReason])).toEqual([
+      ['kompas', null],
+      ['crystalbay', 'no_route'],
+    ]);
+    expect(found.partial).toBe(false);
     expect(priceRequests(kompasFake)[0]!.params).toMatchObject({ TOWNFROMINC: '1', STATEINC: '5' });
     expect(crystalFake.requests).toEqual([]);
   });
@@ -592,6 +597,46 @@ describe('SearchService', () => {
       hedges: 1,
       hedgesAnswered: 1,
     });
+  });
+
+  it('tells in `search done` the answers cut after their headers, apart from the repeats, and the new and kept connections (stage 10, part 44)', async () => {
+    const real = app.get(SuppliersService);
+    const kompas = new SamoAdapter(
+      new SamoTransport({
+        supplierCode: 'kompas',
+        credentials: { baseUrl: kompasFake.baseUrl, token: new Secret(KOMPAS_TOKEN) },
+        logger: { debug: () => undefined, warn: () => undefined },
+        limits: () => ({ ...SAMO_TRANSPORT_DEFAULTS, stallMs: 200 }),
+      }),
+    );
+    const onlyKompas = {
+      searchable: async () =>
+        (await real.list())
+          .filter((supplier: SupplierState) => supplier.code === 'kompas')
+          .map((supplier: SupplierState) => ({ supplier, adapter: kompas })),
+    } as unknown as SuppliersService;
+    // The first answer of prices stops after its headers (Crystal Bay, 2026-12-01); the same again
+    // answers.
+    let asked = 0;
+    kompasFake.reply('SearchTour_PRICES', (params) => {
+      const answer = pricesAnswer(params, KOMPAS_HOTELS);
+      return asked++ === 0 ? { raw: JSON.stringify(answer.json), stallAfterBytes: 10 } : answer;
+    });
+
+    const response = await serviceWith(
+      { 'search.maxRequestsPerSearch': 1 },
+      5_000,
+      onlyKompas,
+    ).search(QUERY);
+    if (response.kind === 'results') searchIds.push(response.searchId);
+
+    expect(response).toMatchObject({ kind: 'results', partial: false });
+    const done = lines.find((line) => line.message === 'search done')?.fields;
+    expect(done).toMatchObject({ stalls: 1 });
+    expect(done).not.toHaveProperty('hedges');
+    const connections = done?.['connections'] as { new: number; reused: number };
+    expect(connections.new).toBeGreaterThanOrEqual(2);
+    expect(connections.new + connections.reused).toBe(kompasFake.requests.length);
   });
 
   it('never reuses partial results', async () => {

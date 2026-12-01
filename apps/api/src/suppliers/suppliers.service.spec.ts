@@ -22,10 +22,16 @@ describe('supplierLimits', () => {
       maxConcurrency: SETTINGS['search.supplierConcurrency'].default,
       maxResponseBytes: SETTINGS['search.supplierMaxResponseMebibytes'].default * 1_048_576,
       hedgeMs: SETTINGS['search.supplierHedgeSeconds'].default * 1_000,
+      stallMs: SETTINGS['search.supplierStallSeconds'].default * 1_000,
+      stallRetries: SETTINGS['search.supplierStallRetries'].default,
+      warmup: SETTINGS['search.supplierWarmup'].default,
     });
     // Stage 10, part 40: a request is not cut before the search's deadline, a repeat after 7 s.
     expect(SAMO_TRANSPORT_DEFAULTS.timeoutMs).toBe(90_000);
     expect(SAMO_TRANSPORT_DEFAULTS.hedgeMs).toBe(7_000);
+    // Stage 10, part 44: an answer silent 3 s after its headers is sent again, up to 4 times.
+    expect(SAMO_TRANSPORT_DEFAULTS.stallMs).toBe(3_000);
+    expect(SAMO_TRANSPORT_DEFAULTS.stallRetries).toBe(4);
   });
 
   it('turns the settings into the units of the transport', async () => {
@@ -35,6 +41,9 @@ describe('supplierLimits', () => {
         'search.supplierConcurrency': 1,
         'search.supplierMaxResponseMebibytes': 4,
         'search.supplierHedgeSeconds': 5,
+        'search.supplierStallSeconds': 2,
+        'search.supplierStallRetries': 1,
+        'search.supplierWarmup': false,
       }),
     );
 
@@ -43,6 +52,9 @@ describe('supplierLimits', () => {
       maxConcurrency: 1,
       maxResponseBytes: 4_194_304,
       hedgeMs: 5_000,
+      stallMs: 2_000,
+      stallRetries: 1,
+      warmup: false,
     });
   });
 });

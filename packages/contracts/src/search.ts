@@ -191,10 +191,18 @@ export type SearchSupplierOutcome = (typeof SEARCH_SUPPLIER_OUTCOMES)[number];
 /**
  * Why a supplier was not asked: `resorts` — none of the resorts, `meals` — none of the meal groups
  * of the request are in its catalog; `request_cap` — the limit of requests per search was smaller
- * than the number of suppliers; `other_supplier` — the AI's search: the main supplier of the
- * country (`search.countrySuppliers`, stage 10, part 31) has offers, the others are not asked.
+ * than the number of suppliers; `other_supplier` — of the searches stored before stage 10, part 45
+ * (the main supplier of a country of part 31 had offers, the others were not asked; every supplier
+ * is asked now); `no_route` — the supplier does not sell the country from the departure city
+ * (stage 10, part 45: «туров нет» of the panel).
  */
-export const SEARCH_SKIP_REASONS = ['resorts', 'meals', 'request_cap', 'other_supplier'] as const;
+export const SEARCH_SKIP_REASONS = [
+  'resorts',
+  'meals',
+  'request_cap',
+  'other_supplier',
+  'no_route',
+] as const;
 export type SearchSkipReason = (typeof SEARCH_SKIP_REASONS)[number];
 
 export const SearchSupplierStatusSchema = z.object({
@@ -449,4 +457,6 @@ export const SearchErrorCode = {
   searchNotFound: 'SEARCH_NOT_FOUND',
   /** 404: no offer with this id. */
   offerNotFound: 'OFFER_NOT_FOUND',
+  /** 404: the search has no offer of this hotel, or its hotel cannot be searched now (part 45). */
+  hotelNotInSearch: 'SEARCH_HOTEL_NOT_FOUND',
 } as const;
