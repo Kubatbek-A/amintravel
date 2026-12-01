@@ -274,7 +274,8 @@ describe('the AI’s search by the days of the calendar, a day asked again (stag
       [samo(at(21)), samo(at(27))],
       [samo(at(29)), samo(at(29))],
     ]);
-    expect(priceRequests(crystalFake)).toEqual([]);
+    // Crystal Bay, asked at once (stage 10, part 45), has no calendar: every day of the 31.
+    expect(plainOf(crystalFake)).toHaveLength(31);
     expect(found.partial).toBe(false);
     expect(found.suppliers[0]).toMatchObject({ supplier: 'kompas', outcome: 'ok', requests: 17 });
     expect(searchDone()).toMatchObject({ calendar: [{ supplier: 'kompas', days: 13 }] });
@@ -335,7 +336,7 @@ describe('the AI’s search by the days of the calendar, a day asked again (stag
     ]);
     expect(found.suppliers[0]).toMatchObject({ supplier: 'kompas', outcome: 'ok', requests: 1 });
     expect(searchDone()).toMatchObject({ calendar: [{ supplier: 'kompas', days: 0 }] });
-    // Kompas has no offer: Crystal Bay, without a calendar, every day.
+    // Crystal Bay, without a calendar, every day (asked at once, stage 10, part 45).
     expect(plainOf(crystalFake)).toHaveLength(10);
     expect(found.partial).toBe(false);
   });
@@ -408,8 +409,8 @@ describe('the AI’s search by the days of the calendar, a day asked again (stag
       error: 'unavailable',
       requests: 5,
     });
-    // Kompas has offers of the other days: Crystal Bay is not asked.
-    expect(priceRequests(crystalFake)).toEqual([]);
+    // Crystal Bay is asked all the same (stage 10, part 45): every day, all answered.
+    expect(found.suppliers[1]).toMatchObject({ supplier: 'crystalbay', outcome: 'ok' });
 
     await reset();
     const panel = queryOn(165, 3);

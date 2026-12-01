@@ -66,7 +66,6 @@ import {
   splitWindows,
   WINDOWS_PER_SLOT,
 } from './search-plan.js';
-import { isSupplierNamed, mainSupplierOf } from './country-suppliers.js';
 import {
   calendarDays,
   type DepartureCalendar,
@@ -756,26 +755,14 @@ export class SearchService {
     const windowDays = byDays
       ? await settingOf(this.settings, 'search.windowDays')
       : SEARCH_WINDOW_DAYS;
-    // The main supplier of the country first (stage 10, part 31: `search.countrySuppliers`), the
-    // others only when it has no offer at all; none named, or not among those asked — every one.
-    const mainName =
-      options.forAi === true
-        ? mainSupplierOf(await settingOf(this.settings, 'search.countrySuppliers'), query.country)
-        : undefined;
-    const main =
-      mainName === undefined
-        ? []
-        : asked.filter((plan) => isSupplierNamed(plan.supplier, mainName));
-    const first = main.length > 0 ? main : asked;
-    const later = asked.filter((plan) => !first.includes(plan));
     const deadlineMs = await this.#deadlineMs();
     // The requests sent once more (stage 10, part 40: SamoTransport), for `search done`.
     const tally: RequestTally = { hedges: 0, hedgesAnswered: 0 };
-    // The suppliers asked (the main one first, the others when it has no offer of the request).
+    // Every supplier switched on is asked at once (stage 10, part 45 — the owner, 2026-12-01: «боту
+    // тоже искать Вьетнам у обоих поставщиков»); the main supplier of a country of part 31 is gone.
     const poll = async (): Promise<{
       outcomes: SupplierOutcome[];
       found: { records: OfferRecord[]; kept: Map<string, number> };
-      othersSkipped: boolean;
     }> => {
       const asks: PlanAsks = {
         limit,
@@ -791,33 +778,15 @@ export class SearchService {
         pagesUntil: performance.now() + deadlineMs * LATER_PAGES_SHARE,
         flight,
       };
-      const outcomes = await this.#askPlans(first, query, options, asks);
-      let found = this.#recordsOf(outcomes, hotelIds, query, rates);
-      // The others: the main supplier has no offer of the request — it answered none, or failed.
-      let othersSkipped = false;
-      if (later.length > 0) {
-        if (await this.#hasOffers(found.records, first, query, options)) {
-          othersSkipped = true;
-        } else {
-          const left = limit - outcomes.reduce((sum, outcome) => sum + requestsOf(outcome), 0);
-          if (left > 0 && !asks.deadline.aborted) {
-            outcomes.push(
-              ...(await this.#askPlans(later, query, options, { ...asks, limit: left })),
-            );
-            found = this.#recordsOf(outcomes, hotelIds, query, rates);
-          }
-        }
-      }
-      return { outcomes, found, othersSkipped };
+      const outcomes = await this.#askPlans(asked, query, options, asks);
+      return { outcomes, found: this.#recordsOf(outcomes, hotelIds, query, rates) };
     };
     // One search by days at a time in the process (stage 10, part 31): the queue of a supplier
     // (8 places) is shared by every search, and the wait for a place counts into the time of a
     // request — two months asked at once would lose the tails of their dates. The time of the
     // search starts when its turn comes.
     const tallied = () => tallyRequests(tally, poll);
-    const { outcomes, found, othersSkipped } = byDays
-      ? await this.#byDaysSearches.run(tallied)
-      : await tallied();
+    const { outcomes, found } = byDays ? await this.#byDaysSearches.run(tallied) : await tallied();
     const { records, kept } = found;
     // The hotel each offer stands for (stage 6, part 5c): its twin at Kompas, or itself; then the
     // twins of the same tour at the other supplier go — the cheapest of each stays.
@@ -868,14 +837,18 @@ export class SearchService {
       );
     }
 
-    const statuses = plans.map((one) =>
-      statusOf(
-        one,
-        outcomes.find((outcome) => outcome.plan === one),
-        kept.get(one.supplier.id) ?? 0,
-        othersSkipped && later.includes(one),
+    const statuses = [
+      ...plans.map((one) =>
+        statusOf(
+          one,
+          outcomes.find((outcome) => outcome.plan === one),
+          kept.get(one.supplier.id) ?? 0,
+        ),
       ),
-    );
+      // A supplier that does not sell the country from the city (stage 10, part 45): «туров нет»
+      // of the panel, nothing to the AI (not asked); a search of one hotel asks only its own.
+      ...(options.hotel === undefined ? (match.unsold ?? []).map(unsoldStatus) : []),
+    ];
     const partial = statuses.some(
       (status) =>
         status.outcome === 'partial' ||
@@ -1523,8 +1496,7 @@ export class SearchService {
       if (days === undefined) return { windows, days, charters };
       const found = departureWindows(ranges, days, windowDays, most);
       // The calendar knows the dates and has no departure in them: they are asked once as a whole
-      // (the windows of an occasion as they are) — a tour put on sale since the night is not missed,
-      // and «no offer» of the main supplier, which sends the search to the others, is its own.
+      // (the windows of an occasion as they are) — a tour put on sale since the night is not missed.
       return { windows: found.length > 0 ? found : [...ranges], days, charters };
     });
     const spare = {
@@ -1583,32 +1555,6 @@ export class SearchService {
     }
     records.sort(compareOffers);
     return { records, kept };
-  }
-
-  /**
-   * Whether the main supplier of the country (`plans`) has an offer of the customer's request
-   * (stage 10, part 31): one of its offers kept (the stars, the budget, the seats) — of the towns of
-   * the direction the AI passed, when its towns are known (#townsOf; unknown or unread — any).
-   */
-  async #hasOffers(
-    records: readonly OfferRecord[],
-    plans: readonly SupplierPlan[],
-    query: SearchQuery,
-    options: SearchOptions,
-  ): Promise<boolean> {
-    const ids = new Set(plans.map((plan) => plan.supplier.id));
-    const own = records.filter((record) => ids.has(record.supplierId));
-    if (own.length === 0) return false;
-    const towns = await this.#townsOf(query, options, plans).catch((error: unknown) => {
-      this.logger.warn({ err: error }, 'the towns of the direction were not read: any town counts');
-      return undefined;
-    });
-    if (towns === undefined) return true;
-    // A direction the main supplier has no town of: none of its offers is of the request.
-    if (towns === null) return false;
-    return own.some(
-      (record) => towns.get(record.supplierId)?.includes(record.resortExternalId) === true,
-    );
   }
 
   /**
@@ -2671,15 +2617,11 @@ function pagesOf(outcome: SupplierOutcome): { supplier: string; read: number; un
   return { supplier: outcome.plan.supplier.code, read, unread };
 }
 
-/**
- * How one supplier took part, for the answer and the stored search; `other` — not asked, the main
- * supplier of the country has offers (stage 10, part 31).
- */
+/** How one supplier took part, for the answer and the stored search. */
 function statusOf(
   plan: SupplierPlan,
   outcome: SupplierOutcome | undefined,
   offers: number,
-  other = false,
 ): SearchSupplierStatus {
   const base = { supplier: plan.supplier.code, name: plan.supplier.name, offers };
   if (outcome === undefined) {
@@ -2690,7 +2632,7 @@ function statusOf(
       narrowed: false,
       error: null,
       busy: false,
-      skipReason: other ? 'other_supplier' : (plan.skipReason ?? 'request_cap'),
+      skipReason: plan.skipReason ?? 'request_cap',
     };
   }
   const failed = outcome.requests.filter((request) => request.error !== undefined);
@@ -2709,6 +2651,25 @@ function statusOf(
     error: (own[0] ?? failed[0])?.error ?? null,
     busy: failed.length > 0 && own.length === 0,
     skipReason: null,
+  };
+}
+
+/** A supplier without the country from the city (stage 10, part 45): not asked, no route. */
+function unsoldStatus({
+  supplier,
+}: {
+  supplier: { code: string; name: string };
+}): SearchSupplierStatus {
+  return {
+    supplier: supplier.code,
+    name: supplier.name,
+    offers: 0,
+    outcome: 'not_searched',
+    requests: 0,
+    narrowed: false,
+    error: null,
+    busy: false,
+    skipReason: 'no_route',
   };
 }
 

@@ -376,10 +376,15 @@ describe('SearchService', () => {
     });
   });
 
-  it('asks only the suppliers that sell the country from the city', async () => {
+  it('asks only the suppliers that sell the country from the city; the others told «no_route»', async () => {
     const found = await results({ country: 'Egypt' });
 
-    expect(found.suppliers.map((status) => status.supplier)).toEqual(['kompas']);
+    // Stage 10, part 45: Crystal Bay is told, not asked — «туров нет» of the panel.
+    expect(found.suppliers.map((status) => [status.supplier, status.skipReason])).toEqual([
+      ['kompas', null],
+      ['crystalbay', 'no_route'],
+    ]);
+    expect(found.partial).toBe(false);
     expect(priceRequests(kompasFake)[0]!.params).toMatchObject({ TOWNFROMINC: '1', STATEINC: '5' });
     expect(crystalFake.requests).toEqual([]);
   });

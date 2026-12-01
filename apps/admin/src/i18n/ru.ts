@@ -1028,6 +1028,7 @@ export const ru = {
       meals: 'у него нет такого питания',
       request_cap: 'не хватило предела запросов на поиск',
       other_supplier: 'у основного поставщика направления есть варианты',
+      no_route: 'не продаёт это направление из этого города',
     },
     // A supplier's failure (SUPPLIER_ERROR_KINDS, @amin/contracts).
     errorKinds: {
