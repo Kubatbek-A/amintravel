@@ -948,4 +948,14 @@ describe('the kind of the flight and the places of the offer (stage 10, part 47)
     });
     expect(scheduled.output).not.toHaveProperty('availability');
   });
+
+  it('names the excursion of the package by its name, and none without a package read', async () => {
+    const read = await details(toolsWith({ status: 'none' }, OFFER, undefined, BLOCK).tools);
+    const none = await details(toolsWith({ status: 'none' }).tools);
+
+    expect(read.output['excursions']).toEqual([
+      { name: 'Sharjah City Tour', program: null, duration: '4 ч', in_price: true },
+    ]);
+    expect(none.output).not.toHaveProperty('excursions');
+  });
 });

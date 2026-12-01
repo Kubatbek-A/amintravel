@@ -287,3 +287,48 @@ describe('the places of the hotel and of the flights apart (stage 10, part 47)',
     expect(description).not.toMatch(/\bavailability\b/u);
   });
 });
+
+describe('the excursions of the variants for the model (stage 10, part 47)', () => {
+  const line = (kind: 'flight' | 'hotel' | 'excursion', name: string) => ({
+    kind,
+    name,
+    dateFrom: null,
+    dateTo: null,
+    url: null,
+    stopped: false,
+  });
+  const PHUKET =
+    'Экскурсии: TH: Group Exc Discovery Tour Phuket: Храм Ват Чалонг+змеиная ферма+королевская аптека+ювелирный и латексный центр (free, 5 ч)';
+
+  it('names the excursion of each variant whose package has one, and none of the others', async () => {
+    const withTour = [
+      line('flight', 'Алматы -> Пхукет'),
+      line('hotel', 'X'),
+      line('excursion', PHUKET),
+    ];
+    const output = await search([{ tour: BLOCK }, { tour: BLOCK }, { tour: BLOCK }], {
+      groups: [],
+      items: new Map([
+        ['019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f01', withTour],
+        ['019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', [line('flight', 'Алматы -> Пхукет')]],
+      ]),
+    });
+
+    const offers = offersOf(output);
+    expect(offers[0]!['excursions']).toEqual([
+      {
+        name: 'Discovery Tour Phuket',
+        program: 'Храм Ват Чалонг, змеиная ферма, королевская аптека, ювелирный и латексный центр',
+        duration: '5 ч',
+        in_price: true,
+      },
+    ]);
+    expect(offers[0]!['includes']).toEqual(['перелёт', 'экскурсия', 'проживание']);
+    expect(offers[1]).not.toHaveProperty('excursions');
+    expect(offers[2]).not.toHaveProperty('excursions');
+    const description = JSON.stringify(
+      toolsOf([{ tour: BLOCK }]).definitions.find((one) => one.name === 'search_tours'),
+    );
+    expect(description).toContain('excursions — экскурсии, включённые в тур');
+  });
+});
