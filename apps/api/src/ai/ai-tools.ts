@@ -2696,7 +2696,7 @@ export class AiTools {
     return tool({
       name: 'get_search_options',
       description:
-        'Что можно искать сейчас: города вылета, страны из города вылета, курорты страны, питание и звёзды отелей — из каталога поставщика. Вызывай, когда search_tours не нашёл название; совет, куда поехать, даёт suggest_destinations. season_notes — справка турфирмы о сезонах и рейсах: оговорку о направлении клиента (неудобный перелёт, стоп) скажи клиенту сразу, другой город вылета и даты рейсов — как велит справка.',
+        'Справочник каталога поставщика: города вылета, страны из города вылета, курорты страны, питание и звёзды отелей. Перед search_tours не вызывай: названия search_tours сверяет сам (unknown_name — с вариантами). Вызывай, когда клиент спрашивает, откуда или куда можно полететь, или search_tours ответил unknown_name без подходящего варианта; совет, куда поехать, даёт suggest_destinations. Страна не продаётся из этого города — country_not_sold_from и sold_from (откуда продаётся; другой город сам первым не предлагай — по правилам); place_countries — это место в этих странах: ищи с такой страной; country_unknown — такой страны в каталоге нет. season_notes — справка турфирмы о сезонах и рейсах: оговорку о направлении клиента (неудобный перелёт, стоп) скажи клиенту сразу, другой город вылета и даты рейсов — как велит справка.',
       schema: SearchOptionsInput,
       run: async (input) => {
         const departure = input.departure?.trim() || (await this.#departure());
@@ -2723,6 +2723,11 @@ export class AiTools {
         // The catalog's names as the offers' names: one line, of a bounded length (stage 4, part 6).
         const names = (list: readonly string[]) =>
           list.slice(0, OPTIONS_FOR_AI).map((name) => plain(name, SEARCH_NAME_MAX_LENGTH));
+        // A country named and nothing of it from the city: where it is sold (stage 10, part 49).
+        const where =
+          country !== undefined && lists.resorts.length === 0
+            ? await this.#countryWhere(country, departure, stops)
+            : {};
         return {
           output: {
             departure,
@@ -2732,6 +2737,7 @@ export class AiTools {
             resorts: names(lists.resorts),
             meals: names(lists.meals),
             stars: found.stars,
+            ...where,
             ...(truncated ? { truncated: true } : {}),
             // The agency's seasons and flights (stage 9, part 1: ai-eval ru-37 — a direction named
             // with a caveat, Hainan from Almaty, reached no reply).
@@ -2740,6 +2746,38 @@ export class AiTools {
         };
       },
     });
+  }
+
+  /**
+   * Where `country` is sold when get_search_options has nothing of it from `departure` (stage 10,
+   * part 49 — the test chat: the tool asked again with another city or spelling): the other cities
+   * that sell it (`sold_from`), else the countries of a place of that name (`place_countries`:
+   * «Хайнань» — Китай), else `country_unknown`; nothing when the city sells it under another name,
+   * or without the cities of the catalog (tests). The catalog only: no supplier is asked.
+   */
+  async #countryWhere(
+    country: string,
+    departure: string,
+    stops: StopList,
+  ): Promise<Record<string, unknown>> {
+    if (this.search.departuresTo === undefined) return {};
+    const { cities } = await this.#salesFrom(country, departure);
+    const others = cities.filter((city) => normalizeName(city) !== normalizeName(departure));
+    if (others.length > 0) {
+      return {
+        country_not_sold_from: true,
+        sold_from: others
+          .slice(0, OPTIONS_FOR_AI)
+          .map((city) => plain(city, SEARCH_NAME_MAX_LENGTH)),
+      };
+    }
+    if (cities.length > 0) return {};
+    const places = (await this.search.countriesOfPlace?.(country).catch(() => [])) ?? [];
+    const countries = places
+      .filter((name) => !isStopped(name, stops))
+      .slice(0, PLACE_COUNTRIES_MAX)
+      .map((name) => plain(name, SEARCH_NAME_MAX_LENGTH));
+    return countries.length > 0 ? { place_countries: countries } : { country_unknown: true };
   }
 
   /**
@@ -5269,15 +5307,22 @@ export class AiTools {
           rates,
           startedAt,
         };
-        const found: CityFound[] = [];
+        let found: CityFound[];
         try {
-          for (const city of cities) {
-            // Past the limit no city is begun (the turn has 480 s): told as not answered.
-            if (found.length > 0 && Date.now() - startedAt > ROOMS_SEARCH_LIMIT_MS) {
-              found.push({ city, status: 'failed' });
-              continue;
+          if (ask.hotel !== undefined) {
+            // The cities at once (stage 10, part 49): a search of one hotel is not by days.
+            found = await Promise.all(cities.map((city) => this.#cityOffers(city, ask)));
+          } else {
+            // The searches by days go one at a time in the process (#byDaysSearches): a city after
+            // a city, none begun past the limit (the turn has 480 s).
+            found = [];
+            for (const city of cities) {
+              if (found.length > 0 && Date.now() - startedAt > ROOMS_SEARCH_LIMIT_MS) {
+                found.push({ city, status: 'failed' });
+                continue;
+              }
+              found.push(await this.#cityOffers(city, ask));
             }
-            found.push(await this.#cityOffers(city, ask));
           }
         } catch (error) {
           if (!(error instanceof SearchQueryError)) throw error;
@@ -5345,9 +5390,11 @@ export class AiTools {
 
   /**
    * The variants of one city compared (#compareDepartures, stage 10, part 35b): each party's search
-   * from the city — of the hotel, or of the country in the direction of the search — read whole by
-   * price (searchOffers, in the scope of the list without a hotel), the rooms of a company put
-   * together (combineRooms; of no one tour — across the tours).
+   * from the city — of the hotel, or of the country in the direction of the search; stage 10, part
+   * 49: without the list of the AI (`listless`) — read whole by price (searchOffers, in the scope of
+   * the list without a hotel), the rooms of a company put together (combineRooms; of no one tour —
+   * across the tours). The cities of one hotel run at once, those without a hotel one after the other;
+   * the rooms of one city one after the other.
    */
   async #cityOffers(city: string, ask: CityAsk): Promise<CityFound> {
     const offersOf = new Map<string, StoredOffer[]>();
@@ -5362,6 +5409,8 @@ export class AiTools {
         conversationId: ask.conversationId,
         pageSize: ask.pageSize,
         forAi: true,
+        // The offers are read whole below: no list of the AI (stage 10, part 49).
+        listless: true,
         ...(ask.hotel === undefined ? {} : { hotel: { key: ask.hotel.key, at: ask.hotel.at } }),
         ...(direction === null ? {} : { direction }),
       });

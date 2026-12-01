@@ -631,6 +631,27 @@
       "when": 1796117000000,
       "tag": "0089_sales_seats",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1796118000000,
+      "tag": "0090_hotel_links_shown",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1796119000000,
+      "tag": "0091_ai_tool_traces",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1796120000000,
+      "tag": "0092_sales_trim",
+      "breakpoints": true
     }
   ]
 }

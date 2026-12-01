@@ -1,17 +1,11 @@
 import type { BookingLinkStatus, OfferHotelLinks, SearchQuery } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, count, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { InjectPinoLogger } from 'nestjs-pino';
 import * as z from 'zod';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
-import {
-  hotelLinks,
-  offers as offerRows,
-  searches,
-  supplierCountries,
-  supplierDepartures,
-} from '../db/schema.js';
+import { hotelLinks, searches, supplierCountries, supplierDepartures } from '../db/schema.js';
 import { QueueService } from '../queue/queue.module.js';
 import { hotelJobKey, type HotelLinkJob, hotelLinkQueue } from '../queue/queues.js';
 import type { HotelRef } from '../search/hotel-details.js';
@@ -40,6 +34,13 @@ export interface HotelRating {
   score: number;
   reviews: number | null;
 }
+
+/**
+ * The night searches the links of the hotels shown or opened this many days back at most (stage 10,
+ * part 49; the owner, 2026-12-01).
+ */
+export const NIGHT_SHOWN_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The links of one offer, as the results carry them (`OfferSummary.hotelLink`, `.tourLink`). */
 export interface OfferLinks {
@@ -144,26 +145,20 @@ export class HotelLinks {
   }
 
   /**
-   * The night's searches (stage 6, part 5h): a job of `hotel.link` for each hotel still to be
-   * searched among the offers kept (the searches of the last days), the most offered first, `limit`
-   * at most; the daily limit of the searches stops them as it stops any (HotelLinkSearch).
-   * Returns how many were queued.
+   * The night's searches (stage 6, part 5h; stage 10, part 49 — the owner, 2026-12-01: only the
+   * hotels really shown): a job of `hotel.link` for each hotel still to be searched that a customer
+   * was shown or a manager opened in the last NIGHT_SHOWN_DAYS days (`shown_at`), the most shown
+   * first (`shown_count`), then the latest; `limit` at most. The daily limit of the searches stops
+   * them as it stops any (HotelLinkSearch). Returns how many were queued.
    */
-  async queueBackfill(limit: number): Promise<number> {
+  async queueBackfill(limit: number, now: Date = new Date()): Promise<number> {
     if (limit <= 0 || !(await this.settings.get('hotels.bookingLinks'))) return 0;
+    const since = new Date(now.getTime() - NIGHT_SHOWN_DAYS * DAY_MS);
     const rows = await this.db
       .select({ supplierId: hotelLinks.supplierId, externalId: hotelLinks.externalId })
       .from(hotelLinks)
-      .innerJoin(
-        offerRows,
-        and(
-          eq(offerRows.supplierId, hotelLinks.supplierId),
-          eq(offerRows.hotelExternalId, hotelLinks.externalId),
-        ),
-      )
-      .where(eq(hotelLinks.bookingStatus, 'pending'))
-      .groupBy(hotelLinks.supplierId, hotelLinks.externalId)
-      .orderBy(desc(count()), hotelLinks.externalId)
+      .where(and(eq(hotelLinks.bookingStatus, 'pending'), gte(hotelLinks.shownAt, since)))
+      .orderBy(desc(hotelLinks.shownCount), desc(hotelLinks.shownAt), hotelLinks.externalId)
       .limit(limit);
     for (const job of rows) {
       await this.queue.enqueue(hotelLinkQueue, job, { singletonKey: hotelJobKey(job) });
@@ -358,7 +353,8 @@ export class HotelLinks {
 
   /**
    * Rows for the hotels shown without one — with the page of the hotel when an offer of Kompas
-   * among them has it — and a job for each hotel whose search is still to come.
+   * among them has it —, every hotel marked shown once more (stage 10, part 49: `shown_at`,
+   * `shown_count` — the night's searches), and a job for each hotel whose search is still to come.
    */
   async #ensure(
     offers: readonly StoredOffer[],
@@ -402,6 +398,14 @@ export class HotelLinks {
       // A row written by another search meanwhile: read it as it is.
       const still = [...missing.keys()].filter((key) => !rows.has(key)).map(keyToRef);
       for (const [key, row] of await this.#rows(still)) rows.set(key, row);
+    }
+    // Shown to a customer, or opened by a manager: one statement for the hotels of the call.
+    const shown = [...rows.values()].map((row) => row.id);
+    if (shown.length > 0) {
+      await this.db
+        .update(hotelLinks)
+        .set({ shownAt: sql`now()`, shownCount: sql`${hotelLinks.shownCount} + 1` })
+        .where(inArray(hotelLinks.id, shown));
     }
     if (!(await this.settings.get('hotels.bookingLinks'))) return;
     const pending = [...rows.values()].filter((row) => row.bookingStatus === 'pending');

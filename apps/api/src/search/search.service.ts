@@ -131,7 +131,13 @@ import {
   type PutBackReason,
   type RequiredReason,
 } from './offer-pick.js';
-import { fitsSearch, OfferStudy, offerChoiceOf, studiedVariant } from './offer-study.js';
+import {
+  fitsSearch,
+  OfferStudy,
+  offerChoiceOf,
+  studiedVariant,
+  studyTally,
+} from './offer-study.js';
 import {
   asksRoomOnly,
   dropRoomOnly,
@@ -185,6 +191,13 @@ export interface SearchOptions {
    * ones queued; the panel's search gets every offer, with the links known, queueing nothing.
    */
   forAi?: boolean;
+  /**
+   * The AI's search of a caller that reads the offers itself (stage 10, part 49:
+   * `compare_departures` — 29 s on average): the search as `forAi` makes it (by days, without twins
+   * and Room Only, the same key of the cache), but no list of the AI — no study of a family's
+   * hotels, no flights of the list, no searches of the links: the page of the panel.
+   */
+  listless?: boolean;
   /**
    * The search of one hotel (stage 9, part 1: `find_hotel_tours`): each supplier is asked for its
    * own of these hotels only — one that has none of them, or cannot search by hotel, is not asked —
@@ -2075,9 +2088,11 @@ export class SearchService {
     pageSize: number,
     options: SearchOptions,
   ): Promise<AiSearchResults> {
+    // The list of the AI, unless the caller reads the offers itself (stage 10, part 49: listless).
+    const aiList = options.forAi === true && options.listless !== true;
     const [page, missing] = await Promise.all([
       // One hotel: its best offer of each date (stage 9, part 1); the AI's list — picked (part 3).
-      options.hotel === undefined && options.forAi === true
+      options.hotel === undefined && aiList
         ? this.#aiPage(search, pageSize, options)
         : this.store
             .page(
@@ -2101,9 +2116,7 @@ export class SearchService {
     ]);
     // What the whole search has of the flights (stage 10, part 34b): of the AI's list only.
     const flights =
-      options.hotel === undefined && options.forAi === true
-        ? await this.#flightsTold(search, options)
-        : undefined;
+      options.hotel === undefined && aiList ? await this.#flightsTold(search, options) : undefined;
     const {
       offers,
       picks,
@@ -2116,9 +2129,7 @@ export class SearchService {
       told,
     } = page;
     // The candidates have the offers of the list among them (stage 9, part 7).
-    const links = await this.links.linksFor(candidates?.offers ?? offers, {
-      ensure: options.forAi === true,
-    });
+    const links = await this.links.linksFor(candidates?.offers ?? offers, { ensure: aiList });
     return {
       kind: 'results',
       searchId: search.id,
@@ -2460,6 +2471,13 @@ export class SearchService {
         options,
         Math.max(limit, studyHotels),
       );
+      if (pool !== all) {
+        this.#tellStudy(
+          search.id,
+          pool,
+          list.map(({ offer }) => offer.stored.id),
+        );
+      }
       const picks: Record<string, OfferPickReason> = {};
       const agencyNotes: Record<string, string> = {};
       const beachLines: Record<string, number> = {};
@@ -2498,6 +2516,13 @@ export class SearchService {
     }
     // Charters first (stage 10, part 34b): the agency's hotels first among them.
     const picked = pickChartersFirst(pool, options);
+    if (pool !== all) {
+      this.#tellStudy(
+        search.id,
+        pool,
+        picked.map(({ offer }) => offer.stored.id),
+      );
+    }
     // A variant studied is an offer of a search of its own, and a list is the offers of one search
     // (ConversationOffers): a list with a variant is stored as one.
     const offers = picked.some(({ offer }) => offer.stored.searchId !== search.id)
@@ -2536,6 +2561,15 @@ export class SearchService {
   }
 
   /**
+   * The line `ai list studied` of a family's list (stage 10, part 49): how many hotels of the
+   * shortlist were studied and listed, and the farthest place listed (studyTally) — after the list
+   * is picked; `search done` comes before it, and not at all of a search the cache gave back.
+   */
+  #tellStudy(searchId: string, pool: readonly AiCandidate[], listed: readonly string[]): void {
+    this.logger.info({ searchId, ...studyTally(pool, new Set(listed)) }, 'ai list studied');
+  }
+
+  /**
    * The candidates of a family's list (stage 9, part 6): the hotels pickOffers lists in the places
    * of `shortlist`, studied whole (OfferStudy). A hotel studied — by its variant that suits the
    * party (chooseVariant) of those the search allows (fitsSearch: the budget, the meal named), with
@@ -2554,12 +2588,14 @@ export class SearchService {
   ): Promise<AiCandidate[]> {
     // The hotels on a charter studied first (stage 10, part 34b).
     const short = pickChartersFirst(all, shortlist);
+    // The variants studied are kept longer than the search (stage 10, part 49).
+    const reuseMinutes = await this.settings.get('search.studyCacheMinutes');
     const [studied, rates, ownBedFrom, nightUntil] = await Promise.all([
       this.study
         .study(
           short.map(({ offer }) => offer.stored),
           search,
-          conversationId === undefined ? {} : { conversationId },
+          { ...(conversationId === undefined ? {} : { conversationId }), reuseMinutes },
         )
         .catch((error: unknown) => {
           // The study only fits the list to the family: failed, the list is that of the search.

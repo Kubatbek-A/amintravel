@@ -240,6 +240,46 @@ describe('the variants of a hotel (stage 6, part 5e)', () => {
     expect(only).toMatchObject({ kind: 'found', onlyRoomOnly: true });
   });
 
+  it('reuses the variants of the study for as long as the study says, the others for the time of the cache (stage 10, part 49)', async () => {
+    const ages: number[] = [];
+    const earlier = { id: 'earlier', query: { departure: 'Бишкек' } };
+    const store = {
+      findReusable: (_hash: string, maxAgeMs: number) => {
+        ages.push(maxAgeMs);
+        return Promise.resolve(earlier);
+      },
+    } as unknown as SearchStore;
+    const variants = new HotelVariants(
+      store,
+      { findById: () => Promise.resolve(undefined) } as never,
+      { get: (key: string) => Promise.resolve(key === 'search.cacheMinutes' ? 5 : {}) } as never,
+      { info: () => undefined },
+      5_000,
+      { linksFor: () => Promise.resolve(new Map()) },
+    );
+    const offer = {
+      id: 'o',
+      supplierId: KEY.supplierId,
+      hotelExternalId: KEY.hotelExternalId,
+      checkIn: KEY.checkIn,
+      nights: KEY.nights,
+      adults: KEY.adults,
+      childrenAges: KEY.childrenAges,
+    } as unknown as StoredOffer;
+    const parent = { query: { departure: 'Бишкек' } } as never;
+
+    expect(await variants.storedVariants(offer, parent, { reuseMinutes: 30 })).toEqual({
+      kind: 'found',
+      search: earlier,
+      cached: true,
+    });
+    await variants.storedVariants(offer, parent);
+    // 0 — the study keeps nothing: the supplier is asked (here: not found, so it fails).
+    const none = await variants.storedVariants(offer, parent, { reuseMinutes: 0 });
+    expect(ages).toEqual([30 * 60_000, 5 * 60_000]);
+    expect(none).toEqual({ kind: 'failed', error: 'unavailable' });
+  });
+
   it('hashes the key of the variants apart from any request, the ages in any order', () => {
     const hash = variantsHash(KEY);
 

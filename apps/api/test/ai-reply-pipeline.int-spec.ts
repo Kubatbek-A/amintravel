@@ -37,6 +37,7 @@ const SETTINGS: Record<string, unknown> = {
   'whatsapp.allowedNumbers': [PHONE],
   'ai.enabled': true,
   'pace.silenceSeconds': 3,
+  'pace.seriesSilenceSeconds': 3,
   'whatsapp.typingMinSeconds': 1,
   'whatsapp.typingMaxSeconds': 1,
 };

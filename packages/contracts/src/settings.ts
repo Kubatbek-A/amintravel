@@ -687,6 +687,12 @@ export const SETTINGS = {
    */
   'search.studyHotels': integerSetting('search', { min: 0, max: 20, unit: 'count' }, 12),
   /**
+   * How long the variants of a hotel studied for a family are reused (stage 10, part 49 — the
+   * dialogue of 01.12: the customer asked again 8 minutes later, and the 13 requests of the study
+   * went to the supplier again); the price is checked again before a lead anyway. 0 — not reused.
+   */
+  'search.studyCacheMinutes': integerSetting('search', { min: 0, max: 240, unit: 'minutes' }, 30),
+  /**
    * The model chooses the AI's list (stage 9, part 7 — the owner: «код отсеивает, модель
    * выбирает»): the code gives it the hotels of a shortlist of `search.studyHotels` places (a
    * family's studied) with what is known of each, keeps the places of the rules — the cheapest
@@ -771,9 +777,15 @@ export const SETTINGS = {
   'hotels.bookingLinks': switchSetting('hotels', true),
   /**
    * Hotels searched for a page with reviews a day, at most (about $0.01 a search over the tokens,
-   * two searches at most a hotel); half of them at night, the hotels of the recent searches (part 5h).
+   * two searches at most a hotel); the night's searches (`hotels.bookingNightly`) count too.
    */
   'hotels.bookingDailyLimit': integerSetting('hotels', { min: 0, max: 1000, unit: 'count' }, 100),
+  /**
+   * The hotels searched at night (stage 10, part 49; the owner, 2026-12-01: only the hotels really
+   * shown): those shown to a customer or opened by a manager in the last 30 days and not searched
+   * yet, the most shown first. 0 — none at night: a hotel shown the first time is searched at once.
+   */
+  'hotels.bookingNightly': integerSetting('hotels', { min: 0, max: 1000, unit: 'count' }, 50),
   /** The AI sends the customer photos of a hotel (up to three, from its page at Kompas), in any channel. */
   'hotels.sendPhotos': switchSetting('hotels', true),
   /** Som per unit of a supplier's currency, for the som price shown next to it. */
@@ -938,6 +950,12 @@ export const SETTINGS = {
   'pace.silenceSeconds': integerSetting('pace', { min: 0, max: 60, unit: 'seconds' }, 8),
   /** The longest wait from the first message of a series; a longer series is answered anyway. */
   'pace.seriesMaxSeconds': integerSetting('pace', { min: 5, max: 300, unit: 'seconds' }, 40),
+  /**
+   * The silence after a later message of a series, while the turn waits (stage 10, part 49 — the
+   * task of 01.12: 7 % of the runs thrown away, the customer wrote again while the AI thought); a
+   * first message waits `pace.silenceSeconds`, the longer of the two counts. 0 — as the first.
+   */
+  'pace.seriesSilenceSeconds': integerSetting('pace', { min: 0, max: 60, unit: 'seconds' }, 15),
   /** Times in a row a turn starts over because the customer wrote meanwhile; then it answers. */
   'pace.maxRestarts': integerSetting('pace', { min: 0, max: 5, unit: 'count' }, 2),
   /*

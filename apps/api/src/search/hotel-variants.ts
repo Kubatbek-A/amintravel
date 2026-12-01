@@ -59,6 +59,11 @@ export interface HotelVariantsOptions {
    * with `room_only`, a search of a family with `RO`): kept; none — left out, unless nothing else.
    */
   roomOnly?: boolean;
+  /**
+   * How long a search of the variants is reused, instead of `search.cacheMinutes`: the study of a
+   * family's list (stage 10, part 49: `search.studyCacheMinutes`). 0 — not reused.
+   */
+  reuseMinutes?: number;
 }
 
 /** The key of the variants of a hotel: one search per supplier, hotel, date, nights and party. */
@@ -237,7 +242,7 @@ export class HotelVariants {
       ...(options.flight === undefined ? {} : { flight: flightKey(options.flight) }),
       ...(options.roomOnly === true ? { roomOnly: true } : {}),
     });
-    const cacheMinutes = await this.settings.get('search.cacheMinutes');
+    const cacheMinutes = options.reuseMinutes ?? (await this.settings.get('search.cacheMinutes'));
     if (cacheMinutes > 0) {
       const earlier = await this.store.findReusable(hash, cacheMinutes * 60_000);
       if (earlier) return { kind: 'found', search: earlier, cached: true };

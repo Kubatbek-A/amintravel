@@ -48,6 +48,7 @@ const SETTINGS: Record<string, unknown> = {
   // Every series is written within it, on a slow runner too: a dialogue is answered once, to its
   // last message (3 s let a busy machine answer the first message before the second was written).
   'pace.silenceSeconds': 10,
+  'pace.seriesSilenceSeconds': 10,
   'whatsapp.typingMaxSeconds': 0,
   'whatsapp.pauseSeconds': 0,
   'whatsapp.pauseJitterSeconds': 0,

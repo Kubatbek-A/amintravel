@@ -25,6 +25,7 @@ import { DATABASE } from '../src/db/database.module.js';
 import {
   aiRuns,
   aiTestTurns,
+  aiToolTraces,
   leads,
   managers,
   messages,
@@ -400,6 +401,13 @@ describe('the turn of the test chat', () => {
     const calls = await db.select().from(toolCalls).where(eq(toolCalls.aiRunId, row.aiRunId!));
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ step: 1, name: 'search_tours', status: 'ok', error: null });
+    // The trace without the customer's data is written for the test chat too (part 49, review).
+    const traces = await db
+      .select()
+      .from(aiToolTraces)
+      .where(eq(aiToolTraces.aiRunId, row.aiRunId!));
+    expect(traces).toHaveLength(1);
+    expect(traces[0]).toMatchObject({ step: 1, name: 'search_tours', status: 'ok', error: null });
     const [first] = lastOutput(model.requests[1]!)['offers'] as { offer: string; hotel: string }[];
     expect(first).toMatchObject({ offer: '№1', hotel: 'Hotel 1' });
   });

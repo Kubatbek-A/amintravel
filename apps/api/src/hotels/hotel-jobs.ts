@@ -7,17 +7,14 @@ import { HotelLinkSearch } from './hotel-link-search.js';
 import { HotelLinks } from './hotel-links.js';
 import { HotelSync, type HotelSyncResult } from './hotel-sync.js';
 
-/** The share of the daily limit of the link searches the night takes; the rest is the day's. */
-const BACKFILL_SHARE = 0.5;
-
 /**
  * The jobs of the hotels across the suppliers in the worker (stage 6, part 5c). `hotel.page` —
  * the page of one hotel at Kompas, read now (HotelDetails, mode `read`), asked by the web role
  * when the card of a tour has no description; its outcome (a status) is the job's output.
  * `hotel.link` — the search of the page of one hotel at Booking.com (HotelLinkSearch); its
  * outcome is the job's output too. `hotel.sync` — once a day: the pages from the site map and
- * the matching of the hotels (HotelSync), then the searches of links of the night (part 5h); its
- * counts are the output.
+ * the matching of the hotels (HotelSync), then the searches of links of the night (part 5h; stage
+ * 10, part 49: `hotels.bookingNightly` of the hotels shown in 30 days); its counts are the output.
  */
 @Injectable()
 export class HotelJobs {
@@ -30,11 +27,10 @@ export class HotelJobs {
     @InjectPinoLogger(HotelJobs.name) private readonly logger: PinoLogger,
   ) {}
 
-  /** The sync of the night, then the night's searches of links: half the daily limit (part 5h). */
+  /** The sync of the night, then the night's searches of links: `hotels.bookingNightly` of them. */
   async sync(signal?: AbortSignal): Promise<HotelSyncResult> {
     const result = await this.hotelSync.run(signal);
-    const limit = await this.settings.get('hotels.bookingDailyLimit');
-    await this.hotelLinks.queueBackfill(Math.floor(limit * BACKFILL_SHARE));
+    await this.hotelLinks.queueBackfill(await this.settings.get('hotels.bookingNightly'));
     return result;
   }
 

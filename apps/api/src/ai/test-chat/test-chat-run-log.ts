@@ -1,10 +1,11 @@
 import type { AiModel } from '@amin/contracts';
 import type { ResponseUsage } from 'openai/resources/responses/responses';
 import type { Db } from '../../db/client.js';
-import { toolCalls } from '../../db/schema.js';
+import { aiToolTraces, toolCalls } from '../../db/schema.js';
 import type { AiRunLog, RunStart, RunUsage, ToolCallRecord } from '../ai-run-log.js';
 import type { AiTurnRunLog } from '../ai-turn.js';
 import { spentSince } from '../daily-spend.js';
+import { traceParams, traceResult } from '../tool-trace.js';
 
 /** The longest error code `tool_calls` keeps (its check). */
 const TOOL_ERROR_MAX = 200;
@@ -80,6 +81,17 @@ export class TestChatRunLog implements AiTurnRunLog {
       name: call.name,
       input: call.input,
       output: call.output,
+      status: call.error === undefined ? 'ok' : 'error',
+      error: call.error === undefined ? null : call.error.slice(0, TOOL_ERROR_MAX),
+      durationMs: Math.max(0, Math.round(call.durationMs)),
+    });
+    // The trace without the customer's data, as AiRunLog writes it (stage 10, part 49).
+    await this.db.insert(aiToolTraces).values({
+      aiRunId: call.aiRunId,
+      step: call.step,
+      name: call.name,
+      params: traceParams(call.input),
+      result: traceResult(call.output),
       status: call.error === undefined ? 'ok' : 'error',
       error: call.error === undefined ? null : call.error.slice(0, TOOL_ERROR_MAX),
       durationMs: Math.max(0, Math.round(call.durationMs)),

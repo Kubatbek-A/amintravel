@@ -10,10 +10,12 @@ import {
   TOOL_CALL_RETENTION_DAYS,
   TOOL_CALL_RETENTION_MAX_BATCHES,
 } from '../src/ai/tool-call-retention.js';
+import { removeOldToolTraces, TOOL_TRACE_RETENTION_DAYS } from '../src/ai/tool-trace.js';
 import { loadConfig } from '../src/config/config.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
 import {
   aiRuns,
+  aiToolTraces,
   aiTurns,
   conversationOffers,
   conversations,
@@ -190,6 +192,45 @@ describe('the retention of what the AI did', () => {
     ]);
   });
 
+  it('removes the trace of the calls older than 30 days, and keeps the run and the rest (stage 10, part 49)', async () => {
+    const now = new Date();
+    const { runId: run } = await seedCalls(now, [1]);
+    const traces = await db
+      .insert(aiToolTraces)
+      .values(
+        [
+          TOOL_TRACE_RETENTION_DAYS + 2,
+          TOOL_TRACE_RETENTION_DAYS + 1,
+          TOOL_TRACE_RETENTION_DAYS - 1,
+        ].map((days, index) => ({
+          aiRunId: run,
+          step: index + 1,
+          name: 'search_tours',
+          params: { country: 'Турция' },
+          result: { status: 'found' },
+          status: 'ok' as const,
+          durationMs: 10,
+          createdAt: new Date(now.getTime() - days * DAY_MS),
+        })),
+      )
+      .returning({ id: aiToolTraces.id });
+
+    expect(await removeOldToolTraces(db, now)).toBe(2);
+    const left = await db
+      .select({ id: aiToolTraces.id })
+      .from(aiToolTraces)
+      .where(
+        inArray(
+          aiToolTraces.id,
+          traces.map((one) => one.id),
+        ),
+      );
+    expect(left).toEqual([traces[2]]);
+    expect(await db.select({ id: aiRuns.id }).from(aiRuns).where(eq(aiRuns.id, run))).toEqual([
+      { id: run },
+    ]);
+  });
+
   it('removes them in batches, oldest first, and no more batches than a run allows', async () => {
     const now = new Date();
     const { callIds } = await seedCalls(now, [100, 99, 98, 97, 96]);
@@ -254,6 +295,8 @@ describe('the retention of what the AI did', () => {
 
     expect(await callsLeft(callIds)).toEqual([]);
     expect(result.toolCalls).toBeGreaterThanOrEqual(1);
+    // Stage 10, part 49: the trace of the calls, 30 days.
+    expect(result.toolTraces).toBeGreaterThanOrEqual(0);
     expect(lines).toEqual([{ fields: result, message: 'cleanup done' }]);
   });
 });

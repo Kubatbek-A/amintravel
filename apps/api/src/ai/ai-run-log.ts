@@ -4,8 +4,9 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { ResponseUsage } from 'openai/resources/responses/responses';
 import type { Db, Tx } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
-import { aiRuns, type AiRunSource, type PromptKey } from '../db/schema.js';
+import { aiRuns, aiToolTraces, type AiRunSource, type PromptKey } from '../db/schema.js';
 import { spentSince as spendingSince } from './daily-spend.js';
+import { traceParams, traceResult } from './tool-trace.js';
 
 /** The daily limit of the AI's spending begins at midnight of this zone (the owner's: Bishkek). */
 const LIMIT_TIME_ZONE = 'Asia/Bishkek';
@@ -65,7 +66,8 @@ export interface ToolCallRecord {
 }
 
 /**
- * The record of a pass of a turn (`ai_runs`) and of its calls of tools (`tool_calls`): counts,
+ * The record of a pass of a turn (`ai_runs`) and of its calls of tools (`tool_calls`; their trace
+ * without the customer's data — `ai_tool_traces`, stage 10, part 49): counts,
  * codes and the cost, written as the pass goes (spec, section 7, step 5). Each response of the model
  * adds a step, its tokens and its cost (by AI_MODELS: aiCostUsd per response) in one statement. A
  * pass that ends with a reply stays `running` with its time: the job that queues the reply finishes
@@ -144,10 +146,23 @@ export class AiRunLog {
     const status = call.error === undefined ? 'ok' : 'error';
     const error = call.error === undefined ? null : call.error.slice(0, TOOL_ERROR_MAX);
     const output = call.output === null ? null : JSON.stringify(call.output);
+    const durationMs = Math.max(0, Math.round(call.durationMs));
+    // The trace without the customer's data (stage 10, part 49): of every run, kept 30 days, and
+    // when the customer is erased.
+    await this.db.insert(aiToolTraces).values({
+      aiRunId: call.aiRunId,
+      step: call.step,
+      name: call.name,
+      params: traceParams(call.input),
+      result: traceResult(call.output),
+      status,
+      error,
+      durationMs,
+    });
     await this.db.execute(sql`
       insert into tool_calls (ai_run_id, step, name, input, output, status, error, duration_ms)
       select r.id, ${call.step}::smallint, ${call.name}, ${JSON.stringify(call.input)}::jsonb,
-        ${output}::jsonb, ${status}, ${error}, ${Math.max(0, Math.round(call.durationMs))}::integer
+        ${output}::jsonb, ${status}, ${error}, ${durationMs}::integer
       from ai_runs r
       join conversations c on c.id = r.conversation_id
       join customers u on u.id = c.customer_id

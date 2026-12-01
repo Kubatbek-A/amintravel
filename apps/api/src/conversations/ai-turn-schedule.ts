@@ -20,6 +20,11 @@ export interface TurnPace {
   silenceSeconds: number;
   /** The longest wait from the first message of the series. */
   seriesMaxSeconds: number;
+  /**
+   * The silence after a later message of the series (stage 10, part 49: `pace.seriesSilenceSeconds`);
+   * none — that of the first.
+   */
+  seriesSilenceSeconds?: number;
 }
 
 /**
@@ -60,6 +65,14 @@ export function silenceAfter(pace: TurnPace, text: string | null | undefined): n
   return isFragment(text)
     ? Math.max(pace.silenceSeconds, FRAGMENT_SILENCE_SECONDS)
     : pace.silenceSeconds;
+}
+
+/**
+ * The silence after a message of `text` that comes while the turn of its series waits (stage 10,
+ * part 49): the silence of a series, but never less than silenceAfter.
+ */
+export function silenceInSeries(pace: TurnPace, text: string | null | undefined): number {
+  return Math.max(silenceAfter(pace, text), pace.seriesSilenceSeconds ?? 0);
 }
 
 /** What a return of a conversation to the AI needs (stage 10, part 14), read before its transaction. */
@@ -126,12 +139,13 @@ export class AiTurnSchedule {
 
   /** The pace as the settings give it now (their cache); null while the AI is off. */
   async pace(): Promise<TurnPace | null> {
-    const [enabled, silenceSeconds, seriesMaxSeconds] = await Promise.all([
+    const [enabled, silenceSeconds, seriesMaxSeconds, seriesSilenceSeconds] = await Promise.all([
       this.settings.get('ai.enabled'),
       this.settings.get('pace.silenceSeconds'),
       this.settings.get('pace.seriesMaxSeconds'),
+      this.settings.get('pace.seriesSilenceSeconds'),
     ]);
-    return enabled ? { silenceSeconds, seriesMaxSeconds } : null;
+    return enabled ? { silenceSeconds, seriesMaxSeconds, seriesSilenceSeconds } : null;
   }
 
   /** What a return to the AI needs, as the settings give it now; null while the AI is off. */
@@ -188,7 +202,8 @@ export class AiTurnSchedule {
    * Sets when the turn is due and queues its job, in the caller's transaction (after the
    * conversation's row is locked). The due time; null when the conversation is not the AI's or
    * waits for a manager — nothing is written then. `text` — of the customer's new message: after a
-   * fragment the silence is longer (silenceAfter, stage 10, part 34c).
+   * fragment the silence is longer (silenceAfter, stage 10, part 34c); a message that comes while
+   * the turn waits — the series begun — waits the silence of a series (silenceInSeries, part 49).
    */
   async schedule(
     tx: Tx,
@@ -197,11 +212,12 @@ export class AiTurnSchedule {
     text?: string | null,
   ): Promise<Date | null> {
     const silence = silenceAfter(pace, text);
+    const later = silenceInSeries(pace, text);
     const [row] = await tx
       .update(conversations)
       .set({
         aiSeriesStartedAt: sql`coalesce(${conversations.aiSeriesStartedAt}, now())`,
-        aiDueAt: sql`least(now() + ${silence}::int * interval '1 second', coalesce(${conversations.aiSeriesStartedAt}, now()) + ${pace.seriesMaxSeconds}::int * interval '1 second')`,
+        aiDueAt: sql`least(now() + (case when ${conversations.aiSeriesStartedAt} is null then ${silence}::int else ${later}::int end) * interval '1 second', coalesce(${conversations.aiSeriesStartedAt}, now()) + ${pace.seriesMaxSeconds}::int * interval '1 second')`,
       })
       .where(
         and(

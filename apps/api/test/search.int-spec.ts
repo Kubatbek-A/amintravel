@@ -65,6 +65,8 @@ interface SearchSettings {
   'search.directionNames'?: { names: string };
   /** Stage 10, part 40: read only when the service is built without a deadline of its own. */
   'search.deadlineSeconds'?: number;
+  /** Stage 10, part 49: how long the variants of the study are kept; none — absent. */
+  'search.studyCacheMinutes'?: number;
 }
 const DEFAULTS: SearchSettings = {
   'search.cacheMinutes': 0,
@@ -1054,10 +1056,13 @@ describe('SearchService', () => {
   describe('the hotels of a family’s list, studied whole (stage 9, part 6)', () => {
     /** The hotels each study was asked for, and the conversation. */
     const asked: string[][] = [];
+    /** How long each study was told to keep the variants (stage 10, part 49). */
+    const kept: (number | undefined)[] = [];
     /** The study: Kompas Four has a family room 60 USD dearer than its offer; no other answers. */
     const study: Pick<OfferStudy, 'study'> = {
-      study: (offers) => {
+      study: (offers, _parent, options = {}) => {
         asked.push(offers.map((offer) => offer.hotelName).sort());
+        kept.push(options.reuseMinutes);
         const four = offers.find((offer) => offer.hotelName === 'Kompas Four');
         if (four === undefined) return Promise.resolve(new Map());
         const family = {
@@ -1093,7 +1098,7 @@ describe('SearchService', () => {
       answer(kompasFake, familyHotels);
 
       const found = await serviceWith(
-        { 'search.studyHotels': 12 },
+        { 'search.studyHotels': 12, 'search.studyCacheMinutes': 30 },
         5_000,
         app.get(SuppliersService),
         app.get(PriorityHotels),
@@ -1113,6 +1118,20 @@ describe('SearchService', () => {
         'Kompas Five',
         'Kompas Four',
       ]);
+      // Stage 10, part 49: the variants kept 30 minutes; the hotels of the shortlist studied and listed.
+      expect(kept.at(-1)).toBe(30);
+      expect(lines).toContainEqual({
+        level: 'info',
+        fields: {
+          searchId: found.searchId,
+          shortlist: 4,
+          studied: 1,
+          listed: 4,
+          listedStudied: 1,
+          deepest: 4,
+        },
+        message: 'ai list studied',
+      });
       expect(found.offers.map((offer) => [offer.hotel, offer.room, offer.price])).toEqual([
         ['Kompas Four', 'FAMILY ROOM', 560],
         ['Crystal Four', 'STD ROOM', 800],
@@ -1191,6 +1210,30 @@ describe('SearchService', () => {
         ['Crystal Four', 'STD ROOM', 'more'],
         ['Kompas Five', 'FAMILY ROOM', 'family_room'],
       ]);
+    });
+
+    it('studies nothing and picks no list for a caller that reads the offers itself (stage 10, part 49: compare_departures)', async () => {
+      answer(kompasFake, familyHotels);
+      const before = asked.length;
+
+      const found = await serviceWith(
+        { 'search.studyHotels': 12 },
+        5_000,
+        app.get(SuppliersService),
+        app.get(PriorityHotels),
+        study,
+      ).search(
+        { ...QUERY, checkIn: { from: daysFromToday(66), to: daysFromToday(72) } },
+        { forAi: true, listless: true, pageSize: 5 },
+      );
+
+      if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
+      searchIds.push(found.searchId);
+      expect(asked).toHaveLength(before);
+      expect(found.total).toBeGreaterThan(0);
+      expect(found.picks).toBeUndefined();
+      expect(found.choices).toBeUndefined();
+      expect(found).not.toHaveProperty('flights');
     });
 
     it('lists as the search found it when the study fails, and studies nothing for a couple', async () => {

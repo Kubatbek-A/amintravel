@@ -132,12 +132,33 @@ describe('the due time of the AI turn', () => {
     const conversation = await conversationOf(first.conversationId);
     expect(conversation.aiSeriesStartedAt!.getTime()).toBeGreaterThanOrEqual(before - 1_000);
     expect(conversation.aiSeriesStartedAt!.getTime()).toBeLessThanOrEqual(after + 1_000);
-    expect(conversation.aiDueAt!.getTime()).toBeGreaterThanOrEqual(before + 7_000);
-    expect(conversation.aiDueAt!.getTime()).toBeLessThanOrEqual(after + 9_000);
+    // The later messages of a series wait the silence of the series (stage 10, part 49): 15 s.
+    expect(conversation.aiDueAt!.getTime()).toBeGreaterThanOrEqual(before + 14_000);
+    expect(conversation.aiDueAt!.getTime()).toBeLessThanOrEqual(after + 16_000);
     const jobs = await jobsOf(first.conversationId);
     expect(jobs).toEqual([{ state: 'created', start_after: expect.any(Date) as Date }]);
     // The job of the first message comes first and finds the turn due later: it puts itself off.
     expect(jobs[0]!.start_after.getTime()).toBeLessThanOrEqual(conversation.aiDueAt!.getTime());
+  });
+
+  it('waits the silence of the setting after the first message, the silence of a series after a later one (stage 10, part 49)', async () => {
+    const phone = numberOf();
+    const store = storeFor(phone, {
+      ...ON,
+      'pace.silenceSeconds': 5,
+      'pace.seriesSilenceSeconds': 12,
+    });
+    const before = Date.now();
+
+    const first = await record(store, fromNumber(phone, { text: 'Хотим в Турцию' }));
+    const alone = (await conversationOf(first.conversationId)).aiDueAt!.getTime();
+    expect(alone).toBeGreaterThanOrEqual(before + 4_000);
+    expect(alone).toBeLessThanOrEqual(Date.now() + 6_000);
+
+    await record(store, fromNumber(phone, { text: 'В марте, на неделю' }));
+    const later = (await conversationOf(first.conversationId)).aiDueAt!.getTime();
+    expect(later).toBeGreaterThanOrEqual(before + 11_000);
+    expect(later).toBeLessThanOrEqual(Date.now() + 13_000);
   });
 
   it('answers a long series no later than its limit from the first message', async () => {
@@ -167,10 +188,10 @@ describe('the due time of the AI turn', () => {
     expect(fragment.aiDueAt!.getTime()).toBeGreaterThanOrEqual(before + 19_000);
     expect(fragment.aiDueAt!.getTime()).toBeLessThanOrEqual(Date.now() + 21_000);
 
-    // The rest came: the silence after it, as after any message.
+    // The rest came: the silence of a series after it (stage 10, part 49), as after any later message.
     await record(store, fromNumber(phone, { text: 'А виндхам гарден есть?' }));
     const rest = await conversationOf(first.conversationId);
-    expect(rest.aiDueAt!.getTime()).toBeLessThanOrEqual(Date.now() + 9_000);
+    expect(rest.aiDueAt!.getTime()).toBeLessThanOrEqual(Date.now() + 16_000);
 
     for (const text of ['2', 'да', 'ок', '👍']) {
       const other = numberOf();
