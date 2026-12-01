@@ -143,7 +143,9 @@ describe('the prompts of the «AI» section', () => {
 
   it('pages the history of a key newest first, without the texts', async () => {
     const store = app.get(PromptsStore);
-    for (let index = 0; index < PROMPT_VERSIONS_PAGE_SIZE; index += 1) {
+    // One fewer than a page (stage 10, part 49: 0092 is the twenty-first version of the
+    // migrations): the two pages stay of 20.
+    for (let index = 0; index < PROMPT_VERSIONS_PAGE_SIZE - 1; index += 1) {
       await store.addVersion('system.sales', `Версия ${index + 2}`, admin.manager.id);
     }
 
@@ -157,10 +159,10 @@ describe('the prompts of the «AI» section', () => {
     expect(first.versions.map((version) => version.version)).toEqual(
       // 0081 (stage 10, part 41): the eighteenth version of the migrations; 0082 (part 42): the
       // nineteenth.
-      // 0089 (part 47): the twentieth.
+      // 0089 (part 47): the twentieth; 0092 (part 49): the twenty-first.
       Array.from({ length: PROMPT_VERSIONS_PAGE_SIZE }, (_, index) => 40 - index),
     );
-    expect(first.versions[0]).toMatchObject({ active: true, length: 'Версия 21'.length });
+    expect(first.versions[0]).toMatchObject({ active: true, length: 'Версия 20'.length });
     expect(first.versions[0]!.createdBy).toBe(admin.manager.name);
     expect(first.nextBefore).toBe(21);
     // The first version, the second of migration 0050 (stage 9, part 1), the third of 0051 (part 3),
