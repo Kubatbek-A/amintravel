@@ -1,3 +1,4 @@
+import { hotelNameWords, hotelQueryWords, latinSpellings } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray, or, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
@@ -43,106 +44,8 @@ export const HOTEL_CANDIDATES_MAX = 8;
 export const HOTEL_SIMILARITY_MIN = 0.35;
 /** Rows read for one request at most, before they are judged word by word. */
 const HOTEL_ROWS_MAX = 400;
-/** Spellings of one Cyrillic word in Latin letters tried at most. */
-const SPELLINGS_MAX = 16;
-
-/** Words that say nothing of which hotel it is. */
-const EMPTY_WORDS = new Set([
-  'hotel',
-  'hotels',
-  'resort',
-  'spa',
-  'and',
-  'the',
-  'by',
-  'отель',
-  'отели',
-  'отеле',
-  'гостиница',
-  '&',
-]);
-/** A mark of the stars: `5*`, `*****`, `4`, `5звезд`. */
-const STAR_WORD = /^(?:[1-5]\*?|\*{1,5}|[1-5]\s*зв\p{L}*)$/u;
-
-/**
- * Cyrillic letters in Latin ones: one or more spellings each (`в` — v or w, `х` — h or kh, `и` — i
- * or y: «виндхам» is Wyndham; `к` — k or c: «титаник» is Titanic).
- */
-const LATIN: Record<string, readonly string[]> = {
-  а: ['a'],
-  б: ['b'],
-  в: ['v', 'w'],
-  г: ['g'],
-  д: ['d'],
-  е: ['e'],
-  ж: ['zh', 'j'],
-  з: ['z'],
-  и: ['i', 'y'],
-  й: ['y', 'i'],
-  к: ['k', 'c'],
-  л: ['l'],
-  м: ['m'],
-  н: ['n'],
-  о: ['o'],
-  п: ['p'],
-  р: ['r'],
-  с: ['s'],
-  т: ['t'],
-  у: ['u'],
-  ф: ['f'],
-  х: ['h', 'kh'],
-  ц: ['ts', 'c'],
-  ч: ['ch'],
-  ш: ['sh'],
-  щ: ['sch'],
-  ъ: [''],
-  ы: ['y'],
-  ь: [''],
-  э: ['e'],
-  ю: ['yu'],
-  я: ['ya'],
-};
-
-/** The words of a name or a request, compared as normalizeName compares names. */
-function wordsOf(text: string): string[] {
-  return normalizeName(text)
-    .split(/[^\p{L}\p{N}*&]+/u)
-    .filter((word) => word !== '');
-}
-
-/** The words of a request that tell the hotel: no empty words, no stars. */
-function queryWords(text: string): string[] {
-  return wordsOf(text.replace(/(\d)\s*\*/gu, '$1*')).filter(
-    (word) => !EMPTY_WORDS.has(word) && !STAR_WORD.test(word),
-  );
-}
-
-/**
- * The spellings of a word in Latin letters: itself when it has no Cyrillic; else every choice of
- * the letters of LATIN with more than one spelling (the same choice for every place of a letter),
- * `кс` as `x` too («риксос» — Rixos), SPELLINGS_MAX at most.
- */
-export function latinSpellings(word: string): string[] {
-  if (!/\p{Script=Cyrillic}/u.test(word)) return [word];
-  const bases = word.includes('кс') ? [word, word.replaceAll('кс', 'x')] : [word];
-  const found = new Set<string>();
-  for (const base of bases) {
-    const letters = [...new Set([...base].filter((letter) => (LATIN[letter]?.length ?? 0) > 1))];
-    let choices: Map<string, string>[] = [new Map<string, string>()];
-    for (const letter of letters) {
-      choices = choices.flatMap((choice) =>
-        LATIN[letter]!.map((spelling) => new Map<string, string>([...choice, [letter, spelling]])),
-      );
-      if (choices.length >= SPELLINGS_MAX) break;
-    }
-    for (const choice of choices) {
-      found.add(
-        [...base].map((letter) => choice.get(letter) ?? LATIN[letter]?.[0] ?? letter).join(''),
-      );
-    }
-  }
-  return [...found].slice(0, SPELLINGS_MAX);
-}
+// The words of a name and of a request, their Latin spellings: `hotel-names.ts` of the contracts
+// (stage 10, part 50 — the list of hotels of the search form reads names the same way).
 
 /** A row of the catalog as the finder reads it. */
 interface HotelRow {
@@ -159,7 +62,7 @@ interface HotelRow {
 function fitOf(row: HotelRow, spellings: readonly string[][]): number | undefined {
   let best: number | undefined;
   for (const name of [row.name, row.latinName].filter((one): one is string => one !== null)) {
-    const words = wordsOf(name).filter((word) => !EMPTY_WORDS.has(word) && !STAR_WORD.test(word));
+    const words = hotelNameWords(name);
     const has = spellings.every((variants) =>
       variants.some((variant) => words.some((word) => word.startsWith(variant))),
     );
@@ -198,7 +101,7 @@ export class HotelFinder {
     where: { country?: string | null; resort?: string | null } = {},
     limit = HOTEL_CANDIDATES_MAX,
   ): Promise<HotelCandidate[]> {
-    const words = queryWords(name);
+    const words = hotelQueryWords(name);
     if (!words.some((word) => [...word].length >= 3)) return [];
     const spellings = words.map(latinSpellings);
     // Every word of the request in the name (in one of its spellings): a common word alone
