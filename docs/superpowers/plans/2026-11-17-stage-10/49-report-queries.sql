@@ -146,7 +146,7 @@ SELECT count(*) AS calls, round(avg(duration_ms) / 1000.0, 1) AS avg_s, max(dura
 FROM ai_tool_traces
 WHERE name = 'compare_departures' AND created_at > now() - make_interval(days => :days);
 
--- 9. The version of the rules of the sales after 0092: about 13 151 characters (19 887 before).
+-- 9. The version of the rules of the sales after 0092: 14 594 characters on the server (19 887 before), 14 429 on a fresh database.
 SELECT version, char_length(content) AS chars, created_at
 FROM prompts WHERE key = 'system.sales' ORDER BY version DESC LIMIT 3;
 

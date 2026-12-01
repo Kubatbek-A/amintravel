@@ -427,8 +427,13 @@ export class AiTurn {
               { runId, conversationId, tool: result.name, step },
               'AI tool answered again from the pass',
             );
-          } else if (key !== undefined && answersAgain(result)) {
-            answers.set(key, { name: result.name, input: result.input, output: result.output });
+          } else {
+            // A new list (its numbers are the current ones now) or a tool that does something (a
+            // lead with a new price, a choice): the answers kept before it may be old (part 49, review).
+            if (result.list !== undefined || key === undefined) answers.clear();
+            if (key !== undefined && answersAgain(result)) {
+              answers.set(key, { name: result.name, input: result.input, output: result.output });
+            }
           }
           input.push({
             type: 'function_call_output',

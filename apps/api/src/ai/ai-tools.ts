@@ -5309,9 +5309,21 @@ export class AiTools {
         };
         let found: CityFound[];
         try {
-          // The cities at once (stage 10, part 49: 29 s on average one after the other); the rooms of
-          // a city one after the other, within the limit (#cityOffers).
-          found = await Promise.all(cities.map((city) => this.#cityOffers(city, ask)));
+          if (ask.hotel !== undefined) {
+            // The cities at once (stage 10, part 49): a search of one hotel is not by days.
+            found = await Promise.all(cities.map((city) => this.#cityOffers(city, ask)));
+          } else {
+            // The searches by days go one at a time in the process (#byDaysSearches): a city after
+            // a city, none begun past the limit (the turn has 480 s).
+            found = [];
+            for (const city of cities) {
+              if (found.length > 0 && Date.now() - startedAt > ROOMS_SEARCH_LIMIT_MS) {
+                found.push({ city, status: 'failed' });
+                continue;
+              }
+              found.push(await this.#cityOffers(city, ask));
+            }
+          }
         } catch (error) {
           if (!(error instanceof SearchQueryError)) throw error;
           const issue = error.issues[0];
@@ -5381,7 +5393,8 @@ export class AiTools {
    * from the city — of the hotel, or of the country in the direction of the search; stage 10, part
    * 49: without the list of the AI (`listless`) — read whole by price (searchOffers, in the scope of
    * the list without a hotel), the rooms of a company put together (combineRooms; of no one tour —
-   * across the tours). The cities run at once, the rooms of one city one after the other.
+   * across the tours). The cities of one hotel run at once, those without a hotel one after the other;
+   * the rooms of one city one after the other.
    */
   async #cityOffers(city: string, ask: CityAsk): Promise<CityFound> {
     const offersOf = new Map<string, StoredOffer[]>();

@@ -26,8 +26,8 @@ describe('the rules of the sales said once (stage 10, part 49)', () => {
 
   it('takes whole lines away and says the others shorter, a line for a line', () => {
     const removed = SALES_TRIM_LINES.filter(([, now]) => now === '');
-    expect(removed).toHaveLength(47);
-    expect(SALES_TRIM_LINES).toHaveLength(63);
+    expect(removed).toHaveLength(39);
+    expect(SALES_TRIM_LINES).toHaveLength(53);
     for (const [was, now] of SALES_TRIM_LINES) {
       if (now === '') {
         // A line with the line break before it; a heading with the blank line before it.
@@ -54,6 +54,8 @@ describe('the rules of the sales said once (stage 10, part 49)', () => {
     for (const [was] of SALES_TRIM_LINES) {
       expect(was).not.toMatch(/^\n7\. /u);
       expect(was).not.toMatch(/^\n5\. /u);
+      // The first rule stays whole: an administrator wrote into it (the server, version 23).
+      expect(was).not.toMatch(/^1\. /u);
     }
     for (const words of [
       '5. После подборки дай совет, а не обзор',
@@ -72,9 +74,9 @@ describe('the rules of the sales said once (stage 10, part 49)', () => {
 
   it('leaves the text shorter than 16 000 characters, of a fresh database and of the server', () => {
     const cut = SALES_TRIM_LINES.reduce((sum, [was, now]) => sum + was.length - now.length, 0);
-    expect(cut).toBe(6_736);
-    expect(FRESH_SALES - cut).toBe(12_986);
-    expect(SERVER_SALES - cut).toBe(13_151);
+    expect(cut).toBe(5_293);
+    expect(FRESH_SALES - cut).toBe(14_429);
+    expect(SERVER_SALES - cut).toBe(14_594);
     expect(SERVER_SALES - cut).toBeLessThan(16_000);
   });
 });

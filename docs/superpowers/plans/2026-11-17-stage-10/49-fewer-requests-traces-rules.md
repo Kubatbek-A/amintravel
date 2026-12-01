@@ -22,12 +22,12 @@
 
 1. **Ночная очередь** — по столбцам `hotel_links.shown_at` (когда отель последний раз показан клиенту или открыт менеджером) и `shown_count` (сколько раз): `#ensure` отмечает каждый показ одним `UPDATE`; ночь — `pending` с `shown_at` за 30 дней, по `shown_count`, затем по свежести. Отдельная таблица по дням не нужна: строка `hotel_links` и так одна на отель, счётчик за всё время отличается от счётчика за 30 дней только порядком. Миграция 0090 заполняет столбцы по `conversation_offers` (что клиенты видели за 30 дней), чтобы очередь не начала с нуля. Настройка **`hotels.bookingNightly`** («Отелей в ночь», 0–1000, по умолчанию 50 — столько, сколько ночь брала до части); дневной предел `hotels.bookingDailyLimit` по-прежнему считает и ночные. Отели, впервые попавшие в подборку, ищутся сразу, как и раньше (`pendingSearches`).
 2. **Изучение семьи** — новая настройка **`search.studyCacheMinutes`** (0–240 минут, по умолчанию 30): поиск вариантов отеля, сделанный изучением, переиспользуется столько; `get_hotel_variants` по-прежнему по `search.cacheMinutes`; цена перед заявкой перепроверяется, как и раньше. Строка журнала **`ai list studied`** (не `search done`: тот пишется до выбора списка и не пишется для поиска из кеша): `shortlist` (отелей короткого списка), `studied` (изучено), `listed` (вариантов в списке), `listedStudied` (из них изученных), `deepest` (самое дальнее место в коротком списке у отеля, попавшего в список) — по `deepest` координатор видит, хватает ли меньшего числа; число изучаемых (`search.studyHotels`) не уменьшается без замера.
-3. **Повтор в запуске** — `AiTurn` хранит ответы инструментов запуска: тот же инструмент с теми же параметрами (JSON с упорядоченными ключами) получает сохранённый ответ с `same_as_before: true`, без вызова. Не повторяются: `create_lead`, `handoff_to_human`, `note_for_manager`, `send_hotel_photos`, `choose_offers` (действие или выбор), ответ с ошибкой, `status: choose`, `partial: true` (повтор может дать полный ответ). Список и фото первого вызова уже в ходе — повтор их не добавляет (иначе список без ключа ушёл бы дважды). **`get_search_options`**: страна не продаётся из города — `country_not_sold_from: true` и `sold_from` (города каталога, откуда продаётся, как у `search_tours`); такой страны нет нигде — `country_unknown: true`; описание говорит, что делать с ними.
-4. **`compare_departures`** — новый признак поиска **`listless`** (`SearchOptions`): поиск тот же (`forAi`: по дням, без двойников, без Room Only — ключ кеша тот же, что у `search_tours`), но без списка AI — без изучения, перелётов списка и поисков ссылок; города — все сразу (`Promise.all`), номера одного города — по очереди, как было (предел 300 с между номерами). Предупреждение клиента о минуте не нужно: оба города идут разом, изучения нет.
+3. **Повтор в запуске** — `AiTurn` хранит ответы инструментов запуска: тот же инструмент с теми же параметрами (JSON с упорядоченными ключами) получает сохранённый ответ с `same_as_before: true`, без вызова. Сохранённые ответы запуска сбрасываются после нового списка и после инструмента с действием (итоговая проверка: список B заменяет список A, `get_offer_details` после `create_lead` с `price_changed` не отдаёт старую цену). Не повторяются: `create_lead`, `handoff_to_human`, `note_for_manager`, `send_hotel_photos`, `choose_offers` (действие или выбор), ответ с ошибкой, `status: choose`, `partial: true` (повтор может дать полный ответ). Список и фото первого вызова уже в ходе — повтор их не добавляет (иначе список без ключа ушёл бы дважды). **`get_search_options`**: страна не продаётся из города — `country_not_sold_from: true` и `sold_from` (города каталога, откуда продаётся, как у `search_tours`); такой страны нет нигде — `country_unknown: true`; описание говорит, что делать с ними.
+4. **`compare_departures`** — новый признак поиска **`listless`** (`SearchOptions`): поиск тот же (`forAi`: по дням, без двойников, без Room Only — ключ кеша тот же, что у `search_tours`), но без списка AI — без изучения, перелётов списка и поисков ссылок; города одного отеля — все сразу (`Promise.all`); без отеля — по очереди (поиски по дням идут по одному в процессе, `#byDaysSearches`), ни один не начинается после 300 с, как было; номера одного города — по очереди, как было. Предупреждение клиента о минуте не нужно: изучения нет.
 5. **Пауза** — новая настройка **`pace.seriesSilenceSeconds`** («Пауза в серии сообщений», 0–60 с, по умолчанию 15): сообщение, пришедшее, когда ход уже ждёт (`ai_series_started_at` есть), ждёт тишины не меньше столько; первое сообщение — по-прежнему `pace.silenceSeconds` (8 с), предел серии (40 с) тот же. Клиент, пишущий по сообщению раз в 9–15 с, получает один ответ вместо выброшенного.
 6. **Шаги** — описание `get_search_options` переписано: «перед search_tours не вызывай: названия сверяет search_tours сам (unknown_name — с вариантами)»; вызов — когда клиент спрашивает, откуда и куда можно полететь, или `unknown_name` без подходящего варианта. Справочник в первом сообщении не добавлен (выяснено п. 6) — перенос с запросом для замера цепочек (`49-report-queries.sql`, запрос 7).
-7. **След** — таблица **`ai_tool_traces`** (миграция 0091): запуск, шаг, инструмент, `params` — только поля поиска из белого списка (город, страна, курорты, направление, отель, даты, ночи, состав, номера, звёзды, питание, бюджет, перелёт, событие, номер варианта, список, города сравнения), `result` — статус, числа, флаги и длины списков ответа (без текстов), код ошибки, длительность. Пишется для любого запуска (и тестового чата), при стирании клиента не удаляется (решение владельца 01.12.2026), удаляется уборкой через 30 дней (`removeOldToolTraces`). `create_lead`, `handoff_to_human`, `note_for_manager`, `search_knowledge_base` — без параметров (их поля не в белом списке).
-8. **Сверка правил** — миграция **0092** (не 0090, как в задании: 0090 и 0091 — схемные миграции задач 1 и 7, порядок задач — как в задании): 64 замены по строкам активного `system.sales` — 48 строк удалены (каждая — со своей причиной в таблице задачи 8), 16 переписаны короче; строка, которую владелец изменил, не находится и остаётся как есть. Свежая база: 19 722 → 12 877 знаков (−6 845); сервер — 19 887 → около 13 042, если все строки на месте. Номера правил «Как продавать» не меняются (ссылки «правило 7», «правила 5» остаются верными): удалены 3 и 4. Остальные ключи не меняются (найденные повторы — в «Переносах»).
+7. **След** — таблица **`ai_tool_traces`** (миграция 0091): запуск, шаг, инструмент, `params` — только поля поиска из белого списка (город, страна, курорты, направление, отель, даты, ночи, состав, номера, звёзды, питание, бюджет, перелёт, дни события (`must_include`: только даты; слова клиента `occasion` не пишутся), номер варианта, список, города сравнения), `result` — статус, числа, флаги и длины списков ответа (без текстов), код ошибки, длительность. Пишется для любого запуска (`AiRunLog` и `TestChatRunLog` — тестовый чат пишет сам, мимо `AiRunLog`), при стирании клиента не удаляется (решение владельца 01.12.2026), удаляется уборкой через 30 дней (`removeOldToolTraces`). `create_lead`, `handoff_to_human`, `note_for_manager`, `search_knowledge_base` — без параметров (их поля не в белом списке).
+8. **Сверка правил** — миграция **0092** (не 0090, как в задании: 0090 и 0091 — схемные миграции задач 1 и 7, порядок задач — как в задании): 53 замены по строкам активного `system.sales` — 39 строк удалены (каждая — со своей причиной в таблице задачи 8), 14 переписаны короче; строка, которую владелец изменил, не находится и остаётся как есть. Свежая база: 19 722 → 14 429 знаков (−5 293); сервер (версия 26, 19 887 знаков, текст выгружен и проверен: `apps/api/test/support/sales-server-v26.txt`) — 19 887 → 14 594. Номера правил «Как продавать» не меняются (ссылки «правило 7», «правила 5» остаются верными): удалены 3 и 4. Остальные ключи не меняются (найденные повторы — в «Переносах»).
 
 ## Global Constraints
 
@@ -1514,6 +1514,59 @@ describe('a tool called again with the same arguments in a pass (stage 10, part 
     expect(reply.list).toEqual({ kind: 'variants', text: 'Список\n\nСписок', count: 2 });
   });
 
+  it('forgets the answers kept before a new list or a tool that does something (review of part 49)', async () => {
+    const model = new ScriptedModelClient([
+      // A list, another list that replaces it, the first search again: it is asked again.
+      modelCall('search_tours', { country: 'Турция' }),
+      modelCall('search_tours', { country: 'Египет' }),
+      modelCall('search_tours', { country: 'Турция' }),
+      // The details of an offer, a lead whose price changed, the details again: asked again.
+      modelCall('get_offer_details', { offer: '1' }),
+      modelCall('create_lead', { offer: '1' }),
+      modelCall('get_offer_details', { offer: '1' }),
+      modelText('Готово.'),
+    ]);
+    const called: string[] = [];
+    const tools = {
+      definitions: [],
+      call: (name: string, args: string) => {
+        called.push(name);
+        return Promise.resolve({
+          name,
+          input: JSON.parse(args) as Record<string, unknown>,
+          output: { status: 'ok' },
+          ...(name === 'search_tours'
+            ? { list: { kind: 'variants', text: 'Список', count: 1 } }
+            : {}),
+        });
+      },
+    } as unknown as AiTools;
+    const runs = {
+      start: () => Promise.resolve('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d15'),
+      spentSince: () => Promise.resolve(0),
+      addResponse: () => Promise.resolve(),
+      addToolCall: () => Promise.resolve(),
+      replied: () => Promise.resolve(),
+      fail: () => Promise.resolve(),
+    } as unknown as AiRunLog;
+    const context = { build: () => Promise.resolve(CONTEXT) } as unknown as AiContextBuilder;
+    const settings = { get: (key: string) => Promise.resolve(SETTINGS[key]) };
+    const logger: AiTurnLogger = { info: () => undefined, warn: () => undefined };
+    const turn = new AiTurn(model, context, tools, runs, settings as never, logger);
+
+    await turn.run(CONTEXT.conversationId, { turnId: 'turn' });
+
+    expect(called).toEqual([
+      'search_tours',
+      'search_tours',
+      'search_tours',
+      'get_offer_details',
+      'create_lead',
+      'get_offer_details',
+    ]);
+    expect(outputsOf(model).some((one) => one['same_as_before'] === true)).toBe(false);
+  });
+
   it('keys a call by the tool and its arguments in any order; never a tool that does something', () => {
     expect(repeatKey('search_tours', '{"a":1,"b":{"d":[1,2],"c":null}}')).toBe(
       repeatKey('search_tours', '{"b":{"c":null,"d":[1,2]},"a":1}'),
@@ -1779,8 +1832,13 @@ function answersAgain(result: ToolCallResult): boolean {
               { runId, conversationId, tool: result.name, step },
               'AI tool answered again from the pass',
             );
-          } else if (key !== undefined && answersAgain(result)) {
-            answers.set(key, { name: result.name, input: result.input, output: result.output });
+          } else {
+            // A new list (its numbers are the current ones now) or a tool that does something (a
+            // lead with a new price, a choice): the answers kept before it may be old (part 49, review).
+            if (result.list !== undefined || key === undefined) answers.clear();
+            if (key !== undefined && answersAgain(result)) {
+              answers.set(key, { name: result.name, input: result.input, output: result.output });
+            }
           }
 ```
 
@@ -2078,6 +2136,42 @@ Expected: `eslint-ok`; prettier — чисто.
 Было:
 
 ```ts
+    const { tools, searches, scopes } = world([
+```
+
+Стало:
+
+```ts
+    const { tools, searches, scopes, events } = world([
+```
+
+#### Правка `apps/api/src/ai/ai-compare-departures-tool.spec.ts`
+
+Было:
+
+```ts
+    const result = await ask(tools, { hotel: null, country: 'Китай', direction: 'Санья бэй' });
+```
+
+Стало:
+
+```ts
+    const result = await ask(tools, { hotel: null, country: 'Китай', direction: 'Санья бэй' });
+
+    // The searches by days go one at a time in the process: a city after a city (review of part 49).
+    expect(events).toEqual([
+      'search Алматы',
+      'offers search-1',
+      'search Бишкек',
+      'offers search-2',
+    ]);
+```
+
+#### Правка `apps/api/src/ai/ai-compare-departures-tool.spec.ts`
+
+Было:
+
+```ts
       // The second room of the first city is not searched: the limit is checked between the rooms.
       expect(searches).toHaveLength(1);
       expect(result.output).toMatchObject({
@@ -2290,9 +2384,21 @@ Expected: `ai-compare-departures-tool.spec` — города по очереди
 ```ts
         let found: CityFound[];
         try {
-          // The cities at once (stage 10, part 49: 29 s on average one after the other); the rooms of
-          // a city one after the other, within the limit (#cityOffers).
-          found = await Promise.all(cities.map((city) => this.#cityOffers(city, ask)));
+          if (ask.hotel !== undefined) {
+            // The cities at once (stage 10, part 49): a search of one hotel is not by days.
+            found = await Promise.all(cities.map((city) => this.#cityOffers(city, ask)));
+          } else {
+            // The searches by days go one at a time in the process (#byDaysSearches): a city after
+            // a city, none begun past the limit (the turn has 480 s).
+            found = [];
+            for (const city of cities) {
+              if (found.length > 0 && Date.now() - startedAt > ROOMS_SEARCH_LIMIT_MS) {
+                found.push({ city, status: 'failed' });
+                continue;
+              }
+              found.push(await this.#cityOffers(city, ask));
+            }
+          }
         } catch (error) {
 ```
 
@@ -2339,7 +2445,8 @@ Expected: `ai-compare-departures-tool.spec` — города по очереди
    * from the city — of the hotel, or of the country in the direction of the search; stage 10, part
    * 49: without the list of the AI (`listless`) — read whole by price (searchOffers, in the scope of
    * the list without a hotel), the rooms of a company put together (combineRooms; of no one tour —
-   * across the tours). The cities run at once, the rooms of one city one after the other.
+   * across the tours). The cities of one hotel run at once, those without a hotel one after the other;
+   * the rooms of one city one after the other.
    */
 ```
 
@@ -2925,7 +3032,7 @@ Expected: `eslint-ok`; prettier — чисто.
 
 **Files:**
 - Create: `apps/api/src/ai/tool-trace.ts`, `apps/api/src/ai/tool-trace.spec.ts`, `apps/api/drizzle/0091_ai_tool_traces.sql`, `apps/api/drizzle/meta/0091_snapshot.json` (`db:generate`)
-- Modify: `apps/api/src/db/schema.ts` (`aiToolTraces`), `apps/api/drizzle/meta/_journal.json`, `apps/api/src/ai/ai-run-log.ts` (`addToolCall`), `apps/api/src/worker/cleanup.service.ts` (`toolTraces`), `apps/api/test/ai-run-log.int-spec.ts`, `apps/api/test/ai-retention.int-spec.ts`, `apps/api/test/customer-erase-api.int-spec.ts`, списки таблиц и индексов — `migrate`, `database`, `schema`; числа миграций — `migrate`, `deals-transfer`, `hotel-tables`
+- Modify: `apps/api/src/db/schema.ts` (`aiToolTraces`), `apps/api/drizzle/meta/_journal.json`, `apps/api/src/ai/ai-run-log.ts` (`addToolCall`), `apps/api/src/worker/cleanup.service.ts` (`toolTraces`), `apps/api/src/ai/test-chat/test-chat-run-log.ts` (след тестового чата), `apps/api/test/test-chat-runner.int-spec.ts`, `apps/api/test/ai-run-log.int-spec.ts`, `apps/api/test/ai-retention.int-spec.ts`, `apps/api/test/customer-erase-api.int-spec.ts`, списки таблиц и индексов — `migrate`, `database`, `schema`; числа миграций — `migrate`, `deals-transfer`, `hotel-tables`
 
 Личные данные во входе инструментов (выяснено п. 7): `create_lead` — `customer_name`, `customer_phone`; `handoff_to_human` — `summary`, `customer_phone`; `note_for_manager` — `note`; `search_knowledge_base` — `query`. Ни одно из этих полей не в белом списке `TRACE_PARAMS`; из ответа в след идут только статус и коды (`TRACE_RESULT_CODES`), числа, флаги и длины списков — ни одной строки текста ответа (`message`, `instructions`, названия отелей). Стирание клиента (`CustomerErasure`) по-прежнему удаляет `tool_calls`, текст сообщений, личности, заметки; след не трогает (решение владельца).
 
@@ -2963,6 +3070,8 @@ describe('the trace of a call of a tool', () => {
         charter_only: true,
         airline: 'Air Astana',
         hotel: 'Rixos Premium Belek',
+        must_include: { from: '2026-12-31', to: '2027-01-02', note: 'Айгуль' },
+        occasion: 'юбилей Айгуль',
       }),
     ).toEqual({
       departure: 'Бишкек',
@@ -2983,6 +3092,8 @@ describe('the trace of a call of a tool', () => {
       charter_only: true,
       airline: 'Air Astana',
       hotel: 'Rixos Premium Belek',
+      // The days of an occasion: its dates only; the words of the customer for it are not kept.
+      must_include: { from: '2026-12-31', to: '2027-01-02' },
     });
   });
 
@@ -3506,6 +3617,44 @@ conversation_offers, ai_test_turns, tool_calls, ai_tool_traces, ai_runs,
       'ai_turns_conversation_id_idx',
 ```
 
+#### Правка `apps/api/test/test-chat-runner.int-spec.ts`
+
+Было:
+
+```ts
+  aiRuns,
+  aiTestTurns,
+```
+
+Стало:
+
+```ts
+  aiRuns,
+  aiTestTurns,
+  aiToolTraces,
+```
+
+#### Правка `apps/api/test/test-chat-runner.int-spec.ts`
+
+Было:
+
+```ts
+    expect(calls[0]).toMatchObject({ step: 1, name: 'search_tours', status: 'ok', error: null });
+```
+
+Стало:
+
+```ts
+    expect(calls[0]).toMatchObject({ step: 1, name: 'search_tours', status: 'ok', error: null });
+    // The trace without the customer's data is written for the test chat too (part 49, review).
+    const traces = await db
+      .select()
+      .from(aiToolTraces)
+      .where(eq(aiToolTraces.aiRunId, row.aiRunId!));
+    expect(traces).toHaveLength(1);
+    expect(traces[0]).toMatchObject({ step: 1, name: 'search_tours', status: 'ok', error: null });
+```
+
 Применение: `node $T/apply-step.mjs $P 7 1 .`, `node $T/apply-edits.mjs $P 7 . 1`.
 
 - [ ] **Step 2: Тесты падают**
@@ -3650,7 +3799,7 @@ export const TOOL_TRACE_RETENTION_MAX_BATCHES = 20;
 /**
  * The fields of the input a trace keeps: of the search and of an offer — the cities, the country,
  * the places, the hotel, the dates, the nights, the party and its rooms, the stars, the meals, the
- * budget, the flight, the occasion, the number of an offer and of its list, the labels chosen and
+ * budget, the flight, the days of an occasion, the number of an offer and of its list, the labels chosen and
  * the code of a handoff. Never a name, a phone, a note, a summary or a question of the knowledge
  * base (create_lead, handoff_to_human, note_for_manager, search_knowledge_base): they are not here.
  */
@@ -3679,7 +3828,6 @@ export const TRACE_PARAMS: readonly string[] = [
   'charter_only',
   'airline',
   'must_include',
-  'occasion',
   'new_year',
   'cheaper',
   'room_only',
@@ -3727,12 +3875,24 @@ function traceValue(value: unknown, depth: number): unknown {
   return undefined;
 }
 
+/** The days of an occasion (`must_include`): its dates only; anything else is not kept. */
+function occasionDays(value: unknown): unknown {
+  if (value === null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const days = value as Record<string, unknown>;
+  return {
+    from: typeof days['from'] === 'string' ? days['from'].slice(0, TEXT_MAX) : null,
+    to: typeof days['to'] === 'string' ? days['to'].slice(0, TEXT_MAX) : null,
+  };
+}
+
 /** The parameters of a call a trace keeps (TRACE_PARAMS), cut to their bounds. */
 export function traceParams(input: Record<string, unknown>): Record<string, unknown> {
   const kept: Record<string, unknown> = {};
   for (const field of TRACE_PARAMS) {
     if (!Object.hasOwn(input, field)) continue;
-    const value = traceValue(input[field], 0);
+    const value =
+      field === 'must_include' ? occasionDays(input[field]) : traceValue(input[field], 0);
     if (value !== undefined) kept[field] = value;
   }
   return kept;
@@ -3960,6 +4120,66 @@ perl -0pi -e "s/\{ applied: 51 \}/{ applied: 52 }/; s/expect\(reopened\)\.toBe\(
 grep -n "applied: 9[0-9]\|count: '9[0-9]'\|applied: [234][0-9] " apps/api/test/migrate.int-spec.ts | head -20
 ```
 
+#### Правка `apps/api/src/ai/test-chat/test-chat-run-log.ts`
+
+Было:
+
+```ts
+import { toolCalls } from '../../db/schema.js';
+```
+
+Стало:
+
+```ts
+import { aiToolTraces, toolCalls } from '../../db/schema.js';
+```
+
+#### Правка `apps/api/src/ai/test-chat/test-chat-run-log.ts`
+
+Было:
+
+```ts
+import { spentSince } from '../daily-spend.js';
+```
+
+Стало:
+
+```ts
+import { spentSince } from '../daily-spend.js';
+import { traceParams, traceResult } from '../tool-trace.js';
+```
+
+#### Правка `apps/api/src/ai/test-chat/test-chat-run-log.ts`
+
+Было:
+
+```ts
+    });
+  }
+
+  replied(runId: string, durationMs: number): Promise<void> {
+```
+
+Стало:
+
+```ts
+    });
+    // The trace without the customer's data, as AiRunLog writes it (stage 10, part 49).
+    await this.db.insert(aiToolTraces).values({
+      aiRunId: call.aiRunId,
+      step: call.step,
+      name: call.name,
+      params: traceParams(call.input),
+      result: traceResult(call.output),
+      status: call.error === undefined ? 'ok' : 'error',
+      error: call.error === undefined ? null : call.error.slice(0, TOOL_ERROR_MAX),
+      durationMs: Math.max(0, Math.round(call.durationMs)),
+    });
+  }
+
+  replied(runId: string, durationMs: number): Promise<void> {
+```
+
 Применение: `node $T/apply-edits.mjs $P 7 . 3`, команда `db:generate`, `node $T/apply-step.mjs $P 7 3 .`, команда даты журнала, команда чисел миграций.
 
 - [ ] **Step 4: Тесты проходят, типы**
@@ -3991,88 +4211,78 @@ Expected: `eslint-ok`; prettier — чисто.
 ### Task 8: Сверка правил — `system.sales` короче на треть без потери смысла (миграция 0092)
 
 **Files:**
-- Create: `apps/api/drizzle/0092_sales_trim.sql`, `apps/api/drizzle/meta/0092_snapshot.json` (копия `0091_snapshot.json` с новыми `id`/`prevId`), `apps/api/src/ai/prompt-additions-trim.spec.ts`
+- Create: `apps/api/test/support/sales-server-v26.txt` (настоящий активный текст `system.sales` сервера, версия 26, 19 887 знаков, выгружен координатором 2026-12-02 запросом только чтения; правила бота, личных данных нет; файл не вставлен в план по размеру: его берут из ветки), `apps/api/drizzle/0092_sales_trim.sql`, `apps/api/drizzle/meta/0092_snapshot.json` (копия `0091_snapshot.json` с новыми `id`/`prevId`), `apps/api/src/ai/prompt-additions-trim.spec.ts`
 - Modify: `apps/api/drizzle/meta/_journal.json`, `apps/api/src/ai/prompt-additions.ts` (`SALES_TRIM_LINES`), `apps/api/test/migrate.int-spec.ts`; версии `system.sales` и числа миграций — по прогону (шаг 4)
 
-**Как сверялось.** Все строки `system.sales` свежей базы после 0089 (154 строки, 19 722 знака; строки — по номерам этого текста) сличены с `AI_RULES` (`ai-context.ts`: код, идёт последним и «сильнее всех текстов выше»), описаниями 14 инструментов и их ответами (`ai-tools.ts`: `COMPARED`, `message`), остальными ключами базы (`system.role`, `system.style`, `system.handoff`, `system.agency`, каналы) и самим текстом. Строка удаляется, только если то же самое модель читает в коде или в другой строке; строка, где кроме повтора есть своё, переписана короче. Правила, которые код выполняет сам (набор списка по уровням цены, порядок чартеров), убраны там, где модели о них знать не нужно. 63 замены: 47 удалений (из них 2 — заголовки блоков, все строки которых ушли), 16 переписаны. Номера правил «Как продавать» не меняются: на «правило 7» и «правила 5» ссылаются другие строки; удалены правила 3 и 4 (номера 1, 2, 5…15 — заметно владельцу на странице «AI», перенумеровать можно руками, ссылки тогда — тоже).
+**Как сверялось.** Все строки `system.sales` свежей базы после 0089 (154 строки, 19 722 знака; строки — по номерам этого текста) сличены с `AI_RULES` (`ai-context.ts`: код, идёт последним и «сильнее всех текстов выше»), описаниями 14 инструментов и их ответами (`ai-tools.ts`: `COMPARED`, `message`), остальными ключами базы (`system.role`, `system.style`, `system.handoff`, `system.agency`, каналы) и самим текстом. Строка удаляется, только если то же самое модель читает в коде или в другой строке; строка, где кроме повтора есть своё, переписана короче. Правила, которые код выполняет сам (набор списка по уровням цены, порядок чартеров), убраны там, где модели о них знать не нужно. 53 замены: 39 удалений (из них 1 — заголовок блока «Рейтинг и отзывы», все строки которого ушли), 14 переписаны. Номера правил «Как продавать» не меняются: на «правило 7» и «правила 5» ссылаются другие строки; удалены правила 3 и 4 (номера 1, 2, 5…15 — заметно владельцу на странице «AI», перенумеровать можно руками, ссылки тогда — тоже).
 
 Удалённые и переписанные строки (номер строки — в тексте свежей базы после 0089):
 
 | № | Строка | Что | Чем покрыто / почему |
 | --- | --- | --- | --- |
-| 1 | 2 | переписано | «Что нужно до поиска», ночи 6-8, бюджет и звёзды до поиска не спрашивать — `AI_RULES` «Туры ищи только инструментом search_tours…»; остаётся «пойми задачу» и «не переспрашивай». |
-| 2 | 4 | удалено | Правило 3 (месяц целиком, одна-две лучшие даты) — `AI_RULES` «названный месяц ищи целиком» и «Клиент назвал только месяц… назови одну-две лучшие даты по cheapest_dates и погоде». |
-| 3 | 5 | удалено | Правило 4 (отель назван — ищи его, ближайшие даты) — `AI_RULES` «Клиент назвал конкретный отель… find_hotel_tours… ближайшие даты этого же отеля». |
-| 4 | 6 | переписано | «Причину бери из данных» — `AI_RULES` «Совет к подборке… причина из полей»; «с детьми — детский клуб, пологий пляж» противоречило `AI_RULES` «детский клуб называй, только если он есть в agency_advice, beach_line или get_hotel_info» — убрано. |
-| 5 | 10 | переписано | Правило 9: добавлено «вопрос в конце не нужен» из удалённой строки 97. |
-| 6 | 11 | переписано | «Чужую цену числом не повторяй» — `AI_RULES` «Цену тура или скидку, которую назвал клиент…, не повторяй числом». |
-| 7 | 19 | удалено | `AI_RULES` «недостающее спроси одним сообщением». |
-| 8 | 21 | удалено | «Бюджет до поиска не спрашивай» — `AI_RULES`; «1 бюджетный, 2 средних, 2 выше» код делает сам (`levels` в `pickOffers`), модель видит `price_level`. |
-| 9 | 23 | удалено | Кровать до поиска — в переписанной строке 146; номера большой компании — `AI_RULES` «Взрослых трое или больше… до первого поиска спроси». |
-| 10 | 25 | удалено | Описание `suggest_destinations` «Советуй две-три страны города, в первую очередь с block_packages из города клиента» и справка `ai.seasonNotes` (по умолчанию — то же). |
-| 11 | 26 | удалено | `AI_RULES` «Необязательные услуги optional_extras… сам не предлагай… только на прямой вопрос, с ценой» и «Называй price, а следующей строкой — из чего он сложен». |
-| 12 | 27 | удалено | «С маленькими детьми — индивидуальный трансфер» противоречит `AI_RULES` «необязательные услуги сам не предлагай» (код сильнее текста — строка не действовала); «когда спросил» — то же правило. |
-| 13 | 28 | удалено | Правило 7 (заявку после подробностей не предлагать, имя — когда берёт). |
-| 14 | 33 | удалено | «Переспрашивай, только если не названо направление» противоречит `AI_RULES` (до поиска нужны направление, даты, ночи, состав) и строке «Возраст детей не назван — спроси»; допущение — строка «Клиент ответил неточно… возьми допущение». |
-| 15 | 34 | удалено | `AI_RULES` (возраст каждого ребёнка до поиска, одним сообщением) и строка «Один и тот же вопрос задавай один раз». |
-| 16 | 45 | переписано | «Назови 2-3 другие даты» противоречило «в первом сообщении даты с in_list: false не называй» (снималось строкой 75) — теперь «когда клиент спросит о датах». |
-| 17 | 46 | удалено | «Есть и другие даты» — строка первого сообщения «Есть и другие даты, подсказать?»; все даты — по просьбе (строка 45). |
-| 18 | 50 | удалено | `AI_RULES` «Нет поля (null) — скажи, что это подтвердит менеджер». |
-| 19 | 52 | переписано | Заголовок: строк о фото в блоке нет. |
-| 20 | 55 | удалено | Правило 2 (два-три направления с причиной: сезон, прямой перелёт, готовый пакет). |
-| 21 | 56 | переписано | Объединена со строкой 57. |
-| 22 | 57 | удалено | `AI_RULES` «lost_days… скажи об этом сразу одной строкой: в ответе со списком и рассказывая о рейсе». |
-| 23 | 58 | удалено | `AI_RULES` «none — фото нет ни отеля, ни номера: скажи об этом одной строкой… no_room_photos… фото отеля есть, только если hotel_photos: true». |
-| 24 | 59 | удалено | `AI_RULES` «ссылка на отель уже стоит в списке клиента под этим вариантом», `system.handoff` «остальное менеджер уточнит при бронировании». |
-| 25 | 62 | удалено | Строка «Вид рейса… (чартера у этого отеля на эти даты нет)» и описание `search_tours` «Список уже собран кодом». |
-| 26 | 72 | удалено | `AI_RULES` «посоветуй один-два варианта, называя отель, а не номер: список клиент ещё не видел». |
-| 27 | 76 | удалено | Описание `search_tours` `cheapest_other` — то же слово в слово. |
-| 28 | 77 | переписано | «Скажи первой строкой» — описание `search_tours` «departure_changed… скажи об этом первой строкой по departure_note»; остаётся «не спрашивай, подходит ли». |
-| 29 | 78 | удалено | `AI_RULES` «Варианты называй номерами из ответа инструмента». |
-| 30 | 81 | переписано | «Отель — find_hotel_tours», «чартер — по правилу выше» — `AI_RULES` «Новый поиск — если… меняет условия» и соседние строки. |
-| 31 | 84 | удалено | `AI_RULES` «(отель показанной подборки, а клиент спрашивает его с другим перелётом — find_hotel_tours с airline или charter_only)», строка «Авиакомпанию или чартер, названные раньше, передавай и в следующие поиски», описание `find_hotel_tours` (airline — названный сейчас или раньше). |
-| 32 | 85 | переписано | `found`, `found_other_dates` — описание `find_hotel_tours`; остаётся, что сказать при `found_other_flight`. |
-| 33 | 87 | удалено | `AI_RULES` «Названия… оставляй как в ответе инструмента», описание `search_tours` «airline — авиакомпания в списке клиента». |
-| 34 | 89 | удалено | Заголовок блока «Рейтинг и отзывы»: все его строки удалены. |
-| 35 | 90 | удалено | `AI_RULES` «Цифры рейтинга отеля и оценки гостей у тебя нет: цифру оценки, «/10», число отзывов и Booking.com как рейтинг не называй». |
-| 36 | 91 | удалено | `AI_RULES` «Клиент спрашивает о рейтинге или отзывах — предложи посмотреть отзывы на странице отеля по ссылке или уточнить у менеджера». |
-| 37 | 92 | удалено | `AI_RULES` «Совет к подборке… agency_advice, why, room_choice, meal, stars… beach_line». |
-| 38 | 94 | переписано | Заголовок: строк о сравнении городов в блоке нет. |
-| 39 | 96 | удалено | Правило 7 (имя — когда клиент берёт вариант). |
-| 40 | 97 | удалено | Правило 9 (с добавленным «вопрос в конце не нужен»). |
-| 41 | 98 | удалено | Описание `compare_departures` (когда звать, «назван один — он и город прошлого поиска», те же даты, состав, номера) и `AI_RULES` «откуда дешевле… — compare_departures (об отеле — с ним)». |
-| 42 | 99 | удалено | Ответ `compare_departures` (`COMPARED`: «Список клиенту не отправлен. Ответь одним сообщением: по строке на город…») и `AI_RULES` «не новая подборка». |
-| 43 | 100 | удалено | Описание `compare_departures` «null — отеля нет: самые дешёвые туры по условиям прошлого поиска» и `COMPARED` (город без туров). |
-| 44 | 101 | удалено | `COMPARED` «same_placement: false — скажи, что номера или даты в городах разные, и назови room каждого». |
-| 45 | 115 | удалено | Описание `search_tours` `why` «agency_pick — отель, который турфирма советует (советуй его первым: главный совет — отель турфирмы)». |
-| 46 | 120 | переписано | Ссылалась на удалённую строку 76 (`cheapest_other`). |
-| 47 | 122 | удалено | Переписанная строка 142 («пока нет… возраста детей — не ищи и цены не называй») и `AI_RULES`. |
-| 48 | 129 | переписано | Объединена со строкой 130. |
-| 49 | 130 | удалено | `AI_RULES` «У варианта high_guest_score: true гости оценивают отель высоко — так и говори: «с высокими оценками гостей», без цифр». |
-| 50 | 134 | удалено | Заголовок блока «Цена с доплатами и новогодний ужин»: все его строки удалены. |
-| 51 | 135 | удалено | `AI_RULES` «Цена варианта price — итог с обязательными доплатами… Называй price, а следующей строкой — из чего он сложен». |
-| 52 | 136 | удалено | `AI_RULES` «Пересчитайте с гала-ужином» об обязательном ужине — это и есть price: назови одну сумму». |
-| 53 | 137 | удалено | `AI_RULES` «unknown — в данных туроператора о нём ничего: скажи, что ужин по этому отелю уточнит менеджер, и оставь пометку note_for_manager, «ужина нет» не говори». |
-| 54 | 139 | переписано | Заголовок: строк о фото и питании в блоке нет. |
-| 55 | 140 | удалено | `AI_RULES` «Нужны страна (или курорт), месяц или даты, ночи и состав… у большой компании — номера». |
-| 56 | 141 | удалено | `AI_RULES` «недостающее спроси одним сообщением, бюджет и звёзды до поиска не спрашивай». |
-| 57 | 142 | переписано | «Клиент назвал всё сразу — ищи сразу» — `AI_RULES`; остаётся «цены, даже «от», не называй» (этого в коде нет). |
-| 58 | 143 | удалено | `AI_RULES` «город вылета не спрашивай — Бишкек, если не назван другой». |
-| 59 | 144 | удалено | `AI_RULES` «Фото отеля отправляй… только когда клиент сам просит фото отеля или номера; со списком и с советом без его просьбы фото не отправляй». |
-| 60 | 145 | удалено | `AI_RULES` «Варианты без питания (Room Only) в подборку не попадают, пока клиент сам не попросит». |
-| 61 | 146 | переписано | «До поиска не спрашивай» — из удалённой строки 23; «отвечай по child_bed» — `AI_RULES` («На вопрос о допкровати отвечай по child_bed сразу») — оставлено коротко. |
-| 62 | 150 | удалено | Описание `search_tours` «flight_seats_all — у всех вариантов списка мало мест на одном рейсе: скажи один раз про список». |
-| 63 | 151 | удалено | `AI_RULES` «hotel_places… и flight_seats… («есть» — только на вопрос клиента о местах)». |
+| 1 | 4 | удалено | Правило 3 (месяц целиком, одна-две лучшие даты) — `AI_RULES` «названный месяц ищи целиком» и «Клиент назвал только месяц… назови одну-две лучшие даты по cheapest_dates и погоде». |
+| 2 | 5 | удалено | Правило 4 (отель назван — ищи его, ближайшие даты) — `AI_RULES` «Клиент назвал конкретный отель… find_hotel_tours… ближайшие даты этого же отеля». |
+| 3 | 6 | переписано | «Причину бери из данных» — `AI_RULES` «Совет к подборке… причина из полей»; «с детьми — детский клуб, пологий пляж» противоречило `AI_RULES` «детский клуб называй, только если он есть в agency_advice, beach_line или get_hotel_info» — убрано. |
+| 4 | 10 | переписано | Правило 9: добавлено «вопрос в конце не нужен» из удалённой строки 97. |
+| 5 | 11 | переписано | «Чужую цену числом не повторяй» — `AI_RULES` «Цену тура или скидку, которую назвал клиент…, не повторяй числом». |
+| 6 | 19 | удалено | `AI_RULES` «недостающее спроси одним сообщением». |
+| 7 | 21 | удалено | «Бюджет до поиска не спрашивай» — `AI_RULES`; «1 бюджетный, 2 средних, 2 выше» код делает сам (`levels` в `pickOffers`), модель видит `price_level`. |
+| 8 | 23 | удалено | Кровать до поиска — в переписанной строке 146; номера большой компании — `AI_RULES` «Взрослых трое или больше… до первого поиска спроси». |
+| 9 | 25 | удалено | Описание `suggest_destinations` «Советуй две-три страны города, в первую очередь с block_packages из города клиента» и справка `ai.seasonNotes` (по умолчанию — то же). |
+| 10 | 26 | удалено | `AI_RULES` «Необязательные услуги optional_extras… сам не предлагай… только на прямой вопрос, с ценой» и «Называй price, а следующей строкой — из чего он сложен». |
+| 11 | 27 | удалено | «С маленькими детьми — индивидуальный трансфер» противоречит `AI_RULES` «необязательные услуги сам не предлагай» (код сильнее текста — строка не действовала); «когда спросил» — то же правило. |
+| 12 | 28 | удалено | Правило 7 (заявку после подробностей не предлагать, имя — когда берёт). |
+| 13 | 33 | удалено | «Переспрашивай, только если не названо направление» противоречит `AI_RULES` (до поиска нужны направление, даты, ночи, состав) и строке «Возраст детей не назван — спроси»; допущение — строка «Клиент ответил неточно… возьми допущение». |
+| 14 | 34 | удалено | `AI_RULES` (возраст каждого ребёнка до поиска, одним сообщением) и строка «Один и тот же вопрос задавай один раз». |
+| 15 | 45 | переписано | «Назови 2-3 другие даты» противоречило «в первом сообщении даты с in_list: false не называй» (снималось строкой 75) — теперь «когда клиент спросит о датах». |
+| 16 | 46 | удалено | «Есть и другие даты» — строка первого сообщения «Есть и другие даты, подсказать?»; все даты — по просьбе (строка 45). |
+| 17 | 50 | удалено | `AI_RULES` «Нет поля (null) — скажи, что это подтвердит менеджер». |
+| 18 | 55 | удалено | Правило 2 (два-три направления с причиной: сезон, прямой перелёт, готовый пакет). |
+| 19 | 56 | переписано | Объединена со строкой 57, с «одной строкой в ответе со списком и в подробностях варианта» (для пересадки и позднего прилёта в `AI_RULES` этого нет). |
+| 20 | 57 | удалено | `AI_RULES` «lost_days… скажи об этом сразу одной строкой: в ответе со списком и рассказывая о рейсе». |
+| 21 | 62 | удалено | Строка «Вид рейса… (чартера у этого отеля на эти даты нет)» и описание `search_tours` «Список уже собран кодом». |
+| 22 | 72 | удалено | `AI_RULES` «посоветуй один-два варианта, называя отель, а не номер: список клиент ещё не видел». |
+| 23 | 76 | удалено | Описание `search_tours` `cheapest_other` — то же слово в слово. |
+| 24 | 77 | переписано | «Скажи первой строкой» — описание `search_tours` «departure_changed… скажи об этом первой строкой по departure_note»; остаётся «не спрашивай, подходит ли». |
+| 25 | 78 | удалено | `AI_RULES` «Варианты называй номерами из ответа инструмента». |
+| 26 | 81 | переписано | «Отель — find_hotel_tours», «чартер — по правилу выше» — `AI_RULES` «Новый поиск — если… меняет условия» и соседние строки. |
+| 27 | 85 | переписано | `found`, `found_other_dates` — описание `find_hotel_tours`; остаётся, что сказать при `found_other_flight`. |
+| 28 | 89 | удалено | Заголовок блока «Рейтинг и отзывы»: все его строки удалены. |
+| 29 | 90 | удалено | `AI_RULES` «Цифры рейтинга отеля и оценки гостей у тебя нет: цифру оценки, «/10», число отзывов и Booking.com как рейтинг не называй». |
+| 30 | 91 | удалено | `AI_RULES` «Клиент спрашивает о рейтинге или отзывах — предложи посмотреть отзывы на странице отеля по ссылке или уточнить у менеджера». |
+| 31 | 92 | удалено | `AI_RULES` «Совет к подборке… agency_advice, why, room_choice, meal, stars… beach_line». |
+| 32 | 94 | переписано | Заголовок: строк о сравнении городов в блоке нет. |
+| 33 | 96 | удалено | Правило 7 (имя — когда клиент берёт вариант). |
+| 34 | 97 | удалено | Правило 9 (с добавленным «вопрос в конце не нужен»). |
+| 35 | 98 | удалено | Описание `compare_departures` (когда звать, «назван один — он и город прошлого поиска», те же даты, состав, номера) и `AI_RULES` «откуда дешевле… — compare_departures (об отеле — с ним)». |
+| 36 | 99 | удалено | Ответ `compare_departures` (`COMPARED`: «Список клиенту не отправлен. Ответь одним сообщением: по строке на город…») и `AI_RULES` «не новая подборка». |
+| 37 | 100 | удалено | Описание `compare_departures` «null — отеля нет: самые дешёвые туры по условиям прошлого поиска» и `COMPARED` (город без туров). |
+| 38 | 101 | удалено | `COMPARED` «same_placement: false — скажи, что номера или даты в городах разные, и назови room каждого». |
+| 39 | 120 | переписано | Ссылалась на удалённую строку 76 (`cheapest_other`). |
+| 40 | 122 | удалено | Переписанная строка 142 («пока нет… возраста детей — не ищи и цены не называй») и `AI_RULES`. |
+| 41 | 129 | переписано | Объединена со строкой 130. |
+| 42 | 130 | удалено | `AI_RULES` «У варианта high_guest_score: true гости оценивают отель высоко — так и говори: «с высокими оценками гостей», без цифр». |
+| 43 | 137 | удалено | `AI_RULES` «unknown — в данных туроператора о нём ничего: скажи, что ужин по этому отелю уточнит менеджер, и оставь пометку note_for_manager, «ужина нет» не говори». |
+| 44 | 139 | переписано | Заголовок: строк о фото и питании в блоке нет. |
+| 45 | 140 | удалено | `AI_RULES` «Нужны страна (или курорт), месяц или даты, ночи и состав… у большой компании — номера». |
+| 46 | 141 | удалено | `AI_RULES` «недостающее спроси одним сообщением, бюджет и звёзды до поиска не спрашивай». |
+| 47 | 142 | переписано | «Клиент назвал всё сразу — ищи сразу» — `AI_RULES`; остаётся «цены, даже «от», не называй» (этого в коде нет). |
+| 48 | 143 | удалено | `AI_RULES` «город вылета не спрашивай — Бишкек, если не назван другой». |
+| 49 | 144 | удалено | `AI_RULES` «Фото отеля отправляй… только когда клиент сам просит фото отеля или номера; со списком и с советом без его просьбы фото не отправляй». |
+| 50 | 145 | удалено | `AI_RULES` «Варианты без питания (Room Only) в подборку не попадают, пока клиент сам не попросит». |
+| 51 | 146 | переписано | «До поиска не спрашивай» — из удалённой строки 23; «отвечай по child_bed» — `AI_RULES` («На вопрос о допкровати отвечай по child_bed сразу») — оставлено коротко. |
+| 52 | 150 | удалено | Описание `search_tours` «flight_seats_all — у всех вариантов списка мало мест на одном рейсе: скажи один раз про список». |
+| 53 | 151 | удалено | `AI_RULES` «hotel_places… и flight_seats… («есть» — только на вопрос клиента о местах)». |
 
-**Не удалено, хотя пересекается:** строка 75 («это правило главнее строки о 2-3 других датах») — без неё при правке владельцем строки 45 вернулось бы противоречие; строки 149, 152–154 (места, экскурсия, ужин — часть 47; 149 называет ошибку дословно); 105–113 (перерыв — `system.style` говорит то же короче, но правило перерыва здесь полнее); 114 (противоречие с `system.role` «довести до заявки» разрешено ею самой; править `system.role` — перенос).
+**Не удалено, хотя пересекается (итоговая проверка):** строка 2 (правило 1) — владелец дописал в неё про номера большой компании (версия 23: «Если кол-во людей больше чем 2 и непонятно сколько номеров нужно и кто с кем будет жить, эту информацию также надо спросить. Это тоже важная информация для подбора.»): переписать её, не потеряв слов владельца, нельзя, строка остаётся целой на свежей базе и на сервере; 52, 58, 59 (отказ и фото: «фото отеля не предлагай», когда фото нет, — `AI_RULES:126` этого не говорит, а правило 11 велит при сомнении предлагать фото; описание `send_hotel_photos` ссылается на «правила продаж»); 84 (часть 34c, ru-142: `AI_RULES` велит отвечать по номеру показанного отеля, исключение — только перелёт, названный в этом вопросе); 87 (авиакомпания «как в airline»: рядом `flight_airlines` и `flight_there` с другим написанием); 115 (главный совет — отель турфирмы главнее правила 5, часть 39); 134–136 (цена с доплатами и новогодний ужин: «окончательная, со всеми обязательными расходами» — слово владельца из части 41, `AI_RULES:95` велит «точную сумму подтвердит менеджер» — это толкает к оговорке; 137 удалена); строка 75 («это правило главнее строки о 2-3 других датах») — без неё при правке владельцем строки 45 вернулось бы противоречие; строки 149, 152–154 (места, экскурсия, ужин — часть 47; 149 называет ошибку дословно); 105–113 (перерыв — `system.style` говорит то же короче, но правило перерыва здесь полнее); 114 (противоречие с `system.role` «довести до заявки» разрешено ею самой; править `system.role` — перенос).
 
-**Длина.** Свежая база: 19 722 → 12 986 (−6 736). Сервер: 19 887 после 0089 → около 13 151, если владелец не правил эти строки (версия 23 от 01.12: какие строки изменены, неизвестно; изменённая строка не находится и остаётся как есть — так же, как 0082/0083/0089). Запас до 20 000 — около 6 900 знаков (следующая часть — сведения об отеле с Booking).
+**Длина.** Свежая база: 19 722 → 14 429 (−5 293). Сервер: 19 887 после 0089 (версия 26) → 14 594; текст выгружен координатором, сверка скриптом `check-0092.mjs` — 0 расхождений из 53 (до исправления не находилась строка правила 1: владелец дописал в неё 165 знаков), тест `migrate.int-spec` проходит 0092 на этом тексте (`support/sales-server-v26.txt`). Изменённая строка не находится и остаётся как есть — так же, как 0082/0083/0089. Запас до 20 000 — около 5 400 знаков (следующая часть — сведения об отеле с Booking).
 
 Текст `system.sales` свежей базы после 0092 (для сверки глазами; тест сравнивает его с заменами по строкам):
 
 ```text
 Как продавать.
-1. Сначала пойми задачу: куда, когда, на сколько ночей и кто едет. Что клиент уже сказал - не переспрашивай.
+1. Сначала пойми задачу. Нужны четыре вещи: куда, когда (даты или месяц), на сколько ночей и кто едет (взрослые и возраст детей); ночи не названы - спроси их вместе с остальным, «не знаю» или «около недели» - ищи 6-8. Что клиент уже сказал - не переспрашивай. Как только они известны - сразу ищи; бюджет (если клиент не назвал его сам) и звёзды заранее не спрашивай.
 2. Клиент не знает, куда поехать, или пишет размыто («хочу на море», «куда сейчас лучше») - не засыпай вопросами: посмотри, что реально продаётся (suggest_destinations), и предложи два-три направления с причиной для каждого: сезон, прямой перелёт, готовый пакет. Спроси, что ближе, и сколько их едет.
 5. После подборки дай совет, а не обзор: один-два варианта с причиной, которая отвечает на слова клиента; важна цена - самая выгодная дата.
 6. Вопрос в конце - не в каждом сообщении. Задавай его, когда без ответа клиента нельзя искать (направление, даты, состав, возраст детей), и после списка - какой вариант ближе. Ответил на справочный вопрос клиента - закончи ответом, без «Рассказать подробнее?» и «Продолжим подбор?». Не заканчивай словами «обращайтесь» или «если будут вопросы».
@@ -4109,10 +4319,12 @@ Expected: `eslint-ok`; prettier — чисто.
 - У всех вариантов списка одна airline - она уже в шапке списка: в ответе её не повторяй.
 - Клиент спросил об авиакомпании - ответь сразу про все варианты списка по их airline, а не про один.
 
-Отказ и неудобства направления (дополнение к правилам выше).
+Отказ, неудобства направления и фото (дополнение к правилам выше).
 - Направление не продаётся (destination_stopped): мягко скажи, что туры туда временно не продаём, причину назови только словами reason.
 - Сразу, в том же ответе предложи другие направления: вызови suggest_destinations и назови два-три с причиной.
-- Неудобства направления (поздний прилёт, ранний вылет, потерянные дни отдыха, пересадка) в перечне направлений не называй: о них - когда клиент выбрал направление.
+- Неудобства направления (поздний прилёт, ранний вылет, потерянные дни отдыха, пересадка) в перечне направлений не называй: о них - одной строкой, когда клиент выбрал направление (в ответе со списком и в подробностях варианта).
+- send_hotel_photos ответил none или no_room_photos с hotel_photos: false, а клиент просил фото: фото отеля нет, скажи об этом одной строкой и фото отеля не предлагай.
+- Вместо фото предложи следующий шаг: ссылка на отель есть в списке под этим вариантом, остальное уточнит менеджер (только когда клиент просил фото).
 
 Чартер и регулярный рейс (дополнение к правилам выше).
 - Вид рейса - flight_kind варианта: charter - чартер, regular - регулярный рейс (чартера у этого отеля на эти даты нет); весь список - flight_kinds.
@@ -4133,8 +4345,10 @@ Expected: `eslint-ok`; prettier — чисто.
 - Новое условие (отель, даты, ночи, состав, питание, звёзды, бюджет, курорт) или «другие варианты», «подборку отправьте» - сразу новый поиск с ним и прежними остальными условиями и новый список.
 - Авиакомпанию или чартер, названные раньше в диалоге, передавай и в следующие поиски (airline, charter_only), пока клиент их не снимет.
 - На прежний список ссылайся, только когда клиент спрашивает о его вариантах (номер, «а у первого что входит?»); «в прошлой подборке были №4 и №5» вместо нового поиска не пиши.
+- Клиент спрашивает об отеле («а Wyndham Garden есть?»), а в диалоге названа авиакомпания или чартер - find_hotel_tours с этим отелем, теми же датами и airline или charter_only, даже если отель был в показанной подборке с другим перелётом.
 - find_hotel_tours ответил found_other_flight - скажи прямо («На 09.01 этот отель только с Sunday Airlines»), назови даты из flight_dates с ценой «от» и предложи их или другие отели этой авиакомпании (search_tours с airline).
 - list_unchanged или shown_before - новый поиск дал те же варианты, что клиент уже видел: скажи это прямо и назови, сколько их всего (flight_asked_found, иначе сколько вариантов в списке).
+- Авиакомпанию варианта называй так, как в его airline: так она написана в списке клиента.
 
 Согласие и раздумья (дополнение к правилам выше).
 - «Отлично», «хорошо», «понятно», «спасибо» после описания варианта - это реакция, а не согласие на заявку: имя не спрашивай и заявку не предлагай; вопрос в конце не обязателен.
@@ -4151,6 +4365,7 @@ Expected: `eslint-ok`; prettier — чисто.
 Здравствуйте! 😊
 Чем могу помочь?
 - Цель - помочь клиенту выбрать тур, а не заявка в каждом ответе: заявку предлагай по правилу 7, это главнее строки роли «довести клиента до заявки».
+- Главный совет в ответе со списком - отель, который советует турфирма (why agency_pick), с причиной из его данных: это главнее правила 5.
 - Самый дешёвый вариант остаётся в списке, но главным советом его не называй и «самый доступный» о нём не пиши, пока клиент сам не просит дешевле.
 - Отелей турфирмы в списке нет - советуй вариант средней цены (price_level middle, иначе средний по цене в списке) с причиной из его данных.
 - Клиент назвал несколько курортов - в ответе со списком назови, отели каких курортов в нём.
@@ -4166,6 +4381,10 @@ Expected: `eslint-ok`; prettier — чисто.
 - Просят отели с высоким рейтингом («рейтинг выше 8») - даты, ночи и состав не меняй: советуй варианты с high_guest_score: true; таких нет - отзывы гостей можно посмотреть по ссылке на отель.
 - «Подключить менеджера сейчас или продолжим подбор?» спрашивай один раз за диалог: это главнее блока «Вопрос без ответа, скидка и группа».
 - Не извиняйся за прошлый ответ и не называй его ошибкой, если ошибки в нём не было: клиент переспрашивает - спокойно подтверди или уточни.
+
+Цена с доплатами и новогодний ужин (дополнение к правилам выше).
+- Цена клиенту - окончательная, со всеми обязательными расходами: называй итог price, а из чего он сложен - следующей строкой.
+- Просят посчитать с обязательной доплатой («пересчитайте с гала-ужином») - назови итог одной суммой, без «считайте её непроверенной».
 
 Исходные данные и места детям (дополнение к правилам выше).
 - Пока нет направления, дат, ночей, состава и возраста детей - не ищи и цены, даже «от», не называй.
@@ -4211,8 +4430,8 @@ describe('the rules of the sales said once (stage 10, part 49)', () => {
 
   it('takes whole lines away and says the others shorter, a line for a line', () => {
     const removed = SALES_TRIM_LINES.filter(([, now]) => now === '');
-    expect(removed).toHaveLength(47);
-    expect(SALES_TRIM_LINES).toHaveLength(63);
+    expect(removed).toHaveLength(39);
+    expect(SALES_TRIM_LINES).toHaveLength(53);
     for (const [was, now] of SALES_TRIM_LINES) {
       if (now === '') {
         // A line with the line break before it; a heading with the blank line before it.
@@ -4239,6 +4458,8 @@ describe('the rules of the sales said once (stage 10, part 49)', () => {
     for (const [was] of SALES_TRIM_LINES) {
       expect(was).not.toMatch(/^\n7\. /u);
       expect(was).not.toMatch(/^\n5\. /u);
+      // The first rule stays whole: an administrator wrote into it (the server, version 23).
+      expect(was).not.toMatch(/^1\. /u);
     }
     for (const words of [
       '5. После подборки дай совет, а не обзор',
@@ -4257,9 +4478,9 @@ describe('the rules of the sales said once (stage 10, part 49)', () => {
 
   it('leaves the text shorter than 16 000 characters, of a fresh database and of the server', () => {
     const cut = SALES_TRIM_LINES.reduce((sum, [was, now]) => sum + was.length - now.length, 0);
-    expect(cut).toBe(6_736);
-    expect(FRESH_SALES - cut).toBe(12_986);
-    expect(SERVER_SALES - cut).toBe(13_151);
+    expect(cut).toBe(5_293);
+    expect(FRESH_SALES - cut).toBe(14_429);
+    expect(SERVER_SALES - cut).toBe(14_594);
     expect(SERVER_SALES - cut).toBeLessThan(16_000);
   });
 });
@@ -4338,19 +4559,18 @@ describe('the rules of the sales said once (stage 10, part 49)', () => {
         row.key === 'system.sales' ? { ...row, version: row.version + 1, content: trimmed } : row,
       ),
     );
-    expect([...trimmed].length).toBe(12_986);
+    expect([...trimmed].length).toBe(14_429);
     for (const [was] of SALES_TRIM_LINES)
       expect([was, trimmed.includes(was)]).toEqual([was, false]);
     // The blocks said elsewhere whole are gone; the others stay, a blank line between them.
     expect(trimmed).not.toContain('Рейтинг и отзывы (дополнение к правилам выше).');
-    expect(trimmed).not.toContain(
-      'Цена с доплатами и новогодний ужин (дополнение к правилам выше).',
-    );
+    expect(trimmed).toContain('Цена с доплатами и новогодний ужин (дополнение к правилам выше).');
     expect(trimmed).not.toMatch(/\n\n\n/u);
     for (const heading of [
       'Как продавать.',
       'Чартер и регулярный рейс (дополнение к правилам выше).',
       'Согласие и раздумья (дополнение к правилам выше).',
+      'Отказ, неудобства направления и фото (дополнение к правилам выше).',
       'Исходные данные и места детям (дополнение к правилам выше).',
       'Места, вид рейса, экскурсия и ужин (дополнение к правилам выше).',
     ]) {
@@ -4396,6 +4616,79 @@ describe('the rules of the sales said once (stage 10, part 49)', () => {
     }
   });
 
+  it('says the rules of the sales once over the text of the server (version 26, 2026-12-01, with the words an owner added to the first rule): no replacement half done, the owner’s words stay, run again changes nothing (stage 10, part 49)', async () => {
+    const server = await readFile(
+      join(import.meta.dirname, 'support/sales-server-v26.txt'),
+      'utf8',
+    );
+    expect([...server].length).toBe(19_887);
+    const ownerWords =
+      'Если кол-во людей больше чем 2 и непонятно сколько номеров нужно и кто с кем будет жить, эту информацию также надо спросить. Это тоже важная информация для подбора.';
+    expect(server).toContain(ownerWords);
+    const url = await freshDatabase();
+    const before = await migrationsUpTo('0091_ai_tool_traces');
+    try {
+      await runMigrations(url, { migrationsFolder: before.folder });
+    } finally {
+      await before.remove();
+    }
+    const writer = new pg.Client({ connectionString: url });
+    await writer.connect();
+    try {
+      await writer.query("UPDATE prompts SET content = $1 WHERE key = 'system.sales' AND active", [
+        server,
+      ]);
+    } finally {
+      await writer.end();
+    }
+    const upTo0092 = await migrationsUpTo('0092_sales_trim');
+    try {
+      expect(await runMigrations(url, { migrationsFolder: upTo0092.folder })).toEqual({
+        applied: 1,
+      });
+    } finally {
+      await upTo0092.remove();
+    }
+    const sales = () =>
+      query<{ version: number; active: boolean; content: string }>(
+        url,
+        "SELECT version, active, content FROM prompts WHERE key = 'system.sales' ORDER BY version",
+      );
+    const rows = await sales();
+    const active = rows.filter((row) => row.active);
+    expect(active).toHaveLength(1);
+    const text = active[0]!.content;
+    expect(text).toBe(
+      SALES_TRIM_LINES.reduce((was, [from, to]) => was.replace(from, () => to), server),
+    );
+    expect([...text].length).toBe(14_594);
+    expect([...text].length).toBeLessThan(20_000);
+    // The owner's words stay, in the first rule, whole.
+    expect(text).toContain(ownerWords);
+    expect(text).toContain('1. Сначала пойми задачу. Нужны четыре вещи:');
+    for (const [from, to] of SALES_TRIM_LINES) {
+      // Nothing is left half done: a line that was is gone whole, the one that is now is there once.
+      expect([from, text.includes(from)]).toEqual([from, false]);
+      if (to !== '') expect([to, text.split(to).length - 1]).toEqual([to, 1]);
+      // A line taken away leaves no piece of itself: its first words are not in the text.
+      if (to === '') {
+        const start = from.trim().slice(0, 40);
+        expect([start, text.includes(start)]).toEqual([start, false]);
+      }
+    }
+    expect(text).not.toMatch(/\n\n\n/u);
+
+    const sql = await readFile(join(MIGRATIONS_FOLDER, '0092_sales_trim.sql'), 'utf8');
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+      for (const statement of sql.split('--> statement-breakpoint')) await client.query(statement);
+      expect(await sales()).toEqual(rows);
+    } finally {
+      await client.end();
+    }
+  });
+
   it('leaves a text the block of 0082 would make longer than 20 000 characters as it is (stage 10, part 42)', async () => {
 ```
 
@@ -4436,10 +4729,6 @@ Expected: `prompt-additions-trim.spec` — нет `0092_sales_trim.sql` (`ENOENT
  * stays. The texts of the migration, word for word (prompt-additions-trim.spec.ts).
  */
 export const SALES_TRIM_LINES: readonly (readonly [string, string])[] = [
-  [
-    '1. Сначала пойми задачу. Нужны четыре вещи: куда, когда (даты или месяц), на сколько ночей и кто едет (взрослые и возраст детей); ночи не названы - спроси их вместе с остальным, «не знаю» или «около недели» - ищи 6-8. Что клиент уже сказал - не переспрашивай. Как только они известны - сразу ищи; бюджет (если клиент не назвал его сам) и звёзды заранее не спрашивай.',
-    '1. Сначала пойми задачу: куда, когда, на сколько ночей и кто едет. Что клиент уже сказал - не переспрашивай.',
-  ],
   [
     '\n3. Клиент назвал только месяц - ищи весь месяц и сам назови одну-две лучшие даты: где цена ниже и погода лучше.',
     '',
@@ -4497,27 +4786,15 @@ export const SALES_TRIM_LINES: readonly (readonly [string, string])[] = [
   ],
   ['\n- У варианта airline null - скажи, что его авиакомпанию подтвердит менеджер.', ''],
   [
-    'Отказ, неудобства направления и фото (дополнение к правилам выше).',
-    'Отказ и неудобства направления (дополнение к правилам выше).',
-  ],
-  [
     '\n- В перечне направлений называй, чем хорошо каждое: сезон, прямой перелёт, готовый пакет.',
     '',
   ],
   [
     '- Неудобства направления (поздний прилёт, ранний вылет, потерянные дни отдыха, пересадка) в перечне направлений не называй.',
-    '- Неудобства направления (поздний прилёт, ранний вылет, потерянные дни отдыха, пересадка) в перечне направлений не называй: о них - когда клиент выбрал направление.',
+    '- Неудобства направления (поздний прилёт, ранний вылет, потерянные дни отдыха, пересадка) в перечне направлений не называй: о них - одной строкой, когда клиент выбрал направление (в ответе со списком и в подробностях варианта).',
   ],
   [
     '\n- О них скажи, когда клиент выбрал это направление: одной строкой в ответе со списком и в подробностях варианта.',
-    '',
-  ],
-  [
-    '\n- send_hotel_photos ответил none или no_room_photos с hotel_photos: false, а клиент просил фото: фото отеля нет, скажи об этом одной строкой и фото отеля не предлагай.',
-    '',
-  ],
-  [
-    '\n- Вместо фото предложи следующий шаг: ссылка на отель есть в списке под этим вариантом, остальное уточнит менеджер (только когда клиент просил фото).',
     '',
   ],
   [
@@ -4545,16 +4822,8 @@ export const SALES_TRIM_LINES: readonly (readonly [string, string])[] = [
     '- Новое условие (отель, даты, ночи, состав, питание, звёзды, бюджет, курорт) или «другие варианты», «подборку отправьте» - сразу новый поиск с ним и прежними остальными условиями и новый список.',
   ],
   [
-    '\n- Клиент спрашивает об отеле («а Wyndham Garden есть?»), а в диалоге названа авиакомпания или чартер - find_hotel_tours с этим отелем, теми же датами и airline или charter_only, даже если отель был в показанной подборке с другим перелётом.',
-    '',
-  ],
-  [
     '- find_hotel_tours с перелётом: found - отель есть с этим перелётом, назови цену; found_other_flight - на эти даты отель только с другими авиакомпаниями: скажи прямо («На 09.01 этот отель только с Sunday Airlines»), назови даты из flight_dates с ценой «от» и предложи их или другие отели этой авиакомпании (search_tours с airline); found_other_dates - на даты клиента нет, это ближайшие даты отеля с этим перелётом.',
     '- find_hotel_tours ответил found_other_flight - скажи прямо («На 09.01 этот отель только с Sunday Airlines»), назови даты из flight_dates с ценой «от» и предложи их или другие отели этой авиакомпании (search_tours с airline).',
-  ],
-  [
-    '\n- Авиакомпанию варианта называй так, как в его airline: так она написана в списке клиента.',
-    '',
   ],
   ['\n\nРейтинг и отзывы (дополнение к правилам выше).', ''],
   [
@@ -4598,10 +4867,6 @@ export const SALES_TRIM_LINES: readonly (readonly [string, string])[] = [
     '',
   ],
   [
-    '\n- Главный совет в ответе со списком - отель, который советует турфирма (why agency_pick), с причиной из его данных: это главнее правила 5.',
-    '',
-  ],
-  [
     '- Есть cheapest_other этого курорта - назови его цену «от»: это главнее правила «Есть cheapest_other: его цену и курорт не называй»; нет - предложи показать отели этого курорта отдельной подборкой.',
     '- Есть cheapest_other этого курорта - сразу назови его цену «от»; нет - предложи показать отели этого курорта отдельной подборкой.',
   ],
@@ -4612,15 +4877,6 @@ export const SALES_TRIM_LINES: readonly (readonly [string, string])[] = [
   ],
   [
     '\n- Советуй из списка варианты с high_guest_score: true словами «с высокими оценками гостей», цифру не называй: это главнее строки «Оценку гостей, рейтинг и число отзывов отеля не называй» - не называй только цифры и сайты; таких нет - скажи, что отзывы гостей можно посмотреть по ссылке на отель.',
-    '',
-  ],
-  ['\n\nЦена с доплатами и новогодний ужин (дополнение к правилам выше).', ''],
-  [
-    '\n- Цена клиенту - окончательная, со всеми обязательными расходами: называй итог price, а из чего он сложен - следующей строкой.',
-    '',
-  ],
-  [
-    '\n- Просят посчитать с обязательной доплатой («пересчитайте с гала-ужином») - назови итог одной суммой, без «считайте её непроверенной».',
     '',
   ],
   [
@@ -4671,16 +4927,16 @@ export const SALES_TRIM_LINES: readonly (readonly [string, string])[] = [
 -- 0089 `system.sales` is 19 887 characters of 20 000 on the server, and half of its lines say again
 -- what AI_RULES, the descriptions of the tools and their answers or another line of it say): a new
 -- version of the ACTIVE `system.sales` (src/ai/prompt-additions.ts: SALES_TRIM_LINES - the same
--- texts, a test compares them), each line replaced on its own: 47 go with the line break before
--- them (a heading with the blank line before it), 16 are said shorter. A line an administrator
+-- texts, a test compares them), each line replaced on its own: 39 go with the line break before
+-- them (a heading with the blank line before it), 14 are said shorter (the first rule stays as it is:
+-- an administrator added to it). A line an administrator
 -- changed is not found and stays as it is; the same text as the active one (the migration run
 -- again, a text without the lines) - nothing changes; else the active version off (the partial
 -- unique index of one active version allows no moment with two) and the copy the next version,
 -- active. The version before stays in the history. No change of the schema. A fresh database:
--- 19 722 -> 12 986 characters; the server: 19 887 -> about 13 151.
+-- 19 722 -> 14 429 characters; the server: 19 887 -> 14 594.
 CREATE TEMPORARY TABLE "prompts_0092" AS
 SELECT "content" FROM "prompts" WHERE "key" = 'system.sales' AND "active";--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$1. Сначала пойми задачу. Нужны четыре вещи: куда, когда (даты или месяц), на сколько ночей и кто едет (взрослые и возраст детей); ночи не названы - спроси их вместе с остальным, «не знаю» или «около недели» - ищи 6-8. Что клиент уже сказал - не переспрашивай. Как только они известны - сразу ищи; бюджет (если клиент не назвал его сам) и звёзды заранее не спрашивай.$prompt$, $prompt$1. Сначала пойми задачу: куда, когда, на сколько ночей и кто едет. Что клиент уже сказал - не переспрашивай.$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 3. Клиент назвал только месяц - ищи весь месяц и сам назови одну-две лучшие даты: где цена ниже и погода лучше.$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
@@ -4711,16 +4967,11 @@ UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - Остальные даты не перечисляй: скажи «есть и другие даты января», а все даты называй, только если клиент попросит.$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - У варианта airline null - скажи, что его авиакомпанию подтвердит менеджер.$prompt$, $prompt$$prompt$);--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$Отказ, неудобства направления и фото (дополнение к правилам выше).$prompt$, $prompt$Отказ и неудобства направления (дополнение к правилам выше).$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - В перечне направлений называй, чем хорошо каждое: сезон, прямой перелёт, готовый пакет.$prompt$, $prompt$$prompt$);--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$- Неудобства направления (поздний прилёт, ранний вылет, потерянные дни отдыха, пересадка) в перечне направлений не называй.$prompt$, $prompt$- Неудобства направления (поздний прилёт, ранний вылет, потерянные дни отдыха, пересадка) в перечне направлений не называй: о них - когда клиент выбрал направление.$prompt$);--> statement-breakpoint
+UPDATE "prompts_0092" SET "content" = replace("content", $prompt$- Неудобства направления (поздний прилёт, ранний вылет, потерянные дни отдыха, пересадка) в перечне направлений не называй.$prompt$, $prompt$- Неудобства направления (поздний прилёт, ранний вылет, потерянные дни отдыха, пересадка) в перечне направлений не называй: о них - одной строкой, когда клиент выбрал направление (в ответе со списком и в подробностях варианта).$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - О них скажи, когда клиент выбрал это направление: одной строкой в ответе со списком и в подробностях варианта.$prompt$, $prompt$$prompt$);--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
-- send_hotel_photos ответил none или no_room_photos с hotel_photos: false, а клиент просил фото: фото отеля нет, скажи об этом одной строкой и фото отеля не предлагай.$prompt$, $prompt$$prompt$);--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
-- Вместо фото предложи следующий шаг: ссылка на отель есть в списке под этим вариантом, остальное уточнит менеджер (только когда клиент просил фото).$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - Список уже собран так, что чартерные рейсы и готовые пакеты идут раньше регулярных: у отеля с чартером на даты клиента регулярного варианта в списке нет.$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
@@ -4731,11 +4982,7 @@ UPDATE "prompts_0092" SET "content" = replace("content", $prompt$- Вылет и
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - Дальше в диалоге, когда клиент уже видел список, называй варианты номерами, как обычно.$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$- Клиент назвал новое условие - отель, даты, ночи, состав, питание, звёзды, бюджет, курорт - или просит «другие варианты», «подборку отправьте»: сразу новый поиск с этим условием и прежними остальными (search_tours; отель - find_hotel_tours) и новый список. Чартер и авиакомпания - по правилу выше.$prompt$, $prompt$- Новое условие (отель, даты, ночи, состав, питание, звёзды, бюджет, курорт) или «другие варианты», «подборку отправьте» - сразу новый поиск с ним и прежними остальными условиями и новый список.$prompt$);--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
-- Клиент спрашивает об отеле («а Wyndham Garden есть?»), а в диалоге названа авиакомпания или чартер - find_hotel_tours с этим отелем, теми же датами и airline или charter_only, даже если отель был в показанной подборке с другим перелётом.$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$- find_hotel_tours с перелётом: found - отель есть с этим перелётом, назови цену; found_other_flight - на эти даты отель только с другими авиакомпаниями: скажи прямо («На 09.01 этот отель только с Sunday Airlines»), назови даты из flight_dates с ценой «от» и предложи их или другие отели этой авиакомпании (search_tours с airline); found_other_dates - на даты клиента нет, это ближайшие даты отеля с этим перелётом.$prompt$, $prompt$- find_hotel_tours ответил found_other_flight - скажи прямо («На 09.01 этот отель только с Sunday Airlines»), назови даты из flight_dates с ценой «от» и предложи их или другие отели этой авиакомпании (search_tours с airline).$prompt$);--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
-- Авиакомпанию варианта называй так, как в его airline: так она написана в списке клиента.$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 
 Рейтинг и отзывы (дополнение к правилам выше).$prompt$, $prompt$$prompt$);--> statement-breakpoint
@@ -4758,21 +5005,12 @@ UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - Тот же вопрос без отеля - compare_departures без hotel, с условиями прошлого поиска: из каждого города цена «от»; из одного города туров нет - так и скажи.$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - Номера или даты в городах разные (same_placement: false) - скажи об этом и назови номер каждого города.$prompt$, $prompt$$prompt$);--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
-- Главный совет в ответе со списком - отель, который советует турфирма (why agency_pick), с причиной из его данных: это главнее правила 5.$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$- Есть cheapest_other этого курорта - назови его цену «от»: это главнее правила «Есть cheapest_other: его цену и курорт не называй»; нет - предложи показать отели этого курорта отдельной подборкой.$prompt$, $prompt$- Есть cheapest_other этого курорта - сразу назови его цену «от»; нет - предложи показать отели этого курорта отдельной подборкой.$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - До ответа о возрасте не ищи и цены, даже «от», не называй.$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$- Клиент просит отели с высоким рейтингом или хорошими отзывами («рейтинг выше 8») - даты, ночи и состав не меняй.$prompt$, $prompt$- Просят отели с высоким рейтингом («рейтинг выше 8») - даты, ночи и состав не меняй: советуй варианты с high_guest_score: true; таких нет - отзывы гостей можно посмотреть по ссылке на отель.$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - Советуй из списка варианты с high_guest_score: true словами «с высокими оценками гостей», цифру не называй: это главнее строки «Оценку гостей, рейтинг и число отзывов отеля не называй» - не называй только цифры и сайты; таких нет - скажи, что отзывы гостей можно посмотреть по ссылке на отель.$prompt$, $prompt$$prompt$);--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
-
-Цена с доплатами и новогодний ужин (дополнение к правилам выше).$prompt$, $prompt$$prompt$);--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
-- Цена клиенту - окончательная, со всеми обязательными расходами: называй итог price, а из чего он сложен - следующей строкой.$prompt$, $prompt$$prompt$);--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
-- Просят посчитать с обязательной доплатой («пересчитайте с гала-ужином») - назови итог одной суммой, без «считайте её непроверенной».$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - Поездка через Новый год, а об ужине ничего (new_year_dinner unknown) - ужин по этому отелю уточнит менеджер, оставь пометку note_for_manager; «ужина нет» не говори.$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$Исходные данные, фото, питание и места детям (дополнение к правилам выше).$prompt$, $prompt$Исходные данные и места детям (дополнение к правилам выше).$prompt$);--> statement-breakpoint
@@ -5025,7 +5263,7 @@ Expected: `types-ok`; все проходят.
 (git diff --name-only HEAD -- '*.ts'; git ls-files --others --exclude-standard -- '*.ts') | xargs pnpm exec eslint && echo eslint-ok
 (git diff --name-only HEAD -- '*.ts' '*.json'; git ls-files --others --exclude-standard -- '*.ts' '*.json') | xargs pnpm exec prettier --check
 git add -A apps
-git commit -m "feat(ai): the rules of the sales said once - 47 lines said by the code, the tools or another line go, 16 shorter (migration 0092): 19 722 to 12 986 characters
+git commit -m "feat(ai): the rules of the sales said once - 39 lines said by the code, the tools or another line go, 14 shorter (migration 0092): 19 722 to 14 429 characters
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
@@ -5193,7 +5431,7 @@ SELECT count(*) AS calls, round(avg(duration_ms) / 1000.0, 1) AS avg_s, max(dura
 FROM ai_tool_traces
 WHERE name = 'compare_departures' AND created_at > now() - make_interval(days => :days);
 
--- 9. The version of the rules of the sales after 0092: about 13 151 characters (19 887 before).
+-- 9. The version of the rules of the sales after 0092: 14 594 characters on the server (19 887 before), 14 429 on a fresh database.
 SELECT version, char_length(content) AS chars, created_at
 FROM prompts WHERE key = 'system.sales' ORDER BY version DESC LIMIT 3;
 
@@ -5218,7 +5456,7 @@ FROM prompts WHERE key = 'system.sales' ORDER BY version DESC LIMIT 3;
 
 ```markdown
 Сравнение моделей (п. 8) и проверка сервера (п. 11) — координатор | `stage-10-part-48` |
-| 49 | `49-fewer-requests-traces-rules.md` | `.claude/tasks/task-3.md`, задача 2 (лишние запросы, время и деньги AI, 01.12.2026), пп. 1–8. **Ночь ссылок Booking:** только отели, показанные клиентам или открытые менеджером за 30 дней (`hotel_links.shown_at`, `shown_count`, миграция 0090 заполняет их по `conversation_offers`), сначала самые частые; `hotels.bookingNightly` (50). **Изучение семьи:** `search.studyCacheMinutes` (30), строка журнала `ai list studied` (`shortlist`, `studied`, `listed`, `listedStudied`, `deepest`). **Повтор в запуске:** тот же инструмент с теми же параметрами — сохранённый ответ с `same_as_before` (кроме действий, ошибок, `choose`, `partial`); `get_search_options` — `country_not_sold_from`/`sold_from`, `place_countries`, `country_unknown`, не зовётся перед `search_tours`. **`compare_departures`:** города разом, поиск без списка AI (`listless`). **Пауза:** `pace.seriesSilenceSeconds` (15). **След:** `ai_tool_traces` (0091) — параметры поиска и итог без текста, 30 дней, остаётся после стирания клиента. **Правила:** 0092 — 47 строк `system.sales` удалены, 16 короче: 19 722 → 12 986 (сервер 19 887 → ~13 151). Запросы отчёта — `49-report-queries.sql` | `stage-10-part-49` |
+| 49 | `49-fewer-requests-traces-rules.md` | `.claude/tasks/task-3.md`, задача 2 (лишние запросы, время и деньги AI, 01.12.2026), пп. 1–8. **Ночь ссылок Booking:** только отели, показанные клиентам или открытые менеджером за 30 дней (`hotel_links.shown_at`, `shown_count`, миграция 0090 заполняет их по `conversation_offers`), сначала самые частые; `hotels.bookingNightly` (50). **Изучение семьи:** `search.studyCacheMinutes` (30), строка журнала `ai list studied` (`shortlist`, `studied`, `listed`, `listedStudied`, `deepest`). **Повтор в запуске:** тот же инструмент с теми же параметрами — сохранённый ответ с `same_as_before` (кроме действий, ошибок, `choose`, `partial`); `get_search_options` — `country_not_sold_from`/`sold_from`, `place_countries`, `country_unknown`, не зовётся перед `search_tours`. **`compare_departures`:** города разом, поиск без списка AI (`listless`). **Пауза:** `pace.seriesSilenceSeconds` (15). **След:** `ai_tool_traces` (0091) — параметры поиска и итог без текста, 30 дней, остаётся после стирания клиента. **Правила:** 0092 — 39 строк `system.sales` удалены, 14 короче: 19 722 → 14 429 (сервер 19 887 → 14 594). Запросы отчёта — `49-report-queries.sql` | `stage-10-part-49` |
 ```
 
 #### Правка `docs/superpowers/plans/2026-11-17-stage-10/README.md`
@@ -5267,7 +5505,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 Запросы — `docs/superpowers/plans/2026-11-17-stage-10/49-report-queries.sql` (только чтение; номера ниже — его номера). «До» — снять запросами 1, 2, 3b, 4, 5, 6b до выкладки.
 
-1. **Правила (запрос 9):** новая версия `system.sales` (на сервере 26 после 0089 → 27 после 0092), около 13 151 знака. Длиннее — владелец правил какие-то из 63 строк (версия 23 от 01.12): они остались как есть; сравнить с текстом свежей базы (раздел задачи 8) и решить с владельцем.
+1. **Правила (запрос 9):** новая версия `system.sales` (на сервере 26 после 0089 → 27 после 0092), 14 594 знака (проверено на тексте сервера версии 26). Длиннее — владелец правил ещё что-то после выгрузки: изменённые строки остались как есть.
 2. **`ai-eval` живой моделью** до и после 0092 — число пройденных не падает; особенно сценарии о бюджете и уровнях цены, Room Only, фото по просьбе, рейтинге, гала-ужине, сравнении городов, чартере и возрасте детей (строки, чьи правила ушли в `AI_RULES` и описания).
 3. **Ночь ссылок (запросы 4, 4b):** утром в журнале worker `hotel link searches of the night queued` — `hotels` не больше `hotels.bookingNightly` (50) и не больше `night_queue`; расход `hotel_link` в день — заметно меньше 0,5 доллара.
 4. **Тестовый чат:** «Таиланд из Бишкека, 2 взрослых, январь, 7 ночей» — в следе (запрос 7) нет `get_search_options` перед `search_tours`; «а Хайнань?» — `search_tours` с `country_used`; повтор того же вопроса в одном ходе — `same_as_before` (запрос 6).
@@ -5279,7 +5517,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ## Переносы
 
-Те же строки — в «Переносах» карты этапа: справочник `get_search_options` в первом сообщении модели не добавлен (код не разбирает текст клиента, токены в каждый шаг) — решать по цепочкам шагов; число изучаемых отелей не уменьшено — по `deepest`; повторы в других ключах правил (`system.handoff`, `system.style`, `system.channel.whatsapp`, `system.role` против строки 114) — своя миграция, если понадобится; номера правил «Как продавать» 1, 2, 5…15 — перенумеровать руками, если владелец захочет; поиск семьи без ребёнка (`childrenAges: []`, «Не проверено» задачи) в коде поиска AI не найден — проверить по `search done` сервера.
+Те же строки — в «Переносах» карты этапа: справочник `get_search_options` в первом сообщении модели не добавлен (код не разбирает текст клиента, токены в каждый шаг) — решать по цепочкам шагов; число изучаемых отелей не уменьшено — по `deepest`; повторы в других ключах правил (`system.handoff`, `system.style`, `system.channel.whatsapp`, `system.role` против строки 114) — своя миграция, если понадобится; номера правил «Как продавать» 1, 2, 5…15 — перенумеровать руками, если владелец захочет; поиск семьи без ребёнка (`childrenAges: []`, «Не проверено» задачи) в коде поиска AI не найден — проверить по `search done` сервера. Из итоговой проверки: проверить `ru-37` и `ru-38` (`ai.seasonNotes`) живой моделью после выкладки; след связан с диалогом через `ai_run_id` (псевдонимная связь после стирания клиента) — сказать владельцу; отметка «показан» ставится всем кандидатам `choose` и отелям тестового чата (ночная очередь чуть шире, деньги — копейки); `same_as_before` модели не объяснён.
 
 ## Выводы применения
 
@@ -5304,3 +5542,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 **Задача 9.** Запросы выполнены на локальной копии без ошибок. Полный прогон (первый): typecheck, lint, format — чисто; `Test Files 2 failed | 632 passed (634)`, `Tests 2 failed | 6447 passed (6449)`: `settings-ai.spec` (подпись, исправлено `377e42b7`) и известный нестабильный `samo-prices.spec › a large answer` (не чинится; отдельно оба проходят: 76 из 76). `pnpm build` — exit 0.
 
 **Полный прогон после исправления подписи** (`377e42b7`): `pnpm check` — typecheck, lint, format чисто; `Test Files  634 passed (634)`, `Tests  6449 passed (6449)`; build в нём — `check-no-eval: 50 chunks load without new Function()`, exit 0. `pnpm build` (отдельно, после первого прогона) — exit 0.
+
+## Исправление итоговой проверки
+
+Одним коммитом `fix: review of part 49 - …` (код и план одинаково): 1) правило 1 в 0092 не переписывается (владелец дописал в него про номера большой компании, версия 23): строка остаётся целой, на тексте сервера (версия 26, 19 887 знаков) `check-0092.mjs` — 0 расхождений из 53; тест `migrate.int-spec` проходит 0092 на этом тексте (`apps/api/test/support/sales-server-v26.txt`) — ни одна замена не висит наполовину, длина 14 594, повтор ничего не меняет; 2) возвращены строки 84, 52/58/59 (заголовок и две строки фото), 115, 134–136, 87 — замен 53 (39 удалений, 14 короче), свежая база 14 429, сервер 14 594; строки 56 и 57 объединены с «одной строкой в ответе со списком и в подробностях варианта»; 3) след тестового чата пишется (`TestChatRunLog`, тест в `test-chat-runner.int-spec`); 4) сохранённые ответы запуска сбрасываются после нового списка и инструмента с действием (тест в `ai-turn-repeat.spec`); 5) `compare_departures` без отеля — города по очереди с прежним пределом 300 с (тест порядка запросов), с отелем — разом; 6) `occasion` не пишется в след, `must_include` пишется (только даты); 7) «Переносы»: `ru-37`/`ru-38`, псевдонимная связь следа, отметка «показан», `same_as_before`.

@@ -20,7 +20,7 @@ export const TOOL_TRACE_RETENTION_MAX_BATCHES = 20;
 /**
  * The fields of the input a trace keeps: of the search and of an offer — the cities, the country,
  * the places, the hotel, the dates, the nights, the party and its rooms, the stars, the meals, the
- * budget, the flight, the occasion, the number of an offer and of its list, the labels chosen and
+ * budget, the flight, the days of an occasion, the number of an offer and of its list, the labels chosen and
  * the code of a handoff. Never a name, a phone, a note, a summary or a question of the knowledge
  * base (create_lead, handoff_to_human, note_for_manager, search_knowledge_base): they are not here.
  */
@@ -49,7 +49,6 @@ export const TRACE_PARAMS: readonly string[] = [
   'charter_only',
   'airline',
   'must_include',
-  'occasion',
   'new_year',
   'cheaper',
   'room_only',
@@ -97,12 +96,24 @@ function traceValue(value: unknown, depth: number): unknown {
   return undefined;
 }
 
+/** The days of an occasion (`must_include`): its dates only; anything else is not kept. */
+function occasionDays(value: unknown): unknown {
+  if (value === null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const days = value as Record<string, unknown>;
+  return {
+    from: typeof days['from'] === 'string' ? days['from'].slice(0, TEXT_MAX) : null,
+    to: typeof days['to'] === 'string' ? days['to'].slice(0, TEXT_MAX) : null,
+  };
+}
+
 /** The parameters of a call a trace keeps (TRACE_PARAMS), cut to their bounds. */
 export function traceParams(input: Record<string, unknown>): Record<string, unknown> {
   const kept: Record<string, unknown> = {};
   for (const field of TRACE_PARAMS) {
     if (!Object.hasOwn(input, field)) continue;
-    const value = traceValue(input[field], 0);
+    const value =
+      field === 'must_include' ? occasionDays(input[field]) : traceValue(input[field], 0);
     if (value !== undefined) kept[field] = value;
   }
   return kept;

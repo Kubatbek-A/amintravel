@@ -27,6 +27,8 @@ describe('the trace of a call of a tool', () => {
         charter_only: true,
         airline: 'Air Astana',
         hotel: 'Rixos Premium Belek',
+        must_include: { from: '2026-12-31', to: '2027-01-02', note: 'Айгуль' },
+        occasion: 'юбилей Айгуль',
       }),
     ).toEqual({
       departure: 'Бишкек',
@@ -47,6 +49,8 @@ describe('the trace of a call of a tool', () => {
       charter_only: true,
       airline: 'Air Astana',
       hotel: 'Rixos Premium Belek',
+      // The days of an occasion: its dates only; the words of the customer for it are not kept.
+      must_include: { from: '2026-12-31', to: '2027-01-02' },
     });
   });
 

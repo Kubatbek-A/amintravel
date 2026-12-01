@@ -2,16 +2,16 @@
 -- 0089 `system.sales` is 19 887 characters of 20 000 on the server, and half of its lines say again
 -- what AI_RULES, the descriptions of the tools and their answers or another line of it say): a new
 -- version of the ACTIVE `system.sales` (src/ai/prompt-additions.ts: SALES_TRIM_LINES - the same
--- texts, a test compares them), each line replaced on its own: 47 go with the line break before
--- them (a heading with the blank line before it), 16 are said shorter. A line an administrator
+-- texts, a test compares them), each line replaced on its own: 39 go with the line break before
+-- them (a heading with the blank line before it), 14 are said shorter (the first rule stays as it is:
+-- an administrator added to it). A line an administrator
 -- changed is not found and stays as it is; the same text as the active one (the migration run
 -- again, a text without the lines) - nothing changes; else the active version off (the partial
 -- unique index of one active version allows no moment with two) and the copy the next version,
 -- active. The version before stays in the history. No change of the schema. A fresh database:
--- 19 722 -> 12 986 characters; the server: 19 887 -> about 13 151.
+-- 19 722 -> 14 429 characters; the server: 19 887 -> 14 594.
 CREATE TEMPORARY TABLE "prompts_0092" AS
 SELECT "content" FROM "prompts" WHERE "key" = 'system.sales' AND "active";--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$1. Сначала пойми задачу. Нужны четыре вещи: куда, когда (даты или месяц), на сколько ночей и кто едет (взрослые и возраст детей); ночи не названы - спроси их вместе с остальным, «не знаю» или «около недели» - ищи 6-8. Что клиент уже сказал - не переспрашивай. Как только они известны - сразу ищи; бюджет (если клиент не назвал его сам) и звёзды заранее не спрашивай.$prompt$, $prompt$1. Сначала пойми задачу: куда, когда, на сколько ночей и кто едет. Что клиент уже сказал - не переспрашивай.$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 3. Клиент назвал только месяц - ищи весь месяц и сам назови одну-две лучшие даты: где цена ниже и погода лучше.$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
@@ -42,16 +42,11 @@ UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - Остальные даты не перечисляй: скажи «есть и другие даты января», а все даты называй, только если клиент попросит.$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - У варианта airline null - скажи, что его авиакомпанию подтвердит менеджер.$prompt$, $prompt$$prompt$);--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$Отказ, неудобства направления и фото (дополнение к правилам выше).$prompt$, $prompt$Отказ и неудобства направления (дополнение к правилам выше).$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - В перечне направлений называй, чем хорошо каждое: сезон, прямой перелёт, готовый пакет.$prompt$, $prompt$$prompt$);--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$- Неудобства направления (поздний прилёт, ранний вылет, потерянные дни отдыха, пересадка) в перечне направлений не называй.$prompt$, $prompt$- Неудобства направления (поздний прилёт, ранний вылет, потерянные дни отдыха, пересадка) в перечне направлений не называй: о них - когда клиент выбрал направление.$prompt$);--> statement-breakpoint
+UPDATE "prompts_0092" SET "content" = replace("content", $prompt$- Неудобства направления (поздний прилёт, ранний вылет, потерянные дни отдыха, пересадка) в перечне направлений не называй.$prompt$, $prompt$- Неудобства направления (поздний прилёт, ранний вылет, потерянные дни отдыха, пересадка) в перечне направлений не называй: о них - одной строкой, когда клиент выбрал направление (в ответе со списком и в подробностях варианта).$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - О них скажи, когда клиент выбрал это направление: одной строкой в ответе со списком и в подробностях варианта.$prompt$, $prompt$$prompt$);--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
-- send_hotel_photos ответил none или no_room_photos с hotel_photos: false, а клиент просил фото: фото отеля нет, скажи об этом одной строкой и фото отеля не предлагай.$prompt$, $prompt$$prompt$);--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
-- Вместо фото предложи следующий шаг: ссылка на отель есть в списке под этим вариантом, остальное уточнит менеджер (только когда клиент просил фото).$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - Список уже собран так, что чартерные рейсы и готовые пакеты идут раньше регулярных: у отеля с чартером на даты клиента регулярного варианта в списке нет.$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
@@ -62,11 +57,7 @@ UPDATE "prompts_0092" SET "content" = replace("content", $prompt$- Вылет и
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - Дальше в диалоге, когда клиент уже видел список, называй варианты номерами, как обычно.$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$- Клиент назвал новое условие - отель, даты, ночи, состав, питание, звёзды, бюджет, курорт - или просит «другие варианты», «подборку отправьте»: сразу новый поиск с этим условием и прежними остальными (search_tours; отель - find_hotel_tours) и новый список. Чартер и авиакомпания - по правилу выше.$prompt$, $prompt$- Новое условие (отель, даты, ночи, состав, питание, звёзды, бюджет, курорт) или «другие варианты», «подборку отправьте» - сразу новый поиск с ним и прежними остальными условиями и новый список.$prompt$);--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
-- Клиент спрашивает об отеле («а Wyndham Garden есть?»), а в диалоге названа авиакомпания или чартер - find_hotel_tours с этим отелем, теми же датами и airline или charter_only, даже если отель был в показанной подборке с другим перелётом.$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$- find_hotel_tours с перелётом: found - отель есть с этим перелётом, назови цену; found_other_flight - на эти даты отель только с другими авиакомпаниями: скажи прямо («На 09.01 этот отель только с Sunday Airlines»), назови даты из flight_dates с ценой «от» и предложи их или другие отели этой авиакомпании (search_tours с airline); found_other_dates - на даты клиента нет, это ближайшие даты отеля с этим перелётом.$prompt$, $prompt$- find_hotel_tours ответил found_other_flight - скажи прямо («На 09.01 этот отель только с Sunday Airlines»), назови даты из flight_dates с ценой «от» и предложи их или другие отели этой авиакомпании (search_tours с airline).$prompt$);--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
-- Авиакомпанию варианта называй так, как в его airline: так она написана в списке клиента.$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 
 Рейтинг и отзывы (дополнение к правилам выше).$prompt$, $prompt$$prompt$);--> statement-breakpoint
@@ -89,21 +80,12 @@ UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - Тот же вопрос без отеля - compare_departures без hotel, с условиями прошлого поиска: из каждого города цена «от»; из одного города туров нет - так и скажи.$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - Номера или даты в городах разные (same_placement: false) - скажи об этом и назови номер каждого города.$prompt$, $prompt$$prompt$);--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
-- Главный совет в ответе со списком - отель, который советует турфирма (why agency_pick), с причиной из его данных: это главнее правила 5.$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$- Есть cheapest_other этого курорта - назови его цену «от»: это главнее правила «Есть cheapest_other: его цену и курорт не называй»; нет - предложи показать отели этого курорта отдельной подборкой.$prompt$, $prompt$- Есть cheapest_other этого курорта - сразу назови его цену «от»; нет - предложи показать отели этого курорта отдельной подборкой.$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - До ответа о возрасте не ищи и цены, даже «от», не называй.$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$- Клиент просит отели с высоким рейтингом или хорошими отзывами («рейтинг выше 8») - даты, ночи и состав не меняй.$prompt$, $prompt$- Просят отели с высоким рейтингом («рейтинг выше 8») - даты, ночи и состав не меняй: советуй варианты с high_guest_score: true; таких нет - отзывы гостей можно посмотреть по ссылке на отель.$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - Советуй из списка варианты с high_guest_score: true словами «с высокими оценками гостей», цифру не называй: это главнее строки «Оценку гостей, рейтинг и число отзывов отеля не называй» - не называй только цифры и сайты; таких нет - скажи, что отзывы гостей можно посмотреть по ссылке на отель.$prompt$, $prompt$$prompt$);--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
-
-Цена с доплатами и новогодний ужин (дополнение к правилам выше).$prompt$, $prompt$$prompt$);--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
-- Цена клиенту - окончательная, со всеми обязательными расходами: называй итог price, а из чего он сложен - следующей строкой.$prompt$, $prompt$$prompt$);--> statement-breakpoint
-UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
-- Просят посчитать с обязательной доплатой («пересчитайте с гала-ужином») - назови итог одной суммой, без «считайте её непроверенной».$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$
 - Поездка через Новый год, а об ужине ничего (new_year_dinner unknown) - ужин по этому отелю уточнит менеджер, оставь пометку note_for_manager; «ужина нет» не говори.$prompt$, $prompt$$prompt$);--> statement-breakpoint
 UPDATE "prompts_0092" SET "content" = replace("content", $prompt$Исходные данные, фото, питание и места детям (дополнение к правилам выше).$prompt$, $prompt$Исходные данные и места детям (дополнение к правилам выше).$prompt$);--> statement-breakpoint

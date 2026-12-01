@@ -2673,19 +2673,18 @@ describe('runMigrations', () => {
         row.key === 'system.sales' ? { ...row, version: row.version + 1, content: trimmed } : row,
       ),
     );
-    expect([...trimmed].length).toBe(12_986);
+    expect([...trimmed].length).toBe(14_429);
     for (const [was] of SALES_TRIM_LINES)
       expect([was, trimmed.includes(was)]).toEqual([was, false]);
     // The blocks said elsewhere whole are gone; the others stay, a blank line between them.
     expect(trimmed).not.toContain('Рейтинг и отзывы (дополнение к правилам выше).');
-    expect(trimmed).not.toContain(
-      'Цена с доплатами и новогодний ужин (дополнение к правилам выше).',
-    );
+    expect(trimmed).toContain('Цена с доплатами и новогодний ужин (дополнение к правилам выше).');
     expect(trimmed).not.toMatch(/\n\n\n/u);
     for (const heading of [
       'Как продавать.',
       'Чартер и регулярный рейс (дополнение к правилам выше).',
       'Согласие и раздумья (дополнение к правилам выше).',
+      'Отказ, неудобства направления и фото (дополнение к правилам выше).',
       'Исходные данные и места детям (дополнение к правилам выше).',
       'Места, вид рейса, экскурсия и ужин (дополнение к правилам выше).',
     ]) {
@@ -2726,6 +2725,79 @@ describe('runMigrations', () => {
       expect((await sales()).filter((row) => row.active)).toEqual([
         { version: 51, active: true, content: 'Свои правила продаж.\n- Своя строка.' },
       ]);
+    } finally {
+      await client.end();
+    }
+  });
+
+  it('says the rules of the sales once over the text of the server (version 26, 2026-12-01, with the words an owner added to the first rule): no replacement half done, the owner’s words stay, run again changes nothing (stage 10, part 49)', async () => {
+    const server = await readFile(
+      join(import.meta.dirname, 'support/sales-server-v26.txt'),
+      'utf8',
+    );
+    expect([...server].length).toBe(19_887);
+    const ownerWords =
+      'Если кол-во людей больше чем 2 и непонятно сколько номеров нужно и кто с кем будет жить, эту информацию также надо спросить. Это тоже важная информация для подбора.';
+    expect(server).toContain(ownerWords);
+    const url = await freshDatabase();
+    const before = await migrationsUpTo('0091_ai_tool_traces');
+    try {
+      await runMigrations(url, { migrationsFolder: before.folder });
+    } finally {
+      await before.remove();
+    }
+    const writer = new pg.Client({ connectionString: url });
+    await writer.connect();
+    try {
+      await writer.query("UPDATE prompts SET content = $1 WHERE key = 'system.sales' AND active", [
+        server,
+      ]);
+    } finally {
+      await writer.end();
+    }
+    const upTo0092 = await migrationsUpTo('0092_sales_trim');
+    try {
+      expect(await runMigrations(url, { migrationsFolder: upTo0092.folder })).toEqual({
+        applied: 1,
+      });
+    } finally {
+      await upTo0092.remove();
+    }
+    const sales = () =>
+      query<{ version: number; active: boolean; content: string }>(
+        url,
+        "SELECT version, active, content FROM prompts WHERE key = 'system.sales' ORDER BY version",
+      );
+    const rows = await sales();
+    const active = rows.filter((row) => row.active);
+    expect(active).toHaveLength(1);
+    const text = active[0]!.content;
+    expect(text).toBe(
+      SALES_TRIM_LINES.reduce((was, [from, to]) => was.replace(from, () => to), server),
+    );
+    expect([...text].length).toBe(14_594);
+    expect([...text].length).toBeLessThan(20_000);
+    // The owner's words stay, in the first rule, whole.
+    expect(text).toContain(ownerWords);
+    expect(text).toContain('1. Сначала пойми задачу. Нужны четыре вещи:');
+    for (const [from, to] of SALES_TRIM_LINES) {
+      // Nothing is left half done: a line that was is gone whole, the one that is now is there once.
+      expect([from, text.includes(from)]).toEqual([from, false]);
+      if (to !== '') expect([to, text.split(to).length - 1]).toEqual([to, 1]);
+      // A line taken away leaves no piece of itself: its first words are not in the text.
+      if (to === '') {
+        const start = from.trim().slice(0, 40);
+        expect([start, text.includes(start)]).toEqual([start, false]);
+      }
+    }
+    expect(text).not.toMatch(/\n\n\n/u);
+
+    const sql = await readFile(join(MIGRATIONS_FOLDER, '0092_sales_trim.sql'), 'utf8');
+    const client = new pg.Client({ connectionString: url });
+    await client.connect();
+    try {
+      for (const statement of sql.split('--> statement-breakpoint')) await client.query(statement);
+      expect(await sales()).toEqual(rows);
     } finally {
       await client.end();
     }

@@ -148,6 +148,59 @@ describe('a tool called again with the same arguments in a pass (stage 10, part 
     expect(reply.list).toEqual({ kind: 'variants', text: 'Список\n\nСписок', count: 2 });
   });
 
+  it('forgets the answers kept before a new list or a tool that does something (review of part 49)', async () => {
+    const model = new ScriptedModelClient([
+      // A list, another list that replaces it, the first search again: it is asked again.
+      modelCall('search_tours', { country: 'Турция' }),
+      modelCall('search_tours', { country: 'Египет' }),
+      modelCall('search_tours', { country: 'Турция' }),
+      // The details of an offer, a lead whose price changed, the details again: asked again.
+      modelCall('get_offer_details', { offer: '1' }),
+      modelCall('create_lead', { offer: '1' }),
+      modelCall('get_offer_details', { offer: '1' }),
+      modelText('Готово.'),
+    ]);
+    const called: string[] = [];
+    const tools = {
+      definitions: [],
+      call: (name: string, args: string) => {
+        called.push(name);
+        return Promise.resolve({
+          name,
+          input: JSON.parse(args) as Record<string, unknown>,
+          output: { status: 'ok' },
+          ...(name === 'search_tours'
+            ? { list: { kind: 'variants', text: 'Список', count: 1 } }
+            : {}),
+        });
+      },
+    } as unknown as AiTools;
+    const runs = {
+      start: () => Promise.resolve('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d15'),
+      spentSince: () => Promise.resolve(0),
+      addResponse: () => Promise.resolve(),
+      addToolCall: () => Promise.resolve(),
+      replied: () => Promise.resolve(),
+      fail: () => Promise.resolve(),
+    } as unknown as AiRunLog;
+    const context = { build: () => Promise.resolve(CONTEXT) } as unknown as AiContextBuilder;
+    const settings = { get: (key: string) => Promise.resolve(SETTINGS[key]) };
+    const logger: AiTurnLogger = { info: () => undefined, warn: () => undefined };
+    const turn = new AiTurn(model, context, tools, runs, settings as never, logger);
+
+    await turn.run(CONTEXT.conversationId, { turnId: 'turn' });
+
+    expect(called).toEqual([
+      'search_tours',
+      'search_tours',
+      'search_tours',
+      'get_offer_details',
+      'create_lead',
+      'get_offer_details',
+    ]);
+    expect(outputsOf(model).some((one) => one['same_as_before'] === true)).toBe(false);
+  });
+
   it('keys a call by the tool and its arguments in any order; never a tool that does something', () => {
     expect(repeatKey('search_tours', '{"a":1,"b":{"d":[1,2],"c":null}}')).toBe(
       repeatKey('search_tours', '{"b":{"c":null,"d":[1,2]},"a":1}'),

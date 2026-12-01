@@ -410,7 +410,7 @@ describe('the tool compare_departures (stage 10, part 35b)', () => {
   });
 
   it('compares the cheapest hotels of the search without a hotel: its country, direction and the agency’s stars, the price «от» of each city', async () => {
-    const { tools, searches, scopes } = world([
+    const { tools, searches, scopes, events } = world([
       {
         departure: 'Алматы',
         adults: 2,
@@ -450,6 +450,14 @@ describe('the tool compare_departures (stage 10, part 35b)', () => {
     ]);
 
     const result = await ask(tools, { hotel: null, country: 'Китай', direction: 'Санья бэй' });
+
+    // The searches by days go one at a time in the process: a city after a city (review of part 49).
+    expect(events).toEqual([
+      'search Алматы',
+      'offers search-1',
+      'search Бишкек',
+      'offers search-2',
+    ]);
 
     for (const { query, options } of searches) {
       expect(query).toMatchObject({ country: 'Китай', stars: [4, 5] });
