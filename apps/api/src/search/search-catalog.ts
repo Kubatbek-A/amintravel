@@ -20,7 +20,7 @@ import {
   supplierRoutes,
 } from '../db/schema.js';
 import type { SearchableSupplier } from '../suppliers/suppliers.service.js';
-import { namesPlaceStrictly, type ResortRegion } from './ai-scope.js';
+import { latinKey, namesPlaceStrictly, type ResortRegion } from './ai-scope.js';
 import type { FlightAsk } from './flight-filter.js';
 import type { DepartureCalendar } from './search-calendar.js';
 import { distinctNames } from './search-names.js';
@@ -73,6 +73,21 @@ export const looseName = (name: string): string => normalizeName(name).replaceAl
 /** The key of a resort of a supplier in the map of `SearchCatalog.resortRegions`. */
 export const resortKey = (supplierId: string, externalId: string): string =>
   `${supplierId}\n${externalId}`;
+
+/**
+ * The key of a name of a place in Latin (stage 10, part 42 — «Дубай Марина» three times
+ * `unknown_name` and a round of `get_search_options`): latinKey without spaces and marks, «Дубай
+ * Марина» and «Dubai Marina» — `dubaimarina`; shorter than 4 letters — none.
+ */
+const placeKey = (name: string): string | null => {
+  const key = latinKey(name).replace(/[^\p{L}\p{N}]+/gu, '');
+  return key.length >= 4 ? key : null;
+};
+/** The keys of a row's names in Latin (placeKey). */
+const rowKeys = (row: NamedRow): string[] =>
+  [row.name, row.latinName]
+    .map((name) => (name === null ? null : placeKey(name)))
+    .filter((key): key is string => key !== null);
 
 const isLooselyNamed = (row: NamedRow, name: string): boolean =>
   looseName(row.name) === name || (row.latinName !== null && looseName(row.latinName) === name);
@@ -556,7 +571,18 @@ export class SearchCatalog {
     set: (plan: SupplierPlan, ids: string[]) => void,
   ): SearchUnknown | undefined {
     const wanted = names.map(normalizeName);
-    const missing = names.filter((_, index) => !rows.some((row) => isNamed(row, wanted[index]!)));
+    // A resort no row names so, by its key in Latin (stage 10, part 42: placeKey): the rows of it.
+    const keys = names.map((name, at) =>
+      field === 'resorts' && !rows.some((row) => isNamed(row, wanted[at]!)) ? placeKey(name) : null,
+    );
+    const fits = (row: NamedRow, at: number): boolean => {
+      const key = keys[at];
+      return (
+        isNamed(row, wanted[at]!) ||
+        (key !== null && key !== undefined && rowKeys(row).includes(key))
+      );
+    };
+    const missing = names.filter((_, index) => !rows.some((row) => fits(row, index)));
     if (missing.length > 0) {
       return unknown(
         field,
@@ -568,7 +594,7 @@ export class SearchCatalog {
     for (const plan of plans) {
       const ids = rows
         .filter(
-          (row) => row.supplierId === plan.supplier.id && wanted.some((name) => isNamed(row, name)),
+          (row) => row.supplierId === plan.supplier.id && names.some((_, at) => fits(row, at)),
         )
         .map((row) => row.externalId);
       const unique = [...new Set(ids)].sort(compareIds);

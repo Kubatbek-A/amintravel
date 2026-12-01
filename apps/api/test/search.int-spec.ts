@@ -384,6 +384,22 @@ describe('SearchService', () => {
     expect(crystalFake.requests).toEqual([]);
   });
 
+  it('takes a resort written in other letters by its key in Latin (stage 10, part 42: «Дубай Марина»)', async () => {
+    // «Анталия»: the catalogs know «Анталья» and «Antalya» — no row has it as written.
+    await results({ resorts: ['Анталия'] });
+
+    expect(priceRequests(kompasFake)[0]!.params).toMatchObject({ TOWNS: '50' });
+    expect(priceRequests(crystalFake)[0]!.params).toMatchObject({ TOWNS: '500' });
+  });
+
+  it('answers a resort of no key in Latin of the catalog as unknown, as before', async () => {
+    expect(await search({ resorts: ['Белек'] })).toMatchObject({
+      kind: 'unknown',
+      field: 'resorts',
+      values: ['Белек'],
+    });
+  });
+
   it('leaves out a supplier that has none of the resorts asked for', async () => {
     const found = await results({ resorts: ['Kemer'] });
 
