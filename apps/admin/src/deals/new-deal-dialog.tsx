@@ -46,7 +46,7 @@ const chosenOf = (item: CustomerListItem, title: string): ChosenCustomer => ({
 });
 
 /** Finds a customer by a name, a number or Instagram; or adds a new one in the same window. */
-function CustomerPicker({ onChoose }: { onChoose: (customer: ChosenCustomer) => void }) {
+export function CustomerPicker({ onChoose }: { onChoose: (customer: ChosenCustomer) => void }) {
   const { t, common } = useDealsTranslation();
   const [typed, setTyped] = useState('');
   const [adding, setAdding] = useState(false);

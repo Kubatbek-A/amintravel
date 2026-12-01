@@ -13,6 +13,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatDateTime, formatDay } from '../format.js';
 import { bishkekDate } from '../search/search-form-values.js';
 import { type FetchMock, mockFetch } from '../test/fetch-mock.js';
+import { CUSTOMER, customerCard, withCustomer } from '../test/customers.js';
+import { AT, customer } from '../test/conversations.js';
 import { MANAGER, renderApp } from '../test/render-app.js';
 
 /*
@@ -868,6 +870,182 @@ describe('the «Поиск туров» section', () => {
     );
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Найти туры' })).toBeEnabled();
+    });
+  });
+
+  describe('«Создать заявку» in the window of a tour', () => {
+    const LEAD = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7aa1';
+    const details = {
+      ...LOTUS_KOMPAS,
+      supplierName: 'Kompas',
+      foundAt: SEARCHED_AT,
+      checkOut: null,
+      hotelNights: null,
+      tour: 'VN: Фукуок из Бишкека (BLOCK)',
+      programType: null,
+      placement: null,
+      specialOffer: null,
+      specialOfferUntil: null,
+      earlyBooking: false,
+      flight: null,
+      packageItems: [],
+      hotelAttributes: [],
+      roomNote: null,
+      mealNote: null,
+      specialOfferNote: null,
+      note: null,
+      cancelBefore: null,
+      cancelPenalty: null,
+      cancelPenaltyCurrency: null,
+      receivingParty: null,
+      hotelUrl: null,
+      tourUrl: null,
+      bookable: null,
+    };
+    const found = {
+      customer: customer(),
+      instagram: null,
+      source: null,
+      tags: [],
+      lastContactAt: AT,
+      openDeal: null,
+      archivedAt: null,
+      createdAt: AT,
+    };
+
+    function prepared(charged = false) {
+      const api = signedIn();
+      answers(api);
+      api.on('GET', `/offers/${LOTUS_KOMPAS.id}`, { status: 200, body: details });
+      api.on('POST', '/leads', { status: 201, body: { id: LEAD, dealId: LEAD } });
+      api.on('GET', '/customers', {
+        status: 200,
+        body: { customers: [found], nextBefore: null },
+      });
+      if (charged) {
+        api.on('POST', `/searches/${SEARCH_ID}/charges`, {
+          status: 200,
+          body: {
+            charges: {
+              [LOTUS_KOMPAS.id]: {
+                status: 'found',
+                complete: true,
+                total: 2109,
+                currency: 'USD',
+                required: [
+                  { name: 'GALA DINNER', date: '2026-12-31', amount: 200, currency: 'USD' },
+                ],
+                otherCurrency: [],
+              },
+            },
+          },
+        });
+      }
+      return api;
+    }
+    async function openWindow(user: ReturnType<typeof renderApp>['user']) {
+      await user.click(
+        summaryBlock().getByRole('button', { name: /^Открыть самый дешёвый тур Kompas/ }),
+      );
+      const dialog = within(await screen.findByRole('dialog', { name: 'Подробнее о туре' }));
+      await dialog.findByText('Вьетнам, из Бишкек');
+      return dialog;
+    }
+    const leadCalls = (api: FetchMock) => requests(api, 'POST /api/leads');
+
+    it('creates a lead by hand of the tour for a customer found in the window, and links it', async () => {
+      const api = prepared(true);
+      const { user } = renderApp('/search');
+      await searchVietnam(user);
+      const tour = await openWindow(user);
+      // The total with the required extra, as the window shows it.
+      expect(await tour.findByText('2 109 USD')).toBeInTheDocument();
+
+      await user.click(tour.getByRole('button', { name: 'Создать заявку' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Заявка по этому туру' }));
+      await user.type(dialog.getByRole('textbox', { name: /Клиент/ }), 'Айг');
+      await user.click(
+        within(await dialog.findByRole('list', { name: 'Найденные клиенты' })).getByText('Айгуль'),
+      );
+      await user.click(dialog.getByRole('button', { name: 'Создать заявку' }));
+
+      await waitFor(() => expect(leadCalls(api)).toHaveLength(1));
+      expect(leadCalls(api)[0]?.body).toEqual({
+        customerId: CUSTOMER,
+        hotel: 'Ttc Lotus',
+        resort: 'Фукуок',
+        checkIn: CHECK_IN,
+        nights: 7,
+        adults: 2,
+        amount: 2109,
+        currency: 'USD',
+        tour: 'Superior, BB, VN: Фукуок из Бишкека (BLOCK), Kompas',
+      });
+      expect(await dialog.findByRole('link', { name: 'Открыть заявку' })).toHaveAttribute(
+        'href',
+        `/leads/${LEAD}`,
+      );
+    });
+
+    it('says the extras are not known when the supplier did not tell, and takes the tour price', async () => {
+      const api = prepared();
+      api.on('GET', `/offers/${LOTUS_KOMPAS.id}/contents`, { status: 502, text: 'no' });
+      const { user } = renderApp('/search');
+      await searchVietnam(user);
+      const tour = await openWindow(user);
+      await user.click(tour.getByRole('button', { name: 'Создать заявку' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Заявка по этому туру' }));
+      await user.type(dialog.getByRole('textbox', { name: /Клиент/ }), 'Айг');
+      await user.click(
+        within(await dialog.findByRole('list', { name: 'Найденные клиенты' })).getByText('Айгуль'),
+      );
+      expect(await dialog.findByText(/доплаты не известны/)).toBeInTheDocument();
+      await user.click(dialog.getByRole('button', { name: 'Создать заявку' }));
+
+      await waitFor(() => expect(leadCalls(api)).toHaveLength(1));
+      expect(leadCalls(api)[0]?.body).toMatchObject({
+        amount: 1909,
+        currency: 'USD',
+        note: 'Обязательные доплаты не известны: в заявке цена самого тура.',
+      });
+    });
+
+    it('is for the customer of the page when it opens from their card: named, linked, taken off', async () => {
+      const api = prepared();
+      withCustomer(api, customerCard());
+      const { user } = renderApp(`/search?customer=${CUSTOMER}`);
+
+      const banner = await screen.findByRole('region', { name: 'Подбор для клиента' });
+      expect(within(banner).getByRole('link', { name: 'Айгуль' })).toHaveAttribute(
+        'href',
+        `/customers/${CUSTOMER}`,
+      );
+      await searchVietnam(user);
+      const tour = await openWindow(user);
+      await user.click(tour.getByRole('button', { name: 'Создать заявку' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Заявка по этому туру' }));
+      // No choosing: the customer is the page's.
+      expect(dialog.queryByRole('textbox', { name: /Клиент/ })).toBeNull();
+      expect(dialog.getByText('Айгуль')).toBeInTheDocument();
+      await user.click(dialog.getByRole('button', { name: 'Создать заявку' }));
+
+      await waitFor(() => expect(leadCalls(api)).toHaveLength(1));
+      expect(leadCalls(api)[0]?.body).toMatchObject({ customerId: CUSTOMER, hotel: 'Ttc Lotus' });
+    });
+
+    it('lets the page forget the customer: the window asks for one again', async () => {
+      const api = prepared();
+      withCustomer(api, customerCard());
+      const { user } = renderApp(`/search?customer=${CUSTOMER}`);
+      const banner = await screen.findByRole('region', { name: 'Подбор для клиента' });
+      await user.click(within(banner).getByRole('button', { name: 'Убрать клиента' }));
+      expect(screen.queryByRole('region', { name: 'Подбор для клиента' })).toBeNull();
+
+      await searchVietnam(user);
+      const tour = await openWindow(user);
+      await user.click(tour.getByRole('button', { name: 'Создать заявку' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Заявка по этому туру' }));
+      expect(dialog.getByRole('textbox', { name: /Клиент/ })).toBeInTheDocument();
     });
   });
 });

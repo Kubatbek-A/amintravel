@@ -14,8 +14,9 @@ import {
 import { deleteDealNote } from '../api/deals.js';
 import { crmTagsKey, customerCardKey, customerListsKey } from '../deals/deals-keys.js';
 
-export function useCustomer(id: string) {
+export function useCustomer(id: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: customerCardKey(id),
     queryFn: ({ signal }) => getCustomer(id, signal),
   });
