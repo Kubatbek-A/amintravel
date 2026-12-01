@@ -5,7 +5,7 @@ import { toOfferSummary } from '../search/search-store.js';
 import type { AiSearchResults } from '../search/search.service.js';
 import { formatKgs, formatMoney } from './ai-format.js';
 import type { AiLeadOutcome } from './ai-leads.js';
-import { AiTools } from './ai-tools.js';
+import { AiTools, ONLY_ROOM_ONLY, ROOMS_NOTHING_FLIGHT } from './ai-tools.js';
 import type { ShownOffer } from './conversation-offers.js';
 import { roomsOf } from './room-search.js';
 
@@ -97,6 +97,10 @@ interface More {
   listFlights?: NonNullable<ConstructorParameters<typeof AiTools>[13]>['listFlights'];
   /** The direction each search found (stage 10, part 3). */
   direction?: string;
+  /** Every search found nothing but the offers without a meal (stage 10, part 42). */
+  roomOnly?: boolean;
+  /** What each search has of the flights (stage 10, part 42: the airline asked of the rooms). */
+  flights?: AiSearchResults['flights'];
 }
 
 /**
@@ -106,6 +110,8 @@ interface More {
  */
 function world(failing?: number, lead?: AiLeadOutcome, more: More = {}) {
   const asked: SearchQuery[] = [];
+  // The options of each search (stage 10, part 42).
+  const options: unknown[] = [];
   const scopes: unknown[] = [];
   // The searches running at once, and the most of them (stage 10, part 18: one at a time).
   let running = 0;
@@ -139,12 +145,15 @@ function world(failing?: number, lead?: AiLeadOutcome, more: More = {}) {
       total: offers.length,
       offers: offers.map((offer) => toOfferSummary(offer)),
       ...(more.direction === undefined ? {} : { direction: more.direction }),
+      ...(more.roomOnly === true ? { onlyRoomOnly: true as const } : {}),
+      ...(more.flights === undefined ? {} : { flights: more.flights }),
     };
   };
   const tools = new AiTools(
     {
-      search: async (query) => {
+      search: async (query, asking) => {
         asked.push(query);
+        options.push(asking);
         running += 1;
         most = Math.max(most, running);
         await new Promise((done) => setTimeout(done, 1));
@@ -208,8 +217,91 @@ function world(failing?: number, lead?: AiLeadOutcome, more: More = {}) {
       ...(more.listFlights === undefined ? {} : { listFlights: more.listFlights }),
     },
   );
-  return { tools, asked, scopes, listed: () => listed, most: () => most };
+  return { tools, asked, options, scopes, listed: () => listed, most: () => most };
 }
+
+describe('search_tours of rooms with the flight asked, and without a meal (stage 10, part 42)', () => {
+  const ROOMS = [
+    { adults: 2, children_ages: [] },
+    { adults: 1, children_ages: [] },
+  ];
+
+  it('asks the search of every room for the airline named, and tells what was asked', async () => {
+    const { tools, options } = world(undefined, undefined, {
+      flights: { charterHotels: 0, asked: { name: 'Flydubai', hotels: 1 } },
+    });
+    const result = await tools.call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, rooms: ROOMS, airline: 'Flydubai' }),
+      context,
+    );
+
+    expect(options).toEqual([
+      expect.objectContaining({ airline: 'Flydubai' }),
+      expect.objectContaining({ airline: 'Flydubai' }),
+    ]);
+    expect(result.output).toMatchObject({
+      status: 'found',
+      flight_asked: 'Flydubai',
+      flight_asked_found: 1,
+    });
+  });
+
+  it('says so when no hotel has every room with the airline asked', async () => {
+    const { tools } = world(undefined, undefined, {
+      flights: { charterHotels: 0, asked: { name: 'Flydubai', hotels: 0 } },
+    });
+    const result = await tools.call(
+      'search_tours',
+      JSON.stringify({
+        ...SEARCH,
+        adults: 5,
+        rooms: [
+          { adults: 2, children_ages: [] },
+          { adults: 3, children_ages: [] },
+        ],
+        airline: 'Flydubai',
+      }),
+      context,
+    );
+
+    expect(result.output).toMatchObject({
+      status: 'nothing_found',
+      rooms_not_matched: true,
+      flight_asked: 'Flydubai',
+      message: ROOMS_NOTHING_FLIGHT,
+    });
+  });
+
+  it('tells nothing but the offers without a meal of the rooms, no list', async () => {
+    const { tools } = world(undefined, undefined, { roomOnly: true });
+    const result = await tools.call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, rooms: ROOMS }),
+      context,
+    );
+
+    expect(result.output).toEqual({ status: 'only_room_only', rooms: 2, message: ONLY_ROOM_ONLY });
+    expect(result.list).toBeUndefined();
+  });
+
+  it('tells nothing but the offers without a meal of one room, the price «от», no list', async () => {
+    const { tools } = world(undefined, undefined, { roomOnly: true });
+    const result = await tools.call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, adults: 2 }),
+      context,
+    );
+
+    expect(result.output).toEqual({
+      status: 'only_room_only',
+      found: 2,
+      price_from: formatMoney(900, 'USD'),
+      message: ONLY_ROOM_ONLY,
+    });
+    expect(result.list).toBeUndefined();
+  });
+});
 
 describe('search_tours of a company in several rooms (stage 10, part 13)', () => {
   it('searches each room, lists the hotels that have every room, the price the sum — the room of each in the answer and in the list', async () => {
