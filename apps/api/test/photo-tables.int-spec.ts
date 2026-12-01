@@ -2,7 +2,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { runMigrations } from '../src/db/migrate.js';
 import { createDatabase, dropDatabase } from './support/db-admin.js';
-import { reopenMigrationsFrom } from './support/migrations.js';
+import { reopenMigrationsFrom, salesBackTo, salesVersion } from './support/migrations.js';
 
 const TAG = '0032_photo_descriptions';
 
@@ -114,10 +114,12 @@ describe('the migration of the descriptions of photos', () => {
       [described],
     );
 
+    const sales = await salesVersion(client);
     const reopened = await reopenMigrationsFrom(client, TAG);
 
     expect(reopened).toBeGreaterThanOrEqual(1);
     expect(await runMigrations(url)).toEqual({ applied: reopened });
+    await salesBackTo(client, sales);
     for (const marked of [before, failed]) {
       expect(await extractOf(marked)).toEqual({
         extract_status: 'skipped',

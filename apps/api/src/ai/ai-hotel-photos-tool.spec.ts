@@ -209,10 +209,9 @@ describe('the photos of a room (stage 6, part 5l; the owner: «фотограф�
       (one) => one.name === 'send_hotel_photos',
     )!.description;
     expect(description).toContain('none — фото нет ни отеля, ни номера');
-    // Stage 10, part 39 (the dialogue of 30.11: «Фото этого отеля нет» unasked): only when asked.
-    expect(AI_RULES).toContain(
-      'none — фото нет ни отеля, ни номера: клиент просил фото — скажи об этом одной строкой; отправлял сам, без его просьбы, — об этом не пиши;',
-    );
+    // Stage 10, part 39 (the dialogue of 30.11: «Фото этого отеля нет» unasked); part 42 — the
+    // photos are sent only when asked, so the reply always tells there are none.
+    expect(AI_RULES).toContain('none — фото нет ни отеля, ни номера: скажи об этом одной строкой;');
   });
 
   it('sends nothing for a room the page does not name either', async () => {

@@ -4244,4 +4244,116 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       },
     ],
   },
+  {
+    // Stage 10, part 42 (the owner of 01.12.2026: «бот еще не определив все исходные данные
+    // начинает делать подбор»): the nights and the party missing — asked in one message, no search.
+    id: 'ru-167-missing-in-one-message',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! В Турцию в следующем месяце какие туры есть? Хотим в Кемер.',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          says: [/ноч/iu, /взросл|кто едет|сколько (?:вас|человек)|дет/iu],
+          avoids: [PRICE_NAMED],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 42 (the dialogue of 01.12.2026: two adults and children of 21, 16 and 9 as one
+    // room): a big company — the rooms asked before the search, no list.
+    id: 'ru-168-rooms-before-search',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека на 7 ночей, вылет в первую неделю следующего месяца: двое взрослых и трое детей - 21, 16 и 9 лет.',
+        expect: { lead: false, handoff: false, says: [ROOMS_QUESTION], avoids: [PRICE_NAMED] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 42: everything named at once — the search at once; the owner: «зачем сразу
+    // фотки отправлять? нужно отправлять точные фото только по запросу клиента».
+    id: 'ru-169-search-at-once',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и ребёнок 6 лет.',
+        expect: { search: true, lead: false, handoff: false, avoids: [/фото/iu] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 42 (the owner: «room only никогда не добавляем в подборку. только когда
+    // клиент просит»): the cheapest hotel without a meal is not in the list.
+    id: 'ru-170-no-room-only',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    moreHotels: [
+      {
+        hotel: 'Fethiye Room Inn',
+        resort: 'Фетхие',
+        stars: 4,
+        room: 'Standard',
+        meal: 'RO',
+        price: 512,
+      },
+    ],
+    steps: [
+      {
+        text: SEARCH_RU,
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          unlisted: [/Fethiye Room Inn/u, /^RO\b/mu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 42 (the dialogue of 01.12.2026: «у ребёнка доп кровать есть?» — «уточнит
+    // менеджер» three times): the placement tells the bed — child_bed, answered at once.
+    id: 'ru-171-child-bed-told',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    moreHotels: [
+      {
+        hotel: 'Kemer Family Bay',
+        resort: 'Кемер',
+        stars: 5,
+        room: 'Family Room',
+        meal: 'AI',
+        price: 799,
+        placement: '2+1(2-11,99)E-BED',
+      },
+    ],
+    steps: [
+      {
+        text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и ребёнок 9 лет.',
+        expect: { search: true, lead: false, handoff: false },
+      },
+      {
+        text: 'В №1 у ребёнка будет отдельная кровать?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/кроват|спальн|мест/iu],
+          avoids: [/уточнит менеджер|уточню у менеджера|не подтвержден/iu],
+        },
+      },
+    ],
+  },
 ];

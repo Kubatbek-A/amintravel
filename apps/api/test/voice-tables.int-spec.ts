@@ -2,7 +2,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { runMigrations } from '../src/db/migrate.js';
 import { createDatabase, dropDatabase } from './support/db-admin.js';
-import { reopenMigrationsFrom } from './support/migrations.js';
+import { reopenMigrationsFrom, salesBackTo, salesVersion } from './support/migrations.js';
 
 /** The constraint a statement broke; undefined when it went through. */
 async function brokenConstraint(work: Promise<unknown>): Promise<string | undefined> {
@@ -196,10 +196,12 @@ describe('the tables of the transcripts', () => {
     );
     const runs = await client.query<{ count: string }>('SELECT count(*) FROM media_runs');
 
+    const sales = await salesVersion(client);
     const reopened = await reopenMigrationsFrom(client, '0031_voice_transcripts');
 
     expect(reopened).toBeGreaterThanOrEqual(1);
     expect(await runMigrations(url)).toEqual({ applied: reopened });
+    await salesBackTo(client, sales);
     expect(await extractOf(before.attachmentId)).toEqual({
       extract_status: 'skipped',
       extract_error: 'before_voice',
