@@ -22,6 +22,12 @@ import { Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger } from 'nestjs-pino';
 import type { Search } from '../db/schema.js';
 import { HOTEL_PAGES_SUPPLIER, HotelMatches } from '../hotels/hotel-matches.js';
+import {
+  type BookingBeach,
+  beachLineOf,
+  bookingBeachOf,
+  type HotelFacts,
+} from '../hotels/hotel-facts.js';
 import { HotelLinks } from '../hotels/hotel-links.js';
 import { KompasPages } from '../hotels/kompas-pages.js';
 import { type PriorityHit, PriorityHotels } from '../priority-hotels/priority-hotels.js';
@@ -623,7 +629,8 @@ export class SearchService {
     @Inject(SEARCH_DEADLINE) private readonly deadlineMs: number | null,
     @Inject(HotelMatches) private readonly hotels: Pick<HotelMatches, 'canonicalMany'>,
     @Inject(KompasPages) private readonly pages: Pick<KompasPages, 'rememberPages'>,
-    @Inject(HotelLinks) private readonly links: Pick<HotelLinks, 'linksFor'>,
+    @Inject(HotelLinks)
+    private readonly links: Pick<HotelLinks, 'linksFor'> & Partial<Pick<HotelLinks, 'factsFor'>>,
     @Inject(PriorityHotels)
     private readonly priority: Pick<PriorityHotels, 'marksFor'> &
       Partial<Pick<PriorityHotels, 'hotelIdsFor'>>,
@@ -2360,6 +2367,18 @@ export class SearchService {
     });
     const keyOf = (offer: StoredOffer) =>
       offer.hotelKey ?? `${offer.supplierId}:${offer.hotelExternalId}`;
+    // The beach of the agency's hotels by Booking.com before the agency's line (stage 10, part 52;
+    // the owner: «Линия пляжа - тоже с Booking»): on the beach — the first line, else the second.
+    const agencyOffers = candidates.filter((offer) => marks.has(keyOf(offer)));
+    const booked: ReadonlyMap<string, HotelFacts> =
+      agencyOffers.length === 0
+        ? new Map()
+        : ((await this.links.factsFor?.(agencyOffers)) ?? new Map());
+    const beachOf = new Map<string, BookingBeach>();
+    for (const offer of agencyOffers) {
+      const beach = bookingBeachOf(booked.get(offer.id));
+      if (beach !== undefined) beachOf.set(keyOf(offer), beach);
+    }
     // Prices compare in som; an offer without a som price comes after those with one (as the
     // order of the search has it), unless none has one.
     const inSom = candidates.some((offer) => offer.priceKgs !== null);
@@ -2376,7 +2395,7 @@ export class SearchService {
       regular: isRegularOffer(offer.raw),
       agency: marks.get(keyOf(offer))?.mark ?? null,
       adultsFrom: marks.get(keyOf(offer))?.adultsOnlyFrom ?? null,
-      beachLine: marks.get(keyOf(offer))?.beachLine ?? null,
+      beachLine: beachLineOf(beachOf.get(keyOf(offer)), marks.get(keyOf(offer))?.beachLine),
       stored: offer,
     });
     const options: PickOptions = {

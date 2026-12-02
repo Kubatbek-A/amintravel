@@ -7,6 +7,8 @@ import { Secret } from '../src/config/secret.js';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
 import {
+  hotelFacts,
+  hotelLinks,
   offers,
   priorityHotels,
   searches,
@@ -978,6 +980,60 @@ describe('SearchService', () => {
       ]);
       const five = known.offers.find((offer) => offer.hotel === 'Kompas Five')!;
       expect(known.beachLines).toEqual({ [five.id]: 1 });
+
+      // Stage 10, part 52: Booking.com says Kompas Four is on the beach and Kompas Five is not —
+      // its word goes before the agency's line: Kompas Four takes the place.
+      const hotels = await db
+        .selectDistinct({
+          supplierId: offers.supplierId,
+          externalId: offers.hotelExternalId,
+          name: offers.hotelName,
+        })
+        .from(offers)
+        .where(inArray(offers.hotelName, ['Kompas Five', 'Kompas Four']));
+      const rows: string[] = [];
+      for (const hotel of hotels) {
+        const page = `https://www.booking.com/hotel/tr/${hotel.name.toLowerCase().replace(' ', '-')}.html`;
+        const [row] = await db
+          .insert(hotelLinks)
+          .values({
+            supplierId: hotel.supplierId,
+            externalId: hotel.externalId,
+            bookingStatus: 'found',
+            bookingUrl: page,
+          })
+          .onConflictDoUpdate({
+            target: [hotelLinks.supplierId, hotelLinks.externalId],
+            set: { bookingStatus: 'found', bookingUrl: page },
+          })
+          .returning({ id: hotelLinks.id });
+        rows.push(row!.id);
+        await db.insert(hotelFacts).values({
+          hotelLinkId: row!.id,
+          source: 'booking',
+          status: 'found',
+          pageUrl: page,
+          facts: {
+            beachfront: hotel.name === 'Kompas Four',
+            beach: hotel.name === 'Kompas Four' ? null : '450 m',
+            center: null,
+            airport: null,
+            nearby: [],
+            amenities: [],
+            rooms: [],
+            built: null,
+          },
+          seen: { results: [], evidence: [] },
+          readAt: new Date(),
+        });
+      }
+      const booked = await searchFrom(61);
+      expect(booked.offers.map((offer) => [offer.hotel, booked.picks?.[offer.id]])).toEqual([
+        ['Kompas Cheap', 'cheapest'],
+        ['Kompas Four', 'agency_pick'],
+      ]);
+      // The rows and their facts go: the later tests know nothing of Booking.com.
+      await db.delete(hotelLinks).where(inArray(hotelLinks.id, rows));
     } finally {
       await db
         .delete(priorityHotels)
