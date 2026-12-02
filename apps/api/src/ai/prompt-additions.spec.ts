@@ -219,6 +219,7 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // Stage 10, part 42: the data before the first search, the rooms, the photos, room only, child_bed, +728.
     // Stage 10, part 47: hotel_places and flight_seats for availability, flight_kind, excursions, +78.
     // Stage 10, part 47 (the review): «есть» only to a question of the places, +46.
+    // Stage 10, part 52: the beach of Booking.com before the agency's line, «линия» only of beachfront, +266.
     expect(now).toBeLessThanOrEqual(
       AI_RULES_BEFORE * 1.05 +
         242 +
@@ -239,7 +240,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
         1065 +
         728 +
         78 +
-        46,
+        46 +
+        266,
     );
   });
 

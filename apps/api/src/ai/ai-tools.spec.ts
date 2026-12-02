@@ -9,6 +9,7 @@ import {
   settingDefinition,
 } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
+import { NO_FACTS } from '../hotels/hotel-facts.js';
 import type { AiDirection, AiSearchResults } from '../search/search.service.js';
 import { AiTools } from './ai-tools.js';
 import type { ShownOffer } from './conversation-offers.js';
@@ -899,6 +900,59 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
       (definition) => definition.name === 'search_tours',
     )!.description;
     expect(description).toContain('beach_line — линия пляжа по справке турфирмы');
+  });
+
+  it('gives the beach of Booking.com before the agency’s line: on the beach — beachfront and «1-я линия», not — the distance, no line; the hotels of the list read ahead (stage 10, part 52)', async () => {
+    const front = { ...OFFER };
+    const advised = { ...OFFER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', price: 1_900 };
+    const found = {
+      ...resultsOf([front, advised]),
+      picks: { [front.id]: 'cheapest' as const, [advised.id]: 'agency_pick' as const },
+      beachLines: { [advised.id]: 1 },
+    };
+    const ahead: unknown[] = [];
+    const links = {
+      linkFor: unused,
+      linksFor: () => Promise.resolve(new Map()),
+      pendingSearches: () => Promise.resolve([]),
+      factsToRead: (offers: readonly { id: string }[]) =>
+        Promise.resolve(offers.map((offer) => ({ supplierId: 'kompas', externalId: offer.id }))),
+      factsFor: () =>
+        Promise.resolve(
+          new Map([
+            [front.id, { ...NO_FACTS, beachfront: true }],
+            [advised.id, { ...NO_FACTS, beach: '355 ft' }],
+          ]),
+        ),
+    };
+    const linkSearch = {
+      run: unused,
+      readFacts: (job: unknown, options: unknown) => {
+        ahead.push([job, options]);
+        return Promise.resolve({ outcome: 'found' });
+      },
+    };
+
+    const result = await toolsFinding(found, { links, linkSearch }).call(
+      'search_tours',
+      search,
+      context,
+    );
+
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(
+      offers.map((offer) => [offer['beachfront'], offer['beach_distance'], offer['beach_line']]),
+    ).toEqual([
+      [true, undefined, undefined],
+      [false, 'около 110 м', undefined],
+    ]);
+    expect(result.list!.text.match(/🏖/gu)).toHaveLength(1);
+    expect(result.list!.text).toContain('🏖 1-я линия');
+    await Promise.resolve();
+    expect(ahead).toEqual([
+      [{ supplierId: 'kompas', externalId: front.id }, { ahead: true }],
+      [{ supplierId: 'kompas', externalId: advised.id }, { ahead: true }],
+    ]);
   });
 
   it('tells the cheapest offer beside a list of the agency hotels only, without its hotel, and how to speak of it (stage 10, part 2)', async () => {
