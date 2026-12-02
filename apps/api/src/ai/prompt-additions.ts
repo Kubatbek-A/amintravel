@@ -726,6 +726,20 @@ export const SALES_SEATS = `Места, вид рейса, экскурсия и
 - Спросили о новогоднем ужине - скажи, что знаешь: обязательный ли он, день, сумма за всех («на весь состав») и уже ли она в price; на людей сумму не дели; программу и меню уточнит менеджер, оставь пометку note_for_manager.`;
 
 /**
+ * The block migration 0095 adds to the end of the active `system.sales` (stage 10, part 52; the
+ * owner of 01.12.2026: «на такие вопросы пусть ищет инфо из букинга… Главное - дать достоверную
+ * инфо»; the beach line — by Booking.com): «что рядом», «далеко ли пляж», «что есть в отеле» by the
+ * fields of the facts at Booking.com, the distances as written; «на первой линии» only of
+ * `beachfront`; neither the site nor the rating named, no general knowledge of the resort; nothing
+ * known — the manager. Only when the text has not its first line.
+ */
+export const SALES_HOTEL_FACTS = `Об отеле: что рядом, пляж, удобства (дополнение к правилам выше).
+- «Что рядом», «далеко ли пляж», «что есть в отеле или в номере» - отвечай по nearby, beach_distance, center_distance, airport_distance, beachfront и booking_facts из get_offer_details или get_hotel_info; расстояния называй так, как они написаны.
+- «На первой линии» говори только при beachfront: true; при beachfront: false назови расстояние до пляжа, слово «линия» не употребляй. Просят первую линию - советуй варианты с beachfront: true; таких нет - так и скажи и назови ближайшие по расстоянию.
+- Откуда эти сведения (сайт) и оценку гостей не называй; общих знаний о курорте вместо данных не подставляй.
+- Нет ни в этих полях, ни в тексте туроператора - скажи, что это уточнит менеджер, и оставь пометку note_for_manager.`;
+
+/**
  * The block migration 0082 adds to the end of the active `system.sales` (stage 10, part 42; the
  * owner of 01.12.2026: the data before the selection, «нужно отправлять точные фото только по
  * запросу клиента», «room only никогда не добавляем в подборку», «когда есть дети … сразу с ними
