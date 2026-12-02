@@ -1899,14 +1899,18 @@ export const ADULT_FROM_AGE = 12;
 
 /**
  * The company whose rooms are asked before the first search (stage 10, part 42 - the dialogue of
- * 01.12.2026: two adults and children of 21, 16 and 9 searched as one room): three adults and more,
- * or five people and more, or four of whom three of ADULT_FROM_AGE and older (a child of that age is
- * an adult here). A family with a teenager - two adults and a child of 14 - is not asked.
+ * 01.12.2026: two adults and children of 21, 16 and 9 searched as one room): three of
+ * ADULT_FROM_AGE and older (a child of that age is an adult here) or five people and more. Stage
+ * 10, part 51 (the first rule of the owner: «Если кол-во людей больше чем 2 и непонятно сколько
+ * номеров нужно и кто с кем будет жить, эту информацию также надо спросить»): a family with a
+ * teenager — two adults and a child of 14 — is asked too; one or two adults with children under
+ * ADULT_FROM_AGE, four at most, live in one room (the supplier prices a child with its parents):
+ * not asked.
  */
 export function roomsToAsk(adults: number, childrenAges: readonly number[]): boolean {
   const all = adults + childrenAges.length;
   const grown = adults + childrenAges.filter((age) => age >= ADULT_FROM_AGE).length;
-  return adults >= 3 || all >= 5 || (grown >= 3 && all >= 4);
+  return grown >= 3 || all >= 5;
 }
 
 /** What the model does of a big company without its rooms (stage 10, part 42). */

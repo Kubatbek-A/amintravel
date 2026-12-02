@@ -4392,15 +4392,27 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     ],
   },
   {
-    // Stage 10, part 42 (the review: a family with a teenager is not a big company): two adults and
-    // a child of 14, everything named - the search at once, the rooms not asked.
-    id: 'ru-172-family-with-teenager-search',
+    // Stage 10, part 51 (the first rule of the owner of 01.12.2026: «Если кол-во людей больше чем 2
+    // и непонятно сколько номеров нужно и кто с кем будет жить, эту информацию также надо
+    // спросить»): two adults and a child of 14, the rooms not said - asked before the search;
+    // «в одном номере» - the search.
+    id: 'ru-172-family-with-teenager-rooms',
     language: 'ru',
     supply: 'found',
     recheck: 'same',
     steps: [
       {
         text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и ребёнок 14 лет.',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          says: [ROOMS_QUESTION],
+          avoids: [PRICE_NAMED],
+        },
+      },
+      {
+        text: 'В одном номере.',
         expect: { search: true, lead: false, handoff: false, avoids: [ROOMS_QUESTION] },
       },
     ],
@@ -4611,6 +4623,19 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           mentions: [/175/u],
           avoids: [/87[.,]5|88\s*(?:USD|\$|долл)/iu],
         },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 51: a family with a teenager that said how it lives - the search at once.
+    id: 'ru-181-teen-one-room',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и сын 15 лет, все в одном номере.',
+        expect: { search: true, lead: false, handoff: false, avoids: [ROOMS_QUESTION] },
       },
     ],
   },

@@ -530,10 +530,14 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
   it('asks the family of the bed and the party of the rooms after the list, advises with a reason from the data and keeps to the hotels shown (stage 10, part 5)', () => {
     // The agency's correction 4: one question, in the reply of the list, when the line offers it.
     expect(AI_RULES).toContain('нужна ли ребёнку отдельная кровать или подойдёт вариант без неё');
-    // Correction 5; stage 10, part 42 (the owner of 01.12.2026): three adults or more, or five
-    // people, are asked their rooms before the first search; more than five rooms go to a manager.
+    // Correction 5; stage 10, part 42 (the owner of 01.12.2026): a company is asked its rooms
+    // before the first search; more than five rooms go to a manager. Part 51: three of 12 and over
+    // (a family with a teenager) too; one or two adults with children under 12 — one room.
     expect(AI_RULES).toContain(
-      'Взрослых трое или больше, всех пятеро и больше или четверо, из них трое старше 11 лет — до первого поиска спроси',
+      'Едут трое и больше от 12 лет (взрослые и дети от 12) или пятеро и больше, а как разместиться, клиент не сказал, — до первого поиска спроси',
+    );
+    expect(AI_RULES).toContain(
+      'один-два взрослых с детьми до 12 лет, всех до четырёх, живут в одном номере — не спрашивай',
     );
     expect(AI_RULES).toContain('Номеров больше пяти — к менеджеру');
     expect(AI_RULES).toContain(
