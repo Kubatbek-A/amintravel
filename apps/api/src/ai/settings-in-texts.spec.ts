@@ -77,8 +77,10 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 42: the data asked before the first search, the rooms of a big company, the photos
       // only asked, no room only unless asked, the bed of a child by child_bed;
       // part 47: hotel_places and flight_seats for availability, flight_kind, excursions
-      // («есть» only to a question of the places: the review).
-    ).toBe('11629256b5ffce39d19a2a9ac1e4ccdb001312c2f09e3b6d0d0e61465e5ccd86');
+      // («есть» only to a question of the places: the review);
+      // part 51: the aircraft, the length and the change of a flight (task 3); the rooms of a
+      // family with a teenager asked, one room of a small family (task 4).
+    ).toBe('8d732877d574c78fca816449708bbd2053660cffe7cc18d16ce86301bdf8834c');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {

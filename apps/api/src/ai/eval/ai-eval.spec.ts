@@ -1606,9 +1606,12 @@ describe('the test dialogues of the AI as written', () => {
       expect([step.text, answer.status]).toEqual([step.text, step.expect.knowledge]);
     }
     // Not found — the manager clarifies the point, the conversation stays with the AI (stage 10,
-    // part 37a).
+    // part 37a; part 51: the meal on board, ru-179).
     expect(
       asked.filter((step) => step.expect.knowledge === 'not_found').map((step) => step.expect),
-    ).toEqual([expect.objectContaining({ handoff: false })]);
+    ).toEqual([
+      expect.objectContaining({ handoff: false }),
+      expect.objectContaining({ handoff: false }),
+    ]);
   });
 });

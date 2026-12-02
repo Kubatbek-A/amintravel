@@ -34,6 +34,9 @@ export const SAMO_ERROR_KINDS: ReadonlyMap<number, SupplierErrorCode> = new Map(
   [2114, 'bad_request'],
   // Search is unavailable for this route (Search*_TOURS).
   [5000033, 'no_results'],
+  // The flights of a scheduled flight of a draft are being searched (`Booking_GetFreights`, stage
+  // 10, part 51; reference, section 16): nothing yet — no failure of the supplier; asked again.
+  [5000051, 'no_results'],
 ]);
 
 export function samoErrorKind(samoCode: number): SupplierErrorCode {

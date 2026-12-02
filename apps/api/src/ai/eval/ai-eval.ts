@@ -293,6 +293,8 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     world.contents,
     // The agency's list of hotels of a dialogue (stage 10, part 1).
     world,
+    // The final price: the list's total; the flights of a scheduled flight off the draft (part 51).
+    world.finalPrice,
   );
   const turn = new AiTurn(options.model, world, tools, runs, settings, QUIET);
 
