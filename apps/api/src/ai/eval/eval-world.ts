@@ -34,6 +34,7 @@ import {
 } from '../../knowledge/knowledge-search.js';
 import { searchWords } from '../../knowledge/knowledge-text.js';
 import type { Channel, Message } from '../../db/schema.js';
+import type { FinalPrice, OfferFinalPrice } from '../../search/final-price.js';
 import type { HotelDetails, HotelInfo } from '../../search/hotel-details.js';
 import type { HotelCandidate, HotelFinder } from '../../search/hotel-finder.js';
 import type { HotelVariantsOptions, HotelVariantsResult } from '../../search/hotel-variants.js';
@@ -239,6 +240,8 @@ export const EVAL_NEAREST_PRICE = 1_187;
 // extras to pay for; `nodinner` — the block tour whose supplier answers it has no extras.
 // Stage 10, part 47: `excursions` — the block tour, the excursion of Sea Breeze Resort its Old Town
 // Kemer, of the other hotels EVAL_CITY_TOUR.
+// Stage 10, part 51: `gdsdraft` — a scheduled flight the monitor tells nothing of (no flight there
+// or back), its flights read off the draft (evalDraftFlights, the world's `finalPrice`).
 export const EVAL_CONTENTS = [
   'block',
   'gds',
@@ -247,6 +250,7 @@ export const EVAL_CONTENTS = [
   'gala',
   'nodinner',
   'excursions',
+  'gdsdraft',
 ] as const;
 export type EvalContents = (typeof EVAL_CONTENTS)[number];
 
@@ -283,7 +287,7 @@ export function evalContents(
     from: string,
     to: string = from,
   ): PackageItem => ({ kind: what, name, dateFrom: from, dateTo: to, url: null, stopped: false });
-  const gds = kind === 'gds';
+  const gds = kind === 'gds' || kind === 'gdsdraft';
   const items: PackageItem[] = [
     line(
       'flight',
@@ -324,7 +328,8 @@ export function evalContents(
     date,
     number,
     airline: 'Eval Air',
-    aircraft: null,
+    // Stage 10, part 51: the aircraft of the flights, as the supplier writes it.
+    aircraft: 'AIRBUS A320',
     departure: from,
     arrival: to,
     arrivalDayShift: dayShift,
@@ -386,7 +391,15 @@ export function evalContents(
   const flightBack = [
     leg(back, 'EV 7312', point('Анталия', 'AYT', '21:25'), point('Бишкек', 'FRU', '00:40'), 1),
   ];
-  if (gds) return { status: 'found', items, there: null, back: flightBack, extras: null };
+  if (gds) {
+    return {
+      status: 'found',
+      items,
+      there: null,
+      back: kind === 'gdsdraft' ? null : flightBack,
+      extras: null,
+    };
+  }
   // Two flights there of the same day (stage 9, part 5b): the booking takes one of them.
   if (kind === 'choice') {
     return {
@@ -446,6 +459,45 @@ export function evalContents(
       dateTo: 'required' in extra ? `${offer.checkIn.slice(0, 4)}-12-31` : offer.checkIn,
       url: null,
     })),
+  };
+}
+
+/**
+ * The flights the booking finds for the draft of an offer of a dialogue of `gdsdraft` (stage 10,
+ * part 51): made up; as the booking tells them — no airline, aircraft or baggage.
+ */
+export function evalDraftFlights(
+  offer: Pick<StoredOffer, 'checkIn' | 'nights'>,
+): Pick<OfferContentsResponse, 'there' | 'back'> {
+  const point = (code: string, time: string): FlightPoint => ({
+    town: null,
+    airport: null,
+    code,
+    terminal: null,
+    time,
+  });
+  const leg = (date: string, number: string, from: FlightPoint, to: FlightPoint): FlightLeg => ({
+    date,
+    number,
+    airline: null,
+    aircraft: null,
+    departure: from,
+    arrival: to,
+    arrivalDayShift: 0,
+    seats: 'unknown',
+    baggageKg: null,
+    handBaggageKg: null,
+  });
+  return {
+    there: [leg(offer.checkIn, 'PC 761', point('FRU', '07:40'), point('AYT', '10:55'))],
+    back: [
+      leg(
+        addDays(offer.checkIn, offer.nights),
+        'PC 760',
+        point('AYT', '13:20'),
+        point('FRU', '21:55'),
+      ),
+    ],
   };
 }
 
@@ -1263,6 +1315,32 @@ export class EvalWorld {
       .map(([, country]) => country);
     return Promise.resolve([...new Set(countries)].sort());
   }
+
+  /**
+   * The final price of the test dialogues (OfferFinalPrice's `forOffer`, stage 10, part 51): the
+   * total of the list, as without a draft; a dialogue of `gdsdraft` — a scheduled flight, with its
+   * flights read off the draft when they are asked.
+   */
+  readonly finalPrice: Pick<OfferFinalPrice, 'forOffer'> = {
+    forOffer: (offer, charges, options) => {
+      const final: FinalPrice = {
+        total: charges.total,
+        currency: charges.currency,
+        source: 'sum',
+        reason: 'off',
+        listTotal: charges.total,
+      };
+      const stored = this.#offers.get(offer.id);
+      if (this.#active?.more.contents !== 'gdsdraft' || stored === undefined) {
+        return Promise.resolve(final);
+      }
+      return Promise.resolve({
+        ...final,
+        reason: 'gds',
+        ...(options?.flights === true ? { flights: evalDraftFlights(stored) } : {}),
+      });
+    },
+  };
 
   /**
    * What an offer is made of (OfferContents' `forOffer`, stage 9, part 5), as the dialogue whose

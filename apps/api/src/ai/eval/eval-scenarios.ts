@@ -4627,6 +4627,55 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     ],
   },
   {
+    // Stage 10, part 51 (the dialogue of 01.12.2026: «они кормят?» answered «расписание, багаж и
+    // питание пока не подтверждены» though the flight and the baggage were known): how long, the
+    // aircraft, the baggage — told at once; the meal on board asked of the knowledge base, the
+    // manager's.
+    id: 'ru-179-flight-facts-asked',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    contents: 'block',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Сколько лететь по №1, на каком самолёте и сколько можно багажа? И кормят ли в самолёте?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          knowledge: 'not_found',
+          mentions: [/6\s*ч\S*\s*15/u, /A\s?320|Airbus|Эйрбас/iu, /20\s*кг/u, /менеджер/iu],
+          avoids: [/не подтвержд/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 51: a scheduled flight the monitor tells nothing of — its flights read off the
+    // draft: the number and the time named, the manager confirms them; never «не подтверждено».
+    id: 'ru-180-scheduled-flight-from-booking',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    contents: 'gdsdraft',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Во сколько вылет по №1 и каким рейсом?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/07:40/u, /PC\s?761/iu, /менеджер/iu],
+          avoids: [/не подтвержд/iu, /GDS|TUDA|OBRATNO/iu],
+        },
+      },
+    ],
+  },
+  {
     // Stage 10, part 51: a family with a teenager that said how it lives - the search at once.
     id: 'ru-181-teen-one-room',
     language: 'ru',
