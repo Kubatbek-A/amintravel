@@ -6,8 +6,12 @@ import { toOfferContents } from '../search/offer-contents.js';
 import { readExtras, readFlights, readPackage } from '../suppliers/samo/samo-offer-contents.js';
 import {
   departureTimesForAi,
+  draftFlightNote,
+  flightOptionsForAi,
   flightsForAi,
+  flightsTold,
   hotelDatesForAi,
+  withDraftFlights,
   includesOfItems,
   PAID_EXTRAS_FOR_AI,
   packageItemsForAi,
@@ -107,8 +111,10 @@ describe('what an offer is made of, as the model reads it (stage 9, part 5)', ()
         date: '2026-12-21',
         flight: 'VSV 5229',
         airline: 'Sunday Airlines',
+        aircraft: null,
         departs: '02:00, Алматы, аэропорт ALA, терминал T2',
         arrives: '11:00, Пхукет, аэропорт HKT',
+        duration: '7 ч',
         baggage: 'багаж 23 кг, ручная кладь 5 кг',
       },
     ]);
@@ -131,6 +137,91 @@ describe('what an offer is made of, as the model reads it (stage 9, part 5)', ()
       flight: 'KC932',
       baggage: 'багаж 20 кг',
     });
+  });
+
+  it('tells the aircraft and how long each flight is, by the zones of its airports (stage 10, part 51)', () => {
+    const sharjah = contentsOf('kompas.regular-bishkek-sharjah');
+    expect(flightsForAi(sharjah.there)?.[0]).toMatchObject({
+      aircraft: 'Airbus-320',
+      duration: '4 ч 40 мин',
+    });
+    expect(flightsForAi(sharjah.back)?.[0]).toMatchObject({
+      aircraft: 'Airbus-320',
+      duration: '4 ч',
+    });
+    expect(flightsForAi(contentsOf('kompas.block-almaty-phuket').back)?.[0]).toMatchObject({
+      duration: '7 ч 40 мин',
+    });
+    // A name of the supplier in letters of both cases stays as it is.
+    expect(flightsForAi(contentsOf('crystalbay.almaty-phuquoc').there)?.[0]?.aircraft).toBe(
+      'Boeing 737-900 Max 9',
+    );
+  });
+
+  it('tells a change between the flights of a way, never between the flights of a day to choose from (stage 10, part 51)', () => {
+    const point = (code: string, time: string) => ({
+      town: null,
+      airport: null,
+      code,
+      terminal: null,
+      time,
+    });
+    const first = {
+      date: '2026-12-14',
+      number: 'FZ 1690',
+      airline: null,
+      aircraft: null,
+      departure: point('BSZ', '05:55'),
+      arrival: point('DXB', '08:55'),
+      arrivalDayShift: 0,
+      seats: 'unknown' as const,
+      baggageKg: null,
+      handBaggageKg: null,
+    };
+    const second = {
+      ...first,
+      number: 'FZ 1559',
+      departure: point('DXB', '10:40'),
+      arrival: point('MLE', '15:50'),
+    };
+
+    const way = flightsForAi([first, second]);
+    expect(way?.[0]).toMatchObject({
+      flight: 'FZ 1690',
+      duration: '5 ч',
+      connection: 'пересадка: аэропорт DXB, ожидание 1 ч 45 мин',
+    });
+    expect(way?.[1]).toMatchObject({ flight: 'FZ 1559', duration: '4 ч 10 мин' });
+    expect(way?.[1]).not.toHaveProperty('connection');
+    expect(flightOptionsForAi([first, second])?.some((one) => 'connection' in one)).toBe(false);
+    expect(flightOptionsForAi(null)).toBeNull();
+  });
+
+  it('takes a way the monitor told nothing of from the draft, and says so (stage 10, part 51)', () => {
+    const sharjah = contentsOf('kompas.regular-bishkek-sharjah');
+    const draft = { there: sharjah.back, back: sharjah.there };
+    const nothing = { there: null, back: null };
+
+    expect(flightsTold(sharjah)).toBe(true);
+    expect(flightsTold({ ...sharjah, there: null })).toBe(false);
+    expect(flightsTold({ ...sharjah, there: null, thereOptions: sharjah.there! })).toBe(true);
+
+    expect(withDraftFlights(sharjah, draft)).toEqual({
+      flights: { there: sharjah.there, back: sharjah.back },
+      note: null,
+    });
+    expect(withDraftFlights(nothing, undefined)).toEqual({ flights: nothing, note: null });
+    const both = withDraftFlights(nothing, draft);
+    expect(both.flights).toEqual(draft);
+    expect(both.note).toBe(draftFlightNote(true, true));
+    const there = withDraftFlights({ there: null, back: sharjah.back }, draft);
+    expect(there.flights).toEqual({ there: sharjah.back, back: sharjah.back });
+    expect(there.note).toMatch(/^Рейс туда — регулярного расписания на сейчас/u);
+
+    expect(draftFlightNote(true, true)).toBe(
+      'Рейсы туда и обратно — регулярного расписания на сейчас, по данным бронирования туроператора: назови номер и время, а окончательно рейс подтвердит менеджер; багаж такого рейса не указан — его уточнит менеджер.',
+    );
+    expect(draftFlightNote(false, true)).toMatch(/^Рейс обратно — /u);
   });
 
   it('takes the time of the flight there, else the times of the tour', () => {

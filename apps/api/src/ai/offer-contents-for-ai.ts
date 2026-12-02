@@ -1,5 +1,12 @@
-import type { FlightLeg, FlightPoint, PackageItem, PaidExtra } from '@amin/contracts';
+import type {
+  FlightLeg,
+  FlightPoint,
+  OfferContentsResponse,
+  PackageItem,
+  PaidExtra,
+} from '@amin/contracts';
 import { formatKgs, formatMoney, plain, supplierCase } from './ai-format.js';
+import { connectionMinutes, durationWords, flightMinutes } from './flight-duration.js';
 
 /*
  * What the model reads of what an offer is made of (stage 9, part 5): the lines of the package in
@@ -96,12 +103,18 @@ export interface FlightForAi {
   /** Its number, as the supplier writes it. */
   flight: string;
   airline: string | null;
+  /** The aircraft as the supplier names it («Airbus-320»; stage 10, part 51); null — not said. */
+  aircraft: string | null;
   /** «02:00, Алматы, аэропорт ALA, терминал T2». */
   departs: string;
   /** «03:25 следующего дня, Бишкек, аэропорт BSZ». */
   arrives: string;
+  /** In the air, by the zones of both airports («4 ч 40 мин»; part 51); null — not known. */
+  duration: string | null;
   /** «багаж 23 кг, ручная кладь 5 кг»; null — not said. */
   baggage: string | null;
+  /** Of a flight a way changes after (part 51): where, and how long it waits when known. */
+  connection?: string;
 }
 
 /** An end of a flight on one line: the time, the town, the airport with its code, the terminal. */
@@ -143,19 +156,96 @@ function baggageLine(leg: FlightLeg): string | null {
  * part 47).
  */
 export function flightForAi(leg: FlightLeg): FlightForAi {
+  const minutes = flightMinutes(leg);
   return {
     date: leg.date,
     flight: plain(leg.number.replace(/\*+$/u, ''), 20),
     airline: leg.airline === null ? null : supplierCase(plain(leg.airline, 60)),
+    aircraft: leg.aircraft === null ? null : supplierCase(plain(leg.aircraft, 40)),
     departs: pointLine(leg.departure),
     arrives: pointLine(leg.arrival, leg.arrivalDayShift),
+    duration: minutes === null ? null : durationWords(minutes),
     baggage: baggageLine(leg),
   };
 }
 
-/** The flights of a side for the model; null when the supplier gave none (the manager confirms). */
+/** Where a way changes flights and how long it waits: «пересадка: аэропорт DXB, ожидание 1 ч 45 мин». */
+function connectionLine(landed: FlightLeg, next: FlightLeg): string {
+  const where = pointLine({ ...landed.arrival, time: null });
+  const other =
+    next.departure.code !== null && next.departure.code !== landed.arrival.code
+      ? `, вылет из аэропорта ${next.departure.code}`
+      : '';
+  const wait = connectionMinutes(landed, next);
+  return `пересадка: ${where}${other}${wait === null ? '' : `, ожидание ${durationWords(wait)}`}`;
+}
+
+/**
+ * The flights of a way for the model, in the order they fly — one flight, a direct one; a flight a
+ * way changes after has its `connection` (stage 10, part 51); null when the supplier gave none (the
+ * manager confirms).
+ */
 export function flightsForAi(legs: readonly FlightLeg[] | null): FlightForAi[] | null {
+  if (legs === null || legs.length === 0) return null;
+  return legs.map((leg, index) => {
+    const next = legs[index + 1];
+    return next === undefined
+      ? flightForAi(leg)
+      : { ...flightForAi(leg), connection: connectionLine(leg, next) };
+  });
+}
+
+/** The flights of a day a side may be (stage 9, part 5b): each on its own, no change between them. */
+export function flightOptionsForAi(legs: readonly FlightLeg[] | null): FlightForAi[] | null {
   return legs === null || legs.length === 0 ? null : legs.map(flightForAi);
+}
+
+/** The flights of an offer as the contents and the draft give them. */
+type Flights = Pick<OfferContentsResponse, 'there' | 'back' | 'thereOptions' | 'backOptions'>;
+
+/** A side has a flight or flights of a day to choose from. */
+const told = (legs: readonly FlightLeg[] | null, options: readonly FlightLeg[] | undefined) =>
+  (legs !== null && legs.length > 0) || (options !== undefined && options.length > 0);
+
+/** Both ways of an offer are told (stage 10, part 51): else its draft is asked for its flights. */
+export function flightsTold(flights: Flights): boolean {
+  return told(flights.there, flights.thereOptions) && told(flights.back, flights.backOptions);
+}
+
+/**
+ * What the model is told of the flights of a scheduled flight read off the draft (stage 10, part
+ * 51): of the schedule now, the manager confirms them; the booking tells no baggage of them.
+ */
+export function draftFlightNote(there: boolean, back: boolean): string {
+  const which = there && back ? 'Рейсы туда и обратно' : there ? 'Рейс туда' : 'Рейс обратно';
+  return `${which} — регулярного расписания на сейчас, по данным бронирования туроператора: назови номер и время, а окончательно рейс подтвердит менеджер; багаж такого рейса не указан — его уточнит менеджер.`;
+}
+
+/**
+ * The flights of an offer with those of its draft (stage 10, part 51): a way the monitor told
+ * nothing of takes the draft's; `note` — draftFlightNote of the ways taken, null — none was.
+ */
+export function withDraftFlights(
+  own: Flights,
+  draft: Flights | undefined,
+): { flights: Flights; note: string | null } {
+  const takeThere =
+    draft !== undefined &&
+    !told(own.there, own.thereOptions) &&
+    told(draft.there, draft.thereOptions);
+  const takeBack =
+    draft !== undefined && !told(own.back, own.backOptions) && told(draft.back, draft.backOptions);
+  const there = draft !== undefined && takeThere ? draft : own;
+  const back = draft !== undefined && takeBack ? draft : own;
+  return {
+    flights: {
+      there: there.there,
+      back: back.back,
+      ...(there.thereOptions === undefined ? {} : { thereOptions: there.thereOptions }),
+      ...(back.backOptions === undefined ? {} : { backOptions: back.backOptions }),
+    },
+    note: takeThere || takeBack ? draftFlightNote(takeThere, takeBack) : null,
+  };
 }
 
 /** The time of the flight there: of the flight when the supplier gave it, else of the tour. */
