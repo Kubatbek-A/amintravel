@@ -1,6 +1,7 @@
 import { type AiEffort, type AiModelId, type SettingKey, type SettingValue } from '@amin/contracts';
 import type { SettingsService } from '../../settings/settings.service.js';
 import { stopList } from '../../destinations/stopped-destinations.js';
+import type { HotelLinks } from '../../hotels/hotel-links.js';
 import type { HotelDetails, HotelInfo } from '../../search/hotel-details.js';
 import { AiTools } from '../ai-tools.js';
 import { AiTurn, AiTurnError, type AiTurnLogger, type AiTurnReply } from '../ai-turn.js';
@@ -261,6 +262,20 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
   // What is known of the hotels of the dialogue that runs (stage 10, part 25: nothing — `none`;
   // part 40: not read yet — `loading`).
   let scenarioHotels: EvalScenario['hotelInfo'];
+  // The facts of its hotels at Booking.com (stage 10, part 52), by the names of the hotels.
+  let scenarioFacts: EvalScenario['hotelFacts'];
+  const hotelLinks: Pick<HotelLinks, 'linkFor' | 'factsFor'> = {
+    ...EVAL_HOTEL_LINKS,
+    factsFor: (offers) =>
+      Promise.resolve(
+        new Map(
+          offers.flatMap((offer) => {
+            const facts = scenarioFacts?.[offer.hotelName];
+            return facts === undefined ? [] : [[offer.id, facts] as const];
+          }),
+        ),
+      ),
+  };
   const hotelDetails: Pick<HotelDetails, 'forOffer'> = {
     forOffer: () =>
       Promise.resolve<HotelInfo>(
@@ -283,7 +298,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     prompts,
     new EvalKnowledge(),
     hotelDetails,
-    EVAL_HOTEL_LINKS,
+    hotelLinks,
     world,
     undefined,
     // The directions of the test dialogues and the hotel the customer names (stage 9, part 1).
@@ -319,6 +334,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     if (stoppedByBudget) continue;
     scenarioSettings = scenario.settings ?? {};
     scenarioHotels = scenario.hotelInfo;
+    scenarioFacts = scenario.hotelFacts;
     const dialogue = world.dialogue(
       scenario.supply,
       scenario.recheck,

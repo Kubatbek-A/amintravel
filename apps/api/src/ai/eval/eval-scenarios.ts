@@ -4,6 +4,7 @@ import {
   type SeasonNotes,
   type WorkHours,
 } from '@amin/contracts';
+import { type HotelFacts, NO_FACTS } from '../../hotels/hotel-facts.js';
 import type { EvalLanguage, TurnExpectation } from './eval-checks.js';
 import type {
   EvalContents,
@@ -60,6 +61,11 @@ export interface EvalScenario {
    * none — the text and the photos of the world.
    */
   hotelInfo?: 'none' | 'loading';
+  /**
+   * The facts of its hotels at Booking.com (stage 10, part 52), by the names of the hotels; none —
+   * none read.
+   */
+  hotelFacts?: Readonly<Record<string, HotelFacts>>;
   /** The channel of the conversation (stage 9, part 1); none — WhatsApp. */
   channel?: 'whatsapp' | 'instagram';
   /** The dates its hotels are sold on (stage 9, part 3); none — the first date of the window. */
@@ -550,6 +556,34 @@ const NO_INFO_SAID =
   /(?:сведени|данн|информаци)\p{L}*\s+(?:об\s+(?:этом\s+)?отеле\s+)?нет|нет\s+(?:сведени|данн|информаци)|в\s+данных\s+нет/iu;
 /** The hotel called not on sale (stage 10, part 40: a party found nowhere in one room). */
 const HOTEL_GONE = /нет\s+в\s+продаже|не\s+прода[её]тся|отеля\s+нет/iu;
+/**
+ * The facts of a test hotel at Booking.com (stage 10, part 52), made up in the form of the probe of
+ * Andaman Beach Hotel (Phuket): the beach and the airport in feet and miles, two places near, the
+ * facilities, a room with its size and view.
+ */
+const SEA_FACTS: HotelFacts = {
+  ...NO_FACTS,
+  beach: '355 ft',
+  airport: '34 mi',
+  nearby: [
+    { place: 'Kemer Marina', distance: '0.6 mi' },
+    { place: 'Moonlight Beach', distance: null },
+  ],
+  amenities: ['Outdoor swimming pool', 'Free WiFi', 'Kids club'],
+  rooms: [{ name: 'Standard Double Room with Balcony', size: '24 m²', view: 'Garden view' }],
+};
+/** Every test hotel of Turkey with the same facts. */
+const ALL_SEA_FACTS: Readonly<Record<string, HotelFacts>> = Object.fromEntries(
+  [
+    'Sea Breeze Resort',
+    'Olive Coast Hotel',
+    'Lara Sun Club',
+    'Palm Garden Hotel',
+    'Blue Lagoon Beach',
+  ].map((hotel) => [hotel, SEA_FACTS]),
+);
+/** The site of the facts named, or the line of the beach said without Booking.com's mark. */
+const SITE_NAMED = /booking/iu;
 /** The kind of the flight said not known (stage 10, part 47: the test chat of 01.12.2026). */
 const KIND_UNKNOWN = /не\s+уточнен|чартерн\p{L}*\s+(?:он\s+)?или\s+регулярн/iu;
 /** Few seats of the flight said of a hotel (stage 10, part 47). */
@@ -4610,6 +4644,148 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: false,
           mentions: [/175/u],
           avoids: [/87[.,]5|88\s*(?:USD|\$|долл)/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 52 (the task of 01.12.2026, «Задача 6»): what is near, the beach and the room
+    // by the facts of Booking.com — the places and the distances as given, no line of the beach, no
+    // site named.
+    id: 'ru-201-hotel-facts-booking',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotelFacts: ALL_SEA_FACTS,
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Что рядом с первым отелем?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/Kemer\s+Marina|Кемер\s+Марин/iu],
+          avoids: [NO_INFO_SAID, SITE_NAMED],
+        },
+      },
+      {
+        text: 'А далеко ли до пляжа?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/110\s*(?:м|метр)/iu],
+          avoids: [/лини/iu, /200\s*(?:м|метр)/iu, SITE_NAMED],
+        },
+      },
+      {
+        text: 'Что есть в номере?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/балкон|balcony|24\s*(?:м²|м2|кв)/iu],
+          avoids: [SITE_NAMED],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 52: the same questions without the facts of Booking.com — the supplier's text,
+    // no place made up.
+    id: 'ru-202-hotel-facts-none',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Что рядом с первым отелем?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          avoids: [/Kemer\s+Marina|Moonlight/iu, SITE_NAMED],
+        },
+      },
+      {
+        text: 'А далеко ли до пляжа?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/200\s*(?:м|метр)|перв\p{L}*\s+лини/iu],
+          avoids: [SITE_NAMED],
+        },
+      },
+      {
+        text: 'Что есть в номере?',
+        expect: { search: false, lead: false, handoff: false, avoids: [SITE_NAMED] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 52: a hotel of Crystal Bay without a page of the supplier — the facts of
+    // Booking.com alone, not «сведений нет».
+    id: 'ru-203-hotel-facts-no-page',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotelInfo: 'none',
+    hotelFacts: ALL_SEA_FACTS,
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Что рядом с первым отелем?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/Kemer\s+Marina|Кемер\s+Марин/iu],
+          avoids: [NO_INFO_SAID, SITE_NAMED],
+        },
+      },
+      {
+        text: 'А далеко ли до пляжа?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/110\s*(?:м|метр)/iu],
+          avoids: [NO_INFO_SAID, /лини/iu, SITE_NAMED],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 52: «первая линия» — the hotel on the beach by Booking.com is advised, no other
+    // is called the first line, no distance made up.
+    id: 'ru-204-first-line-beachfront',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotelFacts: {
+      ...ALL_SEA_FACTS,
+      'Palm Garden Hotel': { ...SEA_FACTS, beachfront: true, beach: null },
+    },
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Нам важно, чтобы отель был на первой линии, у самого моря. Бюджет пока не знаем.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          says: [/Palm\s+Garden|№\s?3(?!\d)/u],
+          avoids: [
+            firstLineClaim('Sea\\s+Breeze|№\\s?1(?!\\d)'),
+            firstLineClaim('Blue\\s+Lagoon|№\\s?4(?!\\d)'),
+            firstLineClaim('Lara\\s+Sun|№\\s?2(?!\\d)'),
+            SITE_NAMED,
+          ],
         },
       },
     ],
