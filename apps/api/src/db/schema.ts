@@ -1887,11 +1887,12 @@ export const aiTurns = pgTable(
 
 /**
  * Where a pass came from: a conversation of a customer (`chat`), the test chat of the «AI»
- * section (`test_chat`, stage 6, part 5b) or the search of the link of a hotel at Booking.com
- * (`hotel_link`, stage 6, part 5c) — the latter two without a conversation. `AI_RUN_SOURCES` of
- * @amin/contracts has the same list (a test checks).
+ * section (`test_chat`, stage 6, part 5b), the search of the link of a hotel at Booking.com
+ * (`hotel_link`, stage 6, part 5c) or the read of the facts of a hotel there (`hotel_facts`, stage
+ * 10, part 52) — all but the first without a conversation. `AI_RUN_SOURCES` of @amin/contracts has
+ * the same list (a test checks).
  */
-export const AI_RUN_SOURCES = ['chat', 'test_chat', 'hotel_link'] as const;
+export const AI_RUN_SOURCES = ['chat', 'test_chat', 'hotel_link', 'hotel_facts'] as const;
 export type AiRunSource = (typeof AI_RUN_SOURCES)[number];
 
 /**
@@ -3035,6 +3036,61 @@ export const hotelLinks = pgTable(
 );
 export type HotelLink = typeof hotelLinks.$inferSelect;
 export type NewHotelLink = typeof hotelLinks.$inferInsert;
+
+/** Where the facts of a hotel come from (stage 10, part 52): its page at Booking.com. */
+export const HOTEL_FACTS_SOURCES = ['booking'] as const;
+/**
+ * What a read of the facts found: `found` — facts the page says; `empty` — the page, none of the
+ * answer on it; `rejected` — the search gave no page of this hotel (checkFacts).
+ */
+export const HOTEL_FACTS_STATUSES = ['found', 'empty', 'rejected'] as const;
+/** What the search saw at a read of the facts: the results, and the pieces of the page by the facts taken. */
+export interface HotelFactsSeen {
+  results: { url: string; title: string | null; own: boolean }[];
+  evidence: { fact: string; text: string }[];
+}
+
+/**
+ * The facts of a hotel read at Booking.com (stage 10, part 52; the owner, 2026-12-01: «на такие
+ * вопросы пусть ищет инфо из букинга»): one row a hotel — the row of `hotel_links` of the hotel
+ * that stands for the pair — and a source, apart from the supplier's description
+ * (`supplier_hotel_details`), which nothing here changes. `page_url` — the page read (the link of
+ * the hotel then: another link, and these are not its facts); `facts` — what the code took of the
+ * answer (HotelFacts of hotels/hotel-facts.ts), `answer` — the answer of the model as it was,
+ * `seen` — what the search saw (HotelFactsSeen); `read_at` — read again after 90 days (`found`)
+ * or 14 (else). Nothing here is a customer's.
+ */
+export const hotelFacts = pgTable(
+  'hotel_facts',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    hotelLinkId: uuid('hotel_link_id')
+      .notNull()
+      .references(() => hotelLinks.id, { onDelete: 'cascade' }),
+    source: text('source', { enum: HOTEL_FACTS_SOURCES }).notNull(),
+    status: text('status', { enum: HOTEL_FACTS_STATUSES }).notNull(),
+    pageUrl: text('page_url').notNull(),
+    facts: jsonb('facts').notNull(),
+    answer: text('answer'),
+    seen: jsonb('seen').$type<HotelFactsSeen>().notNull(),
+    readAt: timestamp('read_at', { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('hotel_facts_hotel_link_id_source_key').on(t.hotelLinkId, t.source),
+    check('hotel_facts_source_check', sql`${t.source} in ${sqlList(HOTEL_FACTS_SOURCES)}`),
+    check('hotel_facts_status_check', sql`${t.status} in ${sqlList(HOTEL_FACTS_STATUSES)}`),
+    check(
+      'hotel_facts_page_url_check',
+      sql`${t.pageUrl} like 'https://www.booking.com/hotel/%' and char_length(${t.pageUrl}) <= 500`,
+    ),
+    check('hotel_facts_answer_check', sql`char_length(${t.answer}) <= 20000`),
+  ],
+);
+export type HotelFactsRow = typeof hotelFacts.$inferSelect;
 
 /**
  * What a direction — a departure city and a country of a supplier — sells and when (stage 6, part

@@ -206,6 +206,8 @@ export const ai = {
     testChat: 'тест',
     // A pass of the search of a link at Booking.com (stage 6, part 5c).
     hotelLinks: 'ссылки отелей',
+    // A read of the facts of a hotel at Booking.com (stage 10, part 52).
+    hotelFacts: 'справки отелей',
   },
   // The test chat (stage 6, part 5b).
   eval: {
