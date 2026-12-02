@@ -22,6 +22,13 @@ export async function reopenMigrationsFrom(client: pg.Client, tag: string): Prom
     `DELETE FROM ${MIGRATIONS_SCHEMA}.${MIGRATIONS_TABLE} WHERE created_at >= $1`,
     [entry.when],
   );
+  // The rules of the sales short (stage 10, part 52): run again, each old migration of the prompts
+  // adds its block once more, and the text of a fresh database comes over the 20 000 characters of
+  // a prompt (`prompts_content_check`) — on a server no migration ever runs twice. A test that
+  // reads the text of the sales after the run writes its own first.
+  await client.query(
+    "UPDATE prompts SET content = 'Свои правила продаж.' WHERE key = 'system.sales' AND active AND char_length(content) > 12000",
+  );
   return removed.rowCount ?? 0;
 }
 
