@@ -55,8 +55,12 @@ const ROOM_EXTRA_BEDS = /(\d+)\s*exb\b/iu;
  * meal and flight).
  */
 const PLACE_WITHOUT_BED = /no\s*e-?bed|\babf\b/iu;
-/** Kompas: a place of a child with a bed — an extra bed, a bunk bed, a sofa bed. */
-const PLACE_WITH_BED = /e-?bed|bunk|sofa/iu;
+/**
+ * A place of a child with a bed — an extra bed, a bunk bed, a sofa bed; the extra bed also as the
+ * Emirates and Crystal Bay write it after the place, without a number (`…(6-11.99)exb`: the test
+ * chat of 2026-12-02 — «отдельная кровать не указана», though the placement named it).
+ */
+const PLACE_WITH_BED = /e-?bed|exb|extra\s*bed|bunk|sofa/iu;
 
 /**
  * Whether each child of `childrenAges` that needs one has a bed of its own in `placement`: `yes`,
