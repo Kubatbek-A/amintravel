@@ -59,6 +59,15 @@ describe('the bed of a child in a placement of the live answers (stage 9, part 6
     ['DBL+EX.BED', [5], 'yes'],
     // Two in the room: the child has the second place.
     ['1+1(2-5,99) No EXB', [4], 'yes'],
+    // The Emirates and Crystal Bay, the test chat of 2026-12-02: the extra bed named after the
+    // place of the child without a number before it.
+    ['2Adult+1chd(6-11.99)exb', [9], 'yes'],
+    ['2Ad+1CHD(6-11.99)EXB', [9], 'yes'],
+    ['2+1(4-11,99)exb', [9], 'yes'],
+    ['2+1(2-5,99)exb', [5], 'yes'],
+    ['2+1(2-11,99) Extra Bed', [9], 'yes'],
+    ['2+2(2-11,99)exb(2-11,99)', [9, 6], 'unknown'],
+    ['2+1(2-5,99) No EXB', [5], 'no'],
     ['1+1(0-11,99)', [4], 'yes'],
     // Kompas: the mark of each place of a child.
     ['2+1(0-9,99)NO E-BED', [5], 'no'],
