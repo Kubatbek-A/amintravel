@@ -62,7 +62,7 @@ describe('the tables of the test chat', () => {
     );
 
   it('keeps a pass of the test chat without a conversation, and a pass of a chat with one', async () => {
-    expect([...schema.AI_RUN_SOURCES]).toEqual(['chat', 'test_chat', 'hotel_link']);
+    expect([...schema.AI_RUN_SOURCES]).toEqual(['chat', 'test_chat', 'hotel_link', 'hotel_facts']);
     expect([...AI_RUN_SOURCES]).toEqual([...schema.AI_RUN_SOURCES]);
     expect(await brokenConstraint(run('test_chat', null))).toBeUndefined();
     expect(await brokenConstraint(run('chat', conversationId))).toBeUndefined();

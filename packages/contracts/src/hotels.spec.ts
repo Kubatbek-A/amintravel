@@ -22,7 +22,8 @@ describe('the contracts of the hotels', () => {
     expect(BOOKING_LINK_STATUSES).toEqual(['pending', 'found', 'rejected', 'none', 'manual']);
     // The pricing page of OpenAI, 2026-10-27: «Web search (all models) $10.00 / 1k calls».
     expect(WEB_SEARCH_CALL_USD).toBe(0.01);
-    expect(AI_RUN_SOURCES).toEqual(['chat', 'test_chat', 'hotel_link']);
+    // Stage 10, part 52: the facts of a hotel at Booking.com, a pass of their own.
+    expect(AI_RUN_SOURCES).toEqual(['chat', 'test_chat', 'hotel_link', 'hotel_facts']);
     expect(SETTING_GROUPS).toContain('hotels');
     expect(SETTINGS['hotels.kompasPages'].default).toBe(true);
     expect(SETTINGS['hotels.bookingLinks'].default).toBe(true);

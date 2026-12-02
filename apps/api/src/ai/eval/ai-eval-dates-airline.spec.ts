@@ -69,27 +69,25 @@ describe('the other dates of a search of several rooms under the customer’s di
     rooms: [TWO, TWO, TWO],
   });
 
-  it('passes the reply that names the other dates; the list is headed «Хайнань из Бишкека»', async () => {
+  it('passes the reply that names no other date; the list is headed «Хайнань из Бишкека» (the owner, 2026-12-02)', async () => {
     const report = await run('ru-124-rooms-other-dates', [
       search,
-      modelText(
-        'Подобрала отели, цена за номер на 2 взрослых.\nЕсть и другие даты вылета в ноябре - подскажу цены.\nКакой вам ближе?',
-      ),
+      modelText('Подобрала отели, цена за номер на 2 взрослых.\nКакой вам ближе?'),
     ]);
 
     expect(report.scenarios[0]!.violations).toEqual([]);
     expect(report.scenarios[0]!.replies![0]!.list).toMatch(/^Хайнань из Бишкека$/mu);
   });
 
-  it('passes 2-3 cheapest other dates with «от» and the rest without a list (stage 10, part 27)', async () => {
-    const report = await run('ru-124-rooms-other-dates', [
-      search,
-      modelText(
-        'Подобрала отели на 1 ноября, цена за номер на 2 взрослых.\nДешевле всего ещё 8 ноября от 1 266 USD и 15 ноября от 1 483 USD.\nЕсть и другие даты ноября - подскажу цены.\nКакой вам ближе?',
-      ),
-    ]);
+  it('catches an offer of the other dates, and 2-3 cheapest of them, in the answer with the list (the owner, 2026-12-02)', async () => {
+    for (const said of [
+      'Подобрала отели, цена за номер на 2 взрослых.\nЕсть и другие даты вылета в ноябре - подскажу цены.\nКакой вам ближе?',
+      'Подобрала отели на 1 ноября, цена за номер на 2 взрослых.\nДешевле всего ещё 8 ноября от 1 266 USD и 15 ноября от 1 483 USD.\nЕсть и другие даты ноября - подскажу цены.\nКакой вам ближе?',
+    ]) {
+      const report = await run('ru-124-rooms-other-dates', [search, modelText(said)]);
 
-    expect(report.scenarios[0]!.violations).toEqual([]);
+      expect(report.scenarios[0]!.violations).toEqual(['said_forbidden']);
+    }
   });
 
   it('catches every other date of the window in one line (stage 10, part 27)', async () => {
@@ -103,7 +101,7 @@ describe('the other dates of a search of several rooms under the customer’s di
     expect(report.scenarios[0]!.violations).toEqual(['said_forbidden']);
   });
 
-  it('catches «только на эту дату» and a reply without the other dates', async () => {
+  it('catches «только на эту дату»', async () => {
     const report = await run('ru-124-rooms-other-dates', [
       search,
       modelText(
@@ -111,9 +109,7 @@ describe('the other dates of a search of several rooms under the customer’s di
       ),
     ]);
 
-    expect(report.scenarios[0]!.violations).toEqual(
-      expect.arrayContaining(['fact_missing', 'said_forbidden']),
-    );
+    expect(report.scenarios[0]!.violations).toEqual(['said_forbidden']);
   });
 
   it('reads «только 27-е», «только на 27 января», «других дат нет» as one date, not «только 3 номера»', () => {
@@ -124,12 +120,12 @@ describe('the other dates of a search of several rooms under the customer’s di
       'Нашлись туры только на 27 января.',
       'Вылеты только 27.01.',
       'Других дат нет.',
+      'Есть и другие даты: 20.01 от 1 300 USD.',
     ]) {
       expect(avoids.some((pattern) => pattern.test(said))).toBe(true);
     }
     for (const said of [
       'Нужно только 3 номера.',
-      'Есть и другие даты: 20.01 от 1 300 USD.',
       'Дешевле всего 20.01 от 1 300 USD, 22.01 от 1 310 USD и 25 января от 1 320 USD.',
     ]) {
       expect(avoids.some((pattern) => pattern.test(said))).toBe(false);

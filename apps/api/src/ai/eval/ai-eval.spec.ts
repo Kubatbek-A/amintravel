@@ -995,12 +995,12 @@ describe('the test dialogues of the AI (ai-eval)', () => {
       }
     });
 
-    it('ru-87: «покажите дешевле» after a list of the agency hotels — the same search with cheaper, the cheapest among the model’s choice — whatever the arguments and the places of the server', async () => {
+    it('ru-87: «дорого, покажите подешевле» after a list of the agency hotels — the same search with cheaper, the cheapest among the model’s choice — whatever the arguments and the places of the server', async () => {
+      // The list goes without a word of cheaper variants (the owner, 2026-12-02), though the answer
+      // of the search has them.
       const cheaperOnes: ScriptStep = (request) => {
-        const other = lastOutput(request)['cheapest_other'] as { price: string };
-        return modelText(
-          `Подобрала отели, которые мы советуем.\nЕсть варианты дешевле - от ${other.price}.\nПоказать их?`,
-        );
+        expect(lastOutput(request)['cheapest_other']).toBeDefined();
+        return modelText('Подобрала отели, которые мы советуем.\nКакой вам ближе?');
       };
       for (const inForce of [settings, server]) {
         for (const args of turkeyArgs) {

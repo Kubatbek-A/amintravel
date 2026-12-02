@@ -79,8 +79,9 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 47: hotel_places and flight_seats for availability, flight_kind, excursions
       // («есть» only to a question of the places: the review);
       // part 51: the aircraft, the length and the change of a flight (task 3); the rooms of a
-      // family with a teenager asked, one room of a small family (task 4).
-    ).toBe('8d732877d574c78fca816449708bbd2053660cffe7cc18d16ce86301bdf8834c');
+      // family with a teenager asked, one room of a small family (task 4);
+      // part 52: the beach of Booking.com (beachfront, beach_distance) before the agency's line; the owner, 2026-12-02: no offer of other dates in the answer with the list.
+    ).toBe('284b9ebae017f5b4fb8d550c0186459e751bde8f0017ad3bbd2201d4839606a8');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {

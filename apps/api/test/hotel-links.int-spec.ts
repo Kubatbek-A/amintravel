@@ -1,5 +1,5 @@
 import type { TestingModule } from '@nestjs/testing';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type { ResponseOutputItem } from 'openai/resources/responses/responses';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { aiCostUsd, aiModel, WEB_SEARCH_CALL_USD } from '@amin/contracts';
@@ -11,6 +11,7 @@ import { DATABASE } from '../src/db/database.module.js';
 import type { Db } from '../src/db/client.js';
 import {
   aiRuns,
+  hotelFacts,
   hotelLinks,
   hotelMatches,
   offers,
@@ -85,6 +86,35 @@ function searchAnswer(
   };
 }
 
+/** The page of the test hotel at Booking.com and what the search sees of it (stage 10, part 52). */
+const PAGE = 'https://www.booking.com/hotel/tr/sunny-bay-resort-antalya.html';
+const PAGE_RESULTS = [
+  {
+    url: 'https://www.booking.com/hotel/tr/sunny-bay-resort-antalya.en-gb.html?aid=1',
+    title: 'Sunny Bay Resort, Antalya (updated prices 2026)',
+    snippet:
+      'Sunny Bay Resort, Antalya. What’s nearby Lara Beach 350 m Aqualand 2.5 km Closest airports Antalya Airport 14 km Most popular facilities Outdoor swimming pool Free WiFi Family rooms Superior Double Room with Sea View 28 m²',
+  },
+  {
+    url: 'https://www.booking.com/hotel/tr/blue-lagoon-hotel.html',
+    title: 'Blue Lagoon Hotel, Antalya (updated prices 2026)',
+    snippet: 'Beachfront Konyaalti Beach 50 m Antalya Airport 9 km',
+  },
+];
+const FACTS = {
+  beachfront: true,
+  beach_distance: '350 m to Lara Beach',
+  center_distance: null,
+  airport_distance: 'Antalya Airport 14 km',
+  nearby: [
+    { place: 'Aqualand', distance: '2.5 km' },
+    { place: 'Konyaalti Beach', distance: '50 m' },
+  ],
+  amenities: ['Outdoor swimming pool', 'Free WiFi', 'Casino'],
+  rooms: [{ name: 'Superior Double Room with Sea View', size: '28 m²', view: 'Sea View' }],
+  built: null,
+};
+
 describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
   let moduleRef: TestingModule;
   let db: Db;
@@ -150,7 +180,7 @@ describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
           ? undefined
           : { count: one.count, recent: one.at !== null && Date.now() - one.at.getTime() < 60_000 },
       );
-  const runs = () =>
+  const runs = (source: 'hotel_link' | 'hotel_facts' = 'hotel_link') =>
     db
       .select({
         source: aiRuns.source,
@@ -160,8 +190,28 @@ describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
         steps: aiRuns.steps,
       })
       .from(aiRuns)
-      .where(eq(aiRuns.source, 'hotel_link'))
+      .where(eq(aiRuns.source, source))
       .orderBy(aiRuns.createdAt);
+  /** The facts kept of the hotel `9001` (stage 10, part 52). */
+  const facts = () =>
+    db
+      .select({
+        status: hotelFacts.status,
+        source: hotelFacts.source,
+        page: hotelFacts.pageUrl,
+        facts: hotelFacts.facts,
+        answer: hotelFacts.answer,
+        seen: hotelFacts.seen,
+        readAt: hotelFacts.readAt,
+      })
+      .from(hotelFacts)
+      .then((rows) => rows);
+  /** The hotel `9001` with a page found at Booking.com. */
+  const withPage = (url = PAGE) =>
+    db
+      .update(hotelLinks)
+      .set({ bookingStatus: 'found', bookingUrl: url, bookingCheckedAt: new Date() })
+      .where(and(eq(hotelLinks.supplierId, ids.kompas), eq(hotelLinks.externalId, '9001')));
 
   /** A search of the test with an offer of Kompas (the hotel `9001`, its page known) and one of Crystal Bay (`9501`, the twin). */
   async function storeOffers(): Promise<{ kompas: StoredOffer; crystal: StoredOffer }> {
@@ -268,7 +318,7 @@ describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
   afterAll(async () => {
     await db.delete(hotelMatches);
     await db.delete(hotelLinks);
-    await db.delete(aiRuns).where(eq(aiRuns.source, 'hotel_link'));
+    await db.delete(aiRuns).where(inArray(aiRuns.source, ['hotel_link', 'hotel_facts']));
     await db.delete(offers);
     await db.delete(searches);
     await db
@@ -284,7 +334,7 @@ describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
 
   beforeEach(async () => {
     await db.delete(hotelLinks);
-    await db.delete(aiRuns).where(eq(aiRuns.source, 'hotel_link'));
+    await db.delete(aiRuns).where(inArray(aiRuns.source, ['hotel_link', 'hotel_facts']));
     model = new ScriptedModelClient();
     queued = [];
     logs = [];
@@ -541,6 +591,197 @@ describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
     expect(model.requests).toHaveLength(0);
     expect((await row('9001'))?.status).toBe('pending');
     await db.delete(aiRuns).where(eq(aiRuns.source, 'test_chat'));
+  });
+
+  it('reads the facts of a hotel of its page at Booking.com once, keeps what the page says, for the pair, in a pass of its own (stage 10, part 52)', async () => {
+    const { kompas, crystal } = await storeOffers();
+    await links().linksFor([kompas], { ensure: true });
+    await withPage();
+    expect(await links().factsToRead([kompas, crystal])).toEqual([job(ids.kompas, '9001')]);
+    model.script(searchAnswer(FACTS as never, 2, PAGE_RESULTS));
+
+    expect(await search().readFacts(job(ids.kompas, '9001'))).toEqual({ outcome: 'found' });
+
+    const [kept] = await facts();
+    expect(kept).toMatchObject({ status: 'found', source: 'booking', page: PAGE });
+    // Of this hotel's page only: the beach mark and the 50 m are another hotel's, the casino nowhere.
+    expect(kept!.facts).toEqual({
+      beachfront: false,
+      beach: '350 m',
+      center: null,
+      airport: '14 km',
+      nearby: [{ place: 'Aqualand', distance: '2.5 km' }],
+      amenities: ['Outdoor swimming pool', 'Free WiFi'],
+      rooms: [{ name: 'Superior Double Room with Sea View', size: '28 m²', view: 'Sea View' }],
+      built: null,
+    });
+    expect(JSON.parse(kept!.answer!)).toEqual(FACTS);
+    expect(kept!.seen.results).toEqual([
+      { url: PAGE_RESULTS[0]!.url, title: PAGE_RESULTS[0]!.title, own: true },
+      { url: PAGE_RESULTS[1]!.url, title: PAGE_RESULTS[1]!.title, own: false },
+    ]);
+    expect(kept!.seen.evidence.map((one) => one.fact)).toEqual([
+      'beach',
+      'airport',
+      'nearby',
+      'nearby',
+    ]);
+    // The pair has them; the facts are of the page in force.
+    const both = await links().factsFor([kompas, crystal]);
+    expect(both.get(kompas.id)?.beach).toBe('350 m');
+    expect(both.get(crystal.id)?.airport).toBe('14 km');
+    // A pass of its own: the tokens and two searches.
+    const [run] = await runs('hotel_facts');
+    expect(run).toMatchObject({ source: 'hotel_facts', status: 'replied', error: null });
+    expect(run!.cost).toBeCloseTo(
+      aiCostUsd(aiModel(BOOKING_SEARCH_MODEL)!, {
+        inputTokens: 900,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: 40,
+      }) +
+        2 * WEB_SEARCH_CALL_USD,
+      8,
+    );
+    expect(await runs('hotel_link')).toEqual([]);
+    const [request] = model.requests;
+    expect(request).toMatchObject({
+      model: BOOKING_SEARCH_MODEL,
+      store: false,
+      reasoning: { effort: 'low' },
+      tools: [
+        {
+          type: 'web_search',
+          filters: { allowed_domains: ['booking.com'] },
+          search_context_size: 'high',
+        },
+      ],
+      include: ['web_search_call.results'],
+    });
+    expect(JSON.stringify(request)).toContain(PAGE);
+    expect(JSON.stringify(request)).toContain('Sunny Bay Resort');
+
+    // Read once: fresh for 90 days, then read again.
+    expect(await search().readFacts(job(ids.kompas, '9001'))).toEqual({ outcome: 'fresh' });
+    expect(model.requests).toHaveLength(1);
+    expect(await links().factsToRead([kompas])).toEqual([]);
+    await db.update(hotelFacts).set({ readAt: new Date(Date.now() - 91 * DAY_MS) });
+    expect(await links().factsToRead([kompas])).toEqual([job(ids.kompas, '9001')]);
+    // Old facts are given until new ones are read.
+    expect((await links().factsFor([kompas])).get(kompas.id)?.beach).toBe('350 m');
+    model.script(searchAnswer({ ...FACTS, beach_distance: null } as never, 1, PAGE_RESULTS));
+    expect(await search().readFacts(job(ids.kompas, '9001'))).toEqual({ outcome: 'found' });
+    expect((await links().factsFor([kompas])).get(kompas.id)?.beach).toBeNull();
+    expect(await facts()).toHaveLength(1);
+
+    // Another page set by a manager: the facts of the old one are not its.
+    await links().setBookingUrl(
+      kompas,
+      'https://www.booking.com/hotel/tr/sunny-bay-hotel.html',
+      null,
+    );
+    expect((await links().factsFor([kompas])).size).toBe(0);
+    expect(await links().factsToRead([kompas])).toEqual([job(ids.kompas, '9001')]);
+    for (const log of logs) {
+      expect(JSON.stringify(log)).not.toContain('booking.com/hotel');
+      expect(JSON.stringify(log)).not.toContain('Sunny Bay');
+    }
+  });
+
+  it('searches the page first when the hotel has none, then reads; another hotel’s page only — rejected, tried again in 14 days (stage 10, part 52)', async () => {
+    const { kompas } = await storeOffers();
+    await links().linksFor([kompas], { ensure: true });
+    // The page is still to be searched: the facts wait for it.
+    expect(await links().factsToRead([kompas])).toEqual([job(ids.kompas, '9001')]);
+    model.script(
+      searchAnswer({ url: PAGE_RESULTS[0]!.url }, 1, [PAGE_RESULTS[0]!]),
+      searchAnswer(FACTS as never, 1, [PAGE_RESULTS[1]!]),
+    );
+
+    expect(await search().readFacts(job(ids.kompas, '9001'))).toEqual({
+      outcome: 'rejected:no_page',
+    });
+
+    expect((await row('9001'))?.url).toBe(PAGE);
+    expect(await runs('hotel_link')).toHaveLength(1);
+    expect((await facts()).map((one) => [one.status, one.facts])).toEqual([
+      [
+        'rejected',
+        {
+          beachfront: false,
+          beach: null,
+          center: null,
+          airport: null,
+          nearby: [],
+          amenities: [],
+          rooms: [],
+          built: null,
+        },
+      ],
+    ]);
+    expect((await links().factsFor([kompas])).size).toBe(0);
+    expect(await links().factsToRead([kompas])).toEqual([]);
+    await db.update(hotelFacts).set({ readAt: new Date(Date.now() - 15 * DAY_MS) });
+    expect(await links().factsToRead([kompas])).toEqual([job(ids.kompas, '9001')]);
+
+    // No page found: nothing to read.
+    await db.update(hotelLinks).set({ bookingStatus: 'none', bookingUrl: null });
+    expect(await links().factsToRead([kompas])).toEqual([]);
+    expect(await search().readFacts(job(ids.kompas, '9001'))).toEqual({ outcome: 'no_page' });
+    expect(model.requests).toHaveLength(2);
+  });
+
+  it('counts the reads in the daily limit of the searches, reads ahead in half of it, and nothing past the AI’s limit, switched off or failed (stage 10, part 52)', async () => {
+    const { kompas } = await storeOffers();
+    await links().linksFor([kompas], { ensure: true });
+    await withPage();
+    settings['hotels.bookingDailyLimit'] = 2;
+    model.script(searchAnswer({ url: null }, 1));
+    await db.update(hotelLinks).set({ bookingStatus: 'pending', bookingUrl: null });
+    expect(await search().run(job(ids.kompas, '9001'))).toEqual({ outcome: 'none' });
+    await withPage();
+
+    // One pass of the two today: ahead — half the limit, spent; asked — one left.
+    expect(await search().readFacts(job(ids.kompas, '9001'), { ahead: true })).toEqual({
+      outcome: 'limit',
+    });
+    model.script(searchAnswer(FACTS as never, 1, PAGE_RESULTS));
+    expect(await search().readFacts(job(ids.kompas, '9001'))).toEqual({ outcome: 'found' });
+    // The read counts for the searches of the links too.
+    await db.update(hotelLinks).set({ bookingStatus: 'pending', bookingUrl: null });
+    expect(await search().run(job(ids.kompas, '9001'))).toEqual({ outcome: 'limit' });
+    await withPage();
+    await db.delete(hotelFacts);
+    expect(await search().readFacts(job(ids.kompas, '9001'))).toEqual({ outcome: 'limit' });
+
+    settings['hotels.bookingDailyLimit'] = 50;
+    settings['ai.dailyBudgetUsd'] = 0;
+    expect(await search().readFacts(job(ids.kompas, '9001'))).toEqual({ outcome: 'budget' });
+    settings['ai.dailyBudgetUsd'] = 100;
+    settings['hotels.bookingLinks'] = false;
+    expect(await search().readFacts(job(ids.kompas, '9001'))).toEqual({ outcome: 'off' });
+    expect(await links().factsToRead([kompas])).toEqual([]);
+    settings['hotels.bookingLinks'] = true;
+
+    model.script(new ModelError('unauthorized', { status: 401 }));
+    expect(await search().readFacts(job(ids.kompas, '9001'))).toEqual({
+      outcome: 'failed:model_unauthorized',
+    });
+    model.script({
+      ...searchAnswer(FACTS as never, 1, PAGE_RESULTS),
+      status: 'incomplete',
+      incomplete_details: { reason: 'max_output_tokens' },
+    });
+    expect(await search().readFacts(job(ids.kompas, '9001'))).toEqual({
+      outcome: 'failed:incomplete',
+    });
+    expect(await facts()).toEqual([]);
+    expect((await runs('hotel_facts')).map((run) => [run.status, run.error])).toEqual([
+      ['replied', null],
+      ['failed', 'model_unauthorized'],
+      ['failed', 'incomplete'],
+    ]);
+    expect(await search().readFacts(job(ids.kompas, '9999'))).toEqual({ outcome: 'no_row' });
   });
 
   it('takes a manager’s link, normalized, or none — and then the worker searches no more', async () => {

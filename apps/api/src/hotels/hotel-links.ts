@@ -5,7 +5,14 @@ import { InjectPinoLogger } from 'nestjs-pino';
 import * as z from 'zod';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
-import { hotelLinks, searches, supplierCountries, supplierDepartures } from '../db/schema.js';
+import {
+  hotelFacts,
+  type HotelFactsRow,
+  hotelLinks,
+  searches,
+  supplierCountries,
+  supplierDepartures,
+} from '../db/schema.js';
 import { QueueService } from '../queue/queue.module.js';
 import { hotelJobKey, type HotelLinkJob, hotelLinkQueue } from '../queue/queues.js';
 import type { HotelRef } from '../search/hotel-details.js';
@@ -16,6 +23,7 @@ import { settingOf } from '../settings/setting-value.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
 import { BadBookingUrlError, normalizeBookingUrl } from './booking-url.js';
+import { factsFresh, type HotelFacts, readStoredFacts } from './hotel-facts.js';
 import { HOTEL_PAGES_SUPPLIER, HotelMatches, hotelRefKey } from './hotel-matches.js';
 import { KOMPAS_SITE, kompasPageUrlOf } from './kompas-page.js';
 import { kompasPageSlugs, kompasTourUrl } from './tour-link.js';
@@ -60,12 +68,14 @@ export interface LinksOptions {
 /** The links as nobody has them: what the tools get where there is no service (tests). */
 export const NO_HOTEL_LINKS: Pick<
   HotelLinks,
-  'linkFor' | 'linksFor' | 'pendingSearches' | 'ratingsFor'
+  'linkFor' | 'linksFor' | 'pendingSearches' | 'ratingsFor' | 'factsFor' | 'factsToRead'
 > = {
   linkFor: () => Promise.resolve({ hotel: null, tour: null }),
   linksFor: () => Promise.resolve(new Map()),
   pendingSearches: () => Promise.resolve([]),
   ratingsFor: () => Promise.resolve(new Map()),
+  factsFor: () => Promise.resolve(new Map()),
+  factsToRead: () => Promise.resolve([]),
 };
 
 /** Where the service writes its lines. PinoLogger fits it. */
@@ -192,6 +202,77 @@ export class HotelLinks {
       });
     }
     return ratings;
+  }
+
+  /**
+   * The facts of the hotel of each offer read at Booking.com (stage 10, part 52), by the id of the
+   * offer: of the page the hotel has now, whatever their age (old ones until new ones are read);
+   * none — not read, nothing found, no page or another page now.
+   */
+  async factsFor(offers: readonly StoredOffer[]): Promise<Map<string, HotelFacts>> {
+    const found = new Map<string, HotelFacts>();
+    for (const [id, { row, facts }] of await this.#factsOf(offers)) {
+      if (row?.bookingUrl == null || facts?.status !== 'found') continue;
+      if (facts.pageUrl !== row.bookingUrl) continue;
+      const read = readStoredFacts(facts.facts);
+      if (read !== undefined) found.set(id, read);
+    }
+    return found;
+  }
+
+  /**
+   * The hotels of the offers whose facts at Booking.com are to be read now (stage 10, part 52):
+   * a page found or set, and no facts of it or facts too old (factsFresh), or the page still to be
+   * searched (the search goes first); one job a hotel, the hotel that stands for the pair; none
+   * while `hotels.bookingLinks` is off.
+   */
+  async factsToRead(
+    offers: readonly StoredOffer[],
+    now: Date = new Date(),
+  ): Promise<HotelLinkJob[]> {
+    if (offers.length === 0 || !(await this.settings.get('hotels.bookingLinks'))) return [];
+    const jobs = new Map<string, HotelLinkJob>();
+    for (const { row, facts } of (await this.#factsOf(offers)).values()) {
+      if (row === undefined) continue;
+      const page =
+        row.bookingUrl !== null &&
+        (row.bookingStatus === 'found' || row.bookingStatus === 'manual');
+      const stale =
+        facts === undefined || facts.pageUrl !== row.bookingUrl || !factsFresh(facts, now);
+      if (row.bookingStatus !== 'pending' && !(page && stale)) continue;
+      const job = { supplierId: row.supplierId, externalId: row.externalId };
+      jobs.set(hotelJobKey(job), job);
+    }
+    return [...jobs.values()];
+  }
+
+  /** The row of the hotel of each offer (the one of the pair) and its facts at Booking.com, by the id of the offer. */
+  async #factsOf(
+    offers: readonly StoredOffer[],
+  ): Promise<Map<string, { row: HotelLinkRow | undefined; facts: HotelFactsRow | undefined }>> {
+    const result = new Map<
+      string,
+      { row: HotelLinkRow | undefined; facts: HotelFactsRow | undefined }
+    >();
+    if (offers.length === 0) return result;
+    const twins = await this.matches.canonicalMany(offers.map(refOf));
+    const keyOf = (offer: StoredOffer): string =>
+      hotelRefKey(twins.get(hotelRefKey(refOf(offer))) ?? refOf(offer));
+    const rows = await this.#rows([...new Set(offers.map(keyOf))].map(keyToRef));
+    const ids = [...rows.values()].map((row) => row.id);
+    const facts =
+      ids.length === 0
+        ? []
+        : await this.db
+            .select()
+            .from(hotelFacts)
+            .where(and(inArray(hotelFacts.hotelLinkId, ids), eq(hotelFacts.source, 'booking')));
+    const byRow = new Map(facts.map((one) => [one.hotelLinkId, one]));
+    for (const offer of offers) {
+      const row = rows.get(keyOf(offer));
+      result.set(offer.id, { row, facts: row === undefined ? undefined : byRow.get(row.id) });
+    }
+    return result;
   }
 
   /** The links of the hotel of an offer as the card of a tour shows them. */
