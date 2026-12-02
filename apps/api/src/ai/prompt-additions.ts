@@ -726,6 +726,35 @@ export const SALES_SEATS = `Места, вид рейса, экскурсия и
 - Спросили о новогоднем ужине - скажи, что знаешь: обязательный ли он, день, сумма за всех («на весь состав») и уже ли она в price; на людей сумму не дели; программу и меню уточнит менеджер, оставь пометку note_for_manager.`;
 
 /**
+ * What migration 0093 replaces in the active `system.sales` (stage 10, part 51 — the owner of
+ * 01.12.2026: «нужно всегда корректно отвечать по доп вопросам как еда в самолете, вес, время»):
+ * the time of a regular flight is named when the booking told it (`flight_note`), and the manager
+ * confirms it — the line of 0089 (part 47) otherwise left it to the manager. A line an
+ * administrator changed is not found and stays. The texts of the migration, word for word
+ * (prompt-additions-flight.spec.ts).
+ */
+export const SALES_FLIGHT_LINES: readonly (readonly [string, string])[] = [
+  [
+    ' Точный рейс и время подтвердит менеджер.',
+    ' Есть flight_note - назови рейс и время по flight_there и flight_back и скажи, что окончательно их подтвердит менеджер; нет - точный рейс и время подтвердит менеджер.',
+  ],
+];
+
+/**
+ * The block migration 0093 adds to the end of the active `system.sales` (stage 10, part 51; the
+ * dialogue of 01.12.2026: «какой авиаперелет лучше? Эйр арабия или флай дубай… они кормят?» was
+ * answered «расписание, багаж и питание пока не подтверждены» though the flights and the baggage
+ * were in the data): a question of a flight answered by its fields at once, the manager only for
+ * what is not there, both variants compared, the meal on board in the knowledge base first. Only
+ * when the text has not its first line.
+ */
+export const SALES_FLIGHT = `Вопросы о перелёте (дополнение к правилам выше).
+- О перелёте (время, номер рейса, аэропорт, багаж и ручная кладь, самолёт, сколько лететь, прямой ли рейс) отвечай сразу по flight_there и flight_back варианта (get_offer_details): назови, что в них есть; «пока не подтверждено» о том, что есть в данных, не пиши.
+- «Уточнит менеджер» - только о том, чего в данных нет (поле null или его нет), одной строкой после известного.
+- Сравнивают перелёты или авиакомпании вариантов - вызови get_offer_details каждого и сравни по этим полям.
+- Питания на борту в данных тура нет: сначала search_knowledge_base, в базе нет - уточнит менеджер; питание отеля (BB, HB, AI) - не питание в самолёте.`;
+
+/**
  * The block migration 0082 adds to the end of the active `system.sales` (stage 10, part 42; the
  * owner of 01.12.2026: the data before the selection, «нужно отправлять точные фото только по
  * запросу клиента», «room only никогда не добавляем в подборку», «когда есть дети … сразу с ними

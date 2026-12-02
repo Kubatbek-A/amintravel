@@ -194,8 +194,8 @@ describe('the versions of the prompts', () => {
           // (part 34b): the thirteenth; 0073 (part 34c): the fourteenth; 0074 (part 35a): the
           // fifteenth; 0075 (part 35b): the sixteenth; 0079 (part 39): the seventeenth; 0081
           // (part 41): the eighteenth; 0082 (part 42): the nineteenth; 0089 (part 47): the
-          // twentieth; 0092 (part 49): the twenty-first.
-          'system.sales': 21,
+          // twentieth; 0092 (part 49): the twenty-first; 0093 (part 51): the twenty-second.
+          'system.sales': 22,
           // Migration 0068 (stage 10, part 30): Kyrgyz, the handoff and the time; 0077 (part 37a): the handoff later, the greeting once; 0078 (part 38): the language line.
           'system.handoff': 4,
           'system.style': 6,
@@ -242,8 +242,10 @@ describe('the versions of the prompts', () => {
       { version: 1, active: false },
     ]);
     expect(await versionsOf('system.sales')).toEqual([
+      // Migration 0093 (stage 10, part 51).
+      { version: 22, active: true },
       // Migration 0092 (stage 10, part 49).
-      { version: 21, active: true },
+      { version: 21, active: false },
       // Migration 0089 (stage 10, part 47).
       { version: 20, active: false },
       // Migration 0082 (stage 10, part 42).
