@@ -138,8 +138,11 @@ export class OfferFinalPrice {
           );
     const flights = options.flights === true;
     const drafts = await Promise.all(
-      rooms.map((room): Promise<RoomDraft> =>
-        room === undefined ? Promise.resolve({ reason: 'failed' }) : this.#draftOf(room, flights),
+      // The rooms of a variant fly one tour: the flights are asked of the first room only.
+      rooms.map((room, index): Promise<RoomDraft> =>
+        room === undefined
+          ? Promise.resolve({ reason: 'failed' })
+          : this.#draftOf(room, flights && index === 0),
       ),
     );
     const missing = drafts.find((draft) => 'reason' in draft);

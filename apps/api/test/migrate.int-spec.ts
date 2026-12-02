@@ -2860,7 +2860,7 @@ describe('runMigrations', () => {
     );
     const text = (await active()).find((row) => row.key === 'system.sales')!.content;
     // In characters, as `char_length` counts them.
-    expect([...text].length).toBe(15_239);
+    expect([...text].length).toBe(15_274);
 
     const sql = await readFile(join(MIGRATIONS_FOLDER, '0093_sales_flight_facts.sql'), 'utf8');
     const client = new pg.Client({ connectionString: url });
@@ -2899,7 +2899,7 @@ describe('runMigrations', () => {
       await run0093();
       const [onServer] = (await sales()).filter((row) => row.active);
       expect(onServer).toEqual({ version: 51, active: true, content: flightText(server) });
-      expect([...onServer!.content].length).toBe(15_404);
+      expect([...onServer!.content].length).toBe(15_439);
       expect(onServer!.content).toContain(
         'Если кол-во людей больше чем 2 и непонятно сколько номеров нужно и кто с кем будет жить, эту информацию также надо спросить.',
       );

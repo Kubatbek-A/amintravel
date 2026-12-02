@@ -4688,4 +4688,22 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       },
     ],
   },
+  {
+    // Stage 10, part 51 (review): the family said «в одном номере» - the next search («на неделю
+    // позже») is made at once, the rooms are not asked a second time.
+    id: 'ru-182-teen-rooms-said-then-later',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и сын 15 лет, все в одном номере.',
+        expect: { search: true, lead: false, handoff: false, avoids: [ROOMS_QUESTION] },
+      },
+      {
+        text: 'А на неделю позже?',
+        expect: { search: true, lead: false, handoff: false, avoids: [ROOMS_QUESTION] },
+      },
+    ],
+  },
 ];

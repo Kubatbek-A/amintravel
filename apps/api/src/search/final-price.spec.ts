@@ -298,6 +298,25 @@ describe('the flights of a scheduled flight read off the draft (stage 10, part 5
     expect(kept.flights?.there?.[0]?.number).toBe('FZ 1690');
   });
 
+  it('asks the flights of the first room of a variant of several rooms only (review of part 51)', async () => {
+    const one = offerOf(7, { price: 1_000 });
+    const two = offerOf(8, { price: 900 });
+    const rooms = offerOf(9, {
+      externalOfferId: '0x7',
+      price: 1_900,
+      raw: { currencyId: '2', aminRooms: [{ offerId: one.id }, { offerId: two.id }] },
+    });
+    const { service, flightsAsked } = serviceWith(
+      (_id, _signal, flights) => Promise.resolve(flights ? WITH_FLIGHTS : GDS),
+      { rooms: [one, two] },
+    );
+
+    const final = await service.forOffer(rooms, LIST, { flights: true });
+
+    expect(flightsAsked).toEqual([true, false]);
+    expect(final.flights?.there?.[0]?.number).toBe('FZ 1690');
+  });
+
   it('gives no flights when the booking told none (kept so), and none of a tour on a block of seats', async () => {
     const none = serviceWith(() => Promise.resolve(GDS));
     expect(await none.service.forOffer(offerOf(14), LIST, { flights: true })).toMatchObject({

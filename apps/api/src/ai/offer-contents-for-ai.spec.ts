@@ -123,7 +123,7 @@ describe('what an offer is made of, as the model reads it (stage 9, part 5)', ()
     expect(flightsForAi(contentsOf('kompas.regular-bishkek-sharjah').back)?.[0]).toMatchObject({
       flight: 'G9312',
       airline: 'Air Arabia Pjsc Sharjah',
-      arrives: '03:25 следующего дня, Бишкек, аэропорт BSZ',
+      arrives: '03:25 следующего дня, Бишкек, аэропорт Манас (FRU)',
     });
     expect(flightsForAi(contentsOf('crystalbay.almaty-phuquoc').there)?.[0]).toMatchObject({
       departs: '01:00, Алматы, аэропорт Almaty International Airport (ALA)',
@@ -186,6 +186,8 @@ describe('what an offer is made of, as the model reads it (stage 9, part 5)', ()
     };
 
     const way = flightsForAi([first, second]);
+    // BSZ, the code the supplier gives Manas, is told to the client as Manas with its IATA code.
+    expect(way?.[0]?.departs).toBe('05:55, аэропорт Манас (FRU)');
     expect(way?.[0]).toMatchObject({
       flight: 'FZ 1690',
       duration: '5 ч',

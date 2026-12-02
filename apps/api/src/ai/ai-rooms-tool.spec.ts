@@ -274,6 +274,11 @@ describe('the rooms of a big company asked before the first search (stage 10, pa
     expect(roomsToAsk(adults, ages)).toBe(asked);
   });
 
+  it('tells the model not to ask the rooms a second time and not to call a family a big company', () => {
+    expect(ROOMS_ASK).toContain('не переспрашивай');
+    expect(ROOMS_ASK).not.toMatch(/Компания большая/u);
+  });
+
   it('asks the rooms of three adults, no search; «в одном номере» — the search', async () => {
     const { tools, asked } = world();
     const unknown = await tools.call('search_tours', JSON.stringify(SEARCH), context);

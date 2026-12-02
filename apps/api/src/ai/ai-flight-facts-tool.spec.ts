@@ -177,6 +177,18 @@ const details = (tools: AiTools) =>
   tools.call('get_offer_details', '{"offer":"№1","list":null}', CONTEXT);
 
 describe('the flights of get_offer_details (stage 10, part 51)', () => {
+  it('marks the days lost by the flights of the draft as the schedule of now (review of part 51)', async () => {
+    const late: OfferFlights = {
+      ...DRAFT,
+      there: [leg({ date: '2026-12-14', number: 'FZ 1690', arrival: point('DXB', '23:55') })],
+    };
+    const { tools } = toolsWith(GDS_OFFER, GDS_CONTENTS, late);
+
+    const { output } = await details(tools);
+
+    expect(output['lost_days']).toEqual(expect.stringMatching(/\(по расписанию на сейчас\)$/u));
+  });
+
   it('tells the flights of a scheduled flight read off the draft, how long they are, and that the manager confirms them', async () => {
     const { tools, flightsAsked } = toolsWith(GDS_OFFER, GDS_CONTENTS, DRAFT);
 
@@ -191,7 +203,7 @@ describe('the flights of get_offer_details (stage 10, part 51)', () => {
           flight: 'FZ 1690',
           airline: null,
           aircraft: null,
-          departs: '05:55, аэропорт BSZ',
+          departs: '05:55, аэропорт Манас (FRU)',
           arrives: '08:55, аэропорт DXB',
           duration: '5 ч',
           baggage: null,
@@ -201,7 +213,7 @@ describe('the flights of get_offer_details (stage 10, part 51)', () => {
         {
           flight: 'FZ 1689',
           departs: '22:25, аэропорт DXB',
-          arrives: '04:55 следующего дня, аэропорт BSZ',
+          arrives: '04:55 следующего дня, аэропорт Манас (FRU)',
           duration: '4 ч 30 мин',
         },
       ],

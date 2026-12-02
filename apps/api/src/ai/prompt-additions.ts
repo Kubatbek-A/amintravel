@@ -736,7 +736,7 @@ export const SALES_SEATS = `Места, вид рейса, экскурсия и
 export const SALES_FLIGHT_LINES: readonly (readonly [string, string])[] = [
   [
     ' Точный рейс и время подтвердит менеджер.',
-    ' Есть flight_note - назови рейс и время по flight_there и flight_back и скажи, что окончательно их подтвердит менеджер; нет - точный рейс и время подтвердит менеджер.',
+    ' Есть flight_note - назови рейс и время по flight_there и flight_back и скажи, что окончательно их подтвердит менеджер; рейса в flight_there и flight_back нет - точный рейс и время подтвердит менеджер.',
   ],
 ];
 

@@ -107,7 +107,7 @@ export interface FlightForAi {
   aircraft: string | null;
   /** «02:00, Алматы, аэропорт ALA, терминал T2». */
   departs: string;
-  /** «03:25 следующего дня, Бишкек, аэропорт BSZ». */
+  /** «03:25 следующего дня, Бишкек, аэропорт Манас (FRU)». */
   arrives: string;
   /** In the air, by the zones of both airports («4 ч 40 мин»; part 51); null — not known. */
   duration: string | null;
@@ -117,8 +117,20 @@ export interface FlightForAi {
   connection?: string;
 }
 
+/**
+ * The supplier writes the airport of Bishkek `BSZ` (the code of its booking, not an IATA one); a
+ * client knows it as Manas, FRU (review of part 51): the airport is named so, the monitor's flights
+ * and the draft's alike.
+ */
+function manasOf(point: FlightPoint): FlightPoint {
+  return point.code === 'BSZ'
+    ? { ...point, code: 'FRU', airport: point.airport ?? 'Манас' }
+    : point;
+}
+
 /** An end of a flight on one line: the time, the town, the airport with its code, the terminal. */
-function pointLine(point: FlightPoint, dayShift = 0): string {
+function pointLine(raw: FlightPoint, dayShift = 0): string {
+  const point = manasOf(raw);
   const later = dayShift === 1 ? ' следующего дня' : dayShift > 1 ? ` (через ${dayShift} дн.)` : '';
   const name = point.airport === null ? null : plain(point.airport, 60);
   const airport =
@@ -173,8 +185,8 @@ export function flightForAi(leg: FlightLeg): FlightForAi {
 function connectionLine(landed: FlightLeg, next: FlightLeg): string {
   const where = pointLine({ ...landed.arrival, time: null });
   const other =
-    next.departure.code !== null && next.departure.code !== landed.arrival.code
-      ? `, вылет из аэропорта ${next.departure.code}`
+    next.departure.code !== null && manasOf(next.departure).code !== manasOf(landed.arrival).code
+      ? `, вылет из аэропорта ${manasOf(next.departure).code}`
       : '';
   const wait = connectionMinutes(landed, next);
   return `пересадка: ${where}${other}${wait === null ? '' : `, ожидание ${durationWords(wait)}`}`;

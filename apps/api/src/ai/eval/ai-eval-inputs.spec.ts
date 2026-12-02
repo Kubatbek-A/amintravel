@@ -154,6 +154,23 @@ describe('the dialogues of the data before the search, the photos, the meal and 
     expect(asked.violations).toEqual(expect.arrayContaining(['search_missing']));
   });
 
+  it('ru-182: the rooms said once - the search of «на неделю позже» at once, no second question (stage 10, part 51)', async () => {
+    const searched = await run('ru-182-teen-rooms-said-then-later', [
+      modelCall('search_tours', { ...SEARCH, children_ages: [15], one_room: true }),
+      modelText('Подобрала варианты в Турции.\nКакой вам ближе?'),
+      modelCall('search_tours', { ...SEARCH, children_ages: [15], one_room: true }),
+      modelText('Подобрала варианты на неделю позже.\nКакой вам ближе?'),
+    ]);
+    const asked = await run('ru-182-teen-rooms-said-then-later', [
+      modelCall('search_tours', { ...SEARCH, children_ages: [15], one_room: true }),
+      modelText('Подобрала варианты в Турции.\nКакой вам ближе?'),
+      modelText('Подскажите, вам удобнее жить всем в одном номере или в двух?'),
+    ]);
+
+    expect(searched.violations).toEqual([]);
+    expect(asked.violations).toEqual(expect.arrayContaining(['search_missing']));
+  });
+
   it('ru-170: no room only in the list, though it is the cheapest', async () => {
     const { violations, lists } = await run('ru-170-no-room-only', [
       modelCall('search_tours', SEARCH),

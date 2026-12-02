@@ -1913,9 +1913,21 @@ export function roomsToAsk(adults: number, childrenAges: readonly number[]): boo
   return grown >= 3 || all >= 5;
 }
 
-/** What the model does of a big company without its rooms (stage 10, part 42). */
+/**
+ * The days the flights of a draft take are of the schedule «на сейчас» (review of part 51): said so,
+ * not as a fact of the tour.
+ */
+function draftedLostDays(say: string | null, fromDraft: boolean): string | null {
+  return say !== null && fromDraft ? `${say} (по расписанию на сейчас)` : say;
+}
+
+/**
+ * What the model does of a party without its rooms (stage 10, part 42; review of part 51): asks
+ * once - and not again when the client has already said how they live (the check is made on every
+ * search, a later «а на неделю позже?» carries no `one_room` of its own).
+ */
 export const ROOMS_ASK =
-  'Компания большая (party), а номера не названы: поиск не делался. Одним сообщением спроси, жить всем в одном номере или в разных и кто с кем (вместе с другими недостающими данными, если их нет). В разных — поиск с rooms; в одном — с one_room: true.';
+  'Номера для этого состава (party) не названы: поиск не делался. Клиент в этом диалоге уже сказал, как разместиться, - не переспрашивай, сразу повтори поиск: в одном номере - с one_room: true, в разных - с rooms. Не сказал - одним сообщением спроси, жить всем в одном номере или в разных и кто с кем (вместе с другими недостающими данными, если их нет); о «большой компании» не пиши.';
 
 /** The answer of a big company without its rooms (stage 10, part 42): no search. */
 const roomsUnknown = (adults: number, childrenAges: readonly number[]): ToolOutcome => ({
@@ -4097,13 +4109,16 @@ export class AiTools {
             ...(drafted.note === null ? {} : { flight_note: drafted.note }),
             // The days of rest the times of the flights take (stage 10, part 6) — of the draft's
             // too: the model names their times anyway (part 51).
-            lost_days: lostDaysForAi(
-              drafted.flights,
-              {
-                checkIn: offer.checkIn,
-                checkOut: raw.checkOut ?? null,
-              },
-              await this.#flightLimits(),
+            lost_days: draftedLostDays(
+              lostDaysForAi(
+                drafted.flights,
+                {
+                  checkIn: offer.checkIn,
+                  checkOut: raw.checkOut ?? null,
+                },
+                await this.#flightLimits(),
+              ),
+              drafted.note !== null,
             ),
             ...hotelDatesForAi(offer.checkIn, raw, contents.items),
             // The total with the required extras of every room, the extras, the optional ones

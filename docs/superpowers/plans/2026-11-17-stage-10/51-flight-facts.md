@@ -25,7 +25,7 @@
 3. **Где спрашивать.** `OfferFinalPrice.forOffer(offer, charges, { flights })`: `get_offer_details` просит рейсы, только когда монитор не назвал хотя бы одну сторону (`flightsTold`); заявка (`create_lead`) — нет (не ждёт лишние 8 с). С рейсами черновик ждётся 14 с (`BOOKING_FLIGHTS_WAIT_MS`: черновик до 2 с, поиск рейсов 8 с, последний ответ), без них — 9 с, как было. Тур на регулярном рейсе, сохранённый без рейсов (после заявки), спрашивается снова, когда рейсы нужны; рейсы держатся 10 минут вместе с причиной.
 4. **Что видит модель.** `get_offer_details`: сторона, о которой монитор не сказал ничего, берётся из черновика (`withDraftFlights`), и тогда есть `flight_note` («Рейсы туда и обратно — регулярного расписания на сейчас, по данным бронирования туроператора: назови номер и время, а окончательно рейс подтвердит менеджер; багаж такого рейса не указан — его уточнит менеджер.»). В список клиенту время таких рейсов не идёт (список их не читает). **`lost_days`** считается и по рейсам из черновика: модель всё равно назовёт их время, а «прилёт поздно вечером — первый день теряется» по тем же числам честнее, чем молчание; пометка `flight_note` говорит, что расписание окончательно подтверждает менеджер.
 5. **Факты о рейсе** (`flightForAi`): `aircraft` (как у поставщика, `supplierCase`: «Airbus-320»), `duration` — время в пути по часовым поясам обоих аэропортов (`flight-duration.ts`: справочник IATA → зона IANA для городов вылета и направлений турфирмы, в том числе `BSZ` — так Kompas пишет Манас; зона берётся на дату рейса — Египет летом и зимой разный; аэропорта нет в справочнике — `null`, меньше 30 минут или больше 20 часов — `null`); у рейса, после которого пересадка, — `connection` («пересадка: аэропорт DXB, ожидание 1 ч 45 мин»). Один рейс в `flight_there` — прямой перелёт (описание инструмента). Варианты одного дня (`flight_there_options`) — без `connection` (`flightOptionsForAi`). Сверено с разделом 14: 8 ч 45 мин, 9 ч 05 мин, 7 ч, 7 ч 40 мин, 4 ч 40 мин, 4 ч.
-6. **Правило** — миграция 0093 от активного текста, как 0089: строка 0089 «Точный рейс и время подтвердит менеджер.» дополнена: есть `flight_note` — назови рейс и время и скажи, что окончательно подтвердит менеджер; в конец — блок «Вопросы о перелёте» (4 строки: отвечай сразу фактами `flight_there`/`flight_back` и не пиши «пока не подтверждено» о том, что есть; «уточнит менеджер» — только о том, чего нет; сравнение — `get_offer_details` каждого варианта; питание на борту — сначала `search_knowledge_base`, питание отеля — не питание в самолёте). Правило 1 владельца не трогается. `AI_RULES`: в строке о рейсах — самолёт, сколько лететь, пересадка. Сервер: 14 594 → 15 404 знака (проверено на тексте версии 26 + 0092).
+6. **Правило** — миграция 0093 от активного текста, как 0089: строка 0089 «Точный рейс и время подтвердит менеджер.» дополнена: есть `flight_note` — назови рейс и время и скажи, что окончательно подтвердит менеджер; в конец — блок «Вопросы о перелёте» (4 строки: отвечай сразу фактами `flight_there`/`flight_back` и не пиши «пока не подтверждено» о том, что есть; «уточнит менеджер» — только о том, чего нет; сравнение — `get_offer_details` каждого варианта; питание на борту — сначала `search_knowledge_base`, питание отеля — не питание в самолёте). Правило 1 владельца не трогается. `AI_RULES`: в строке о рейсах — самолёт, сколько лететь, пересадка. Сервер: 14 594 → 15 439 знака (проверено на тексте версии 26 + 0092).
 7. **Номера (п. 5) — решено иначе, чем буквально в задании.** Правило владельца: «больше чем 2 **и непонятно**». Спрашивается до поиска, когда клиент не сказал, как разместиться, и **трое или больше от 12 лет** (взрослые и дети от 12 — как раньше «ребёнок от 12 — взрослый» вопроса о номерах) **или всех пятеро и больше**. Новое: «двое взрослых и ребёнок 14 лет», «взрослый и двое подростков» — спрашиваются (`ru-172` теперь ждёт вопроса, второй шаг «в одном номере» — поиск). Семья из одного-двух взрослых с детьми до 12 лет, всех до четырёх, — поиск сразу (ребёнок до 12 живёт с родителями — так считает цену поставщик: `2Adult+1chd`), иначе на вопрос «в одном номере?» попали бы почти все семьи с ребёнком и полтора десятка сценариев. Пара и один человек — не спрашиваются. Если владелец хочет спрашивать и семьи с детьми до 12 — одна строка `roomsToAsk` и сценарии семей (решение за владельцем, в отчёте).
 8. **Eval** — +3 сценария (203 из 220): `ru-179-flight-facts-asked` (блочный тур: сколько лететь, самолёт, багаж и кормят ли — факты сразу, питание — база знаний и менеджер, без «не подтверждено»), `ru-180-scheduled-flight-from-booking` (новый вид мира `gdsdraft`: рейс туда и обратно из черновика — номер и время названы, подтвердит менеджер), `ru-181-teen-one-room` (подросток, «все в одном номере» — поиск сразу); `ru-172` переименован в `ru-172-family-with-teenager-rooms` (вопрос о номерах, затем поиск). Сценарий сравнения двух авиакомпаний не добавлен: мир eval даёт один вид рейсов на диалог — перенос.
 
@@ -1509,8 +1509,11 @@ export class OfferFinalPrice {
           );
     const flights = options.flights === true;
     const drafts = await Promise.all(
-      rooms.map((room): Promise<RoomDraft> =>
-        room === undefined ? Promise.resolve({ reason: 'failed' }) : this.#draftOf(room, flights),
+      // The rooms of a variant fly one tour: the flights are asked of the first room only.
+      rooms.map((room, index): Promise<RoomDraft> =>
+        room === undefined
+          ? Promise.resolve({ reason: 'failed' })
+          : this.#draftOf(room, flights && index === 0),
       ),
     );
     const missing = drafts.find((draft) => 'reason' in draft);
@@ -1898,7 +1901,7 @@ describe('how long a flight is in the air (stage 10, part 51)', () => {
         date: '2026-11-03',
         flight: 'G9313',
         airline: 'Air Arabia Pjsc Sharjah',
-        departs: '04:15, Бишкек, аэропорт BSZ',
+        departs: '04:15, Бишкек, аэропорт Манас (FRU)',
         arrives: '06:55, Sharjah, аэропорт SHJ',
         baggage: 'багаж 20 кг, ручная кладь 10 кг',
       },
@@ -1906,7 +1909,7 @@ describe('how long a flight is in the air (stage 10, part 51)', () => {
         date: '2026-11-03',
         flight: 'G9315',
         airline: 'Air Arabia Pjsc Sharjah',
-        departs: '22:40, Бишкек, аэропорт BSZ',
+        departs: '22:40, Бишкек, аэропорт Манас (FRU)',
         arrives: '01:20 следующего дня, Sharjah, аэропорт SHJ',
         baggage: 'багаж 20 кг, ручная кладь 10 кг',
       },
@@ -1922,7 +1925,7 @@ describe('how long a flight is in the air (stage 10, part 51)', () => {
         flight: 'G9313',
         airline: 'Air Arabia Pjsc Sharjah',
         aircraft: 'Airbus-320',
-        departs: '04:15, Бишкек, аэропорт BSZ',
+        departs: '04:15, Бишкек, аэропорт Манас (FRU)',
         arrives: '06:55, Sharjah, аэропорт SHJ',
         duration: '4 ч 40 мин',
         baggage: 'багаж 20 кг, ручная кладь 10 кг',
@@ -1932,7 +1935,7 @@ describe('how long a flight is in the air (stage 10, part 51)', () => {
         flight: 'G9315',
         airline: 'Air Arabia Pjsc Sharjah',
         aircraft: 'Airbus-320',
-        departs: '22:40, Бишкек, аэропорт BSZ',
+        departs: '22:40, Бишкек, аэропорт Манас (FRU)',
         arrives: '01:20 следующего дня, Sharjah, аэропорт SHJ',
         duration: '4 ч 40 мин',
         baggage: 'багаж 20 кг, ручная кладь 10 кг',
@@ -2136,7 +2139,7 @@ describe('the flights of get_offer_details (stage 10, part 51)', () => {
           flight: 'FZ 1690',
           airline: null,
           aircraft: null,
-          departs: '05:55, аэропорт BSZ',
+          departs: '05:55, аэропорт Манас (FRU)',
           arrives: '08:55, аэропорт DXB',
           duration: '5 ч',
           baggage: null,
@@ -2146,7 +2149,7 @@ describe('the flights of get_offer_details (stage 10, part 51)', () => {
         {
           flight: 'FZ 1689',
           departs: '22:25, аэропорт DXB',
-          arrives: '04:55 следующего дня, аэропорт BSZ',
+          arrives: '04:55 следующего дня, аэропорт Манас (FRU)',
           duration: '4 ч 30 мин',
         },
       ],
@@ -2453,7 +2456,7 @@ import { connectionMinutes, durationWords, flightMinutes } from './flight-durati
   aircraft: string | null;
   /** «02:00, Алматы, аэропорт ALA, терминал T2». */
   departs: string;
-  /** «03:25 следующего дня, Бишкек, аэропорт BSZ». */
+  /** «03:25 следующего дня, Бишкек, аэропорт Манас (FRU)». */
   arrives: string;
   /** In the air, by the zones of both airports («4 ч 40 мин»; part 51); null — not known. */
   duration: string | null;
@@ -2771,7 +2774,7 @@ describe('the questions of a flight in the rules of the sales (stage 10, part 51
     expect(seats).toContain('О варианте с regular прямо скажи, что перелёт регулярным рейсом.');
     expect(now).toContain('Есть flight_note - назови рейс и время по flight_there и flight_back');
     expect(now).toContain('окончательно их подтвердит менеджер');
-    expect(now).toContain('нет - точный рейс и время подтвердит менеджер.');
+    expect(now).toContain('рейса в flight_there и flight_back нет - точный рейс и время подтвердит менеджер.');
   });
 
   it('answers a question of a flight by its fields at once, the manager only for what is not there', () => {
@@ -2797,7 +2800,7 @@ describe('the questions of a flight in the rules of the sales (stage 10, part 51
     expect([...v27].length).toBe(14_594);
     for (const [was] of SALES_FLIGHT_LINES) expect(v27.split(was).length - 1).toBe(1);
     const after = `${SALES_FLIGHT_LINES.reduce((text, [was, now]) => text.replace(was, () => now), v27)}\n\n${SALES_FLIGHT}`;
-    expect([...after].length).toBe(15_404);
+    expect([...after].length).toBe(15_439);
     expect(after.split('\n')[1]).toBe(v27.split('\n')[1]);
   });
 
@@ -2975,7 +2978,7 @@ describe('the questions of a flight in the rules of the sales (stage 10, part 51
     );
     const text = (await active()).find((row) => row.key === 'system.sales')!.content;
     // In characters, as `char_length` counts them.
-    expect([...text].length).toBe(15_239);
+    expect([...text].length).toBe(15_274);
 
     const sql = await readFile(join(MIGRATIONS_FOLDER, '0093_sales_flight_facts.sql'), 'utf8');
     const client = new pg.Client({ connectionString: url });
@@ -3014,7 +3017,7 @@ describe('the questions of a flight in the rules of the sales (stage 10, part 51
       await run0093();
       const [onServer] = (await sales()).filter((row) => row.active);
       expect(onServer).toEqual({ version: 51, active: true, content: flightText(server) });
-      expect([...onServer!.content].length).toBe(15_404);
+      expect([...onServer!.content].length).toBe(15_439);
       expect(onServer!.content).toContain(
         'Если кол-во людей больше чем 2 и непонятно сколько номеров нужно и кто с кем будет жить, эту информацию также надо спросить.',
       );
@@ -3062,7 +3065,7 @@ Expected: `prompt-additions-flight` — нет `0093_sales_flight_facts.sql`; `m
 export const SALES_FLIGHT_LINES: readonly (readonly [string, string])[] = [
   [
     ' Точный рейс и время подтвердит менеджер.',
-    ' Есть flight_note - назови рейс и время по flight_there и flight_back и скажи, что окончательно их подтвердит менеджер; нет - точный рейс и время подтвердит менеджер.',
+    ' Есть flight_note - назови рейс и время по flight_there и flight_back и скажи, что окончательно их подтвердит менеджер; рейса в flight_there и flight_back нет - точный рейс и время подтвердит менеджер.',
   ],
 ];
 
@@ -3113,7 +3116,7 @@ check_out, hotel_check_in): номер рейса, авиакомпанию, с�
 CREATE TEMPORARY TABLE "prompts_0093" AS
 SELECT replace("content",
     $prompt$ Точный рейс и время подтвердит менеджер.$prompt$,
-    $prompt$ Есть flight_note - назови рейс и время по flight_there и flight_back и скажи, что окончательно их подтвердит менеджер; нет - точный рейс и время подтвердит менеджер.$prompt$)
+    $prompt$ Есть flight_note - назови рейс и время по flight_there и flight_back и скажи, что окончательно их подтвердит менеджер; рейса в flight_there и flight_back нет - точный рейс и время подтвердит менеджер.$prompt$)
   || CASE WHEN position($prompt$Вопросы о перелёте (дополнение к правилам выше).$prompt$ IN "content") = 0
     THEN E'\n\n' || $prompt$Вопросы о перелёте (дополнение к правилам выше).
 - О перелёте (время, номер рейса, аэропорт, багаж и ручная кладь, самолёт, сколько лететь, прямой ли рейс) отвечай сразу по flight_there и flight_back варианта (get_offer_details): назови, что в них есть; «пока не подтверждено» о том, что есть в данных, не пиши.
@@ -3126,8 +3129,8 @@ WHERE "key" = 'system.sales' AND "active";--> statement-breakpoint
 DELETE FROM "prompts_0093"
 WHERE "content" = (SELECT "content" FROM "prompts" WHERE "key" = 'system.sales' AND "active");--> statement-breakpoint
 -- A text the change would make longer than a prompt may be (`prompts_content_check`: 20 000
--- characters; the text of a fresh database: 14 429 before this, 15 239 after; the server's 14 594
--- before it, 15 404 after) is left as it is - the deploy never fails for it.
+-- characters; the text of a fresh database: 14 429 before this, 15 274 after; the server's 14 594
+-- before it, 15 439 after) is left as it is - the deploy never fails for it.
 DELETE FROM "prompts_0093" WHERE char_length("content") > 20000;--> statement-breakpoint
 UPDATE "prompts" SET "active" = false
 WHERE "key" = 'system.sales' AND "active" AND EXISTS (SELECT 1 FROM "prompts_0093");--> statement-breakpoint
@@ -4267,7 +4270,7 @@ Expected: `eslint-ok`; prettier — чисто.
 
 ```markdown
 выбранные метками сверху, «выбрано N из 10», «Снять все», предел с подсказкой; запрос `POST /api/search` тот же | `stage-10-part-50` |
-| 51 | `51-flight-facts.md` | Владелец 2026-12-01 по живому диалогу: «нужно всегда корректно отвечать по доп вопросам как еда в самолете, вес, время… просмотри документацию api»; правило 1 владельца о номерах. **Рейсы GDS:** `calcOffer(…, flights)` — у тура на регулярном рейсе цена черновика не спрашивается, на том же `claim_guid` — `Booking_GetFreights` (`5000051` — снова каждые 1,5 с до 8 с; `no_results`), `BOOKING_CALC_ACTIONS` — четыре метода, тест: ни одного меняющего; `get_offer_details` берёт сторону, о которой молчит монитор, из черновика (ждёт 14 с), `flight_note` — «на сейчас, подтвердит менеджер»; `lost_days` и по ним. **Факты рейса:** `aircraft`, `duration` по зонам аэропортов (`flight-duration.ts`), `connection`. **Правило:** 0093 — строка 0089 о регулярном рейсе (есть `flight_note` — назови) и блок «Вопросы о перелёте» (факты сразу, менеджер — только о том, чего нет, сравнение — подробности каждого, питание на борту — база знаний): сервер 14 594 → 15 404. **Номера:** спрашиваются у троих от 12 лет и у пятерых (семья с подростком — да, 1–2 взрослых с детьми до 12 — нет); `ru-172` спрашивает, `ru-179`–`ru-181` новые (203) | `stage-10-part-51` |
+| 51 | `51-flight-facts.md` | Владелец 2026-12-01 по живому диалогу: «нужно всегда корректно отвечать по доп вопросам как еда в самолете, вес, время… просмотри документацию api»; правило 1 владельца о номерах. **Рейсы GDS:** `calcOffer(…, flights)` — у тура на регулярном рейсе цена черновика не спрашивается, на том же `claim_guid` — `Booking_GetFreights` (`5000051` — снова каждые 1,5 с до 8 с; `no_results`), `BOOKING_CALC_ACTIONS` — четыре метода, тест: ни одного меняющего; `get_offer_details` берёт сторону, о которой молчит монитор, из черновика (ждёт 14 с), `flight_note` — «на сейчас, подтвердит менеджер»; `lost_days` и по ним. **Факты рейса:** `aircraft`, `duration` по зонам аэропортов (`flight-duration.ts`), `connection`. **Правило:** 0093 — строка 0089 о регулярном рейсе (есть `flight_note` — назови) и блок «Вопросы о перелёте» (факты сразу, менеджер — только о том, чего нет, сравнение — подробности каждого, питание на борту — база знаний): сервер 14 594 → 15 439. **Номера:** спрашиваются у троих от 12 лет и у пятерых (семья с подростком — да, 1–2 взрослых с детьми до 12 — нет); `ru-172` спрашивает, `ru-179`–`ru-181` новые (203) | `stage-10-part-51` |
 ```
 
 #### Правка `docs/superpowers/plans/2026-11-17-stage-10/README.md`
@@ -4330,15 +4333,30 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 ## Координатору: что проверить вживую (после выкладки)
 
-1. **Правила:** `system.sales` — новая версия (28 на сервере), 15 404 знака, если владелец не правил текст после версии 27; есть блок «Вопросы о перелёте», правило 1 владельца на месте.
+1. **Правила:** `system.sales` — новая версия (28 на сервере), 15 439 знака, если владелец не правил текст после версии 27; есть блок «Вопросы о перелёте», правило 1 владельца на месте.
 2. **Тестовый чат:** «Дубай из Бишкека, 14 декабря, 6 ночей, двое взрослых» → «во сколько вылет по Flydubai и каким рейсом?» — в следе `get_offer_details` долго (до ~10 с), в ответе модели FZ 1690 05:55 и «окончательно подтвердит менеджер»; в журнале `supplier request failed` с `samoCode 5000051` (уровень warn, не ошибка поставщика) — не больше 5–6 на черновик; в журнале ошибок поставщика `Booking_GetFreights` нет.
 3. Тот же вопрос по блочному туру Air Arabia: «на каком самолёте и сколько лететь?» — «Airbus-320», 4 ч 40 мин; «кормят?» — `search_knowledge_base`, затем «уточнит менеджер».
 4. **`ai-eval` живой моделью:** `ru-172`, `ru-179`, `ru-180`, `ru-181`, а также `ru-67`, `ru-68`, `ru-169`, `ru-173`–`ru-175` (рейсы и семьи).
 5. Заявка по GDS-туру — время хода не выросло (рейсы черновика заявке не нужны).
 
+## Правки итоговой проверки (внесены в ветку одним коммитом `fix: review of part 51`)
+
+1. **Строка 0093** (SQL и `SALES_FLIGHT_LINES[0][1]`, одинаково): «…; нет - точный рейс…» → «…; рейса в flight_there и flight_back нет - точный рейс и время подтвердит менеджер.» (на 35 знаков длиннее). Числа: сервер 14 594 → 15 439, свежая база 14 429 → 15 274 (`prompt-additions-flight.spec`, `migrate.int-spec`, комментарий SQL, план выше).
+2. **`ROOMS_ASK`** (`ai-tools.ts`) вместо «Компания большая (party), а номера не названы…»:
+
+```ts
+export const ROOMS_ASK =
+  'Номера для этого состава (party) не названы: поиск не делался. Клиент в этом диалоге уже сказал, как разместиться, - не переспрашивай, сразу повтори поиск: в одном номере - с one_room: true, в разных - с rooms. Не сказал - одним сообщением спроси, жить всем в одном номере или в разных и кто с кем (вместе с другими недостающими данными, если их нет); о «большой компании» не пиши.';
+```
+
+   Тест `ai-rooms-tool.spec`: текст содержит «не переспрашивай» и не содержит «Компания большая». Сценарий `ru-182-teen-rooms-said-then-later` (двое взрослых и сын 15 лет, «все в одном номере», затем «А на неделю позже?» — поиск оба раза, `avoids: [ROOMS_QUESTION]`) и тест `ru-182` в `ai-eval-inputs.spec` (поиск с `one_room: true` оба раза — без нарушений; вопрос о номерах вместо поиска — `search_missing`); сценариев 204 (`ai-eval-handoff-later.spec`).
+3. **`Booking_GetFreights` только у первого номера** (`final-price.ts`): `rooms.map((room, index) => … this.#draftOf(room, flights && index === 0))`; тест в `final-price.spec`: заявка на два номера — `flightsAsked` `[true, false]`, рейсы первого номера.
+4. **Манас.** Поставщик пишет аэропорт Бишкека кодом `BSZ`, монитор тоже («аэропорт BSZ»). `pointLine` (`offer-contents-for-ai.ts`) через `manasOf`: код `BSZ` → `FRU`, название аэропорта, когда его нет, — «Манас»: «Бишкек, аэропорт Манас (FRU)»; для рейсов монитора и черновика одинаково; пересадка и вылет «из аэропорта» сравнивают коды после замены. Ожидания «аэропорт BSZ» в `offer-contents-for-ai.spec`, `ai-flight-facts-tool.spec`, `ai-offer-details-tool.spec` заменены.
+5. **`lost_days` по рейсам черновика** (`ai-tools.ts`, `get_offer_details`): `draftedLostDays(lostDaysForAi(…), drafted.note !== null)` дописывает « (по расписанию на сейчас)»; тест в `ai-flight-facts-tool.spec` (прилёт черновика в 23:55).
+
 ## Переносы
 
-Те же строки — в «Переносах» карты этапа: номера семьи с детьми до 12 не спрашиваются (решение владельца); сценария сравнения двух авиакомпаний нет; багаж GDS и питание на борту — статья владельца; окно тура в админке рейсы черновика не показывает; справочник аэропортов дополнять по журналу.
+Те же строки — в «Переносах» карты этапа: номера семьи с детьми до 12 не спрашиваются (решение владельца); сценария сравнения двух авиакомпаний нет; багаж GDS и питание на борту — статья владельца; окно тура в админке рейсы черновика не показывает; отмена хода не обрывает ожидание черновика (инструменты не получают signal хода, ожидание ограничено своим таймером 14 с — так во всех обращениях инструментов к поставщику); справочник аэропортов дополнять по журналу.
 
 ## Выводы применения
 
@@ -4348,7 +4366,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 
 **Задача 2** (`d53535dc`). Падают: `flight-duration` — нет модуля; `offer-contents-for-ai` 4 (нет `aircraft`, `duration`, функций); `ai-flight-facts-tool` 5 из 5 (рейсы черновика не спрашиваются); `ai-offer-details-tool` 1 из 28 (форма вариантов). После кода: `flight-duration` 13, `ai-flight-facts-tool` 5, `ai-offer-details-tool` 28; `offer-contents-for-ai` 1 из 11 — ожидание сравнивало весь ответ поставщика с рейсами (в нём `items`, `extras`): исправлено в тесте и плане, затем 11; весь `apps/api/src/ai` — 110 файлов, 985 тестов; `ai-tools.int` 19. Prettier — две строки и два новых файла.
 
-**Задача 3** (`46c3f434`). Падают: `prompt-additions-flight` — нет `0093_sales_flight_facts.sql`; `migrate.int` 4 из 42 (нет миграции и версии). После кода: `prompt-additions-flight` 5 (сервер: 14 594 → 15 404), `prompt-additions` 14, `-seats` 7, `-trim` 4, `ai-context` 34; `migrate` 43 (свежая база 14 429 → 15 239), `deals-transfer` 22, `hotel-tables` 7, `hotel-text-migration` 4, `customer-name-tables` 3, `deals-tables` 23, `db:check` — `Everything's fine`. Прогоном найдено: версия `system.sales` 21 → 22 в `prompts-store` (2), `prompts-api` (страница истории — на одну меньше), `ai-context.int`, `ai-tables` — правки в шаге 3; затем 11, 9, 11, 14. Prettier — новый тест.
+**Задача 3** (`46c3f434`). Падают: `prompt-additions-flight` — нет `0093_sales_flight_facts.sql`; `migrate.int` 4 из 42 (нет миграции и версии). После кода: `prompt-additions-flight` 5 (сервер: 14 594 → 15 439), `prompt-additions` 14, `-seats` 7, `-trim` 4, `ai-context` 34; `migrate` 43 (свежая база 14 429 → 15 274), `deals-transfer` 22, `hotel-tables` 7, `hotel-text-migration` 4, `customer-name-tables` 3, `deals-tables` 23, `db:check` — `Everything's fine`. Прогоном найдено: версия `system.sales` 21 → 22 в `prompts-store` (2), `prompts-api` (страница истории — на одну меньше), `ai-context.int`, `ai-tables` — правки в шаге 3; затем 11, 9, 11, 14. Prettier — новый тест.
 
 **Задача 4** (`c97598d4`). Падают: `ai-rooms-tool` 3 (`[2,[14]]`, `[1,[13,15]]`, `[2,[12]]`), `ai-context` 1; `ai-eval-inputs` сначала проходил — проверка «в запросах есть rooms_unknown» находила слово в описании инструмента: заменена на «у поиска без номеров списка нет» (в тесте и плане), затем 1 падение. После кода весь `apps/api/src/ai` нашёл: хэш `AI_RULES` в `settings-in-texts.spec` (меняют задачи 3 и 4 — правка в задаче 4) и число сценариев (201 — правка в задаче 4, задача 5 — 203); затем 111 файлов, 994 теста. `ai-eval.spec › ru-80` один раз упал в общем прогоне папки и проходит отдельно и в повторе папки (нестабилен под нагрузкой; на `main` отдельно — тоже проходит).
 

@@ -10,7 +10,7 @@
 CREATE TEMPORARY TABLE "prompts_0093" AS
 SELECT replace("content",
     $prompt$ Точный рейс и время подтвердит менеджер.$prompt$,
-    $prompt$ Есть flight_note - назови рейс и время по flight_there и flight_back и скажи, что окончательно их подтвердит менеджер; нет - точный рейс и время подтвердит менеджер.$prompt$)
+    $prompt$ Есть flight_note - назови рейс и время по flight_there и flight_back и скажи, что окончательно их подтвердит менеджер; рейса в flight_there и flight_back нет - точный рейс и время подтвердит менеджер.$prompt$)
   || CASE WHEN position($prompt$Вопросы о перелёте (дополнение к правилам выше).$prompt$ IN "content") = 0
     THEN E'\n\n' || $prompt$Вопросы о перелёте (дополнение к правилам выше).
 - О перелёте (время, номер рейса, аэропорт, багаж и ручная кладь, самолёт, сколько лететь, прямой ли рейс) отвечай сразу по flight_there и flight_back варианта (get_offer_details): назови, что в них есть; «пока не подтверждено» о том, что есть в данных, не пиши.
@@ -23,8 +23,8 @@ WHERE "key" = 'system.sales' AND "active";--> statement-breakpoint
 DELETE FROM "prompts_0093"
 WHERE "content" = (SELECT "content" FROM "prompts" WHERE "key" = 'system.sales' AND "active");--> statement-breakpoint
 -- A text the change would make longer than a prompt may be (`prompts_content_check`: 20 000
--- characters; the text of a fresh database: 14 429 before this, 15 239 after; the server's 14 594
--- before it, 15 404 after) is left as it is - the deploy never fails for it.
+-- characters; the text of a fresh database: 14 429 before this, 15 274 after; the server's 14 594
+-- before it, 15 439 after) is left as it is - the deploy never fails for it.
 DELETE FROM "prompts_0093" WHERE char_length("content") > 20000;--> statement-breakpoint
 UPDATE "prompts" SET "active" = false
 WHERE "key" = 'system.sales' AND "active" AND EXISTS (SELECT 1 FROM "prompts_0093");--> statement-breakpoint

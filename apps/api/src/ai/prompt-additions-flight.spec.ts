@@ -41,7 +41,9 @@ describe('the questions of a flight in the rules of the sales (stage 10, part 51
     expect(seats).toContain('О варианте с regular прямо скажи, что перелёт регулярным рейсом.');
     expect(now).toContain('Есть flight_note - назови рейс и время по flight_there и flight_back');
     expect(now).toContain('окончательно их подтвердит менеджер');
-    expect(now).toContain('нет - точный рейс и время подтвердит менеджер.');
+    expect(now).toContain(
+      'рейса в flight_there и flight_back нет - точный рейс и время подтвердит менеджер.',
+    );
   });
 
   it('answers a question of a flight by its fields at once, the manager only for what is not there', () => {
@@ -67,7 +69,7 @@ describe('the questions of a flight in the rules of the sales (stage 10, part 51
     expect([...v27].length).toBe(14_594);
     for (const [was] of SALES_FLIGHT_LINES) expect(v27.split(was).length - 1).toBe(1);
     const after = `${SALES_FLIGHT_LINES.reduce((text, [was, now]) => text.replace(was, () => now), v27)}\n\n${SALES_FLIGHT}`;
-    expect([...after].length).toBe(15_404);
+    expect([...after].length).toBe(15_439);
     expect(after.split('\n')[1]).toBe(v27.split('\n')[1]);
   });
 
