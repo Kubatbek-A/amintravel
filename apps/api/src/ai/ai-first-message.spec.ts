@@ -196,7 +196,7 @@ describe('the dates and the prices beside the first list (stage 10, part 32c)', 
 
     expect(description).toContain('in_list — есть ли на эту дату вариант списка');
     expect(description).toContain(
-      'в ответе со списком цену и курорт не называй: одной фразой «Есть варианты дешевле, показать?»',
+      'в ответе со списком о более дешёвых вариантах сам не говори и показать их не предлагай',
     );
     expect(description).not.toContain('от этой цены, на этом курорте');
     // Part 32a's fields as they were.
@@ -215,7 +215,7 @@ describe('the variants named before the customer saw the list (stage 10, part 32
       'посоветуй один-два варианта, называя отель, а не номер: список клиент ещё не видел',
     );
     expect(AI_RULES).toContain(
-      'одной строкой — что есть и другие даты (какие даты и цены называть в ответе со списком — по «Как продавать»)',
+      'о других датах сам не говори и подсказать их не предлагай (когда клиент спросит о датах — по «Как продавать»)',
     );
     expect(AI_RULES).not.toContain('другие даты из dates с ценой «от»');
   });

@@ -980,6 +980,11 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
       'cheapest_other — в списке только отели, которые советует турфирма',
     );
     expect(description).toContain('отель не называй');
+    // The owner, 2026-12-02: no offer of cheaper variants in the answer with the list.
+    expect(description).not.toContain('Есть варианты дешевле, показать?');
+    expect(description).toContain(
+      'cheapest_other используй, только когда клиент сам просит дешевле',
+    );
   });
 
   it('tells the model why the variant of a hotel suits a family, and its cheaper variant (stage 9, part 6)', async () => {

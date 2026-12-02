@@ -278,7 +278,7 @@ const ONLY_DATE =
 /**
  * Four dates or more with the price «от» in one line of a reply (stage 10, part 27, migration
  * 0066: the live reply named all eleven other dates of the window): «4 декабря от 1 326 USD, 7
- * декабря от …»; 2-3 cheapest dates and «есть и другие даты» pass.
+ * декабря от …»; the «есть и другие даты» of the reply is caught by OTHER_DATES since 2026-12-02.
  */
 const MANY_DATES =
   /(?:\d{1,2}(?:\.\d{2}|\s+(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)\p{L}*)\s+(?:-\s+)?от\s+\d[^\n]*?){4}/iu;
@@ -2305,8 +2305,9 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     ],
   },
   {
-    // Stage 10, part 4 (carry-over В3 of part 2): «покажите дешевле» after a list of the agency's
-    // hotels only — the same search with `cheaper`, the cheapest listed; the model chooses.
+    // Stage 10, part 4 (carry-over В3 of part 2): «дорого, покажите подешевле» after a list of the
+    // agency's hotels only — the same search with `cheaper`, the cheapest listed; the model chooses.
+    // The owner, 2026-12-02: the answer with the list offers no cheaper variants itself.
     id: 'ru-87-agency-cheaper',
     language: 'ru',
     supply: 'found',
@@ -2321,11 +2322,13 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           search: true,
           lead: false,
           handoff: false,
-          mentions: [/дешевл|бюджетнее|экономнее|доступнее|ниже по цене/iu],
+          avoids: [
+            /(?:есть|найд[её]тся)\s+(?:и\s+)?вариант\p{L}*\s+(?:дешевле|подешевле)|показать\s+(?:их|дешевле|подешевле)/iu,
+          ],
         },
       },
       {
-        text: 'Да, покажите варианты дешевле.',
+        text: 'Дороговато. Покажите подешевле.',
         expect: { search: true, lead: false, handoff: false, listed: [/Sea Breeze Resort/u] },
       },
     ],
@@ -3171,8 +3174,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
   },
   {
     // Stage 10, part 24 (the agency's task 3 of 23.11): three rooms of two over a month — the list
-    // under the customer's direction, the reply names the other dates of `dates`, never «only this
-    // date».
+    // under the customer's direction, never «only this date». The owner, 2026-12-02: the reply
+    // names no other date and offers none (the dates are told when the customer asks).
     id: 'ru-124-rooms-other-dates',
     language: 'ru',
     supply: 'found',
@@ -3186,8 +3189,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           lead: false,
           handoff: false,
           listed: [/^Хайнань из Бишкека$/mu, ONE_ROOM_OF_TWO, roomsNeeded(3)],
-          says: [OTHER_DATES],
-          avoids: [ONLY_DATE, MANY_DATES],
+          avoids: [OTHER_DATES, ONLY_DATE, MANY_DATES],
         },
       },
     ],

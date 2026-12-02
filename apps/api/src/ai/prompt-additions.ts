@@ -985,3 +985,18 @@ export const SALES_TRIM_LINES: readonly (readonly [string, string])[] = [
     '',
   ],
 ];
+
+/**
+ * What migration 0096 replaces in the active `system.sales` (stage 10, part 52; the owner of
+ * 02.12.2026: «про другие даты тоже убери»): the line of the first message with a list no more
+ * says «Есть и другие даты, подсказать?» - no other date is named or offered in the answer with the
+ * list, the dates out of it (`in_list: false`) are told when the customer asks. A line an
+ * administrator changed is not found and stays. The texts of the migration, word for word
+ * (prompt-additions-no-offers.spec.ts).
+ */
+export const SALES_NO_OFFERS_LINES: readonly (readonly [string, string])[] = [
+  [
+    '- Даты с in_list: false и их цены в этом сообщении не называй: скажи «Есть и другие даты, подсказать?».',
+    '- Даты с in_list: false и их цены в этом сообщении не называй и подсказать другие даты не предлагай; называй их, только когда клиент сам спрашивает о других датах («а на другие числа?», «когда дешевле?», «на неделю позже») - по cheapest_dates или новым поиском.',
+  ],
+];

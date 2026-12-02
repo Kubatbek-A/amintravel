@@ -464,8 +464,8 @@ describe('the tables of the AI and the leads', () => {
               // the fifteenth; 0075 (part 35b): the sixteenth; 0079 (part 39): the seventeenth;
               // 0081 (part 41): the eighteenth; 0082 (part 42): the nineteenth; 0089 (part 47):
               // the twentieth; 0092 (part 49): the twenty-first; 0093 (part 51): the
-              // twenty-second; 0095 (part 52): the twenty-third.
-              'system.sales': 23,
+              // twenty-second; 0095 (part 52): the twenty-third; 0096 (part 52): the twenty-fourth.
+              'system.sales': 24,
               // 0068 (stage 10, part 30): Kyrgyz, the handoff and the time; 0077 (part 37a): the handoff later, the greeting once; 0078 (part 38): the language line.
               'system.handoff': 4,
               'system.style': 6,

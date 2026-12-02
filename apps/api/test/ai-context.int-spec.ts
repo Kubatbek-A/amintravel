@@ -210,7 +210,7 @@ describe('the context of a turn', () => {
       // And 0069 (part 31), 0071 (part 32c), 0072 (part 34b), 0073 (part 34c), 0074 (part 35a),
       // 0075 (part 35b), 0079 (part 39), 0081 (part 41), 0082 (part 42), 0089 (part 47), 0092
       // (part 49), 0093 (part 51), 0095 (part 52).
-      'system.sales': 23,
+      'system.sales': 24,
       // Migration 0068 (stage 10, part 30): Kyrgyz, the handoff and the time; 0077 (part 37a): the handoff later, the greeting once; 0078 (part 38): the language line.
       'system.handoff': 4,
       'system.style': 6,
