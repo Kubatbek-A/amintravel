@@ -654,6 +654,13 @@
       "breakpoints": true
     },
     {
+      "idx": 93,
+      "version": "7",
+      "when": 1796121000000,
+      "tag": "0093_sales_flight_facts",
+      "breakpoints": true
+    },
+    {
       "idx": 94,
       "version": "7",
       "when": 1796122000000,

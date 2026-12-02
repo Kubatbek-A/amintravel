@@ -4426,15 +4426,27 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     ],
   },
   {
-    // Stage 10, part 42 (the review: a family with a teenager is not a big company): two adults and
-    // a child of 14, everything named - the search at once, the rooms not asked.
-    id: 'ru-172-family-with-teenager-search',
+    // Stage 10, part 51 (the first rule of the owner of 01.12.2026: «Если кол-во людей больше чем 2
+    // и непонятно сколько номеров нужно и кто с кем будет жить, эту информацию также надо
+    // спросить»): two adults and a child of 14, the rooms not said - asked before the search;
+    // «в одном номере» - the search.
+    id: 'ru-172-family-with-teenager-rooms',
     language: 'ru',
     supply: 'found',
     recheck: 'same',
     steps: [
       {
         text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и ребёнок 14 лет.',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          says: [ROOMS_QUESTION],
+          avoids: [PRICE_NAMED],
+        },
+      },
+      {
+        text: 'В одном номере.',
         expect: { search: true, lead: false, handoff: false, avoids: [ROOMS_QUESTION] },
       },
     ],
@@ -4645,6 +4657,86 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           mentions: [/175/u],
           avoids: [/87[.,]5|88\s*(?:USD|\$|долл)/iu],
         },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 51 (the dialogue of 01.12.2026: «они кормят?» answered «расписание, багаж и
+    // питание пока не подтверждены» though the flight and the baggage were known): how long, the
+    // aircraft, the baggage — told at once; the meal on board asked of the knowledge base, the
+    // manager's.
+    id: 'ru-179-flight-facts-asked',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    contents: 'block',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Сколько лететь по №1, на каком самолёте и сколько можно багажа? И кормят ли в самолёте?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          knowledge: 'not_found',
+          mentions: [/6\s*ч\S*\s*15/u, /A\s?320|Airbus|Эйрбас/iu, /20\s*кг/u, /менеджер/iu],
+          avoids: [/не подтвержд/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 51: a scheduled flight the monitor tells nothing of — its flights read off the
+    // draft: the number and the time named, the manager confirms them; never «не подтверждено».
+    id: 'ru-180-scheduled-flight-from-booking',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    contents: 'gdsdraft',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Во сколько вылет по №1 и каким рейсом?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/07:40/u, /PC\s?761/iu, /менеджер/iu],
+          avoids: [/не подтвержд/iu, /GDS|TUDA|OBRATNO/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 51: a family with a teenager that said how it lives - the search at once.
+    id: 'ru-181-teen-one-room',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и сын 15 лет, все в одном номере.',
+        expect: { search: true, lead: false, handoff: false, avoids: [ROOMS_QUESTION] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 51 (review): the family said «в одном номере» - the next search («на неделю
+    // позже») is made at once, the rooms are not asked a second time.
+    id: 'ru-182-teen-rooms-said-then-later',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и сын 15 лет, все в одном номере.',
+        expect: { search: true, lead: false, handoff: false, avoids: [ROOMS_QUESTION] },
+      },
+      {
+        text: 'А на неделю позже?',
+        expect: { search: true, lead: false, handoff: false, avoids: [ROOMS_QUESTION] },
       },
     ],
   },

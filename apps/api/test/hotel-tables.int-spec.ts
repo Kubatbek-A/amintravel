@@ -254,12 +254,12 @@ describe('the tables of the hotels', () => {
     // first message with a list (0071); part 34b: the tours of the calendar, the charter and the
     // airline of the sales (0072); part 34c: the new condition of the sales (0073); part 35a: no
     // rating of the guests in the sales (0074); part 35b: «отлично» is no consent, the cities
-    // compared (0075); part 36: the limit of a contact in an hour (0076); part 37a: the handoff later, the greeting once (0077); part 38: the language line of the style (0078); part 39: the manner of the sales (0079); part 40: the time of a request (0080); part 41: the extras of the sales (0081); part 42: the data before the search (0082, 0083); part 46: the customers by hand (0084, 0085, 0086, 0087, 0088); part 47: the places of the sales (0089); part 49: the hotels shown (0090), the trace of the calls (0091), the rules said once (0092); part 52: the facts of the hotels (0094), the rules of them (0095).
-    expect(reopened).toBe(55);
+    // compared (0075); part 36: the limit of a contact in an hour (0076); part 37a: the handoff later, the greeting once (0077); part 38: the language line of the style (0078); part 39: the manner of the sales (0079); part 40: the time of a request (0080); part 41: the extras of the sales (0081); part 42: the data before the search (0082, 0083); part 46: the customers by hand (0084, 0085, 0086, 0087, 0088); part 47: the places of the sales (0089); part 49: the hotels shown (0090), the trace of the calls (0091), the rules said once (0092); part 51: the questions of a flight (0093); part 52: the facts of the hotels (0094), the rules of them (0095).
+    expect(reopened).toBe(56);
 
     const again = await runMigrations(url);
 
-    expect(again).toEqual({ applied: 55 });
+    expect(again).toEqual({ applied: 56 });
     const { rows } = await client.query<{ count: string }>(
       'SELECT count(*) FROM hotel_links WHERE booking_status = $1',
       ['manual'],

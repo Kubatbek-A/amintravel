@@ -263,10 +263,20 @@ describe('the rooms of a big company asked before the first search (stage 10, pa
     [2, [5, 9], false],
     [2, [], false],
     [1, [12], false],
-    [2, [14], false],
-    [1, [13, 15], false],
+    [1, [3, 5], false],
+    // Stage 10, part 51 (the first rule of the owner: «больше чем 2 и непонятно»): three of 12 and
+    // over — the rooms asked.
+    [2, [14], true],
+    [1, [13, 15], true],
+    [2, [12], true],
+    [2, [11], false],
   ] as const)('%i adults and children %j — asked: %s', (adults, ages, asked) => {
     expect(roomsToAsk(adults, ages)).toBe(asked);
+  });
+
+  it('tells the model not to ask the rooms a second time and not to call a family a big company', () => {
+    expect(ROOMS_ASK).toContain('не переспрашивай');
+    expect(ROOMS_ASK).not.toMatch(/Компания большая/u);
   });
 
   it('asks the rooms of three adults, no search; «в одном номере» — the search', async () => {

@@ -88,6 +88,8 @@
 | `kompas.gds-belek.Booking_*.json`                              | GDS-тур Белека: `is_gds_freight: true`, расчёт 1 151,66 EUR — без перелёта                                  |
 | `crystalbay.Booking_Init.json`                                 | `{"api":{… "message":"Module does not exist or is not enabled: Booking;"}}`                                 |
 
+Рейсы черновика (`Booking_GetFreights`, этап 10, часть 51; проба координатора 2026-12-01, справочник, раздел 16): `kompas.gds-dubai.Booking_GetFreights.json` — GDS-тур «AE: Дубай из Бишкека (GDS: Flydubai)», 14.12, 6 ночей: два предложения с одними рейсами FZ 1690 (BSZ 05:55 → DXB 08:55) и FZ 1689 (DXB 22:25 20.12 → BSZ 04:55 21.12); GUID предложений проба не печатала — подставлены. `kompas.gds-dubai.Booking_GetFreights.searching.json` — первый ответ того же черновика (`5000051`, «GDS flights search in progress»). `kompas.block-sharjah.Booking_GetFreights.json` — блочный тур Шарджи (G9313*, G9312*) как есть: у обратного рейса `dateend` — день вылета, хотя прилёт на следующий (монитор: `03:25+1`).
+
 ## Как XML-пример становится JSON
 
 JSON-пример в документации есть только у `SearchTour_TOWNFROMS`. Для остальных справочников JSON собран из XML-примера страницы метода по правилу, которое документация показывает для JSON (страницы `onlinest:api` и `onlinest:api:processing`; справочник, раздел 1):

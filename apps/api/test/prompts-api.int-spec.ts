@@ -143,9 +143,10 @@ describe('the prompts of the «AI» section', () => {
 
   it('pages the history of a key newest first, without the texts', async () => {
     const store = app.get(PromptsStore);
-    // Two fewer than a page (stage 10, part 49: 0092 is the twenty-first version of the
-    // migrations; part 52: 0095 the twenty-second): the two pages stay of 20.
-    for (let index = 0; index < PROMPT_VERSIONS_PAGE_SIZE - 2; index += 1) {
+    // Three fewer than a page (stage 10, part 49: 0092 is the twenty-first version of the
+    // migrations; part 51: 0093 the twenty-second; part 52: 0095 the twenty-third): the two pages
+    // stay of 20.
+    for (let index = 0; index < PROMPT_VERSIONS_PAGE_SIZE - 3; index += 1) {
       await store.addVersion('system.sales', `Версия ${index + 2}`, admin.manager.id);
     }
 
@@ -159,11 +160,11 @@ describe('the prompts of the «AI» section', () => {
     expect(first.versions.map((version) => version.version)).toEqual(
       // 0081 (stage 10, part 41): the eighteenth version of the migrations; 0082 (part 42): the
       // nineteenth.
-      // 0089 (part 47): the twentieth; 0092 (part 49): the twenty-first; 0095 (part 52): the
-      // twenty-second.
+      // 0089 (part 47): the twentieth; 0092 (part 49): the twenty-first; 0093 (part 51): the
+      // twenty-second; 0095 (part 52): the twenty-third.
       Array.from({ length: PROMPT_VERSIONS_PAGE_SIZE }, (_, index) => 40 - index),
     );
-    expect(first.versions[0]).toMatchObject({ active: true, length: 'Версия 19'.length });
+    expect(first.versions[0]).toMatchObject({ active: true, length: 'Версия 18'.length });
     expect(first.versions[0]!.createdBy).toBe(admin.manager.name);
     expect(first.nextBefore).toBe(21);
     // The first version, the second of migration 0050 (stage 9, part 1), the third of 0051 (part 3),
@@ -252,6 +253,12 @@ describe('the prompts of the «AI» section', () => {
       await client.query(
         "UPDATE prompts SET content = 'Свой текст администратора' WHERE key = 'service.after_lead' AND version = 2",
       );
+      // The rules of the sales short: run again from an old migration, each of them adds its block
+      // once more, and the text of a fresh database would come over the 20 000 characters of a
+      // prompt (stage 10, part 52: the 0095 block of the facts of a hotel).
+      await client.query(
+        "UPDATE prompts SET content = 'Свои правила продаж.' WHERE key = 'system.sales' AND active",
+      );
       const reopened = await reopenMigrationsFrom(client, '0026_after_lead_prompt');
 
       expect(await runMigrations(database.url)).toEqual({ applied: reopened });
@@ -283,6 +290,12 @@ describe('the prompts of the «AI» section', () => {
       await client.query("UPDATE prompts SET active = false WHERE key = 'system.agency'");
       await client.query(
         "UPDATE prompts SET active = true WHERE key = 'system.agency' AND version = 2",
+      );
+      // The rules of the sales short: run again from an old migration, each of them adds its block
+      // once more, and the text of a fresh database would come over the 20 000 characters of a
+      // prompt (stage 10, part 52: the 0095 block of the facts of a hotel).
+      await client.query(
+        "UPDATE prompts SET content = 'Свои правила продаж.' WHERE key = 'system.sales' AND active",
       );
       const reopened = await reopenMigrationsFrom(client, '0029_agency_prompt');
 

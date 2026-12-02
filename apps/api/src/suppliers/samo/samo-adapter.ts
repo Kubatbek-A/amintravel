@@ -27,7 +27,7 @@ import {
 } from '../travel-supplier.js';
 import { samoDecimal, samoList, samoOptional, samoOptionalBoolean } from './samo-codecs.js';
 import { readHotelDetails } from './samo-hotel-details.js';
-import { readExtras, readFlights, readPackage } from './samo-offer-contents.js';
+import { readDraftFlights, readExtras, readFlights, readPackage } from './samo-offer-contents.js';
 import {
   findRechecked,
   PriceSchema,
@@ -241,14 +241,18 @@ const RowsSchema = samoList(z.unknown());
 /**
  * The only methods of SAMO's booking the adapter calls (stage 10, part 41 — the owner, 2026-12-01:
  * «можно ли у нас по api узнавать окончательную прям цену?»; the probe, reference, section 15), in
- * their order: a draft of a claim of the offer, what it is made of, its price. Nothing else of the
- * booking is called — no claim saved, no tourist, no service or flight set, nothing deleted: the
- * test of the sources (booking-actions.spec.ts) finds no other name of it in the code.
+ * their order: a draft of a claim of the offer, what it is made of, its price; and, of a tour on a
+ * scheduled flight, the flights the booking found for the draft (part 51 — the owner, 2026-12-01:
+ * «нужно всегда корректно отвечать по доп вопросам как еда в самолете, вес, время»; reference,
+ * section 16). Nothing else of the booking is called — no claim saved, no tourist, no service or
+ * flight set, nothing deleted: the test of the sources (booking-actions.spec.ts) finds no other name
+ * of it in the code.
  */
 export const BOOKING_CALC_ACTIONS = [
   'Booking_Init',
   'Booking_GetClaimInfo',
   'Booking_CalcClaim',
+  'Booking_GetFreights',
 ] as const;
 type BookingCalcAction = (typeof BOOKING_CALC_ACTIONS)[number];
 
@@ -273,6 +277,25 @@ const CalcClaimSchema = z.object({
   currency_id: samoId,
   currency_alias: z.string().trim().min(1).max(10),
 });
+
+/** How long the flights of a draft are waited for, and the pause between two questions. */
+export interface DraftFlightsTiming {
+  waitMs: number;
+  pauseMs: number;
+}
+
+/**
+ * The flights of a tour on a scheduled flight asked of its draft (stage 10, part 51; reference,
+ * section 16): SAMO searches them once the draft is made and answers GDS_FLIGHTS_SEARCHING meanwhile
+ * — asked again every `pauseMs`, none after `waitMs` from the first question.
+ */
+export const DRAFT_FLIGHTS_TIMING: Readonly<DraftFlightsTiming> = Object.freeze({
+  waitMs: 8_000,
+  pauseMs: 1_500,
+});
+
+/** What SAMO answers `Booking_GetFreights` while it searches the flights of a draft. */
+export const GDS_FLIGHTS_SEARCHING = 5_000_051;
 
 /** A SAMO id passed as a request parameter: digits only (`TOWNFROMINC=2`). */
 const SAMO_ID = /^\d+$/;
@@ -353,7 +376,11 @@ export class SamoAdapter implements TravelSupplier {
   /** Until when the price of a draft is not asked: the supplier's API has no booking (part 41). */
   #bookingOffUntil = 0;
 
-  constructor(private readonly transport: SamoTransport) {}
+  constructor(
+    private readonly transport: SamoTransport,
+    /** How long the flights of a draft are waited for (stage 10, part 51): shorter in the tests. */
+    private readonly draftFlights: Readonly<DraftFlightsTiming> = DRAFT_FLIGHTS_TIMING,
+  ) {}
 
   /** Closes the connections of its transport (stage 10, part 44). */
   close(): Promise<void> {
@@ -666,13 +693,14 @@ export class SamoAdapter implements TravelSupplier {
    * `Booking_Init` (by POST: `cat_claim` — the id of the price, `booking_type=packet` — the whole
    * tour), `Booking_GetClaimInfo` (`is_gds_freight`), `Booking_CalcClaim` (`currency` — the id of
    * the currency of the price), one after another, nothing else (BOOKING_CALC_ACTIONS): no tourist
-   * is sent, nothing is booked; the draft lives at the supplier for minutes. The supplier's words
-   * that its API has no booking — `off`, and it is not asked again BOOKING_OFF_TTL_MS. Any other
-   * failure is the SupplierError of the step. An id or a currency that cannot be one is refused
-   * before any request.
+   * is sent, nothing is booked; the draft lives at the supplier for minutes. A tour on a scheduled
+   * flight (part 51) — `gds`, its price not asked (it has no flight); with `flights` — the flights
+   * the booking found for the same draft (#draftFlights). The supplier's words that its API has no
+   * booking — `off`, and it is not asked again BOOKING_OFF_TTL_MS. Any other failure is the
+   * SupplierError of the step. An id or a currency that cannot be one is refused before any request.
    */
   async calcOffer(
-    query: { externalId: string; currencyId: string },
+    query: { externalId: string; currencyId: string; flights?: boolean },
     options: SupplierCallOptions = {},
   ): Promise<SupplierBookingCalc> {
     options.signal?.throwIfAborted();
@@ -688,6 +716,12 @@ export class SamoAdapter implements TravelSupplier {
       );
       const claim = { claim_guid: draft.claim_guid };
       const info = await this.#booking('Booking_GetClaimInfo', ClaimInfoSchema, claim, options);
+      if (info.is_gds_freight) {
+        return {
+          status: 'gds',
+          flights: query.flights === true ? await this.#draftFlights(claim, options) : null,
+        };
+      }
       const calc = await this.#booking(
         'Booking_CalcClaim',
         CalcClaimSchema,
@@ -699,7 +733,6 @@ export class SamoAdapter implements TravelSupplier {
         price: calc.price,
         currency: calc.currency_alias.toUpperCase(),
         currencyId: calc.currency_id,
-        gdsFlight: info.is_gds_freight,
       };
     } catch (error) {
       if (error instanceof SupplierError && BOOKING_OFF.test(error.detail ?? '')) {
@@ -710,7 +743,38 @@ export class SamoAdapter implements TravelSupplier {
     }
   }
 
-  /** A step of the price of a draft: one of BOOKING_CALC_ACTIONS only, `Booking_Init` by POST. */
+  /**
+   * The flights the booking found for the draft of a tour on a scheduled flight (stage 10, part 51):
+   * `Booking_GetFreights` by its claim, asked again while SAMO says it searches them
+   * (GDS_FLIGHTS_SEARCHING), within `draftFlights.waitMs`; null — none told in time, or another
+   * failure (the transport logs it as any): the manager confirms the flight. A caller that gives up
+   * gets its signal's reason.
+   */
+  async #draftFlights(
+    claim: SamoParams,
+    options: SupplierCallOptions,
+  ): Promise<SupplierOfferFlights | null> {
+    const until = performance.now() + this.draftFlights.waitMs;
+    for (;;) {
+      try {
+        const answer = await this.#booking('Booking_GetFreights', z.unknown(), claim, options);
+        return readDraftFlights(answer);
+      } catch (error) {
+        if (options.signal?.aborted) throw error;
+        const searching =
+          error instanceof SupplierError && error.samoCode === GDS_FLIGHTS_SEARCHING;
+        if (!searching || performance.now() + this.draftFlights.pauseMs > until) return null;
+      }
+      await untilAborted(
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, this.draftFlights.pauseMs);
+        }),
+        options.signal,
+      );
+    }
+  }
+
+  /** A step of the draft: one of BOOKING_CALC_ACTIONS only, `Booking_Init` by POST. */
   #booking<S extends z.ZodType>(
     action: BookingCalcAction,
     schema: S,

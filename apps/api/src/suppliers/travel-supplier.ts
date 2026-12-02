@@ -29,7 +29,8 @@ export const SUPPLIER_CAPABILITIES = [
   'offerContents',
   /**
    * The price of a draft of a claim (stage 10, part 41: SAMO's `Booking_Init`, `Booking_GetClaimInfo`,
-   * `Booking_CalcClaim` — nothing else of its booking): optional, `calcOffer`.
+   * `Booking_CalcClaim`; part 51: `Booking_GetFreights` — nothing else of its booking): optional,
+   * `calcOffer`.
    */
   'bookingCalc',
   'booking',
@@ -368,13 +369,16 @@ export type SupplierOfferFlights = Pick<
 >;
 
 /**
- * What the price of a draft of a claim says (stage 10, part 41): `priced` — the price for the whole
- * party in `currency` (`currencyId` — the supplier's id of it), and whether the flight is a scheduled
- * one sold apart (SAMO `is_gds_freight`: then the price has no flight in it — reference, section
- * 15); `off` — the supplier's API has no booking. No commission, no sum of the agency.
+ * What the draft of a claim says (stage 10, part 41): `priced` — the price for the whole party in
+ * `currency` (`currencyId` — the supplier's id of it); `gds` — the tour flies a scheduled flight sold
+ * apart (SAMO `is_gds_freight`: the price of its draft has no flight — reference, section 15 — and is
+ * not asked, part 51), with the flights the booking found for the draft when they were asked (null —
+ * not asked, or none told); `off` — the supplier's API has no booking. No commission, no sum of the
+ * agency.
  */
 export type SupplierBookingCalc =
-  | { status: 'priced'; price: number; currency: string; currencyId: string; gdsFlight: boolean }
+  | { status: 'priced'; price: number; currency: string; currencyId: string }
+  | { status: 'gds'; flights: SupplierOfferFlights | null }
   | { status: 'off' };
 
 /** The offer whose contents are asked for: the supplier's id of it, and the currency of its price. */
@@ -561,12 +565,13 @@ export interface TravelSupplier {
   /**
    * `bookingCalc`, present only on an adapter that declares it (stage 10, part 41): what the
    * supplier prices a draft of a claim of the offer at — its required extras added by the supplier
-   * itself — in the currency `currencyId`; `off` — the supplier's API has no booking. Nothing is
-   * booked and no tourist is sent. Fails with a SupplierError (a call the caller cancelled rejects
-   * with its reason).
+   * itself — in the currency `currencyId`; `off` — the supplier's API has no booking. `flights` — of
+   * a tour on a scheduled flight, its flights read off the same draft too (stage 10, part 51: a few
+   * seconds more). Nothing is booked, the draft is not changed and no tourist is sent. Fails with a
+   * SupplierError (a call the caller cancelled rejects with its reason).
    */
   calcOffer?(
-    query: { externalId: string; currencyId: string },
+    query: { externalId: string; currencyId: string; flights?: boolean },
     options?: SupplierCallOptions,
   ): Promise<SupplierBookingCalc>;
 }

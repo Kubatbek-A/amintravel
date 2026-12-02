@@ -78,8 +78,10 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // only asked, no room only unless asked, the bed of a child by child_bed;
       // part 47: hotel_places and flight_seats for availability, flight_kind, excursions
       // («есть» only to a question of the places: the review);
+      // part 51: the aircraft, the length and the change of a flight (task 3); the rooms of a
+      // family with a teenager asked, one room of a small family (task 4);
       // part 52: the beach of Booking.com (beachfront, beach_distance) before the agency's line.
-    ).toBe('f3f5564d45741fd60101e1e918c5262a00cd94181bba3ea6f8f273a67ec6f54a');
+    ).toBe('024f579a0327a0a6162da9e63ebd1b461a81e7a19a53e6e625bd99cc5ebe56cd');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {
