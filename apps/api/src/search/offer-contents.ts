@@ -201,8 +201,8 @@ const legOf = (flight: SupplierFlight): FlightLeg => ({
   handBaggageKg: flight.handBaggageKg ?? null,
 });
 
-/** The flights the supplier said, as the card and the AI read them. */
-function flightsOf(said: SupplierOfferFlights): OfferFlights {
+/** The flights the supplier said, as the card and the AI read them (the draft's too: stage 10, part 51). */
+export function flightsOf(said: SupplierOfferFlights): OfferFlights {
   return {
     there: said.there?.map(legOf) ?? null,
     back: said.back?.map(legOf) ?? null,

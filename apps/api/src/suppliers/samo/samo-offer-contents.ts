@@ -4,6 +4,7 @@ import type {
   SupplierExtra,
   SupplierFlight,
   SupplierFlightPoint,
+  SupplierOfferFlights,
   SupplierPackageItem,
 } from '../travel-supplier.js';
 import { samoDate, samoDecimal } from './samo-codecs.js';
@@ -332,6 +333,172 @@ export function readFlights(value: unknown, departureTimes: readonly string[] = 
     };
   }
   return { there: said(listFlights(value['direct'])), back: said(listFlights(value['back'])) };
+}
+
+/** A time of the booking (`05:55`, `04:15:00`) as `HH:MM`; undefined — not one. */
+function bookingTimeOf(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const match = /^(\d{1,2}):(\d{2})(?::\d{2})?$/u.exec(value.trim());
+  if (match === null) return undefined;
+  const hours = Number(match[1]);
+  if (hours > 23 || Number(match[2]) > 59) return undefined;
+  return `${String(hours).padStart(2, '0')}:${match[2]}`;
+}
+
+/** A date of the booking (`2026-12-14`, `2026-12-14T00:00:00`) as ISO; undefined — not one. */
+function bookingDateOf(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const date = value.trim().slice(0, 10);
+  return z.iso.date().safeParse(date).success ? date : undefined;
+}
+
+/**
+ * An end of a flight of the booking (`src_…` or `trg_…`): the code of the airport, its name when it
+ * is not the code, the town when it is neither (the booking writes `BSZ` for the town of a GDS
+ * flight), the time.
+ */
+function bookingPointOf(
+  row: Record<string, unknown>,
+  end: 'src' | 'trg',
+  time: string,
+): SupplierFlightPoint {
+  const point: SupplierFlightPoint = {};
+  const alias = textOf(row[`${end}_port_alias`], 10);
+  const port = textOf(row[`${end}_port_name`], 100);
+  const code = [alias, port].find((one) => one !== undefined && AIRPORT_CODE.test(one));
+  if (code !== undefined) point.code = code;
+  if (port !== undefined && port !== code) point.airport = port;
+  const town = townOf(row[`${end}_town_name`]);
+  if (town !== undefined && town !== code && town !== port) point.town = town;
+  point.time = time;
+  return point;
+}
+
+/** Days from one ISO date to another. */
+const daysFrom = (from: string, to: string): number =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+
+/** A flight of `Booking_GetFreights` and its way: 0 — there, 1 — back. */
+interface DraftFlight {
+  way: 0 | 1;
+  flight: SupplierFlight;
+}
+
+/** The way of a flight of the booking (`route_index`): 0 or 1, else undefined. */
+function wayOf(value: unknown): 0 | 1 | undefined {
+  const way = typeof value === 'string' && /^\d$/u.test(value.trim()) ? Number(value) : value;
+  return way === 0 || way === 1 ? way : undefined;
+}
+
+/**
+ * One flight of `Booking_GetFreights`: its number, day, both ends and times, the days after the
+ * departure it lands (`dateend`; more than two — not believed: none); undefined — a way other than
+ * there and back, or no number, day or time. The booking tells no airline, seats or baggage.
+ */
+function readDraftFlight(value: unknown): DraftFlight | undefined {
+  if (!isRecord(value)) return undefined;
+  const way = wayOf(value['route_index']);
+  const number = textOf(value['name'], 40)?.replace(/\.+$/u, '');
+  const date = bookingDateOf(value['datebeg']);
+  const departs = bookingTimeOf(value['src_time']);
+  const lands = bookingTimeOf(value['trg_time']);
+  if (
+    way === undefined ||
+    number === undefined ||
+    /^регулярн/iu.test(number) ||
+    date === undefined ||
+    departs === undefined ||
+    lands === undefined
+  ) {
+    return undefined;
+  }
+  const landed = bookingDateOf(value['dateend']);
+  const shift = landed === undefined ? 0 : daysFrom(date, landed);
+  return {
+    way,
+    flight: {
+      date,
+      number,
+      departure: bookingPointOf(value, 'src', departs),
+      arrival: bookingPointOf(value, 'trg', lands),
+      arrivalDayShift: shift >= 0 && shift <= 2 ? shift : 0,
+      seats: 'unknown',
+    },
+  };
+}
+
+/** A way of the flights of a side as a key: the same flights of two offers are one way. */
+const wayKey = (legs: readonly SupplierFlight[]): string =>
+  JSON.stringify(
+    legs.map((leg) => [
+      leg.number,
+      leg.date,
+      leg.departure.time,
+      leg.departure.code,
+      leg.arrival.time,
+      leg.arrival.code,
+    ]),
+  );
+
+/** What the ways of a side tell: its flights, or the flights of a day to choose from. */
+function sideOf(ways: readonly SupplierFlight[][]): {
+  flights?: SupplierFlight[];
+  options?: SupplierFlight[];
+} {
+  const [first] = ways;
+  if (first === undefined) return {};
+  if (ways.length === 1) return { flights: first };
+  // Several ways of one flight each: the booking takes one of them; of a connection each — which
+  // one is no flight to name.
+  return ways.every((way) => way.length === 1) ? { options: ways.map((way) => way[0]!) } : {};
+}
+
+/**
+ * `Booking_GetFreights` of the draft of a tour on a scheduled flight (stage 10, part 51; reference,
+ * section 16): `{<offer>: [flight]}` — each offer the flights of a way there (`route_index` 0) or
+ * back (1), or of both; several flights of a way are a connection, in the order they fly. The same
+ * way in several offers (the probe of 01.12.2026: two offers of the same FZ 1690 and FZ 1689, of
+ * fares the answer does not tell apart) is one. A side of one way — its flights; of several ways of
+ * one flight each — its options; of several connections — nothing. An offer with a flight it cannot
+ * read tells nothing. Null — nothing told of either side.
+ */
+export function readDraftFlights(value: unknown): SupplierOfferFlights | null {
+  if (!isRecord(value)) return null;
+  const ways = [new Map<string, SupplierFlight[]>(), new Map<string, SupplierFlight[]>()] as const;
+  for (const offer of Object.values(value).slice(0, CONTENTS_ROWS_MAX)) {
+    const rows = Array.isArray(offer) ? offer.slice(0, CONTENTS_ROWS_MAX) : [offer];
+    const read = rows.map(readDraftFlight);
+    const flights = read.filter((one): one is DraftFlight => one !== undefined);
+    // Half a connection is no way.
+    if (flights.length === 0 || flights.length < read.length) continue;
+    for (const side of [0, 1] as const) {
+      const legs = flights
+        .filter((one) => one.way === side)
+        .map((one) => one.flight)
+        .sort((one, other) =>
+          `${one.date ?? ''} ${one.departure.time ?? ''}`.localeCompare(
+            `${other.date ?? ''} ${other.departure.time ?? ''}`,
+          ),
+        );
+      if (legs.length > 0) ways[side].set(wayKey(legs), legs);
+    }
+  }
+  const there = sideOf([...ways[0].values()]);
+  const back = sideOf([...ways[1].values()]);
+  if (
+    there.flights === undefined &&
+    there.options === undefined &&
+    back.flights === undefined &&
+    back.options === undefined
+  ) {
+    return null;
+  }
+  return {
+    there: there.flights ?? null,
+    back: back.flights ?? null,
+    ...(there.options === undefined ? {} : { thereOptions: there.options }),
+    ...(back.options === undefined ? {} : { backOptions: back.options }),
+  };
 }
 
 /**

@@ -19,7 +19,8 @@ describe('samoErrorKind', () => {
       [...SAMO_ERROR_KINDS].filter(([, value]) => value === kind).map(([code]) => code);
 
     expect(byKind('narrow_range')).toEqual([101, 102, 105]);
-    expect(byKind('no_results')).toEqual([2, 3, 2101, 2102, 2105, 2110, 5000033]);
+    // Stage 10, part 51: 5000051 — the flights of a draft are being searched (section 16).
+    expect(byKind('no_results')).toEqual([2, 3, 2101, 2102, 2105, 2110, 5000033, 5000051]);
     expect(byKind('bad_request')).toEqual([
       2103, 2104, 2106, 2107, 2108, 2109, 2111, 2112, 2113, 2114,
     ]);
