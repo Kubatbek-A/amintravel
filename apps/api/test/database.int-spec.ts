@@ -52,6 +52,8 @@ describe('database module', () => {
       'deals',
       'destination_calendar',
       'file_removals',
+      // Stage 10, part 52.
+      'hotel_facts',
       'hotel_links',
       'hotel_matches',
       'instagram_account',

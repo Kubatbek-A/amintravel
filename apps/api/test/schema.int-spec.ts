@@ -201,6 +201,9 @@ describe('schema constraints', () => {
       'destination_calendar_direction_key',
       'destination_calendar_pkey',
       'file_removals_pkey',
+      // Stage 10, part 52: the facts of the hotels at Booking.com.
+      'hotel_facts_hotel_link_id_source_key',
+      'hotel_facts_pkey',
       'hotel_links_pkey',
       'hotel_links_supplier_id_external_id_key',
       'hotel_matches_pkey',
