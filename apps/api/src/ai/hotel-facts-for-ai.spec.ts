@@ -93,6 +93,24 @@ describe('the facts of a hotel at Booking.com for the model (stage 10, part 52)'
     expect(withoutBooking({ ...KOMPAS, location: 'До моря 1,5 км.' }, ANDAMAN).location).toBeNull();
   });
 
+  it('knows a distance of the supplier written in full words, and not a size of a room (stage 10, part 52, the final review)', () => {
+    expect(
+      withoutBooking(
+        {
+          ...KOMPAS,
+          description: 'Отель в 300 метров от пляжа. Номера площадью 25 м² с видом на море.',
+        },
+        { ...NO_FACTS, beach: '355 ft' },
+      ).description,
+    ).toBe('Номера площадью 25 м² с видом на море.');
+    expect(
+      withoutBooking(
+        { ...KOMPAS, description: 'До моря 5 минут пешком. Рядом кафе.' },
+        { ...NO_FACTS, beach: '355 ft' },
+      ).description,
+    ).toBe('Рядом кафе.');
+  });
+
   it('puts the beach of Booking.com over the agency’s line of a list: on the beach — the first line, else none', () => {
     const facts = new Map<string, HotelFacts>([
       ['a', { ...NO_FACTS, beachfront: true }],

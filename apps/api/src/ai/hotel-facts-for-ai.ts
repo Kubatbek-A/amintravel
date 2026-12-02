@@ -86,7 +86,7 @@ export function withBookingBeach(
 }
 
 /** A distance in the supplier's Russian: «300 м», «1,5 км», «50 минут». */
-const DISTANCE = /\d+(?:[.,]\d+)?\s*(?:м|км|метр|мин|m|km)(?!\p{L})/iu;
+const DISTANCE = /\d+(?:[.,]\d+)?\s*(?:км|метр\p{L}*|мин\p{L}*|м|km|m)(?![\p{L}\p{N}²³])/iu;
 const LINE = /лини[яиюей]/iu;
 /** Whether a piece of the supplier's text says a subject: the beach by its line or its distance. */
 const SAYS: Readonly<Record<Subject, (part: string) => boolean>> = {

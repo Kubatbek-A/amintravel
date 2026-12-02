@@ -2368,7 +2368,7 @@ export class SearchService {
     const keyOf = (offer: StoredOffer) =>
       offer.hotelKey ?? `${offer.supplierId}:${offer.hotelExternalId}`;
     // The beach of the agency's hotels by Booking.com before the agency's line (stage 10, part 52;
-    // the owner: «Линия пляжа - тоже с Booking»): on the beach — the first line, else the second.
+    // the owner: «Линия пляжа - тоже с Booking»): on the beach — the first line; not — not the first.
     const agencyOffers = candidates.filter((offer) => marks.has(keyOf(offer)));
     const booked: ReadonlyMap<string, HotelFacts> =
       agencyOffers.length === 0

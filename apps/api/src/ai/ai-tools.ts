@@ -2856,7 +2856,11 @@ export class AiTools {
       return;
     }
     const jobs = await this.links.factsToRead(listed).catch(() => []);
-    void Promise.allSettled(jobs.map((job) => readFacts(job, { ahead: true })));
+    // One at a time (the final review of part 52): each read checks the limits before it starts,
+    // five at once would pass the same count.
+    void (async () => {
+      for (const job of jobs) await readFacts(job, { ahead: true }).catch(() => undefined);
+    })();
   }
 
   /**

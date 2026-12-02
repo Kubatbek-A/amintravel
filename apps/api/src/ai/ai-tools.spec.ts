@@ -8,7 +8,7 @@ import {
   type SettingKey,
   settingDefinition,
 } from '@amin/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { NO_FACTS } from '../hotels/hotel-facts.js';
 import type { AiDirection, AiSearchResults } from '../search/search.service.js';
 import { AiTools } from './ai-tools.js';
@@ -948,11 +948,12 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     ]);
     expect(result.list!.text.match(/🏖/gu)).toHaveLength(1);
     expect(result.list!.text).toContain('🏖 1-я линия');
-    await Promise.resolve();
-    expect(ahead).toEqual([
-      [{ supplierId: 'kompas', externalId: front.id }, { ahead: true }],
-      [{ supplierId: 'kompas', externalId: advised.id }, { ahead: true }],
-    ]);
+    await vi.waitFor(() =>
+      expect(ahead).toEqual([
+        [{ supplierId: 'kompas', externalId: front.id }, { ahead: true }],
+        [{ supplierId: 'kompas', externalId: advised.id }, { ahead: true }],
+      ]),
+    );
   });
 
   it('tells the cheapest offer beside a list of the agency hotels only, without its hotel, and how to speak of it (stage 10, part 2)', async () => {

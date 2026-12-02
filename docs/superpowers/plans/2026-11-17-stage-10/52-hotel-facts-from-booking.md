@@ -28,13 +28,13 @@
 ## Решения автора
 
 1. **Шаг после ссылки, тем же способом.** `BookingLinkFinder.facts` — один запрос: та же модель, усилие `low`, `web_search` с `allowed_domains: ['booking.com']` и `search_context_size: 'high'` (на `medium` пробы не делались), указание «найди по названию и городу, читай только данную страницу этого отеля», строгая JSON-форма: `beachfront`, `beach_distance`, `center_distance`, `airport_distance`, `nearby` (место, расстояние), `amenities`, `rooms` (название, площадь, вид), `built`. Во входе — только адрес страницы, название, страна и курорт отеля (личных данных клиента нет).
-2. **Достоверность — кодом** (`hotels/hotel-facts.ts`, `checkFacts`): (а) страницы этого отеля — те результаты, чей адрес приводится к сохранённой ссылке (`/hotel/<страна>/<slug>`, любой языковой суффикс и любой поддомен `*.booking.com`; `bookingPageOf`); нет ни одного с текстом — `rejected: no_page`; (б) отель — тот же: `pickReviewPage` по всем результатам с выбранной сохранённой страницей должен дать её же (иначе `rejected: other_hotel`); ссылку, поставленную менеджером, не перепроверяет; (в) текст — только отрывки этих страниц; (г) расстояние принимается, если в тексте есть то же число с той же единицей (футы, ярды, мили, метры, километры, минуты; «пешком»/«на машине» — тоже) **рядом** (120 знаков) со словом своей темы (пляж — beach/sea/пляж…, аэропорт — airport/аэропорт…, центр — centre/центр/city…; названия самого отеля при этом вычеркнуты: «Andaman **Beach** Hotel» не делает пляжем любое число) или с названием места (`nearby`); место «что рядом» — если его название есть в тексте дословно (без расстояния — место остаётся, расстояние `null`); удобство, название номера, площадь, вид, год постройки — дословно; `beachfront: true` — только если модель так сказала и слово Beachfront / «на берегу» есть в тексте не внутри названия отеля или номера. Остальное отбрасывается. Ничего не осталось — `empty`. Сравнение — без учёта регистра, вида пробелов, кавычек и тире.
+2. **Достоверность — кодом** (`hotels/hotel-facts.ts`, `checkFacts`): (а) страницы этого отеля — те результаты, чей адрес приводится к сохранённой ссылке (`/hotel/<страна>/<slug>`, любой языковой суффикс и любой поддомен `*.booking.com`; `bookingPageOf`); нет ни одного с текстом — `rejected: no_page`; (б) отель — тот же: `pickReviewPage` по всем результатам с выбранной сохранённой страницей должен дать её же (иначе `rejected: other_hotel`); ссылку, поставленную менеджером, не перепроверяет; (в) текст — только отрывки этих страниц; (г) расстояние принимается, если в тексте есть то же число с той же единицей (футы, ярды, мили, метры, километры, минуты; «пешком»/«на машине» — тоже), у которого **своя подпись**: слова перед числом (назад до предыдущего числа, точки или заголовка, не дальше 60 знаков; после числа — только «from/to/от/до …») называют тему (пляж — beach/sea/пляж…, аэропорт — airport/аэропорт…, центр города — city/town centre, центр города, downtown) или место из «что рядом» стоит прямо перед числом; число из диапазона («1-2 km») и с пробелом тысяч («1 000 m») не принимается; слова, удобства и названия номеров — только отдельным словом («Spa» не из «spacious»), площадь и вид номера — в 200 знаках после его названия; `beachfront` — не из «not beachfront» и не из «Beachfront Suite»; текст отзывов гостей (фрагменты в кавычках «…», “…”, "…" и всё после «Guest review:» до точки) при сверке отбрасывается (`withoutReviews`) (пляж — beach/sea/пляж…, аэропорт — airport/аэропорт…, центр — centre/центр/city…; названия самого отеля при этом вычеркнуты: «Andaman **Beach** Hotel» не делает пляжем любое число) или с названием места (`nearby`); место «что рядом» — если его название есть в тексте дословно (без расстояния — место остаётся, расстояние `null`); удобство, название номера, площадь, вид, год постройки — дословно; `beachfront: true` — только если модель так сказала и слово Beachfront / «на берегу» есть в тексте не внутри названия отеля или номера. Остальное отбрасывается. Ничего не осталось — `empty`. Сравнение — без учёта регистра, вида пробелов, кавычек и тире.
 3. **Единицы для клиента** (`distanceWords`): метры и километры — как написано («150 м», «2,3 км»); футы, ярды, мили — в метрах, «около»: до 995 м — до десятков метров («355 feet» → «около 110 м», «732 feet» → «около 220 м»), до 10 км — до десятой («1.7 mi» → «около 2,7 км»), дальше — целыми («22 mi» → «около 35 км»); минуты остаются временем («15-minute walk» → «15 минут пешком», «45-minute drive» → «45 минут на машине»), в расстояние не превращаются. Хранится число с единицей страницы (`355 ft`, `15 min walk`), слова — при выдаче.
 4. **Хранение** — новая таблица `hotel_facts` (миграция 0094, только добавляющая): строка на отель (`hotel_link_id` → `hotel_links`, отель-представитель пары, как у ссылки) и источник (`source = 'booking'`), страница, на которой прочитано (`page_url`), итог (`found`/`empty`/`rejected`), принятое (`facts`), ответ модели как есть (`answer`, до 20 000 знаков) и что видел поиск (`seen`: адреса и заголовки результатов — до 40, отрывки рядом с каждым принятым сведением — до 40 по 300 знаков), когда прочитано (`read_at`). Сведения Kompas (`supplier_hotel_details`) не трогаются. Срок годности: `found` — 90 дней, `empty`/`rejected` — 14 (поиск мог не вернуть страницу случайно), затем — перечитать при следующем вопросе; ссылка сменилась (менеджер) — справка той страницы не отдаётся и читается заново. До удачного перечтения старая справка отдаётся (расстояния не меняются; лучше, чем ничего).
 5. **Когда читать** (`HotelLinkSearch.readFacts`): (а) по требованию — `get_offer_details` и `get_hotel_info` (справки нет, устарела или ссылки ещё нет — сначала обычный поиск ссылки, сразу за ним справка), ход ждёт справку до 10 с (`HOTEL_FACTS_WAIT_MS`, вместе с ожиданием ссылки 15 с — не дольше прежнего), не успела — ответ по сведениям туроператора, справка дочитывается в фоне; (б) заранее в фоне — для отелей списка, ушедшего клиенту (`#withLinks`: `search_tours`, `get_hotel_variants`, `find_hotel_tours`), без ожидания, и только пока проходов за сутки меньше **половины** `hotels.bookingDailyLimit` (вторая половина — вопросам клиентов: при пределе 20 список из 5 отелей иначе съел бы его за четыре подборки). Ночью справки не читаются: ночная очередь части 49 (`hotels.bookingNightly`, `queueBackfill`) остаётся очередью ссылок; второй очереди нет — справка читается в процессе хода, как ссылка в `get_offer_details` (`HotelLinkSearch`, один проход на отель за раз — `#reading`).
 6. **Расход.** Справка — отдельный проход `ai_runs` с новым источником `hotel_facts` (страница «AI» → «Расход» показывает его отдельной меткой «справки отелей»); цена — токены по цене модели плюс 0,01 USD за каждый поиск, как у ссылки. Дневной предел `hotels.bookingDailyLimit` считает проходы **обоих** источников; дневной предел AI — общий. Оценка: справка — 1–2 поиска, 13–19 тыс. токенов входа, около 0,5 тыс. выхода — **0,011–0,022 USD на отель** (пробы); диалог с подборкой из 5 новых отелей и вопросами о двух — до 5 справок заранее (если позволяет половина предела) — **до 0,11 USD**, повторные вопросы о тех же отелях — бесплатно 90 дней. Ссылка, если её ещё не было, — как раньше (около 0,01–0,02 USD).
 7. **Что получает модель** (`ai/hotel-facts-for-ai.ts`): в `get_offer_details` и `get_hotel_info` — `beachfront` (только когда есть сведение о пляже: `true` — на берегу, иначе `false` и `beach_distance`), `beach_distance`, `center_distance`, `airport_distance` (словами для клиента), `nearby` (`place`, `distance`), `booking_facts` (`amenities`, `rooms` — `name`, `size`, `view`, `built`); полей нет — справки нет. Где сведение Booking есть, то же сведение туроператора из ответа убирается: о пляже — «N-я береговая линия» и фразы с линией, фразы о море или пляже с расстоянием (описание, расположение, трансфер, удобства, `hotel_features`); об аэропорте и центре — фразы с расстоянием до них. В `search_tours` (и других списках) и у кандидатов `choose` — `beachfront` и `beach_distance` вместо `beach_line`, если у отеля есть сведение Booking о пляже. Объяснение полей — в описании `get_hotel_info` (описание `get_offer_details` и `search_tours` — длинные строки, которые правит и часть 51: не трогаются) и в `AI_RULES`.
-8. **Линия пляжа — один порядок источников** (`beachLineOf`): сведение Booking о пляже → `beachfront: true` — линия 1, иначе — 2 (на берегу нет, расстояние известно); нет сведения Booking — линия справки турфирмы. Переведены: отбор (`search.service.ts` `#aiPage` → `pickOffers`/`pickByLevels`), строка списка клиента («🏖 1-я линия» только при `beachfront: true`; при `false` строки нет — слово «линия» не употребляется), `beach_line` в ответах модели (не отдаётся, когда есть сведение Booking), `AI_RULES`. **Не переведены:** `priority-hotels.ts` `hotelIdsFor` — порядок важен лишь сверх 100 отелей турфирмы в одном запросе (столько в одном направлении нет), а место в списке решает `pickOffers` уже с Booking; `search-panel.ts` — карточка менеджера показывает справку турфирмы как есть (это её данные, не слова бота); `eval-world.ts` — порядок отелей проверочного мира по линии турфирмы не меняется (в новых сценариях у отелей со справкой Booking нет отметки турфирмы).
+8. **Линия пляжа — один порядок источников** (`beachLineOf`): сведение Booking о пляже → `beachfront: true` — линия 1; Booking говорит, что не на берегу, — не первая (первая линия турфирмы становится второй, любая другая остаётся линией турфирмы); нет сведения Booking — линия справки турфирмы. Переведены: отбор (`search.service.ts` `#aiPage` → `pickOffers`/`pickByLevels`), строка списка клиента («🏖 1-я линия» только при `beachfront: true`; при `false` строки нет — слово «линия» не употребляется), `beach_line` в ответах модели (не отдаётся, когда есть сведение Booking), `AI_RULES`. **Не переведены:** `priority-hotels.ts` `hotelIdsFor` — порядок важен лишь сверх 100 отелей турфирмы в одном запросе (столько в одном направлении нет), а место в списке решает `pickOffers` уже с Booking; `search-panel.ts` — карточка менеджера показывает справку турфирмы как есть (это её данные, не слова бота); `eval-world.ts` — порядок отелей проверочного мира по линии турфирмы не меняется (в новых сценариях у отелей со справкой Booking нет отметки турфирмы).
 9. **Правила** — миграция **0095**: блок «Об отеле: что рядом, пляж, удобства» в конец активного `system.sales`, только если его первой строки нет (как 0089); текст длиннее 20 000 — не трогается. Правка владельца в правиле 1 не затрагивается. `AI_RULES` (код): строка совета — `beachfront`, `beach_distance` рядом с `beach_line`, «первая линия» — по `beachfront`.
 10. **Проверочные диалоги** — 4 новых (200 → 204): отель со справкой Booking («что рядом?», «далеко ли пляж?», «что есть в номере?»), без неё, отель Crystal Bay без страницы туроператора со справкой, «первая линия» при `beachfront`. Справка проверочного мира — у ссылок мира (`factsFor`), отдельной настройкой сценария `hotelFacts`.
 
@@ -275,7 +275,7 @@ describe('the facts of a hotel at Booking.com (stage 10, part 52)', () => {
     expect(check.facts).toMatchObject({
       beachfront: false,
       beach: '150 m',
-      center: '15 min walk',
+      center: null,
       airport: '45 min drive',
       nearby: [{ place: 'Patong Beach', distance: null }],
       amenities: ['3 swimming pools', 'Free WiFi', 'Airport shuttle'],
@@ -306,6 +306,64 @@ describe('the facts of a hotel at Booking.com (stage 10, part 52)', () => {
       manual: false,
     });
     expect(unmarked.status === 'found' && unmarked.facts.beachfront).toBe(false);
+  });
+
+  it('takes a distance only of its own subject or place, «beachfront» not of «not beachfront», a word only as a word (stage 10, part 52, the final review)', () => {
+    const check = checkFacts({
+      answer: {
+        ...NOTHING,
+        beachfront: true,
+        beach_distance: '1.7 mi',
+        center_distance: '22 mi',
+        airport_distance: '1.7 mi',
+        nearby: [{ place: 'Patong Beach', distance: '22 mi' }],
+        amenities: ['Spa'],
+        rooms: [{ name: 'Junior King Suite with Balcony', size: '32 m²', view: null }],
+      },
+      results: [
+        {
+          ...ANDAMAN_RESULTS[0]!,
+          snippet: `${ANDAMAN_RESULTS[0]!.snippet} Spacious rooms. Deluxe King Room 32 m². Guest review: not beachfront, but the beach is close. Junior King Suite with Balcony`,
+        },
+      ],
+      pageUrl: ANDAMAN,
+      hotel: TH(['Andaman Beach Hotel Phuket', 'Andaman Beach Hotel']),
+      manual: false,
+    });
+    expect(check.status === 'found' && check.facts).toMatchObject({
+      beachfront: false,
+      beach: null,
+      center: null,
+      airport: null,
+      nearby: [{ place: 'Patong Beach', distance: null }],
+      amenities: [],
+      rooms: [{ name: 'Junior King Suite with Balcony', size: null, view: null }],
+    });
+  });
+
+  it('leaves out what a guest wrote: a review in quotes or after «Guest review:» is no distance and no mark of the beach (stage 10, part 52, the final review)', () => {
+    const check = checkFacts({
+      answer: {
+        ...NOTHING,
+        beachfront: true,
+        beach_distance: '50 m',
+        amenities: ['Free WiFi', 'Sauna'],
+      },
+      results: [
+        {
+          ...ANDAMAN_RESULTS[0]!,
+          snippet: `${ANDAMAN_RESULTS[0]!.snippet} “The hotel is beachfront and 50 m from the beach” — a guest. «Beach 50 m, sauna» — гость. Guest review: beachfront, 50 m to the beach and a sauna. Next sentence.`,
+        },
+      ],
+      pageUrl: ANDAMAN,
+      hotel: TH(['Andaman Beach Hotel Phuket', 'Andaman Beach Hotel']),
+      manual: false,
+    });
+    expect(check.status === 'found' && check.facts).toMatchObject({
+      beachfront: false,
+      beach: null,
+      amenities: ['Free WiFi'],
+    });
   });
 
   it('refuses the page of another hotel and a search without the page; a page with nothing taken is empty', () => {
@@ -395,6 +453,8 @@ describe('the facts of a hotel at Booking.com (stage 10, part 52)', () => {
       ['1 min walk', '1 минута пешком'],
       ['45 min drive', '45 минут на машине'],
       ['22 min', '22 минуты'],
+      ['1 000 m', null],
+      ['1-2 km', null],
       ['near the beach', null],
     ];
     for (const [raw, words] of cases) expect([raw, distanceWords(raw)]).toEqual([raw, words]);
@@ -420,7 +480,7 @@ describe('the facts of a hotel at Booking.com (stage 10, part 52)', () => {
     }
   });
 
-  it('takes the beach of Booking.com before the agency’s line: on the beach — the first line, else the second; none — the agency’s', () => {
+  it('takes the beach of Booking.com before the agency’s line: on the beach — the first line, not on it — the second for the agency’s first, else the agency’s; none — the agency’s', () => {
     const facts = (beachfront: boolean, beach: string | null) => ({
       ...NO_FACTS,
       beachfront,
@@ -435,6 +495,8 @@ describe('the facts of a hotel at Booking.com (stage 10, part 52)', () => {
     expect(bookingBeachOf(undefined)).toBeUndefined();
     expect(beachLineOf(bookingBeachOf(facts(true, null)), 3)).toBe(1);
     expect(beachLineOf(bookingBeachOf(facts(false, '355 ft')), 1)).toBe(2);
+    expect(beachLineOf(bookingBeachOf(facts(false, '355 ft')), 3)).toBe(3);
+    expect(beachLineOf(bookingBeachOf(facts(false, '355 ft')), null)).toBeNull();
     expect(beachLineOf(undefined, 1)).toBe(1);
     expect(beachLineOf(undefined, null)).toBeNull();
   });
@@ -493,6 +555,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const HOTEL_FACTS_MAX = { nearby: 8, amenities: 15, rooms: 12 } as const;
 /** How far from the word of its subject (or the name of its place) a distance may stand. */
 const NEAR = 120;
+/** How far back the words that name a distance may begin (labelOf). */
+const LABEL = 60;
+/** What ends the words that name a distance: a full stop, a heading, a mark of a list. */
+const LABEL_END = /[.!?|#•·\n]/u;
+/** The words after a distance that name its place: «150 metres from Patong Beach». */
+const LABEL_AFTER =
+  /^'?\s*(?:walk|drive|on foot|by car|пешком|езды)?\s*(?:away\s+)?(?:from|to|от|до)\s+(?:the\s+)?/u;
 
 /** A room as the page names it, with its size and view when written. */
 export interface HotelFactRoom {
@@ -625,7 +694,9 @@ const UNIT_OF = new Map<string, Unit>(
 );
 /** A number with its unit in a plain text: «355 feet», «1.7 mi», «2,350 ft», «15-minute», «150 м». */
 const DISTANCE = new RegExp(
-  `(?<![\\p{L}\\p{N}.,])(\\d+(?:[.,]\\d+)*)\\s?-?\\s?(${[...UNIT_OF.keys()]
+  `(?<![\\p{L}\\p{N}.,])(?<!\\d\\s?[-–]\\s?)(?<!\\d )(\\d+(?:[.,]\\d+)*)\\s?-?\\s?(${[
+    ...UNIT_OF.keys(),
+  ]
     .sort((one, other) => other.length - one.length)
     .join('|')})(?![\\p{L}\\p{N}])`,
   'gu',
@@ -708,8 +779,10 @@ export function distanceWords(raw: string): string | null {
 /** The words of the subjects of the distances, in the languages the pages come in. */
 const BEACH_WORDS = /beach|\bsea\b|ocean|пляж|мор[еяю]|plage|strand|playa|spiaggia|praia/u;
 const AIRPORT_WORDS = /airport|аэропорт|a[eé]roport|aeropuerto|flughafen|havaliman/u;
-const CENTER_WORDS = /cent(?:er|re|ro)|центр|downtown|\bcity\b|\btown\b/u;
-const BEACHFRONT = /(?<!\p{L})beachfront(?!\p{L})|на берегу/u;
+const CENTER_WORDS =
+  /(?:city|town) cent(?:er|re)|cent(?:er|re) of (?:the )?(?:city|town)|центр[а-я]* города|downtown|centro/u;
+const BEACHFRONT =
+  /(?<![\p{L}\p{N}])(?<!(?:not|no|non|isn't|aren't|nor)[\s-])beachfront(?!\p{L})(?!\s+(?:suite|villa|room|bungalow|pool|restaurant|bar|cafe|apartment)s?(?!\p{L}))|(?<!не\s)на берегу/u;
 const YEAR = /(?<!\d)(?:1[89]|20)\d{2}(?!\d)/u;
 
 /** The text of the pages of the hotel: plain, and the same with its names blanked (same length). */
@@ -717,6 +790,18 @@ interface PageText {
   plain: string;
   topic: string;
   distances: Distance[];
+}
+
+/**
+ * What a guest wrote is not the page's own word: a quoted fragment («…», “…”, "…", up to 800
+ * characters) and what follows «Guest review:» up to the full stop are blanked (same length), so
+ * a review never gives a distance, «beachfront» or a facility. Reviews not set off by quotes or by
+ * the label are told apart by nothing in the samples and stay (a limit, see the plan).
+ */
+export function withoutReviews(text: string): string {
+  return text
+    .replace(/[“«"][^”»"]{0,800}[”»"]/gu, (one) => ' '.repeat(one.length))
+    .replace(/guest reviews?\s*:[^.\n]*\.?/giu, (one) => ' '.repeat(one.length));
 }
 
 const blanked = (text: string, names: readonly string[]): string =>
@@ -772,7 +857,7 @@ export function checkFacts(input: {
     });
     if (!pick.ok || pick.url !== page) return { status: 'rejected', reason: 'other_hotel' };
   }
-  const plain = plainText(own.map((result) => result.snippet!).join('\n'));
+  const plain = withoutReviews(plainText(own.map((result) => result.snippet!).join('\n')));
   const text: PageText = {
     plain,
     topic: blanked(plain, input.hotel.names),
@@ -781,15 +866,45 @@ export function checkFacts(input: {
   const evidence: FactEvidence[] = [];
   const witness = (fact: string, at: number, end: number) =>
     evidence.push({ fact, text: plain.slice(Math.max(0, at - 100), end + 100).slice(0, 300) });
-  const written = (value: string | null, min = 3, max = 100): string | null => {
+  /** Where `wanted` is written as words: no letter or digit just before, no letter just after. */
+  const spotsOf = (wanted: string, within = plain): number[] => {
+    const spots: number[] = [];
+    for (let at = within.indexOf(wanted); at !== -1; at = within.indexOf(wanted, at + 1)) {
+      const before = within[at - 1] ?? ' ';
+      const after = within[at + wanted.length] ?? ' ';
+      if (!/[\p{L}\p{N}]/u.test(before) && !/\p{L}/u.test(after)) spots.push(at);
+    }
+    return spots;
+  };
+  const written = (value: string | null, min = 3, max = 100, within = plain): string | null => {
     const trimmed = value?.trim() ?? '';
     const wanted = plainText(trimmed);
-    return wanted.length >= min && wanted.length <= max && plain.includes(wanted) ? trimmed : null;
+    return wanted.length >= min && wanted.length <= max && spotsOf(wanted, within).length > 0
+      ? trimmed
+      : null;
+  };
+  /**
+   * The words that name a distance of `source` (plain or topic): just before it — back to the
+   * distance before it or LABEL_END, LABEL characters at most («Kalim Beach 355 feet», «Phuket
+   * International Airport is a 45-minute drive»); after it — only when they begin with «from»,
+   * «to», «от», «до» (LABEL_AFTER), up to the next distance or LABEL_END («150 metres from Patong
+   * Beach»).
+   */
+  const labelOf = (one: Distance, source: string): { before: string; after: string } => {
+    const index = text.distances.indexOf(one);
+    const before = source
+      .slice(Math.max(text.distances[index - 1]?.end ?? 0, one.at - LABEL), one.at)
+      .split(LABEL_END)
+      .at(-1)!;
+    const tail = source
+      .slice(one.end, Math.min(text.distances[index + 1]?.at ?? source.length, one.end + NEAR))
+      .split(LABEL_END)[0]!;
+    return { before, after: LABEL_AFTER.test(tail) ? tail.replace(LABEL_AFTER, '') : '' };
   };
   /** The distance said, when the page has it near what `near` finds. */
   const distance = (
     said: string | null,
-    near: (at: number, end: number) => boolean,
+    near: (one: Distance) => boolean,
     fact: string,
   ): string | null => {
     const [wanted] = said === null ? [] : distancesIn(plainText(said));
@@ -799,7 +914,7 @@ export function checkFacts(input: {
         one.value === wanted.value &&
         one.unit === wanted.unit &&
         (wanted.mode === null || one.mode === wanted.mode) &&
-        near(one.at, one.end),
+        near(one),
     );
     if (found === undefined) return null;
     witness(fact, found.at, found.end);
@@ -807,8 +922,10 @@ export function checkFacts(input: {
   };
   const about =
     (words: RegExp) =>
-    (at: number, end: number): boolean =>
-      words.test(text.topic.slice(Math.max(0, at - NEAR), end + NEAR));
+    (one: Distance): boolean => {
+      const { before, after } = labelOf(one, text.topic);
+      return words.test(before) || words.test(after);
+    };
   const answer = input.answer;
   const beach = distance(answer.beach_distance, about(BEACH_WORDS), 'beach');
   const center = distance(answer.center_distance, about(CENTER_WORDS), 'center');
@@ -823,14 +940,16 @@ export function checkFacts(input: {
     const key = place === null ? '' : plainText(place);
     if (place === null || places.has(key) || hotelNames.has(key)) continue;
     places.add(key);
-    const spots: number[] = [];
-    for (let at = plain.indexOf(key); at !== -1; at = plain.indexOf(key, at + 1)) spots.push(at);
+    const spots = spotsOf(key);
     witness('nearby', spots[0]!, spots[0]! + key.length);
     nearby.push({
       place,
       distance: distance(
         item.distance,
-        (at, end) => spots.some((spot) => spot < end + NEAR && spot + key.length > at - NEAR),
+        (one) => {
+          const { before, after } = labelOf(one, plain);
+          return before.replace(/[\s:,–-]+$/u, '').endsWith(key) || after.startsWith(key);
+        },
         'nearby',
       ),
     });
@@ -851,7 +970,12 @@ export function checkFacts(input: {
     const name = written(item.name, 4, 100);
     if (name === null || roomNames.has(plainText(name))) continue;
     roomNames.add(plainText(name));
-    rooms.push({ name, size: written(item.size, 2, 40), view: written(item.view, 3, 60) });
+    // The size and the view of this room: written within 200 characters after its name.
+    const key = plainText(name);
+    const pieces = spotsOf(key).map((at) => plain.slice(at, at + key.length + 200));
+    const ofRoom = (value: string | null, min: number, max: number): string | null =>
+      pieces.map((piece) => written(value, min, max, piece)).find((one) => one !== null) ?? null;
+    rooms.push({ name, size: ofRoom(item.size, 2, 40), view: ofRoom(item.view, 3, 60) });
   }
   const year = written(answer.built, 4, 60);
   const built = year !== null && YEAR.test(year) ? year : null;
@@ -910,15 +1034,17 @@ export function bookingBeachOf(facts: HotelFacts | undefined): BookingBeach | un
 
 /**
  * The line of the beach of a hotel by one order of the sources (stage 10, part 52 — the owner:
- * «Линия пляжа - тоже с Booking»): Booking.com says it — on the beach is the first line, else the
- * second (it is not on the beach, how far is known); it says nothing — the agency's line; neither —
- * null.
+ * «Линия пляжа - тоже с Booking»): Booking.com says it is on the beach — the first line; says it is
+ * not — not the first (the agency's first becomes the second, any other line stays the agency's);
+ * says nothing — the agency's line; neither — null.
  */
 export function beachLineOf(
   beach: BookingBeach | undefined,
   agencyLine: number | null | undefined,
 ): number | null {
-  if (beach !== undefined) return beach.beachfront ? 1 : 2;
+  if (beach?.beachfront === true) return 1;
+  // Not on the beach by Booking.com: not the first line; any other line is the agency's (none — not known).
+  if (beach !== undefined && agencyLine === 1) return 2;
   return agencyLine ?? null;
 }
 
@@ -2953,6 +3079,24 @@ describe('the facts of a hotel at Booking.com for the model (stage 10, part 52)'
     expect(withoutBooking({ ...KOMPAS, location: 'До моря 1,5 км.' }, ANDAMAN).location).toBeNull();
   });
 
+  it('knows a distance of the supplier written in full words, and not a size of a room (stage 10, part 52, the final review)', () => {
+    expect(
+      withoutBooking(
+        {
+          ...KOMPAS,
+          description: 'Отель в 300 метров от пляжа. Номера площадью 25 м² с видом на море.',
+        },
+        { ...NO_FACTS, beach: '355 ft' },
+      ).description,
+    ).toBe('Номера площадью 25 м² с видом на море.');
+    expect(
+      withoutBooking(
+        { ...KOMPAS, description: 'До моря 5 минут пешком. Рядом кафе.' },
+        { ...NO_FACTS, beach: '355 ft' },
+      ).description,
+    ).toBe('Рядом кафе.');
+  });
+
   it('puts the beach of Booking.com over the agency’s line of a list: on the beach — the first line, else none', () => {
     const facts = new Map<string, HotelFacts>([
       ['a', { ...NO_FACTS, beachfront: true }],
@@ -3217,6 +3361,10 @@ describe('the facts of a hotel at Booking.com in the answers (stage 10, part 52)
 });
 ```
 
+#### Правка импорта `apps/api/src/ai/ai-tools.spec.ts` (итоговая проверка)
+
+Было: `import { describe, expect, it } from 'vitest';` — стало: `import { describe, expect, it, vi } from 'vitest';` (справки заранее идут по одной, тест ждёт их через `vi.waitFor`).
+
 #### Правка `apps/api/src/ai/ai-tools.spec.ts`
 
 Было:
@@ -3274,11 +3422,12 @@ describe('the facts of a hotel at Booking.com in the answers (stage 10, part 52)
     ]);
     expect(result.list!.text.match(/🏖/gu)).toHaveLength(1);
     expect(result.list!.text).toContain('🏖 1-я линия');
-    await Promise.resolve();
-    expect(ahead).toEqual([
-      [{ supplierId: 'kompas', externalId: front.id }, { ahead: true }],
-      [{ supplierId: 'kompas', externalId: advised.id }, { ahead: true }],
-    ]);
+    await vi.waitFor(() =>
+      expect(ahead).toEqual([
+        [{ supplierId: 'kompas', externalId: front.id }, { ahead: true }],
+        [{ supplierId: 'kompas', externalId: advised.id }, { ahead: true }],
+      ]),
+    );
   });
 
   it('tells the cheapest offer beside a list of the agency hotels only, without its hotel, and how to speak of it (stage 10, part 2)', async () => {
@@ -3506,7 +3655,7 @@ export function withBookingBeach(
 }
 
 /** A distance in the supplier's Russian: «300 м», «1,5 км», «50 минут». */
-const DISTANCE = /\d+(?:[.,]\d+)?\s*(?:м|км|метр|мин|m|km)(?!\p{L})/iu;
+const DISTANCE = /\d+(?:[.,]\d+)?\s*(?:км|метр\p{L}*|мин\p{L}*|м|km|m)(?![\p{L}\p{N}²³])/iu;
 const LINE = /лини[яиюей]/iu;
 /** Whether a piece of the supplier's text says a subject: the beach by its line or its distance. */
 const SAYS: Readonly<Record<Subject, (part: string) => boolean>> = {
@@ -3684,7 +3833,11 @@ const HOTEL_FACTS_WAIT_MS = 10_000;
       return;
     }
     const jobs = await this.links.factsToRead(listed).catch(() => []);
-    void Promise.allSettled(jobs.map((job) => readFacts(job, { ahead: true })));
+    // One at a time (the final review of part 52): each read checks the limits before it starts,
+    // five at once would pass the same count.
+    void (async () => {
+      for (const job of jobs) await readFacts(job, { ahead: true }).catch(() => undefined);
+    })();
   }
 
   /**
@@ -4239,7 +4392,7 @@ import { HotelLinks } from '../hotels/hotel-links.js';
     const keyOf = (offer: StoredOffer) =>
       offer.hotelKey ?? `${offer.supplierId}:${offer.hotelExternalId}`;
     // The beach of the agency's hotels by Booking.com before the agency's line (stage 10, part 52;
-    // the owner: «Линия пляжа - тоже с Booking»): on the beach — the first line, else the second.
+    // the owner: «Линия пляжа - тоже с Booking»): on the beach — the first line; not — not the first.
     const agencyOffers = candidates.filter((offer) => marks.has(keyOf(offer)));
     const booked: ReadonlyMap<string, HotelFacts> =
       agencyOffers.length === 0
@@ -5362,6 +5515,13 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
 ---
+
+## Переносы (итоговая проверка)
+
+- Отзывы гостей, не выделенные кавычками или словами «Guest review:», на образцах (`bk-facts2.out`) от текста отеля не отличить; после выкладки проверить `hotel_facts.seen.evidence` у первых 10 справок.
+- Справка заранее приходит после отправки списка: в списке «🏖 1-я линия» турфирмы, а на следующий вопрос бот по Booking называет расстояние (решение владельца: Booking главнее, о расхождении не говорить).
+- Сбой справки (`incomplete`, ошибка модели, `credit_balance_exhausted`) ничего не сохраняет: каждый вопрос об отеле снова тратит проход до дневного предела; можно хранить `empty` на сутки.
+- Справка старше 90 дней отдаётся, пока новая не прочитана; `withoutBooking` убирает предложение туроператора целиком; `get_hotel_info` не создаёт строку `hotel_links`; `'1.507 m'` читается как дробь; предел справок заранее может быть превышен на одну-две справки из нескольких процессов; номера сценариев ru-201…204 идут с пропуском после части 51.
 
 ## Координатору: что проверить вживую (после выкладки)
 

@@ -215,7 +215,7 @@ describe('the facts of a hotel at Booking.com (stage 10, part 52)', () => {
     expect(check.facts).toMatchObject({
       beachfront: false,
       beach: '150 m',
-      center: '15 min walk',
+      center: null,
       airport: '45 min drive',
       nearby: [{ place: 'Patong Beach', distance: null }],
       amenities: ['3 swimming pools', 'Free WiFi', 'Airport shuttle'],
@@ -246,6 +246,64 @@ describe('the facts of a hotel at Booking.com (stage 10, part 52)', () => {
       manual: false,
     });
     expect(unmarked.status === 'found' && unmarked.facts.beachfront).toBe(false);
+  });
+
+  it('takes a distance only of its own subject or place, «beachfront» not of «not beachfront», a word only as a word (stage 10, part 52, the final review)', () => {
+    const check = checkFacts({
+      answer: {
+        ...NOTHING,
+        beachfront: true,
+        beach_distance: '1.7 mi',
+        center_distance: '22 mi',
+        airport_distance: '1.7 mi',
+        nearby: [{ place: 'Patong Beach', distance: '22 mi' }],
+        amenities: ['Spa'],
+        rooms: [{ name: 'Junior King Suite with Balcony', size: '32 m²', view: null }],
+      },
+      results: [
+        {
+          ...ANDAMAN_RESULTS[0]!,
+          snippet: `${ANDAMAN_RESULTS[0]!.snippet} Spacious rooms. Deluxe King Room 32 m². Guest review: not beachfront, but the beach is close. Junior King Suite with Balcony`,
+        },
+      ],
+      pageUrl: ANDAMAN,
+      hotel: TH(['Andaman Beach Hotel Phuket', 'Andaman Beach Hotel']),
+      manual: false,
+    });
+    expect(check.status === 'found' && check.facts).toMatchObject({
+      beachfront: false,
+      beach: null,
+      center: null,
+      airport: null,
+      nearby: [{ place: 'Patong Beach', distance: null }],
+      amenities: [],
+      rooms: [{ name: 'Junior King Suite with Balcony', size: null, view: null }],
+    });
+  });
+
+  it('leaves out what a guest wrote: a review in quotes or after «Guest review:» is no distance and no mark of the beach (stage 10, part 52, the final review)', () => {
+    const check = checkFacts({
+      answer: {
+        ...NOTHING,
+        beachfront: true,
+        beach_distance: '50 m',
+        amenities: ['Free WiFi', 'Sauna'],
+      },
+      results: [
+        {
+          ...ANDAMAN_RESULTS[0]!,
+          snippet: `${ANDAMAN_RESULTS[0]!.snippet} “The hotel is beachfront and 50 m from the beach” — a guest. «Beach 50 m, sauna» — гость. Guest review: beachfront, 50 m to the beach and a sauna. Next sentence.`,
+        },
+      ],
+      pageUrl: ANDAMAN,
+      hotel: TH(['Andaman Beach Hotel Phuket', 'Andaman Beach Hotel']),
+      manual: false,
+    });
+    expect(check.status === 'found' && check.facts).toMatchObject({
+      beachfront: false,
+      beach: null,
+      amenities: ['Free WiFi'],
+    });
   });
 
   it('refuses the page of another hotel and a search without the page; a page with nothing taken is empty', () => {
@@ -335,6 +393,8 @@ describe('the facts of a hotel at Booking.com (stage 10, part 52)', () => {
       ['1 min walk', '1 минута пешком'],
       ['45 min drive', '45 минут на машине'],
       ['22 min', '22 минуты'],
+      ['1 000 m', null],
+      ['1-2 km', null],
       ['near the beach', null],
     ];
     for (const [raw, words] of cases) expect([raw, distanceWords(raw)]).toEqual([raw, words]);
@@ -360,7 +420,7 @@ describe('the facts of a hotel at Booking.com (stage 10, part 52)', () => {
     }
   });
 
-  it('takes the beach of Booking.com before the agency’s line: on the beach — the first line, else the second; none — the agency’s', () => {
+  it('takes the beach of Booking.com before the agency’s line: on the beach — the first line, not on it — the second for the agency’s first, else the agency’s; none — the agency’s', () => {
     const facts = (beachfront: boolean, beach: string | null) => ({
       ...NO_FACTS,
       beachfront,
@@ -375,6 +435,8 @@ describe('the facts of a hotel at Booking.com (stage 10, part 52)', () => {
     expect(bookingBeachOf(undefined)).toBeUndefined();
     expect(beachLineOf(bookingBeachOf(facts(true, null)), 3)).toBe(1);
     expect(beachLineOf(bookingBeachOf(facts(false, '355 ft')), 1)).toBe(2);
+    expect(beachLineOf(bookingBeachOf(facts(false, '355 ft')), 3)).toBe(3);
+    expect(beachLineOf(bookingBeachOf(facts(false, '355 ft')), null)).toBeNull();
     expect(beachLineOf(undefined, 1)).toBe(1);
     expect(beachLineOf(undefined, null)).toBeNull();
   });

@@ -21,6 +21,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const HOTEL_FACTS_MAX = { nearby: 8, amenities: 15, rooms: 12 } as const;
 /** How far from the word of its subject (or the name of its place) a distance may stand. */
 const NEAR = 120;
+/** How far back the words that name a distance may begin (labelOf). */
+const LABEL = 60;
+/** What ends the words that name a distance: a full stop, a heading, a mark of a list. */
+const LABEL_END = /[.!?|#•·\n]/u;
+/** The words after a distance that name its place: «150 metres from Patong Beach». */
+const LABEL_AFTER =
+  /^'?\s*(?:walk|drive|on foot|by car|пешком|езды)?\s*(?:away\s+)?(?:from|to|от|до)\s+(?:the\s+)?/u;
 
 /** A room as the page names it, with its size and view when written. */
 export interface HotelFactRoom {
@@ -153,7 +160,9 @@ const UNIT_OF = new Map<string, Unit>(
 );
 /** A number with its unit in a plain text: «355 feet», «1.7 mi», «2,350 ft», «15-minute», «150 м». */
 const DISTANCE = new RegExp(
-  `(?<![\\p{L}\\p{N}.,])(\\d+(?:[.,]\\d+)*)\\s?-?\\s?(${[...UNIT_OF.keys()]
+  `(?<![\\p{L}\\p{N}.,])(?<!\\d\\s?[-–]\\s?)(?<!\\d )(\\d+(?:[.,]\\d+)*)\\s?-?\\s?(${[
+    ...UNIT_OF.keys(),
+  ]
     .sort((one, other) => other.length - one.length)
     .join('|')})(?![\\p{L}\\p{N}])`,
   'gu',
@@ -236,8 +245,10 @@ export function distanceWords(raw: string): string | null {
 /** The words of the subjects of the distances, in the languages the pages come in. */
 const BEACH_WORDS = /beach|\bsea\b|ocean|пляж|мор[еяю]|plage|strand|playa|spiaggia|praia/u;
 const AIRPORT_WORDS = /airport|аэропорт|a[eé]roport|aeropuerto|flughafen|havaliman/u;
-const CENTER_WORDS = /cent(?:er|re|ro)|центр|downtown|\bcity\b|\btown\b/u;
-const BEACHFRONT = /(?<!\p{L})beachfront(?!\p{L})|на берегу/u;
+const CENTER_WORDS =
+  /(?:city|town) cent(?:er|re)|cent(?:er|re) of (?:the )?(?:city|town)|центр[а-я]* города|downtown|centro/u;
+const BEACHFRONT =
+  /(?<![\p{L}\p{N}])(?<!(?:not|no|non|isn't|aren't|nor)[\s-])beachfront(?!\p{L})(?!\s+(?:suite|villa|room|bungalow|pool|restaurant|bar|cafe|apartment)s?(?!\p{L}))|(?<!не\s)на берегу/u;
 const YEAR = /(?<!\d)(?:1[89]|20)\d{2}(?!\d)/u;
 
 /** The text of the pages of the hotel: plain, and the same with its names blanked (same length). */
@@ -245,6 +256,18 @@ interface PageText {
   plain: string;
   topic: string;
   distances: Distance[];
+}
+
+/**
+ * What a guest wrote is not the page's own word: a quoted fragment («…», “…”, "…", up to 800
+ * characters) and what follows «Guest review:» up to the full stop are blanked (same length), so
+ * a review never gives a distance, «beachfront» or a facility. Reviews not set off by quotes or by
+ * the label are told apart by nothing in the samples and stay (a limit, see the plan).
+ */
+export function withoutReviews(text: string): string {
+  return text
+    .replace(/[“«"][^”»"]{0,800}[”»"]/gu, (one) => ' '.repeat(one.length))
+    .replace(/guest reviews?\s*:[^.\n]*\.?/giu, (one) => ' '.repeat(one.length));
 }
 
 const blanked = (text: string, names: readonly string[]): string =>
@@ -300,7 +323,7 @@ export function checkFacts(input: {
     });
     if (!pick.ok || pick.url !== page) return { status: 'rejected', reason: 'other_hotel' };
   }
-  const plain = plainText(own.map((result) => result.snippet!).join('\n'));
+  const plain = withoutReviews(plainText(own.map((result) => result.snippet!).join('\n')));
   const text: PageText = {
     plain,
     topic: blanked(plain, input.hotel.names),
@@ -309,15 +332,45 @@ export function checkFacts(input: {
   const evidence: FactEvidence[] = [];
   const witness = (fact: string, at: number, end: number) =>
     evidence.push({ fact, text: plain.slice(Math.max(0, at - 100), end + 100).slice(0, 300) });
-  const written = (value: string | null, min = 3, max = 100): string | null => {
+  /** Where `wanted` is written as words: no letter or digit just before, no letter just after. */
+  const spotsOf = (wanted: string, within = plain): number[] => {
+    const spots: number[] = [];
+    for (let at = within.indexOf(wanted); at !== -1; at = within.indexOf(wanted, at + 1)) {
+      const before = within[at - 1] ?? ' ';
+      const after = within[at + wanted.length] ?? ' ';
+      if (!/[\p{L}\p{N}]/u.test(before) && !/\p{L}/u.test(after)) spots.push(at);
+    }
+    return spots;
+  };
+  const written = (value: string | null, min = 3, max = 100, within = plain): string | null => {
     const trimmed = value?.trim() ?? '';
     const wanted = plainText(trimmed);
-    return wanted.length >= min && wanted.length <= max && plain.includes(wanted) ? trimmed : null;
+    return wanted.length >= min && wanted.length <= max && spotsOf(wanted, within).length > 0
+      ? trimmed
+      : null;
+  };
+  /**
+   * The words that name a distance of `source` (plain or topic): just before it — back to the
+   * distance before it or LABEL_END, LABEL characters at most («Kalim Beach 355 feet», «Phuket
+   * International Airport is a 45-minute drive»); after it — only when they begin with «from»,
+   * «to», «от», «до» (LABEL_AFTER), up to the next distance or LABEL_END («150 metres from Patong
+   * Beach»).
+   */
+  const labelOf = (one: Distance, source: string): { before: string; after: string } => {
+    const index = text.distances.indexOf(one);
+    const before = source
+      .slice(Math.max(text.distances[index - 1]?.end ?? 0, one.at - LABEL), one.at)
+      .split(LABEL_END)
+      .at(-1)!;
+    const tail = source
+      .slice(one.end, Math.min(text.distances[index + 1]?.at ?? source.length, one.end + NEAR))
+      .split(LABEL_END)[0]!;
+    return { before, after: LABEL_AFTER.test(tail) ? tail.replace(LABEL_AFTER, '') : '' };
   };
   /** The distance said, when the page has it near what `near` finds. */
   const distance = (
     said: string | null,
-    near: (at: number, end: number) => boolean,
+    near: (one: Distance) => boolean,
     fact: string,
   ): string | null => {
     const [wanted] = said === null ? [] : distancesIn(plainText(said));
@@ -327,7 +380,7 @@ export function checkFacts(input: {
         one.value === wanted.value &&
         one.unit === wanted.unit &&
         (wanted.mode === null || one.mode === wanted.mode) &&
-        near(one.at, one.end),
+        near(one),
     );
     if (found === undefined) return null;
     witness(fact, found.at, found.end);
@@ -335,8 +388,10 @@ export function checkFacts(input: {
   };
   const about =
     (words: RegExp) =>
-    (at: number, end: number): boolean =>
-      words.test(text.topic.slice(Math.max(0, at - NEAR), end + NEAR));
+    (one: Distance): boolean => {
+      const { before, after } = labelOf(one, text.topic);
+      return words.test(before) || words.test(after);
+    };
   const answer = input.answer;
   const beach = distance(answer.beach_distance, about(BEACH_WORDS), 'beach');
   const center = distance(answer.center_distance, about(CENTER_WORDS), 'center');
@@ -351,14 +406,16 @@ export function checkFacts(input: {
     const key = place === null ? '' : plainText(place);
     if (place === null || places.has(key) || hotelNames.has(key)) continue;
     places.add(key);
-    const spots: number[] = [];
-    for (let at = plain.indexOf(key); at !== -1; at = plain.indexOf(key, at + 1)) spots.push(at);
+    const spots = spotsOf(key);
     witness('nearby', spots[0]!, spots[0]! + key.length);
     nearby.push({
       place,
       distance: distance(
         item.distance,
-        (at, end) => spots.some((spot) => spot < end + NEAR && spot + key.length > at - NEAR),
+        (one) => {
+          const { before, after } = labelOf(one, plain);
+          return before.replace(/[\s:,–-]+$/u, '').endsWith(key) || after.startsWith(key);
+        },
         'nearby',
       ),
     });
@@ -379,7 +436,12 @@ export function checkFacts(input: {
     const name = written(item.name, 4, 100);
     if (name === null || roomNames.has(plainText(name))) continue;
     roomNames.add(plainText(name));
-    rooms.push({ name, size: written(item.size, 2, 40), view: written(item.view, 3, 60) });
+    // The size and the view of this room: written within 200 characters after its name.
+    const key = plainText(name);
+    const pieces = spotsOf(key).map((at) => plain.slice(at, at + key.length + 200));
+    const ofRoom = (value: string | null, min: number, max: number): string | null =>
+      pieces.map((piece) => written(value, min, max, piece)).find((one) => one !== null) ?? null;
+    rooms.push({ name, size: ofRoom(item.size, 2, 40), view: ofRoom(item.view, 3, 60) });
   }
   const year = written(answer.built, 4, 60);
   const built = year !== null && YEAR.test(year) ? year : null;
@@ -438,15 +500,17 @@ export function bookingBeachOf(facts: HotelFacts | undefined): BookingBeach | un
 
 /**
  * The line of the beach of a hotel by one order of the sources (stage 10, part 52 — the owner:
- * «Линия пляжа - тоже с Booking»): Booking.com says it — on the beach is the first line, else the
- * second (it is not on the beach, how far is known); it says nothing — the agency's line; neither —
- * null.
+ * «Линия пляжа - тоже с Booking»): Booking.com says it is on the beach — the first line; says it is
+ * not — not the first (the agency's first becomes the second, any other line stays the agency's);
+ * says nothing — the agency's line; neither — null.
  */
 export function beachLineOf(
   beach: BookingBeach | undefined,
   agencyLine: number | null | undefined,
 ): number | null {
-  if (beach !== undefined) return beach.beachfront ? 1 : 2;
+  if (beach?.beachfront === true) return 1;
+  // Not on the beach by Booking.com: not the first line; any other line is the agency's (none — not known).
+  if (beach !== undefined && agencyLine === 1) return 2;
   return agencyLine ?? null;
 }
 
