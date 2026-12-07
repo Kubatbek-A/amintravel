@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FetchMock } from '../test/fetch-mock.js';
 import { formatDateTime, formatDay } from '../format.js';
 import { bishkekDate } from '../search/search-form-values.js';
+import { daysText } from '../search/search-words.js';
 import {
   chooseInMenu,
   AT,
@@ -219,45 +220,90 @@ const LISTS: SearchOptionsResponse = {
   unavailable: null,
 };
 
-/** The card in its dialog says everything the supplier said, and nothing it did not. */
-async function expectCard(api: FetchMock) {
+/**
+ * The card in its dialog says everything the supplier said, and nothing it did not (stage 10, part
+ * 58: the summary in words, the price once with the places beside it, the words of the supplier in
+ * their block «Сведения поставщика»).
+ */
+async function expectCard(
+  api: FetchMock,
+  user: ReturnType<typeof renderApp>['user'],
+  kind?: string,
+) {
   const dialog = within(await screen.findByRole('dialog', { name: 'Подробнее о туре' }));
-  expect(await dialog.findByText('Red Castle Hotel 4*')).toBeInTheDocument();
-  expect(dialog.getByText(`${formatDay(CHECK_IN)} — ${formatDay(CHECK_OUT)}`)).toBeInTheDocument();
-  expect(dialog.getByText('7, в отеле — 6')).toBeInTheDocument();
-  expect(dialog.getByText('2ADL')).toBeInTheDocument();
-  expect(dialog.getByText('Взрослых: 2, дети: 5')).toBeInTheDocument();
-  expect(dialog.getByText('AE: Дубай из Бишкека (GDS: Flydubai)')).toBeInTheDocument();
-  expect(dialog.getByText('как в названии тура')).toBeInTheDocument();
-  // Stage 9, part 3: the times of the flight there and what the package is made of.
-  expect(dialog.getByText('01:40, 22:30')).toBeInTheDocument();
+  // The name of the hotel is the head of the window; the stars are drawn beside it.
+  expect(await dialog.findByRole('heading', { name: 'Red Castle Hotel' })).toBeInTheDocument();
+  expect(dialog.getByRole('img', { name: '4★' })).toBeInTheDocument();
+  expect(
+    dialog.getByText(`${daysText(CHECK_IN, CHECK_OUT)} ${CHECK_OUT.slice(0, 4)}`),
+  ).toBeInTheDocument();
+  expect(dialog.getByText('7 ночей в туре, 6 в отеле — ночной перелёт')).toBeInTheDocument();
+  expect(dialog.getByText('DELUXE SUITE · 2 взр. (2ADL)')).toBeInTheDocument();
+  expect(dialog.getByText('Без питания (ROOM ONLY)')).toBeInTheDocument();
+  expect(dialog.getByText('2 взрослых + ребёнок 5 лет')).toBeInTheDocument();
+  if (kind !== undefined) expect(dialog.getAllByText(kind).length).toBeGreaterThan(0);
+  // What the package is made of by the owner's rule, until the supplier says.
   expect(
     dialog.getByText('авиаперелёт туда и обратно · проживание · медицинская страховка'),
   ).toBeInTheDocument();
-  expect(dialog.getByText('отель: есть, туда: мало, обратно: под запрос')).toBeInTheDocument();
-  expect(dialog.getByText('1 524,2 USD')).toBeInTheDocument();
-  expect(dialog.getByText('≈ 133 291 сом по курсу 87,45')).toBeInTheDocument();
+  // The places: as marks beside the price.
+  const price = within(dialog.getByRole('region', { name: 'Цена за всех' }));
+  expect(price.getByText('Отель: есть')).toBeInTheDocument();
+  expect(price.getByText('Рейс туда: мало')).toBeInTheDocument();
+  expect(price.getByText('Обратно: под запрос')).toBeInTheDocument();
+  // The sum once.
+  expect(price.getAllByText('1 524,2 USD')).toHaveLength(1);
+  expect(price.getByText('Цена за 2 взрослых + ребёнок 5 лет, 7 ночей')).toBeInTheDocument();
+  expect(price.getByText('≈ 133 291 сом по курсу 87,45')).toBeInTheDocument();
   expect(
-    dialog.getByText(`Цена на момент подбора: ${formatDateTime(FOUND_AT)}`),
+    price.getByText(`Цена на момент подбора: ${formatDateTime(FOUND_AT)}`),
+  ).toBeInTheDocument();
+  // The words of the supplier: the tour, the program, the special offer, the notes — in its block,
+  // folded.
+  expect(dialog.queryByText('AE: Дубай из Бишкека (GDS: Flydubai)')).toBeNull();
+  await openSupplier(user, dialog);
+  const supplier = within(dialog.getByRole('region', { name: 'Сведения поставщика' }));
+  expect(supplier.getByText('AE: Дубай из Бишкека (GDS: Flydubai)')).toBeInTheDocument();
+  expect(supplier.getByText('Стандарт')).toBeInTheDocument();
+  expect(supplier.getByText('2ADL')).toBeInTheDocument();
+  expect(supplier.getByText('01:40, 22:30')).toBeInTheDocument();
+  expect(
+    supplier.getByText(`DXB_BSZ_578-FZ-G+ GDS, до ${formatDay('2027-03-31')}`),
   ).toBeInTheDocument();
   expect(
-    dialog.getByText(`DXB_BSZ_578-FZ-G+ GDS, до ${formatDay('2027-03-31')}`),
+    supplier.getByText(`дата: ${formatDay('2026-11-01')}, штраф: 150,5 USD`),
   ).toBeInTheDocument();
-  expect(
-    dialog.getByText(`дата: ${formatDay('2026-11-01')}, штраф: 150,5 USD`),
-  ).toBeInTheDocument();
-  expect(dialog.getByText('Раннее бронирование')).toBeInTheDocument();
-  expect(dialog.getByText('2-я береговая линия')).toBeInTheDocument();
-  expect(dialog.getByText('К номеру: Вид на море')).toBeInTheDocument();
-  expect(dialog.getByText('TOUROPERATOR KOMPAS TOO')).toBeInTheDocument();
-  expect(dialog.getByText('поставщик принимает бронь')).toBeInTheDocument();
-  const page = dialog.getByRole('link', { name: 'Страница отеля у поставщика' });
+  expect(supplier.getByText('Раннее бронирование')).toBeInTheDocument();
+  expect(supplier.getByText('2-я береговая линия')).toBeInTheDocument();
+  expect(supplier.getByText('К номеру: Вид на море')).toBeInTheDocument();
+  expect(supplier.getByText('TOUROPERATOR KOMPAS TOO')).toBeInTheDocument();
+  expect(supplier.getByText('поставщик принимает бронь')).toBeInTheDocument();
+  const page = supplier.getByRole('link', { name: 'Страница отеля у поставщика', hidden: true });
   expect(page).toHaveAttribute('href', CARD.hotelUrl);
   expect(page).toHaveAttribute('target', '_blank');
   expect(page).toHaveAttribute('rel', 'noopener noreferrer');
   expect(dialog.queryByText('Страница тура у поставщика')).toBeNull();
   expect(dialog.queryByText(/К питанию/)).toBeNull();
+  // The service words of the supplier are not out in the summary.
+  expect(dialog.queryByText('как в названии тура')).toBeNull();
   expect(calls(api, `GET /api/offers/${OFFER_ID}`)).toHaveLength(1);
+}
+
+/** Unfolds «Сведения поставщика» of the window of a tour. */
+async function openSupplier(
+  user: ReturnType<typeof renderApp>['user'],
+  dialog: Pick<typeof screen, 'getByRole'>,
+) {
+  await user.click(dialog.getByRole('button', { name: /^Сведения поставщика/ }));
+}
+
+/** Opens a tab of the window of a tour. */
+async function openTab(
+  user: ReturnType<typeof renderApp>['user'],
+  dialog: Pick<typeof screen, 'getByRole'>,
+  name: RegExp,
+) {
+  await user.click(dialog.getByRole('tab', { name }));
 }
 
 describe('«Подробнее о туре» (stage 4, part 7)', () => {
@@ -281,7 +327,7 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
     expect(calls(api, `GET /api/offers/${OFFER_ID}`)).toHaveLength(0);
     await openVariant(user);
 
-    await expectCard(api);
+    await expectCard(api, user, 'Регулярный рейс');
   });
 
   it('says when the offer is gone', async () => {
@@ -344,7 +390,7 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Подробнее о туре' }));
 
-    await expectCard(api);
+    await expectCard(api, user);
   });
 
   it('lists the offers the AI showed the customer in a conversation, and opens the card of one', async () => {
@@ -377,7 +423,7 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
     ).toBeInTheDocument();
     expect(list.getByText('№2 — Royal Tulip 4*')).toBeInTheDocument();
     await user.click(first.getByRole('button', { name: 'Подробнее' }));
-    await expectCard(api);
+    await expectCard(api, user);
     await user.click(screen.getByRole('button', { name: '← К списку' }));
     expect(await screen.findByText('№2 — Royal Tulip 4*')).toBeInTheDocument();
   });
@@ -401,31 +447,53 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
       within(await list.findByLabelText('№1')).getByRole('button', { name: 'Подробнее' }),
     );
     const dialog = within(await screen.findByRole('dialog', { name: 'Подробнее о туре' }));
-    await dialog.findByText('Red Castle Hotel 4*');
+    await dialog.findByRole('heading', { name: 'Red Castle Hotel' });
     return { api, user, dialog };
   }
 
-  it('shows the description of the hotel and its photos, each opened in a window (stage 5, part 6; stage 10, part 45)', async () => {
+  it('shows the description of the hotel and its photos: a big one with its counter and the small ones (stage 5, part 6; stage 10, part 58)', async () => {
     const { api, dialog, user } = await openFromConversation((api) => {
       api.on('GET', `/offers/${OFFER_ID}/hotel`, { status: 200, body: HOTEL });
     });
 
-    expect(await dialog.findByText('Об отеле')).toBeInTheDocument();
-    expect(dialog.getByText(/^Отель на первой линии\./)).toBeInTheDocument();
+    await openTab(user, dialog, /^Отель/);
+    expect(await dialog.findByText(/^Отель на первой линии\./)).toBeInTheDocument();
     expect(dialog.getByText('В 15 км от аэропорта Шарджи.')).toBeInTheDocument();
+
+    await openTab(user, dialog, /^Фото \(2\)/);
     expect(dialog.getByRole('img', { name: 'Фото 1: Главный корпус' })).toHaveAttribute(
       'src',
       'https://img.example/1.jpg',
     );
-    expect(dialog.getByRole('img', { name: 'Фото 2' })).toHaveAttribute(
+    expect(dialog.getByRole('img', { name: 'Фото 1: Главный корпус' })).toHaveAttribute(
       'referrerpolicy',
       'no-referrer',
     );
-    await user.click(dialog.getByRole('button', { name: 'Фото 2' }));
-    const photos = within(await screen.findByRole('dialog', { name: 'Фото: Red Castle Hotel' }));
-    expect(photos.getByText('Фото 2 из 2')).toBeInTheDocument();
     expect(
-      dialog.getByText(`Описание поставщика от ${formatDateTime(FOUND_AT)}`),
+      dialog.getByRole('group', { name: 'Red Castle Hotel: фото 1 из 2' }),
+    ).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Фото 2' }));
+    expect(
+      dialog.getByRole('group', { name: 'Red Castle Hotel: фото 2 из 2' }),
+    ).toBeInTheDocument();
+    expect(dialog.getByRole('img', { name: 'Фото 2' })).toHaveAttribute(
+      'src',
+      'https://img.example/2.jpg',
+    );
+    await user.click(dialog.getByRole('button', { name: 'Следующее фото' }));
+    expect(
+      dialog.getByRole('group', { name: 'Red Castle Hotel: фото 1 из 2' }),
+    ).toBeInTheDocument();
+    // The keys move it too.
+    dialog.getByRole('group', { name: 'Red Castle Hotel: фото 1 из 2' }).focus();
+    await user.keyboard('{ArrowLeft}');
+    expect(
+      dialog.getByRole('group', { name: 'Red Castle Hotel: фото 2 из 2' }),
+    ).toBeInTheDocument();
+    await openTab(user, dialog, /^Тур/);
+    await openSupplier(user, dialog);
+    expect(
+      await dialog.findByText(`Описание поставщика от ${formatDateTime(FOUND_AT)}`),
     ).toBeInTheDocument();
     expect(calls(api, `GET /api/offers/${OFFER_ID}/hotel`)).toHaveLength(1);
   });
@@ -468,7 +536,11 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
       });
     });
 
+    await openSupplier(user, dialog);
     expect(await dialog.findByText('Ссылки для клиента')).toBeInTheDocument();
+    expect(
+      dialog.getByText(`Описание со страницы Kompas от ${formatDateTime(FOUND_AT)}`),
+    ).toBeInTheDocument();
     const customer = dialog.getByRole('link', { name: 'Отель: страница Kompas' });
     expect(customer).toHaveAttribute('href', WITH_PAGE.links.customer);
     expect(dialog.getByRole('link', { name: 'Тур на сайте Kompas с параметрами' })).toHaveAttribute(
@@ -479,16 +551,6 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
     // A page of the site map refused by the name (stage 10, part 23).
     expect(
       dialog.getByText('Страница Kompas не подошла по названию: на ней «Red Castle Resort Ajman»'),
-    ).toBeInTheDocument();
-    expect(
-      dialog.getByText(
-        'Pool View Garden Room — 45 м², вид на бассейн (в номере: Кондиционер, Мини-бар (платно))',
-      ),
-    ).toBeInTheDocument();
-    expect(dialog.getByText('Luxury Sea View Room')).toBeInTheDocument();
-    expect(dialog.getByText('check in: 15:00 | check out: 12:00')).toBeInTheDocument();
-    expect(
-      dialog.getByText(`Описание со страницы Kompas от ${formatDateTime(FOUND_AT)}`),
     ).toBeInTheDocument();
 
     await user.type(
@@ -510,29 +572,52 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
 
     expect(await dialog.findByText('Booking.com: нет')).toBeInTheDocument();
     expect(calls(api, `PUT /api/offers/${OFFER_ID}/booking-link`)).toHaveLength(2);
+
+    // The rooms and the notes of the page: the rows «Типы номеров» and «Примечания» of «Отель».
+    await openTab(user, dialog, /^Отель/);
+    const table = within(dialog.getByRole('table', { name: 'Об отеле по разделам' }));
+    expect(
+      table.getByText(
+        (_, element) =>
+          element?.tagName === 'P' &&
+          element.textContent ===
+            'Pool View Garden Room — 45 м², вид на бассейн (в номере: Кондиционер, Мини-бар (платно))',
+      ),
+    ).toBeInTheDocument();
+    expect(table.getByText('Luxury Sea View Room')).toBeInTheDocument();
+    expect(table.getByText('Типы номеров')).toBeInTheDocument();
+    expect(table.getByText('check in: 15:00 | check out: 12:00')).toBeInTheDocument();
   });
 
-  it('says when the supplier has no description of the hotel', async () => {
-    const { dialog } = await openFromConversation((api) => {
+  it('says in one line that nothing is known of the hotel yet, with «Запросить» and «Найти на Booking»', async () => {
+    const { dialog, user } = await openFromConversation((api) => {
       api.on('GET', `/offers/${OFFER_ID}/hotel`, { status: 200, body: NO_HOTEL });
     });
 
-    expect(await dialog.findByText('Поставщик не дал описания этого отеля.')).toBeInTheDocument();
+    await openTab(user, dialog, /^Отель/);
+    expect(await dialog.findByText('Сведений об отеле пока нет.')).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Запросить' })).toBeInTheDocument();
+    const booking = dialog.getByRole('link', { name: 'Найти на Booking' });
+    expect(booking).toHaveAttribute(
+      'href',
+      `https://www.booking.com/searchresults.ru.html?ss=${encodeURIComponent('Red Castle Hotel Шарджа')}`,
+    );
+    expect(booking).toHaveAttribute('target', '_blank');
+    // No photo: the tab of the photos is off.
+    expect(dialog.getByRole('tab', { name: /^Фото \(0\)/ })).toBeDisabled();
   });
 
   it('shows nothing of the hotel when the descriptions of the supplier are off', async () => {
-    const { api, dialog } = await openFromConversation((api) => {
+    const { api, dialog, user } = await openFromConversation((api) => {
       api.on('GET', `/offers/${OFFER_ID}/hotel`, {
         status: 200,
         body: { ...NO_HOTEL, status: 'off' },
       });
     });
+    await openSupplier(user, dialog);
 
-    await waitFor(() => {
-      expect(dialog.queryByText('Описание отеля загружается…')).toBeNull();
-    });
-    expect(dialog.queryByText('Об отеле')).toBeNull();
-    expect(dialog.getByText('Ссылки для клиента')).toBeInTheDocument();
+    expect(await dialog.findByText('Ссылки для клиента')).toBeInTheDocument();
+    expect(dialog.queryByText(/^Описание поставщика от/)).toBeNull();
     expect(dialog.getByText('Ссылки пока нет')).toBeInTheDocument();
     expect(calls(api, `GET /api/offers/${OFFER_ID}/hotel`)).toHaveLength(1);
   });
@@ -543,33 +628,38 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
       api.on('GET', `/offers/${OFFER_ID}/hotel`, () => ({ status: 200, body: answer }));
     });
 
-    expect(
-      await dialog.findByText(
-        'Описание отеля сейчас не получено — поставщик не ответил или отказал; можно повторить позже.',
-      ),
-    ).toBeInTheDocument();
+    await openTab(user, dialog, /^Отель/);
+    expect(await dialog.findByText('Сведений об отеле пока нет.')).toBeInTheDocument();
+    // Not the words of a refusal of the supplier (the owner's remark 15).
+    expect(dialog.queryByText(/поставщик не ответил или отказал/)).toBeNull();
     answer = HOTEL;
-    await user.click(dialog.getByRole('button', { name: 'Повторить' }));
+    await user.click(dialog.getByRole('button', { name: 'Запросить' }));
 
     expect(await dialog.findByText('В 15 км от аэропорта Шарджи.')).toBeInTheDocument();
     expect(calls(api, `GET /api/offers/${OFFER_ID}/hotel`)).toHaveLength(2);
   });
 
-  it('shows the address and the features of the hotel by the groups of the supplier (stage 5, part 6b)', async () => {
-    const { dialog } = await openFromConversation((api) => {
+  it('shows the address and what the hotel has as a table «раздел — пункты» (stage 5, part 6b; stage 10, part 58)', async () => {
+    const { dialog, user } = await openFromConversation((api) => {
       api.on('GET', `/offers/${OFFER_ID}/hotel`, { status: 200, body: HOTEL });
     });
 
+    await openTab(user, dialog, /^Отель/);
     expect(await dialog.findByText('Адрес')).toBeInTheDocument();
     expect(dialog.getByText('Шарджа, Аль-Мамзар')).toBeInTheDocument();
-    expect(dialog.getByText('Удобства')).toBeInTheDocument();
-    expect(dialog.getByText('Бассейн: Открытый бассейн, Детский бассейн')).toBeInTheDocument();
-    expect(dialog.getByText('Вид: Гарантия')).toBeInTheDocument();
-    expect(dialog.getByText('Расстояния: до аэропорта (км) — 35')).toBeInTheDocument();
+    const table = within(dialog.getByRole('table', { name: 'Об отеле по разделам' }));
+    const row = (name: string) => within(table.getByText(name).closest('tr') as HTMLElement);
+    expect(row('Территория').getByText('Открытый бассейн')).toBeInTheDocument();
+    expect(row('Территория').getByText('Детский бассейн')).toBeInTheDocument();
+    expect(row('Общее и расположение').getByText('до аэропорта (км) — 35')).toBeInTheDocument();
+    // What fits no section keeps its group, in «Прочее».
+    expect(row('Прочее').getByText('Вид: Гарантия')).toBeInTheDocument();
+    // A section without a point is not shown.
+    expect(table.queryByText('Для детей')).toBeNull();
   });
 
   it('shows the address and the features of a hotel the supplier gave no description of (stage 5, part 6b)', async () => {
-    const { dialog } = await openFromConversation((api) => {
+    const { dialog, user } = await openFromConversation((api) => {
       api.on('GET', `/offers/${OFFER_ID}/hotel`, {
         status: 200,
         body: {
@@ -582,9 +672,10 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
       });
     });
 
+    await openTab(user, dialog, /^Отель/);
     expect(await dialog.findByText('Bai Dai Area, Phu Quoc')).toBeInTheDocument();
     expect(dialog.getByText('Вид: Гарантия')).toBeInTheDocument();
-    expect(dialog.queryByText('Поставщик не дал описания этого отеля.')).toBeNull();
+    expect(dialog.queryByText('Сведений об отеле пока нет.')).toBeNull();
     expect(dialog.getByText('Адрес')).toBeInTheDocument();
   });
 
@@ -665,6 +756,9 @@ describe('«Подробнее о туре»: the package, the flights and the p
     vi.unstubAllGlobals();
   });
 
+  /** Who opened the card last: its tests click on. */
+  let openedBy: ReturnType<typeof renderApp>['user'];
+
   /** The card of the offer of the results of a search, opened. */
   async function openCard(api: FetchMock) {
     api.on('GET', '/search/options', { status: 200, body: LISTS });
@@ -680,53 +774,77 @@ describe('«Подробнее о туре»: the package, the flights and the p
     await user.click(await screen.findByRole('option', { name: 'ОАЭ' }));
     await user.click(screen.getByRole('button', { name: 'Найти туры' }));
     await openVariant(user);
+    openedBy = user;
     return within(await screen.findByRole('dialog', { name: 'Подробнее о туре' }));
   }
 
-  it('shows the lines of the package, the flight there, no flight back and the extras in the currency of the tour', async () => {
+  it('shows what the tour includes by kinds, the flight there on a line, no flight back, the extras in short, the lines of the supplier in its block', async () => {
     const api = signedIn();
     api.on('GET', `/offers/${OFFER_ID}/contents`, { status: 200, body: CONTENTS });
 
     const dialog = await openCard(api);
 
-    expect(await dialog.findByText('Состав пакета, рейсы и доп. услуги')).toBeInTheDocument();
+    // «Что входит» by kinds; the days of a line only when they are not the tour's.
+    const included = within(await dialog.findByRole('region', { name: 'Что входит' }));
     expect(
-      dialog.getByText(`Перелёт: Бишкек -> Sharjah, ECONOM (${formatDay(CHECK_IN)})`),
+      await included.findByText(`Перелёт (${daysText(CHECK_IN, CHECK_IN)})`),
     ).toBeInTheDocument();
+    expect(included.getByText('Проживание, стоп-продажа')).toBeInTheDocument();
+    expect(included.getByText('Питание: Без питания (ROOM ONLY)')).toBeInTheDocument();
+    expect(included.getByText('Экскурсия')).toBeInTheDocument();
+    // The flight there on one line: the times, the date, the way, the airline, the baggage, the seats.
+    const flights = within(dialog.getByRole('region', { name: 'Рейсы' }));
+    expect(flights.getByText('04:15 → 06:55')).toBeInTheDocument();
+    expect(flights.getByText(formatDay(CHECK_IN))).toBeInTheDocument();
+    expect(flights.getByText('Бишкек (BSZ), терминал T1 → Sharjah (SHJ)')).toBeInTheDocument();
+    expect(flights.getByText('AIR ARABIA PJSC SHARJAH · G9313* · AIRBUS-320')).toBeInTheDocument();
+    expect(flights.getByText('багаж 20 кг, ручная кладь 10 кг')).toBeInTheDocument();
+    expect(flights.getByText('места: есть')).toBeInTheDocument();
+    expect(flights.getAllByText('Регулярный рейс').length).toBeGreaterThan(0);
+    // No flight back said: «уточнит менеджер», no empty fields.
+    expect(flights.getByText('Рейс и время уточнит менеджер')).toBeInTheDocument();
+    // The paid extras in short: the name and the price, no hotel, no room.
+    const extras = within(dialog.getByRole('region', { name: 'Платные доп. услуги' }));
+    expect(extras.getByText('AE: Ind: a/p SHJ - Hotel')).toBeInTheDocument();
+    expect(extras.getByText('обязательная')).toBeInTheDocument();
+    expect(extras.getByText(/^52 USD/)).toBeInTheDocument();
+    expect(extras.queryByText(/Red Castle Hotel/)).toBeNull();
+    // The price: the total once, the required extra in words.
+    const price = within(dialog.getByRole('region', { name: 'Цена за всех' }));
+    expect(price.getByText('1 576,2 USD')).toBeInTheDocument();
     expect(
-      dialog.getByText(
-        `Отель: Red Castle Hotel 4*, DELUXE SUITE/2ADL, ROOM ONLY (${formatDay(CHECK_IN)} — ${formatDay(CHECK_OUT)}), стоп-продажа`,
+      price.getByText(
+        'Включая обязательные доплаты: AE: Ind: a/p SHJ - Hotel — 52 USD. Тур без них — 1 524,2 USD',
       ),
     ).toBeInTheDocument();
-    expect(dialog.getByRole('link', { name: 'страница' })).toHaveAttribute(
+    // The nights in the hotel with why.
+    expect(
+      dialog.getByText(
+        `7 ночей в туре, 6 в отеле — ночной перелёт, заселение ${formatDay(bishkekDate(31))}`,
+      ),
+    ).toBeInTheDocument();
+    // The lines of the supplier as it writes them: in its block, with their page.
+    await openSupplier(openedBy, dialog);
+    const supplier = within(dialog.getByRole('region', { name: 'Сведения поставщика' }));
+    expect(
+      supplier.getByText(`Перелёт: Бишкек -> Sharjah, ECONOM (${daysText(CHECK_IN, CHECK_IN)})`),
+    ).toBeInTheDocument();
+    expect(
+      supplier.getByText(
+        `Отель: Red Castle Hotel 4*, DELUXE SUITE/2ADL, ROOM ONLY (${daysText(CHECK_IN, CHECK_OUT)}), стоп-продажа`,
+      ),
+    ).toBeInTheDocument();
+    expect(supplier.getByRole('link', { name: 'страница', hidden: true })).toHaveAttribute(
       'href',
       'https://kompastour.com/kz/rus/excurs/uae/sharjah/',
     );
-    expect(dialog.getByText('G9313* · AIR ARABIA PJSC SHARJAH · AIRBUS-320')).toBeInTheDocument();
-    expect(
-      dialog.getByText(
-        `${formatDay(CHECK_IN)} 04:15 Бишкек, BSZ, терминал T1 → 06:55 Sharjah, SHJ`,
-      ),
-    ).toBeInTheDocument();
-    expect(
-      dialog.getByText('багаж 20 кг, ручная кладь 10 кг · места в блоке (монитор рейсов): есть'),
-    ).toBeInTheDocument();
-    expect(
-      dialog.getByText('нет данных — рейс и время подтвердит туроператор при бронировании'),
-    ).toBeInTheDocument();
-    expect(
-      dialog.getByText(
-        'Трансфер: AE: Ind: a/p SHJ - Hotel (Red Castle Hotel) — 52 USD (≈ 4 547 сом), обязательная',
-      ),
-    ).toBeInTheDocument();
-    expect(dialog.getByText(`заселение ${formatDay(bishkekDate(31))}`)).toBeInTheDocument();
     // The package of the owner's rule is not shown beside the supplier's.
     expect(
       dialog.queryByText('авиаперелёт туда и обратно · проживание · медицинская страховка'),
     ).toBeNull();
   });
 
-  it('marks the flights of a day to choose from as options when the supplier tells no one flight (stage 9, part 5b)', async () => {
+  it('heads the flights of a day to choose from as possible ones when the supplier tells no one flight (stage 9, part 5b)', async () => {
     const api = signedIn();
     const leg = CONTENTS.there![0]!;
     api.on('GET', `/offers/${OFFER_ID}/contents`, {
@@ -743,22 +861,16 @@ describe('«Подробнее о туре»: the package, the flights and the p
 
     const dialog = await openCard(api);
 
+    const flights = within(await dialog.findByRole('region', { name: 'Рейсы' }));
     expect(
-      await dialog.findByText(
-        'один из вариантов ниже — какой именно, подтвердит туроператор при бронировании',
-      ),
+      await flights.findByText('Возможные рейсы туда (точный подтвердит туроператор)'),
     ).toBeInTheDocument();
-    expect(dialog.getByText('G9313* · AIR ARABIA PJSC SHARJAH · AIRBUS-320')).toBeInTheDocument();
-    expect(dialog.getByText('G9315 · AIR ARABIA PJSC SHARJAH · AIRBUS-320')).toBeInTheDocument();
-    expect(
-      dialog.getByText(
-        `${formatDay(CHECK_IN)} 22:40 Бишкек, BSZ, терминал T1 → 06:55 Sharjah, SHJ`,
-      ),
-    ).toBeInTheDocument();
-    // The way back is not said and has no options: as it was.
-    expect(
-      dialog.getByText('нет данных — рейс и время подтвердит туроператор при бронировании'),
-    ).toBeInTheDocument();
+    expect(flights.getByText('AIR ARABIA PJSC SHARJAH · G9313* · AIRBUS-320')).toBeInTheDocument();
+    expect(flights.getByText('AIR ARABIA PJSC SHARJAH · G9315 · AIRBUS-320')).toBeInTheDocument();
+    expect(flights.getByText('22:40 → 06:55')).toBeInTheDocument();
+    // The way back is not said and has no options.
+    expect(flights.getByText('Обратно')).toBeInTheDocument();
+    expect(flights.getByText('Рейс и время уточнит менеджер')).toBeInTheDocument();
   });
 
   it('keeps the package of the owner when the supplier did not answer, with a retry', async () => {
@@ -789,8 +901,10 @@ describe('«Подробнее о туре»: the package, the flights and the p
     const dialog = await openCard(api);
 
     expect(await dialog.findByText('Состав пакета и рейсы не загрузились.')).toBeInTheDocument();
-    expect(dialog.getByText('Состав тура')).toBeInTheDocument();
-    expect(dialog.queryByText('Состав пакета и рейсы загружаются…')).toBeNull();
+    expect(
+      dialog.getByText('авиаперелёт туда и обратно · проживание · медицинская страховка'),
+    ).toBeInTheDocument();
+    expect(dialog.queryByLabelText('Состав пакета и рейсы загружаются…')).toBeNull();
   });
 
   it('shows only the package of the owner when the supplier is off', async () => {
@@ -808,9 +922,12 @@ describe('«Подробнее о туре»: the package, the flights and the p
       ).toBe(true);
     });
     await waitFor(() => {
-      expect(dialog.queryByText('Состав пакета и рейсы загружаются…')).toBeNull();
+      expect(dialog.queryByLabelText('Состав пакета и рейсы загружаются…')).toBeNull();
     });
-    expect(dialog.getByText('Состав тура')).toBeInTheDocument();
+    expect(
+      dialog.getByText('авиаперелёт туда и обратно · проживание · медицинская страховка'),
+    ).toBeInTheDocument();
+    expect(dialog.getByText('Рейс и время уточнит менеджер')).toBeInTheDocument();
     expect(
       dialog.queryByText('Состав пакета и рейсы сейчас не получены от поставщика.'),
     ).toBeNull();

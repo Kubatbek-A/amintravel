@@ -2,6 +2,7 @@ import type { OfferHotelLinks, OfferHotelResponse, SearchPanelRequestInput } fro
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getBudgetCurrencies,
+  getClientText,
   getOfferContents,
   getOfferDetails,
   getOfferHotel,
@@ -11,6 +12,7 @@ import {
   getSearchOptions,
   getSearchPanel,
   getSearchProgress,
+  getSupplierLink,
   recheckOffer,
   searchHotelMore,
   searchTours,
@@ -195,6 +197,21 @@ export function useBudgetCurrencies() {
     queryKey: ['search', 'budget-currencies'],
     queryFn: ({ signal }) => getBudgetCurrencies(signal),
     staleTime: OPTIONS_STALE_MS,
+    retry: false,
+  });
+}
+
+/** The text of variants for the customer, asked at each copy: the price may have changed. */
+export function useClientText() {
+  return useMutation({ mutationFn: (offerIds: readonly string[]) => getClientText(offerIds) });
+}
+
+/** The page of the supplier's search of an offer: an offer never changes, nor its address. */
+export function useSupplierLink(offerId: string) {
+  return useQuery({
+    queryKey: ['search', 'supplier-link', offerId],
+    queryFn: ({ signal }) => getSupplierLink(offerId, signal),
+    staleTime: Infinity,
     retry: false,
   });
 }

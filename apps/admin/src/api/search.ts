@@ -2,6 +2,8 @@ import {
   type BookingLinkChange,
   type BudgetCurrenciesResponse,
   BudgetCurrenciesResponseSchema,
+  type OfferClientTextResponse,
+  OfferClientTextResponseSchema,
   type OfferContentsResponse,
   OfferContentsResponseSchema,
   type OfferHotelLinks,
@@ -29,6 +31,8 @@ import {
   SearchProgressResponseSchema,
   type SearchResponse,
   SearchResponseSchema,
+  type SupplierLinkResponse,
+  SupplierLinkResponseSchema,
 } from '@amin/contracts';
 import { apiRequest } from './client.js';
 
@@ -180,5 +184,28 @@ export function recheckOffer(offerId: string): Promise<RecheckResponse> {
   return apiRequest(`/offers/${encodeURIComponent(offerId)}/recheck`, {
     method: 'POST',
     schema: RecheckResponseSchema,
+  });
+}
+
+/**
+ * The text of variants for the customer (stage 10, part 58): the very list the bot sends of them,
+ * made on the server; up to about 4 s while their flights and packages are read.
+ */
+export function getClientText(offerIds: readonly string[]): Promise<OfferClientTextResponse> {
+  return apiRequest('/offers/client-text', {
+    method: 'POST',
+    body: { offerIds },
+    schema: OfferClientTextResponseSchema,
+  });
+}
+
+/** The page of the supplier's own search with the variant filled in (stage 10, part 58). */
+export function getSupplierLink(
+  offerId: string,
+  signal?: AbortSignal,
+): Promise<SupplierLinkResponse> {
+  return apiRequest(`/offers/${encodeURIComponent(offerId)}/supplier-link`, {
+    schema: SupplierLinkResponseSchema,
+    signal,
   });
 }
