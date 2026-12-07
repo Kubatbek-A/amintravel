@@ -51,7 +51,11 @@ export const managers = pgTable(
     id: uuid('id')
       .primaryKey()
       .default(sql`uuidv7()`),
-    email: text('email').notNull(),
+    /**
+     * The name to sign in with (stage 10, part 56; there is no email any more): lower case, 3–30 of
+     * a-z 0-9 . - _, beginning with a letter or a digit — `UsernameSchema`, and the CHECK below.
+     */
+    username: text('username').notNull(),
     name: text('name').notNull(),
     passwordHash: text('password_hash').notNull(),
     // `enum` narrows the TypeScript type only; the CHECK below is what the database enforces.
@@ -62,9 +66,10 @@ export const managers = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    // Case-insensitive uniqueness. A lookup must use lower(email) = lower($1) to hit this index.
-    uniqueIndex('managers_email_lower_key').on(sql`lower(${t.email})`),
+    // Stored lower-cased (the CHECK), so a plain unique index is unique regardless of case.
+    uniqueIndex('managers_username_key').on(t.username),
     check('managers_role_check', sql`${t.role} in ('manager', 'admin')`),
+    check('managers_username_check', sql`${t.username} ~ '^[a-z0-9][a-z0-9._-]{2,29}$'`),
   ],
 );
 
@@ -96,7 +101,7 @@ export const managerSessions = pgTable(
 );
 
 /**
- * Every login attempt, so that the limits (per email, per address, within a window) hold across
+ * Every login attempt, so that the limits (per username, per address, within a window) hold across
  * web processes and restarts. Rows older than the window are useless; a cleanup job (part 4)
  * removes them.
  */
@@ -106,15 +111,15 @@ export const loginAttempts = pgTable(
     id: uuid('id')
       .primaryKey()
       .default(sql`uuidv7()`),
-    /** Lower-cased before insert, so the count per address ignores case like the managers index. */
-    email: text('email').notNull(),
+    /** As typed, trimmed and lower-cased — a username that does not exist is counted too. */
+    username: text('username').notNull(),
     ip: text('ip').notNull(),
     succeeded: boolean('succeeded').notNull(),
     createdAt: createdAt(),
   },
   (t) => [
-    index('login_attempts_email_created_at_idx').on(t.email, t.createdAt),
     index('login_attempts_ip_created_at_idx').on(t.ip, t.createdAt),
+    index('login_attempts_username_created_at_idx').on(t.username, t.createdAt),
   ],
 );
 
