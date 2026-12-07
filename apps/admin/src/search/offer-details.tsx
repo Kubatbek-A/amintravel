@@ -229,7 +229,7 @@ function pointShort(point: FlightLeg['departure'], t: TFunction): string {
  * and the date, the way, the airline and its number, the kind of the flight, the baggage, the seats
  * as a word on a mark; what the supplier did not say is left out.
  */
-function FlightRow({ leg, kind }: { leg: FlightLeg; kind: PanelFlightKind | undefined }) {
+function FlightRow({ leg, kind }: { leg: FlightLeg; kind?: PanelFlightKind }) {
   const { t } = useTranslation();
   const later =
     leg.arrivalDayShift > 0
@@ -288,12 +288,10 @@ function FlightSide({
   side,
   legs,
   options,
-  kind,
 }: {
   side: 'there' | 'back';
   legs: FlightLeg[] | null;
   options: FlightLeg[] | undefined;
-  kind: PanelFlightKind | undefined;
 }) {
   const { t } = useTranslation();
   const several = legs === null && options !== undefined && options.length > 0;
@@ -308,7 +306,7 @@ function FlightSide({
           {t('search.window.flightManager')}
         </Text>
       ) : (
-        shown.map((leg, index) => <FlightRow key={index} leg={leg} kind={kind} />)
+        shown.map((leg, index) => <FlightRow key={index} leg={leg} />)
       )}
     </Stack>
   );
@@ -351,9 +349,9 @@ function FlightsBlock({
         </Text>
       ) : (
         <Stack gap="sm">
-          <FlightSide side="there" legs={data.there} options={data.thereOptions} kind={kind} />
+          <FlightSide side="there" legs={data.there} options={data.thereOptions} />
           <Divider />
-          <FlightSide side="back" legs={data.back} options={data.backOptions} kind={kind} />
+          <FlightSide side="back" legs={data.back} options={data.backOptions} />
         </Stack>
       )}
     </Stack>

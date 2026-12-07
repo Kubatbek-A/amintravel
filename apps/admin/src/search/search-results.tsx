@@ -367,7 +367,10 @@ export function SearchResultsView({
   const [sort, setSort] = useState<PanelSort>('price');
   const [resorts, setResorts] = useState(false);
   const [currency, setCurrency] = useState<PanelCurrency>('supplier');
-  const [summaryShown, setSummaryShown] = useState(true);
+  // The summary of the suppliers is open on a wide screen, folded on a phone (it takes a screen).
+  const [summaryShown, setSummaryShown] = useState(
+    () => globalThis.matchMedia?.(SEARCH_LOOK.phone).matches !== true,
+  );
   const [drawer, setDrawer] = useState<'sort' | 'filters' | null>(null);
   const [shownCount, setShownCount] = useState(CARDS_STEP);
   const [tourWindow, setTourWindow] = useState<{ offerId: string; list: readonly string[] }>();

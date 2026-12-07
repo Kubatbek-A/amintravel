@@ -101,6 +101,10 @@ describe('the settings registry', () => {
       'search.hotelVariants': 12,
       'search.lateArrivalFrom': { time: '20:00' },
       'search.earlyDepartureUntil': { time: '10:00' },
+      'search.supplierSearchPages': {
+        pages:
+          'kompas = https://online.kz.kompastour.com/search_tour\ncrystalbay = https://booking.crystalbay.com/search_tour',
+      },
       'search.directionNames': { names: '' },
       'hotels.kompasPages': true,
       'hotels.bookingLinks': true,
@@ -244,6 +248,7 @@ describe('the settings registry', () => {
       'search.hotelVariants': { kind: 'integer', min: 1, max: 16, unit: 'count' },
       'search.lateArrivalFrom': { kind: 'texts', fields: ['time'], maxLength: 5 },
       'search.earlyDepartureUntil': { kind: 'texts', fields: ['time'], maxLength: 5 },
+      'search.supplierSearchPages': { kind: 'texts', fields: ['pages'], maxLength: 1000 },
       'search.directionNames': { kind: 'texts', fields: ['names'], maxLength: 3000 },
       'hotels.kompasPages': { kind: 'switch' },
       'hotels.bookingLinks': { kind: 'switch' },

@@ -790,7 +790,7 @@ describe('«Подробнее о туре»: the package, the flights and the p
       await included.findByText(`Перелёт (${daysText(CHECK_IN, CHECK_IN)})`),
     ).toBeInTheDocument();
     expect(included.getByText('Проживание, стоп-продажа')).toBeInTheDocument();
-    expect(included.getByText('Питание: Без питания (ROOM ONLY)')).toBeInTheDocument();
+    expect(included.getByText('Без питания (ROOM ONLY)')).toBeInTheDocument();
     expect(included.getByText('Экскурсия')).toBeInTheDocument();
     // The flight there on one line: the times, the date, the way, the airline, the baggage, the seats.
     const flights = within(dialog.getByRole('region', { name: 'Рейсы' }));

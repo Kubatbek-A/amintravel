@@ -1115,7 +1115,7 @@ export const ru = {
       included: {
         flight: 'Перелёт',
         hotel: 'Проживание',
-        meal: 'Питание: {{meal}}',
+        meal: '{{meal}}',
         transfer: 'Трансфер',
         transfer_group: 'Групповой трансфер',
         transfer_individual: 'Индивидуальный трансфер',

@@ -16,6 +16,7 @@ import {
   Button,
   Checkbox,
   Collapse,
+  Grid,
   Group,
   Input,
   MultiSelect,
@@ -202,7 +203,7 @@ export function SearchForm({
           <Alert color="yellow">{t(`search.unavailable.${lists.unavailable}`)}</Alert>
         )}
         <FormBlock title={t('search.form.where')}>
-          <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="sm">
+          <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="sm">
             <Select
               label={t('search.form.departure')}
               placeholder={t('search.form.departurePick')}
@@ -257,107 +258,114 @@ export function SearchForm({
               searchable
               clearable
               nothingFoundMessage={t('search.form.nothingFound')}
-              style={{ gridColumn: 'span 1' }}
-            />
-            <HotelListField
-              // Another city or country: a new list, the words of its search gone with the hotels.
-              key={`${values.departure ?? ''}|${values.country ?? ''}`}
-              departure={values.departure}
-              country={values.country}
-              resorts={values.resorts}
-              value={values.hotels}
-              onChange={(hotels) => set({ hotels })}
             />
           </SimpleGrid>
+          <HotelListField
+            // Another city or country: a new list, the words of its search gone with the hotels.
+            key={`${values.departure ?? ''}|${values.country ?? ''}`}
+            departure={values.departure}
+            country={values.country}
+            resorts={values.resorts}
+            value={values.hotels}
+            onChange={(hotels) => set({ hotels })}
+          />
         </FormBlock>
-        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
-          <FormBlock title={t('search.form.when')}>
-            <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">
-              <PairField label={t('search.form.checkIn')} error={errorOf('checkIn')}>
-                <TextInput
-                  type="date"
-                  aria-label={t('search.form.checkInFrom')}
-                  value={values.checkInFrom}
-                  onChange={(event) => set({ checkInFrom: event.currentTarget.value })}
-                  error={errorOf('checkIn') !== undefined}
+        <Grid gap="lg">
+          <Grid.Col span={{ base: 12, md: 8 }}>
+            <FormBlock title={t('search.form.when')}>
+              <Grid gap="sm">
+                <Grid.Col span={{ base: 12, xs: 7 }}>
+                  <PairField label={t('search.form.checkIn')} error={errorOf('checkIn')}>
+                    <TextInput
+                      type="date"
+                      aria-label={t('search.form.checkInFrom')}
+                      value={values.checkInFrom}
+                      onChange={(event) => set({ checkInFrom: event.currentTarget.value })}
+                      error={errorOf('checkIn') !== undefined}
+                    />
+                    <TextInput
+                      type="date"
+                      aria-label={t('search.form.checkInTo')}
+                      value={values.checkInTo}
+                      onChange={(event) => set({ checkInTo: event.currentTarget.value })}
+                      error={errorOf('checkIn') !== undefined}
+                    />
+                  </PairField>
+                </Grid.Col>
+                <Grid.Col span={{ base: 12, xs: 5 }}>
+                  <PairField label={t('search.form.nights')} error={errorOf('nights')}>
+                    <TextInput
+                      aria-label={t('search.form.nightsFrom')}
+                      inputMode="numeric"
+                      value={values.nightsFrom}
+                      onChange={(event) => set({ nightsFrom: event.currentTarget.value })}
+                      error={errorOf('nights') !== undefined}
+                    />
+                    <TextInput
+                      aria-label={t('search.form.nightsTo')}
+                      inputMode="numeric"
+                      value={values.nightsTo}
+                      onChange={(event) => set({ nightsTo: event.currentTarget.value })}
+                      error={errorOf('nights') !== undefined}
+                    />
+                  </PairField>
+                </Grid.Col>
+              </Grid>
+            </FormBlock>
+          </Grid.Col>
+          <Grid.Col span={{ base: 12, md: 4 }}>
+            <FormBlock title={t('search.form.who')}>
+              <SimpleGrid cols={2} spacing="sm">
+                <NativeSelect
+                  label={t('search.form.adults')}
+                  data={numbers(1, SEARCH_MAX_ADULTS)}
+                  value={values.adults}
+                  onChange={(event) => set({ adults: event.currentTarget.value })}
+                  error={errorOf('adults')}
                 />
-                <TextInput
-                  type="date"
-                  aria-label={t('search.form.checkInTo')}
-                  value={values.checkInTo}
-                  onChange={(event) => set({ checkInTo: event.currentTarget.value })}
-                  error={errorOf('checkIn') !== undefined}
+                <NativeSelect
+                  label={t('search.form.children')}
+                  data={numbers(0, SEARCH_MAX_CHILDREN)}
+                  value={String(values.childrenAges.length)}
+                  onChange={(event) => {
+                    const count = Number(event.currentTarget.value);
+                    set({
+                      childrenAges: Array.from(
+                        { length: count },
+                        (_, index) => values.childrenAges[index] ?? '',
+                      ),
+                    });
+                  }}
+                  error={errorOf('children')}
                 />
-              </PairField>
-              <PairField label={t('search.form.nights')} error={errorOf('nights')}>
-                <TextInput
-                  aria-label={t('search.form.nightsFrom')}
-                  inputMode="numeric"
-                  value={values.nightsFrom}
-                  onChange={(event) => set({ nightsFrom: event.currentTarget.value })}
-                  error={errorOf('nights') !== undefined}
-                />
-                <TextInput
-                  aria-label={t('search.form.nightsTo')}
-                  inputMode="numeric"
-                  value={values.nightsTo}
-                  onChange={(event) => set({ nightsTo: event.currentTarget.value })}
-                  error={errorOf('nights') !== undefined}
-                />
-              </PairField>
-            </SimpleGrid>
-          </FormBlock>
-          <FormBlock title={t('search.form.who')}>
-            <SimpleGrid cols={2} spacing="sm">
-              <NativeSelect
-                label={t('search.form.adults')}
-                data={numbers(1, SEARCH_MAX_ADULTS)}
-                value={values.adults}
-                onChange={(event) => set({ adults: event.currentTarget.value })}
-                error={errorOf('adults')}
-              />
-              <NativeSelect
-                label={t('search.form.children')}
-                data={numbers(0, SEARCH_MAX_CHILDREN)}
-                value={String(values.childrenAges.length)}
-                onChange={(event) => {
-                  const count = Number(event.currentTarget.value);
-                  set({
-                    childrenAges: Array.from(
-                      { length: count },
-                      (_, index) => values.childrenAges[index] ?? '',
-                    ),
-                  });
-                }}
-                error={errorOf('children')}
-              />
-            </SimpleGrid>
-            {values.childrenAges.length > 0 && (
-              <SimpleGrid cols={{ base: 2, xs: 3 }} spacing="sm">
-                {values.childrenAges.map((age, index) => (
-                  <NativeSelect
-                    // A child is its place in the list: the list grows and shrinks only at its end.
-                    key={index}
-                    label={t('search.form.childAge', { number: index + 1 })}
-                    data={[
-                      { value: '', label: t('search.form.agePick') },
-                      ...numbers(0, SEARCH_MAX_CHILD_AGE).map((value) => ({
-                        value,
-                        label: t('search.form.ageYears', { count: Number(value) }),
-                      })),
-                    ]}
-                    value={age}
-                    onChange={(event) => {
-                      const childrenAges = [...values.childrenAges];
-                      childrenAges[index] = event.currentTarget.value;
-                      set({ childrenAges });
-                    }}
-                  />
-                ))}
               </SimpleGrid>
-            )}
-          </FormBlock>
-        </SimpleGrid>
+              {values.childrenAges.length > 0 && (
+                <SimpleGrid cols={{ base: 2, xs: 3 }} spacing="sm">
+                  {values.childrenAges.map((age, index) => (
+                    <NativeSelect
+                      // A child is its place in the list: the list grows and shrinks only at its end.
+                      key={index}
+                      label={t('search.form.childAge', { number: index + 1 })}
+                      data={[
+                        { value: '', label: t('search.form.agePick') },
+                        ...numbers(0, SEARCH_MAX_CHILD_AGE).map((value) => ({
+                          value,
+                          label: t('search.form.ageYears', { count: Number(value) }),
+                        })),
+                      ]}
+                      value={age}
+                      onChange={(event) => {
+                        const childrenAges = [...values.childrenAges];
+                        childrenAges[index] = event.currentTarget.value;
+                        set({ childrenAges });
+                      }}
+                    />
+                  ))}
+                </SimpleGrid>
+              )}
+            </FormBlock>
+          </Grid.Col>
+        </Grid>
         <FormBlock title={t('search.form.terms')}>
           <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="sm">
             <NativeSelect
