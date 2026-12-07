@@ -67,9 +67,7 @@ describe('the texts of the settings', () => {
   it('shows the som rates in the order of the currencies, or that there are none', () => {
     const { input } = SETTINGS['business.kgsRates'];
 
-    expect(formatSettingValue(input, { KZT: 0.1727, USD: 87.45 }, t)).toBe(
-      'USD 87,45 · KZT 0,1727',
-    );
+    expect(formatSettingValue(input, { EUR: 101.2, USD: 87.45 }, t)).toBe('USD 87,45 · EUR 101,2');
     expect(formatSettingValue(input, {}, t)).toBe('не задан');
   });
 

@@ -27,6 +27,7 @@ import {
 } from 'react-router';
 import { errorMessage } from '../api/error-message.js';
 import { EditSettingDialog } from '../settings/edit-setting-dialog.js';
+import { KgsRatesPanel } from '../settings/kgs-rates-panel.js';
 import { groupLabel, settingLabel } from '../settings/setting-text.js';
 import { type KnownSetting, SettingsList } from '../settings/settings-list.js';
 import { SettingsHistory } from '../settings/settings-history.js';
@@ -179,7 +180,7 @@ export function SettingsPage() {
     const rows = settings.data.filter(
       (setting): setting is KnownSetting => isSettingKey(setting.key) && setting.group === tab,
     );
-    content = (
+    const list = (
       <Paper withBorder p="md">
         <SettingsList
           settings={rows}
@@ -189,6 +190,16 @@ export function SettingsPage() {
         />
       </Paper>
     );
+    // The som rates of Kompas over the settings of the business (stage 10, part 59).
+    content =
+      tab === 'business' ? (
+        <Stack gap="md">
+          <KgsRatesPanel />
+          {list}
+        </Stack>
+      ) : (
+        list
+      );
   }
 
   const groups = wide ? (

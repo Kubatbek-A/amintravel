@@ -8,6 +8,7 @@ import {
   type SupplierCapability,
   type SupplierContentsQuery,
   type SupplierCountry,
+  type SupplierCurrencyRate,
   type SupplierDeparture,
   type SupplierExtra,
   type SupplierHotel,
@@ -214,7 +215,7 @@ export const HotelSchema = z.object({
 /**
  * `SearchTour_CURRENCIES` of a direction, one row: the id is what `CURRENCY` of a price request
  * takes; `alias` and `currencyISO` are its ISO code (`USD`); `selected` marks the currency of the
- * operator's search form. Names and rates are not used.
+ * operator's search form. Names are not used; the rates are read apart (readCurrencyRates).
  */
 export const CurrencySchema = z.object({
   id: samoId,
@@ -222,6 +223,62 @@ export const CurrencySchema = z.object({
   currencyISO: extra(z.string().trim()),
   selected: samoOptionalBoolean.catch(undefined),
 });
+
+/**
+ * A rate of `SearchTour_CURRENCIES` (stage 10, part 59: the live answers of Kompas, 2026-12-07 —
+ * `{"id":7,"nominal":1,"value":"95.8","currencyISO":"KGS","alias":"KGS"}` in the rates of EUR):
+ * `nominal` units of the row's currency are `value` units of this one. The value comes as a string,
+ * sometimes in exponent form (`8.19E-5`); a nominal missing is one.
+ */
+const RateValue = z
+  .union([
+    z.number(),
+    z
+      .string()
+      .trim()
+      .regex(/^\d+(\.\d+)?([eE][-+]?\d+)?$/),
+  ])
+  .transform(Number)
+  .pipe(z.number().positive().finite());
+export const CurrencyRateSchema = z.object({
+  value: RateValue,
+  nominal: extra(z.union([z.number(), z.string().trim().regex(/^\d+$/)]).transform(Number)),
+  alias: extra(z.string().trim()),
+  currencyISO: extra(z.string().trim()),
+});
+
+/** A currency with its rates; a rate that cannot be read is left out, not the currency. */
+export const CurrencyWithRatesSchema = z.object({
+  alias: extra(z.string().trim()),
+  currencyISO: extra(z.string().trim()),
+  rates: extra(z.array(z.unknown())),
+});
+
+/** The ISO code of a currency or a rate: `currencyISO`, else `alias`, upper case. */
+function isoOf(entry: { alias?: string | undefined; currencyISO?: string | undefined }) {
+  const code = (entry.currencyISO || entry.alias)?.toUpperCase();
+  return code === undefined || code === '' ? undefined : code;
+}
+
+/** The rates of a `SearchTour_CURRENCIES` answer, one unit of `from` in `to`. */
+export function readCurrencyRates(values: readonly unknown[]): SupplierCurrencyRate[] {
+  const rates: SupplierCurrencyRate[] = [];
+  for (const value of values) {
+    const currency = CurrencyWithRatesSchema.safeParse(value);
+    if (!currency.success) continue;
+    const from = isoOf(currency.data);
+    if (from === undefined) continue;
+    for (const raw of currency.data.rates ?? []) {
+      const rate = CurrencyRateSchema.safeParse(raw);
+      if (!rate.success) continue;
+      const to = isoOf(rate.data);
+      const nominal = rate.data.nominal ?? 1;
+      if (to === undefined || to === from || !(nominal > 0)) continue;
+      rates.push({ from, to, rate: rate.data.value / nominal });
+    }
+  }
+  return rates;
+}
 
 /**
  * The currency a price request asks in, when the direction lists it. `CURRENCY` does not change
@@ -870,6 +927,21 @@ export class SamoAdapter implements TravelSupplier {
     if (chosen === undefined) return undefined;
     this.#currencies.set(key, { id: chosen.id, until: performance.now() + SAMO_CURRENCY_TTL_MS });
     return chosen.id;
+  }
+
+  /**
+   * The rates of a direction's currencies (`SearchTour_CURRENCIES`, stage 10, part 59): the same
+   * for every direction of Kompas (the probe of 2026-12-07, five directions). Not cached: read once
+   * a day.
+   */
+  async listCurrencyRates(
+    departureId: string,
+    countryId: string,
+    options: SupplierCallOptions = {},
+  ): Promise<SupplierCurrencyRate[]> {
+    const action = 'SearchTour_CURRENCIES';
+    const params = this.#params(action, { TOWNFROMINC: departureId, STATEINC: countryId });
+    return readCurrencyRates(await this.#call(action, RowsSchema, params, options));
   }
 
   async listTours(

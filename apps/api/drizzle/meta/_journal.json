@@ -698,6 +698,20 @@
     {
       "idx": 99,
       "version": "7",
+      "when": 1796132000000,
+      "tag": "0106_kgs_rates_currencies",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1796133000000,
+      "tag": "0107_kgs_rates",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
       "when": 1796137000000,
       "tag": "0109_instagram_phone_always",
       "breakpoints": true

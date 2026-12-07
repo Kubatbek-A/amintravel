@@ -12,7 +12,7 @@ import {
 } from './search-results.js';
 
 /** Som per unit as the National Bank publishes them, four decimals at most (October 2026). */
-const RATES: KgsRates = { USD: 87.45, EUR: 101.2, RUB: 1.08, KZT: 0.1727 };
+const RATES: KgsRates = { USD: 87.45, EUR: 101.2 };
 
 const KGS = (max: number): Budget => ({ max, currency: 'KGS' });
 const USD = (max: number): Budget => ({ max, currency: 'USD' });
@@ -53,10 +53,12 @@ describe('a budget in another currency, in real numbers (stage 4, part 7)', () =
       133_291.29,
     );
     expect(priceInBudgetCurrency({ price: 1524.2, currency: 'USD' }, EUR(1), RATES)).toBe(1_317.11);
-    // 450 000 тенге × 0,1727 = 77 715 сом; ÷ 87,45 = 888,679… → 888,68 USD.
-    expect(priceInBudgetCurrency({ price: 450_000, currency: 'KZT' }, USD(1), RATES)).toBe(888.68);
-    // 90 000 рублей × 1,08 = 97 200 сом; 87 450 сом ÷ 87,45 = 1 000 USD.
-    expect(priceInBudgetCurrency({ price: 90_000, currency: 'RUB' }, KGS(1), RATES)).toBe(97_200);
+    // 1 000 EUR × 101,2 = 101 200 сом; ÷ 87,45 = 1 157,2327… → 1 157,23 USD.
+    expect(priceInBudgetCurrency({ price: 1_000, currency: 'EUR' }, USD(1), RATES)).toBe(1_157.23);
+    // Stage 10, part 59: tenge and roubles have no rate — the budget cannot tell.
+    expect(priceInBudgetCurrency({ price: 450_000, currency: 'KZT' }, USD(1), RATES)).toBe(
+      undefined,
+    );
     expect(priceInBudgetCurrency({ price: 87_450, currency: 'KGS' }, USD(1), RATES)).toBe(1_000);
   });
 
@@ -66,8 +68,10 @@ describe('a budget in another currency, in real numbers (stage 4, part 7)', () =
     expect(kept(KGS(130_000))).toBe(false);
     expect(kept(EUR(1_317.11))).toBe(true);
     expect(kept(EUR(1_317.1))).toBe(false);
-    expect(kept(USD(1_000), { price: 450_000, currency: 'KZT' })).toBe(true);
-    expect(kept(USD(800), { price: 450_000, currency: 'KZT' })).toBe(false);
+    expect(kept(USD(1_157.23), { price: 1_000, currency: 'EUR' })).toBe(true);
+    expect(kept(USD(1_157.22), { price: 1_000, currency: 'EUR' })).toBe(false);
+    // A tour in tenge is kept whatever the budget: shown in its own currency (stage 10, part 59).
+    expect(kept(USD(1), { price: 450_000, currency: 'KZT' })).toBe(true);
   });
 
   it('keeps every tour when a rate is missing — what the results then say', () => {
@@ -115,8 +119,8 @@ describe('the rates a budget missed', () => {
 describe('the currencies a budget applies in', () => {
   it('offers som, the dollar of the suppliers and the currencies with a rate, in their order', () => {
     expect(budgetCurrenciesOf({})).toEqual(['KGS', 'USD']);
-    expect(budgetCurrenciesOf({ KZT: 0.1727, EUR: 101.2 })).toEqual(['KGS', 'USD', 'EUR', 'KZT']);
-    expect(budgetCurrenciesOf(RATES)).toEqual(['KGS', 'USD', 'EUR', 'RUB', 'KZT']);
+    expect(budgetCurrenciesOf({ EUR: 101.2 })).toEqual(['KGS', 'USD', 'EUR']);
+    expect(budgetCurrenciesOf(RATES)).toEqual(['KGS', 'USD', 'EUR']);
   });
 
   it('takes the dollar for the currency SAMO searches in', () => {

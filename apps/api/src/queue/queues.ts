@@ -537,6 +537,23 @@ export const dealSweepQueue = defineQueue<Record<string, never>>(DEAL_SWEEP_QUEU
 });
 
 /**
+ * `kgs.rates` (stage 10, part 59): the som rates of Kompas — every hour at :05 UTC, it reads Kompas
+ * only while today's rates (Bishkek) are not taken yet: so once a day, from 00:05 in Bishkek (the
+ * night), the next hours retrying a Kompas that did not answer; and at the start of the worker. One
+ * waits or runs at a time (`exclusive`, KGS_RATES_KEY); no retry — the next hour is the retry; two
+ * minutes at most (three requests of 15 s at most).
+ */
+export const KGS_RATES_QUEUE = 'kgs.rates';
+export const KGS_RATES_CRON = '5 * * * *';
+/** The `singletonKey` of every job of the queue. */
+export const KGS_RATES_KEY = 'kgs';
+export const kgsRatesQueue = defineQueue<Record<string, never>>(KGS_RATES_QUEUE, {
+  policy: 'exclusive',
+  retryLimit: 0,
+  expireInSeconds: 120,
+});
+
+/**
  * Every queue the application uses, created by the migration step (`dist/migrate.js`) so that
  * neither role depends on the other having started first. A new queue is added here and nowhere
  * else; the next deployment creates it.
@@ -569,6 +586,7 @@ export const APP_QUEUES: readonly QueueDefinition[] = [
   hotelPageQueue,
   hotelLinkQueue,
   destinationSyncQueue,
+  kgsRatesQueue,
 ];
 
 export interface ScheduleDefinition {
@@ -595,6 +613,7 @@ export const APP_SCHEDULES: readonly ScheduleDefinition[] = [
   { queue: DEAL_SWEEP_QUEUE, cron: DEAL_SWEEP_CRON, key: DEAL_SWEEP_KEY },
   { queue: HOTEL_SYNC_QUEUE, cron: HOTEL_SYNC_CRON, key: HOTEL_SYNC_KEY },
   { queue: DESTINATION_SYNC_QUEUE, cron: DESTINATION_SYNC_CRON, key: DESTINATION_SYNC_KEY },
+  { queue: KGS_RATES_QUEUE, cron: KGS_RATES_CRON, key: KGS_RATES_KEY },
 ];
 
 export function queueByName(name: string): QueueDefinition | undefined {

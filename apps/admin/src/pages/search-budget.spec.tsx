@@ -152,7 +152,7 @@ describe('a budget in the «Поиск туров» section (stage 4, part 7)', 
     renderApp('/search');
 
     await screen.findByRole('combobox', { name: /^Валюта бюджета/ });
-    expect(currencyOptions()).toEqual(['KGS', 'USD', 'EUR', 'RUB', 'KZT']);
+    expect(currencyOptions()).toEqual(['KGS', 'USD', 'EUR']);
     expect(screen.queryByText(/Другие валюты/)).toBeNull();
   });
 

@@ -53,7 +53,7 @@ const status = (
 describe('the rules of the alerts', () => {
   it('reads every rule of the map, and the probe only by hand', () => {
     // Stage 9, part 3: `model_rate_limited`.
-    expect(WATCHED_KINDS).toHaveLength(18);
+    expect(WATCHED_KINDS).toHaveLength(19);
     expect(WATCHED_KINDS).not.toContain('probe');
   });
 
