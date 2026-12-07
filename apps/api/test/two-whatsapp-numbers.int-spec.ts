@@ -50,10 +50,7 @@ describe('two numbers of WhatsApp in the worker', () => {
   const sourceIds: string[] = [];
 
   /** Stores an event of a number's session as the webhook does, with its job. */
-  const deliver = async (
-    envelope: ReturnType<typeof messageAny> | ReturnType<typeof sessionStatus>,
-    account: AccountId,
-  ) => {
+  const deliver = async (envelope: ReturnType<typeof messageAny>, account: AccountId) => {
     const kept: Record<string, unknown> = { ...envelope, session: SESSIONS[account] };
     delete kept['me'];
     delete kept['environment'];
@@ -284,7 +281,7 @@ describe('migration 0100: two numbers of WhatsApp', () => {
     await client.query(`INSERT INTO whatsapp_session (name, connected_at)
       VALUES ('default', '2026-10-12T10:00:00Z')`);
 
-    expect(await runMigrations(database.url)).toMatchObject({ applied: expect.any(Number) });
+    expect((await runMigrations(database.url)).applied).toBeGreaterThan(0);
   });
 
   afterAll(async () => {

@@ -228,7 +228,6 @@ export function evaluate(
 ): Verdicts {
   const verdicts: Verdicts = new Map();
   const at = now.getTime();
-  const minutes = (ms: number) => Math.floor(ms / MINUTE);
   const set = (kind: SystemAlertKind, finding: Finding | null) => verdicts.set(kind, finding);
 
   if (readings.channel !== undefined) {

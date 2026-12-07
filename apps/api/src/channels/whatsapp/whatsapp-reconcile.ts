@@ -126,7 +126,7 @@ export class WhatsAppReconciler {
   async run(now = new Date(), timeoutMs = RECONCILE_TIMEOUT_MS): Promise<void> {
     if (this.client === null) return;
     const accounts = (await this.accounts?.watched()) ?? [FIRST_ACCOUNT];
-    let failed: unknown;
+    let failed: Error | undefined;
     for (const account of accounts) {
       try {
         await this.#run(
@@ -136,7 +136,7 @@ export class WhatsAppReconciler {
           Math.floor(timeoutMs / accounts.length),
         );
       } catch (error) {
-        failed ??= error;
+        failed ??= error instanceof Error ? error : new Error(String(error));
       }
     }
     if (failed !== undefined) throw failed;

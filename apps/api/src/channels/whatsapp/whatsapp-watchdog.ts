@@ -109,13 +109,13 @@ export class WhatsAppWatchdog {
     // Nothing to watch while WAHA is not configured: no session, no alert.
     if (this.client === null) return;
     const signal = AbortSignal.timeout(WATCHDOG_TIMEOUT_MS);
-    let failed: unknown;
+    let failed: Error | undefined;
     for (const account of (await this.accounts?.watched()) ?? [FIRST_ACCOUNT]) {
       try {
         await this.#runOne(sessionClient(this.client, account), account, now, signal);
       } catch (error) {
         // The other number is still watched; the job fails after, so the error is seen.
-        failed ??= error;
+        failed ??= error instanceof Error ? error : new Error(String(error));
       }
     }
     if (failed !== undefined) throw failed;
