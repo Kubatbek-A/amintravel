@@ -386,6 +386,13 @@ export function CustomerPanel({
                   {formatPhoneNumber(card.customer.phone)}
                 </Text>
               )}
+              {card.customer.whatsappName !== null && card.customer.whatsappName !== title && (
+                <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+                  {common('conversations.customer.whatsappName', {
+                    name: card.customer.whatsappName,
+                  })}
+                </Text>
+              )}
               {card.instagram !== null && (
                 <Text size="xs" c="dimmed">
                   @{card.instagram}

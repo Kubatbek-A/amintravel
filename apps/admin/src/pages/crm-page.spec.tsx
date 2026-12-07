@@ -75,7 +75,9 @@ describe('the CRM page: the list', () => {
     expect(within(row).getByText('Турция')).toBeInTheDocument();
     expect(within(row).getByText('3 нояб. 2026 г. – 10 нояб. 2026 г.')).toBeInTheDocument();
     expect(within(row).getByText('1 000 USD')).toBeInTheDocument();
-    expect(within(row).getByText('никто')).toBeInTheDocument();
+    // Nobody holds the customer: «Взять себе» in the row, as «Без ответственного» had it.
+    expect(within(row).getByText('Ответственный: Никто')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Взять себе' })).toBeInTheDocument();
     expect(within(row).getByText(/^Ждёт ответа/)).toBeInTheDocument();
     expect(within(row).getByText('Rixos Premium')).toBeInTheDocument();
     expect(within(row).getByText(/Новая · ещё 1/)).toBeInTheDocument();

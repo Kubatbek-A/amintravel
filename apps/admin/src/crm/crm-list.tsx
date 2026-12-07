@@ -3,6 +3,7 @@ import {
   Anchor,
   Badge,
   Box,
+  Button,
   Group,
   Paper,
   Stack,
@@ -11,7 +12,12 @@ import {
   VisuallyHidden,
 } from '@mantine/core';
 import { IconBell } from '@tabler/icons-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
+import { Responsible } from '../customers/responsible.js';
+import { dealErrorMessage } from '../deals/deals-error.js';
+import { todayKey } from '../deals/deals-keys.js';
+import { useUpdateDeal } from '../deals/use-deal.js';
 import { customerTitle } from '../conversations/conversation-text.js';
 import { amountText, idleDays, NOTHING, STAGE_COLOR, tripDates } from '../deals/deal-text.js';
 import { DealQuickActions } from '../deals/deal-quick-actions.js';
@@ -44,13 +50,8 @@ export function TodoText({ row, now }: { row: CrmRow; now: number }) {
           {reasonText(row.action, now, t, common)}
         </Text>
       )}
-      {row.action?.reminder != null && (
-        <Group gap={4} wrap="nowrap">
-          <IconBell size={12} aria-hidden />
-          <Text size="xs" style={{ overflowWrap: 'anywhere' }}>
-            {row.action.reminder.text}
-          </Text>
-        </Group>
+      {row.action?.reminder != null && row.deal !== null && (
+        <ReminderLine dealId={row.deal.id} text={row.action.reminder.text} />
       )}
       {row.unheld !== null && (
         <Text size="xs" c={row.unheld.overdue ? 'red' : 'orange'}>
@@ -59,6 +60,42 @@ export function TodoText({ row, now }: { row: CrmRow; now: number }) {
         </Text>
       )}
     </Stack>
+  );
+}
+
+/**
+ * The text of a reminder that is due, and «Готово» that takes it away (as «Сегодня» had it, stage
+ * 10, part 46); the list reads itself again after it.
+ */
+function ReminderLine({ dealId, text }: { dealId: string; text: string }) {
+  const { t, common } = useDealsTranslation();
+  const done = useUpdateDeal(dealId);
+  const client = useQueryClient();
+  return (
+    <Group gap={4} wrap="nowrap" align="center" onClick={(event) => event.stopPropagation()}>
+      <IconBell size={12} aria-hidden />
+      <Text size="xs" style={{ flex: 1, overflowWrap: 'anywhere' }}>
+        {t('today.reminder', { text })}
+      </Text>
+      <Button
+        size="compact-xs"
+        variant="light"
+        loading={done.isPending}
+        onClick={() =>
+          done.mutate(
+            { reminder: null },
+            { onSuccess: () => void client.invalidateQueries({ queryKey: todayKey() }) },
+          )
+        }
+      >
+        {t('today.reminderDone')}
+      </Button>
+      {done.error && (
+        <Text size="xs" c="red" role="alert">
+          {dealErrorMessage(done.error, t, common)}
+        </Text>
+      )}
+    </Group>
   );
 }
 
@@ -251,11 +288,15 @@ export function CrmTable({
     {
       key: 'holder',
       header: t('crm.columns.holder'),
-      cell: (row) => (
-        <Text size="sm" c={row.holder === null ? 'dimmed' : undefined}>
-          {row.holder?.name ?? t('nobody')}
-        </Text>
-      ),
+      cell: (row) =>
+        row.holder === null && row.customer.erasedAt === null ? (
+          // «Взять себе» in the row, as the list «Без ответственного» had it (stage 10, part 57).
+          <Box onClick={(event) => event.stopPropagation()}>
+            <Responsible customerId={row.customer.id} holder={null} compact />
+          </Box>
+        ) : (
+          <Text size="sm">{row.holder?.name ?? t('nobody')}</Text>
+        ),
     },
     {
       key: 'lead',
@@ -290,16 +331,24 @@ export function CrmTable({
       key: 'tags',
       header: t('crm.columns.tags'),
       from: 1400,
-      cell: (row) =>
-        row.tags.length === 0 ? null : (
-          <Group gap={4}>
-            {row.tags.map((tag) => (
-              <Badge key={tag} variant="outline" size="sm">
-                {tag}
-              </Badge>
-            ))}
-          </Group>
-        ),
+      cell: (row) => (
+        <>
+          {row.tags.length > 0 && (
+            <Group gap={4}>
+              {row.tags.map((tag) => (
+                <Badge key={tag} variant="outline" size="sm">
+                  {tag}
+                </Badge>
+              ))}
+            </Group>
+          )}
+          {row.source !== null && (
+            <Text size="xs" c="dimmed">
+              {t(`sources.${row.source}`)}
+            </Text>
+          )}
+        </>
+      ),
     },
     {
       key: 'idle',
