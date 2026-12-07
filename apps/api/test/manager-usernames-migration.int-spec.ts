@@ -104,18 +104,48 @@ describe('migration 0113_manager_usernames', () => {
     expect(sessions.rows).toEqual([{ username: 'ana' }]);
   });
 
-  it('drops the email and the old attempts', async () => {
-    const columns = await client.query<{ table_name: string; column_name: string }>(
-      `SELECT table_name, column_name FROM information_schema.columns
+  it('keeps the email columns as optional ones, drops the old attempts', async () => {
+    const columns = await client.query<{
+      table_name: string;
+      column_name: string;
+      is_nullable: string;
+    }>(
+      `SELECT table_name, column_name, is_nullable FROM information_schema.columns
        WHERE table_name IN ('managers', 'login_attempts') AND column_name IN ('email', 'username')
        ORDER BY table_name, column_name`,
     );
     expect(columns.rows).toEqual([
-      { table_name: 'login_attempts', column_name: 'username' },
-      { table_name: 'managers', column_name: 'username' },
+      { table_name: 'login_attempts', column_name: 'email', is_nullable: 'YES' },
+      { table_name: 'login_attempts', column_name: 'username', is_nullable: 'NO' },
+      { table_name: 'managers', column_name: 'email', is_nullable: 'YES' },
+      { table_name: 'managers', column_name: 'username', is_nullable: 'NO' },
     ]);
     const attempts = await client.query('SELECT 1 FROM login_attempts');
     expect(attempts.rowCount).toBe(0);
+  });
+
+  it('leaves the row of a manager as the release before reads it - with the email', async () => {
+    const rows = await client.query<{ email: string | null; password_hash: string }>(
+      'SELECT * FROM managers ORDER BY created_at, id',
+    );
+    expect(rows.rows.map((row) => row.email)).toEqual(accounts.map(([, email]) => email));
+    expect(rows.rows.map((row) => row.password_hash)).toEqual(accounts.map((_, i) => `hash-${i}`));
+  });
+
+  it('lets the release before write an attempt, and an account without an email be many', async () => {
+    await client.query(
+      "INSERT INTO login_attempts (email, ip, succeeded) VALUES ('a@b.kg', '1.1.1.1', false)",
+    );
+    for (const username of ['nomail1', 'nomail2']) {
+      await client.query(
+        "INSERT INTO managers (username, name, password_hash, role) VALUES ($1, 'x', 'h', 'manager')",
+        [username],
+      );
+    }
+    const nulls = await client.query('SELECT 1 FROM managers WHERE email IS NULL');
+    expect(nulls.rowCount).toBe(2);
+    await client.query('DELETE FROM managers WHERE email IS NULL');
+    await client.query('DELETE FROM login_attempts');
   });
 
   it('was shown beforehand by the read-only preview, role by role', async () => {

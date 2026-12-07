@@ -56,6 +56,8 @@ export const managers = pgTable(
      * a-z 0-9 . - _, beginning with a letter or a digit — `UsernameSchema`, and the CHECK below.
      */
     username: text('username').notNull(),
+    /** Kept until the next release: the release before reads it while deploying and after a rollback; drop it with a separate migration. Nothing reads or writes it now. */
+    email: text('email'),
     name: text('name').notNull(),
     passwordHash: text('password_hash').notNull(),
     // `enum` narrows the TypeScript type only; the CHECK below is what the database enforces.
@@ -68,6 +70,8 @@ export const managers = pgTable(
   (t) => [
     // Stored lower-cased (the CHECK), so a plain unique index is unique regardless of case.
     uniqueIndex('managers_username_key').on(t.username),
+    // Of the release before, kept with the column (several NULLs are allowed).
+    uniqueIndex('managers_email_lower_key').on(sql`lower(${t.email})`),
     check('managers_role_check', sql`${t.role} in ('manager', 'admin')`),
     check('managers_username_check', sql`${t.username} ~ '^[a-z0-9][a-z0-9._-]{2,29}$'`),
   ],
@@ -112,12 +116,15 @@ export const loginAttempts = pgTable(
       .primaryKey()
       .default(sql`uuidv7()`),
     /** As typed, trimmed and lower-cased — a username that does not exist is counted too. */
-    username: text('username').notNull(),
+    username: text('username').notNull().default(''),
+    /** Kept until the next release (the release before writes it while deploying and after a rollback); drop it with a separate migration. */
+    email: text('email'),
     ip: text('ip').notNull(),
     succeeded: boolean('succeeded').notNull(),
     createdAt: createdAt(),
   },
   (t) => [
+    index('login_attempts_email_created_at_idx').on(t.email, t.createdAt),
     index('login_attempts_ip_created_at_idx').on(t.ip, t.createdAt),
     index('login_attempts_username_created_at_idx').on(t.username, t.createdAt),
   ],

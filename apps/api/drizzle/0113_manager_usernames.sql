@@ -3,7 +3,9 @@
 -- start, at most 30 characters; shorter than 3 — `user<N>` (N: the account's place by created_at, id).
 -- The same name twice: the first account (by created_at, id) keeps it, the next ones get 2, 3, ... at
 -- the end. The same SELECT is in docs/superpowers/plans/2026-11-17-stage-10/56-usernames-preview.sql.
--- Sessions and passwords are not touched. Should two rules still give one name (an `ana2@` next to a
+-- The email column and its unique index stay for one release (the release before reads them while a
+-- deploy runs and after a rollback); the column only becomes optional, new accounts have none. A
+-- separate migration of the next release drops them. Sessions and passwords are not touched. Should two rules still give one name (an `ana2@` next to a
 -- second `ana@`), the unique index below fails and the whole migration rolls back.
 ALTER TABLE "managers" ADD COLUMN "username" text;--> statement-breakpoint
 UPDATE "managers" AS m SET "username" = named."username"
@@ -26,5 +28,4 @@ WHERE m."id" = named."id";--> statement-breakpoint
 ALTER TABLE "managers" ALTER COLUMN "username" SET NOT NULL;--> statement-breakpoint
 ALTER TABLE "managers" ADD CONSTRAINT "managers_username_check" CHECK ("managers"."username" ~ '^[a-z0-9][a-z0-9._-]{2,29}$');--> statement-breakpoint
 CREATE UNIQUE INDEX "managers_username_key" ON "managers" USING btree ("username");--> statement-breakpoint
-DROP INDEX "managers_email_lower_key";--> statement-breakpoint
-ALTER TABLE "managers" DROP COLUMN "email";
+ALTER TABLE "managers" ALTER COLUMN "email" DROP NOT NULL;
