@@ -131,9 +131,10 @@ test('an administrator opens the sections of stage 4: the leads, the AI and its 
   await page.getByLabel(/^Пароль/).fill(chosenPassword);
   await page.getByRole('button', { name: 'Войти' }).click();
 
-  await page.getByRole('link', { name: 'Заявки' }).click();
-  await expect(page.getByRole('heading', { name: 'Заявки' })).toBeVisible();
-  await expect(page.getByText('Заявок пока нет.')).toBeVisible();
+  // The leads are on the CRM page now (stage 10, part 62): «Нужно действие» of a fresh database.
+  await page.getByRole('link', { name: 'Клиенты' }).click();
+  await expect(page.getByRole('heading', { name: 'Клиенты' })).toBeVisible();
+  await expect(page.getByText('Дел нет. Новые появятся сами.')).toBeVisible();
 
   await page.getByRole('link', { name: 'Промпты' }).click();
   await expect(page.getByRole('region', { name: 'Роль и тон' })).toBeVisible();
