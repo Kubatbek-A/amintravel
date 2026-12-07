@@ -5,12 +5,15 @@ import {
   type CrmRowsResponse,
   type CrmTab,
   DEAL_ALL_STAGES,
+  type CustomerCard,
+  type DealCard,
   type DealStage,
   type DealSummary,
   TODAY_KINDS,
 } from '@amin/contracts';
-import { AT } from './conversations.js';
-import { dealSummary } from './deals.js';
+import { AT, conversation, message, withConversation } from './conversations.js';
+import { customerCard, customerDeal } from './customers.js';
+import { dealCard, dealSummary } from './deals.js';
 import type { FetchMock } from './fetch-mock.js';
 
 /*
@@ -101,3 +104,28 @@ export const crmCountCalls = (api: FetchMock) =>
   api.calls().filter((call) => call.route === 'GET /api/crm/counts');
 /** The parameters of the latest request of the rows. */
 export const lastRows = (api: FetchMock) => new URLSearchParams(rowsCalls(api).at(-1)?.search);
+
+/**
+ * The card of a customer over the list (`/?customer=`): the customer, the current deal and its
+ * conversation, and the page under it with one row of that customer.
+ */
+export function withCard(
+  api: FetchMock,
+  options: { card?: CustomerCard; deal?: DealCard | null; rows?: CrmRow[] } = {},
+): void {
+  const deal = options.deal === undefined ? dealCard() : options.deal;
+  const card =
+    options.card ??
+    customerCard({
+      deals: deal === null ? [] : [customerDeal({ id: deal.id, stage: deal.stage })],
+    });
+  withCrm(api, options.rows ?? [crmRow(deal === null ? null : dealSummary({ id: deal.id }))]);
+  api.on('GET', `/customers/${card.customer.id}`, { status: 200, body: card });
+  api.on('GET', '/crm/tags', { status: 200, body: { tags: [] } });
+  if (deal !== null) api.on('GET', `/deals/${deal.id}`, { status: 200, body: deal });
+  withConversation(api, conversation(), [message()]);
+}
+
+/** The address of the card of the test customer, over «Все в работе». */
+export const cardRoute = (tab?: string) =>
+  `/?tab=open&customer=${conversation().customer.id}${tab === undefined ? '' : `&card=${tab}`}`;
