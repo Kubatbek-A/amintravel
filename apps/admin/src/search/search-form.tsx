@@ -11,10 +11,13 @@ import {
 } from '@amin/contracts';
 import {
   Alert,
+  Badge,
+  Box,
   Button,
   Checkbox,
-  Grid,
+  Collapse,
   Group,
+  Input,
   MultiSelect,
   NativeSelect,
   Paper,
@@ -23,15 +26,16 @@ import {
   Stack,
   Text,
   TextInput,
+  Title,
+  UnstyledButton,
 } from '@mantine/core';
-import { IconSearch } from '@tabler/icons-react';
-import { type FormEvent, useState } from 'react';
+import { IconChevronDown, IconSearch } from '@tabler/icons-react';
+import { type FormEvent, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorMessage } from '../api/error-message.js';
+import { SEARCH_LOOK } from '../theme.js';
 import { HotelListField } from './hotel-list-field.js';
-import type { PanelFilters } from './panel-model.js';
 import {
-  initialSearchForm,
   type SearchFormErrors,
   type SearchFormField,
   type SearchFormValues,
@@ -40,11 +44,8 @@ import {
 } from './search-form-values.js';
 import { useBudgetCurrencies, useSearchOptions } from './use-search.js';
 
-/** The filters of the form that apply to the results at once (stage 10, part 45). */
-export type FormFilters = Pick<PanelFilters, 'charterOnly' | 'placesOnly' | 'agencyOnly'>;
-
 /** The levels of meal of the form: any, then each class and above but «без питания». */
-const MEAL_LEVELS: readonly MealClass[] = MEAL_CLASSES.filter((one) => one !== 'room_only');
+export const MEAL_LEVELS: readonly MealClass[] = MEAL_CLASSES.filter((one) => one !== 'room_only');
 
 /** A new id of a search's progress: random, the page's own. */
 const newProgressId = (): string => crypto.randomUUID();
@@ -53,29 +54,77 @@ const newProgressId = (): string => crypto.randomUUID();
 const numbers = (from: number, to: number): string[] =>
   Array.from({ length: to - from + 1 }, (_, index) => String(from + index));
 
+/** A block of the form with its head (the task, point 22: «Куда», «Когда», «Кто едет», «Условия»). */
+function FormBlock({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Stack gap="xs" component="fieldset" style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
+      <Title order={3} component="legend" {...SEARCH_LOOK.text.block} p={0} mb={4}>
+        {title}
+      </Title>
+      {children}
+    </Stack>
+  );
+}
+
 /**
- * The search form. Its lists come from the catalogs (`GET /api/search/options`): the departure
- * cities and meal groups at once, the countries once a city is chosen, the resorts and the stars
- * once a country is. Choosing another city clears the country and what depends on it. The request
- * is checked with the server's schema before it is sent; `serverErrors` are the fields the server
- * refused all the same (a first date that has passed meanwhile).
+ * Two fields of one meaning as one («с – по», «от – до», the sum and its currency: the task, point
+ * 22): one label, one error, the two side by side with a dash between.
+ */
+function PairField({
+  label,
+  error,
+  children,
+  dash = true,
+}: {
+  label: string;
+  error?: string | undefined;
+  children: [ReactNode, ReactNode];
+  dash?: boolean;
+}) {
+  return (
+    <Input.Wrapper label={label} error={error} labelElement="div">
+      <Group gap={6} wrap="nowrap" align="center" mt={4}>
+        <Box style={{ flex: 1, minWidth: 0 }}>{children[0]}</Box>
+        {dash && (
+          <Text c="dimmed" aria-hidden>
+            –
+          </Text>
+        )}
+        <Box style={{ flex: 1, minWidth: 0 }}>{children[1]}</Box>
+      </Group>
+    </Input.Wrapper>
+  );
+}
+
+/**
+ * The search form (stage 10, part 45; part 58 — the task, points 6 and 22): its blocks with their
+ * heads — «Куда» (the city, the country, the resorts, the hotels), «Когда» (the days «с – по», the
+ * nights «от – до»), «Кто едет» (the adults, the children and their ages right under), «Условия»
+ * (the meal, the stars, the budget with its currency), «Ещё параметры» (the suppliers) folded with
+ * the number filled. The conditions of the search: a change needs «Найти туры»; the filters of the
+ * results are apart, over the results. The lists come from the catalogs (`GET /api/search/options`):
+ * the cities and the meal groups at once, the countries once a city is chosen, the resorts and the
+ * stars once a country is; another city clears the country and what depends on it. The request is
+ * checked with the server's schema before it is sent; `serverErrors` — what the server refused all
+ * the same. The values are the page's (`values`, `onChange`): «ослабить условия» of an empty
+ * answer changes them.
  */
 export function SearchForm({
   pending,
   serverErrors,
   onSearch,
-  filters,
-  onFilters,
+  values,
+  onChange,
 }: {
   pending: boolean;
   serverErrors: SearchFormErrors;
   onSearch: (body: SearchPanelRequestInput) => void;
-  filters: FormFilters;
-  onFilters: (change: Partial<FormFilters>) => void;
+  values: SearchFormValues;
+  onChange: (change: Partial<SearchFormValues>) => void;
 }) {
   const { t } = useTranslation();
-  const [values, setValues] = useState<SearchFormValues>(() => initialSearchForm());
   const [errors, setErrors] = useState<SearchFormErrors>({});
+  const [moreOpen, setMoreOpen] = useState(false);
   const options = useSearchOptions(values.departure, values.country);
   const lists = options.data;
   // The currencies a budget applies in now (stage 4, part 7); every one until they are known.
@@ -89,10 +138,7 @@ export function SearchForm({
     const key = shown[field];
     return key === undefined ? undefined : t(`search.invalid.${key}`);
   };
-
-  const set = (change: Partial<SearchFormValues>) => {
-    setValues((current) => ({ ...current, ...change }));
-  };
+  const set = onChange;
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -115,17 +161,33 @@ export function SearchForm({
     );
   };
   const suppliers = lists?.suppliers ?? [];
+  const moreFilled = values.skippedSuppliers.length > 0 ? 1 : 0;
+  // What the search lacks, said at the button (the task, point 22).
+  const missing =
+    values.departure === null
+      ? t('search.form.needDeparture')
+      : values.country === null
+        ? t('search.form.needCountry')
+        : null;
 
   return (
     <Paper
       withBorder
-      p="md"
+      p={SEARCH_LOOK.card.padding}
       component="form"
       onSubmit={onSubmit}
       noValidate
       aria-label={t('search.title')}
     >
-      <Stack gap="sm">
+      <Stack gap="lg">
+        <Group justify="space-between" align="baseline" gap="xs">
+          <Title order={2} {...SEARCH_LOOK.text.block} fz="lg">
+            {t('search.form.conditions')}
+          </Title>
+          <Text size="xs" c="dimmed">
+            {t('search.form.conditionsHint')}
+          </Text>
+        </Group>
         {options.isError && lists === undefined && (
           <Group>
             <Alert color="red" role="alert">
@@ -139,100 +201,165 @@ export function SearchForm({
         {lists?.unavailable != null && (
           <Alert color="yellow">{t(`search.unavailable.${lists.unavailable}`)}</Alert>
         )}
-        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
-          <Select
-            label={t('search.form.departure')}
-            data={lists?.departures ?? []}
-            value={values.departure}
-            onChange={(departure) =>
-              set({ departure, country: null, resorts: [], stars: [], hotels: [] })
-            }
-            searchable
-            required
-            error={errorOf('departure')}
-          />
-          <Select
-            label={t('search.form.country')}
-            data={values.departure === null ? [] : (chosenLists?.countries ?? [])}
-            value={values.country}
-            onChange={(country) => set({ country, resorts: [], stars: [], hotels: [] })}
-            disabled={values.departure === null}
-            searchable
-            required
-            error={errorOf('country')}
-          />
-        </SimpleGrid>
-        <SimpleGrid cols={{ base: 2, sm: 3, lg: 6 }} spacing="sm">
-          <TextInput
-            type="date"
-            label={t('search.form.checkInFrom')}
-            value={values.checkInFrom}
-            onChange={(event) => set({ checkInFrom: event.currentTarget.value })}
-            error={errorOf('checkIn')}
-          />
-          <TextInput
-            type="date"
-            label={t('search.form.checkInTo')}
-            value={values.checkInTo}
-            onChange={(event) => set({ checkInTo: event.currentTarget.value })}
-          />
-          <TextInput
-            label={t('search.form.nightsFrom')}
-            inputMode="numeric"
-            value={values.nightsFrom}
-            onChange={(event) => set({ nightsFrom: event.currentTarget.value })}
-            error={errorOf('nights')}
-          />
-          <TextInput
-            label={t('search.form.nightsTo')}
-            inputMode="numeric"
-            value={values.nightsTo}
-            onChange={(event) => set({ nightsTo: event.currentTarget.value })}
-          />
-          <NativeSelect
-            label={t('search.form.adults')}
-            data={numbers(1, SEARCH_MAX_ADULTS)}
-            value={values.adults}
-            onChange={(event) => set({ adults: event.currentTarget.value })}
-            error={errorOf('adults')}
-          />
-          <NativeSelect
-            label={t('search.form.children')}
-            data={numbers(0, SEARCH_MAX_CHILDREN)}
-            value={String(values.childrenAges.length)}
-            onChange={(event) => {
-              const count = Number(event.currentTarget.value);
-              set({
-                childrenAges: Array.from(
-                  { length: count },
-                  (_, index) => values.childrenAges[index] ?? '',
-                ),
-              });
-            }}
-            error={errorOf('children')}
-          />
-        </SimpleGrid>
-        {values.childrenAges.length > 0 && (
-          <Group gap="sm" align="flex-start">
-            {values.childrenAges.map((age, index) => (
+        <FormBlock title={t('search.form.where')}>
+          <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="sm">
+            <Select
+              label={t('search.form.departure')}
+              placeholder={t('search.form.departurePick')}
+              data={lists?.departures ?? []}
+              value={values.departure}
+              onChange={(departure) =>
+                set({ departure, country: null, resorts: [], stars: [], hotels: [] })
+              }
+              searchable
+              required
+              nothingFoundMessage={t('search.form.nothingFound')}
+              error={errorOf('departure')}
+            />
+            <Select
+              label={t('search.form.country')}
+              placeholder={
+                values.departure === null
+                  ? t('search.form.countryFirst')
+                  : t('search.form.countryPick')
+              }
+              data={values.departure === null ? [] : (chosenLists?.countries ?? [])}
+              value={values.country}
+              onChange={(country) => set({ country, resorts: [], stars: [], hotels: [] })}
+              disabled={values.departure === null}
+              searchable
+              required
+              nothingFoundMessage={t('search.form.nothingFound')}
+              error={errorOf('country')}
+            />
+            <MultiSelect
+              label={t('search.form.resorts')}
+              description={
+                values.resorts.length === 0
+                  ? undefined
+                  : t('search.form.resortsChosen', {
+                      chosen: values.resorts.length,
+                      max: SEARCH_MAX_RESORTS,
+                    })
+              }
+              placeholder={
+                values.country === null
+                  ? t('search.form.countryFirstShort')
+                  : values.resorts.length === 0
+                    ? t('search.form.anyResort')
+                    : undefined
+              }
+              data={values.country === null ? [] : (chosenLists?.resorts ?? [])}
+              value={values.resorts}
+              onChange={(resorts) => set({ resorts })}
+              maxValues={SEARCH_MAX_RESORTS}
+              disabled={values.country === null}
+              searchable
+              clearable
+              nothingFoundMessage={t('search.form.nothingFound')}
+              style={{ gridColumn: 'span 1' }}
+            />
+            <HotelListField
+              // Another city or country: a new list, the words of its search gone with the hotels.
+              key={`${values.departure ?? ''}|${values.country ?? ''}`}
+              departure={values.departure}
+              country={values.country}
+              resorts={values.resorts}
+              value={values.hotels}
+              onChange={(hotels) => set({ hotels })}
+            />
+          </SimpleGrid>
+        </FormBlock>
+        <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
+          <FormBlock title={t('search.form.when')}>
+            <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">
+              <PairField label={t('search.form.checkIn')} error={errorOf('checkIn')}>
+                <TextInput
+                  type="date"
+                  aria-label={t('search.form.checkInFrom')}
+                  value={values.checkInFrom}
+                  onChange={(event) => set({ checkInFrom: event.currentTarget.value })}
+                  error={errorOf('checkIn') !== undefined}
+                />
+                <TextInput
+                  type="date"
+                  aria-label={t('search.form.checkInTo')}
+                  value={values.checkInTo}
+                  onChange={(event) => set({ checkInTo: event.currentTarget.value })}
+                  error={errorOf('checkIn') !== undefined}
+                />
+              </PairField>
+              <PairField label={t('search.form.nights')} error={errorOf('nights')}>
+                <TextInput
+                  aria-label={t('search.form.nightsFrom')}
+                  inputMode="numeric"
+                  value={values.nightsFrom}
+                  onChange={(event) => set({ nightsFrom: event.currentTarget.value })}
+                  error={errorOf('nights') !== undefined}
+                />
+                <TextInput
+                  aria-label={t('search.form.nightsTo')}
+                  inputMode="numeric"
+                  value={values.nightsTo}
+                  onChange={(event) => set({ nightsTo: event.currentTarget.value })}
+                  error={errorOf('nights') !== undefined}
+                />
+              </PairField>
+            </SimpleGrid>
+          </FormBlock>
+          <FormBlock title={t('search.form.who')}>
+            <SimpleGrid cols={2} spacing="sm">
               <NativeSelect
-                // A child is its place in the list: the list grows and shrinks only at its end.
-                key={index}
-                w={130}
-                label={t('search.form.childAge', { number: index + 1 })}
-                data={[{ value: '', label: '—' }, ...numbers(0, SEARCH_MAX_CHILD_AGE)]}
-                value={age}
-                onChange={(event) => {
-                  const childrenAges = [...values.childrenAges];
-                  childrenAges[index] = event.currentTarget.value;
-                  set({ childrenAges });
-                }}
+                label={t('search.form.adults')}
+                data={numbers(1, SEARCH_MAX_ADULTS)}
+                value={values.adults}
+                onChange={(event) => set({ adults: event.currentTarget.value })}
+                error={errorOf('adults')}
               />
-            ))}
-          </Group>
-        )}
-        <Grid gap="sm" align="flex-end">
-          <Grid.Col span={{ base: 12, sm: 6, lg: 3 }}>
+              <NativeSelect
+                label={t('search.form.children')}
+                data={numbers(0, SEARCH_MAX_CHILDREN)}
+                value={String(values.childrenAges.length)}
+                onChange={(event) => {
+                  const count = Number(event.currentTarget.value);
+                  set({
+                    childrenAges: Array.from(
+                      { length: count },
+                      (_, index) => values.childrenAges[index] ?? '',
+                    ),
+                  });
+                }}
+                error={errorOf('children')}
+              />
+            </SimpleGrid>
+            {values.childrenAges.length > 0 && (
+              <SimpleGrid cols={{ base: 2, xs: 3 }} spacing="sm">
+                {values.childrenAges.map((age, index) => (
+                  <NativeSelect
+                    // A child is its place in the list: the list grows and shrinks only at its end.
+                    key={index}
+                    label={t('search.form.childAge', { number: index + 1 })}
+                    data={[
+                      { value: '', label: t('search.form.agePick') },
+                      ...numbers(0, SEARCH_MAX_CHILD_AGE).map((value) => ({
+                        value,
+                        label: t('search.form.ageYears', { count: Number(value) }),
+                      })),
+                    ]}
+                    value={age}
+                    onChange={(event) => {
+                      const childrenAges = [...values.childrenAges];
+                      childrenAges[index] = event.currentTarget.value;
+                      set({ childrenAges });
+                    }}
+                  />
+                ))}
+              </SimpleGrid>
+            )}
+          </FormBlock>
+        </SimpleGrid>
+        <FormBlock title={t('search.form.terms')}>
+          <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="sm">
             <NativeSelect
               label={t('search.form.mealFrom')}
               data={[
@@ -248,146 +375,147 @@ export function SearchForm({
                 set({ mealFrom: MEAL_LEVELS.find((level) => level === chosen) ?? null });
               }}
             />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, lg: 9 }}>
-            {values.country !== null && (chosenLists?.stars.length ?? 0) > 0 && (
-              <Checkbox.Group
-                label={t('search.form.stars')}
-                value={values.stars}
-                onChange={(stars) => set({ stars })}
-              >
-                <Group mt={4} gap="md">
-                  {chosenLists?.stars.map((stars) => (
-                    <Checkbox
-                      key={stars}
-                      value={String(stars)}
-                      label={t('search.form.star', { value: stars })}
-                    />
-                  ))}
-                </Group>
-              </Checkbox.Group>
-            )}
-          </Grid.Col>
-        </Grid>
-        <SimpleGrid cols={{ base: 1, md: 3 }} spacing="sm">
-          <MultiSelect
-            label={t('search.form.resorts')}
-            placeholder={values.resorts.length === 0 ? t('search.form.anyResort') : undefined}
-            data={values.country === null ? [] : (chosenLists?.resorts ?? [])}
-            value={values.resorts}
-            onChange={(resorts) => set({ resorts })}
-            maxValues={SEARCH_MAX_RESORTS}
-            disabled={values.country === null}
-            searchable
-            clearable
-          />
-          <HotelListField
-            // Another city or country: a new list, the words of its search gone with the hotels.
-            key={`${values.departure ?? ''}|${values.country ?? ''}`}
-            departure={values.departure}
-            country={values.country}
-            resorts={values.resorts}
-            value={values.hotels}
-            onChange={(hotels) => set({ hotels })}
-          />
-          {suppliers.length > 0 && (
             <Checkbox.Group
-              label={t('search.form.suppliersTitle')}
-              value={suppliers
-                .map((supplier) => supplier.code)
-                .filter((code) => !values.skippedSuppliers.includes(code))}
-              onChange={(ticked) => {
-                // The last one stays: none ticked would ask every supplier.
-                if (ticked.length === 0) return;
-                set({
-                  skippedSuppliers: suppliers
-                    .map((supplier) => supplier.code)
-                    .filter((code) => !ticked.includes(code)),
-                });
-              }}
+              label={t('search.form.stars')}
+              description={
+                values.country === null || (chosenLists?.stars.length ?? 0) === 0
+                  ? t('search.form.starsFirst')
+                  : values.stars.length === 0
+                    ? t('search.form.starsAny')
+                    : undefined
+              }
+              value={values.stars}
+              onChange={(stars) => set({ stars })}
             >
-              <Group mt={4} gap="md">
-                {suppliers.map((supplier) => (
-                  <Checkbox key={supplier.code} value={supplier.code} label={supplier.name} />
+              <Group mt={6} gap="md">
+                {(values.country === null ? [] : (chosenLists?.stars ?? [])).map((stars) => (
+                  <Checkbox
+                    key={stars}
+                    value={String(stars)}
+                    label={t('search.form.star', { value: stars })}
+                  />
                 ))}
               </Group>
             </Checkbox.Group>
+            <PairField label={t('search.form.budget')} error={errorOf('budget')} dash={false}>
+              <TextInput
+                aria-label={t('search.form.budget')}
+                placeholder={t('search.form.budgetAny')}
+                inputMode="decimal"
+                value={values.budget}
+                onChange={(event) => set({ budget: event.currentTarget.value })}
+                error={errorOf('budget') !== undefined}
+              />
+              <NativeSelect
+                aria-label={t('search.form.budgetCurrency')}
+                data={[...currencies]}
+                value={values.budgetCurrency}
+                onChange={(event) => {
+                  const chosen = event.currentTarget.value;
+                  set({
+                    budgetCurrency: currencies.find((currency) => currency === chosen) ?? 'USD',
+                  });
+                }}
+              />
+            </PairField>
+          </SimpleGrid>
+          {currencies.length < BUDGET_CURRENCIES.length && (
+            <Text size="xs" c="dimmed">
+              {t('search.form.budgetCurrencyHint')}
+            </Text>
           )}
-        </SimpleGrid>
-        <Grid gap="sm" align="flex-end">
-          <Grid.Col span={{ base: 8, sm: 4, lg: 4 }}>
-            <TextInput
-              label={t('search.form.budget')}
-              inputMode="decimal"
-              value={values.budget}
-              onChange={(event) => set({ budget: event.currentTarget.value })}
-              error={errorOf('budget')}
-            />
-          </Grid.Col>
-          <Grid.Col span={{ base: 4, sm: 2, lg: 2 }}>
-            <NativeSelect
-              label={t('search.form.budgetCurrency')}
-              data={[...currencies]}
-              value={values.budgetCurrency}
-              onChange={(event) => {
-                const chosen = event.currentTarget.value;
-                set({
-                  budgetCurrency: currencies.find((currency) => currency === chosen) ?? 'USD',
-                });
-              }}
-            />
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, lg: 4 }}>
-            <Stack gap={6}>
-              <Checkbox
-                label={t('search.form.charterOnly')}
-                checked={filters.charterOnly}
-                onChange={(event) => onFilters({ charterOnly: event.currentTarget.checked })}
-              />
-              <Checkbox
-                label={t('search.form.placesOnly')}
-                description={t('search.form.placesOnlyHint')}
-                checked={filters.placesOnly}
-                onChange={(event) => onFilters({ placesOnly: event.currentTarget.checked })}
-              />
-              <Checkbox
-                label={t('search.form.agencyOnly')}
-                checked={filters.agencyOnly}
-                onChange={(event) => onFilters({ agencyOnly: event.currentTarget.checked })}
-              />
-            </Stack>
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 6, lg: 2 }}>
-            <Group justify="flex-end" gap="sm" wrap="wrap">
-              {pending && (
-                <Text c="dimmed" size="sm">
-                  {t('search.form.searching')}
+        </FormBlock>
+        {suppliers.length > 0 && (
+          <Box>
+            <UnstyledButton
+              onClick={() => setMoreOpen((open) => !open)}
+              aria-expanded={moreOpen}
+              data-more-toggle
+            >
+              <Group gap={6}>
+                <IconChevronDown
+                  size={16}
+                  aria-hidden
+                  style={{ transform: moreOpen ? 'rotate(180deg)' : undefined }}
+                />
+                <Text fw={600} size="sm">
+                  {t('search.form.more')}
                 </Text>
-              )}
-              <Button
-                type="submit"
-                leftSection={<IconSearch size={16} aria-hidden />}
-                loading={pending}
-                disabled={pending || lists?.unavailable != null}
-              >
-                {t('search.form.submit')}
-              </Button>
-            </Group>
-          </Grid.Col>
-        </Grid>
-        {currencies.length < BUDGET_CURRENCIES.length && (
-          <Text size="xs" c="dimmed" mt={-4}>
-            {t('search.form.budgetCurrencyHint')}
-          </Text>
+                {moreFilled > 0 && (
+                  <Badge size="sm" variant="light">
+                    {t('search.form.moreFilled', { count: moreFilled })}
+                  </Badge>
+                )}
+              </Group>
+            </UnstyledButton>
+            <Collapse expanded={moreOpen}>
+              <Box pt="sm">
+                <Checkbox.Group
+                  label={t('search.form.suppliersTitle')}
+                  description={
+                    values.skippedSuppliers.length === 0
+                      ? t('search.form.suppliersAll')
+                      : t('search.form.suppliersSome')
+                  }
+                  value={suppliers
+                    .map((supplier) => supplier.code)
+                    .filter((code) => !values.skippedSuppliers.includes(code))}
+                  onChange={(ticked) => {
+                    // The last one stays: none ticked would ask every supplier.
+                    if (ticked.length === 0) return;
+                    set({
+                      skippedSuppliers: suppliers
+                        .map((supplier) => supplier.code)
+                        .filter((code) => !ticked.includes(code)),
+                    });
+                  }}
+                >
+                  <Group mt={6} gap="md">
+                    {suppliers.map((supplier) => (
+                      <Checkbox key={supplier.code} value={supplier.code} label={supplier.name} />
+                    ))}
+                  </Group>
+                </Checkbox.Group>
+              </Box>
+            </Collapse>
+          </Box>
         )}
-        <Text size="xs" c="dimmed" mt={-4}>
-          {t('search.form.filtersApplyNow')}
-        </Text>
         {shown.other !== undefined && (
-          <Text c="red" size="sm">
+          <Text c="red" size="sm" role="alert">
             {t('search.invalid.other')}
           </Text>
         )}
+        <Box
+          pos="sticky"
+          bottom={0}
+          py="xs"
+          mx={-4}
+          px={4}
+          bg="var(--mantine-color-body)"
+          style={{ zIndex: 2 }}
+        >
+          <Group justify="flex-end" gap="sm" wrap="wrap">
+            {missing !== null && !pending && (
+              <Text c="dimmed" size="sm">
+                {missing}
+              </Text>
+            )}
+            {pending && (
+              <Text c="dimmed" size="sm">
+                {t('search.form.searching')}
+              </Text>
+            )}
+            <Button
+              type="submit"
+              size="md"
+              leftSection={<IconSearch size={18} aria-hidden />}
+              loading={pending}
+              disabled={pending || lists?.unavailable != null}
+            >
+              {t('search.form.submit')}
+            </Button>
+          </Group>
+        </Box>
       </Stack>
     </Paper>
   );

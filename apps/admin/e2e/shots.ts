@@ -20,7 +20,13 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Page } from '@playwright/test';
-import { installSearchMock } from './search-mock.ts';
+
+/**
+ * The answers of the API of `--mock`: node runs the file itself (its `.ts` name), the types come
+ * from the same file.
+ */
+const MOCK_MODULE: string = './search-mock.ts';
+const { installSearchMock } = (await import(MOCK_MODULE)) as typeof import('./search-mock.js');
 
 interface Step {
   /** A control by its role and accessible name, clicked. */

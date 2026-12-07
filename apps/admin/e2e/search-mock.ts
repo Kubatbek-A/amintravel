@@ -822,7 +822,7 @@ function supplierLink(seed: OfferSeed) {
       seed.supplier === 'kompas'
         ? `https://online.kz.kompastour.com/search_tour?TOWNFROMINC=912&STATEINC=32&TOURINC=0&CHECKIN_BEG=20261208&CHECKIN_END=20261208&NIGHTS_FROM=9&NIGHTS_TILL=9&ADULT=2&CHILD=0&CURRENCY=2&HOTELS_ANY=0&HOTELS=20851&DOLOAD=1`
         : `https://booking.crystalbay.com/search_tour?TOWNFROMINC=2010&STATEINC=43&TOURINC=124&CHECKIN_BEG=20261208&CHECKIN_END=20261208&NIGHTS_FROM=9&NIGHTS_TILL=9&ADULT=2&CHILD=0&CURRENCY=2&HOTELS_ANY=0&HOTELS=219&DOLOAD=1`,
-    reason: null,
+    missing: null,
     choose: { room: seed.room, meal: seed.meal },
   };
 }
