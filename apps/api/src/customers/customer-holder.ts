@@ -60,7 +60,11 @@ export async function holderOf(tx: Tx, customerId: string): Promise<Holder | nul
  * by hand, a manager taking a conversation). True when it was given now. An erased customer is
  * nobody's.
  */
-export async function claimCustomer(tx: Tx, customerId: string, managerId: string): Promise<boolean> {
+export async function claimCustomer(
+  tx: Tx,
+  customerId: string,
+  managerId: string,
+): Promise<boolean> {
   const [given] = await tx
     .update(customers)
     .set({ managerId })
@@ -147,5 +151,9 @@ export async function setHolder(
  * query that has the row of the customer (`customers`); the subqueries name their own tables.
  */
 export function waitsForHolder(): SQL {
-  return sql`(${customers.managerId} is null and ${customers.erasedAt} is null and ${customers.archivedAt} is null and (exists (select 1 from ${leads} where ${leads.customerId} = ${customers.id} and ${leads.status} in ('new', 'in_progress', 'booked')) or exists (select 1 from ${conversations} where ${conversations.customerId} = ${customers.id} and ${conversations.status} = 'open' and ${conversations.mode} = 'human')))`;
+  // Written out with the names of the tables: drizzle leaves them out of a query of one table,
+  // and an unnamed `id` in a subquery is the subquery's own.
+  return sql.raw(
+    `("customers"."manager_id" is null and "customers"."erased_at" is null and "customers"."archived_at" is null and (exists (select 1 from "leads" "l" where "l"."customer_id" = "customers"."id" and "l"."status" in ('new', 'in_progress', 'booked')) or exists (select 1 from "conversations" "v" where "v"."customer_id" = "customers"."id" and "v"."status" = 'open' and "v"."mode" = 'human')))`,
+  );
 }

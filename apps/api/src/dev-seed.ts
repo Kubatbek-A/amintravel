@@ -832,7 +832,7 @@ async function seed(db: Db) {
     await db
       .update(schema.customers)
       .set({ managerId: managers[(i + 1) % 2]! })
-      .where(eq(schema.customers.id, deal.customerId as string));
+      .where(eq(schema.customers.id, deal.customerId));
   }
   const dealEventValues: (typeof schema.dealEvents.$inferInsert)[] = [];
   dealRows.forEach((row, i) => {

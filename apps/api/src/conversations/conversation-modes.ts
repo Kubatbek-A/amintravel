@@ -122,12 +122,7 @@ export async function cancelHandoffReplies(tx: Tx, conversationId: string): Prom
 type ModeValues = Partial<
   Pick<
     typeof conversations.$inferInsert,
-    | 'mode'
-    | 'status'
-    | 'unreadCount'
-    | 'attention'
-    | 'attentionAt'
-    | 'aiFailures'
+    'mode' | 'status' | 'unreadCount' | 'attention' | 'attentionAt' | 'aiFailures'
   >
 >;
 

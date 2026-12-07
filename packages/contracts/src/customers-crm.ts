@@ -183,9 +183,7 @@ export const CustomersQuerySchema = z.object({
   ),
   source: z.enum(CUSTOMER_SOURCES).optional(),
   tag: CustomerTagSchema.optional(),
-  manager: z
-    .union([z.literal('none'), z.uuid().transform((id) => id.toLowerCase())])
-    .optional(),
+  manager: z.union([z.literal('none'), z.uuid().transform((id) => id.toLowerCase())]).optional(),
   openDeal: z.enum(CUSTOMER_OPEN_DEAL_FILTERS).optional(),
   /** `yes` — the archive only; otherwise the archived customers are left out. */
   archived: z.enum(['yes']).optional(),

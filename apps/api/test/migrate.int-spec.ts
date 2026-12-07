@@ -3213,7 +3213,8 @@ describe('runMigrations', () => {
       expect([onServer, text95.split(was).length - 1]).toEqual([onServer, 1]);
       if (onServer) expect(text95).toContain(owner);
 
-      expect(await runMigrations(url)).toEqual({ applied: 1 });
+      // 0096 and the holder of a customer of part 57 (0115).
+      expect(await runMigrations(url)).toEqual({ applied: 2 });
 
       const rows = (await salesOf(url)).filter((row) => row.version >= was95[0]!.version);
       expect(rows).toEqual([

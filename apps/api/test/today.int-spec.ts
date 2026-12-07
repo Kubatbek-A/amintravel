@@ -14,7 +14,9 @@ const bishkekDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bishkek' }
 const inDays = (days: number) => bishkekDay.format(NOW + days * DAY);
 
 /** `assignedManagerId` — the holder of the customer (stage 10, part 57: the customer's). */
-type ChatValues = Partial<typeof conversations.$inferInsert> & { assignedManagerId?: string | null };
+type ChatValues = Partial<typeof conversations.$inferInsert> & {
+  assignedManagerId?: string | null;
+};
 type DealValues = Partial<typeof deals.$inferInsert> & { assignedManagerId?: string | null };
 
 describe('GET /today', () => {
@@ -269,17 +271,14 @@ describe('GET /today', () => {
       expect(counts.handed_over).toBe(1);
     });
 
-    it('stays for the holder of the customer until a manager answers (stage 10, part 57)', async () => {
+    it('ends when a manager takes the customer (stage 10, part 57: the holder is the customer’s)', async () => {
       await chat({
         mode: 'human',
         modeChangedAt: ago(HOUR),
         assignedManagerId: world.manager.manager.id,
       });
 
-      await expect(read()).resolves.toMatchObject({
-        items: [{ kind: 'handed_over', assignedManager: { id: world.manager.manager.id } }],
-      });
-      await expect(read('', world.admin)).resolves.toMatchObject({ total: 0 });
+      await expect(read()).resolves.toMatchObject({ total: 0 });
     });
 
     it('ends with a message of a manager, a message from the phone at the very moment too', async () => {

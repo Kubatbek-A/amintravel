@@ -9,7 +9,7 @@ import { ConversationModes } from '../src/conversations/conversation-modes.js';
 import { ConversationsStore } from '../src/conversations/conversations-store.js';
 import { noteText } from '../src/conversations/system-notes.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
-import { conversations, customers, managers, messages, suppliers } from '../src/db/schema.js';
+import { conversations, customers, managers, messages } from '../src/db/schema.js';
 import { createBoss } from '../src/queue/pg-boss.js';
 import { QueueService } from '../src/queue/queue.module.js';
 import { SettingsService } from '../src/settings/settings.service.js';
@@ -27,7 +27,6 @@ describe('the notes of the system of a change of who answers', () => {
   let queue: QueueService;
   let modes: ConversationModes;
   let fixtures: LeadFixtures;
-  let kompasId: string;
   const managerIds: string[] = [];
 
   const allowListOf = (numbers: string[]) =>
@@ -83,7 +82,7 @@ describe('the notes of the system of a change of who answers', () => {
   const conversationOf = async (id: string) =>
     (await db.select().from(conversations).where(eq(conversations.id, id)))[0]!;
 
-  beforeAll(async () => {
+  beforeAll(() => {
     pool = createPool(
       loadConfig({ DATABASE_URL: inject('databaseUrl') }),
       'amin-test',
@@ -93,8 +92,6 @@ describe('the notes of the system of a change of who answers', () => {
     queue = new QueueService(createBoss({ pool, role: 'web' }));
     modes = new ConversationModes(pool);
     fixtures = new LeadFixtures(db, `test-notes-${runId}-`);
-    const [kompas] = await db.select().from(suppliers).where(eq(suppliers.code, 'kompas'));
-    kompasId = kompas!.id;
   });
 
   afterEach(async () => {

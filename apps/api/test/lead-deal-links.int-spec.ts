@@ -2,7 +2,7 @@ import { DealErrorCode, LeadDetailsSchema } from '@amin/contracts';
 import { eq } from 'drizzle-orm';
 import type { PinoLogger } from 'nestjs-pino';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { conversations, leads } from '../src/db/schema.js';
+import { leads } from '../src/db/schema.js';
 import { DealSweep } from '../src/deals/deal-sweep.service.js';
 import { DealWorld, HOUR_AGO } from './support/deal-world.js';
 import { settingsStub } from './support/worker-test-module.js';

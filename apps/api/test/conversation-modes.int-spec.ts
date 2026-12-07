@@ -179,7 +179,7 @@ describe('who answers a conversation', () => {
 
       // The first takes the customer; the second finds them held (stage 10, part 57).
       expect(results.map((result) => result.outcome).sort()).toEqual(['changed', 'unchanged']);
-      const winner = results[0]!.outcome === 'changed' ? first : second;
+      const winner = results[0].outcome === 'changed' ? first : second;
       expect(await holderOf(conversationId)).toBe(winner);
     });
   });

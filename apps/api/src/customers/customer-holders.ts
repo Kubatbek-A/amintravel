@@ -14,7 +14,7 @@ import { withoutCustomerData } from '../conversations/data-error.js';
 import { announce } from '../db/change-notifications.js';
 import { type Db, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
-import { conversations, customers, DEAL_IS_OPEN, deals, leads } from '../db/schema.js';
+import { customers } from '../db/schema.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { type HolderChange, setHolder, waitsForHolder } from './customer-holder.js';
 
@@ -23,9 +23,20 @@ const dateOrNull = (value: string | Date | null): Date | null =>
   value === null ? null : new Date(value);
 
 /** The oldest lead in work of the customer; null — none. */
-const LEAD_SINCE = sql<Date | null>`(select min(${leads.createdAt}) from ${leads} where ${leads.customerId} = ${customers.id} and ${leads.status} in ('new', 'in_progress', 'booked'))`;
+const LEAD_SINCE = sql.raw(
+  `(select min("l"."created_at") from "leads" "l" where "l"."customer_id" = "customers"."id" and "l"."status" in ('new', 'in_progress', 'booked'))`,
+);
 /** The oldest open conversation of a manager of the customer, when it changed to `human`. */
-const HANDOFF_SINCE = sql<Date | null>`(select min(coalesce(${conversations.modeChangedAt}, ${conversations.createdAt})) from ${conversations} where ${conversations.customerId} = ${customers.id} and ${conversations.status} = 'open' and ${conversations.mode} = 'human')`;
+const HANDOFF_SINCE = sql.raw(
+  `(select min(coalesce("v"."mode_changed_at", "v"."created_at")) from "conversations" "v" where "v"."customer_id" = "customers"."id" and "v"."status" = 'open' and "v"."mode" = 'human')`,
+);
+/** The conversation written in last, and the open deal (the names of the tables written out). */
+const LATEST_CONVERSATION = sql.raw(
+  `(select "v"."id" from "conversations" "v" where "v"."customer_id" = "customers"."id" order by "v"."last_message_at" desc nulls last limit 1)`,
+);
+const OPEN_DEAL = sql.raw(
+  `(select "d"."id" from "deals" "d" where "d"."customer_id" = "customers"."id" and "d"."stage" not in ('returned', 'lost') limit 1)`,
+);
 
 /**
  * «Ответственный» of a customer (stage 10, part 57; task 10): its change from any section of the
@@ -71,14 +82,10 @@ export class CustomerHolders {
             whatsappName: customers.whatsappName,
             avatarKey: customers.avatarKey,
             profileCheckedAt: customers.profileCheckedAt,
-            leadSince: LEAD_SINCE.mapWith(dateOrNull),
-            handoffSince: HANDOFF_SINCE.mapWith(dateOrNull),
-            conversationId: sql<
-              string | null
-            >`(select ${conversations.id} from ${conversations} where ${conversations.customerId} = ${customers.id} order by ${conversations.lastMessageAt} desc nulls last limit 1)`,
-            dealId: sql<
-              string | null
-            >`(select ${deals.id} from ${deals} where ${deals.customerId} = ${customers.id} and ${DEAL_IS_OPEN} limit 1)`,
+            leadSince: sql`${LEAD_SINCE}`.mapWith(dateOrNull),
+            handoffSince: sql`${HANDOFF_SINCE}`.mapWith(dateOrNull),
+            conversationId: sql<string | null>`${LATEST_CONVERSATION}`,
+            dealId: sql<string | null>`${OPEN_DEAL}`,
           })
           .from(customers)
           .where(waitsForHolder())

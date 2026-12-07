@@ -512,7 +512,9 @@ describe('the conversations of the admin panel', () => {
   });
 
   it('sends a reply to a customer another manager holds, and leaves the customer theirs (task 10, item 7)', async () => {
-    const { id, phone, customerId } = await conversation(1, { assignedManagerId: other.manager.id });
+    const { id, phone, customerId } = await conversation(1, {
+      assignedManagerId: other.manager.id,
+    });
     await message(id, 1);
     await listNumbers([phone]);
 

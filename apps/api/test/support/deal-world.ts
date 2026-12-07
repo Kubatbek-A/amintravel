@@ -115,7 +115,8 @@ export class DealWorld {
         ...values,
       })
       .returning({ id: deals.id });
-    if (assignedManagerId !== undefined) await this.holder(conversation.customerId, assignedManagerId);
+    if (assignedManagerId !== undefined)
+      await this.holder(conversation.customerId, assignedManagerId);
     const offerIds =
       statuses.length === 0 ? [] : await this.fixtures.offers(this.supplierId, statuses.length);
     const leadIds: string[] = [];

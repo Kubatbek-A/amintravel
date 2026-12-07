@@ -12,7 +12,6 @@ import {
   DEAL_IS_OPEN,
   dealEvents,
   deals,
-  leads,
   managers,
   type NewDeal,
 } from '../db/schema.js';
@@ -21,7 +20,6 @@ import { claimCustomer, setHolder } from '../customers/customer-holder.js';
 import {
   cancelLivingLeads,
   isClosedStage,
-  type LeadOfDeal,
   leadsOfDeal,
   lockCustomer,
   lockCustomerOfConversation,
