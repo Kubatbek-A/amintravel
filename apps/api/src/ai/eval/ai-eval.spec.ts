@@ -1533,8 +1533,8 @@ describe('the test dialogues of the AI as written', () => {
       new Set(['found', 'other_dates', 'none', 'several', 'unknown']),
     );
     // Stage 10, part 26: ig-05 and ig-06, the phone of Instagram; part 28: ig-07, at a handoff;
-    // part 32b: ig-08, the list in blocks.
-    expect(EVAL_SCENARIOS.filter((found) => found.channel === 'instagram').length).toBe(8);
+    // part 32b: ig-08, the list in blocks; part 55: ig-11, the phone before the lead.
+    expect(EVAL_SCENARIOS.filter((found) => found.channel === 'instagram').length).toBe(9);
     expect(EVAL_SCENARIOS.map((found) => found.id)).toContain('ig-08-list-blocks');
     expect(EVAL_VIOLATIONS).toEqual(
       expect.arrayContaining([

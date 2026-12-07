@@ -241,7 +241,10 @@ export class OutgoingMessages {
           { tx },
         );
         if (listIds.length > 0) {
-          await tx.update(messages).set({ partOf: message!.id }).where(inArray(messages.id, listIds));
+          await tx
+            .update(messages)
+            .set({ partOf: message!.id })
+            .where(inArray(messages.id, listIds));
         }
         if (reply.author === 'ai' && reply.photos !== undefined) {
           await this.#queuePhotos(

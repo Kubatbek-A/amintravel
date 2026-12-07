@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 import { AiContextBuilder } from '../src/ai/ai-context.js';
-import { AiLeads } from '../src/ai/ai-leads.js';
+import { AiLeads, PHONE_REFUSED_NOTE } from '../src/ai/ai-leads.js';
 import { ConversationOffers } from '../src/ai/conversation-offers.js';
 import { PromptsStore } from '../src/ai/prompts-store.js';
 import { loadConfig } from '../src/config/config.js';
@@ -188,5 +188,49 @@ describe('the phone the customer wrote, with the lead (stage 10, part 26)', () =
     expect(await leadPhone(instagram.id)).toBeNull();
     expect(await phoneOf(instagram.customerId)).toBeNull();
     expect(await turn(instagram.id)).toContain(UNKNOWN);
+  });
+
+  it('counts the replies of the AI that asked for the phone, and notes a lead without it (stage 10, part 55)', async () => {
+    const instagram = await shown('instagram');
+    const reply = (text: string, extra: Partial<typeof messages.$inferInsert> = {}) =>
+      db.insert(messages).values({
+        conversationId: instagram.id,
+        channel: 'instagram',
+        direction: 'out',
+        author: 'ai',
+        type: 'text',
+        text,
+        status: 'sent',
+        occurredAt: new Date(),
+        ...extra,
+      });
+
+    expect(await aiLeads().phoneAsks(instagram.id)).toEqual({ known: false, asks: 0 });
+    await reply('Напишите, пожалуйста, имя, фамилию и номер телефона (WhatsApp).');
+    await reply('Подобрала три отеля. Какой ближе?');
+    // A reply that never went does not count.
+    await reply('Оставьте номер телефона.', { status: 'cancelled' });
+    expect(await aiLeads().phoneAsks(instagram.id)).toEqual({ known: false, asks: 1 });
+    await reply('Без номера менеджер не сможет позвонить: напишите телефон, пожалуйста.');
+    expect(await aiLeads().phoneAsks(instagram.id)).toEqual({ known: false, asks: 2 });
+
+    await aiLeads().create({
+      conversationId: instagram.id,
+      offer: '№1',
+      customerName: 'Асан Усонов',
+      acceptedPrice: null,
+      phone: null,
+      phoneRefused: true,
+    });
+
+    const [lead] = await db
+      .select({ note: leads.note, phone: leads.phone })
+      .from(leads)
+      .where(eq(leads.conversationId, instagram.id));
+    expect(lead!.phone).toBeNull();
+    expect(lead!.note?.split('\n')[0]).toBe(PHONE_REFUSED_NOTE);
+
+    const whatsapp = await shown('whatsapp', numberOf());
+    expect(await aiLeads().phoneAsks(whatsapp.id)).toEqual({ known: true, asks: 0 });
   });
 });

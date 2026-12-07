@@ -93,7 +93,7 @@ import {
   type VoiceState,
 } from '../ai-context.js';
 import { formatMoney } from '../ai-format.js';
-import type { AiLeadOutcome, AiLeadRequest } from '../ai-leads.js';
+import { type AiLeadOutcome, type AiLeadRequest, PHONE_ASKED } from '../ai-leads.js';
 import type { WrittenPhoneOutcome } from '../customer-phone.js';
 import { type RunUsage, type ToolCallRecord, usageOf } from '../ai-run-log.js';
 import type { AiTurnRunLog } from '../ai-turn.js';
@@ -987,6 +987,8 @@ export class EvalDialogue {
    * turns know it then.
    */
   phoneGiven = false;
+  /** The replies of the AI that asked for the phone, the lists not counted (stage 10, part 55). */
+  phoneAsks = 0;
 
   constructor(
     readonly supply: EvalSupply,
@@ -1019,6 +1021,8 @@ export class EvalDialogue {
 
   /** The AI's reply goes out. */
   answer(text: string): void {
+    // A reply that asks for the phone, as AiLeads.phoneAsks counts it (stage 10, part 55).
+    if (!/^№\d+ /mu.test(text) && new RegExp(PHONE_ASKED, 'iu').test(text)) this.phoneAsks += 1;
     this.#add('ai', text, 'text');
   }
 
@@ -2049,6 +2053,15 @@ export class EvalWorld {
       recheck: dialogue.recheck === 'changed' ? 'changed' : 'same',
       priceKgs: this.#kgs(price),
       ...lead,
+    });
+  }
+
+  /** The phone of a lead of Instagram, as AiLeads.phoneAsks tells it (stage 10, part 55). */
+  phoneAsks(conversationId: string): Promise<{ known: boolean; asks: number }> {
+    const dialogue = this.#dialogue(conversationId);
+    return Promise.resolve({
+      known: dialogue.channel === 'whatsapp' || dialogue.phoneGiven,
+      asks: dialogue.phoneAsks,
     });
   }
 

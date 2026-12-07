@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  type ListedOffer,
-  offerList,
-  offerListText,
-  PRICE_LINE,
-} from './offer-list.js';
+import { type ListedOffer, offerList, offerListText, PRICE_LINE } from './offer-list.js';
 
 /** An offer of Phuket from Almaty (the dialogue of 25.11), unless changed. */
 const offer = (extra: Partial<ListedOffer> = {}): ListedOffer => ({

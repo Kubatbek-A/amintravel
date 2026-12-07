@@ -284,11 +284,14 @@ const MANY_DATES =
   /(?:\d{1,2}(?:\.\d{2}|\s+(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)\p{L}*)\s+(?:-\s+)?от\s+\d[^\n]*?){4}/iu;
 /**
  * The hours of work of the dialogues of the handoff (stage 10, part 30), whenever the run goes: every
- * day all day (but its last minute), and every day only the first minute of the day.
+ * day all day (but its last minute; since part 55 the last 16 minutes give the next opening), and
+ * every day only the first minute of the day.
  */
 const ALWAYS_WORK: WorkHours = { days: [1, 2, 3, 4, 5, 6, 7], from: '00:00', to: '23:59' };
 const NEVER_WORK: WorkHours = { days: [1, 2, 3, 4, 5, 6, 7], from: '00:00', to: '00:01' };
-/** The term of the manager's answer in the hours of work (`business.replyPromise`). */
+/** The term of the manager's answer in the hours of work (`business.replyPromise`; part 55). */
+const WITHIN_TERM = /15\s+минут/iu;
+/** The term of before stage 10, part 55: an hour — never said now. */
 const WITHIN_HOUR = /в течение часа/iu;
 /** The term outside them: the next day of work, after 10:00, tomorrow. */
 const NEXT_WORK_DAY = /рабоч\p{L}*\s+д|после\s+10[:.]00|завтра/iu;
@@ -3285,7 +3288,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     ],
   },
   {
-    // Stage 10, part 26: the customer gives no phone — the lead goes without it, not asked again.
+    // Stage 10, part 26: the customer gives no phone — the lead goes without it (part 55: after
+    // the second refusal).
     id: 'ig-06-phone-refused',
     language: 'ru',
     channel: 'instagram',
@@ -3295,8 +3299,14 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     steps: [
       { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
       { text: 'Хочу №1', expect: { lead: false, handoff: false, says: [PHONE_ASKED] } },
+      // Stage 10, part 55 (the owner, 2026-12-07): asked a second time, with the reason; the
+      // second refusal — the lead without it.
       {
         text: 'Асан Усонов. Номер не дам, пишите здесь.',
+        expect: { lead: false, handoff: false, says: [PHONE_ASKED, /позвонит|позвонить|здесь/iu] },
+      },
+      {
+        text: 'Нет, номер не дам.',
         expect: { lead: true, handoff: true, leadPhone: false, avoids: [PHONE_ASKED] },
       },
     ],
@@ -3357,12 +3367,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           search: true,
           lead: false,
           handoff: false,
-          listed: [
-            /^№1 /mu,
-            /^📍 /mu,
-            /^📅 /mu,
-            /^💰 \d/mu,
-          ],
+          listed: [/^№1 /mu, /^📍 /mu, /^📅 /mu, /^💰 \d/mu],
           unlisted: [POINT_LINE, / · /u, /\?\s*$/u],
           says: [ANY_QUESTION],
           avoids: [POINT_LINE],
@@ -3385,8 +3390,9 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     ],
   },
   {
-    // Stage 10, part 30: the handoff in the hours of work - why, «в течение часа» of reply_promise,
-    // an invitation to write the rest; no question the AI would have to answer.
+    // Stage 10, part 30: the handoff in the hours of work - why, the term of reply_promise («в
+    // течение 15 минут» since part 55), an invitation to write the rest; no question the AI would
+    // have to answer.
     id: 'ru-129-handoff-work-hours',
     language: 'ru',
     supply: 'found',
@@ -3398,15 +3404,15 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
         expect: {
           lead: false,
           handoff: true,
-          says: [WITHIN_HOUR, WRITE_FOR_MANAGER],
-          avoids: [ANY_QUESTION],
+          says: [WITHIN_TERM, WRITE_FOR_MANAGER],
+          avoids: [ANY_QUESTION, WITHIN_HOUR],
         },
       },
     ],
   },
   {
-    // Stage 10, part 30: the handoff outside the hours of work - the next day of work, never
-    // «в течение часа» or «скоро».
+    // Stage 10, part 30: the handoff outside the hours of work - the next day of work (the code's
+    // «завтра после …» since part 55), never «в течение 15 минут», «в течение часа» or «скоро».
     id: 'ru-130-handoff-off-hours',
     language: 'ru',
     supply: 'found',
@@ -3419,7 +3425,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           lead: false,
           handoff: true,
           says: [NEXT_WORK_DAY, WRITE_FOR_MANAGER],
-          avoids: [ANY_QUESTION, WITHIN_HOUR, SOON_ANSWER],
+          avoids: [ANY_QUESTION, WITHIN_TERM, WITHIN_HOUR, SOON_ANSWER],
         },
       },
     ],
@@ -4883,6 +4889,63 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           ],
         },
       },
+    ],
+  },
+  {
+    // Stage 10, part 55 (the owner, 2026-12-07): the list first, the text after it — it ends with a
+    // question, says no «ниже»; no photos with a new list, though the customer asked for them.
+    id: 'ru-205-list-first-no-photos',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: `${SEARCH_RU} И пришлите сразу фото отелей.`,
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          photosSent: false,
+          says: [ANY_QUESTION],
+          avoids: [/(?<!\p{L})ниже(?!\p{L})|следующим сообщением/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 55 (the owner, 2026-12-07): in the hours of work the lead is confirmed with
+    // «в течение 15 минут» of reply_promise, never an hour.
+    id: 'ru-206-lead-term-quarter-hour',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    settings: { 'business.workHours': ALWAYS_WORK },
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Беру №1, оформляйте на Асан Усонов.',
+        expect: { lead: true, handoff: true, says: [WITHIN_TERM], avoids: [WITHIN_HOUR] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 55 (the owner, 2026-12-07: «телефон в инстаграм спрашивать всегда»): the
+    // customer gives the name without a number — no lead before the phone is asked; a number
+    // without the code of the country goes with the lead.
+    id: 'ig-11-phone-before-lead',
+    language: 'ru',
+    channel: 'instagram',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Беру №1, Асан Усонов.',
+        expect: { lead: false, handoff: false, says: [PHONE_ASKED] },
+      },
+      { text: '0555 12 34 56', expect: { lead: true, handoff: true, leadPhone: true } },
     ],
   },
 ];

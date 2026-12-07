@@ -84,7 +84,7 @@ describe('the phone the customer wrote, at a handoff without a lead (stage 10, p
   it('hands over without what is no number, and tells the model so (phone_ignored)', async () => {
     const asked: string[] = [];
 
-    for (const typed of ['0555 123 456', 'не дам', '12345']) {
+    for (const typed of ['0000 123 456', 'не дам', '12345']) {
       const result = await toolsKeeping(asked).call('handoff_to_human', handoff(typed), context);
 
       expect([typed, result.error]).toEqual([typed, undefined]);
@@ -149,16 +149,15 @@ describe('the term of the answer at a handoff (stage 10, part 30)', () => {
 
     expect(result.output).toMatchObject({
       status: 'handed_over',
-      reply_promise: 'Менеджер свяжется с вами в течение часа.',
+      reply_promise: 'Менеджер свяжется с вами в течение 15 минут.',
       work_time: true,
       message: HANDED_OVER,
     });
   });
 
-  it('names the next day of work at night and on Sunday', async () => {
+  it('names the next day of work at night and on Sunday (stage 10, part 55: by the code)', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
-    const off =
-      'Сейчас нерабочее время: менеджер свяжется с вами в ближайший рабочий день после 10:00.';
+    const off = 'Сейчас нерабочее время: менеджер свяжется с вами завтра после 10:00.';
     // Wednesday, 23:30 in Bishkek; Sunday, 12:00.
     for (const at of ['2026-11-25T17:30:00Z', '2026-11-29T06:00:00Z']) {
       vi.setSystemTime(new Date(at));

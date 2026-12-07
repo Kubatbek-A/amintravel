@@ -1000,3 +1000,49 @@ export const SALES_NO_OFFERS_LINES: readonly (readonly [string, string])[] = [
     '- Даты с in_list: false и их цены в этом сообщении не называй и подсказать другие даты не предлагай; называй их, только когда клиент сам спрашивает о других датах («а на другие числа?», «когда дешевле?», «на неделю позже») - по cheapest_dates или новым поиском.',
   ],
 ];
+
+/**
+ * What migration 0105 replaces in the active `system.handoff` (stage 10, part 55; the owner,
+ * 2026-12-07: «если это рабочее время, то 15 мин», outside the hours the time the code reckons):
+ * the term named in the words of reply_promise, none of the model's own; the samples of 15 minutes
+ * and «завтра после 10:00». A line an administrator changed is not found and stays. The texts of
+ * the migration, word for word (prompt-additions-part-55.spec.ts).
+ */
+export const HANDOFF_TERM_LINES: readonly (readonly [string, string])[] = [
+  [
+    '- Следующей строкой назови срок ответа менеджера по reply_promise из ответа handoff_to_human, своими словами и на языке клиента.',
+    '- Следующей строкой назови срок ответа менеджера из reply_promise ответа handoff_to_human: день и время - как в нём, своих сроков не придумывай; клиенту, который пишет на другом языке, переведи.',
+  ],
+  ['Он ответит вам здесь в течение часа.', 'Он ответит вам здесь в течение 15 минут.'],
+  [
+    'например, «Сейчас нерабочее время, менеджер ответит вам здесь в ближайший рабочий день после 10:00.»',
+    'например, «Сейчас нерабочее время, менеджер ответит вам здесь завтра после 10:00.»',
+  ],
+];
+
+/**
+ * What migration 0109 replaces in the active `system.channel.instagram` (stage 10, part 55; the
+ * owner, 2026-12-07: «телефон в инстаграм спрашивать всегда»; a refusal — asked a second time with
+ * the reason, then the lead without it, «Телефон не дал» for the manager): the lines of 0065
+ * (INSTAGRAM_PHONE) on asking once and leading without the phone. create_lead holds the same rule in
+ * the code. A line an administrator changed is not found and stays. The texts of the migration,
+ * word for word (prompt-additions-part-55.spec.ts).
+ */
+export const INSTAGRAM_PHONE_LINES: readonly (readonly [string, string])[] = [
+  [
+    '- Номер неизвестен - попроси его один раз за диалог, к месту и с причиной.',
+    '- Номер неизвестен - для заявки спрашивай его всегда, к месту и с причиной; известный номер повторно не спрашивай.',
+  ],
+  [
+    '- Клиент сам назвал имя, а о телефоне ты ещё не спрашивал: до заявки попроси номер одной строкой.',
+    '- Клиент назвал имя без номера: до заявки попроси номер отдельной строкой.',
+  ],
+  [
+    '- Номер, который клиент написал для заявки, передай в create_lead в customer_phone, с кодом страны.',
+    '- Номер, который клиент написал для заявки, передай в create_lead в customer_phone, с кодом страны; номер без кода (0555 123 456) - киргизский, +996; непонятный номер переспроси один раз.',
+  ],
+  [
+    '- Клиент не дал номер или отказал: не переспрашивай и оформляй заявку без телефона (customer_phone: null).',
+    '- Клиент не дал номер или отказал: попроси второй раз и объясни зачем - без номера менеджер не сможет позвонить и ответит только здесь, в Instagram.\n- Отказал второй раз: оформляй заявку без телефона (customer_phone: null) - менеджер увидит пометку «Телефон не дал»; клиента из-за номера не теряй.',
+  ],
+];

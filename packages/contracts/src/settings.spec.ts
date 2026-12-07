@@ -112,9 +112,9 @@ describe('the settings registry', () => {
       // Stage 9, part 3: the agency works 10:00–18:00 (its rules and its articles say so).
       'business.workHours': { days: [1, 2, 3, 4, 5, 6], from: '10:00', to: '18:00' },
       'business.replyPromise': {
-        workHours: 'Менеджер свяжется с вами в течение часа.',
-        offHours:
-          'Сейчас нерабочее время: менеджер свяжется с вами в ближайший рабочий день после 10:00.',
+        // Stage 10, part 55: 15 minutes; the next opening by the code ({когда}).
+        workHours: 'Менеджер свяжется с вами в течение 15 минут.',
+        offHours: 'Сейчас нерабочее время: менеджер свяжется с вами {когда}.',
       },
       'whatsapp.allowedNumbers': [],
       'whatsapp.answerAll': false,

@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  type ListedOffer,
-  offerList,
-  ON_REQUEST_LINE,
-  PRICE_LINE,
-} from './offer-list.js';
+import { type ListedOffer, offerList, ON_REQUEST_LINE, PRICE_LINE } from './offer-list.js';
 
 /*
  * The list of Instagram in blocks (stage 10, part 32b; the task of 25.11, В, and the draft of its

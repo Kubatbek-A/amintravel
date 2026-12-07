@@ -1109,13 +1109,31 @@ const PHONE_IGNORED =
   'Номер телефона не похож на настоящий и не записан: менеджер увидит его в диалоге. Клиента о номере не переспрашивай.';
 
 /**
+ * How many replies of the AI ask the customer of Instagram for the phone before a lead goes without
+ * it (stage 10, part 55; the owner: asked a second time, with the reason).
+ */
+const PHONE_ASKS = 2;
+/** What create_lead tells the model of Instagram when the phone was never asked (stage 10, part 55). */
+const PHONE_FIRST =
+  'Заявки нет: в Instagram номер клиента неизвестен, а ты его ещё не спрашивал. Попроси номер телефона (WhatsApp) с кодом страны одной строкой с причиной: менеджер свяжется и подтвердит цену. Когда клиент напишет номер, вызови create_lead снова с customer_phone.';
+/** ... when it was asked once and the customer gave none (stage 10, part 55). */
+const PHONE_AGAIN =
+  'Заявки нет: клиент номер не дал. Попроси его второй раз и объясни зачем: без номера менеджер не сможет позвонить и ответит только здесь, в Instagram. Снова откажет или не даст номер - вызови create_lead снова без номера: заявка уйдёт с пометкой для менеджера «Телефон не дал».';
+/** A Kyrgyz number without the code of the country: `0555 123 456` or `555 123 456`. */
+const KYRGYZ_LOCAL = /^0?([2-9]\d{8})$/u;
+
+/**
  * The number the customer wrote, as the model passed it (stage 10, part 26: create_lead; part 28:
  * handoff_to_human), in the form the platform keeps (normalizePhoneNumber): `phone` — null when
- * none was passed or it is no number; `ignored` — something was passed, and it is no number.
+ * none was passed or it is no number; `ignored` — something was passed, and it is no number. A
+ * number without the code of the country is Kyrgyz (+996) when it is as long and begins as one
+ * (stage 10, part 55): `0555 123 456`, `555 123 456`.
  */
 function writtenPhone(typed: string | null): { phone: string | null; ignored: boolean } {
   const trimmed = typed?.trim() || null;
-  const normalized = trimmed === null ? null : normalizePhoneNumber(trimmed);
+  const local = trimmed === null ? null : KYRGYZ_LOCAL.exec(trimmed.replace(/[\s\-.()]/gu, ''));
+  const normalized =
+    trimmed === null ? null : normalizePhoneNumber(local ? `+996${local[1]}` : trimmed);
   return { phone: normalized ?? null, ignored: normalized === undefined };
 }
 /** Words the model writes in place of a name it was not given. */
@@ -2354,7 +2372,7 @@ export class AiTools {
     @Inject(AiLeads)
     // A note for the manager (stage 10, part 37a); none — the test chat: nothing is kept.
     private readonly leads: Pick<AiLeads, 'create'> &
-      Partial<Pick<AiLeads, 'keepPhone' | 'noteForManager'>>,
+      Partial<Pick<AiLeads, 'keepPhone' | 'noteForManager' | 'phoneAsks'>>,
     @Inject(PromptsStore) private readonly prompts: Pick<PromptsStore, 'active'>,
     @Inject(KnowledgeSearch)
     private readonly knowledge: Pick<KnowledgeSearch, 'find'> = NO_KNOWLEDGE,
@@ -3217,11 +3235,9 @@ export class AiTools {
         ? LIST_UNCHANGED
         : list === null
           ? null
-          : [
-              LIST_SENT,
-              ...(cut ? [LIST_CUT] : []),
-              ...(shownBefore ? [SHOWN_BEFORE] : []),
-            ].join(' '),
+          : [LIST_SENT, ...(cut ? [LIST_CUT] : []), ...(shownBefore ? [SHOWN_BEFORE] : [])].join(
+              ' ',
+            ),
       unchanged,
       // What the customer gets of the list (stage 10, part 32c): the dates beside it are of these.
       listed: inList,
@@ -4281,6 +4297,16 @@ export class AiTools {
         // The number the customer wrote (stage 10, part 26), in the form the platform keeps; no
         // number — the lead goes without it (phone_ignored).
         const { phone, ignored: phoneIgnored } = writtenPhone(input.customer_phone);
+        // Instagram (stage 10, part 55; the owner: «телефон спрашивать всегда»): no number known nor
+        // written — none until it was asked twice; then the lead goes, its note «Телефон не дал».
+        let phoneRefused = false;
+        if (phone === null && context.channel === 'instagram' && this.leads.phoneAsks) {
+          const { known, asks } = await this.leads.phoneAsks(context.conversationId);
+          if (!known && asks < PHONE_ASKS) {
+            return failed('phone_missing', { message: asks === 0 ? PHONE_FIRST : PHONE_AGAIN });
+          }
+          phoneRefused = !known;
+        }
         const acceptedPrice = input.accepted_price?.trim() || null;
         if (acceptedPrice !== null && context.pricesTold?.has(moneyKey(acceptedPrice))) {
           return failed('price_not_answered', { message: PRICE_NOT_ANSWERED });
@@ -4303,6 +4329,7 @@ export class AiTools {
           acceptedPrice,
           assumedChildrenAges: input.children_ages_assumed,
           phone,
+          ...(phoneRefused ? { phoneRefused } : {}),
           ...(charges === undefined ? {} : { charges }),
           ...(finalPrice === undefined ? {} : { finalPrice }),
         });
