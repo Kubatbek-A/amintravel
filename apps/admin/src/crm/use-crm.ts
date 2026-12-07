@@ -1,13 +1,9 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { crmCounts, listCrmRows } from '../api/crm.js';
-import { todayKey } from '../deals/deals-keys.js';
+import { crmKey, crmRowsKey } from '../deals/deals-keys.js';
 import { type CrmAddress, countsParams, rowsParams } from './crm-address.js';
 
-/*
- * The data of the CRM page (stage 10, part 62). The keys lie under the queue «Сегодня»: every live
- * event that reads the queue again reads the page again, at the queue's pace (`use-realtime.ts`).
- */
-export const crmKey = () => [...todayKey(), 'crm'] as const;
+/* The data of the CRM page (stage 10, part 62); its keys — `deals-keys.ts`. */
 
 /** A case can come with no event: a deal stands long enough, a due date comes. */
 const CRM_REFRESH_MS = 60_000;
@@ -19,7 +15,7 @@ const CRM_REFRESH_MS = 60_000;
 export function useCrmRows(address: CrmAddress, limit: number) {
   const query = rowsParams(address, limit).toString();
   return useInfiniteQuery({
-    queryKey: [...crmKey(), 'rows', query],
+    queryKey: [...crmRowsKey(), query],
     queryFn: ({ pageParam, signal }) => {
       const params = new URLSearchParams(query);
       if (pageParam !== undefined) params.set('before', pageParam);

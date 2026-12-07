@@ -1,7 +1,8 @@
 import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { conversation, ID, signedIn, STAFF } from '../test/conversations.js';
-import { DEAL, renderAt, withDrawer } from '../test/deals.js';
+import { cardRoute, withCard } from '../test/crm.js';
+import { DEAL, renderAt } from '../test/deals.js';
 
 /** A WebSocket the test drives: it opens and delivers when told. */
 class FakeSocket {
@@ -31,9 +32,12 @@ class FakeSocket {
 const CARD = `GET /api/deals/${DEAL}`;
 const CUSTOMER = conversation().customer.id;
 
-/** The open card follows the events (stage 8, part 6). */
-describe('the card of a deal in the live updates', () => {
-  beforeAll(() => import('../pages/deals-page.js'));
+/** The deal of the open card of a customer follows the events (stage 8, part 6; task 11). */
+describe('the deal in the card of a customer in the live updates', () => {
+  beforeAll(async () => {
+    await import('../pages/crm-page.js');
+    await import('../crm/customer-card.js');
+  });
 
   beforeEach(() => {
     FakeSocket.instances = [];
@@ -50,8 +54,8 @@ describe('the card of a deal in the live updates', () => {
     { type: 'lead.updated', leadId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7b01', conversationId: ID },
   ])('reads it again on $type', async (event) => {
     const api = signedIn(STAFF);
-    withDrawer(api);
-    renderAt(`/deals?deal=${DEAL}`);
+    withCard(api);
+    renderAt(cardRoute());
     await screen.findByRole('heading', { name: 'Айгуль' });
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
     FakeSocket.instances.at(-1)!.open();

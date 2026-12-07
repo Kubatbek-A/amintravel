@@ -2,6 +2,8 @@ import type { LeadDetails } from '@amin/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { AT, ID, signedIn, STAFF } from '../test/conversations.js';
+import { withCard } from '../test/crm.js';
+import { CUSTOMER } from '../test/customers.js';
 import { LEAD } from '../test/deals.js';
 import type { FetchMock } from '../test/fetch-mock.js';
 import { renderApp } from '../test/render-app.js';
@@ -12,7 +14,7 @@ const lead: LeadDetails = {
   id: LEAD,
   conversationId: ID,
   offerId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d01',
-  customerId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f11',
+  customerId: CUSTOMER,
   source: 'ai',
   status: 'in_progress',
   customerName: 'Айгуль',
@@ -67,6 +69,7 @@ const patches = (api: FetchMock) => api.calls().filter((call) => call.route === 
 
 function opened() {
   const api = signedIn(STAFF);
+  withCard(api);
   api.on('GET', `/leads/${LEAD}`, { status: 200, body: lead });
   api.on('PATCH', `/leads/${LEAD}`, (init) => {
     const body = JSON.parse(init.body as string) as { lostReason?: string; status: string };
@@ -81,7 +84,7 @@ function opened() {
 }
 
 async function cancel(user: ReturnType<typeof opened>['user']) {
-  await screen.findByRole('heading', { name: /Айгуль/ });
+  await screen.findByRole('heading', { name: /Заявка: Айгуль/ });
   await user.selectOptions(screen.getByRole('combobox', { name: 'Статус' }), 'cancelled');
   await user.click(screen.getByRole('button', { name: 'Сохранить статус' }));
   return screen.findByRole('dialog', { name: 'Заявка была последней в сделке' });

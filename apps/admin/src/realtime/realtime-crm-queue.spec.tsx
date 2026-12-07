@@ -1,9 +1,9 @@
 import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { conversation, signedIn, STAFF } from '../test/conversations.js';
-import { DEAL, renderAt, withDeals } from '../test/deals.js';
+import { rowsCalls, withCrm } from '../test/crm.js';
+import { DEAL, renderAt } from '../test/deals.js';
 import type { FetchMock } from '../test/fetch-mock.js';
-import { todayCalls, withToday } from '../test/today.js';
 
 /** A WebSocket the test drives: it opens and delivers when told. */
 class FakeSocket {
@@ -37,16 +37,19 @@ const LEAD = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7b01';
 const DEAL_EVENT = { type: 'deal.updated', dealId: DEAL, customerId: CUSTOMER };
 
 async function opened(api: FetchMock): Promise<void> {
-  withToday(api);
+  withCrm(api);
   renderAt('/');
-  await screen.findByRole('list', { name: 'Дела на сегодня' });
+  await screen.findByRole('table', { name: 'Клиенты' });
   await waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
   latest().open();
 }
 
-/** The queue in the live updates: an event, read at most once in three seconds (stage 8, part 7). */
-describe('the live updates of «Сегодня»', () => {
-  beforeAll(() => import('../pages/today-page.js'));
+/**
+ * The queue («Нужно действие» of the CRM page) in the live updates: an event, read at most once in
+ * three seconds (stage 8, part 7; the queue moved to the CRM page, task 11).
+ */
+describe('the live updates of the queue of the CRM page', () => {
+  beforeAll(() => import('../pages/crm-page.js'));
 
   beforeEach(() => {
     FakeSocket.instances = [];
@@ -68,11 +71,11 @@ describe('the live updates of «Сегодня»', () => {
   ])('reads again on $type', async (event) => {
     const api = signedIn(STAFF);
     await opened(api);
-    const reads = todayCalls(api).length;
+    const reads = rowsCalls(api).length;
 
     latest().deliver(event);
 
-    await waitFor(() => expect(todayCalls(api)).toHaveLength(reads + 1));
+    await waitFor(() => expect(rowsCalls(api)).toHaveLength(reads + 1));
   });
 
   it.each([
@@ -98,41 +101,42 @@ describe('the live updates of «Сегодня»', () => {
   it('reads again after a gap', async () => {
     const api = signedIn(STAFF);
     await opened(api);
-    const reads = todayCalls(api).length;
+    const reads = rowsCalls(api).length;
 
     latest().deliver({ type: 'resync' });
 
-    await waitFor(() => expect(todayCalls(api)).toHaveLength(reads + 1));
+    await waitFor(() => expect(rowsCalls(api)).toHaveLength(reads + 1));
   });
 
   it('reads once for a burst, and no more than once in three seconds for a stream', async () => {
     const api = signedIn(STAFF);
     await opened(api);
-    const reads = todayCalls(api).length;
+    const reads = rowsCalls(api).length;
 
     for (let i = 0; i < 20; i += 1) latest().deliver(DEAL_EVENT);
-    await waitFor(() => expect(todayCalls(api)).toHaveLength(reads + 1));
+    await waitFor(() => expect(rowsCalls(api)).toHaveLength(reads + 1));
 
     for (let i = 0; i < 5; i += 1) {
       latest().deliver(DEAL_EVENT);
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
-    expect(todayCalls(api)).toHaveLength(reads + 1);
+    expect(rowsCalls(api)).toHaveLength(reads + 1);
 
-    await waitFor(() => expect(todayCalls(api)).toHaveLength(reads + 2), { timeout: 4_000 });
+    await waitFor(() => expect(rowsCalls(api)).toHaveLength(reads + 2), { timeout: 4_000 });
   }, 10_000);
 
   it('asks nothing when the queue is not on screen', async () => {
     const api = signedIn(STAFF);
-    withDeals(api);
-    renderAt('/deals');
-    await screen.findByRole('table', { name: 'Сделки' });
+    withCrm(api);
+    // Another page (the old «Сделки» page is the CRM page now, so a page that is not).
+    renderAt('/nowhere');
+    await screen.findByRole('navigation', { name: 'Меню' });
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
     latest().open();
 
     latest().deliver(DEAL_EVENT);
     await new Promise((resolve) => setTimeout(resolve, 300));
 
-    expect(todayCalls(api)).toHaveLength(0);
+    expect(rowsCalls(api)).toHaveLength(0);
   });
 });
