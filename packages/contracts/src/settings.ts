@@ -8,6 +8,7 @@ import {
   parseCountrySuppliers,
   parseDirectionNames,
   parseMealWords,
+  parseSupplierPages,
 } from './setting-lines.js';
 
 /*
@@ -762,6 +763,17 @@ export const SETTINGS = {
    * «Алания» → «Аланья»): a pair a line, «как у поставщика = как клиенту»; names of suppliers that
    * lead to one name are one direction. Empty — the names of the suppliers.
    */
+  /**
+   * The pages of the suppliers' own search in the agency's account (stage 10, part 58 — the owner,
+   * 2026-12-07: «перейти к поставщику… страницу поиска с уже нашими данными всеми»): a line
+   * «код поставщика = адрес»; the button of the window of a tour opens it with the variant filled in.
+   */
+  'search.supplierSearchPages': oneTextSetting(
+    'search',
+    'pages',
+    'kompas = https://online.kz.kompastour.com/search_tour\ncrystalbay = https://booking.crystalbay.com/search_tour',
+    { min: 0, max: 1_000, check: (text) => parseSupplierPages(text).errors },
+  ),
   'search.directionNames': oneTextSetting('search', 'names', '', {
     min: 0,
     max: 3_000,

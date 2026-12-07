@@ -193,3 +193,45 @@ export function parseCountrySuppliers(text: string): {
   if (rules.length > COUNTRY_SUPPLIERS_MAX) errors.push(`Не больше ${COUNTRY_SUPPLIERS_MAX} стран`);
   return { rules, errors };
 }
+
+/** A page of a supplier's own search: the code of the supplier and the address of the page. */
+export interface SupplierSearchPage {
+  readonly code: string;
+  readonly url: string;
+}
+
+/**
+ * The pages of the suppliers' own search of `search.supplierSearchPages` (stage 10, part 58): a line
+ * «код поставщика = адрес страницы поиска», the address `https://`; and what is wrong in it.
+ */
+export function parseSupplierPages(text: string): {
+  pages: SupplierSearchPage[];
+  errors: string[];
+} {
+  const pages: SupplierSearchPage[] = [];
+  const errors: string[] = [];
+  for (const { line, at } of textLines(text)) {
+    const fail = (why: string) => errors.push(`Строка ${at}: ${why}`);
+    const sign = line.indexOf('=');
+    if (sign < 0) {
+      fail('нет знака «=» — пишите «код = адрес», например «kompas = https://…/search_tour»');
+      continue;
+    }
+    const code = line.slice(0, sign).trim().toLowerCase();
+    const url = line.slice(sign + 1).trim();
+    if (!/^[a-z0-9_-]{1,50}$/u.test(code)) {
+      fail('код поставщика — латиницей, как в разделе «Поставщики», например kompas');
+      continue;
+    }
+    if (!URL.canParse(url) || new URL(url).protocol !== 'https:') {
+      fail('адрес страницы должен начинаться с https://');
+      continue;
+    }
+    if (pages.some((page) => page.code === code)) {
+      fail(`поставщик ${code} уже назван выше`);
+      continue;
+    }
+    pages.push({ code, url });
+  }
+  return { pages, errors };
+}

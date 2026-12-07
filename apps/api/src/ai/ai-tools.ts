@@ -852,7 +852,7 @@ const ISLAND_MARK = /^(?:о\.\s*|о-в\s+|остров\s+)/iu;
  * «Хайнань»), and a place the model passed (all but the first of `places`) that names some of the
  * resorts of a list of several, not all, heads it not.
  */
-function listPlace(
+export function listPlace(
   places: readonly (string | null)[],
   query: { country: string; resorts: readonly string[] },
   offers: readonly { resortName: string }[],
@@ -2229,7 +2229,7 @@ const listOutput = (shown: ShownList): Record<string, unknown> => ({
  * 32a): the flights of the group of each offer, by its id, and what its tour includes
  * (includesWords), by its id — only of the offers it is known of.
  */
-function offerFacts(facts: ListFacts): {
+export function offerFacts(facts: ListFacts): {
   flightsOf: Map<string, ListFlights>;
   includes: Record<string, string[]>;
   charges: Record<string, OfferCharges>;
@@ -2289,7 +2289,7 @@ function airlineNameOf(tour: string | null | undefined): string | null {
  * the flights read first; of a scheduled flight whose tour names one — its tour's, as before (its
  * flights may be the supplier's stand-ins, part 32).
  */
-function listAirlines(
+export function listAirlines(
   listed: readonly ShownOffer[],
   flightsOf: ReadonlyMap<string, ListFlights>,
   chosen: (offer: ShownOffer) => string | undefined = () => undefined,
