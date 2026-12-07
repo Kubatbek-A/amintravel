@@ -38,7 +38,17 @@ const CARD = {
   notes: [
     { id: ID, dealId: null, manager: { id: ID, name: 'Анна' }, text: 'Заметка', createdAt: AT },
   ],
-  conversations: [{ id: ID, channel: 'whatsapp', status: 'open', mode: 'ai', lastMessageAt: AT }],
+  conversations: [
+    {
+      id: ID,
+      channel: 'whatsapp',
+      status: 'open',
+      mode: 'ai',
+      lastMessageAt: AT,
+      // Stage 10, part 54.
+      whatsappNumber: { id: 1, name: 'Основной' },
+    },
+  ],
   deals: [
     {
       id: ID,
