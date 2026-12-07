@@ -35,7 +35,7 @@ const STORED: Partial<Record<SettingKey, Partial<SettingView>>> = {
   },
   'search.cacheMinutes': { storedValueIgnored: true, updatedAt: CHANGED_AT },
   'business.kgsRates': {
-    value: { USD: 87.45, KZT: 0.1727 },
+    value: { USD: 87.45, EUR: 101.2 },
     overridden: true,
     updatedAt: CHANGED_AT,
     updatedBy: 'Анна',
@@ -63,7 +63,7 @@ const FIRST_PAGE = {
       id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e02',
       key: 'business.kgsRates',
       oldValue: { USD: 86 },
-      newValue: { USD: 87.45, KZT: 0.1727 },
+      newValue: { USD: 87.45, EUR: 101.2 },
       managerName: null,
       createdAt: EARLIER,
     },
@@ -84,11 +84,36 @@ const SECOND_PAGE = {
   nextBefore: null,
 };
 
+/** The block «Курс сома» (stage 10, part 59): dollars of Kompas, euros refused. */
+const KGS_RATES = {
+  fromKompas: true,
+  stale: false,
+  currencies: [
+    {
+      currency: 'USD',
+      rate: 87.5,
+      source: 'kompas',
+      fetchedAt: CHANGED_AT,
+      derived: false,
+      refused: null,
+    },
+    {
+      currency: 'EUR',
+      rate: 100,
+      source: 'kompas',
+      fetchedAt: EARLIER,
+      derived: true,
+      refused: { rate: 112, kept: 100, at: CHANGED_AT },
+    },
+  ],
+};
+
 function signedInAdmin(): FetchMock {
   const api = mockFetch();
   api.on('GET', '/auth/me', { status: 200, body: MANAGER });
   api.on('GET', '/settings', { status: 200, body: LIST });
   api.on('GET', '/settings/history', { status: 200, body: { entries: [], nextBefore: null } });
+  api.on('GET', '/kgs-rates', { status: 200, body: KGS_RATES });
   return api;
 }
 
@@ -131,7 +156,7 @@ describe('the «Настройки» section', () => {
       'Журнал изменений',
     ]);
     const rates = await waitFor(() => settingRow('Бизнес', 'Курс сома'));
-    expect(within(rates).getByText('USD 87,45 · KZT 0,1727')).toBeInTheDocument();
+    expect(within(rates).getByText('USD 87,45 · EUR 101,2')).toBeInTheDocument();
     expect(within(rates).getByTitle('По умолчанию: не задан')).toBeInTheDocument();
 
     await user.selectOptions(groups, 'search');
@@ -246,12 +271,12 @@ describe('the «Настройки» section', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Курс сома' });
     const field = (currency: string) => within(dialog).getByRole('textbox', { name: currency });
     expect(field('USD')).toHaveValue('87,45');
-    expect(field('EUR')).toHaveValue('');
-    expect(field('RUB')).toHaveValue('');
-    expect(field('KZT')).toHaveValue('0,1727');
-    await user.type(field('EUR'), '101,2');
-    await user.clear(field('KZT'));
-    await user.type(field('KZT'), '0,17271');
+    expect(field('EUR')).toHaveValue('101,2');
+    // Stage 10, part 59: som, dollars and euros only.
+    expect(within(dialog).queryByRole('textbox', { name: 'RUB' })).toBeNull();
+    expect(within(dialog).queryByRole('textbox', { name: 'KZT' })).toBeNull();
+    await user.clear(field('EUR'));
+    await user.type(field('EUR'), '101,27271');
     await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
 
     expect(
@@ -259,15 +284,15 @@ describe('the «Настройки» section', () => {
     ).toBeInTheDocument();
     expect(requests(api, 'PUT /api/settings/business.kgsRates')).toHaveLength(0);
 
-    await user.clear(field('KZT'));
-    await user.type(field('KZT'), '0,1727');
+    await user.clear(field('EUR'));
+    await user.type(field('EUR'), '95,8');
     await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
 
     await waitFor(() => {
       expect(requests(api, 'PUT /api/settings/business.kgsRates')).toHaveLength(1);
     });
     expect(requests(api, 'PUT /api/settings/business.kgsRates')[0]?.body).toEqual({
-      value: { USD: 87.45, EUR: 101.2, KZT: 0.1727 },
+      value: { USD: 87.45, EUR: 95.8 },
     });
   });
 
@@ -377,7 +402,7 @@ describe('the «Настройки» section', () => {
     const rows = within(table).getAllByRole('row').slice(1);
     expect(rows.map((row) => row.textContent)).toEqual([
       `${formatDateTime(CHANGED_AT)}Время на запрос к поставщикупо умолчанию20 сАнна`,
-      `${formatDateTime(EARLIER)}Курс сомаUSD 86USD 87,45 · KZT 0,1727—`,
+      `${formatDateTime(EARLIER)}Курс сомаUSD 86USD 87,45 · EUR 101,2—`,
     ]);
 
     await user.click(screen.getByRole('button', { name: 'Показать ещё' }));
@@ -408,5 +433,46 @@ describe('the «Настройки» section', () => {
     await user.click(screen.getByRole('button', { name: 'Повторить' }));
 
     expect(await screen.findByRole('table', { name: 'Поиск' })).toBeInTheDocument();
+  });
+});
+
+describe('the block «Курс сома» (stage 10, part 59)', () => {
+  it('shows the rates of Kompas with their dates, a refused value with both numbers, and refreshes them', async () => {
+    const api = signedInAdmin();
+    api.on('POST', '/kgs-rates/refresh', {
+      status: 200,
+      body: { outcome: 'unchanged', status: KGS_RATES },
+    });
+    const { user } = renderApp('/settings/business');
+
+    const block = await screen.findByRole('region', { name: 'Курс сома' });
+    expect(
+      await within(block).findByText(`Компас, ${formatDateTime(CHANGED_AT)}`),
+    ).toBeInTheDocument();
+    expect(
+      within(block).getByText(
+        `Компас, ${formatDateTime(EARLIER)}, расчётный (через другую валюту Компаса)`,
+      ),
+    ).toBeInTheDocument();
+    expect(within(block).getByRole('alert')).toHaveTextContent(
+      'Новый курс EUR от Компаса 112 не принят',
+    );
+    expect(within(block).getByRole('alert')).toHaveTextContent('от действующего 100');
+
+    await user.click(within(block).getByRole('button', { name: 'Обновить сейчас' }));
+
+    expect(await within(block).findByRole('status')).toHaveTextContent('Курс Компаса тот же.');
+    expect(requests(api, 'POST /api/kgs-rates/refresh')).toHaveLength(1);
+  });
+
+  it('says the rates are set by hand and offers no refresh while the switch is off', async () => {
+    const api = signedInAdmin();
+    api.on('GET', '/kgs-rates', { status: 200, body: { ...KGS_RATES, fromKompas: false } });
+    renderApp('/settings/business');
+
+    const block = await screen.findByRole('region', { name: 'Курс сома' });
+    expect(await within(block).findByText(/Курс вводится вручную/)).toBeInTheDocument();
+    expect(within(block).queryByRole('button', { name: 'Обновить сейчас' })).toBeNull();
+    expect(within(block).queryByRole('alert')).toBeNull();
   });
 });

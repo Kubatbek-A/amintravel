@@ -1,4 +1,8 @@
 import {
+  type KgsRatesRefreshResponse,
+  KgsRatesRefreshResponseSchema,
+  type KgsRatesResponse,
+  KgsRatesResponseSchema,
   type SettingChangeResponse,
   SettingChangeResponseSchema,
   type SettingKey,
@@ -36,4 +40,17 @@ export function listSettingsHistory(
 ): Promise<SettingsHistoryResponse> {
   const query = before === undefined ? '' : `?before=${encodeURIComponent(before)}`;
   return apiRequest(`/settings/history${query}`, { schema: SettingsHistoryResponseSchema, signal });
+}
+
+/** The block «Курс сома» (stage 10, part 59): the rates in force, where from and when. */
+export function getKgsRates(signal?: AbortSignal): Promise<KgsRatesResponse> {
+  return apiRequest('/kgs-rates', { schema: KgsRatesResponseSchema, signal });
+}
+
+/** «Обновить сейчас»: the rates of Kompas read at once. */
+export function refreshKgsRates(): Promise<KgsRatesRefreshResponse> {
+  return apiRequest('/kgs-rates/refresh', {
+    method: 'POST',
+    schema: KgsRatesRefreshResponseSchema,
+  });
 }
