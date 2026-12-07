@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { loadConfig } from '../src/config/config.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
 import {
+  priorityHotelPhotos,
   priorityHotels,
   searches,
   supplierCountries,
@@ -207,6 +208,58 @@ describe('the agency hotels of a search', () => {
       ).toBe('турфирма советует в последнюю очередь; премиум; устаревший');
     } finally {
       await db.delete(supplierHotels).where(eq(supplierHotels.externalId, '9911'));
+    }
+  });
+
+  it('gives the agency’s own photos of the hotel of an offer in their order: the panel’s addresses, or our domain’s for the channels (stage 10, part 61)', async () => {
+    const search = searchIds[0]!;
+    const [lago] = await db
+      .select({ id: priorityHotels.id })
+      .from(priorityHotels)
+      .where(eq(priorityHotels.name, 'LAGO HOTEL'));
+    const photos = await db
+      .insert(priorityHotelPhotos)
+      .values(
+        [2, 0, 1].map((position) => ({
+          hotelId: lago!.id,
+          kind: 'hotel' as const,
+          caption: position === 0 ? 'Фасад' : null,
+          position,
+          storageKey: `hotels/${lago!.id}/test-${position}`,
+          size: 10,
+        })),
+      )
+      .returning();
+    const byPosition = [...photos].sort((one, other) => one.position - other.position);
+    try {
+      const offer = { searchId: search, hotelName: 'Lago Hotel 5*' };
+      expect(await service.ownPhotos(offer, { channel: false, max: 2 })).toEqual(
+        byPosition.slice(0, 2).map((photo) => ({
+          url: `/api/hotel-photos/${photo.id}`,
+          caption: photo.caption,
+          kind: 'hotel',
+        })),
+      );
+      // The channels fetch them at our domain; without one, none goes.
+      expect(await service.ownPhotos(offer, { channel: true, max: 3 })).toEqual([]);
+      const withDomain = new PriorityHotels(db, { DOMAIN: 'admin.example.com' });
+      expect(
+        (await withDomain.ownPhotos(offer, { channel: true, max: 3 })).map((photo) => photo.url),
+      ).toEqual(
+        byPosition.map((photo) => `https://admin.example.com/api/hotel-photos/${photo.id}`),
+      );
+      // A row switched off keeps its photos; another hotel has none.
+      await db.update(priorityHotels).set({ active: false }).where(eq(priorityHotels.id, lago!.id));
+      expect(await service.ownPhotos(offer, { channel: false, max: 3 })).toHaveLength(3);
+      expect(
+        await service.ownPhotos(
+          { searchId: search, hotelName: 'Other Hotel' },
+          { channel: false, max: 3 },
+        ),
+      ).toEqual([]);
+    } finally {
+      await db.update(priorityHotels).set({ active: true }).where(eq(priorityHotels.id, lago!.id));
+      await db.delete(priorityHotelPhotos).where(eq(priorityHotelPhotos.hotelId, lago!.id));
     }
   });
 

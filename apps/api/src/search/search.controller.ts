@@ -2,6 +2,7 @@ import {
   type BookingLinkChange,
   BookingLinkChangeSchema,
   HotelErrorCode,
+  OFFER_HOTEL_PHOTOS_MAX,
   type OfferContentsResponse,
   type OfferDetails,
   type OfferHotelLinks,
@@ -48,8 +49,9 @@ import { RequestValidationException } from '../http/request-validation.exception
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { HOTEL_DETAILS_CARD_WAIT_MS, HotelDetails } from './hotel-details.js';
 import { HotelFinder } from './hotel-finder.js';
+import { PriorityHotels } from '../priority-hotels/priority-hotels.js';
 import { OFFER_CONTENTS_CARD_WAIT_MS, OfferContents } from './offer-contents.js';
-import { toOfferDetails, toOfferHotel } from './offer-details.js';
+import { toOfferDetails, toOfferHotel, withOwnPhotos } from './offer-details.js';
 import { OfferRecheck } from './offer-recheck.service.js';
 import { SearchPanel } from './search-panel.js';
 import { SearchProgress } from './search-progress.js';
@@ -120,6 +122,8 @@ export class SearchController {
     private readonly rechecks: OfferRecheck,
     private readonly store: SearchStore,
     private readonly hotels: HotelDetails,
+    // The agency's own photos of its hotels, first in the card (stage 10, part 61).
+    private readonly priority: PriorityHotels,
     private readonly links: HotelLinks,
     private readonly contents: OfferContents,
     private readonly panel: SearchPanel,
@@ -255,7 +259,8 @@ export class SearchController {
    * The description and the photos of the hotel of an offer (stage 5, part 6): from the table, or
    * the page of the hotel at Kompas queued for the worker (stage 6, part 5c), or asked of the
    * supplier when its descriptions are switched on, waiting 12 s at most. With the links of the
-   * hotel (stage 6, part 5c): the search of a missing one at Booking.com is queued.
+   * hotel (stage 6, part 5c): the search of a missing one at Booking.com is queued. The agency's
+   * own photos of the hotel first, then the supplier's (stage 10, part 61), then the links.
    */
   @Get('offers/:id/hotel')
   async offerHotel(
@@ -263,15 +268,16 @@ export class SearchController {
   ): Promise<OfferHotelResponse> {
     const offer = await this.store.findOffer(id);
     if (!offer) throw notFound('Offer not found', SearchErrorCode.offerNotFound);
-    const [info, links] = await Promise.all([
+    const [info, links, own] = await Promise.all([
       this.hotels.forOffer(
         { supplierId: offer.supplierId, hotelExternalId: offer.hotelExternalId },
         HOTEL_DETAILS_CARD_WAIT_MS,
         'queue',
       ),
       this.links.linksOf(offer),
+      this.priority.ownPhotos(offer, { channel: false, max: OFFER_HOTEL_PHOTOS_MAX }),
     ]);
-    return toOfferHotel(info, links);
+    return withOwnPhotos(toOfferHotel(info, links), own);
   }
 
   /**

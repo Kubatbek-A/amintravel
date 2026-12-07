@@ -1,9 +1,22 @@
-import type { PriorityHotelMark, SearchQuery } from '@amin/contracts';
-import { Injectable } from '@nestjs/common';
+import {
+  type HotelPhotoKind,
+  hotelPhotoPath,
+  type PriorityHotelMark,
+  type SearchQuery,
+} from '@amin/contracts';
+import { Injectable, Optional } from '@nestjs/common';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import type { AppConfig } from '../config/config.js';
+import { InjectConfig } from '../config/config.module.js';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
-import { priorityHotels, searches, supplierCountries, supplierHotels } from '../db/schema.js';
+import {
+  priorityHotelPhotos,
+  priorityHotels,
+  searches,
+  supplierCountries,
+  supplierHotels,
+} from '../db/schema.js';
 import { looseName } from '../search/search-catalog.js';
 import { agencyNote, markOf, PriorityMatcher, type PriorityRow } from './priority-match.js';
 
@@ -94,12 +107,24 @@ export function countryNames(
  * country, resort, name); and the note of the hotel of an offer. Read anew every time: a few
  * hundred rows.
  */
+/** The offer of a list as the agency's list is asked of it. */
+export interface OfferOfList {
+  searchId: string;
+  hotelName: string;
+  supplierId?: string;
+  hotelExternalId?: string;
+}
+
 @Injectable()
 export class PriorityHotels {
-  constructor(@InjectDb() private readonly db: Db) {}
+  constructor(
+    @InjectDb() private readonly db: Db,
+    // The domain the channels fetch the agency's photos at (stage 10, part 61); none — the tests.
+    @Optional() @InjectConfig() private readonly config?: Pick<AppConfig, 'DOMAIN'>,
+  ) {}
 
-  /** The switched-on rows of a country, by its names in the catalogs. */
-  async rowsOf(country: string): Promise<PriorityRow[]> {
+  /** The switched-on rows of a country (`all` — every row), by its names in the catalogs. */
+  async rowsOf(country: string, all = false): Promise<PriorityRow[]> {
     const [catalog, rows] = await Promise.all([
       this.db
         .select({ name: supplierCountries.name, latinName: supplierCountries.latinName })
@@ -108,7 +133,7 @@ export class PriorityHotels {
       this.db
         .select(ROW)
         .from(priorityHotels)
-        .where(eq(priorityHotels.active, true))
+        .where(all ? undefined : eq(priorityHotels.active, true))
         .orderBy(
           asc(priorityHotels.country),
           sql`${priorityHotels.resort} nulls first`,
@@ -156,20 +181,57 @@ export class PriorityHotels {
    * What the agency says of the hotel of an offer (`get_offer_details`); null — nothing. By the name
    * of the offer and, given the supplier and the hotel's id, the Latin name of the catalog's row.
    */
-  async noteFor(offer: {
-    searchId: string;
-    hotelName: string;
-    supplierId?: string;
-    hotelExternalId?: string;
-  }): Promise<string | null> {
+  async noteFor(offer: OfferOfList): Promise<string | null> {
+    const row = await this.#rowFor(offer);
+    return row === undefined ? null : agencyNote(row);
+  }
+
+  /**
+   * The agency's own photos of the hotel of an offer (stage 10, part 61; task 12, item 3), in their
+   * order: the row of the list it matches (as noteFor) — a switched-off row too, the photos are the
+   * hotel's —, `max` at most. `channel` — the addresses the channels fetch (`https://<DOMAIN>/…`;
+   * none without the domain: the customer would get nothing); else the panel's own (hotelPhotoPath).
+   */
+  async ownPhotos(
+    offer: OfferOfList,
+    options: { channel: boolean; max: number },
+  ): Promise<{ url: string; caption: string | null; kind: HotelPhotoKind }[]> {
+    const domain = this.config?.DOMAIN;
+    if (options.channel && (domain === undefined || domain === 'localhost')) return [];
+    const row = await this.#rowFor(offer, true);
+    if (row === undefined) return [];
+    const photos = await this.db
+      .select({
+        id: priorityHotelPhotos.id,
+        caption: priorityHotelPhotos.caption,
+        kind: priorityHotelPhotos.kind,
+      })
+      .from(priorityHotelPhotos)
+      .where(eq(priorityHotelPhotos.hotelId, row.id))
+      .orderBy(asc(priorityHotelPhotos.position), asc(priorityHotelPhotos.id))
+      .limit(options.max);
+    return photos.map((photo) => ({
+      url: options.channel
+        ? `https://${domain}${hotelPhotoPath(photo.id)}`
+        : hotelPhotoPath(photo.id),
+      caption: photo.caption,
+      kind: photo.kind,
+    }));
+  }
+
+  /**
+   * The row of the list of the hotel of an offer, the surest match of its names (marksFor); none.
+   * `all` — the switched-off rows too (the photos of a hotel, stage 10, part 61).
+   */
+  async #rowFor(offer: OfferOfList, all = false): Promise<PriorityRow | undefined> {
     const [search] = await this.db
       .select({ query: searches.query })
       .from(searches)
       .where(eq(searches.id, offer.searchId))
       .limit(1);
-    if (search === undefined) return null;
+    if (search === undefined) return undefined;
     const query: SearchQuery = search.query;
-    const names = [{ key: 'offer', name: offer.hotelName }];
+    const names = [offer.hotelName];
     if (offer.supplierId !== undefined && offer.hotelExternalId !== undefined) {
       const [hotel] = await this.db
         .select({ latinName: supplierHotels.latinName })
@@ -181,10 +243,17 @@ export class PriorityHotels {
           ),
         )
         .limit(1);
-      if (hotel?.latinName != null) names.push({ key: 'offer', name: hotel.latinName });
+      if (hotel?.latinName != null) names.push(hotel.latinName);
     }
-    const marks = await this.marksFor(query.country, names);
-    return marks.get('offer')?.note ?? null;
+    const rows = await this.rowsOf(query.country, all);
+    if (rows.length === 0) return undefined;
+    const matcher = new PriorityMatcher(rows);
+    return names
+      .flatMap((name) => {
+        const found = matcher.find(name);
+        return found === undefined ? [] : [found];
+      })
+      .sort((one, other) => one.tier - other.tier)[0]?.row;
   }
 
   /**

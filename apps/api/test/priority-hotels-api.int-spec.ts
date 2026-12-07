@@ -88,13 +88,15 @@ describe('the agency hotels of the «AI» section', () => {
   };
   const names = (hotels: readonly PriorityHotel[]) => hotels.map((hotel) => hotel.name);
 
-  it('is for administrators only', async () => {
+  it('is changed by administrators only, read by the managers too (stage 10, part 61: the photos)', async () => {
     const manager = await signIn(app, { role: 'manager' });
     const [first] = (await list()).hotels;
+    for (const url of ['/priority-hotels', `/priority-hotels/${first!.id}`]) {
+      expect((await call('GET', url, { as: manager })).statusCode).toBe(200);
+      expect((await call('GET', url, { as: null })).statusCode).toBe(401);
+    }
 
     for (const [method, url, body] of [
-      ['GET', '/priority-hotels', undefined],
-      ['GET', `/priority-hotels/${first!.id}`, undefined],
       ['POST', '/priority-hotels', NEW_HOTEL],
       ['PUT', `/priority-hotels/${first!.id}`, NEW_HOTEL],
       ['DELETE', `/priority-hotels/${first!.id}`, undefined],

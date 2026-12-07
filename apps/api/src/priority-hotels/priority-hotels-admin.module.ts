@@ -1,14 +1,20 @@
 import { Module } from '@nestjs/common';
+import { fileStorageProvider } from '../files/file-storage.provider.js';
+import { SearchCoreModule } from '../search/search-core.module.js';
+import { HotelPhotosStore } from './hotel-photos-store.js';
+import { HotelPhotosController } from './hotel-photos.controller.js';
 import { PriorityHotelsStore } from './priority-hotels-store.js';
 import { PriorityHotelsController } from './priority-hotels.controller.js';
 
 /**
- * The agency's list of hotels of the «AI» section (stage 10, part 1), in the web role only. The
- * search and the AI read the list through PriorityHotels (SearchCoreModule). The database comes
- * from its global module.
+ * The agency's list of hotels of the «AI» section (stage 10, part 1), in the web role only, and the
+ * agency's own photos of its hotels (stage 10, part 61: HotelPhotosStore, the files of the volume
+ * of the files of messages). The search and the AI read the list through PriorityHotels
+ * (SearchCoreModule). The database comes from its global module.
  */
 @Module({
-  controllers: [PriorityHotelsController],
-  providers: [PriorityHotelsStore],
+  imports: [SearchCoreModule],
+  controllers: [PriorityHotelsController, HotelPhotosController],
+  providers: [PriorityHotelsStore, HotelPhotosStore, fileStorageProvider],
 })
 export class PriorityHotelsAdminModule {}
