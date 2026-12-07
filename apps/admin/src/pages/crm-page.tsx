@@ -130,7 +130,16 @@ export function CrmPage() {
       if (next.view === 'closed') tab = 'closed';
       else if (tab === 'closed') tab = 'open';
     }
-    writeAddress({ ...current, ...next, tab, view: viewOfTab(tab) });
+    // A saved filter is a whole new set of filters: the search and the lead status go with the
+    // rest (every other change carries them over in `next`).
+    writeAddress({
+      ...current,
+      ...next,
+      q: 'q' in next ? next.q : undefined,
+      leadStatus: 'leadStatus' in next ? next.leadStatus : undefined,
+      tab,
+      view: viewOfTab(tab),
+    });
   };
   const chooseTab = (tab: CrmTab) => {
     const current = crmAddressOf(latest.current);
