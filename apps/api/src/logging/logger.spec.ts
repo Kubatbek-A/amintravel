@@ -218,7 +218,7 @@ describe('serializeError', () => {
   it('replaces a Drizzle query error, whose message repeats the SQL parameters, by its cause', () => {
     const pgError = Object.assign(new Error('duplicate key value violates unique constraint'), {
       code: '23505',
-      constraint: 'managers_email_lower_key',
+      constraint: 'managers_username_key',
     });
     const error = new DrizzleQueryError('insert into managers ...', ['param-secret'], pgError);
 

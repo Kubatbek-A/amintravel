@@ -80,7 +80,7 @@ export async function underAdminAccessLock<T>(
 }
 
 export interface NewAccountInput {
-  email: string;
+  username: string;
   name: string;
   role: ManagerRole;
 }
@@ -91,7 +91,7 @@ export interface NewAccountInput {
  * nobody changes their own role or switches themselves off — together these keep at least one
  * active administrator at all times. A switched-off account or a reset password ends every session
  * of that manager at once. Each outcome and each refusal is logged with the ids of the
- * administrator and the account — never the email or a password.
+ * administrator and the account — never the username or a password.
  */
 @Injectable()
 export class ManagerAccountsService {
@@ -124,7 +124,8 @@ export class ManagerAccountsService {
   }
 
   /**
-   * Renames, changes the role, switches on or off. Switching off or on ends every session of the
+   * Renames (the name or the username: a new username is for the next sign-in, the sessions go
+   * on), changes the role, switches on or off. Switching off or on ends every session of the
    * account in the same transaction (a sign-in that raced the switch-off must not come back with
    * the account); a new role applies from the manager's next request.
    */

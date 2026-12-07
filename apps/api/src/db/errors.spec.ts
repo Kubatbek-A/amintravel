@@ -13,13 +13,13 @@ const uniqueViolation = (constraint: string): pg.DatabaseError =>
 
 describe('findPgError', () => {
   it('returns the PostgreSQL error itself', () => {
-    const error = uniqueViolation('managers_email_lower_key');
+    const error = uniqueViolation('managers_username_key');
 
     expect(findPgError(error)).toBe(error);
   });
 
   it('finds the PostgreSQL error behind the wrappers a query library adds', () => {
-    const pgError = uniqueViolation('managers_email_lower_key');
+    const pgError = uniqueViolation('managers_username_key');
     const wrapped = new Error('Failed query', { cause: new Error('retry', { cause: pgError }) });
 
     expect(findPgError(wrapped)).toBe(pgError);
@@ -35,14 +35,14 @@ describe('findPgError', () => {
 
 describe('isUniqueViolation', () => {
   it('is true for a unique violation, of any constraint or of the named one', () => {
-    const error = new Error('Failed query', { cause: uniqueViolation('managers_email_lower_key') });
+    const error = new Error('Failed query', { cause: uniqueViolation('managers_username_key') });
 
     expect(isUniqueViolation(error)).toBe(true);
-    expect(isUniqueViolation(error, 'managers_email_lower_key')).toBe(true);
+    expect(isUniqueViolation(error, 'managers_username_key')).toBe(true);
   });
 
   it('is false for a unique violation of another constraint', () => {
-    expect(isUniqueViolation(uniqueViolation('other_key'), 'managers_email_lower_key')).toBe(false);
+    expect(isUniqueViolation(uniqueViolation('other_key'), 'managers_username_key')).toBe(false);
   });
 
   it('is false for other PostgreSQL errors and for non-database errors', () => {

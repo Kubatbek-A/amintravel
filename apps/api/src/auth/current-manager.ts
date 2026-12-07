@@ -5,7 +5,7 @@ import type { Manager } from '../db/schema.js';
 export function toCurrentManager(manager: Manager): CurrentManager {
   return {
     id: manager.id,
-    email: manager.email,
+    username: manager.username,
     name: manager.name,
     role: manager.role,
     mustChangePassword: manager.mustChangePassword,

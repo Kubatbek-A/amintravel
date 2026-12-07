@@ -7,8 +7,8 @@ import { loginAttempts } from '../db/schema.js';
 
 /** Failed logins are counted over this window. */
 export const LOGIN_WINDOW_MS = 15 * 60 * 1000;
-/** Failures for one email within the window that lock that email — guessing one account. */
-export const MAX_FAILURES_PER_EMAIL = 5;
+/** Failures for one username within the window that lock that username — guessing one account. */
+export const MAX_FAILURES_PER_USERNAME = 5;
 /** Failures from one address within the window that lock that address — guessing many accounts. */
 export const MAX_FAILURES_PER_IP = 20;
 
@@ -20,7 +20,7 @@ export type Reservation = { locked: true } | { locked: false; attemptId: string 
  *
  * An attempt is reserved before the password is checked and recorded as a failure until it is
  * marked a success. The check and the reservation happen in one transaction under advisory
- * locks on the email and on the address, so concurrent attempts queue for a few milliseconds
+ * locks on the username and on the address, so concurrent attempts queue for a few milliseconds
  * and the sixth one sees the five before it — a burst cannot slip past the limit.
  */
 @Injectable()
@@ -31,22 +31,22 @@ export class LoginAttemptsService {
   ) {}
 
   /**
-   * Counts the failures of the window and, unless the email or the address has reached its
+   * Counts the failures of the window and, unless the username or the address has reached its
    * limit, records this attempt as one more failure. A locked attempt records nothing: the lock
    * does not feed itself.
    */
-  async reserve(email: string, ip: string, now = new Date()): Promise<Reservation> {
-    const lowered = email.toLowerCase();
+  async reserve(username: string, ip: string, now = new Date()): Promise<Reservation> {
+    const lowered = username.toLowerCase();
     return withTransaction(this.pool, async (tx) => {
-      // Always email first, then address: two transactions can never wait for each other.
+      // Always username first, then address: two transactions can never wait for each other.
       await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtextextended(${`login:email:${lowered}`}, 0))`,
+        sql`SELECT pg_advisory_xact_lock(hashtextextended(${`login:username:${lowered}`}, 0))`,
       );
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`login:ip:${ip}`}, 0))`);
       if (await this.isLocked(tx, lowered, ip, now)) return { locked: true };
       const [row] = await tx
         .insert(loginAttempts)
-        .values({ email: lowered, ip, succeeded: false, createdAt: now })
+        .values({ username: lowered, ip, succeeded: false, createdAt: now })
         .returning({ id: loginAttempts.id });
       return { locked: false, attemptId: row!.id };
     });
@@ -60,17 +60,17 @@ export class LoginAttemptsService {
       .where(eq(loginAttempts.id, attemptId));
   }
 
-  /** True when the email (lower-cased) or the address has reached its limit of failures within the window. */
+  /** True when the username (lower-cased) or the address has reached its limit of failures within the window. */
   private async isLocked(
     executor: Db | Tx,
-    email: string,
+    username: string,
     ip: string,
     now: Date,
   ): Promise<boolean> {
     const since = new Date(now.getTime() - LOGIN_WINDOW_MS);
     const [counts] = await executor
       .select({
-        byEmail: sql<number>`count(*) filter (where ${loginAttempts.email} = ${email})`.mapWith(
+        byUsername: sql<number>`count(*) filter (where ${loginAttempts.username} = ${username})`.mapWith(
           Number,
         ),
         byIp: sql<number>`count(*) filter (where ${loginAttempts.ip} = ${ip})`.mapWith(Number),
@@ -80,9 +80,9 @@ export class LoginAttemptsService {
         and(
           eq(loginAttempts.succeeded, false),
           gt(loginAttempts.createdAt, since),
-          or(eq(loginAttempts.email, email), eq(loginAttempts.ip, ip)),
+          or(eq(loginAttempts.username, username), eq(loginAttempts.ip, ip)),
         ),
       );
-    return counts!.byEmail >= MAX_FAILURES_PER_EMAIL || counts!.byIp >= MAX_FAILURES_PER_IP;
+    return counts!.byUsername >= MAX_FAILURES_PER_USERNAME || counts!.byIp >= MAX_FAILURES_PER_IP;
   }
 }
