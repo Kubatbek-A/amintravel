@@ -1,3 +1,4 @@
+import { numberNameOfConversation } from '../channels/whatsapp/whatsapp-accounts.js';
 import {
   DEAL_ALL_STAGES,
   type DealAssigneesResponse,
@@ -169,6 +170,7 @@ const SUMMARY = {
   erasedAt: customers.erasedAt,
   conversationId: deals.conversationId,
   channel: conversations.channel,
+  numberName: numberNameOfConversation,
   stage: deals.stage,
   stageSource: deals.stageSource,
   stageChangedAt: deals.stageChangedAt,
@@ -335,6 +337,7 @@ export class DealsReader {
         },
         conversationId: row.conversationId,
         channel: row.channel,
+        numberName: row.numberName,
         stage: row.stage,
         stageSource: row.stageSource,
         stageChangedAt: row.stageChangedAt.toISOString(),

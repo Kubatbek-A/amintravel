@@ -3,6 +3,7 @@ import {
   CONVERSATION_CHANNELS,
   CONVERSATION_MODES,
   CONVERSATION_STATUSES,
+  ConversationNumberSchema,
 } from './conversations.js';
 import { CUSTOMER_NAME_MAX } from './conversations.js';
 import { ErrorLogCursorSchema } from './error-log.js';
@@ -69,6 +70,8 @@ export const CustomerConversationSchema = z.object({
   status: z.enum(CONVERSATION_STATUSES),
   mode: z.enum(CONVERSATION_MODES),
   lastMessageAt: Iso.nullable(),
+  /** The number of WhatsApp of the conversation; null for Instagram (stage 10, part 54). */
+  whatsappNumber: ConversationNumberSchema.nullable(),
 });
 export type CustomerConversation = z.infer<typeof CustomerConversationSchema>;
 

@@ -15,6 +15,8 @@ export interface TodayRow {
   readonly conversationId: string | null;
   readonly customerId: string;
   readonly channel: TodayItem['channel'];
+  /** The name of the number of WhatsApp of the conversation (stage 10, part 54). */
+  readonly numberName?: string | null;
   readonly dealId: string | null;
   readonly stage: TodayItem['stage'];
   readonly assignedManagerId: string | null;

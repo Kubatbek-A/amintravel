@@ -1,3 +1,4 @@
+import { numberNameOfConversation } from '../../channels/whatsapp/whatsapp-accounts.js';
 import { and, asc, desc, eq, isNull, type SQL, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { conversations, customers, DEAL_IS_OPEN, deals } from '../../db/schema.js';
@@ -48,6 +49,7 @@ export function conversationRowsQuery(
       conversationId: conversations.id,
       customerId: conversations.customerId,
       channel: conversations.channel,
+      numberName: numberNameOfConversation,
       dealId: deal.id,
       stage: deal.stage,
       assignedManagerId: holder,
@@ -98,6 +100,7 @@ export function dealRowsQuery(
       conversationId: deals.conversationId,
       customerId: deals.customerId,
       channel: conversations.channel,
+      numberName: numberNameOfConversation,
       dealId: deals.id,
       stage: deals.stage,
       assignedManagerId: holder,

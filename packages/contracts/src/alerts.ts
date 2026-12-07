@@ -45,6 +45,11 @@ export const AlertSchema = z.object({
   until: z.iso.datetime({ offset: true }).nullable(),
   /** `restarted`: why; null for other kinds. */
   reason: z.enum(ALERT_RESTART_REASONS).nullable(),
+  /**
+   * WhatsApp: the number of the agency it is about, with its name (stage 10, part 54: «WhatsApp
+   * «Второй» не подключён»); absent for Instagram.
+   */
+  number: z.object({ id: z.int().min(1).max(2), name: z.string() }).optional(),
 });
 export type Alert = z.infer<typeof AlertSchema>;
 

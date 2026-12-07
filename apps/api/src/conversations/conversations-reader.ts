@@ -1,6 +1,7 @@
 import {
   CONVERSATIONS_PAGE_SIZE,
   type ConversationFilter,
+  type ConversationNumbers,
   type ConversationSummary,
   type ConversationsResponse,
   MESSAGES_PAGE_SIZE,
@@ -15,6 +16,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import {
+  type AccountId,
   attachments,
   type Channel,
   conversations,
@@ -22,6 +24,7 @@ import {
   customers,
   managers,
   messages,
+  whatsappAccounts,
 } from '../db/schema.js';
 import { microsOf, olderThan, readTimeCursor, writeTimeCursor } from '../db/time-cursor.js';
 import { AiTurnSchedule, answersOnReturn, SAID } from './ai-turn-schedule.js';
@@ -49,9 +52,24 @@ const iso = (date: Date) => date.toISOString();
 const isoOrNull = (date: Date | null) => date?.toISOString() ?? null;
 
 /** The columns of a conversation the section shows, with its customer and assigned manager. */
+/**
+ * The customer's conversation of WhatsApp on the other number of the agency (stage 10, part 54):
+ * one at most (the unique key of the customer, the channel and the number).
+ */
+const otherOfWhatsApp = (column: SQL) =>
+  sql<string | null>`(select ${column} from ${conversations} o
+    join ${whatsappAccounts} a on a.id = o.account
+    where o.customer_id = ${conversations.customerId} and o.channel = 'whatsapp'
+      and ${conversations.channel} = 'whatsapp' and o.account <> ${conversations.account}
+    limit 1)`;
+
 const SUMMARY = {
   id: conversations.id,
   channel: conversations.channel,
+  account: conversations.account,
+  accountName: whatsappAccounts.name,
+  otherId: otherOfWhatsApp(sql`o.id::text`),
+  otherName: otherOfWhatsApp(sql`a.name`),
   customerId: customers.id,
   customerName: customers.name,
   manualName: customers.manualName,
@@ -82,6 +100,7 @@ function summariesOf(db: Db, where: SQL | undefined, limit: number) {
     .from(conversations)
     .innerJoin(customers, eq(customers.id, conversations.customerId))
     .leftJoin(managers, eq(managers.id, conversations.assignedManagerId))
+    .leftJoin(whatsappAccounts, eq(whatsappAccounts.id, conversations.account))
     .where(where)
     .orderBy(desc(conversations.lastMessageAt), desc(conversations.id))
     .limit(limit);
@@ -125,7 +144,11 @@ export class ConversationsReader {
     filter: ConversationFilter,
     managerId: string,
     before?: string,
-    narrow: { q?: string | undefined; channel?: Channel | undefined } = {},
+    narrow: {
+      q?: string | undefined;
+      channel?: Channel | undefined;
+      account?: AccountId | undefined;
+    } = {},
   ): Promise<ConversationsResponse> {
     const of: Record<ConversationFilter, SQL | undefined> = {
       open: eq(conversations.status, 'open'),
@@ -140,6 +163,10 @@ export class ConversationsReader {
           of[filter],
           isNotNull(conversations.lastMessageAt),
           narrow.channel === undefined ? undefined : eq(conversations.channel, narrow.channel),
+          // One number of WhatsApp (stage 10, part 54).
+          narrow.channel === 'whatsapp' && narrow.account !== undefined
+            ? eq(conversations.account, narrow.account)
+            : undefined,
           narrow.q === undefined ? undefined : customerMatches(narrow.q),
           before === undefined
             ? undefined
@@ -158,6 +185,17 @@ export class ConversationsReader {
           ? writeTimeCursor({ micros: last.cursorMicros, id: last.id })
           : null,
     };
+  }
+
+  /** The numbers of WhatsApp and their names (stage 10, part 54): the filter of the list. */
+  async numbers(): Promise<ConversationNumbers> {
+    const rows = await withoutCustomerData('read the numbers of WhatsApp', () =>
+      this.db
+        .select({ id: whatsappAccounts.id, name: whatsappAccounts.name })
+        .from(whatsappAccounts)
+        .orderBy(asc(whatsappAccounts.id)),
+    );
+    return { numbers: rows };
   }
 
   /** One conversation; undefined when there is none. */
@@ -371,6 +409,12 @@ export class ConversationsReader {
       return {
         id: row.id,
         channel: row.channel,
+        whatsappNumber:
+          row.channel === 'whatsapp'
+            ? { id: row.account, name: row.accountName ?? String(row.account) }
+            : null,
+        otherNumber:
+          row.otherId === null ? null : { conversationId: row.otherId, name: row.otherName ?? '' },
         customer: {
           id: row.customerId,
           name: row.customerName,

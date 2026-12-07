@@ -16,6 +16,7 @@ import {
   ReplyRequestSchema,
   type ReplyResponse,
   type UnreadConversations,
+  type ConversationNumbers,
 } from '@amin/contracts';
 import {
   Body,
@@ -80,7 +81,14 @@ export class ConversationsController {
     return this.reader.list(query.filter, auth.manager.id, query.before, {
       q: query.q,
       channel: query.channel,
+      account: query.account,
     });
+  }
+
+  /** The numbers of WhatsApp with their names (stage 10, part 54): the filter of the list. */
+  @Get('numbers')
+  numbers(): Promise<ConversationNumbers> {
+    return this.reader.numbers();
   }
 
   /** The badge of «Диалоги» in the menu: how many conversations have unread messages (part 6c). */
