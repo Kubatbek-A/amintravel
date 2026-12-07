@@ -144,7 +144,7 @@ const CURSOR_VALUES: Record<DealSort, string> = {
   moved: '\\d{1,18}',
   silent: '\\d{1,18}',
   created: '\\d{1,18}',
-  stage: '\\d{1,2}',
+  stage: '\\d{1,2}|null',
   tripFrom: '-?\\d{1,6}|null',
   amount: '\\d{1,10}(?:\\.\\d{1,2})?|null',
 };
