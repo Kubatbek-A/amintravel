@@ -19,6 +19,8 @@ import {
   DEAL_IS_OPEN,
   dealEvents,
   deals,
+  favouriteSearches,
+  favouriteTours,
   leadEvents,
   leads,
   messages,
@@ -450,6 +452,15 @@ export class CustomerErasure {
     await tx.delete(customerIdentities).where(eq(customerIdentities.customerId, customerId));
     // The history of the customer holds the names, the numbers and the notes (stage 10, part 46).
     await tx.delete(customerChanges).where(eq(customerChanges.customerId, customerId));
+    // The favourites of the managers keep the tour without the link (stage 10, part 63).
+    await tx
+      .update(favouriteTours)
+      .set({ customerId: null })
+      .where(eq(favouriteTours.customerId, customerId));
+    await tx
+      .update(favouriteSearches)
+      .set({ customerId: null })
+      .where(eq(favouriteSearches.customerId, customerId));
     const [done] = await tx
       .update(customers)
       .set({

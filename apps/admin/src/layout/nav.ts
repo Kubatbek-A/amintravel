@@ -7,6 +7,7 @@ import {
   IconBuildingStore,
   IconChartBar,
   IconChecklist,
+  IconHeart,
   IconMessageChatbot,
   IconMessages,
   IconPlugConnected,
@@ -23,6 +24,7 @@ export type NavLabel =
   | 'conversations'
   | 'customers'
   | 'search'
+  | 'favourites'
   | 'aiPrompts'
   | 'aiKnowledge'
   | 'aiHotels'
@@ -76,6 +78,7 @@ export const NAV: readonly NavGroup[] = [
       { to: '/', label: 'customers', icon: IconAddressBook, end: true, badge: 'action' },
       { to: '/conversations', label: 'conversations', icon: IconMessages, badge: 'unread' },
       { to: '/search', label: 'search', icon: IconSearch },
+      { to: '/favourites', label: 'favourites', icon: IconHeart },
     ],
   },
   {

@@ -123,6 +123,9 @@ export function withCard(
   api.on('GET', `/customers/${card.customer.id}`, { status: 200, body: card });
   api.on('GET', '/crm/tags', { status: 200, body: { tags: [] } });
   if (deal !== null) api.on('GET', `/deals/${deal.id}`, { status: 200, body: deal });
+  // The favourites of the customer in «Тур и заявки» (stage 10, part 63): none.
+  api.on('GET', '/favourites/tours', { status: 200, body: { tours: [] } });
+  api.on('GET', '/favourites/searches', { status: 200, body: { searches: [] } });
   withConversation(api, conversation(), [message()]);
 }
 

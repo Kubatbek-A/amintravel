@@ -726,26 +726,33 @@
     {
       "idx": 103,
       "version": "7",
+      "when": 1796138000000,
+      "tag": "0111_favourites",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
       "when": 1796141000000,
       "tag": "0113_manager_usernames",
       "breakpoints": true
     },
     {
-      "idx": 104,
+      "idx": 105,
       "version": "7",
       "when": 1796142000000,
       "tag": "0114_login_attempts_username",
       "breakpoints": true
     },
     {
-      "idx": 105,
+      "idx": 106,
       "version": "7",
       "when": 1796143000000,
       "tag": "0115_customer_manager",
       "breakpoints": true
     },
     {
-      "idx": 106,
+      "idx": 107,
       "version": "7",
       "when": 1796144000000,
       "tag": "0117_priority_hotel_photos",

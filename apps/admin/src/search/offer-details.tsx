@@ -1,4 +1,5 @@
 import {
+  type FavouriteTourContext,
   type FlightLeg,
   type OfferContentsResponse,
   type OfferDetails,
@@ -7,6 +8,7 @@ import {
   type PanelCharges,
   type PanelFlightKind,
   type PanelHotel,
+  type RecheckResponse,
   type SearchQuery,
   SearchErrorCode,
 } from '@amin/contracts';
@@ -59,6 +61,7 @@ import { useTranslation } from 'react-i18next';
 import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import type { ChosenCustomer } from '../deals/new-deal-dialog.js';
+import { FavouriteHeart } from '../favourites/favourite-heart.js';
 import { formatDateTime, formatDay, formatDecimal } from '../format.js';
 import { SEARCH_LOOK } from '../theme.js';
 import { CopyTextButton } from './copy-button.js';
@@ -67,6 +70,7 @@ import { OfferLeadButton } from './offer-lead.js';
 import { AvailabilityBadge, ratingWord } from './offer-marks.js';
 import { PhotoGallery } from './photo-gallery.js';
 import { PickCheckbox } from './picked.js';
+import { useOfferSource } from './offer-source.js';
 import { priceText, recheckText } from './search-text.js';
 import {
   daysText,
@@ -1050,12 +1054,16 @@ function PriceBlock({
   offer,
   charges,
   lead,
+  favourite,
 }: {
   offer: OfferDetails;
   charges?: PanelCharges | null;
   lead?: TourContext['lead'];
+  favourite: FavouriteTourContext;
 }) {
   const { t } = useTranslation();
+  // A saved tour (stage 10, part 63): no «в подборку», no heart; the lead after a recheck only.
+  const saved = useOfferSource().id !== null;
   const recheck = useRecheckOffer();
   const total = useTourPrice(offer, charges);
   const fresh = useFreshPrice(offer, recheck);
@@ -1131,7 +1139,7 @@ function PriceBlock({
           <AvailabilityBadge value={offer.flightBack} label={t('search.window.placesBack')} />
         </Group>
         <Stack gap="xs">
-          {lead !== undefined && (
+          {lead !== undefined && !saved && (
             <OfferLeadButton
               offer={offer}
               customer={lead.customer}
@@ -1140,11 +1148,18 @@ function PriceBlock({
               price={leadPrice(offer, total, t)}
             />
           )}
+          {lead !== undefined && saved && (
+            <SavedTourLead offer={offer} recheck={recheck.data} lead={lead} total={total} />
+          )}
           <SupplierButton offer={offer} before={fresh} />
           <CopyTextButton offerIds={[offer.id]} before={fresh} label={t('search.copy.one')} />
-          <PickCheckbox offerId={offer.id} name={name} />
-          {/* The place of the favourites of the task 8: one more button of the variant. */}
-          <Box data-slot="offer-extra-actions" />
+          {!saved && <PickCheckbox offerId={offer.id} name={name} />}
+          {/* «Избранное» of the task 8 (stage 10, part 63): the heart of the variant. */}
+          {!saved && (
+            <Box data-slot="offer-extra-actions">
+              <FavouriteHeart offerId={offer.id} context={favourite} />
+            </Box>
+          )}
           <Group gap="xs" wrap="wrap">
             <Button
               size="compact-sm"
@@ -1176,9 +1191,47 @@ function PriceBlock({
   );
 }
 
+/**
+ * «Создать заявку» of a saved tour (the task 8, point 5): only after the price was checked again and
+ * the tour is there — by the new price when it changed.
+ */
+function SavedTourLead({
+  offer,
+  recheck,
+  lead,
+  total,
+}: {
+  offer: OfferDetails;
+  recheck: RecheckResponse | undefined;
+  lead: NonNullable<TourContext['lead']>;
+  total: ReturnType<typeof tourTotal>;
+}) {
+  const { t } = useTranslation();
+  if (
+    recheck === undefined ||
+    recheck.status === 'unavailable' ||
+    recheck.status === 'unconfirmed'
+  ) {
+    return (
+      <Text size="xs" c="dimmed">
+        {t('favourites.window.leadAfterRecheck')}
+      </Text>
+    );
+  }
+  const changed = recheck.status === 'changed' && recheck.newPrice !== null;
+  const now: OfferDetails = changed
+    ? { ...offer, price: recheck.newPrice!, currency: recheck.newCurrency ?? offer.currency }
+    : offer;
+  const price = changed
+    ? { amount: recheck.newPrice!, caveat: t('favourites.window.leadNewPrice') }
+    : leadPrice(offer, total, t);
+  return <OfferLeadButton offer={now} customer={lead.customer} size="sm" fullWidth price={price} />;
+}
+
 /** The bar of a phone at the bottom of the window: the price and «Создать заявку» (the task, 8). */
 function PhoneBar({ offer, context }: { offer: OfferDetails; context: TourContext }) {
   const { t } = useTranslation();
+  const saved = useOfferSource().id !== null;
   const total = useTourPrice(offer, context.charges);
   const sum = total === undefined || total.status === 'unknown' ? offer.price : total.total;
   return (
@@ -1201,7 +1254,7 @@ function PhoneBar({ offer, context }: { offer: OfferDetails; context: TourContex
               : t('search.window.forAll')}
           </Text>
         </Stack>
-        {context.lead !== undefined && (
+        {context.lead !== undefined && !saved && (
           <OfferLeadButton
             offer={offer}
             customer={context.lead.customer}
@@ -1382,6 +1435,12 @@ export function OfferCard({ offer, context = {} }: { offer: OfferDetails; contex
         offer={offer}
         {...(context.charges === undefined ? {} : { charges: context.charges })}
         {...(context.lead === undefined ? {} : { lead: context.lead })}
+        favourite={{
+          photo: photos[0]?.url ?? null,
+          beachLine: beach,
+          flightKind: kind ?? null,
+          charges: context.charges ?? null,
+        }}
       />
     </Box>
   );

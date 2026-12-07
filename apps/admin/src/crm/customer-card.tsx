@@ -61,6 +61,7 @@ import { formatDay } from '../format.js';
 import { lazySection } from '../layout/section-boundary.js';
 import { LeadView } from '../leads/lead-view.js';
 import { STATUS_COLOR, tripLine } from '../leads/lead-text.js';
+import { CustomerFavourites } from '../favourites/customer-favourites.js';
 import { NewLeadDialog } from '../leads/new-lead-dialog.js';
 import { priceText } from '../search/search-text.js';
 import { CARD_TABS, type CardTab } from './crm-address.js';
@@ -136,14 +137,16 @@ function CustomerChats({ card, first }: { card: CustomerCard; first: string | nu
 
 /**
  * «Тур и заявки»: the leads of the current deal, newest first — the price, the status, the chosen
- * one; a lead opens in place with its recheck of the price, its status and fields. The favourite
- * tours of the customer (task 8) come here when they are made.
+ * one; a lead opens in place with its recheck of the price, its status and fields. Under them the
+ * favourite tours and the saved searches of the customer (task 8, stage 10, part 63).
  */
 function TourTab({
+  customerId,
   deal,
   lead,
   onLead,
 }: {
+  customerId: string;
   deal: DealCard | null;
   lead: string | null;
   onLead: (id: string | null) => void;
@@ -197,6 +200,7 @@ function TourTab({
           </Paper>
         ))
       )}
+      <CustomerFavourites customerId={customerId} />
     </Stack>
   );
 }
@@ -561,7 +565,7 @@ export function CustomerPanel({
           </Tabs.Panel>
         )}
         <Tabs.Panel value="tour" pt="sm" style={SCROLL} data-scroll="tab">
-          <TourTab deal={dealCard} lead={lead} onLead={onLead} />
+          <TourTab customerId={card.customer.id} deal={dealCard} lead={lead} onLead={onLead} />
         </Tabs.Panel>
         <Tabs.Panel value="details" pt="sm" style={SCROLL} data-scroll="tab">
           <Stack gap="lg">

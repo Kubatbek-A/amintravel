@@ -36,10 +36,10 @@ test('a new administrator signs in, replaces the issued password and signs out',
   await page.getByLabel(/^Новый пароль ещё раз/).fill(chosenPassword);
   await page.getByRole('button', { name: 'Сменить пароль' }).click();
 
-  await expect(page.getByRole('heading', { name: /^Здравствуйте,/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Клиенты' })).toBeVisible();
   // A reload keeps the session: the cookie, not the page, holds it.
   await page.reload();
-  await expect(page.getByRole('heading', { name: /^Здравствуйте,/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Клиенты' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Учётная запись' }).click();
   await page.getByRole('menuitem', { name: 'Выйти' }).click();
@@ -48,7 +48,7 @@ test('a new administrator signs in, replaces the issued password and signs out',
   await page.getByLabel(/^Имя пользователя/).fill(username);
   await page.getByLabel(/^Пароль/).fill(chosenPassword);
   await page.getByRole('button', { name: 'Войти' }).click();
-  await expect(page.getByRole('heading', { name: /^Здравствуйте,/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Клиенты' })).toBeVisible();
   // Expected 401s of GET /api/auth/me (signed out) are logged by Chrome as failed resources.
   expect(consoleErrors.filter((text) => !text.includes('status of 401'))).toEqual([]);
 });
@@ -88,7 +88,7 @@ test('an administrator opens an account; the manager has no managers section and
     await manager.getByLabel(/^Новый пароль(?! ещё)/).fill(chosenPassword);
     await manager.getByLabel(/^Новый пароль ещё раз/).fill(chosenPassword);
     await manager.getByRole('button', { name: 'Сменить пароль' }).click();
-    await expect(manager.getByRole('heading', { name: /^Здравствуйте,/ })).toBeVisible();
+    await expect(manager.getByRole('heading', { name: 'Клиенты' })).toBeVisible();
     await expect(manager.getByRole('link', { name: 'Менеджеры' })).toHaveCount(0);
     await manager.goto('/managers');
     await expect(manager.getByRole('heading', { name: 'Нет доступа' })).toBeVisible();

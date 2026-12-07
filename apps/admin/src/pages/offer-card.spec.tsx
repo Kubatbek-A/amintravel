@@ -23,6 +23,8 @@ import {
   signedIn,
   withConversation,
 } from '../test/conversations.js';
+import { withCard } from '../test/crm.js';
+import { customerCard } from '../test/customers.js';
 import { renderApp } from '../test/render-app.js';
 
 const OFFER_ID = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f01';
@@ -384,7 +386,13 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
       note: null,
       events: [],
     };
-    api.on('GET', `/leads/${LEAD}`, { status: 200, body: lead });
+    // The address of a lead opens it in the card of its customer on the CRM page (stage 10, part 62).
+    const card = customerCard();
+    withCard(api, { deal: null, card });
+    api.on('GET', `/leads/${LEAD}`, {
+      status: 200,
+      body: { ...lead, customerId: card.customer.id },
+    });
     api.on('GET', `/offers/${OFFER_ID}`, { status: 200, body: CARD });
     const { user } = renderApp(`/leads/${LEAD}`);
 

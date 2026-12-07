@@ -2862,6 +2862,67 @@ export const savedDealFilters = pgTable(
   ],
 );
 
+/**
+ * A tour a manager saved to «Избранное» (stage 10, part 63): their own, nobody else's. `snapshot` —
+ * the offer's row with its supplier's code and name (OfferCardRow, `createdAt` as ISO), the request
+ * of its search and what the page knew of it (`FavouriteSnapshot` of favourites-store.ts): it stays
+ * when the cleanup removes the search, and `offer_id` becomes empty. Only a link to the customer;
+ * an erasure empties it, the tour stays.
+ */
+export const favouriteTours = pgTable(
+  'favourite_tours',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    managerId: uuid('manager_id')
+      .notNull()
+      .references(() => managers.id, { onDelete: 'cascade' }),
+    offerId: uuid('offer_id').references(() => offers.id, { onDelete: 'set null' }),
+    customerId: uuid('customer_id').references(() => customers.id, { onDelete: 'set null' }),
+    hotelName: text('hotel_name').notNull(),
+    checkIn: date('check_in', { mode: 'string' }).notNull(),
+    snapshot: jsonb('snapshot').$type<Record<string, unknown>>().notNull(),
+    note: text('note').notNull().default(''),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('favourite_tours_manager_id_idx').on(t.managerId, t.createdAt),
+    uniqueIndex('favourite_tours_manager_id_offer_id_key').on(t.managerId, t.offerId),
+    // The removal of offers by the cleanup sets the link empty: found by this index.
+    index('favourite_tours_offer_id_idx').on(t.offerId),
+    index('favourite_tours_customer_id_idx').on(t.customerId),
+    check('favourite_tours_note_check', sql`char_length(${t.note}) <= 200`),
+  ],
+);
+
+/**
+ * A search a manager saved to «Избранное» (stage 10, part 63): the body of the search
+ * (FavouriteSearchParams), never its results. Only a link to the customer.
+ */
+export const favouriteSearches = pgTable(
+  'favourite_searches',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    managerId: uuid('manager_id')
+      .notNull()
+      .references(() => managers.id, { onDelete: 'cascade' }),
+    customerId: uuid('customer_id').references(() => customers.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    params: jsonb('params').$type<Record<string, unknown>>().notNull(),
+    note: text('note').notNull().default(''),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('favourite_searches_manager_id_idx').on(t.managerId, t.createdAt),
+    index('favourite_searches_customer_id_idx').on(t.customerId),
+    check('favourite_searches_name_check', sql`char_length(${t.name}) between 1 and 80`),
+    check('favourite_searches_note_check', sql`char_length(${t.note}) <= 200`),
+  ],
+);
+
 /*
  * The knowledge base of the AI (spec, section 4 «Управление»: `knowledge_articles`; stage 5,
  * part 2): the agency's own answers an administrator writes — visas, documents, payment,

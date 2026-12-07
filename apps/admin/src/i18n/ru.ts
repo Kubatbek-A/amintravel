@@ -1,4 +1,5 @@
 import { ai } from './ru-ai.js';
+import { favourites } from './ru-favourites.js';
 import { leads } from './ru-leads.js';
 import { ui } from './ru-ui.js';
 
@@ -2122,6 +2123,7 @@ export const ru = {
   leads,
   ai,
   ui,
+  favourites,
 } as const;
 
 type Widen<T> = { [K in keyof T]: T[K] extends string ? string : Widen<T[K]> };

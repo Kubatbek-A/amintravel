@@ -35,7 +35,7 @@ describe('schema constraints', () => {
     // are deleted, not truncated: the prompts refer to them (`set null`), and their first versions
     // (migration 0023) are shared by every file of the run.
     await pool.query(
-      'TRUNCATE TABLE manager_sessions, settings, settings_history, customer_notes, deal_events, lead_events, leads, deals, conversation_offers, ai_test_turns, tool_calls, ai_tool_traces, ai_runs, ai_turns, offers, searches, media_runs, attachments, messages, conversations',
+      'TRUNCATE TABLE manager_sessions, settings, settings_history, customer_notes, deal_events, lead_events, leads, deals, conversation_offers, ai_test_turns, tool_calls, ai_tool_traces, ai_runs, ai_turns, favourite_tours, offers, searches, media_runs, attachments, messages, conversations',
     );
     await pool.query('DELETE FROM managers');
   });
@@ -216,6 +216,15 @@ describe('schema constraints', () => {
       'deals_reminder_idx',
       'destination_calendar_direction_key',
       'destination_calendar_pkey',
+      // Stage 10, part 63: «Избранное».
+      'favourite_searches_customer_id_idx',
+      'favourite_searches_manager_id_idx',
+      'favourite_searches_pkey',
+      'favourite_tours_customer_id_idx',
+      'favourite_tours_manager_id_idx',
+      'favourite_tours_manager_id_offer_id_key',
+      'favourite_tours_offer_id_idx',
+      'favourite_tours_pkey',
       'file_removals_pkey',
       // Stage 10, part 52: the facts of the hotels at Booking.com.
       'hotel_facts_hotel_link_id_source_key',

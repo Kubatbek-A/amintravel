@@ -34,6 +34,7 @@ import {
   type SupplierLinkResponse,
   SupplierLinkResponseSchema,
 } from '@amin/contracts';
+import type { OfferBase } from '../search/offer-source.js';
 import { apiRequest } from './client.js';
 
 /** The lists of the search form for the city and the country chosen so far. */
@@ -144,8 +145,9 @@ export function getOfferDetails(offerId: string, signal?: AbortSignal): Promise<
 export function getOfferContents(
   offerId: string,
   signal?: AbortSignal,
+  base: OfferBase = 'offers',
 ): Promise<OfferContentsResponse> {
-  return apiRequest(`/offers/${encodeURIComponent(offerId)}/contents`, {
+  return apiRequest(`/${base}/${encodeURIComponent(offerId)}/contents`, {
     schema: OfferContentsResponseSchema,
     signal,
   });
@@ -155,16 +157,24 @@ export function getOfferContents(
  * The description of the hotel of an offer (stage 5, part 6): may ask the supplier, up to about
  * 12 seconds.
  */
-export function getOfferHotel(offerId: string, signal?: AbortSignal): Promise<OfferHotelResponse> {
-  return apiRequest(`/offers/${encodeURIComponent(offerId)}/hotel`, {
+export function getOfferHotel(
+  offerId: string,
+  signal?: AbortSignal,
+  base: OfferBase = 'offers',
+): Promise<OfferHotelResponse> {
+  return apiRequest(`/${base}/${encodeURIComponent(offerId)}/hotel`, {
     schema: OfferHotelResponseSchema,
     signal,
   });
 }
 
 /** A manager's link of the hotel at Booking.com, or none (stage 6, part 5c). */
-export function setBookingLink(offerId: string, body: BookingLinkChange): Promise<OfferHotelLinks> {
-  return apiRequest(`/offers/${encodeURIComponent(offerId)}/booking-link`, {
+export function setBookingLink(
+  offerId: string,
+  body: BookingLinkChange,
+  base: OfferBase = 'offers',
+): Promise<OfferHotelLinks> {
+  return apiRequest(`/${base}/${encodeURIComponent(offerId)}/booking-link`, {
     method: 'PUT',
     body,
     schema: OfferHotelLinksSchema,
@@ -180,8 +190,11 @@ export function getBudgetCurrencies(signal?: AbortSignal): Promise<BudgetCurrenc
 }
 
 /** Asks the supplier for the offer's price again; nothing is stored. */
-export function recheckOffer(offerId: string): Promise<RecheckResponse> {
-  return apiRequest(`/offers/${encodeURIComponent(offerId)}/recheck`, {
+export function recheckOffer(
+  offerId: string,
+  base: OfferBase = 'offers',
+): Promise<RecheckResponse> {
+  return apiRequest(`/${base}/${encodeURIComponent(offerId)}/recheck`, {
     method: 'POST',
     schema: RecheckResponseSchema,
   });
@@ -191,10 +204,14 @@ export function recheckOffer(offerId: string): Promise<RecheckResponse> {
  * The text of variants for the customer (stage 10, part 58): the very list the bot sends of them,
  * made on the server; up to about 4 s while their flights and packages are read.
  */
-export function getClientText(offerIds: readonly string[]): Promise<OfferClientTextResponse> {
-  return apiRequest('/offers/client-text', {
+export function getClientText(
+  offerIds: readonly string[],
+  base: OfferBase = 'offers',
+): Promise<OfferClientTextResponse> {
+  return apiRequest(`/${base}/client-text`, {
     method: 'POST',
-    body: { offerIds },
+    // A saved tour's text is asked by the ids of the saved tours (stage 10, part 63).
+    body: base === 'offers' ? { offerIds } : { ids: offerIds },
     schema: OfferClientTextResponseSchema,
   });
 }
@@ -203,8 +220,9 @@ export function getClientText(offerIds: readonly string[]): Promise<OfferClientT
 export function getSupplierLink(
   offerId: string,
   signal?: AbortSignal,
+  base: OfferBase = 'offers',
 ): Promise<SupplierLinkResponse> {
-  return apiRequest(`/offers/${encodeURIComponent(offerId)}/supplier-link`, {
+  return apiRequest(`/${base}/${encodeURIComponent(offerId)}/supplier-link`, {
     schema: SupplierLinkResponseSchema,
     signal,
   });

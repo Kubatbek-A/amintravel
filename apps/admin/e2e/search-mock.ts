@@ -12,7 +12,7 @@ const SEARCH_ID = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f00';
 const NOW = '2026-12-07T05:00:00.000Z';
 const MANAGER = {
   id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d10',
-  email: 'admin@example.com',
+  username: 'admin',
   name: 'Анна',
   role: 'admin',
   mustChangePassword: false,

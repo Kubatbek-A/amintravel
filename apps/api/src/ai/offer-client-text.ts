@@ -1,4 +1,4 @@
-import { OFFER_TEXT_MAX } from '@amin/contracts';
+import { OFFER_TEXT_MAX, type SearchQuery } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { HotelLinks } from '../hotels/hotel-links.js';
 import { LIST_FLIGHTS_WAIT_MS, OfferContents } from '../search/offer-contents.js';
@@ -29,7 +29,7 @@ export class OffersDifferError extends Error {
 }
 
 /** The party of an offer: two variants of one text have the same. */
-const partyOf = (offer: StoredOffer): string =>
+export const partyOf = (offer: StoredOffer): string =>
   `${offer.adults}|${[...offer.childrenAges].sort((a, b) => a - b).join(',')}`;
 
 @Injectable()
@@ -55,8 +55,14 @@ export class OfferClientText {
     );
     const departures = new Set(searches.map((search) => search?.query.departure ?? null));
     if (departures.size > 1) throw new OffersDifferError();
-    const query = searches[0]?.query;
+    return this.textOf(stored, searches[0]?.query);
+  }
 
+  /**
+   * The text of stored offers of one party and departure, `query` — the request of their search
+   * (stage 10, part 63: the snapshots of saved tours whose search is gone too).
+   */
+  async textOf(stored: readonly StoredOffer[], query: SearchQuery | undefined): Promise<string> {
     // The facts first: the order of the text is by the totals with the required extras.
     const placed = (offers: readonly StoredOffer[]): ShownOffer[] =>
       offers.map((offer, at) => ({

@@ -1,4 +1,4 @@
-import type { PanelHotel, PanelOffer } from '@amin/contracts';
+import type { FavouriteTourContext, PanelHotel, PanelOffer } from '@amin/contracts';
 import {
   ActionIcon,
   Alert,
@@ -33,6 +33,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDay } from '../format.js';
 import { SEARCH_LOOK } from '../theme.js';
+import { FavouriteHeart } from '../favourites/favourite-heart.js';
 import { CopyTextButton } from './copy-button.js';
 import { AvailabilityBadge, ratingWord } from './offer-marks.js';
 import {
@@ -190,6 +191,8 @@ interface VariantView {
   name: string;
   supplier: string;
   color: string;
+  /** What «Избранное» keeps of the variant with it (stage 10, part 63). */
+  favourite: FavouriteTourContext;
 }
 
 /** A variant as a card-row of a phone (the task, point 5): nothing scrolls to the side. */
@@ -236,6 +239,7 @@ function VariantRow({ view, onOpen }: { view: VariantView; onOpen: (offerId: str
               label={t('search.copy.row', { name: view.name })}
               compact
             />
+            <FavouriteHeart offerId={offer.id} context={view.favourite} compact />
           </Group>
           <Stack gap={0} align="flex-end">
             <Button
@@ -307,6 +311,12 @@ function VariantsTable({
       name: `${offer.room}, ${formatDay(offer.checkIn)}, ${lines.main}`,
       supplier: names.get(offer.supplier) ?? offer.supplier,
       color: supplierColor(offer.supplier, order),
+      favourite: {
+        photo: hotel.photos[0] ?? null,
+        beachLine: hotel.beachLine,
+        flightKind: offer.flightKind,
+        charges: charges.get(offer.id) ?? offer.charges,
+      },
     };
   });
   if (phone) {
@@ -406,6 +416,7 @@ function VariantsTable({
                 </Table.Td>
                 <Table.Td ta="right">
                   <Group gap={4} justify="flex-end" wrap="nowrap" align="flex-start">
+                    <FavouriteHeart offerId={offer.id} context={view.favourite} compact />
                     <CopyTextButton
                       offerIds={[offer.id]}
                       label={t('search.copy.row', { name: view.name })}

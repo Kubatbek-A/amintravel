@@ -167,6 +167,21 @@ describe('the card of a customer over the list', () => {
     expect(await within(panel).findByText('Из Instagram')).toBeInTheDocument();
   });
 
+  it('shows the favourite tours of the customer under the leads (stage 10, parts 62 and 63)', async () => {
+    const api = signedIn(STAFF);
+    withDeal(api);
+    renderAt(cardRoute('tour'));
+
+    const panel = await panelOf();
+    const block = await within(panel).findByRole('region', { name: 'Избранные туры' });
+    expect(
+      await within(block).findByText('Избранных туров для этого клиента нет.'),
+    ).toBeInTheDocument();
+    expect(calls(api, 'GET /api/favourites/tours').map((call) => call.search)).toContain(
+      `?customerId=${dealCard().customer.id}`,
+    );
+  });
+
   it('lists the leads of the deal, the chosen one marked, and opens one in place', async () => {
     const api = signedIn(STAFF);
     withDeal(api, dealCard({ mainLeadId: LEAD, leads: [dealLead()] }));

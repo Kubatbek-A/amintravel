@@ -32,9 +32,9 @@ describe('the frame of the panel', () => {
       .getAllByRole('link')
       .map((link) => link.textContent);
     // Changed: «Сегодня», «Клиенты», «Сделки» and «Заявки» are one item, «Клиенты» (the CRM page,
-    // stage 10, part 62); «Отели турфирмы» of «AI-ассистент» at the end: the photos of the hotels
-    // (stage 10, part 61).
-    expect(links).toEqual(['Клиенты', 'Диалоги', 'Поиск туров', 'Отели турфирмы']);
+    // stage 10, part 62); «Избранное» (part 63); «Отели турфирмы» of «AI-ассистент» at the end: the
+    // photos of the hotels (stage 10, part 61).
+    expect(links).toEqual(['Клиенты', 'Диалоги', 'Поиск туров', 'Избранное', 'Отели турфирмы']);
     expect(within(menu).queryByText('AI-ассистент')).not.toBeInTheDocument();
     expect(within(menu).queryByText('Система')).not.toBeInTheDocument();
   });
@@ -52,6 +52,7 @@ describe('the frame of the panel', () => {
       '/',
       '/conversations',
       '/search',
+      '/favourites',
       '/ai/prompts',
       '/ai/knowledge',
       '/ai/hotels',
