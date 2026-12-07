@@ -172,7 +172,11 @@ describe('the routes of the favourites', () => {
     expect(saved.statusCode).toBe(201);
     const tour = FavouriteTourViewSchema.parse(saved.json());
     expect(tour).toMatchObject({ live: true, note: '', customer: null });
-    expect(tour.offer).toMatchObject({ id: offerId, hotel: 'Cuu Long Hotel Phu Quoc', price: 1500 });
+    expect(tour.offer).toMatchObject({
+      id: offerId,
+      hotel: 'Cuu Long Hotel Phu Quoc',
+      price: 1500,
+    });
     // The heart pressed again: the one saved, not another.
     expect(FavouriteTourViewSchema.parse((await saveTour(offerId)).json()).id).toBe(tour.id);
 
@@ -210,7 +214,9 @@ describe('the routes of the favourites', () => {
           .statusCode,
       ).toBe(404);
     }
-    const mine = FavouriteToursResponseSchema.parse((await call('GET', '/favourites/tours')).json());
+    const mine = FavouriteToursResponseSchema.parse(
+      (await call('GET', '/favourites/tours')).json(),
+    );
     expect(mine.tours.map((one) => one.id)).toContain(tour.id);
 
     // The owner removes them.
@@ -222,8 +228,9 @@ describe('the routes of the favourites', () => {
   it('opens a saved tour after the cleanup removed its search', async () => {
     const { offerId, searchId } = await seedOffer(40);
     const saved = FavouriteTourViewSchema.parse(
-      (await saveTour(offerId, owner, { note: 'для семьи', context: { flightKind: 'charter' } }))
-        .json(),
+      (
+        await saveTour(offerId, owner, { note: 'для семьи', context: { flightKind: 'charter' } })
+      ).json(),
     );
     const removed = await removeOldSearches(db, new Date());
     expect(removed.searches).toBeGreaterThanOrEqual(1);
@@ -299,7 +306,7 @@ describe('the routes of the favourites', () => {
       Array.from({ length: FAVOURITE_SEARCHES_MAX }, (_, at) => ({
         managerId: limited.manager.id,
         name: `S${at}`,
-        params: searchBody('x').params as Record<string, unknown>,
+        params: searchBody('x').params,
       })),
     );
     const many = await call('POST', '/favourites/searches', {
@@ -337,9 +344,9 @@ describe('the routes of the favourites', () => {
     expect((await call('DELETE', '/favourites/tours/passed', { as: manager })).json()).toEqual({
       removed: 1,
     });
-    expect((await call('DELETE', '/favourites/searches/passed', { as: manager })).json()).toEqual(
-      { removed: 1 },
-    );
+    expect((await call('DELETE', '/favourites/searches/passed', { as: manager })).json()).toEqual({
+      removed: 1,
+    });
     const searchesLeft = FavouriteSearchesResponseSchema.parse(
       (await call('GET', '/favourites/searches', { as: manager })).json(),
     );
@@ -349,7 +356,10 @@ describe('the routes of the favourites', () => {
     await db.update(managers).set({ active: false }).where(eq(managers.id, manager.manager.id));
     await removeOldFavourites(db, now);
     expect(
-      await db.select().from(favouriteTours).where(eq(favouriteTours.managerId, manager.manager.id)),
+      await db
+        .select()
+        .from(favouriteTours)
+        .where(eq(favouriteTours.managerId, manager.manager.id)),
     ).toEqual([]);
     expect(
       await db

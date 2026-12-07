@@ -64,9 +64,7 @@ import { FavouritesStore, type SaveRefusal } from './favourites-store.js';
  * An id that is not a UUID is a malformed request (400). Exported: ESLint's
  * `no-useless-assignment` does not see a use in the only parameter decorator of a file.
  */
-export const favouriteIdPipe = new ZodValidationPipe(
-  z.uuid().transform((id) => id.toLowerCase()),
-);
+export const favouriteIdPipe = new ZodValidationPipe(z.uuid().transform((id) => id.toLowerCase()));
 
 const notFound = () =>
   new HttpException('No such saved tour or search', HttpStatus.NOT_FOUND, {

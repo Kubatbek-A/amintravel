@@ -9,6 +9,7 @@ import {
   IconChartBar,
   IconChecklist,
   IconFileText,
+  IconHeart,
   IconHome,
   IconMessageChatbot,
   IconMessages,
@@ -29,6 +30,7 @@ export type NavLabel =
   | 'deals'
   | 'leads'
   | 'search'
+  | 'favourites'
   | 'aiPrompts'
   | 'aiKnowledge'
   | 'aiHotels'
@@ -75,6 +77,7 @@ export const NAV: readonly NavGroup[] = [
       { to: '/deals', label: 'deals', icon: IconBriefcase },
       { to: '/leads', label: 'leads', icon: IconFileText },
       { to: '/search', label: 'search', icon: IconSearch },
+      { to: '/favourites', label: 'favourites', icon: IconHeart },
     ],
   },
   {

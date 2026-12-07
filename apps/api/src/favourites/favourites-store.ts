@@ -224,7 +224,12 @@ export class FavouritesStore {
    */
   async saveTour(
     managerId: string,
-    input: { offerId: string; customerId?: string | null; note?: string; context?: FavouriteTourContext },
+    input: {
+      offerId: string;
+      customerId?: string | null;
+      note?: string;
+      context?: FavouriteTourContext;
+    },
   ): Promise<FavouriteTourView | SaveRefusal> {
     const offer = await this.search.findOfferCard(input.offerId);
     if (offer === undefined) return 'offer';
@@ -361,7 +366,7 @@ export class FavouritesStore {
           managerId,
           customerId,
           name: input.name,
-          params: input.params as unknown as Record<string, unknown>,
+          params: input.params,
           note: input.note ?? '',
         })
         .returning({ id: favouriteSearches.id });

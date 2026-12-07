@@ -18,6 +18,7 @@ import {
   searchTours,
   setBookingLink,
 } from '../api/search.js';
+import { useOfferRef, useOfferSource } from './offer-source.js';
 
 /** The server keeps the lists a minute; the panel does not ask again sooner. */
 const OPTIONS_STALE_MS = 60_000;
@@ -134,7 +135,11 @@ export function usePanelHotelOptions(country: string | null, words: string, enab
 
 /** The recheck of one offer's price. */
 export function useRecheckOffer() {
-  return useMutation({ mutationFn: (offerId: string) => recheckOffer(offerId) });
+  const source = useOfferSource();
+  return useMutation({
+    mutationFn: (offerId: string) => recheckOffer(source.id ?? offerId, source.base),
+    onSuccess: (result) => source.onRecheck?.(result),
+  });
 }
 
 /** The card of a tour, read when it is shown; an offer never changes, so it is not read again. */
@@ -151,9 +156,10 @@ export function useOfferDetails(offerId: string) {
  * for an hour within the page (the server keeps it a week); not asked again on a failure by itself.
  */
 export function useOfferHotel(offerId: string) {
+  const ref = useOfferRef(offerId);
   return useQuery({
-    queryKey: ['search', 'offer-hotel', offerId],
-    queryFn: ({ signal }) => getOfferHotel(offerId, signal),
+    queryKey: ['search', 'offer-hotel', ref.base, ref.id],
+    queryFn: ({ signal }) => getOfferHotel(ref.id, signal, ref.base),
     staleTime: 60 * 60 * 1_000,
     retry: false,
   });
@@ -164,9 +170,10 @@ export function useOfferHotel(offerId: string) {
  * the page, as the server keeps it; not asked again on a failure by itself.
  */
 export function useOfferContents(offerId: string) {
+  const ref = useOfferRef(offerId);
   return useQuery({
-    queryKey: ['search', 'offer-contents', offerId],
-    queryFn: ({ signal }) => getOfferContents(offerId, signal),
+    queryKey: ['search', 'offer-contents', ref.base, ref.id],
+    queryFn: ({ signal }) => getOfferContents(ref.id, signal, ref.base),
     staleTime: 10 * 60 * 1_000,
     retry: false,
   });
@@ -178,11 +185,13 @@ export function useOfferContents(offerId: string) {
  */
 export function useSetBookingLink(offerId: string) {
   const client = useQueryClient();
+  const ref = useOfferRef(offerId);
   return useMutation({
-    mutationFn: (url: string | null) => setBookingLink(offerId, { url }),
+    mutationFn: (url: string | null) => setBookingLink(ref.id, { url }, ref.base),
     onSuccess: (links: OfferHotelLinks) => {
-      client.setQueryData<OfferHotelResponse>(['search', 'offer-hotel', offerId], (hotel) =>
-        hotel === undefined ? hotel : { ...hotel, links },
+      client.setQueryData<OfferHotelResponse>(
+        ['search', 'offer-hotel', ref.base, ref.id],
+        (hotel) => (hotel === undefined ? hotel : { ...hotel, links }),
       );
     },
   });
@@ -203,14 +212,19 @@ export function useBudgetCurrencies() {
 
 /** The text of variants for the customer, asked at each copy: the price may have changed. */
 export function useClientText() {
-  return useMutation({ mutationFn: (offerIds: readonly string[]) => getClientText(offerIds) });
+  const source = useOfferSource();
+  return useMutation({
+    mutationFn: (offerIds: readonly string[]) =>
+      getClientText(source.id === null ? offerIds : [source.id], source.base),
+  });
 }
 
 /** The page of the supplier's search of an offer: an offer never changes, nor its address. */
 export function useSupplierLink(offerId: string) {
+  const ref = useOfferRef(offerId);
   return useQuery({
-    queryKey: ['search', 'supplier-link', offerId],
-    queryFn: ({ signal }) => getSupplierLink(offerId, signal),
+    queryKey: ['search', 'supplier-link', ref.base, ref.id],
+    queryFn: ({ signal }) => getSupplierLink(ref.id, signal, ref.base),
     staleTime: Infinity,
     retry: false,
   });

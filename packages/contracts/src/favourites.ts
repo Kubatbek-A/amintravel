@@ -53,8 +53,13 @@ export type FavouriteCustomer = z.infer<typeof FavouriteCustomerSchema>;
 
 /** What the page of the search knew of the variant when it was saved; each may be unknown. */
 export const FavouriteTourContextSchema = z.object({
-  /** The first photo of the hotel (`https://` only). */
-  photo: z.url({ protocol: /^https$/ }).max(1_000).nullable().optional(),
+  /** The first photo of the hotel (`https://` only; another — not kept, the tour is saved). */
+  photo: z
+    .url({ protocol: /^https$/ })
+    .max(1_000)
+    .nullable()
+    .optional()
+    .catch(null),
   beachLine: z.int().min(1).max(3).nullable().optional(),
   flightKind: z.enum(PANEL_FLIGHT_KINDS).nullable().optional(),
   charges: PanelChargesSchema.nullable().optional(),

@@ -34,6 +34,9 @@ const SuppliersPage = lazySection(() =>
 const SearchPage = lazySection(() =>
   import('./pages/search-page.js').then((module) => module.SearchPage),
 );
+const FavouritesPage = lazySection(() =>
+  import('./favourites/favourites-page.js').then((module) => module.FavouritesPage),
+);
 const ErrorsPage = lazySection(() =>
   import('./pages/errors-page.js').then((module) => module.ErrorsPage),
 );
@@ -126,6 +129,7 @@ export function AppRoutes() {
         <Route path="leads" element={<LeadsPage />} />
         <Route path="leads/:id" element={<LeadPage />} />
         <Route path="search" element={<SearchPage />} />
+        <Route path="favourites" element={<FavouritesPage />} />
         <Route
           path="ai"
           element={
