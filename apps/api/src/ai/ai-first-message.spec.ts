@@ -209,7 +209,9 @@ describe('the variants named before the customer saw the list (stage 10, part 32
   it('tells the model to name the hotel it advises and its number in the list (stage 10, part 55: the list goes first)', async () => {
     const result = await toolsOf(resultsOf([OFFER])).call('search_tours', SEARCH, CONTEXT);
 
-    expect(String(result.output['message'])).toContain('называя отель и его номер в подборке (№1, №2)');
+    expect(String(result.output['message'])).toContain(
+      'называя отель и его номер в подборке (№1, №2)',
+    );
     expect(String(result.output['message'])).not.toContain('посоветуй один-два номера');
     expect(AI_RULES).toContain(
       'посоветуй один-два варианта, называя отель и его номер в подборке (правило о совете ниже)',

@@ -144,16 +144,14 @@ describe('KgsRateUpdater', () => {
 
   it('keeps the rate in force and records the refusal when a value jumps more than 10 %', async () => {
     await db.insert(settings).values({ key: 'business.kgsRates', value: { USD: 87.5, EUR: 80 } });
-    await db
-      .insert(kgsRates)
-      .values([
-        {
-          currency: 'EUR',
-          rate: 80,
-          source: 'kompas',
-          fetchedAt: new Date('2026-12-06T18:05:00Z'),
-        },
-      ]);
+    await db.insert(kgsRates).values([
+      {
+        currency: 'EUR',
+        rate: 80,
+        source: 'kompas',
+        fetchedAt: new Date('2026-12-06T18:05:00Z'),
+      },
+    ]);
 
     expect(await updater().refresh(NOW)).toBe('refused');
 
@@ -210,16 +208,14 @@ describe('KgsRateUpdater', () => {
   });
 
   it('says the rates are stale two days after the last one taken', async () => {
-    await db
-      .insert(kgsRates)
-      .values([
-        {
-          currency: 'USD',
-          rate: 87.5,
-          source: 'manual',
-          fetchedAt: new Date('2026-12-05T12:00:00Z'),
-        },
-      ]);
+    await db.insert(kgsRates).values([
+      {
+        currency: 'USD',
+        rate: 87.5,
+        source: 'manual',
+        fetchedAt: new Date('2026-12-05T12:00:00Z'),
+      },
+    ]);
 
     expect(await updater().status(NOW)).toMatchObject({ fromKompas: true, stale: true });
   });

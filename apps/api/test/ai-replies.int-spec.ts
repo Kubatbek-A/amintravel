@@ -473,7 +473,7 @@ describe('the job ai.reply', () => {
     ]);
     // Stage 10, part 55: outside the hours the next opening in place of {когда}.
     const [head, tail] = handoffText(template, '\u0000').split('\u0000') as [string, string];
-    const said = (await aiMessagesOf(conversationId))[0]!.text;
+    const said = (await aiMessagesOf(conversationId))[0]!.text ?? '';
     expect(said.startsWith(head) && said.endsWith(tail)).toBe(true);
     expect(said.slice(head.length, said.length - tail.length)).toMatch(
       promiseOf({ workHours, offHours }),
