@@ -440,6 +440,27 @@ const wayKey = (legs: readonly SupplierFlight[]): string =>
     ]),
   );
 
+/**
+ * The ways of a side of one offer (stage 10, part 60 — the probe of 07.12.2026, Pegasus: one offer
+ * of PC 707 twice there and PC 708 22:15 and PC 706 00:10 back): the same flight twice is one; legs
+ * that do not chain (where one lands is not where the next departs, both known) are ways of their
+ * own — flights of a day to choose from, not a connection; else one way.
+ */
+function waysOfOffer(legs: readonly SupplierFlight[]): SupplierFlight[][] {
+  const once = [...new Map(legs.map((leg) => [wayKey([leg]), leg])).values()];
+  if (once.length === 0) return [];
+  const apart = once.some((leg, index) => {
+    const next = once[index + 1];
+    return (
+      next !== undefined &&
+      leg.arrival.code !== undefined &&
+      next.departure.code !== undefined &&
+      leg.arrival.code !== next.departure.code
+    );
+  });
+  return apart ? once.map((leg) => [leg]) : [once];
+}
+
 /** What the ways of a side tell: its flights, or the flights of a day to choose from. */
 function sideOf(ways: readonly SupplierFlight[][]): {
   flights?: SupplierFlight[];
@@ -480,7 +501,7 @@ export function readDraftFlights(value: unknown): SupplierOfferFlights | null {
             `${other.date ?? ''} ${other.departure.time ?? ''}`,
           ),
         );
-      if (legs.length > 0) ways[side].set(wayKey(legs), legs);
+      for (const way of waysOfOffer(legs)) ways[side].set(wayKey(way), way);
     }
   }
   const there = sideOf([...ways[0].values()]);
@@ -498,6 +519,91 @@ export function readDraftFlights(value: unknown): SupplierOfferFlights | null {
     back: back.flights ?? null,
     ...(there.options === undefined ? {} : { thereOptions: there.options }),
     ...(back.options === undefined ? {} : { backOptions: back.options }),
+  };
+}
+
+/** The id of an offer of the flights of a draft (`offer_guid`). */
+const OFFER_GUID = /^[0-9A-Za-z-]{8,64}$/u;
+
+/** One offer of the flights of a draft: its id and its flights. */
+export interface DraftFreightOffer {
+  guid: string;
+  flights: SupplierOfferFlights;
+}
+
+/**
+ * The offers of `Booking_GetFreights` one by one (stage 10, part 60): each `offer_guid` that can be
+ * one with the flights it tells (readDraftFlights of it alone), in the order of the answer; an offer
+ * that tells none is left out.
+ */
+export function readDraftOffers(value: unknown): DraftFreightOffer[] {
+  if (!isRecord(value)) return [];
+  return Object.entries(value)
+    .slice(0, CONTENTS_ROWS_MAX)
+    .flatMap(([guid, rows]) => {
+      if (!OFFER_GUID.test(guid)) return [];
+      const flights = readDraftFlights({ [guid]: rows });
+      return flights === null ? [] : [{ guid, flights }];
+    });
+}
+
+/**
+ * What the price of a draft with a scheduled flight says of its fare (stage 10, part 60):
+ * `baggage` — the words of the baggage («Включена перевозка 20 кг багажа на пассажира», «30 кг»),
+ * `baggageKg` — its kilograms when one number, `tariff` — the name of the fare, `refund` — the words
+ * of a refund (none when it says there is no information).
+ */
+export interface DraftFare {
+  baggage: string | null;
+  baggageKg: number | null;
+  tariff: string | null;
+  refund: string | null;
+}
+
+/** The kilograms of a line («30kg», «20 кг»), one number only. */
+const KILOGRAMS = /(\d{1,2})\s*(?:kg|кг)(?![a-zа-я])/giu;
+
+/**
+ * `external_freight_message` of `Booking_CalcClaim` after `Booking_SetFreight` (the probe of
+ * 07.12.2026: «<b>Time-limit: 07.12.2026 23:59</b> … Рейсы: 14.12.2026 FZ 1690 (BSZ 05:55 - DXB
+ * 08:55) 30kg …», of Pegasus and Air Astana «Таймлимит: … Возврат: … Багаж: … Тариф: Basic»): the
+ * tags out, line by line; the time limit of the fare at the airline is never read (it is not the
+ * customer's). The baggage of the «Багаж:» line, else of the lines of the flights when all say one
+ * number. Every text short; nothing else of the message is kept.
+ */
+export function readFreightMessage(value: unknown): DraftFare {
+  const text = typeof value === 'string' ? value : '';
+  const lines = text
+    .replace(/<[^>]*>/gu, '\n')
+    .split(/\r?\n/u)
+    .map((line) => line.replace(/\s+/gu, ' ').trim())
+    .filter((line) => line !== '' && !/time-?limit|таймлимит|сокращен/iu.test(line));
+  const field = (name: RegExp): string | null => {
+    const line = lines.find((one) => name.test(one));
+    const said = line
+      ?.replace(name, '')
+      .replace(/[.\s]+$/u, '')
+      .trim();
+    return said === undefined || said === '' ? null : said.slice(0, 120);
+  };
+  const said = field(/^Багаж\s*:\s*/iu);
+  const tariff = field(/^Тариф\s*:\s*/iu);
+  const refund = field(/^Возврат\s*:\s*/iu);
+  const kilograms = (line: string) => [...line.matchAll(KILOGRAMS)].map((one) => Number(one[1]));
+  // The lines of the flights: «14.12.2026 FZ 1690 (BSZ 05:55 - DXB 08:55) 30kg».
+  const ofFlights = lines
+    .filter((line) => /^\d{2}\.\d{2}\.\d{4} .*\(.*\)/u.test(line))
+    .map(kilograms);
+  const flightKg = new Set(ofFlights.flat());
+  const allSay = ofFlights.length > 0 && ofFlights.every((one) => one.length === 1);
+  const fromFlights = allSay && flightKg.size === 1 ? [...flightKg][0]! : null;
+  const fromLine = said === null ? [] : kilograms(said);
+  const baggageKg = fromLine.length === 1 ? fromLine[0]! : said === null ? fromFlights : null;
+  return {
+    baggage: said ?? (fromFlights === null ? null : `${fromFlights} кг`),
+    baggageKg: baggageKg !== null && baggageKg > 0 ? baggageKg : null,
+    tariff: tariff === null ? null : tariff.slice(0, 60),
+    refund: refund === null || /нет информации/iu.test(refund) ? null : refund,
   };
 }
 

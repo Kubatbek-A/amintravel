@@ -132,12 +132,21 @@ export interface SamoCallOptions {
    * address as any other's); none — GET.
    */
   method?: 'GET' | 'POST';
+  /**
+   * The parameters as a JSON body instead of the address (stage 10, part 60: SAMO takes
+   * `Booking_SetFreight` by POST with a JSON body); its method is POST.
+   */
+  jsonBody?: boolean;
 }
 
-/** A request of a call: its address (with the token: never logged) and its method. */
+/**
+ * A request of a call: its address (with the token: never logged), its method and its JSON body
+ * (the parameters, when they go there).
+ */
 interface SamoRequest {
   url: string;
   method: 'GET' | 'POST';
+  body?: string;
 }
 
 /** How a read whose body stops is cut and sent again; undefined — it is not. */
@@ -311,7 +320,7 @@ export class SamoTransport {
       deadline = AbortSignal.timeout(timeoutMs);
       const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
       // Built (and its parameter names checked) before the wait: a bad name fails at once.
-      const url = this.#url(action, params);
+      const url = this.#url(action, params, options.jsonBody !== true);
       this.#limit.setMax(limits.maxConcurrency);
       this.#pool().setTarget(limits.maxConcurrency);
       this.#lastLimits = limits;
@@ -331,7 +340,10 @@ export class SamoTransport {
         limits.stallMs > 0 && !NEVER_REPEATED.test(action)
           ? { ms: limits.stallMs, retries: limits.stallRetries }
           : undefined;
-      const req: SamoRequest = { url, method: options.method ?? 'GET' };
+      const req: SamoRequest =
+        options.jsonBody === true
+          ? { url, method: 'POST', body: JSON.stringify(params) }
+          : { url, method: options.method ?? 'GET' };
       const got = await this.#send(
         req,
         action,
@@ -603,7 +615,11 @@ export class SamoTransport {
     try {
       const response = await fetch(req.url, {
         method: req.method,
-        headers: { accept: 'application/json' },
+        headers:
+          req.body === undefined
+            ? { accept: 'application/json' }
+            : { accept: 'application/json', 'content-type': 'application/json' },
+        ...(req.body === undefined ? {} : { body: req.body }),
         // A redirect would carry the token to wherever it points: it is a failure instead.
         redirect: 'manual',
         signal,
@@ -855,7 +871,8 @@ export class SamoTransport {
     return (body as Record<string, unknown>)[action];
   }
 
-  #url(action: string, params: SamoParams): string {
+  /** The address of a call; `inAddress` false — the parameters are checked, not put in it. */
+  #url(action: string, params: SamoParams, inAddress = true): string {
     const query = new URLSearchParams({
       samo_action: 'api',
       version: '1.0',
@@ -871,7 +888,7 @@ export class SamoTransport {
           detail: `${name} cannot be a method parameter`,
         });
       }
-      query.append(name, String(value));
+      if (inAddress) query.append(name, String(value));
     }
     return `${this.#credentials.baseUrl}/export/default.php?${query.toString()}`;
   }
