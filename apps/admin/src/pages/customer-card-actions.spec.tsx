@@ -2,16 +2,9 @@ import type { DealCard } from '@amin/contracts';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AT, calls, customer, signedIn, STAFF } from '../test/conversations.js';
-import {
-  BAKYT,
-  DEAL,
-  dealCard,
-  dealLead,
-  LEAD,
-  listCalls,
-  renderAt,
-  withDrawer,
-} from '../test/deals.js';
+import { cardRoute, rowsCalls, withCard } from '../test/crm.js';
+import { customerCard, customerDeal } from '../test/customers.js';
+import { BAKYT, DEAL, dealCard, dealLead, LEAD, renderAt } from '../test/deals.js';
 import type { FetchMock } from '../test/fetch-mock.js';
 
 const PATCH = `PATCH /api/deals/${DEAL}`;
@@ -19,18 +12,33 @@ const LOSE = `POST /api/deals/${DEAL}/lose`;
 const REOPEN = `POST /api/deals/${DEAL}/reopen`;
 const stageOf = (panel: HTMLElement) => within(panel).findByRole('combobox', { name: 'Стадия' });
 
+/** The card of the customer with this deal as its current one. */
 async function opened(
   card: DealCard = dealCard(),
   prepare?: (api: FetchMock) => void,
   tab?: 'details',
 ) {
   const api = signedIn(STAFF);
-  withDrawer(api, card);
+  withCard(api, {
+    deal: card,
+    card: customerCard({
+      customer: card.customer,
+      assignedManager: card.assignedManager,
+      deals: [
+        customerDeal({
+          id: card.id,
+          stage: card.stage,
+          closedAt: card.closedAt,
+          lostReason: card.lostReason,
+        }),
+      ],
+    }),
+  });
   api.on('GET', '/deals/assignees', { status: 200, body: { managers: [BAKYT] } });
   api.on('PATCH', `/deals/${DEAL}`, { status: 200, body: card });
   prepare?.(api);
-  const view = renderAt(`/deals?deal=${DEAL}${tab === undefined ? '' : `&tab=${tab}`}`);
-  const panel = await screen.findByRole('dialog', { name: 'Сделка' });
+  const view = renderAt(cardRoute(tab));
+  const panel = await screen.findByRole('dialog', { name: 'Клиент' });
   return { api, panel, user: view.user };
 }
 
@@ -69,9 +77,9 @@ class FakeSocket {
   }
 }
 
-/** What a manager changes in the card of a deal (stage 8, part 6). */
-describe('the card of a deal, changing it', () => {
-  beforeAll(() => import('./deals-page.js'));
+/** What a manager changes in the card of a customer: its deal (stage 8, part 6; task 11). */
+describe('the card of a customer, changing its deal', () => {
+  beforeAll(() => import('./crm-page.js'));
 
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -79,13 +87,13 @@ describe('the card of a deal, changing it', () => {
 
   it('sets a stage at once, and does not read the list again', async () => {
     const { api, panel, user } = await opened();
-    const lists = listCalls(api).length;
+    const lists = rowsCalls(api).length;
 
     await user.selectOptions(await stageOf(panel), 'offers_shown');
 
     await waitFor(() => expect(calls(api, PATCH)).toHaveLength(1));
     expect(calls(api, PATCH)[0]?.body).toEqual({ stage: 'offers_shown' });
-    expect(listCalls(api)).toHaveLength(lists);
+    expect(rowsCalls(api)).toHaveLength(lists);
   });
 
   it('asks the date payment is due for «Бронь»', async () => {
@@ -328,6 +336,8 @@ describe('the card of a deal, changing it', () => {
 
   it('gives the customer to a manager of the list, with the holder seen', async () => {
     const { api, panel, user } = await opened(dealCard(), withHolder);
+    // The card shows the holder of the customer first, and the controls of the deal when it is read.
+    await stageOf(panel);
     const assignee = await within(panel).findByRole('combobox', { name: 'Ответственный' });
     await within(assignee).findByRole('option', { name: BAKYT.name });
 
@@ -357,6 +367,7 @@ describe('the card of a deal, changing it', () => {
         body: { outcome: 'held', holder: { id: BAKYT.id, name: BAKYT.name } },
       }),
     );
+    await stageOf(panel);
     expect(await within(panel).findByText('Клиент закреплён за Бакыт')).toBeInTheDocument();
 
     await user.click(within(panel).getAllByRole('button', { name: 'Взять себе' })[0]!);

@@ -7,18 +7,20 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AT, customer, signedIn, STAFF } from '../test/conversations.js';
 import { MANAGER } from '../test/render-app.js';
+import { cardRoute, withCard } from '../test/crm.js';
 import {
   CUSTOMER,
   customerCard,
   customerCalls,
+  customerDeal,
   customerRoute,
-  withCustomer,
 } from '../test/customers.js';
-import { DEAL, dealCard, renderAt, withDrawer } from '../test/deals.js';
+import { addressNow, DEAL, dealCard, renderAt } from '../test/deals.js';
 
 const OTHER_ID = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f99';
 const OTHER_PERSON = customer({ id: OTHER_ID, name: 'Aigul IG', phone: null });
-const page = `/customers/${CUSTOMER}`;
+/** The card of the customer over the list (task 11: the page `/customers/:id` is the card). */
+const page = cardRoute();
 const OPEN_BUTTON = 'Объединить с другим клиентом';
 
 const party = (overrides: Partial<CustomerMergePreview['survivor']> = {}) => ({
@@ -55,7 +57,7 @@ const previewOf = (overrides: Partial<CustomerMergePreview> = {}): CustomerMerge
 });
 
 function withMerge(api: ReturnType<typeof signedIn>, preview = previewOf()): void {
-  withCustomer(api);
+  withCard(api);
   api.on('GET', `${customerRoute}/merge-candidates`, {
     status: 200,
     body: { items: [{ customer: OTHER_PERSON, channels: ['instagram'] }] },
@@ -65,7 +67,7 @@ function withMerge(api: ReturnType<typeof signedIn>, preview = previewOf()): voi
 
 /** Opens the window and chooses the other customer. */
 async function chooseOther(user: ReturnType<typeof renderAt>['user']) {
-  await user.click(await screen.findByRole('button', { name: 'Ещё действия' }));
+  await user.click((await screen.findAllByRole('button', { name: 'Ещё действия' }))[0]!);
   await user.click(screen.getByRole('menuitem', { name: OPEN_BUTTON }));
   const dialog = await screen.findByRole('dialog', { name: 'Объединить клиентов' });
   await user.type(within(dialog).getByRole('textbox', { name: 'Найти клиента' }), 'Aigul');
@@ -75,7 +77,7 @@ async function chooseOther(user: ReturnType<typeof renderAt>['user']) {
 
 /** The button and the window of a merge (stage 8, part 9; the spec of the CRM, section 11.3). */
 describe('the merge of two customers', () => {
-  beforeAll(() => import('./customer-page.js'));
+  beforeAll(() => import('./crm-page.js'));
 
   it('says what will happen, and which record goes, before anything is done', async () => {
     const api = signedIn(MANAGER);
@@ -192,7 +194,7 @@ describe('the merge of two customers', () => {
     const api = signedIn(MANAGER);
     withMerge(api);
     const { user } = renderAt(page);
-    await user.click(await screen.findByRole('button', { name: 'Ещё действия' }));
+    await user.click((await screen.findAllByRole('button', { name: 'Ещё действия' }))[0]!);
     await user.click(screen.getByRole('menuitem', { name: OPEN_BUTTON }));
     const dialog = await screen.findByRole('dialog', { name: 'Объединить клиентов' });
 
@@ -204,19 +206,25 @@ describe('the merge of two customers', () => {
   it('gives a manager no button: merging is an administrator’s', async () => {
     const api = signedIn(STAFF);
     withMerge(api);
-    renderAt(page);
+    const { user } = renderAt(page);
 
-    expect(await screen.findByRole('heading', { name: 'Айгуль' })).toBeInTheDocument();
-    // The merge is the only item of the menu «⋯»: no menu at all.
-    expect(screen.queryByRole('button', { name: 'Ещё действия' })).not.toBeInTheDocument();
+    const panel = await screen.findByRole('dialog', { name: 'Клиент' });
+    expect(await within(panel).findByRole('heading', { name: 'Айгуль' })).toBeInTheDocument();
+    // The merge is the only item of the menu «⋯» of the card: no menu in its head at all (the menu of
+    // the conversation below it is another one).
+    await within(panel).findByText('Здравствуйте');
+    for (const menu of within(panel).queryAllByRole('button', { name: 'Ещё действия' })) {
+      await user.click(menu);
+      expect(screen.queryByRole('menuitem', { name: OPEN_BUTTON })).not.toBeInTheDocument();
+      await user.keyboard('{Escape}');
+    }
   });
 
   it('gives an erased customer no button', async () => {
     const api = signedIn(MANAGER);
-    withCustomer(
-      api,
-      customerCard({ customer: customer({ erasedAt: AT, name: null, phone: null }) }),
-    );
+    withCard(api, {
+      card: customerCard({ customer: customer({ erasedAt: AT, name: null, phone: null }) }),
+    });
     renderAt(page);
 
     expect(
@@ -228,23 +236,33 @@ describe('the merge of two customers', () => {
 
   it('goes on to the record that stayed from the address of the one that went', async () => {
     const api = signedIn(STAFF);
-    withCustomer(api);
+    withCard(api);
     api.on('GET', `/customers/${OTHER_ID}`, { status: 200, body: customerCard() });
-    renderAt(`/customers/${OTHER_ID}`);
+    renderAt(`/?tab=open&customer=${OTHER_ID}`);
 
     expect(await screen.findByRole('heading', { name: 'Айгуль' })).toBeInTheDocument();
     await waitFor(() => expect(customerCalls(api).length).toBeGreaterThan(0));
+    // The address of the card goes on to the record that stayed.
+    await waitFor(() => expect(addressNow().get('customer')).toBe(CUSTOMER));
   });
 
   it('offers no way back for a deal closed by a merge', async () => {
     const api = signedIn(STAFF);
-    withDrawer(
-      api,
-      dealCard({ stage: 'lost', lostReason: 'merged', lostFromStage: 'lead', closedAt: AT }),
-    );
-    renderAt(`/deals?deal=${DEAL}`);
+    const merged = dealCard({
+      stage: 'lost',
+      lostReason: 'merged',
+      lostFromStage: 'lead',
+      closedAt: AT,
+    });
+    withCard(api, {
+      deal: merged,
+      card: customerCard({
+        deals: [customerDeal({ id: DEAL, stage: 'lost', lostReason: 'merged', closedAt: AT })],
+      }),
+    });
+    renderAt(cardRoute());
 
-    const panel = await screen.findByRole('dialog', { name: 'Сделка' });
+    const panel = await screen.findByRole('dialog', { name: 'Клиент' });
     expect(await within(panel).findByText('Объединена с другой')).toBeInTheDocument();
     expect(
       within(panel).queryByRole('button', { name: 'Вернуть в работу' }),

@@ -10,19 +10,18 @@ import {
   STAFF,
   withConversation,
 } from '../test/conversations.js';
-import {
-  CUSTOMER,
-  customerCard,
-  customerDeal,
-  customerRoute,
-  withCustomer,
-} from '../test/customers.js';
-import { DEAL, dealCard, NOTE, pathNow, renderAt, withDrawer } from '../test/deals.js';
-import { withToday } from '../test/today.js';
+import { cardRoute, withCard, withCrm } from '../test/crm.js';
+import { CUSTOMER, customerCard, customerDeal, customerRoute } from '../test/customers.js';
+import { DEAL, DEAL_2, dealCard, NOTE, addressNow, renderAt } from '../test/deals.js';
+import type { FetchMock } from '../test/fetch-mock.js';
 
-const page = `/customers/${CUSTOMER}`;
+/** The tabs of the card are opened by the address: `/?tab=open&customer=…&card=…`. */
+const page = cardRoute();
+const details = cardRoute('details');
+const panelOf = () => screen.findByRole('dialog', { name: 'Клиент' });
 /** The field of the tags: its label also names the list of them. */
-const tagsInput = () => screen.findByLabelText('Метки', { selector: 'input' });
+const tagsInput = async () =>
+  within(await panelOf()).findByLabelText('Метки', { selector: 'input' });
 const AT = '2026-10-10T08:00:00.000Z';
 const NOTE_VIEW = {
   id: NOTE,
@@ -31,50 +30,65 @@ const NOTE_VIEW = {
   text: 'Перезвонить завтра',
   createdAt: AT,
 };
+/** A deal of the customer that is over: it shows in «История», under «Прошлые обращения». */
+const PAST = customerDeal({
+  id: DEAL_2,
+  stage: 'lost',
+  lostReason: 'silent',
+  closedAt: AT,
+  destination: 'Длиннаястрана',
+});
 
-/** The card of a customer (stage 8, part 8; the spec of the CRM, section 8.6). */
+/** The card of the customer with the deal of the test data as its current one. */
+const withCardOf = (api: FetchMock, card = customerCard()) => withCard(api, { card });
+
+/** The card of a customer (stage 8, part 8; the spec of the CRM, section 8.6; task 11: the one card). */
 describe('the card of a customer', () => {
-  beforeAll(() => import('./customer-page.js'));
+  beforeAll(() => import('./crm-page.js'));
 
   it('shows the name, the number, the source, the tags, the notes, the conversations and the deals', async () => {
     const api = signedIn(STAFF);
-    withCustomer(
+    withCardOf(
       api,
       customerCard({
         source: 'ad',
         sourceNote: 'Реклама весной',
         tags: ['vip', 'бали'],
         notes: [NOTE_VIEW],
+        deals: [customerDeal(), PAST],
       }),
     );
     const { user } = renderAt(page);
 
-    expect(await screen.findByRole('heading', { name: 'Айгуль' })).toBeInTheDocument();
-    // Under the name, and in the list of the numbers.
-    expect(screen.getAllByText(formatPhoneNumber('996555123456'))).toHaveLength(2);
-    expect(screen.getByRole('combobox', { name: 'Источник' })).toHaveValue('ad');
-    expect(screen.getByText('Реклама весной')).toBeInTheDocument();
-    expect(screen.getByText('vip')).toBeInTheDocument();
-    // The conversations, the deals and the notes are tabs; the conversations open first.
-    expect(screen.getByRole('link', { name: 'WhatsApp' })).toHaveAttribute(
+    const panel = await panelOf();
+    expect(await within(panel).findByRole('heading', { name: 'Айгуль' })).toBeInTheDocument();
+    // The conversations open first, in «Чат»; the page of the conversation is one press away.
+    expect(within(panel).getByRole('link', { name: 'Открыть диалог' })).toHaveAttribute(
       'href',
       `/conversations/${ID}`,
     );
-    await user.click(screen.getByRole('tab', { name: /^Сделки/ }));
-    expect(screen.getByRole('link', { name: 'Турция' })).toHaveAttribute(
-      'href',
-      `${page}?ctab=deals&deal=${DEAL}`,
+    // Under the name, and in the list of the numbers («Детали»).
+    expect(within(panel).getAllByText(formatPhoneNumber('996555123456'))).toHaveLength(1);
+    await user.click(within(panel).getByRole('tab', { name: 'Детали' }));
+    expect(within(panel).getAllByText(formatPhoneNumber('996555123456'))).toHaveLength(2);
+    expect(within(panel).getByRole('combobox', { name: 'Источник' })).toHaveValue('ad');
+    expect(within(panel).getByText('Реклама весной')).toBeInTheDocument();
+    expect(within(panel).getByText('vip')).toBeInTheDocument();
+    // The deals: the current one in «Детали», the past ones in «История» (there is no tab of deals).
+    expect(within(panel).getByRole('button', { name: 'Изменить: Куда' })).toHaveTextContent(
+      'Турция',
     );
-    expect(screen.getByText('1 000 USD')).toBeInTheDocument();
-    await user.click(screen.getByRole('tab', { name: /^Заметки/ }));
-    expect(screen.getByText('Перезвонить завтра')).toBeInTheDocument();
+    await user.click(within(panel).getByRole('tab', { name: 'История' }));
+    expect(within(panel).getByText('Длиннаястрана')).toBeInTheDocument();
+    await user.click(within(panel).getByRole('tab', { name: 'Заметки' }));
+    expect(within(panel).getByText('Перезвонить завтра')).toBeInTheDocument();
   });
 
   it('lets a manager mark that the AI does not answer the customer, and clear it (stage 10, part 20)', async () => {
     const api = signedIn(STAFF);
-    withCustomer(api);
+    withCardOf(api);
     api.on('PATCH', customerRoute, { status: 200, body: customerCard({ aiOff: true }) });
-    const { user } = renderAt(page);
+    const { user } = renderAt(details);
 
     // Mantine's label holds the hint too: the name begins with the label.
     const toggle = await screen.findByRole('switch', { name: /^AI не отвечает этому клиенту/ });
@@ -92,30 +106,38 @@ describe('the card of a customer', () => {
 
   it('breaks a long name instead of widening the page', async () => {
     const api = signedIn(STAFF);
-    withCustomer(api);
-    renderAt(`/customers/${CUSTOMER}`);
-    const heading = await screen.findByRole('heading', { name: 'Айгуль' });
+    withCardOf(api);
+    renderAt(page);
+    const heading = await within(await panelOf()).findByRole('heading', { name: 'Айгуль' });
     expect(heading.style.overflowWrap).toBe('anywhere');
   });
 
   it('breaks a long WhatsApp name and a long destination too', async () => {
     const api = signedIn(STAFF);
-    withCustomer(api, customerCard({ customer: customer({ whatsappName: 'Длинноеимя' }) }));
-    renderAt(`${page}?ctab=deals`);
+    withCardOf(
+      api,
+      customerCard({
+        customer: customer({ whatsappName: 'Длинноеимя' }),
+        deals: [customerDeal(), PAST],
+      }),
+    );
+    const { user } = renderAt(page);
 
-    const link = await screen.findByRole('link', { name: 'Турция' });
-    expect(link.style.overflowWrap).toBe('anywhere');
-    expect(screen.getByText(/Длинноеимя/).style.overflowWrap).toBe('anywhere');
+    const panel = await panelOf();
+    await user.click(await within(panel).findByRole('tab', { name: 'История' }));
+    const destination = await within(panel).findByText('Длиннаястрана');
+    expect(destination.style.overflowWrap).toBe('anywhere');
+    expect(within(panel).getByText(/Длинноеимя/).style.overflowWrap).toBe('anywhere');
   });
 
   it('saves the source at once when it is chosen, and shows the answer', async () => {
     const api = signedIn(STAFF);
-    withCustomer(api);
+    withCardOf(api);
     api.on('PATCH', customerRoute, {
       status: 200,
       body: customerCard({ source: 'ad', tags: ['vip'] }),
     });
-    const { user } = renderAt(page);
+    const { user } = renderAt(details);
 
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Источник' }), 'Реклама');
 
@@ -130,12 +152,12 @@ describe('the card of a customer', () => {
 
   it('adds a tag in lower case and saves the whole list at once', async () => {
     const api = signedIn(STAFF);
-    withCustomer(api, customerCard({ tags: ['vip'] }));
+    withCardOf(api, customerCard({ tags: ['vip'] }));
     api.on('PATCH', customerRoute, {
       status: 200,
       body: customerCard({ tags: ['vip', 'море'] }),
     });
-    const { user } = renderAt(page);
+    const { user } = renderAt(details);
 
     await user.type(await tagsInput(), 'МОРЕ{Enter}');
 
@@ -149,8 +171,8 @@ describe('the card of a customer', () => {
   it('stops at the limit of tags', async () => {
     const api = signedIn(STAFF);
     const tags = Array.from({ length: CUSTOMER_TAGS_MAX }, (_, i) => `tag-${i}`);
-    withCustomer(api, customerCard({ tags }));
-    const { user } = renderAt(page);
+    withCardOf(api, customerCard({ tags }));
+    const { user } = renderAt(details);
 
     await user.type(await tagsInput(), 'лишняя{Enter}');
 
@@ -159,9 +181,9 @@ describe('the card of a customer', () => {
 
   it('changes a field in place: Enter saves, the answer is shown (stage 10, part 46)', async () => {
     const api = signedIn(STAFF);
-    withCustomer(api);
+    withCardOf(api);
     api.on('PATCH', customerRoute, { status: 200, body: customerCard({ city: 'Бишкек' }) });
-    const { user } = renderAt(page);
+    const { user } = renderAt(details);
 
     await user.click(await screen.findByRole('button', { name: 'Изменить: Город' }));
     await user.type(screen.getByRole('textbox', { name: 'Город' }), 'Бишкек{Enter}');
@@ -178,7 +200,7 @@ describe('the card of a customer', () => {
 
   it('shows what the server refused under the field and keeps it open', async () => {
     const api = signedIn(STAFF);
-    withCustomer(api);
+    withCardOf(api);
     api.on('PATCH', customerRoute, {
       status: 400,
       body: {
@@ -188,7 +210,7 @@ describe('the card of a customer', () => {
         issues: [{ path: ['email'], code: 'invalid_format', message: 'Not an e-mail' }],
       },
     });
-    const { user } = renderAt(page);
+    const { user } = renderAt(details);
 
     await user.click(await screen.findByRole('button', { name: 'Изменить: Почта' }));
     await user.type(screen.getByRole('textbox', { name: 'Почта' }), 'aigul@mail{Enter}');
@@ -199,8 +221,8 @@ describe('the card of a customer', () => {
 
   it('checks an Instagram username before asking the server', async () => {
     const api = signedIn(STAFF);
-    withCustomer(api);
-    const { user } = renderAt(page);
+    withCardOf(api);
+    const { user } = renderAt(details);
 
     await user.click(await screen.findByRole('button', { name: 'Изменить: Instagram' }));
     await user.type(screen.getByRole('textbox', { name: 'Instagram' }), 'не ник{Enter}');
@@ -213,12 +235,12 @@ describe('the card of a customer', () => {
 
   it('adds a number, makes it the main one and takes one away, each saved at once', async () => {
     const api = signedIn(STAFF);
-    withCustomer(api);
+    withCardOf(api);
     api.on('PATCH', customerRoute, (init) => {
       const body = JSON.parse(init.body as string) as { phones: string[] };
       return { status: 200, body: customerCard({ phones: body.phones }) };
     });
-    const { user } = renderAt(page);
+    const { user } = renderAt(details);
 
     await user.click(await screen.findByRole('button', { name: 'Добавить номер' }));
     await user.type(
@@ -238,12 +260,12 @@ describe('the card of a customer', () => {
 
   it('says so when another customer has the number', async () => {
     const api = signedIn(STAFF);
-    withCustomer(api);
+    withCardOf(api);
     api.on('PATCH', customerRoute, {
       status: 409,
       body: { statusCode: 409, code: CustomerErrorCode.contactTaken, message: 'taken' },
     });
-    const { user } = renderAt(page);
+    const { user } = renderAt(details);
 
     await user.click(await screen.findByRole('button', { name: 'Добавить номер' }));
     await user.type(
@@ -252,32 +274,35 @@ describe('the card of a customer', () => {
     );
 
     expect(await screen.findByText(/Этот номер уже записан у другого клиента/)).toBeInTheDocument();
+    // Task 11: the list of customers is the CRM page itself, searched by `q`.
     expect(screen.getByRole('link', { name: 'Найти клиента с этим номером' })).toHaveAttribute(
       'href',
-      `/customers?q=${encodeURIComponent('+996 700 11 22 33')}`,
+      `/?tab=open&q=${encodeURIComponent('+996 700 11 22 33')}`,
     );
   });
 
   it('puts the customer into the archive and brings them back', async () => {
     const api = signedIn(STAFF);
-    withCustomer(api);
+    withCardOf(api);
     api.on('PATCH', customerRoute, (init) => {
       const archived = (JSON.parse(init.body as string) as { archived: boolean }).archived;
       return { status: 200, body: customerCard({ archivedAt: archived ? AT : null }) };
     });
     const { user } = renderAt(page);
+    const panel = await panelOf();
 
-    await user.click(await screen.findByRole('button', { name: 'В архив' }));
-    expect(await screen.findByText(/Клиент в архиве с/)).toBeInTheDocument();
+    await user.click(await within(panel).findByRole('button', { name: 'В архив' }));
+    // Task 11: the card marks the archive with a badge in its head, not with a banner.
+    expect(await within(panel).findByText('В архиве')).toBeInTheDocument();
     expect(api.calls().at(-1)?.body).toEqual({ archived: true });
-    await user.click(screen.getByRole('button', { name: 'Вернуть из архива' }));
-    await waitFor(() => expect(screen.queryByText(/Клиент в архиве с/)).not.toBeInTheDocument());
+    await user.click(within(panel).getByRole('button', { name: 'Вернуть из архива' }));
+    await waitFor(() => expect(within(panel).queryByText('В архиве')).not.toBeInTheDocument());
     expect(api.calls().at(-1)?.body).toEqual({ archived: false });
   });
 
   it('shows the history: who, when, what was and what is', async () => {
     const api = signedIn(STAFF);
-    withCustomer(
+    withCardOf(
       api,
       customerCard({
         changes: [
@@ -300,21 +325,20 @@ describe('the card of a customer', () => {
         ],
       }),
     );
-    const { user } = renderAt(page);
+    renderAt(cardRoute('history'));
 
-    await user.click(await screen.findByRole('tab', { name: 'История · 2' }));
-    const panel = screen.getByRole('tabpanel');
-    expect(within(panel).getByText('Телефоны')).toBeInTheDocument();
-    expect(within(panel).getByText('было: +996555123456')).toBeInTheDocument();
-    expect(within(panel).getByText('стало: +996555123456, +77010000000')).toBeInTheDocument();
-    expect(within(panel).getByText('стало: Звонок')).toBeInTheDocument();
-    expect(within(panel).getByText('было: пусто')).toBeInTheDocument();
-    expect(within(panel).getByText(/^Система,/)).toBeInTheDocument();
+    const panel = within(await panelOf());
+    expect(await panel.findByText('Телефоны')).toBeInTheDocument();
+    expect(panel.getByText('было: +996555123456')).toBeInTheDocument();
+    expect(panel.getByText('стало: +996555123456, +77010000000')).toBeInTheDocument();
+    expect(panel.getByText('стало: Звонок')).toBeInTheDocument();
+    expect(panel.getByText('было: пусто')).toBeInTheDocument();
+    expect(panel.getByText(/^Система,/)).toBeInTheDocument();
   });
 
   it('says a customer came back from the archive by their own message', async () => {
     const api = signedIn(STAFF);
-    withCustomer(
+    withCardOf(
       api,
       customerCard({
         changes: [
@@ -329,19 +353,18 @@ describe('the card of a customer', () => {
         ],
       }),
     );
-    const { user } = renderAt(page);
+    renderAt(cardRoute('history'));
 
-    await user.click(await screen.findByRole('tab', { name: 'История · 1' }));
     expect(
-      within(screen.getByRole('tabpanel')).getByText('Возвращён из архива — написал сам'),
+      await within(await panelOf()).findByText('Возвращён из архива — написал сам'),
     ).toBeInTheDocument();
   });
 
   it('asks for the suggestions of tags only while typing', async () => {
     const api = signedIn(STAFF);
-    withCustomer(api);
+    withCardOf(api);
     api.on('GET', '/crm/tags', { status: 200, body: { tags: ['виза'] } });
-    const { user } = renderAt(page);
+    const { user } = renderAt(details);
 
     const input = await tagsInput();
     expect(api.calls().filter((call) => call.route === 'GET /api/crm/tags')).toHaveLength(0);
@@ -357,10 +380,10 @@ describe('the card of a customer', () => {
 
   it('adds a note and deletes it', async () => {
     const api = signedIn(STAFF);
-    withCustomer(api, customerCard({ notes: [NOTE_VIEW] }));
+    withCardOf(api, customerCard({ notes: [NOTE_VIEW] }));
     api.on('POST', `${customerRoute}/notes`, { status: 201, body: NOTE_VIEW });
     api.on('DELETE', `/notes/${NOTE}`, { status: 204 });
-    const { user } = renderAt(`${page}?ctab=notes`);
+    const { user } = renderAt(cardRoute('notes'));
 
     await user.type(await screen.findByRole('textbox', { name: 'Новая заметка' }), 'Текст');
     await user.click(screen.getByRole('button', { name: 'Добавить заметку' }));
@@ -378,12 +401,12 @@ describe('the card of a customer', () => {
 
   it('changes the text of a note in place (stage 10, part 46)', async () => {
     const api = signedIn(STAFF);
-    withCustomer(api, customerCard({ notes: [NOTE_VIEW] }));
+    withCardOf(api, customerCard({ notes: [NOTE_VIEW] }));
     api.on('PATCH', `/notes/${NOTE}`, {
       status: 200,
       body: { ...NOTE_VIEW, text: 'Перезвонить в пятницу' },
     });
-    const { user } = renderAt(`${page}?ctab=notes`);
+    const { user } = renderAt(cardRoute('notes'));
 
     await user.click(await screen.findByRole('button', { name: 'Изменить заметку' }));
     const field = screen.getByRole('textbox', { name: 'Изменить заметку' });
@@ -401,68 +424,82 @@ describe('the card of a customer', () => {
     );
   });
 
-  it('opens the deal beside the page', async () => {
+  it('opens a past deal in place, in the card', async () => {
+    // Task 11: there is no tab of deals and no card of a deal beside the page; a deal that is over
+    // opens in «История» (its way and its leads), the current one is the head and the tabs of the card.
     const api = signedIn(STAFF);
-    withCustomer(api);
-    withDrawer(api, dealCard());
-    const { user } = renderAt(`${page}?ctab=deals`);
+    withCardOf(api, customerCard({ deals: [customerDeal(), PAST] }));
+    api.on('GET', `/deals/${DEAL_2}`, {
+      status: 200,
+      body: dealCard({ id: DEAL_2, stage: 'lost', lostReason: 'silent', closedAt: AT }),
+    });
+    const { user } = renderAt(cardRoute('history'));
 
-    await user.click(await screen.findByRole('link', { name: 'Турция' }));
+    const panel = await panelOf();
+    await user.click(await within(panel).findByRole('button', { name: /Длиннаястрана/ }));
 
-    expect(await screen.findByRole('dialog', { name: 'Сделка' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(api.calls().some((call) => call.route === `GET /api/deals/${DEAL_2}`)).toBe(true),
+    );
+    expect(within(panel).getByRole('button', { name: /Длиннаястрана/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
   });
 
-  it('goes back where the manager came from, not to a deal opened and closed on the page', async () => {
+  it('closes to the list as it was, not to the card opened before it', async () => {
+    // Task 11: there is no page of a customer to go «Назад» from; the card is a drawer over the list,
+    // and its × leaves the list with the tab and the filters it had, whatever was opened in the card.
     const api = signedIn(STAFF);
-    withCustomer(api);
-    withDrawer(api, dealCard());
-    withToday(api, []);
-    // The browser's history says this tab has a page before the card (its `idx`).
-    window.history.replaceState({ idx: 1 }, '');
-    try {
-      const { user } = renderAt(`${page}?ctab=deals`, ['/']);
+    withCardOf(api);
+    const { user } = renderAt(
+      `/?tab=open&channel=whatsapp&customer=${CUSTOMER}&card=tour&lead=${DEAL}`,
+    );
 
-      await user.click(await screen.findByRole('link', { name: 'Турция' }));
-      const card = await screen.findByRole('dialog', { name: 'Сделка' });
-      await user.click(within(card).getByRole('button', { name: 'Закрыть карточку' }));
-      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Сделка' })).toBeNull());
-      await user.click(screen.getByRole('link', { name: 'Назад' }));
+    const panel = await panelOf();
+    await user.click(within(panel).getByRole('button', { name: 'Закрыть карточку' }));
 
-      await waitFor(() => expect(pathNow()).toBe('/'));
-    } finally {
-      window.history.replaceState(null, '');
-    }
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Клиент' })).toBeNull());
+    expect(addressNow().has('customer')).toBe(false);
+    expect(addressNow().has('card')).toBe(false);
+    expect(addressNow().has('lead')).toBe(false);
+    expect(addressNow().get('tab')).toBe('open');
+    expect(addressNow().get('channel')).toBe('whatsapp');
   });
 
   it('shows the deals and the source of an erased customer, and nothing to change', async () => {
     const api = signedIn(STAFF);
-    withCustomer(
-      api,
-      customerCard({
-        customer: customer({ name: null, phone: null, erasedAt: AT }),
-        source: 'ad',
-        deals: [customerDeal({ stage: 'lost', lostReason: 'customer_erased', closedAt: AT })],
+    const erased = customer({ name: null, phone: null, erasedAt: AT });
+    const lost = customerDeal({ stage: 'lost', lostReason: 'customer_erased', closedAt: AT });
+    withCard(api, {
+      card: customerCard({ customer: erased, source: 'ad', deals: [lost] }),
+      deal: dealCard({
+        customer: erased,
+        stage: 'lost',
+        lostReason: 'customer_erased',
+        closedAt: AT,
       }),
-    );
+    });
     renderAt(page);
 
-    expect(await screen.findByRole('heading', { name: 'Удалённый клиент' })).toBeInTheDocument();
-    expect(screen.getByText('Данные клиента удалены. Остался учёт сделок.')).toBeInTheDocument();
-    expect(screen.getByText('Источник: Реклама')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Метки', { selector: 'input' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: 'Новая заметка' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Изменить: Имя' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'В архив' })).not.toBeInTheDocument();
+    const panel = within(await panelOf());
+    expect(await panel.findByRole('heading', { name: 'Удалённый клиент' })).toBeInTheDocument();
+    expect(panel.getByText('Данные клиента удалены. Остался учёт сделок.')).toBeInTheDocument();
+    expect(panel.getByText('Источник: Реклама')).toBeInTheDocument();
+    expect(panel.queryByLabelText('Метки', { selector: 'input' })).not.toBeInTheDocument();
+    expect(panel.queryByRole('textbox', { name: 'Новая заметка' })).not.toBeInTheDocument();
+    expect(panel.queryByRole('button', { name: 'Изменить: Имя' })).not.toBeInTheDocument();
+    expect(panel.queryByRole('button', { name: 'В архив' })).not.toBeInTheDocument();
   });
 
   it('gives the customer a name in place', async () => {
     const api = signedIn(STAFF);
-    withCustomer(api);
+    withCardOf(api);
     api.on('PATCH', customerRoute, {
       status: 200,
       body: customerCard({ customer: customer({ manualName: 'Гуля' }) }),
     });
-    const { user } = renderAt(page);
+    const { user } = renderAt(details);
 
     await user.click(await screen.findByRole('button', { name: 'Изменить: Имя' }));
     await user.type(screen.getByRole('textbox', { name: 'Имя' }), 'Гуля{Enter}');
@@ -472,73 +509,70 @@ describe('the card of a customer', () => {
         { name: 'Гуля' },
       ),
     );
-    expect(await screen.findByRole('heading', { name: 'Гуля' })).toBeInTheDocument();
+    expect(
+      await within(await panelOf()).findByRole('heading', { name: 'Гуля' }),
+    ).toBeInTheDocument();
   });
 
   it('says so when there is no such customer, and offers to try again otherwise', async () => {
     const api = signedIn(STAFF);
+    withCrm(api);
     api.on('GET', customerRoute, {
       status: 404,
       body: { statusCode: 404, code: CustomerErrorCode.notFound, message: 'x' },
     });
     renderAt(page);
-    expect(await screen.findByText('Такого клиента нет.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Такого клиента нет: возможно, ссылка устарела.'),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Повторить' })).toBeInTheDocument();
   });
 });
 
+/** Task 11: the card is reached from the page of a conversation by `?customer=` (a link, no page). */
 describe('the way to the card of a customer', () => {
-  beforeAll(async () => {
-    await import('./deals-page.js');
-    await import('./conversation-page.js');
-  });
+  beforeAll(() => import('./conversation-page.js'));
 
-  it('leads there from the card of a deal', async () => {
+  it('leads there from the page of a conversation', async () => {
     const api = signedIn(STAFF);
-    withDrawer(api, dealCard());
-    renderAt(`/deals?assignee=all&deal=${DEAL}`);
+    withCard(api);
+    const { user } = renderAt(`/conversations/${ID}`);
 
-    const panel = await screen.findByRole('dialog', { name: 'Сделка' });
-    expect(await within(panel).findByRole('link', { name: 'Карточка клиента' })).toHaveAttribute(
+    // The name in the header is the link, and so is an item of the menu «⋯».
+    const name = await screen.findByRole('link', { name: 'Айгуль' });
+    expect(name).toHaveAttribute('href', `/conversations/${ID}?customer=${CUSTOMER}`);
+    await user.click(screen.getByRole('button', { name: 'Ещё действия' }));
+    expect(screen.getByRole('menuitem', { name: 'Карточка клиента' })).toHaveAttribute(
       'href',
-      `/customers/${CUSTOMER}`,
+      `/conversations/${ID}?customer=${CUSTOMER}`,
     );
+    await user.keyboard('{Escape}');
+    await user.click(name);
+
+    expect(await screen.findByRole('dialog', { name: 'Клиент' })).toBeInTheDocument();
+    expect(addressNow().get('customer')).toBe(CUSTOMER);
   });
 
-  it('breaks a long name in the card of a deal', async () => {
+  it('breaks a long name in the card beside a conversation', async () => {
     const api = signedIn(STAFF);
-    withDrawer(api, dealCard());
-    renderAt(`/deals?assignee=all&deal=${DEAL}`);
+    withCard(api);
+    renderAt(`/conversations/${ID}?customer=${CUSTOMER}`);
 
-    const panel = await screen.findByRole('dialog', { name: 'Сделка' });
+    const panel = await panelOf();
     const heading = await within(panel).findByRole('heading', { name: 'Айгуль' });
     expect(heading.style.overflowWrap).toBe('anywhere');
   });
 
   it('does not lead there for an erased customer', async () => {
     const api = signedIn(STAFF);
-    withDrawer(api, dealCard({ customer: customer({ name: null, phone: null, erasedAt: AT }) }));
-    renderAt(`/deals?assignee=all&deal=${DEAL}`);
-
-    const panel = await screen.findByRole('dialog', { name: 'Сделка' });
-    await within(panel).findByRole('heading', { name: 'Удалённый клиент' });
-    expect(within(panel).queryByRole('link', { name: 'Карточка клиента' })).not.toBeInTheDocument();
-  });
-
-  it('leads there from the page of a conversation', async () => {
-    const api = signedIn(STAFF);
-    withConversation(api, conversation(), [message()]);
+    const erased = customer({ name: null, phone: null, erasedAt: AT });
+    withCard(api, { card: customerCard({ customer: erased }) });
+    withConversation(api, conversation({ customer: erased }), [message()]);
     const { user } = renderAt(`/conversations/${ID}`);
 
-    // The name in the header is the link, and so is an item of the menu «⋯».
-    expect(await screen.findByRole('link', { name: 'Айгуль' })).toHaveAttribute(
-      'href',
-      `/customers/${CUSTOMER}`,
-    );
+    await screen.findByRole('heading', { name: 'Удалённый клиент' });
+    expect(screen.queryByRole('link', { name: 'Удалённый клиент' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Ещё действия' }));
-    expect(screen.getByRole('menuitem', { name: 'Карточка клиента' })).toHaveAttribute(
-      'href',
-      `/customers/${CUSTOMER}`,
-    );
+    expect(screen.queryByRole('menuitem', { name: 'Карточка клиента' })).not.toBeInTheDocument();
   });
 });
