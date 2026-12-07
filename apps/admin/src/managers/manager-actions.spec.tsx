@@ -310,7 +310,10 @@ describe('changing accounts in the «Менеджеры» section', () => {
     );
 
     await waitFor(() => {
-      expect(requests(api, `PATCH /api/managers/${BORIS.id}`)[0]?.body).toEqual({ active: false });
+      expect(requests(api, `PATCH /api/managers/${BORIS.id}`)[0]?.body).toEqual({
+        active: false,
+        customersTo: null,
+      });
     });
   });
 

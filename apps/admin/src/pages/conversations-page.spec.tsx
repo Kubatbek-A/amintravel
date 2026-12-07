@@ -62,7 +62,7 @@ describe('the «Диалоги» section', () => {
     for (const badge of [
       'Отвечает менеджер',
       'Ждёт менеджера',
-      'Ведёт: Анна',
+      'Ответственный: Анна',
       'Номер не в списке',
     ]) {
       expect(within(second as HTMLElement).getByText(badge)).toBeInTheDocument();
@@ -307,10 +307,10 @@ describe('the «Диалоги» section', () => {
     });
     const { user } = renderApp(`/conversations/${ID}`);
 
-    await user.click(await screen.findByRole('button', { name: 'Взять себе' }));
+    await user.click(await screen.findByRole('button', { name: 'Взять у AI' }));
     expect(await screen.findByText('Отвечает менеджер')).toBeInTheDocument();
     // Theirs now: nothing to take, the AI can have it back.
-    expect(screen.queryByRole('button', { name: 'Взять себе' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Взять у AI' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Вернуть AI' }));
     expect(await screen.findByText('Отвечает AI')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Ещё действия' }));

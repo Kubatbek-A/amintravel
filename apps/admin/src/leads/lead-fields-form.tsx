@@ -8,13 +8,12 @@ import {
   type LeadUpdateInput,
   LeadUpdateSchema,
 } from '@amin/contracts';
-import { NativeSelect, SimpleGrid, Stack, Title } from '@mantine/core';
-import { useState } from 'react';
+import { SimpleGrid, Stack, Title } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
+import { Responsible } from '../customers/responsible.js';
 import { agesOf, sumOf } from '../deals/deal-card.js';
 import { dealErrorMessage } from '../deals/deals-error.js';
 import { useDealsTranslation } from '../deals/deals-i18n.js';
-import { useAssignees } from '../deals/use-deals.js';
 import { formatDay, parseDecimal } from '../format.js';
 import { priceText } from '../search/search-text.js';
 import { InlineField } from '../ui/inline-field.js';
@@ -47,8 +46,6 @@ export function LeadFieldsForm({ lead }: { lead: LeadDetails }) {
   const { t } = useTranslation();
   const { t: deals } = useDealsTranslation();
   const update = useUpdateLead(lead.id);
-  const assignees = useAssignees();
-  const [managerError, setManagerError] = useState<string | null>(null);
 
   /** Checks the change with the API's own schema, saves it; rejects with the text of the field. */
   const save = (field: Field) => async (change: LeadUpdateInput | undefined) => {
@@ -104,8 +101,6 @@ export function LeadFieldsForm({ lead }: { lead: LeadDetails }) {
       }}
     />
   );
-  const people = assignees.data?.managers ?? [];
-  const holder = lead.assignedManager;
 
   return (
     <Stack gap="sm">
@@ -150,26 +145,7 @@ export function LeadFieldsForm({ lead }: { lead: LeadDetails }) {
         {date('paymentDueOn')}
       </SimpleGrid>
       {text('tour')}
-      <NativeSelect
-        label={t('leads.fields.manager')}
-        value={holder?.id ?? ''}
-        error={managerError}
-        disabled={update.isPending}
-        data={[
-          { value: '', label: t('leads.nobody') },
-          ...people.map((person) => ({ value: person.id, label: person.name })),
-          ...(holder !== null && !people.some((person) => person.id === holder.id)
-            ? [{ value: holder.id, label: holder.name }]
-            : []),
-        ]}
-        onChange={(event) => {
-          const value = event.currentTarget.value;
-          save('note')({ assignedManagerId: value === '' ? null : value }).then(
-            () => setManagerError(null),
-            (error: Error) => setManagerError(error.message),
-          );
-        }}
-      />
+      <Responsible customerId={lead.customerId} holder={lead.assignedManager} />
       {text('supplierBookingRef')}
       <InlineField
         label={t('leads.card.commission', { currency: lead.currency })}

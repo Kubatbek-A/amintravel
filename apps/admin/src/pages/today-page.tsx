@@ -21,6 +21,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Suspense, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { customerTitle } from '../conversations/conversation-text.js';
+import { UnheldCustomers } from '../customers/unheld-customers.js';
 import { STAGE_COLOR } from '../deals/deal-text.js';
 import { dealErrorMessage } from '../deals/deals-error.js';
 import { todayKey } from '../deals/deals-keys.js';
@@ -207,6 +208,7 @@ export function TodayPage() {
 
   return (
     <Stack gap="sm">
+      <UnheldCustomers />
       <Group justify="space-between" wrap="wrap" gap="sm">
         {data === undefined ? (
           <span />

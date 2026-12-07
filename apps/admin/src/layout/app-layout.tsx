@@ -19,6 +19,7 @@ import { Link, NavLink as RouterNavLink, Outlet } from 'react-router';
 import { AiAlerts } from '../alerts/ai-alerts.js';
 import { ChannelAlerts } from '../alerts/channel-alerts.js';
 import { SystemAlerts } from '../alerts/system-alerts.js';
+import { useUnheldCustomers } from '../customers/unheld-customers.js';
 import { useCurrentManager, useLogout } from '../auth/session.js';
 import { useUnreadConversations } from '../conversations/use-conversations.js';
 import { useRealtime } from '../realtime/use-realtime.js';
@@ -50,6 +51,7 @@ export function AppLayout() {
   const active = me.data !== undefined && me.data !== null && !me.data.mustChangePassword;
   const live = useRealtime(active);
   const unread = useUnreadConversations(active);
+  const unheld = useUnheldCustomers(active).data?.count ?? 0;
   const groups = navFor(me.data?.role);
 
   return (
@@ -112,7 +114,16 @@ export function AppLayout() {
                   py={5}
                   style={{ borderRadius: 6 }}
                   rightSection={
-                    item.badge === 'unread' && unread > 0 ? (
+                    item.badge === 'unheld' && unheld > 0 ? (
+                      <Badge
+                        size="sm"
+                        circle={unheld < 10}
+                        color="orange"
+                        aria-label={t('layout.unheld', { count: unheld })}
+                      >
+                        {unheld > 99 ? '99+' : unheld}
+                      </Badge>
+                    ) : item.badge === 'unread' && unread > 0 ? (
                       <Badge
                         size="sm"
                         circle={unread < 10}

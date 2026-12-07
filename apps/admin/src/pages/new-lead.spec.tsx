@@ -145,8 +145,13 @@ describe('a lead by hand', () => {
       expect(patches(api).at(-1)?.body).toEqual({ amount: 2600, currency: 'EUR' }),
     );
 
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Ведёт' }), BAKYT.id);
-    await waitFor(() => expect(patches(api).at(-1)?.body).toEqual({ assignedManagerId: BAKYT.id }));
+    // The holder of the customer (stage 10, part 57): the common block «Ответственный».
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Ответственный' }), BAKYT.id);
+    await waitFor(() =>
+      expect(
+        api.calls().find((call) => call.route.startsWith('PUT /api/customers/'))?.body,
+      ).toEqual({ managerId: BAKYT.id, expected: null }),
+    );
     expect(screen.queryByRole('button', { name: 'Сохранить поля' })).not.toBeInTheDocument();
   });
 

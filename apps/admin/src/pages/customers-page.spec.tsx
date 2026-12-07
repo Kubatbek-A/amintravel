@@ -12,6 +12,7 @@ const item = (overrides: Partial<CustomerListItem> = {}): CustomerListItem => ({
   source: 'call',
   tags: ['vip'],
   lastContactAt: AT,
+  assignedManager: BAKYT,
   openDeal: { id: DEAL, stage: 'lead', assignedManager: BAKYT },
   archivedAt: null,
   createdAt: AT,
@@ -73,7 +74,7 @@ describe('the list of the customers', () => {
     await waitFor(() => expect(listSearch(api).get('source')).toBe('office'));
     await user.selectOptions(screen.getByRole('combobox', { name: 'Открытая сделка' }), 'no');
     await waitFor(() => expect(listSearch(api).get('openDeal')).toBe('no'));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Менеджер сделки' }), BAKYT.id);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Ответственный' }), BAKYT.id);
     await waitFor(() => expect(listSearch(api).get('manager')).toBe(BAKYT.id));
     await user.click(screen.getByRole('button', { name: 'Сбросить' }));
     await waitFor(() => expect(listSearch(api).toString()).toBe(''));

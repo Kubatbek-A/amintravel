@@ -21,7 +21,7 @@ import {
 } from '@mantine/core';
 import { useState } from 'react';
 import { isApiRequestError } from '../api/client.js';
-import { useConversation } from '../conversations/use-conversations.js';
+import { Responsible } from '../customers/responsible.js';
 import {
   bookedWithoutBooking,
   hasMoney,
@@ -34,7 +34,6 @@ import { STAGE_COLOR } from './deal-text.js';
 import { dealErrorMessage } from './deals-error.js';
 import { useDealsTranslation } from './deals-i18n.js';
 import { useLoseDeal, useReopenDeal, useUpdateDeal } from './use-deal.js';
-import { useAssignees } from './use-deals.js';
 
 const isDate = (value: string): boolean =>
   DealUpdateSchema.safeParse({ paymentDueOn: value }).success;
@@ -262,71 +261,16 @@ function StageControl({ card }: { card: DealCard }) {
 }
 
 /**
- * Who holds the deal. Taking a manager off warns when the conversation of the deal is theirs: the
- * job would give the deal back to whoever holds the conversation (section 5.5).
+ * Who holds the customer of the deal (stage 10, part 57): «Ответственный», the same in every
+ * section; a change here changes it everywhere.
  */
 function AssigneeControl({ card }: { card: DealCard }) {
-  const { t, common } = useDealsTranslation();
-  const update = useUpdateDeal(card.id);
-  const assignees = useAssignees();
-  const conversation = useConversation(card.conversationId);
-  const [warning, setWarning] = useState(false);
-  const holder = conversation.data?.assignedManager ?? null;
-  const people = assignees.data?.managers ?? [];
-  const current = card.assignedManager;
-  const options = [
-    { value: '', label: t('drawer.assignee.nobody') },
-    ...people.map((person) => ({ value: person.id, label: person.name })),
-    // The holder may have been switched off since: still named here.
-    ...(current !== null && !people.some((person) => person.id === current.id)
-      ? [{ value: current.id, label: current.name }]
-      : []),
-  ];
-
   return (
-    <Stack gap="xs">
-      <NativeSelect
-        label={t('drawer.assignee.label')}
-        data={options}
-        value={current?.id ?? ''}
-        disabled={update.isPending}
-        onChange={(event) => {
-          const value = event.currentTarget.value;
-          if (value === '' && holder !== null) setWarning(true);
-          else update.mutate({ assignedManagerId: value === '' ? null : value });
-        }}
-      />
-      {update.error && !warning && (
-        <Alert color="red" role="alert">
-          {dealErrorMessage(update.error, t, common)}
-        </Alert>
-      )}
-      {warning && holder !== null && (
-        <Modal opened onClose={() => setWarning(false)} title={t('drawer.assignee.offTitle')}>
-          <Stack>
-            <Text size="sm">{t('drawer.assignee.offWarning', { name: holder.name })}</Text>
-            {update.error && (
-              <Alert color="red" role="alert">
-                {dealErrorMessage(update.error, t, common)}
-              </Alert>
-            )}
-            <Group justify="flex-end">
-              <Button variant="default" onClick={() => setWarning(false)}>
-                {t('drawer.assignee.cancel')}
-              </Button>
-              <Button
-                loading={update.isPending}
-                onClick={() =>
-                  update.mutate({ assignedManagerId: null }, { onSuccess: () => setWarning(false) })
-                }
-              >
-                {t('drawer.assignee.off')}
-              </Button>
-            </Group>
-          </Stack>
-        </Modal>
-      )}
-    </Stack>
+    <Responsible
+      customerId={card.customer.id}
+      holder={card.assignedManager}
+      disabled={card.customer.erasedAt !== null}
+    />
   );
 }
 

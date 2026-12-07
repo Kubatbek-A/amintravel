@@ -5,6 +5,9 @@ export const leads = {
     'Клиент выбрал тур, цена перепроверена у поставщика. Новая заявка приходит со звуком и уведомлением; список обновляется сам.',
   filter: 'Статус',
   all: 'Все статусы',
+  // By the holder of the customer (stage 10, part 57; LEAD_HOLDER_FILTERS).
+  holderFilter: 'Ответственный',
+  holders: { all: 'Все ответственные', mine: 'Мои клиенты', none: 'Без ответственного' },
   search: 'Поиск по заявкам',
   searchPlaceholder: 'Имя клиента или отель',
   emptyHint:

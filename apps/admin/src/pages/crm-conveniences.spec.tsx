@@ -81,8 +81,11 @@ describe('the conveniences of the CRM', () => {
         within(group).getByRole('combobox', { name: 'Ответственный' }),
         BAKYT.id,
       );
+      // The holder of the customer (stage 10, part 57).
       await waitFor(() =>
-        expect(patches(api).at(-1)?.body).toEqual({ assignedManagerId: BAKYT.id }),
+        expect(
+          api.calls().find((call) => call.route.startsWith('PUT /api/customers/'))?.body,
+        ).toEqual({ managerId: BAKYT.id, expected: null }),
       );
       await user.type(within(group).getByRole('textbox', { name: 'Заметка' }), 'Перезвонить');
       await user.click(within(group).getByRole('button', { name: 'Добавить заметку' }));

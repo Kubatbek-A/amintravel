@@ -99,7 +99,7 @@ describe('the card of a deal', () => {
 
     const panel = await panelOf();
     expect(await within(panel).findByText('Хочу в Турцию')).toBeInTheDocument();
-    expect(within(panel).getByRole('button', { name: 'Взять себе' })).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Взять у AI' })).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: 'Отправить' })).toBeInTheDocument();
     await waitFor(() => expect(calls(api, `POST /api/conversations/${ID}/read`)).toHaveLength(1));
   });

@@ -48,8 +48,11 @@ export interface NavItem {
   icon: Icon;
   /** Active only on this exact address (the home page). */
   end?: boolean;
-  /** A count beside it: the unread conversations. */
-  badge?: 'unread';
+  /**
+   * A count beside it: the unread conversations; the customers nobody holds who wait for a manager
+   * (stage 10, part 57: «Без ответственного»).
+   */
+  badge?: 'unread' | 'unheld';
 }
 
 export interface NavGroup {
@@ -69,7 +72,7 @@ export const NAV: readonly NavGroup[] = [
     key: 'work',
     role: 'any',
     items: [
-      { to: '/', label: 'today', icon: IconHome, end: true },
+      { to: '/', label: 'today', icon: IconHome, end: true, badge: 'unheld' },
       { to: '/conversations', label: 'conversations', icon: IconMessages, badge: 'unread' },
       { to: '/customers', label: 'customers', icon: IconAddressBook },
       { to: '/deals', label: 'deals', icon: IconBriefcase },
