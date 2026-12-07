@@ -580,6 +580,31 @@ export const settingsHistory = pgTable('settings_history', {
   createdAt: createdAt(),
 });
 
+/**
+ * The som rates the worker recorded (stage 10, part 59): a row per currency of KGS_RATE_CURRENCIES —
+ * the last rate taken, where from (`kompas`; `manual` — the value set by hand, recorded when the
+ * table was made) and when; and the last value refused (with the rate kept then), shown in «Курс
+ * сома» and alerted while no rate was taken after it. The rate in force is `business.kgsRates`.
+ */
+export const kgsRates = pgTable(
+  'kgs_rates',
+  {
+    currency: text('currency', { enum: ['USD', 'EUR'] }).primaryKey(),
+    rate: doublePrecision('rate').notNull(),
+    derived: boolean('derived').notNull().default(false),
+    source: text('source', { enum: ['kompas', 'manual'] }).notNull(),
+    fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull(),
+    refusedRate: doublePrecision('refused_rate'),
+    refusedKept: doublePrecision('refused_kept'),
+    refusedAt: timestamp('refused_at', { withTimezone: true }),
+  },
+  (t) => [
+    check('kgs_rates_currency_check', sql`${t.currency} in ('USD', 'EUR')`),
+    check('kgs_rates_source_check', sql`${t.source} in ('kompas', 'manual')`),
+    check('kgs_rates_rate_check', sql`${t.rate} > 0`),
+  ],
+);
+
 /*
  * Sales (spec, section 4 «Продажа»): every search and every offer it found. An offer is a snapshot
  * of what a supplier answered at that moment — what the manager or the AI showed the customer — and
@@ -1709,6 +1734,7 @@ export const SYSTEM_ALERT_KINDS = [
   'model_rate_limited',
   'supplier_auth',
   'catalog_stale',
+  'kgs_rate',
   'queue_stuck',
   'dead_letter',
   'delivery_failed',

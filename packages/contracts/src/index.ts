@@ -18,6 +18,7 @@ export * from './errors.js';
 export * from './health.js';
 export * from './hotel-names.js';
 export * from './hotels.js';
+export * from './kgs-rates.js';
 export * from './knowledge.js';
 export * from './leads.js';
 export * from './managers.js';

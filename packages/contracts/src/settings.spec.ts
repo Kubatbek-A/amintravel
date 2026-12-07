@@ -382,14 +382,10 @@ describe('the settings registry', () => {
       max: 10_000,
       fractionDigits: 4,
     });
-    expect(schema.parse({ USD: 87.45, KZT: 0.1727 })).toEqual({ USD: 87.45, KZT: 0.1727 });
-    expect(schema.parse({ USD: 87.45, EUR: 101.2, RUB: 1.08, KZT: 0.1727 })).toEqual({
-      USD: 87.45,
-      EUR: 101.2,
-      RUB: 1.08,
-      KZT: 0.1727,
-    });
-    expect(schema.parse({ EUR: 10_000, RUB: 0.0001 })).toEqual({ EUR: 10_000, RUB: 0.0001 });
+    expect(KGS_RATE_CURRENCIES).toEqual(['USD', 'EUR']);
+    expect(schema.parse({ USD: 87.45 })).toEqual({ USD: 87.45 });
+    expect(schema.parse({ USD: 87.45, EUR: 101.2 })).toEqual({ USD: 87.45, EUR: 101.2 });
+    expect(schema.parse({ EUR: 10_000, USD: 0.0001 })).toEqual({ EUR: 10_000, USD: 0.0001 });
     expect(Object.isFrozen(SETTINGS['business.kgsRates'].default)).toBe(true);
   });
 
@@ -399,7 +395,10 @@ describe('the settings registry', () => {
     ['zero', { USD: 0 }],
     ['a negative rate', { USD: -1 }],
     ['a rate over the cap', { USD: 10_000.01 }],
-    ['five decimals', { KZT: 0.17271 }],
+    ['five decimals', { USD: 87.45271 }],
+    // Stage 10, part 59: roubles and tenge are no longer currencies of a rate.
+    ['roubles', { USD: 87.45, RUB: 1.08 }],
+    ['tenge', { KZT: 0.1727 }],
     ['a rate as a string', { USD: '87.45' }],
     ['a list instead of a map', [87.45]],
     ['null', null],

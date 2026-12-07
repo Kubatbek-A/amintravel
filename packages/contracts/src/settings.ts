@@ -57,11 +57,13 @@ export const SETTING_UNITS = [
 export type SettingUnit = (typeof SETTING_UNITS)[number];
 
 /**
- * Currencies a som rate can be set for: the ones the suppliers quote prices in (SAMO operators
- * of the region: US dollars, euros, roubles, tenge). Another one is a code change: the rates of
+ * Currencies a som rate can be set for: US dollars and euros, what the suppliers price tours in
+ * (stage 10, part 59 — the owner, 2026-12-07: «оставить валюты только сом, доллар и евро»; 30 days
+ * of the server: 59 150 offers in dollars, 4 310 in euros, none in roubles or tenge). A tour in
+ * another currency is shown in it, without a som price. Another one is a code change: the rates of
  * a currency outside this list would never be read.
  */
-export const KGS_RATE_CURRENCIES = ['USD', 'EUR', 'RUB', 'KZT'] as const;
+export const KGS_RATE_CURRENCIES = ['USD', 'EUR'] as const;
 export type KgsRateCurrency = (typeof KGS_RATE_CURRENCIES)[number];
 /** Som for one unit of a currency: from a hundredth of a tiyin to ten thousand som. */
 export const KGS_RATE_MIN = 0.0001;
@@ -790,6 +792,11 @@ export const SETTINGS = {
   'hotels.sendPhotos': switchSetting('hotels', true),
   /** Som per unit of a supplier's currency, for the som price shown next to it. */
   'business.kgsRates': kgsRatesSetting('business'),
+  /**
+   * The som rates are Kompas's (stage 10, part 59): the worker reads them once a day and writes
+   * `business.kgsRates`. Off — the rates are set by hand and the worker leaves them as they are.
+   */
+  'business.kgsRatesFromKompas': switchSetting('business', true),
   /** When the managers work, by Bishkek time. */
   'business.workHours': workHoursSetting('business'),
   /** What the customer is told of the manager's answer after a lead, in and out of those hours. */
