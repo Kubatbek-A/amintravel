@@ -265,7 +265,9 @@ async function handOverCustomers(
   const held = await tx
     .select({ id: customers.id })
     .from(customers)
-    .where(eq(customers.managerId, managerId));
+    .where(eq(customers.managerId, managerId))
+    // Locked: a claim of the account switched off waits for this transaction.
+    .for('no key update');
   if (held.length === 0) return;
   if (to === undefined) throw new HoldsCustomersError();
   if (to !== null && (sameAccount(to, managerId) || !(await isActiveHolder(tx, to)))) {

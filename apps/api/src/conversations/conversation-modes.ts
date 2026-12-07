@@ -191,8 +191,8 @@ export class ConversationModes {
 
   /**
    * A manager takes the conversation: it goes to `human` and the AI's replies not sent yet are
-   * cancelled. Stage 10, part 57: the customer becomes theirs if nobody held them (the customer
-   * first, then the conversation: the order of a change of the customer); a customer another
+   * cancelled. Stage 10, part 57: the customer becomes theirs if nobody held them (the conversation
+   * first, then the customer: the order of a reply); a customer another
    * manager holds stays theirs — only «Взять себе» changes the holder.
    */
   async takeOver(
@@ -201,8 +201,13 @@ export class ConversationModes {
   ): Promise<{ outcome: ModeOutcome; cancelled: number }> {
     return withoutCustomerData('change a conversation', () =>
       withTransaction(this.pool, async (tx) => {
-        const claimed = await claimCustomerOfConversation(tx, conversationId, managerId);
+        // The conversation first, then the customer: the order of a reply to the customer
+        // (`queueReply`), so the two never wait for each other.
         const changed = await this.#change(tx, conversationId, { mode: 'human', ...ACTED });
+        const claimed =
+          changed.outcome === 'missing'
+            ? false
+            : await claimCustomerOfConversation(tx, conversationId, managerId);
         const { before } = changed;
         if (changed.outcome === 'missing') return { outcome: changed.outcome, cancelled: 0 };
         const outcome = claimed ? 'changed' : changed.outcome;

@@ -6,6 +6,9 @@ import { useAssignees } from '../deals/use-deals.js';
 import { managersErrorMessage } from './managers-error.js';
 import { useUpdateManager } from './use-managers.js';
 
+/** The choice «nobody» (a value of the select that is no account). */
+const NOBODY = 'nobody';
+
 /**
  * Switching an account off ends its sessions at once, so it is confirmed first. Stage 10, part 57
  * (task 10, item 8): the administrator chooses whom the customers of the account go to — another
@@ -15,6 +18,7 @@ export function SwitchOffDialog({ manager, onClose }: { manager: Manager; onClos
   const { t } = useTranslation();
   const update = useUpdateManager();
   const assignees = useAssignees();
+  // '' — not chosen yet: the choice is made on purpose, the button waits for it.
   const [customersTo, setCustomersTo] = useState('');
   const others = (assignees.data?.managers ?? []).filter((person) => person.id !== manager.id);
   return (
@@ -26,7 +30,8 @@ export function SwitchOffDialog({ manager, onClose }: { manager: Manager; onClos
           description={t('managers.switchOff.customersToHint')}
           value={customersTo}
           data={[
-            { value: '', label: t('managers.switchOff.nobody') },
+            { value: '', label: t('managers.switchOff.choose'), disabled: true },
+            { value: NOBODY, label: t('managers.switchOff.nobody') },
             ...others.map((person) => ({ value: person.id, label: person.name })),
           ]}
           onChange={(event) => setCustomersTo(event.currentTarget.value)}
@@ -43,11 +48,12 @@ export function SwitchOffDialog({ manager, onClose }: { manager: Manager; onClos
           <Button
             color="red"
             loading={update.isPending}
+            disabled={customersTo === ''}
             onClick={() =>
               update.mutate(
                 {
                   id: manager.id,
-                  body: { active: false, customersTo: customersTo === '' ? null : customersTo },
+                  body: { active: false, customersTo: customersTo === NOBODY ? null : customersTo },
                 },
                 { onSuccess: onClose },
               )

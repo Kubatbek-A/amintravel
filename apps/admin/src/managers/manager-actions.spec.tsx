@@ -302,12 +302,15 @@ describe('changing accounts in the «Менеджеры» section', () => {
     expect(requests(api, `PATCH /api/managers/${BORIS.id}`)).toHaveLength(0);
 
     await user.click(await rowAction(user, rowOf('Борис'), 'Отключить'));
-    await user.click(
-      within(await screen.findByRole('dialog', { name: 'Отключить учётную запись' })).getByRole(
-        'button',
-        { name: 'Отключить' },
-      ),
+    const again = await screen.findByRole('dialog', { name: 'Отключить учётную запись' });
+    // The choice of whom the customers go to is made on purpose: the button waits for it.
+    const submit = within(again).getByRole('button', { name: 'Отключить' });
+    expect(submit).toBeDisabled();
+    await user.selectOptions(
+      within(again).getByLabelText('Клиентов передать'),
+      'Никому — в список «Без ответственного»',
     );
+    await user.click(submit);
 
     await waitFor(() => {
       expect(requests(api, `PATCH /api/managers/${BORIS.id}`)[0]?.body).toEqual({
