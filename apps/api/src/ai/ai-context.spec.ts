@@ -423,10 +423,12 @@ describe('the offers of the turn’s message (stage 6, part 5d)', () => {
     expect(AI_RULES).toContain('целая сумма');
     expect(AI_RULES).toContain('сам эту оговорку не добавляй');
     expect(AI_RULES).not.toContain('Один раз за диалог, при первой подборке');
-    expect(AI_RULES).toContain('Список вариантов клиент получит сразу после твоего ответа');
+    // Stage 10, part 55: the list goes before the reply, the advice names the hotel and its number.
+    expect(AI_RULES).toContain('Список вариантов клиент получит перед твоим ответом');
+    expect(AI_RULES).toContain('называя отель и его номер в подборке');
     // Stage 10, part 9: the live model once wrote «Система отправит список вариантов отдельным
     // сообщением» to the customer.
-    expect(AI_RULES).toContain('что он придёт отдельно, не пиши');
+    expect(AI_RULES).toContain('что он пришёл отдельно, не пиши');
     expect(AI_RULES).not.toContain('отправляет система отдельным сообщением');
     expect(AI_RULES).toContain('варианты из подборки не отбирай');
     expect(AI_RULES).toContain('названный месяц ищи целиком');

@@ -109,6 +109,21 @@ describe('the tool send_hotel_photos (stage 6, part 5c)', () => {
     expect(JSON.stringify(result.output)).not.toContain('useruploads');
   });
 
+  it('sends no photos in a pass that sends a new list, and tells the model to send them when asked after it (stage 10, part 55)', async () => {
+    const before = waits.length;
+    const result = await toolsWith(FOUND).call(
+      'send_hotel_photos',
+      JSON.stringify({ offer: '№1', list: null, room: null }),
+      { ...CONTEXT, listInTurn: true },
+    );
+
+    expect(result.output).toMatchObject({ status: 'with_list' });
+    expect(String(result.output['message'])).toContain('когда клиент попросит после подборки');
+    expect(result.photos).toBeUndefined();
+    // The hotel is not even read.
+    expect(waits).toHaveLength(before);
+  });
+
   it('gives the links instead while the sending is switched off, and says when there are no photos', async () => {
     const links = await send(toolsWith(FOUND, false));
     expect(links.output).toMatchObject({

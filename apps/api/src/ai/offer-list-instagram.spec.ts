@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  INSTAGRAM_LIST_QUESTION,
   type ListedOffer,
   offerList,
   ON_REQUEST_LINE,
@@ -98,12 +97,10 @@ describe('the list of the hotels of Instagram in blocks (stage 10, part 32b)', (
           '🔗 https://www.booking.com/hotel/th/patong-palm.html',
         ].join('\n'),
         PRICE_LINE,
-        INSTAGRAM_LIST_QUESTION,
       ].join('\n\n'),
     );
     expect(list.parts).toEqual([list.text]);
     expect(list.count).toBe(2);
-    expect(INSTAGRAM_LIST_QUESTION).toBe('Какой вариант рассказать подробнее?');
   });
 
   it('writes what a hotel includes, its being on request and its own airline in its block', () => {
@@ -131,7 +128,7 @@ describe('the list of the hotels of Instagram in blocks (stage 10, part 32b)', (
         '💰 2 390 USD',
       ].join('\n'),
     );
-    expect(blocks.slice(-2)).toEqual([PRICE_LINE, INSTAGRAM_LIST_QUESTION]);
+    expect(blocks.at(-1)).toBe(PRICE_LINE);
   });
 
   it('cuts the parts between the blocks only, the prices and the question in the last part', () => {
@@ -161,7 +158,7 @@ describe('the list of the hotels of Instagram in blocks (stage 10, part 32b)', (
         expect(block.split('\n')).toContainEqual(expect.stringMatching(/^💰 \d/u));
       }
     }
-    expect(list.parts!.at(-1)!.endsWith(`${PRICE_LINE}\n\n${INSTAGRAM_LIST_QUESTION}`)).toBe(true);
+    expect(list.parts!.at(-1)!.endsWith(PRICE_LINE)).toBe(true);
     expect(list.parts!.join('\n\n')).toBe(list.text);
     const numbers = [...list.text.matchAll(/^№(\d+) /gmu)].map((match) => Number(match[1]));
     expect(numbers).toEqual(Array.from({ length: list.count }, (_, at) => at + 1));

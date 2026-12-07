@@ -191,11 +191,11 @@ export class TestChatRunner {
     }
     // A pass with a reply stays `running` until its reply is queued: here it is given at once.
     if (log.runId !== undefined) await this.runs.finish(this.db, log.runId, 'replied', null);
-    // The list of the offers comes after the text, as the customer gets it (stage 6, part 5g): the
-    // panel shows both, and the next turn's history has both.
+    // The list of the offers comes before the text, as the customer gets it (stage 6, part 5g;
+    // stage 10, part 55): the panel shows both, and the next turn's history has both.
     await finish({
       status: 'done',
-      reply: reply.list ? `${reply.text}\n\n${reply.list.text}` : reply.text,
+      reply: reply.list ? `${reply.list.text}\n\n${reply.text}` : reply.text,
       error: null,
       report: report(reply.language, reply),
     });

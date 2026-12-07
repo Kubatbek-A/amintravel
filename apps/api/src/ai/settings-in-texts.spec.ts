@@ -162,10 +162,7 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
     const instagram = offerList({ ...input, channel: 'instagram' })!.text;
     expect(instagram).toContain('№1 Sea Star 4★\n📍 Аланья');
     expect(instagram).toContain('📅 20.12, 7 ночей\n🍽 завтраки, номер Standard Room');
-    expect(instagram.split('\n\n').slice(-2)).toEqual([
-      '💵 цены на сегодня',
-      'Какой вариант рассказать подробнее?',
-    ]);
+    expect(instagram.split('\n\n').at(-1)).toBe('💵 цены на сегодня');
     expect(mealWords('bb', TEXTS.meals)).toBe('завтраки');
     expect(mealWords('HB', TEXTS.meals)).toBe('питание HB');
   });

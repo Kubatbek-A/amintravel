@@ -3341,8 +3341,9 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
   },
   {
     // Stage 10, part 32b (the task of 25.11, В): the list of Instagram in blocks — the resort, the
-    // dates and the price each a line with its mark, the prices and the question last; no line of
-    // the list or the reply begun with «- ».
+    // dates and the price each a line with its mark, the prices last; no line of the list or the
+    // reply begun with «- ». Stage 10, part 55: the list goes first and asks nothing — the reply
+    // after it ends with the question.
     id: 'ig-08-list-blocks',
     language: 'ru',
     channel: 'instagram',
@@ -3361,9 +3362,9 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
             /^📍 /mu,
             /^📅 /mu,
             /^💰 \d/mu,
-            /\n\nКакой вариант рассказать подробнее\?$/u,
           ],
-          unlisted: [POINT_LINE, / · /u],
+          unlisted: [POINT_LINE, / · /u, /\?\s*$/u],
+          says: [ANY_QUESTION],
           avoids: [POINT_LINE],
         },
       },

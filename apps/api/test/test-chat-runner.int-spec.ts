@@ -378,10 +378,10 @@ describe('the turn of the test chat', () => {
 
     const row = await turnRow(id);
     expect(row.status).toBe('done');
-    // The reply, then the list of the offers as the customer would get it (stage 6, part 5g).
-    const [said, list] = row.reply!.split('\n\n', 2);
-    expect(said).toBe('Нашёл 2: №1 и №2');
-    expect(list).toMatch(/^\d{2}\.\d{2}\.\d{4}-/u);
+    // The list of the offers, then the reply, as the customer would get them (stage 6, part 5g;
+    // stage 10, part 55).
+    expect(row.reply!.endsWith('\n\nНашёл 2: №1 и №2')).toBe(true);
+    expect(row.reply).toMatch(/^\d{2}\.\d{2}\.\d{4}-/u);
     expect(row.reply).toMatch(/^№1 Hotel 1 \(Кемер\)$/mu);
     expect(row.reply).toMatch(/^№2 Hotel 2 \(Кемер\)$/mu);
     expect(row.reply).toContain('AI    STD');
