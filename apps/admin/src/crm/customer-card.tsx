@@ -454,6 +454,11 @@ export function CustomerPanel({
         </Group>
         {merged && <Alert color="green">{t('customer.merge.done')}</Alert>}
         {erased && <Alert color="gray">{t('customer.erased')}</Alert>}
+        {erased && card.source !== null && (
+          <Text size="sm">
+            {t('customer.profile.source')}: {t(`sources.${card.source}`)}
+          </Text>
+        )}
         {archive.error && (
           <Alert color="red" role="alert">
             {dealErrorMessage(archive.error, t, common)}
