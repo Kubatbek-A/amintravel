@@ -12,7 +12,7 @@
 -- message gets it right without naming it, the release before too. A short wait for a lock: a long
 -- transaction of the running release fails the deploy instead of stopping the writes behind it.
 SET LOCAL lock_timeout = '10s';--> statement-breakpoint
-CREATE TABLE "whatsapp_accounts" (
+CREATE TABLE IF NOT EXISTS "whatsapp_accounts" (
 	"id" smallint PRIMARY KEY NOT NULL,
 	"session" text NOT NULL,
 	"name" text NOT NULL,
@@ -24,33 +24,39 @@ CREATE TABLE "whatsapp_accounts" (
 	CONSTRAINT "whatsapp_accounts_name_check" CHECK (char_length("whatsapp_accounts"."name") between 1 and 40)
 );
 --> statement-breakpoint
-CREATE UNIQUE INDEX "whatsapp_accounts_session_key" ON "whatsapp_accounts" USING btree ("session");--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "whatsapp_accounts_session_key" ON "whatsapp_accounts" USING btree ("session");--> statement-breakpoint
 INSERT INTO "whatsapp_accounts" ("id", "session", "name", "ai_enabled", "added_at")
 VALUES (1, 'default', 'Основной', true, now()), (2, 'second', 'Второй', true, NULL)
 ON CONFLICT ("id") DO NOTHING;--> statement-breakpoint
+DROP TRIGGER IF EXISTS whatsapp_accounts_set_updated_at ON whatsapp_accounts;
 CREATE TRIGGER whatsapp_accounts_set_updated_at
 BEFORE UPDATE ON whatsapp_accounts
 FOR EACH ROW
 WHEN (OLD.* IS DISTINCT FROM NEW.*)
 EXECUTE FUNCTION set_updated_at();
 --> statement-breakpoint
-ALTER TABLE "channel_events" ADD COLUMN "account" smallint DEFAULT 1 NOT NULL;--> statement-breakpoint
-ALTER TABLE "channel_watch" ADD COLUMN "account" smallint DEFAULT 1 NOT NULL;--> statement-breakpoint
-ALTER TABLE "conversations" ADD COLUMN "account" smallint DEFAULT 1 NOT NULL;--> statement-breakpoint
-ALTER TABLE "messages" ADD COLUMN "account" smallint DEFAULT 1 NOT NULL;--> statement-breakpoint
-ALTER TABLE "whatsapp_contacts" ADD COLUMN "account" smallint DEFAULT 1 NOT NULL;--> statement-breakpoint
-CREATE UNIQUE INDEX "channel_watch_channel_account_key" ON "channel_watch" USING btree ("channel","account");--> statement-breakpoint
-CREATE UNIQUE INDEX "channel_events_channel_account_source_id_key" ON "channel_events" USING btree ("channel","account","source_id");--> statement-breakpoint
-CREATE UNIQUE INDEX "conversations_customer_id_channel_account_key" ON "conversations" USING btree ("customer_id","channel","account");--> statement-breakpoint
-CREATE UNIQUE INDEX "messages_channel_account_external_id_key" ON "messages" USING btree ("channel","account","external_id");--> statement-breakpoint
-CREATE UNIQUE INDEX "whatsapp_contacts_account_number_key" ON "whatsapp_contacts" USING btree ("account","number");--> statement-breakpoint
-CREATE UNIQUE INDEX "whatsapp_contacts_account_lid_key" ON "whatsapp_contacts" USING btree ("account","lid");--> statement-breakpoint
+ALTER TABLE "channel_events" ADD COLUMN IF NOT EXISTS "account" smallint DEFAULT 1 NOT NULL;--> statement-breakpoint
+ALTER TABLE "channel_watch" ADD COLUMN IF NOT EXISTS "account" smallint DEFAULT 1 NOT NULL;--> statement-breakpoint
+ALTER TABLE "conversations" ADD COLUMN IF NOT EXISTS "account" smallint DEFAULT 1 NOT NULL;--> statement-breakpoint
+ALTER TABLE "messages" ADD COLUMN IF NOT EXISTS "account" smallint DEFAULT 1 NOT NULL;--> statement-breakpoint
+ALTER TABLE "whatsapp_contacts" ADD COLUMN IF NOT EXISTS "account" smallint DEFAULT 1 NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "channel_watch_channel_account_key" ON "channel_watch" USING btree ("channel","account");--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "channel_events_channel_account_source_id_key" ON "channel_events" USING btree ("channel","account","source_id");--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "conversations_customer_id_channel_account_key" ON "conversations" USING btree ("customer_id","channel","account");--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "messages_channel_account_external_id_key" ON "messages" USING btree ("channel","account","external_id");--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "whatsapp_contacts_account_number_key" ON "whatsapp_contacts" USING btree ("account","number");--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "whatsapp_contacts_account_lid_key" ON "whatsapp_contacts" USING btree ("account","lid");--> statement-breakpoint
+ALTER TABLE "channel_events" DROP CONSTRAINT IF EXISTS "channel_events_account_check";--> statement-breakpoint
 ALTER TABLE "channel_events" ADD CONSTRAINT "channel_events_account_check" CHECK ("channel_events"."account" in (1, 2) and ("channel_events"."channel" = 'whatsapp' or "channel_events"."account" = 1));--> statement-breakpoint
+ALTER TABLE "channel_watch" DROP CONSTRAINT IF EXISTS "channel_watch_account_check";--> statement-breakpoint
 ALTER TABLE "channel_watch" ADD CONSTRAINT "channel_watch_account_check" CHECK ("channel_watch"."account" in (1, 2) and ("channel_watch"."channel" = 'whatsapp' or "channel_watch"."account" = 1));--> statement-breakpoint
+ALTER TABLE "conversations" DROP CONSTRAINT IF EXISTS "conversations_account_check";--> statement-breakpoint
 ALTER TABLE "conversations" ADD CONSTRAINT "conversations_account_check" CHECK ("conversations"."account" in (1, 2) and ("conversations"."channel" = 'whatsapp' or "conversations"."account" = 1));--> statement-breakpoint
+ALTER TABLE "messages" DROP CONSTRAINT IF EXISTS "messages_account_check";--> statement-breakpoint
 ALTER TABLE "messages" ADD CONSTRAINT "messages_account_check" CHECK ("messages"."account" in (1, 2) and ("messages"."channel" = 'whatsapp' or "messages"."account" = 1));--> statement-breakpoint
+ALTER TABLE "whatsapp_contacts" DROP CONSTRAINT IF EXISTS "whatsapp_contacts_account_check";--> statement-breakpoint
 ALTER TABLE "whatsapp_contacts" ADD CONSTRAINT "whatsapp_contacts_account_check" CHECK ("whatsapp_contacts"."account" in (1, 2));--> statement-breakpoint
-CREATE FUNCTION message_account() RETURNS trigger
+CREATE OR REPLACE FUNCTION message_account() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
   -- The number of a message is its conversation's (stage 10, part 54).
@@ -62,6 +68,7 @@ BEGIN
 END;
 $$;
 --> statement-breakpoint
+DROP TRIGGER IF EXISTS messages_account ON messages;
 CREATE TRIGGER messages_account
 BEFORE INSERT OR UPDATE OF conversation_id ON messages
 FOR EACH ROW

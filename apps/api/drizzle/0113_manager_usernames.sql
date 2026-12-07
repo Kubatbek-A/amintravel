@@ -7,7 +7,7 @@
 -- deploy runs and after a rollback); the column only becomes optional, new accounts have none. A
 -- separate migration of the next release drops them. Sessions and passwords are not touched. Should two rules still give one name (an `ana2@` next to a
 -- second `ana@`), the unique index below fails and the whole migration rolls back.
-ALTER TABLE "managers" ADD COLUMN "username" text;--> statement-breakpoint
+ALTER TABLE "managers" ADD COLUMN IF NOT EXISTS "username" text;--> statement-breakpoint
 UPDATE "managers" AS m SET "username" = named."username"
 FROM (
   SELECT "id", CASE WHEN "rank" = 1 THEN "stem" ELSE left("stem", 30 - length("rank"::text)) || "rank" END AS "username"
@@ -24,8 +24,9 @@ FROM (
     ) AS stems
   ) AS ranked
 ) AS named
-WHERE m."id" = named."id";--> statement-breakpoint
+WHERE m."id" = named."id" AND m."username" IS NULL;--> statement-breakpoint
 ALTER TABLE "managers" ALTER COLUMN "username" SET NOT NULL;--> statement-breakpoint
+ALTER TABLE "managers" DROP CONSTRAINT IF EXISTS "managers_username_check";--> statement-breakpoint
 ALTER TABLE "managers" ADD CONSTRAINT "managers_username_check" CHECK ("managers"."username" ~ '^[a-z0-9][a-z0-9._-]{2,29}$');--> statement-breakpoint
-CREATE UNIQUE INDEX "managers_username_key" ON "managers" USING btree ("username");--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "managers_username_key" ON "managers" USING btree ("username");--> statement-breakpoint
 ALTER TABLE "managers" ALTER COLUMN "email" DROP NOT NULL;
