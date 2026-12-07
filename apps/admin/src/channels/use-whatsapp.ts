@@ -1,9 +1,16 @@
-import type { WhatsAppSessionState } from '@amin/contracts';
+import type {
+  WhatsAppAccountChange,
+  WhatsAppAccountId,
+  WhatsAppChannel,
+  WhatsAppChannels,
+  WhatsAppSessionState,
+} from '@amin/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   actOnWhatsApp,
+  changeWhatsAppAccount,
   eraseWhatsApp,
-  getWhatsApp,
+  getWhatsAppAccounts,
   getWhatsAppLosses,
   getWhatsAppQr,
   type WhatsAppAction,
@@ -39,19 +46,25 @@ export function whatsAppPollInterval(session: WhatsAppSessionState | undefined):
   return session !== undefined && MOVING.includes(session) ? WHATSAPP_POLL_MS : false;
 }
 
+/** The state of both numbers (stage 10, part 54); asked again as the busier of them needs. */
 export function useWhatsApp() {
   return useQuery({
     queryKey: WHATSAPP_KEY,
-    queryFn: ({ signal }) => getWhatsApp(signal),
-    refetchInterval: (query) => whatsAppPollInterval(query.state.data?.session),
+    queryFn: ({ signal }) => getWhatsAppAccounts(signal),
+    refetchInterval: (query) => {
+      const intervals = (query.state.data?.accounts ?? [])
+        .map((account) => whatsAppPollInterval(account.session))
+        .filter((interval): interval is number => interval !== false);
+      return intervals.length === 0 ? false : Math.min(...intervals);
+    },
   });
 }
 
-/** The QR code, only while the session waits for it. */
-export function useWhatsAppQr(waiting: boolean) {
+/** The QR code of a number, only while its session waits for it. */
+export function useWhatsAppQr(account: WhatsAppAccountId, waiting: boolean) {
   return useQuery({
-    queryKey: QR_KEY,
-    queryFn: ({ signal }) => getWhatsAppQr(signal),
+    queryKey: [...QR_KEY, account],
+    queryFn: ({ signal }) => getWhatsAppQr(account, signal),
     enabled: waiting,
     refetchInterval: waiting ? QR_POLL_MS : false,
     // An old QR code no longer pairs: never shown from the cache once the session moved on.
@@ -59,24 +72,45 @@ export function useWhatsAppQr(waiting: boolean) {
   });
 }
 
-export function useWhatsAppAction() {
+/** The state of one number as an action answered it, put in place of the one shown. */
+function useReplace() {
   const client = useQueryClient();
+  return (state: WhatsAppChannel) => {
+    client.setQueryData<WhatsAppChannels>(WHATSAPP_KEY, (before) =>
+      before === undefined
+        ? before
+        : {
+            accounts: before.accounts.map((account) =>
+              account.account === state.account ? state : account,
+            ),
+          },
+    );
+  };
+}
+
+export function useWhatsAppAction(account: WhatsAppAccountId) {
+  const replace = useReplace();
   return useMutation({
-    mutationFn: (action: WhatsAppAction) => actOnWhatsApp(action),
-    onSuccess: (state) => {
-      client.setQueryData(WHATSAPP_KEY, state);
-    },
+    mutationFn: (action: WhatsAppAction) => actOnWhatsApp(account, action),
+    onSuccess: replace,
+  });
+}
+
+/** A new name of the number, or the AI on or off on it (stage 10, part 54). */
+export function useWhatsAppAccountChange(account: WhatsAppAccountId) {
+  const replace = useReplace();
+  return useMutation({
+    mutationFn: (change: WhatsAppAccountChange) => changeWhatsAppAccount(account, change),
+    onSuccess: replace,
   });
 }
 
 /** «Отвязать и стереть данные WAHA» (stage 6, part 5), with the word typed. */
-export function useWhatsAppErase() {
-  const client = useQueryClient();
+export function useWhatsAppErase(account: WhatsAppAccountId) {
+  const replace = useReplace();
   return useMutation({
-    mutationFn: (confirm: string) => eraseWhatsApp(confirm),
-    onSuccess: (state) => {
-      client.setQueryData(WHATSAPP_KEY, state);
-    },
+    mutationFn: (confirm: string) => eraseWhatsApp(account, confirm),
+    onSuccess: replace,
   });
 }
 

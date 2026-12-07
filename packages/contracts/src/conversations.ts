@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { WhatsAppAccountIdSchema } from './channels.js';
 import { ErrorLogCursorSchema } from './error-log.js';
 
 /*
@@ -116,6 +117,8 @@ export const ConversationsQuerySchema = z.object({
     .refine((text) => !text.includes('\0'), { message: 'NUL is not allowed' })
     .optional(),
   channel: z.enum(['whatsapp', 'instagram']).optional(),
+  /** With `channel` WhatsApp: one number of the agency only (stage 10, part 54). */
+  account: z.coerce.number().pipe(WhatsAppAccountIdSchema).optional(),
 });
 export type ConversationsQuery = z.infer<typeof ConversationsQuerySchema>;
 
@@ -127,9 +130,28 @@ export const CONVERSATION_CHANNELS = ['whatsapp', 'instagram'] as const;
 export type ConversationChannel = (typeof CONVERSATION_CHANNELS)[number];
 
 /** One conversation as the list and the header of the conversation show it. */
+/** The number of the agency a conversation of WhatsApp is with (stage 10, part 54). */
+export const ConversationNumberSchema = z.object({
+  id: WhatsAppAccountIdSchema,
+  /** Its name for the managers («Основной», «Второй»). */
+  name: z.string(),
+});
+export type ConversationNumber = z.infer<typeof ConversationNumberSchema>;
+
+/** `GET /api/conversations/numbers`: the numbers of WhatsApp with their names, for the filter. */
+export const ConversationNumbersSchema = z.object({ numbers: z.array(ConversationNumberSchema) });
+export type ConversationNumbers = z.infer<typeof ConversationNumbersSchema>;
+
 export const ConversationSummarySchema = z.object({
   id: z.uuid(),
   channel: z.enum(CONVERSATION_CHANNELS),
+  /** The number of WhatsApp the customer writes to; null for Instagram (stage 10, part 54). */
+  whatsappNumber: ConversationNumberSchema.nullable(),
+  /**
+   * The customer's conversation on the other number of WhatsApp, when there is one (stage 10, part
+   * 54: «Есть диалог на номере «Второй»»); null — none, or a conversation of Instagram.
+   */
+  otherNumber: z.object({ conversationId: z.uuid(), name: z.string() }).nullable(),
   customer: z.object({
     id: z.uuid(),
     /** As the customer gave it, or as the channel showed it; null until known. */

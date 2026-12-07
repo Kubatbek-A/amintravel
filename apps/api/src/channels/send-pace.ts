@@ -1,6 +1,6 @@
 import { and, desc, eq, gt, inArray, isNotNull, max, ne, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client.js';
-import { type Channel, messages } from '../db/schema.js';
+import { type AccountId, type Channel, messages } from '../db/schema.js';
 import type { SettingsService } from '../settings/settings.service.js';
 
 /**
@@ -129,8 +129,9 @@ export function paceOfChannel(channel: Channel, pace: SendPace): SendPace {
  * The name of the advisory lock under which a claim of message.send reads and takes the pace of
  * the channel's number (one per channel): the pace holds with any number of workers.
  */
-export function paceLockName(channel: Channel): string {
-  return `amin:send-pace:${channel}`;
+export function paceLockName(channel: Channel, account: AccountId = 1): string {
+  // Each number of WhatsApp has its own pace (stage 10, part 54); the first keeps its old name.
+  return account === 1 ? `amin:send-pace:${channel}` : `amin:send-pace:${channel}:${account}`;
 }
 
 /** How long typing shows before a reply of this text (0 without typing). */
@@ -218,7 +219,14 @@ export async function paceWait(
   const [minute] = await executor
     .select({ at: messages.occurredAt })
     .from(messages)
-    .where(and(GONE_OUT, gt(messages.occurredAt, new Date(now.getTime() - MINUTE_MS))))
+    .where(
+      and(
+        GONE_OUT,
+        gt(messages.occurredAt, new Date(now.getTime() - MINUTE_MS)),
+        // The minute of the number the conversation writes from (stage 10, part 54).
+        sql`${messages.account} = (select c.account from conversations c where c.id = ${conversationId}::uuid)`,
+      ),
+    )
     .orderBy(desc(messages.occurredAt))
     .offset(pace.perMinute - 1)
     .limit(1);

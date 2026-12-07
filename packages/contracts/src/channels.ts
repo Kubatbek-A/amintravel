@@ -24,7 +24,29 @@ export const WHATSAPP_SESSION_STATES = [
 ] as const;
 export type WhatsAppSessionState = (typeof WHATSAPP_SESSION_STATES)[number];
 
+/**
+ * The numbers of WhatsApp of the agency (stage 10, part 54; the owner's decision of 2026-12-07:
+ * two): 1 — the number connected before (its session `default`), 2 — the second.
+ */
+export const WHATSAPP_ACCOUNT_IDS = [1, 2] as const;
+export type WhatsAppAccountId = (typeof WHATSAPP_ACCOUNT_IDS)[number];
+export const WhatsAppAccountIdSchema = z.union([z.literal(1), z.literal(2)]);
+/** The longest name of a number the managers see («Основной», «Второй»). */
+export const WHATSAPP_ACCOUNT_NAME_MAX = 40;
+
 export const WhatsAppChannelSchema = z.object({
+  /** Which number of the agency (stage 10, part 54). */
+  account: WhatsAppAccountIdSchema,
+  /** Its name for the managers: the label of its conversations, the text of its alerts. */
+  name: z.string().min(1).max(WHATSAPP_ACCOUNT_NAME_MAX),
+  /** «AI отвечает на этом номере». */
+  aiEnabled: z.boolean(),
+  /**
+   * The number can be connected and worked now. The second one cannot until the next release
+   * (stage 10, part 54: the old keys of the database go with its migration): its «Подключить» is
+   * shown unavailable, and the server refuses it (`numberClosed`).
+   */
+  available: z.boolean(),
   /**
    * WAHA's address and key and the key of its webhooks are set on the server: without them there
    * is no session to show and no button works.
@@ -35,6 +57,24 @@ export const WhatsAppChannelSchema = z.object({
   connectedAt: z.iso.datetime({ offset: true }).nullable(),
 });
 export type WhatsAppChannel = z.infer<typeof WhatsAppChannelSchema>;
+
+/** `GET /api/channels/whatsapp/accounts` (stage 10, part 54): both numbers, the first first. */
+export const WhatsAppChannelsSchema = z.object({ accounts: z.array(WhatsAppChannelSchema) });
+export type WhatsAppChannels = z.infer<typeof WhatsAppChannelsSchema>;
+
+/**
+ * Body of `PATCH /api/channels/whatsapp/accounts/:account`: a new name, the AI on or off on the
+ * number; at least one of them.
+ */
+export const WhatsAppAccountChangeSchema = z
+  .object({
+    name: z.string().trim().min(1).max(WHATSAPP_ACCOUNT_NAME_MAX).optional(),
+    aiEnabled: z.boolean().optional(),
+  })
+  .refine((change) => change.name !== undefined || change.aiEnabled !== undefined, {
+    message: 'Nothing to change',
+  });
+export type WhatsAppAccountChange = z.infer<typeof WhatsAppAccountChangeSchema>;
 
 /**
  * `GET /api/channels/whatsapp/losses` (stage 3, part 4c): how many messages of the listed chats
@@ -150,4 +190,6 @@ export const ChannelsErrorCode = {
   connectExpired: 'CHANNEL_CONNECT_EXPIRED',
   /** 409: the account did not come back connected, or Zernio did not confirm it. */
   connectRefused: 'CHANNEL_CONNECT_REFUSED',
+  /** 409: the second number of WhatsApp does not work before the next release (stage 10, part 54). */
+  numberClosed: 'CHANNEL_NUMBER_CLOSED',
 } as const;

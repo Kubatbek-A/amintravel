@@ -19,6 +19,7 @@ async function queuedOf(channel: Channel, text: string): Promise<Queued> {
     id: 'turn-1',
     conversationId: 'conversation-1',
     channel,
+    account: 1,
     numbers: [],
     restarts: 0,
     startedAt: new Date(),

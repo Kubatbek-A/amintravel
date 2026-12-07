@@ -31,6 +31,7 @@ import type { WahaClient } from './whatsapp/waha-client.js';
 import { WahaEventReader } from './whatsapp/waha-events.js';
 import { WahaGateway } from './whatsapp/waha-gateway.js';
 import { WAHA_CLIENT, wahaClientProvider } from './whatsapp/waha.providers.js';
+import { WhatsAppAccounts } from './whatsapp/whatsapp-accounts.js';
 import { WhatsAppContacts } from './whatsapp/whatsapp-contacts.js';
 import { WhatsAppContactsSync } from './whatsapp/whatsapp-contacts-sync.js';
 import { WhatsAppNewContacts } from './whatsapp/whatsapp-new-contacts.js';
@@ -62,6 +63,8 @@ export class ChannelsWorkerModule {
         zernioClientProvider,
         // The way in of Instagram's messages while Meta sends no webhook for them (stage 7).
         InstagramPoller,
+        // The two numbers of WhatsApp (stage 10, part 54).
+        WhatsAppAccounts,
         WhatsAppContacts,
         // «Отвечать всем» (stage 6, part 5): who a new contact is, as the reader asks it.
         WhatsAppNewContacts,

@@ -278,6 +278,24 @@ describe('the job ai.reply', () => {
     await pool.end();
   });
 
+  it('shows read and typing through the session of the conversation’s number (stage 10, part 54)', async () => {
+    const phone = numberOf();
+    listed.push(phone);
+    await db.insert(whatsappContacts).values({ account: 2, number: phone, preexisting: false });
+    const { conversationId } = await write(phone, 'Здравствуйте, второй номер');
+    await db.update(conversations).set({ account: 2 }).where(eq(conversations.id, conversationId));
+
+    expect(await replies.reply(conversationId)).toEqual({ outcome: 'queued' });
+    expect(
+      channel.presences
+        .filter((presence) => presence.conversationId === conversationId)
+        .map(({ state, account }) => [state, account]),
+    ).toEqual([
+      ['read', 2],
+      ['typing', 2],
+    ]);
+  });
+
   it('answers a series of messages with one turn: read and typing first, one reply typed for what is left', async () => {
     const { conversationId } = await customerWho(
       'Здравствуйте',

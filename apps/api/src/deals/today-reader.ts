@@ -138,6 +138,7 @@ export class TodayReader {
             erasedAt: null,
           },
           channel: row.channel,
+          numberName: row.numberName ?? null,
           stage: row.stage,
           assignedManager: holder === undefined ? null : { id: holder.id, name: holder.name },
           attention: row.attention,

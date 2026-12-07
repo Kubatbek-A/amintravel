@@ -1,6 +1,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, eq, isNotNull, isNull, notInArray, type SQL, sql } from 'drizzle-orm';
 import type pg from 'pg';
+import { numberAiOff } from '../channels/whatsapp/whatsapp-accounts.js';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
 import { type ConversationMode, conversations, customers, leads, messages } from '../db/schema.js';
@@ -193,7 +194,8 @@ async function aiOffOf(tx: Tx, conversationId: string): Promise<boolean> {
     .from(conversations)
     .innerJoin(customers, eq(customers.id, conversations.customerId))
     .where(eq(conversations.id, conversationId));
-  return row?.aiOff === true;
+  // Or the AI does not answer on the number of the conversation (stage 10, part 54).
+  return row?.aiOff === true || (await numberAiOff(tx, conversationId));
 }
 
 /**

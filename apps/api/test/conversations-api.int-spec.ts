@@ -201,6 +201,8 @@ describe('the conversations of the admin panel', () => {
       aiAnswersOnReturn: false,
       id: listed.id,
       channel: 'whatsapp',
+      whatsappNumber: { id: 1, name: 'Основной' },
+      otherNumber: null,
       customer: {
         id: listed.customerId,
         name: 'Клиент 1',

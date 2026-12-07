@@ -1,10 +1,10 @@
 import type { Alert, AlertsResponse } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, or, sql } from 'drizzle-orm';
 import { withoutCustomerData } from '../conversations/data-error.js';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
-import { type ChannelWatchRow, channelWatch, messages } from '../db/schema.js';
+import { type ChannelWatchRow, channelWatch, messages, whatsappAccounts } from '../db/schema.js';
 import { isRestricted } from './channel-watch.js';
 import { type InstagramAccount, InstagramAccountStore } from './instagram/instagram-account.js';
 import type { WahaClient } from './whatsapp/waha-client.js';
@@ -36,8 +36,20 @@ export class ChannelAlerts {
   async list(now = new Date()): Promise<AlertsResponse> {
     const instagram = instagramAlertsOf(await this.instagram.current());
     if (this.client === null) return { alerts: instagram, heldMessages: 0 };
-    const [row] = await withoutCustomerData('read the watch of a channel', () =>
-      this.db.select().from(channelWatch).where(eq(channelWatch.channel, 'whatsapp')),
+    // Each number of the agency watched (stage 10, part 54): the first always, the second once
+    // added; with both, every alert names its number.
+    const rows = await withoutCustomerData('read the watch of a channel', () =>
+      this.db
+        .select({ watch: channelWatch, name: whatsappAccounts.name })
+        .from(channelWatch)
+        .innerJoin(whatsappAccounts, eq(whatsappAccounts.id, channelWatch.account))
+        .where(
+          and(
+            eq(channelWatch.channel, 'whatsapp'),
+            or(eq(whatsappAccounts.id, 1), isNotNull(whatsappAccounts.addedAt)),
+          ),
+        )
+        .orderBy(channelWatch.account),
     );
     const [held] = await withoutCustomerData('count the held messages', () =>
       this.db
@@ -51,8 +63,16 @@ export class ChannelAlerts {
           ),
         ),
     );
+    const named = rows.length > 1;
     return {
-      alerts: [...(row === undefined ? [] : alertsOf(row, now)), ...instagram],
+      alerts: [
+        ...rows.flatMap(({ watch, name }) =>
+          alertsOf(watch, now).map((alert) =>
+            named ? { ...alert, number: { id: watch.account, name } } : alert,
+          ),
+        ),
+        ...instagram,
+      ],
       heldMessages: held?.count ?? 0,
     };
   }

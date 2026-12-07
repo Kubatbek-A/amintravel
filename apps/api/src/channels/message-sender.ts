@@ -7,7 +7,13 @@ import { describeError, withoutCustomerData } from '../conversations/data-error.
 import { MESSAGE_ERROR_MAX_LENGTH } from '../conversations/message-changes.js';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
-import { attachments, conversations, customerIdentities, messages } from '../db/schema.js';
+import {
+  type AccountId,
+  attachments,
+  conversations,
+  customerIdentities,
+  messages,
+} from '../db/schema.js';
 import { QueueService } from '../queue/queue.module.js';
 import { PGBOSS_SCHEMA } from '../queue/pgboss-sql.js';
 import { MESSAGE_SEND_QUEUE, messageSendQueue } from '../queue/queues.js';
@@ -197,6 +203,7 @@ export class MessageSender {
     const [message] = await this.db
       .select({
         channel: messages.channel,
+        account: messages.account,
         status: messages.status,
         externalId: messages.externalId,
         typingUntil: messages.typingUntil,
@@ -232,7 +239,7 @@ export class MessageSender {
     const deadline = AbortSignal.timeout(CHANNEL_CALL_TIMEOUT_MS);
     if (message.externalId === null) {
       try {
-        await this.#giveId(messageId, gateway, deadline);
+        await this.#giveId(messageId, gateway, message.account, deadline);
       } catch (error) {
         if (lastAttempt) await this.#fail(messageId, 'the channel gave no id for the message');
         throw error;
@@ -282,7 +289,7 @@ export class MessageSender {
       if (error instanceof ChannelSendError && error.restriction !== undefined) {
         // WhatsApp refused it for now, not for good: held until the restriction ends.
         // The restriction first: a watchdog run between the two never finds the message free to go.
-        await restrictChannel(this.db, message.channel, error.restriction);
+        await restrictChannel(this.db, message.channel, error.restriction, message.account);
         await this.#hold(messageId);
         this.logger.warn({ messageId, reason: error.restriction }, 'message held');
         return;
@@ -341,10 +348,16 @@ export class MessageSender {
   }
 
   /** Asks the channel for the message's id and stores it, unless another attempt stored one. */
-  async #giveId(messageId: string, gateway: ChannelGateway, signal: AbortSignal): Promise<void> {
+  async #giveId(
+    messageId: string,
+    gateway: ChannelGateway,
+    account: AccountId,
+    signal: AbortSignal,
+  ): Promise<void> {
     let externalId: string;
     try {
-      externalId = await gateway.newMessageId(signal);
+      // The session of the number the message goes from (stage 10, part 54).
+      externalId = await gateway.newMessageId(signal, account);
     } catch (error) {
       // The error of the channel's library may repeat what it was asked about.
       throw new ChannelCallError('get an id for the message', error);
@@ -375,6 +388,7 @@ export class MessageSender {
         mode: conversations.mode,
         customerId: conversations.customerId,
         channel: conversations.channel,
+        account: conversations.account,
         lastCustomerMessageAt: conversations.lastCustomerMessageAt,
       })
       .from(conversations)
@@ -467,6 +481,8 @@ export class MessageSender {
     const replyTo = message.replyToId === null ? undefined : await quotedOf(tx, message.replyToId);
     const outgoing: OutgoingMessage = {
       messageId,
+      // From the number of the conversation, never another (stage 10, part 54).
+      account: conversation.account,
       externalId: message.externalId,
       numbers,
       text: message.text ?? '',
@@ -548,7 +564,7 @@ export class MessageSender {
       // One claim of the channel reads and takes the pace at a time, whichever worker runs it:
       // otherwise two would both find the minute free and go out together.
       await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtextextended(${paceLockName(conversation.channel)}, 0))`,
+        sql`SELECT pg_advisory_xact_lock(hashtextextended(${paceLockName(conversation.channel, conversation.account)}, 0))`,
       );
       const pacedAt = new Date();
       const deferred = await paceWait(tx, owner.conversationId, pace, pacedAt, Math.random, paced);
@@ -699,6 +715,7 @@ export class MessageSender {
           conversationId: conversations.id,
           customerId: conversations.customerId,
           channel: conversations.channel,
+          account: conversations.account,
         })
         .from(messages)
         .innerJoin(conversations, eq(conversations.id, messages.conversationId))
@@ -729,7 +746,10 @@ export class MessageSender {
         );
       const numbers = await this.policy.listedNumbers(owner.channel, identities);
       if (numbers.length === 0) return;
-      await gateway.abandon({ messageId, numbers }, AbortSignal.timeout(CHANNEL_CALL_TIMEOUT_MS));
+      await gateway.abandon(
+        { messageId, numbers, account: owner.account },
+        AbortSignal.timeout(CHANNEL_CALL_TIMEOUT_MS),
+      );
       this.logger.info({ messageId }, 'message typing stopped');
     } catch (error) {
       this.logger.warn({ messageId, reason: describeError(error) }, 'message typing not stopped');

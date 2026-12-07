@@ -1,11 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { WhatsAppContacts } from './whatsapp-contacts.js';
+import type { AccountId } from '../../db/schema.js';
+import { lidKey, WhatsAppContacts } from './whatsapp-contacts.js';
 
 /** How long the web role reuses the LIDs it read: a LID resolved by the worker counts after it. */
 export const LID_CACHE_MS = 30_000;
 
 /** Where the LIDs come from: WhatsAppContacts, or a test's stand-in. */
 export interface LidSource {
+  /** Keyed by lidKey: the number of the agency and the LID. */
   lids(): Promise<Map<string, string>>;
 }
 
@@ -27,8 +29,8 @@ export class LidDirectory {
 
   constructor(@Inject(WhatsAppContacts) private readonly source: LidSource) {}
 
-  /** The listed number a LID was resolved for, as far as this process knows. */
-  async numberOf(lid: string): Promise<string | undefined> {
+  /** The listed number a LID was resolved for by a number's session, as far as this process knows. */
+  async numberOf(lid: string, account: AccountId = 1): Promise<string | undefined> {
     const now = performance.now();
     if (this.#readAt === undefined || now - this.#readAt >= LID_CACHE_MS) {
       this.#reading ??= this.#read().finally(() => {
@@ -36,7 +38,7 @@ export class LidDirectory {
       });
       if (this.#loadedAt === undefined) await this.#reading;
     }
-    return this.#lids.get(lid);
+    return this.#lids.get(lidKey(account, lid));
   }
 
   async #read(): Promise<void> {

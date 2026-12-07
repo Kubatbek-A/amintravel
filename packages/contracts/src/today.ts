@@ -54,6 +54,8 @@ export const TodayItemSchema = z.object({
   conversationId: z.uuid().nullable(),
   customer: DealCustomerSchema,
   channel: z.enum(CONVERSATION_CHANNELS).nullable(),
+  /** The name of the number of WhatsApp of the conversation (stage 10, part 54); null — none. */
+  numberName: z.string().nullable().optional(),
   /** The stage of the deal; null when there is no deal yet. */
   stage: z.enum(DEAL_ALL_STAGES).nullable(),
   assignedManager: z.object({ id: z.uuid(), name: z.string() }).nullable(),

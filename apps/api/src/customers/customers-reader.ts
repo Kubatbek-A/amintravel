@@ -21,6 +21,7 @@ import {
   customerTags,
   deals,
   managers,
+  whatsappAccounts,
 } from '../db/schema.js';
 import { changesOf } from './customer-changes.js';
 import { phonesOf } from './customers-store.js';
@@ -81,8 +82,11 @@ export class CustomersReader {
             status: conversations.status,
             mode: conversations.mode,
             lastMessageAt: conversations.lastMessageAt,
+            account: conversations.account,
+            accountName: whatsappAccounts.name,
           })
           .from(conversations)
+          .leftJoin(whatsappAccounts, eq(whatsappAccounts.id, conversations.account))
           .where(eq(conversations.customerId, id))
           .orderBy(sql`${conversations.lastMessageAt} desc nulls last`, asc(conversations.id)),
         this.db
@@ -155,6 +159,11 @@ export class CustomersReader {
           status: chat.status,
           mode: chat.mode,
           lastMessageAt: chat.lastMessageAt?.toISOString() ?? null,
+          // The number of WhatsApp of the conversation (stage 10, part 54).
+          whatsappNumber:
+            chat.channel === 'whatsapp'
+              ? { id: chat.account, name: chat.accountName ?? String(chat.account) }
+              : null,
         })),
         deals: ownDeals.map((deal): CustomerDeal => ({
           id: deal.id,

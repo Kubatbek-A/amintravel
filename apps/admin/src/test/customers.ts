@@ -36,7 +36,14 @@ export const customerCard = (overrides: Partial<CustomerCard> = {}): CustomerCar
   tags: [],
   notes: [],
   conversations: [
-    { id: conversation().id, channel: 'whatsapp', status: 'open', mode: 'ai', lastMessageAt: AT },
+    {
+      id: conversation().id,
+      channel: 'whatsapp',
+      status: 'open',
+      mode: 'ai',
+      lastMessageAt: AT,
+      whatsappNumber: { id: 1, name: 'Основной' },
+    },
   ],
   deals: [customerDeal()],
   createdAt: AT,

@@ -4,8 +4,12 @@ import {
   type InstagramConnect,
   InstagramConnectSchema,
   type InstagramReturnRequest,
+  type WhatsAppAccountChange,
+  type WhatsAppAccountId,
   type WhatsAppChannel,
+  type WhatsAppChannels,
   WhatsAppChannelSchema,
+  WhatsAppChannelsSchema,
   type WhatsAppLosses,
   WhatsAppLossesSchema,
   type WhatsAppQr,
@@ -16,17 +20,39 @@ import { apiRequest } from './client.js';
 /** What an administrator does to the WhatsApp session. */
 export type WhatsAppAction = 'start' | 'restart' | 'logout';
 
-export function getWhatsApp(signal?: AbortSignal): Promise<WhatsAppChannel> {
-  return apiRequest('/channels/whatsapp', { schema: WhatsAppChannelSchema, signal });
+/** Both numbers of WhatsApp (stage 10, part 54), the first first. */
+export function getWhatsAppAccounts(signal?: AbortSignal): Promise<WhatsAppChannels> {
+  return apiRequest('/channels/whatsapp/accounts', { schema: WhatsAppChannelsSchema, signal });
 }
 
-export function getWhatsAppQr(signal?: AbortSignal): Promise<WhatsAppQr> {
-  return apiRequest('/channels/whatsapp/qr', { schema: WhatsAppQrSchema, signal });
+export function getWhatsAppQr(
+  account: WhatsAppAccountId,
+  signal?: AbortSignal,
+): Promise<WhatsAppQr> {
+  return apiRequest(`/channels/whatsapp/accounts/${account}/qr`, {
+    schema: WhatsAppQrSchema,
+    signal,
+  });
 }
 
-export function actOnWhatsApp(action: WhatsAppAction): Promise<WhatsAppChannel> {
-  return apiRequest(`/channels/whatsapp/${action}`, {
+export function actOnWhatsApp(
+  account: WhatsAppAccountId,
+  action: WhatsAppAction,
+): Promise<WhatsAppChannel> {
+  return apiRequest(`/channels/whatsapp/accounts/${account}/${action}`, {
     method: 'POST',
+    schema: WhatsAppChannelSchema,
+  });
+}
+
+/** A new name of the number, or «AI отвечает на этом номере» (stage 10, part 54). */
+export function changeWhatsAppAccount(
+  account: WhatsAppAccountId,
+  change: WhatsAppAccountChange,
+): Promise<WhatsAppChannel> {
+  return apiRequest(`/channels/whatsapp/accounts/${account}`, {
+    method: 'PATCH',
+    body: change,
     schema: WhatsAppChannelSchema,
   });
 }
@@ -35,8 +61,11 @@ export function actOnWhatsApp(action: WhatsAppAction): Promise<WhatsAppChannel> 
  * Unlinks the number and erases WAHA's data of it on the server (stage 6, part 5), confirmed by the
  * word typed.
  */
-export function eraseWhatsApp(confirm: string): Promise<WhatsAppChannel> {
-  return apiRequest('/channels/whatsapp/erase', {
+export function eraseWhatsApp(
+  account: WhatsAppAccountId,
+  confirm: string,
+): Promise<WhatsAppChannel> {
+  return apiRequest(`/channels/whatsapp/accounts/${account}/erase`, {
     method: 'POST',
     body: { confirm },
     schema: WhatsAppChannelSchema,

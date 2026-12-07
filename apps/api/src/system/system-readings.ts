@@ -1,6 +1,6 @@
 import { readFile, stat, statfs } from 'node:fs/promises';
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { eq, type SQL, sql } from 'drizzle-orm';
+import { and, eq, type SQL, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { bishkekDayStart } from '../ai/ai-run-log.js';
 import { spentSince } from '../ai/daily-spend.js';
@@ -15,8 +15,11 @@ import {
   messages,
   supplierErrors,
   suppliers,
+  whatsappAccounts,
   whatsappSession,
 } from '../db/schema.js';
+import type { AccountId } from '../db/schema.js';
+import { sessionOf } from '../channels/whatsapp/waha-names.js';
 import { PGBOSS_SCHEMA } from '../queue/pgboss-sql.js';
 import {
   AI_REPLY_QUEUE,
@@ -106,20 +109,33 @@ export class SystemReadings {
   ) {}
 
   async read(now: Date): Promise<Readings> {
-    const [channel, openai, budget, supplierState, queue, lostMessages, disk, backup, reached] =
-      await Promise.all([
-        this.#group('channel', () => this.#channel()),
-        this.#group('openai', () => this.#openai(now)),
-        this.#group('budget', () => this.#budget(now)),
-        this.#group('suppliers', () => this.#suppliers(now)),
-        this.#group('queue', () => this.#queue(now)),
-        this.#group('lost', () => this.#lostMessages(now)),
-        this.#group('disk', () => this.#disk()),
-        this.#group('backup', () => this.#backup()),
-        this.#group('public', () => this.#public()),
-      ]);
+    const [
+      channel,
+      secondChannel,
+      openai,
+      budget,
+      supplierState,
+      queue,
+      lostMessages,
+      disk,
+      backup,
+      reached,
+    ] = await Promise.all([
+      this.#group('channel', () => this.#channel(1)),
+      // The second number, once added in «Каналы» (stage 10, part 54).
+      this.#group('channel', () => this.#secondChannel()),
+      this.#group('openai', () => this.#openai(now)),
+      this.#group('budget', () => this.#budget(now)),
+      this.#group('suppliers', () => this.#suppliers(now)),
+      this.#group('queue', () => this.#queue(now)),
+      this.#group('lost', () => this.#lostMessages(now)),
+      this.#group('disk', () => this.#disk()),
+      this.#group('backup', () => this.#backup()),
+      this.#group('public', () => this.#public()),
+    ]);
     return {
       channel,
+      ...(secondChannel === undefined || secondChannel === 'none' ? {} : { secondChannel }),
       openai,
       budget,
       suppliers: supplierState,
@@ -141,7 +157,17 @@ export class SystemReadings {
     }
   }
 
-  async #channel(): Promise<ChannelReading | null> {
+  /** The second number's watch, or `none` while it is not added. */
+  async #secondChannel(): Promise<ChannelReading | null | 'none'> {
+    if (!this.options.whatsapp) return 'none';
+    const [added] = await this.db
+      .select({ at: whatsappAccounts.addedAt })
+      .from(whatsappAccounts)
+      .where(eq(whatsappAccounts.id, 2));
+    return added?.at == null ? 'none' : this.#channel(2);
+  }
+
+  async #channel(account: AccountId): Promise<ChannelReading | null> {
     if (!this.options.whatsapp) return null;
     const [row] = await withoutCustomerData('read the watch of the channel', () =>
       this.db
@@ -154,11 +180,11 @@ export class SystemReadings {
           // The watchdog forgets the session the moment the number is unlinked (forgetBefore):
           // the stored messages of WhatsApp say a number was linked here (by the index
           // messages_channel_external_id_key).
-          connected: sql<boolean>`exists (select 1 from ${whatsappSession})
-            or exists (select 1 from ${messages} where ${messages.channel} = 'whatsapp')`,
+          connected: sql<boolean>`exists (select 1 from ${whatsappSession} where ${whatsappSession.name} = ${sessionOf(account)})
+            or exists (select 1 from ${messages} where ${messages.channel} = 'whatsapp' and ${messages.account} = ${account})`,
         })
         .from(channelWatch)
-        .where(eq(channelWatch.channel, 'whatsapp')),
+        .where(and(eq(channelWatch.channel, 'whatsapp'), eq(channelWatch.account, account))),
     );
     return row ?? null;
   }

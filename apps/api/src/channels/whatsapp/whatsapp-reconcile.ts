@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, asc, desc, eq, gte } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import {
@@ -10,15 +10,24 @@ import {
 import { withoutCustomerData } from '../../conversations/data-error.js';
 import type { Db } from '../../db/client.js';
 import { InjectDb } from '../../db/database.module.js';
-import { channelEvents, conversations, customerIdentities, messages } from '../../db/schema.js';
+import {
+  type AccountId,
+  channelEvents,
+  conversations,
+  customerIdentities,
+  FIRST_ACCOUNT,
+  messages,
+} from '../../db/schema.js';
 import { QueueService } from '../../queue/queue.module.js';
 import { webhookProcessQueue } from '../../queue/queues.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import { ChannelWatch } from '../channel-watch.js';
-import { RECENT_MESSAGES_MAX, type WahaClient } from './waha-client.js';
+import { RECENT_MESSAGES_MAX, type WahaClient, sessionClient } from './waha-client.js';
 import { isAlbumHead, type WahaMessage, WahaMessageSchema } from './waha-events.js';
 import { canonicalMessageId, chatIdOf, chatOf } from './waha-ids.js';
+import { accountField } from './waha-names.js';
 import { WAHA_CLIENT } from './waha.providers.js';
+import { WhatsAppAccounts } from './whatsapp-accounts.js';
 import { WhatsAppContacts } from './whatsapp-contacts.js';
 
 /** The longest one run asks WAHA for: within the worker's 20 s to stop. */
@@ -91,6 +100,10 @@ interface Counts {
  * customer's first number and LID — a LID alone for a customer known by it — but an exception's;
  * never the list of the account's chats (a message lost of a contact with no conversation yet is
  * not found). `reconcileContact` reads one contact so (a LID alone too).
+ *
+ * Each number of the agency is reconciled on its own (stage 10, part 54): its session, its moment
+ * of connection, its window (`channel_watch` of the number), its conversations; the time of a run is
+ * shared between the numbers watched, and a failure of one fails the run after the other is read.
  */
 @Injectable()
 export class WhatsAppReconciler {
@@ -104,13 +117,32 @@ export class WhatsAppReconciler {
     settings: SettingsService,
     private readonly queue: QueueService,
     @InjectPinoLogger(WhatsAppReconciler.name) private readonly logger: PinoLogger,
+    /** The numbers reconciled; none (the tests of stage 3) — the first alone. */
+    @Optional() private readonly accounts?: WhatsAppAccounts,
   ) {
     this.#policy = new ContactPolicy(settings);
   }
 
   async run(now = new Date(), timeoutMs = RECONCILE_TIMEOUT_MS): Promise<void> {
     if (this.client === null) return;
-    const client = this.client;
+    const accounts = (await this.accounts?.watched()) ?? [FIRST_ACCOUNT];
+    let failed: Error | undefined;
+    for (const account of accounts) {
+      try {
+        await this.#run(
+          sessionClient(this.client, account),
+          account,
+          now,
+          Math.floor(timeoutMs / accounts.length),
+        );
+      } catch (error) {
+        failed ??= error instanceof Error ? error : new Error(String(error));
+      }
+    }
+    if (failed !== undefined) throw failed;
+  }
+
+  async #run(client: WahaClient, account: AccountId, now: Date, timeoutMs: number): Promise<void> {
     const signal = AbortSignal.timeout(timeoutMs);
     let session: string;
     try {
@@ -119,15 +151,21 @@ export class WhatsAppReconciler {
       session = 'unavailable';
     }
     if (session !== 'WORKING') {
-      this.logger.info({ session }, 'whatsapp not reconciled: the session does not work');
+      this.logger.info(
+        { ...accountField(account), session },
+        'whatsapp not reconciled: the session does not work',
+      );
       return;
     }
-    const connectedAt = await this.contacts.connectedAt();
+    const connectedAt = await this.contacts.connectedAt(account);
     if (connectedAt === undefined) {
-      this.logger.info({}, 'whatsapp not reconciled: the moment of connection is not known');
+      this.logger.info(
+        accountField(account),
+        'whatsapp not reconciled: the moment of connection is not known',
+      );
       return;
     }
-    const watched = await this.watch.read('whatsapp');
+    const watched = await this.watch.read('whatsapp', account);
     const last = watched?.reconciledAt?.getTime() ?? now.getTime() - RECONCILE_FIRST_WINDOW_MS;
     const from = new Date(
       Math.max(
@@ -138,7 +176,9 @@ export class WhatsAppReconciler {
     );
     const rule = await this.#policy.rule('whatsapp');
     const numbers =
-      rule.kind === 'list' ? await this.#listed(rule.numbers) : await this.#recent(rule, now);
+      rule.kind === 'list'
+        ? await this.#listed(account, rule.numbers)
+        : await this.#recent(account, rule, now);
     const seen = new Set<string>();
     const counts: Counts = { chats: 0, found: 0, added: 0 };
     let failed = 0;
@@ -153,6 +193,7 @@ export class WhatsAppReconciler {
       try {
         const own = AbortSignal.any([signal, AbortSignal.timeout(RECONCILE_NUMBER_TIMEOUT_MS)]);
         const read = await this.#readChats(client, {
+          account,
           number,
           lid,
           from,
@@ -171,7 +212,7 @@ export class WhatsAppReconciler {
     }
     if (failed > 0) {
       this.logger.warn(
-        { numbers: numbers.length, ...counts, failed },
+        { ...accountField(account), numbers: numbers.length, ...counts, failed },
         'whatsapp partly reconciled',
       );
       throw new Error(`whatsapp reconcile: ${failed} of ${numbers.length} numbers failed`);
@@ -180,21 +221,27 @@ export class WhatsAppReconciler {
     // the latest conversations again; not a failure of WAHA.
     if (skipped > 0) {
       this.logger.warn(
-        { numbers: numbers.length, ...counts, skipped },
+        { ...accountField(account), numbers: numbers.length, ...counts, skipped },
         'whatsapp reconcile ran out of time',
       );
       return;
     }
     // A chat that filled its answer has more: the window does not move, the next run reads on.
-    if (!full) await this.watch.markReconciled('whatsapp', now);
+    if (!full) await this.watch.markReconciled('whatsapp', now, account);
     else
-      this.logger.warn({ numbers: numbers.length, ...counts }, 'whatsapp reconcile hit its limit');
-    this.logger.info({ numbers: numbers.length, ...counts }, 'whatsapp reconciled');
+      this.logger.warn(
+        { ...accountField(account), numbers: numbers.length, ...counts },
+        'whatsapp reconcile hit its limit',
+      );
+    this.logger.info(
+      { ...accountField(account), numbers: numbers.length, ...counts },
+      'whatsapp reconciled',
+    );
   }
 
   /** The listed numbers, each with the LID WAHA gave it. */
-  async #listed(numbers: readonly string[]): Promise<ReconcileTarget[]> {
-    const known = new Map((await this.contacts.all()).map((row) => [row.number, row.lid]));
+  async #listed(account: AccountId, numbers: readonly string[]): Promise<ReconcileTarget[]> {
+    const known = new Map((await this.contacts.all(account)).map((row) => [row.number, row.lid]));
     return numbers.map((number) => ({ number, lid: known.get(number) ?? null }));
   }
 
@@ -202,7 +249,7 @@ export class WhatsAppReconciler {
    * «Отвечать всем»: the customers of the conversations with a message within the last day, the
    * latest first — each by its first number and its first LID — but those the rule refuses.
    */
-  async #recent(rule: ContactRule, now: Date): Promise<ReconcileTarget[]> {
+  async #recent(account: AccountId, rule: ContactRule, now: Date): Promise<ReconcileTarget[]> {
     const rows = await withoutCustomerData('read the recent conversations', () =>
       this.db
         .select({
@@ -221,6 +268,7 @@ export class WhatsAppReconciler {
         .where(
           and(
             eq(conversations.channel, 'whatsapp'),
+            eq(conversations.account, account),
             gte(conversations.lastMessageAt, new Date(now.getTime() - RECONCILE_MAX_WINDOW_MS)),
           ),
         )
@@ -247,8 +295,12 @@ export class WhatsAppReconciler {
   }
 
   /** reconcileContact of a number, with the LID WAHA gave it (stage 3, part 4c). */
-  reconcileNumber(number: string, now = new Date()): Promise<string[]> {
-    return this.reconcileContact({ number, lid: null }, now);
+  reconcileNumber(
+    number: string,
+    now = new Date(),
+    account: AccountId = FIRST_ACCOUNT,
+  ): Promise<string[]> {
+    return this.reconcileContact({ number, lid: null }, now, account);
   }
 
   /**
@@ -259,9 +311,14 @@ export class WhatsAppReconciler {
    * connection is not known or the rule of the contacts refuses the contact. A failure of WAHA is
    * thrown (without the number).
    */
-  async reconcileContact(contact: ReconcileTarget, now = new Date()): Promise<string[]> {
+  async reconcileContact(
+    contact: ReconcileTarget,
+    now = new Date(),
+    account: AccountId = FIRST_ACCOUNT,
+  ): Promise<string[]> {
     if (this.client === null) return [];
-    const client = this.client;
+    // The session of the number of the conversation (stage 10, part 54).
+    const client = sessionClient(this.client, account);
     const signal = AbortSignal.timeout(RECONCILE_NUMBER_TIMEOUT_MS);
     let session: string | undefined;
     try {
@@ -270,7 +327,7 @@ export class WhatsAppReconciler {
       session = undefined;
     }
     if (session !== 'WORKING') return [];
-    const connectedAt = await this.contacts.connectedAt();
+    const connectedAt = await this.contacts.connectedAt(account);
     if (connectedAt === undefined) return [];
     const identities: ContactIdentity[] = [
       ...(contact.number === null ? [] : [{ kind: 'phone' as const, externalId: contact.number }]),
@@ -282,12 +339,13 @@ export class WhatsAppReconciler {
     );
     const added: string[] = [];
     await this.#readChats(client, {
+      account,
       number: contact.number,
       lid:
         contact.lid ??
         (contact.number === null
           ? null
-          : ((await this.contacts.contactOf(contact.number))?.lid ?? null)),
+          : ((await this.contacts.contactOf(contact.number, account))?.lid ?? null)),
       from,
       connectedAt,
       signal,
@@ -307,6 +365,7 @@ export class WhatsAppReconciler {
   async #readChats(
     client: WahaClient,
     chats: {
+      account: AccountId;
       number: string | null;
       lid: string | null;
       from: Date;
@@ -318,7 +377,7 @@ export class WhatsAppReconciler {
       added?: string[];
     },
   ): Promise<{ full: boolean }> {
-    const { number, lid, from, connectedAt, signal, seen, counts, now, added } = chats;
+    const { account, number, lid, from, connectedAt, signal, seen, counts, now, added } = chats;
     let full = false;
     const chatIds = [
       ...(number === null ? [] : [`${number}@c.us`]),
@@ -336,8 +395,8 @@ export class WhatsAppReconciler {
         if (message.timestamp < Math.floor(connectedAt.getTime() / 1000)) continue;
         seen.add(externalId);
         counts.found += 1;
-        if (await this.#stored(externalId)) continue;
-        const eventId = await this.#add(message, externalId, now, added !== undefined);
+        if (await this.#stored(account, externalId)) continue;
+        const eventId = await this.#add(account, message, externalId, now, added !== undefined);
         if (eventId === undefined) continue;
         counts.added += 1;
         added?.push(eventId);
@@ -369,12 +428,18 @@ export class WhatsAppReconciler {
   }
 
   /** Whether the message is stored, read without a lock. */
-  async #stored(externalId: string): Promise<boolean> {
+  async #stored(account: AccountId, externalId: string): Promise<boolean> {
     const [row] = await withoutCustomerData('find a message', () =>
       this.db
         .select({ id: messages.id })
         .from(messages)
-        .where(and(eq(messages.channel, 'whatsapp'), eq(messages.externalId, externalId))),
+        .where(
+          and(
+            eq(messages.channel, 'whatsapp'),
+            eq(messages.account, account),
+            eq(messages.externalId, externalId),
+          ),
+        ),
     );
     return row !== undefined;
   }
@@ -386,6 +451,7 @@ export class WhatsAppReconciler {
    * reconcile added it before. `delayed`: its job waits RECONCILE_NUMBER_JOB_DELAY_SECONDS.
    */
   async #add(
+    account: AccountId,
     message: WahaMessage,
     externalId: string,
     now: Date,
@@ -411,11 +477,14 @@ export class WhatsAppReconciler {
           .insert(channelEvents)
           .values({
             channel: 'whatsapp',
+            account,
             sourceId: `${RECONCILE_SOURCE_PREFIX}${externalId}`,
             event: 'message.any',
             payload: { timestamp: now.getTime(), payload },
           })
-          .onConflictDoNothing({ target: [channelEvents.channel, channelEvents.sourceId] })
+          .onConflictDoNothing({
+            target: [channelEvents.channel, channelEvents.account, channelEvents.sourceId],
+          })
           .returning({ id: channelEvents.id });
         if (event === undefined) return undefined;
         await this.queue.enqueue(

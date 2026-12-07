@@ -3,7 +3,7 @@ import * as z from 'zod';
 import type { ContactIdentity } from '../../conversations/contact-policy.js';
 import type { InboundAttachment } from '../../conversations/conversations-store.js';
 import type { DeliveryStatus, MessageRef } from '../../conversations/message-changes.js';
-import type { MessageType } from '../../db/schema.js';
+import { type AccountId, FIRST_ACCOUNT, type MessageType } from '../../db/schema.js';
 import {
   ChannelEventShapeError,
   type ChannelUpdate,
@@ -213,6 +213,11 @@ export class WhatsAppNotConnectedYetError extends Error {
   }
 }
 
+/** The number of the agency the event came to (stage 10, part 54): the first when it names none. */
+function accountOf(event: StoredChannelEvent): AccountId {
+  return event.account ?? FIRST_ACCOUNT;
+}
+
 /**
  * How long after it was written a message may reach the webhook and still be live (stage 5, part
  * 6c). WhatsApp brings a live message within seconds; the history it brings to a new link is hours
@@ -383,7 +388,8 @@ export class WahaEventReader {
     // store, nothing unread, no turn of the AI.
     if (isAlbumHead(message)) return [];
     const occurredAt = new Date(message.timestamp * 1000);
-    const connectedAt = await this.contacts.connectedAt();
+    const account = accountOf(event);
+    const connectedAt = await this.contacts.connectedAt(account);
     // History the account had before the platform was connected is never added (spec, 8). Until
     // the moment is known, nothing is added either: the job is retried (the session's WORKING, or
     // whatsapp.contacts, records the moment within minutes).
@@ -398,7 +404,7 @@ export class WahaEventReader {
       (customer.isNew === true &&
         !message.fromMe &&
         this.answering !== undefined &&
-        (await this.answering.preexisting(customer.identities, connectedAt, event.id)));
+        (await this.answering.preexisting(account, customer.identities, connectedAt, event.id)));
     const attachments: InboundAttachment[] = message.hasMedia
       ? [
           {
@@ -410,6 +416,8 @@ export class WahaEventReader {
     const replyTo = replyToOf(message);
     const common = {
       channel: 'whatsapp' as const,
+      // The conversation is the number's the customer wrote to (stage 10, part 54).
+      account,
       identities: customer.identities,
       externalId,
       type: typeOf(message),
@@ -443,10 +451,11 @@ export class WahaEventReader {
     resolve = false,
   ): Promise<Customer | 'excluded' | undefined> {
     const chat = chatOf(this.#chatOf(event, sides));
+    const account = accountOf(event);
     if (this.answering !== undefined && (chat.kind === 'phone' || chat.kind === 'lid')) {
       const rule = await this.answering.rule();
       if (rule.kind === 'all') {
-        const contact = await this.answering.contactOf(chat, rule.excluded, resolve);
+        const contact = await this.answering.contactOf(account, chat, rule.excluded, resolve);
         if (contact === 'excluded') return 'excluded';
         // A new contact whose LID WAHA did not resolve may be an exception's: a manager's.
         return {
@@ -458,9 +467,9 @@ export class WahaEventReader {
     }
     let number: string | undefined;
     if (chat.kind === 'phone') number = chat.number;
-    else if (chat.kind === 'lid') number = await this.contacts.numberOfLid(chat.lid);
+    else if (chat.kind === 'lid') number = await this.contacts.numberOfLid(chat.lid, account);
     if (number === undefined) return undefined;
-    const known = await this.contacts.contactOf(number);
+    const known = await this.contacts.contactOf(number, account);
     const lid = chat.kind === 'lid' ? chat.lid : known?.lid;
     return {
       identities: [
@@ -481,7 +490,7 @@ export class WahaEventReader {
   #ref(event: StoredChannelEvent, id: string): MessageRef {
     const externalId = canonicalMessageId(id);
     if (externalId === undefined) throw new ChannelEventShapeError(event.id);
-    return { channel: 'whatsapp', externalId };
+    return { channel: 'whatsapp', account: accountOf(event), externalId };
   }
 
   #parse<T>(event: StoredChannelEvent, schema: z.ZodType<T>, value: unknown): T {

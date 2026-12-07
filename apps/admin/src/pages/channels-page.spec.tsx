@@ -11,6 +11,10 @@ const AT = '2026-10-10T08:00:00.000Z';
 const QR = 'data:image/png;base64,iVBORw0KGgo=';
 
 const state = (overrides: Partial<WhatsAppChannel> = {}): WhatsAppChannel => ({
+  account: 1,
+  name: 'Основной',
+  aiEnabled: true,
+  available: true,
   configured: true,
   session: 'none',
   connectedAt: null,
@@ -20,7 +24,10 @@ const state = (overrides: Partial<WhatsAppChannel> = {}): WhatsAppChannel => ({
 function signedInAdmin(channel: WhatsAppChannel): FetchMock {
   const api = mockFetch();
   api.on('GET', '/auth/me', { status: 200, body: MANAGER });
-  api.on('GET', '/channels/whatsapp', { status: 200, body: channel });
+  api.on('GET', '/channels/whatsapp/accounts', {
+    status: 200,
+    body: { accounts: [channel] },
+  });
   return api;
 }
 
@@ -37,7 +44,7 @@ describe('the «Каналы» section', () => {
 
   it('is in the menu of an administrator and connects WhatsApp with a button', async () => {
     const api = signedInAdmin(state());
-    api.on('POST', '/channels/whatsapp/start', {
+    api.on('POST', '/channels/whatsapp/accounts/1/start', {
       status: 200,
       body: state({ session: 'STARTING' }),
     });
@@ -52,7 +59,31 @@ describe('the «Каналы» section', () => {
     await user.click(screen.getByRole('button', { name: 'Подключить' }));
 
     expect(await screen.findByText('Запускается')).toBeInTheDocument();
-    expect(posts(api)).toEqual(['POST /api/channels/whatsapp/start']);
+    expect(posts(api)).toEqual(['POST /api/channels/whatsapp/accounts/1/start']);
+  });
+
+  it('shows «Подключить» of the second number unavailable, saying it comes with the next release (stage 10, part 54)', async () => {
+    const api = mockFetch();
+    api.on('GET', '/auth/me', { status: 200, body: MANAGER });
+    api.on('GET', '/channels/whatsapp/accounts', {
+      status: 200,
+      body: {
+        accounts: [
+          state({ session: 'WORKING', connectedAt: AT }),
+          state({ account: 2, name: 'Второй', available: false }),
+        ],
+      },
+    });
+    renderApp('/channels');
+
+    expect(
+      await screen.findByText(/Второй номер включится следующим обновлением платформы/),
+    ).toBeInTheDocument();
+    const buttons = screen.getAllByRole('button', { name: 'Подключить' });
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Перезапустить' })).toBeEnabled();
+    expect(posts(api)).toEqual([]);
   });
 
   it('is neither in the menu nor open to a manager without the admin role', async () => {
@@ -79,7 +110,7 @@ describe('the «Каналы» section', () => {
 
   it('shows the QR code while the session waits for it, with what to do on the phone', async () => {
     const api = signedInAdmin(state({ session: 'SCAN_QR_CODE' }));
-    api.on('GET', '/channels/whatsapp/qr', { status: 200, body: { image: QR } });
+    api.on('GET', '/channels/whatsapp/accounts/1/qr', { status: 200, body: { image: QR } });
     renderApp('/channels');
 
     const image = await screen.findByRole('img', { name: 'QR-код для привязки WhatsApp' });
@@ -91,7 +122,7 @@ describe('the «Каналы» section', () => {
 
   it('shows a working session with the moment it was connected, and restarts it', async () => {
     const api = signedInAdmin(state({ session: 'WORKING', connectedAt: AT }));
-    api.on('POST', '/channels/whatsapp/restart', {
+    api.on('POST', '/channels/whatsapp/accounts/1/restart', {
       status: 200,
       body: state({ session: 'STARTING', connectedAt: AT }),
     });
@@ -103,16 +134,16 @@ describe('the «Каналы» section', () => {
     await user.click(screen.getByRole('button', { name: 'Перезапустить' }));
 
     expect(await screen.findByText('Запускается')).toBeInTheDocument();
-    expect(posts(api)).toEqual(['POST /api/channels/whatsapp/restart']);
+    expect(posts(api)).toEqual(['POST /api/channels/whatsapp/accounts/1/restart']);
   });
 
   it('unlinks the number only once confirmed', async () => {
     const api = signedInAdmin(state({ session: 'WORKING', connectedAt: AT }));
-    api.on('POST', '/channels/whatsapp/logout', {
+    api.on('POST', '/channels/whatsapp/accounts/1/logout', {
       status: 200,
       body: state({ session: 'SCAN_QR_CODE' }),
     });
-    api.on('GET', '/channels/whatsapp/qr', { status: 200, body: { image: QR } });
+    api.on('GET', '/channels/whatsapp/accounts/1/qr', { status: 200, body: { image: QR } });
     const { user } = renderApp('/channels');
 
     await user.click(await screen.findByRole('button', { name: 'Опасные действия' }));
@@ -129,13 +160,13 @@ describe('the «Каналы» section', () => {
     );
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(posts(api)).toEqual(['POST /api/channels/whatsapp/logout']);
+    expect(posts(api)).toEqual(['POST /api/channels/whatsapp/accounts/1/logout']);
     expect(await screen.findByText('Ждёт QR-код')).toBeInTheDocument();
   });
 
   it('says WAHA did not do what was asked', async () => {
     const api = signedInAdmin(state({ session: 'FAILED' }));
-    api.on('POST', '/channels/whatsapp/start', {
+    api.on('POST', '/channels/whatsapp/accounts/1/start', {
       status: 424,
       body: {
         statusCode: 424,
@@ -155,7 +186,7 @@ describe('the «Каналы» section', () => {
   it('offers to try again when the state could not be read', async () => {
     const api = mockFetch();
     api.on('GET', '/auth/me', { status: 200, body: MANAGER });
-    api.on('GET', '/channels/whatsapp', {
+    api.on('GET', '/channels/whatsapp/accounts', {
       status: 500,
       body: { statusCode: 500, code: 'INTERNAL_ERROR', message: 'Internal server error' },
     });
@@ -173,7 +204,10 @@ describe('the «Каналы» section', () => {
     const { user } = renderApp('/channels');
 
     expect(await screen.findByRole('alert')).toBeInTheDocument();
-    api.on('GET', '/channels/whatsapp', { status: 200, body: state({ session: 'WORKING' }) });
+    api.on('GET', '/channels/whatsapp/accounts', {
+      status: 200,
+      body: { accounts: [state({ session: 'WORKING' })] },
+    });
     await user.click(screen.getByRole('button', { name: 'Повторить' }));
 
     expect(await screen.findByText('Работает')).toBeInTheDocument();

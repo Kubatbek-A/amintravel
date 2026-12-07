@@ -104,6 +104,11 @@ export interface PublicReading {
  */
 export interface Readings {
   channel?: ChannelReading | null;
+  /**
+   * The second number of WhatsApp, once added in «Каналы» (stage 10, part 54); absent — not added.
+   * Its findings come with the code `n2:…`, when the first number has none of that kind.
+   */
+  secondChannel?: ChannelReading | null;
   openai?: OpenAiReading;
   budget?: BudgetReading;
   suppliers?: SuppliersReading;
@@ -165,6 +170,56 @@ export function alertCode(code: string | null): string | null {
   return SYSTEM_ALERT_CODE_PATTERN.test(lower) ? lower : 'other';
 }
 
+/** The findings of the three alerts of WhatsApp for the watch of one number. */
+function channelFindings(
+  channel: ChannelReading | null,
+  now: Date,
+): Map<'whatsapp_down' | 'whatsapp_unpaired' | 'whatsapp_restricted', Finding | null> {
+  const findings = new Map<
+    'whatsapp_down' | 'whatsapp_unpaired' | 'whatsapp_restricted',
+    Finding | null
+  >();
+  const at = now.getTime();
+  const minutes = (ms: number) => Math.floor(ms / MINUTE);
+  const set = (
+    kind: 'whatsapp_down' | 'whatsapp_unpaired' | 'whatsapp_restricted',
+    finding: Finding | null,
+  ) => findings.set(kind, finding);
+  let down: Finding | null = null;
+  if (channel !== null && at - channel.checkedAt.getTime() > WATCHDOG_SILENT_AFTER_MS) {
+    down = { code: 'watchdog_silent', value: minutes(at - channel.checkedAt.getTime()) };
+  } else if (
+    channel !== null &&
+    DOWN.has(channel.session) &&
+    at - channel.sessionSince.getTime() >= WHATSAPP_DOWN_AFTER_MS
+  ) {
+    down = {
+      code: channel.session.toLowerCase(),
+      value: minutes(at - channel.sessionSince.getTime()),
+    };
+  }
+  set('whatsapp_down', down);
+  set(
+    'whatsapp_unpaired',
+    channel !== null && channel.connected && UNPAIRED.has(channel.session)
+      ? { code: channel.session.toLowerCase(), value: null }
+      : null,
+  );
+  set(
+    'whatsapp_restricted',
+    channel !== null && isRestricted(channel, now)
+      ? {
+          code: channel.restriction,
+          value:
+            channel.restrictedUntil === null
+              ? null
+              : Math.ceil((channel.restrictedUntil.getTime() - at) / MINUTE),
+        }
+      : null,
+  );
+  return findings;
+}
+
 /** What every rule of the map (section 3б) makes of the readings, at `now`. */
 export function evaluate(
   readings: Readings,
@@ -173,43 +228,22 @@ export function evaluate(
 ): Verdicts {
   const verdicts: Verdicts = new Map();
   const at = now.getTime();
-  const minutes = (ms: number) => Math.floor(ms / MINUTE);
   const set = (kind: SystemAlertKind, finding: Finding | null) => verdicts.set(kind, finding);
 
-  const channel = readings.channel;
-  if (channel !== undefined) {
-    let down: Finding | null = null;
-    if (channel !== null && at - channel.checkedAt.getTime() > WATCHDOG_SILENT_AFTER_MS) {
-      down = { code: 'watchdog_silent', value: minutes(at - channel.checkedAt.getTime()) };
-    } else if (
-      channel !== null &&
-      DOWN.has(channel.session) &&
-      at - channel.sessionSince.getTime() >= WHATSAPP_DOWN_AFTER_MS
-    ) {
-      down = {
-        code: channel.session.toLowerCase(),
-        value: minutes(at - channel.sessionSince.getTime()),
-      };
+  if (readings.channel !== undefined) {
+    const first = channelFindings(readings.channel, now);
+    const second =
+      readings.secondChannel === undefined
+        ? undefined
+        : channelFindings(readings.secondChannel, now);
+    for (const [kind, finding] of first) {
+      const other = second?.get(kind) ?? null;
+      set(
+        kind,
+        finding ??
+          (other === null ? null : { code: `n2:${other.code ?? kind}`, value: other.value }),
+      );
     }
-    set('whatsapp_down', down);
-    set(
-      'whatsapp_unpaired',
-      channel !== null && channel.connected && UNPAIRED.has(channel.session)
-        ? { code: channel.session.toLowerCase(), value: null }
-        : null,
-    );
-    set(
-      'whatsapp_restricted',
-      channel !== null && isRestricted(channel, now)
-        ? {
-            code: channel.restriction,
-            value:
-              channel.restrictedUntil === null
-                ? null
-                : Math.ceil((channel.restrictedUntil.getTime() - at) / MINUTE),
-          }
-        : null,
-    );
   }
 
   const openai = readings.openai;

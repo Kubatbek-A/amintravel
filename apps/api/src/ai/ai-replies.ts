@@ -495,7 +495,8 @@ export class AiReplies implements BeforeApplicationShutdown {
     for (const state of states) {
       try {
         await gateway.presence(
-          { conversationId: turn.conversationId, numbers: turn.numbers },
+          // The session of the conversation's number (stage 10, part 54), not the first one's.
+          { conversationId: turn.conversationId, numbers: turn.numbers, account: turn.account },
           state,
           AbortSignal.timeout(PRESENCE_TIMEOUT_MS),
         );

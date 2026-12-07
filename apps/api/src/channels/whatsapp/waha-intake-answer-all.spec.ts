@@ -5,6 +5,7 @@ import { SettingsService } from '../../settings/settings.service.js';
 import type { Reception } from '../channel-intake.js';
 import { LidDirectory } from './lid-directory.js';
 import { WahaIntake } from './waha-intake.js';
+import { lidKey } from './whatsapp-contacts.js';
 
 const KEY = 'test-webhook-key-0123456789abcdef0123';
 const CUSTOMER = '996555000333';
@@ -38,8 +39,8 @@ function intakeAnsweringAll(excluded: string[], answerAll: unknown = true) {
     lids: () =>
       Promise.resolve(
         new Map([
-          [EXCLUDED_LID, EXCLUDED],
-          [OWNER_LID, OWNER],
+          [lidKey(1, EXCLUDED_LID), EXCLUDED],
+          [lidKey(1, OWNER_LID), OWNER],
         ]),
       ),
   };

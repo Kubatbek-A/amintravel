@@ -4,9 +4,15 @@ import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { withoutCustomerData } from '../../conversations/data-error.js';
 import type { Db } from '../../db/client.js';
 import { InjectDb } from '../../db/database.module.js';
-import { conversations, customerIdentities, customers, whatsappContacts } from '../../db/schema.js';
+import {
+  type AccountId,
+  conversations,
+  customerIdentities,
+  customers,
+  whatsappContacts,
+} from '../../db/schema.js';
 import { FILE_STORAGE, type FileStorage, FileTooLargeError } from '../../files/file-storage.js';
-import type { WahaClient } from './waha-client.js';
+import { sessionClient, type WahaClient } from './waha-client.js';
 import { WAHA_CLIENT } from './waha.providers.js';
 
 /** How often WhatsApp is asked about one profile: once a day at most (the owner's decision). */
@@ -73,6 +79,11 @@ export class WhatsAppProfiles {
     let checked = 0;
     let failed = 0;
     try {
+      // The number of the agency of the customer's latest conversation of WhatsApp (stage 10,
+      // part 54): its session is asked; the first when it has none yet.
+      const account = sql<AccountId>`coalesce((select c.account from ${conversations} c
+        where c.customer_id = ${customers.id} and c.channel = 'whatsapp'
+        order by c.last_message_at desc nulls last limit 1), 1)::smallint`;
       const due = await withoutCustomerData('read the WhatsApp profiles', () =>
         this.db
           .select({
@@ -80,10 +91,17 @@ export class WhatsAppProfiles {
             number: customerIdentities.externalId,
             lid: whatsappContacts.lid,
             avatarKey: customers.avatarKey,
+            account: sql`${account}`.mapWith(Number),
           })
           .from(customerIdentities)
           .innerJoin(customers, eq(customers.id, customerIdentities.customerId))
-          .leftJoin(whatsappContacts, eq(whatsappContacts.number, customerIdentities.externalId))
+          .leftJoin(
+            whatsappContacts,
+            and(
+              eq(whatsappContacts.number, customerIdentities.externalId),
+              sql`${whatsappContacts.account} = ${account}`,
+            ),
+          )
           .where(
             and(
               eq(customerIdentities.channel, 'whatsapp'),
@@ -103,7 +121,11 @@ export class WhatsAppProfiles {
       );
       for (const profile of due) {
         try {
-          await this.#refreshOne(this.client, profile, now);
+          await this.#refreshOne(
+            sessionClient(this.client, profile.account === 2 ? 2 : 1),
+            profile,
+            now,
+          );
           checked += 1;
         } catch {
           // The number is never logged, nor the error (it may carry the address asked).

@@ -5,7 +5,13 @@ import { ContactPolicy, ruleAddresses } from '../../conversations/contact-policy
 import { describeError, withoutCustomerData } from '../../conversations/data-error.js';
 import type { Db } from '../../db/client.js';
 import { InjectDb } from '../../db/database.module.js';
-import { attachments, conversations, customerIdentities, messages } from '../../db/schema.js';
+import {
+  type AccountId,
+  attachments,
+  conversations,
+  customerIdentities,
+  messages,
+} from '../../db/schema.js';
 import { QueueService } from '../../queue/queue.module.js';
 import { type ConversationRefreshJob, conversationRefreshQueue } from '../../queue/queues.js';
 import { TerminalJobError } from '../../queue/terminal-job-error.js';
@@ -200,11 +206,17 @@ export class ConversationRefresher {
   ): Promise<void> {
     const [conversation] = await withoutCustomerData('read a conversation', () =>
       this.db
-        .select({ customerId: conversations.customerId, channel: conversations.channel })
+        .select({
+          customerId: conversations.customerId,
+          channel: conversations.channel,
+          account: conversations.account,
+        })
         .from(conversations)
         .where(eq(conversations.id, conversationId)),
     );
     if (conversation?.channel !== 'whatsapp') return;
+    // The session of the number of the conversation (stage 10, part 54).
+    const { account } = conversation;
     const identities = await withoutCustomerData('read the customer', () =>
       this.db
         .select({ kind: customerIdentities.kind, externalId: customerIdentities.externalId })
@@ -228,7 +240,7 @@ export class ConversationRefresher {
         .map((identity) => identity.externalId),
     );
     for (const number of numbers) {
-      const lid = (await this.contacts.contactOf(number))?.lid;
+      const lid = (await this.contacts.contactOf(number, account))?.lid;
       if (lid !== undefined) lids.add(lid);
     }
     const chats = chatsOf(numbers, [...lids]);
@@ -245,14 +257,14 @@ export class ConversationRefresher {
         : [...lids].map((lid) => ({ number: null, lid }));
     for (const target of targets) {
       try {
-        added.push(...(await this.reconciler.reconcileContact(target, now)));
+        added.push(...(await this.reconciler.reconcileContact(target, now, account)));
       } catch (error) {
         counts.failed += 1;
         this.#stepFailed(conversationId, 'reconcile', error);
       }
     }
     // 2. The events that brought no message, read again.
-    const lost = await this.lost.events(chats, now);
+    const lost = await this.lost.events(chats, now, account);
     for (const eventId of [...new Set([...added, ...lost])]) {
       counts.events += 1;
       try {
@@ -266,7 +278,7 @@ export class ConversationRefresher {
       }
     }
     // 3. The failed files, fetched again.
-    counts.files += await this.#fetchFailed(conversationId, chats, counts, now);
+    counts.files += await this.#fetchFailed(conversationId, chats, counts, now, account);
     // 4. The profile (a courtesy: it never throws) — now for one conversation; for all of them only
     // where it is due, so «Обновить все» never asks WhatsApp about 50 profiles at once.
     await this.profiles.refresh(numbers, now, one);
@@ -283,6 +295,7 @@ export class ConversationRefresher {
     chats: readonly string[],
     counts: RefreshCounts,
     now: Date,
+    account: AccountId,
   ): Promise<number> {
     const failed = await withoutCustomerData('read the failed files', () =>
       this.db
@@ -311,7 +324,7 @@ export class ConversationRefresher {
     let stored = 0;
     for (const file of failed) {
       if (file.externalId === null) continue;
-      const eventId = await this.lost.eventOf(chats, file.externalId);
+      const eventId = await this.lost.eventOf(chats, file.externalId, account);
       if (eventId === undefined) continue;
       const [waiting] = await withoutCustomerData('fetch a file again', () =>
         this.db

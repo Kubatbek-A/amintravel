@@ -1,3 +1,4 @@
+import { numberNameOfConversation } from '../channels/whatsapp/whatsapp-accounts.js';
 import {
   type DealCard,
   type DealEventView,
@@ -65,10 +66,11 @@ export class DealCardReader {
             id: conversations.id,
             channel: conversations.channel,
             status: conversations.status,
+            numberName: numberNameOfConversation,
           })
           .from(conversations)
           .where(eq(conversations.customerId, summary.customer.id))
-          .orderBy(asc(conversations.channel)),
+          .orderBy(asc(conversations.channel), asc(conversations.account)),
         this.db
           .select({
             id: leads.id,
