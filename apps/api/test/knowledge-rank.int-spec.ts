@@ -35,7 +35,7 @@ describe('the search of the knowledge base: the share of the best rank', () => {
     const [admin] = (await db
       .insert(managers)
       .values({
-        email: 'knowledge-rank@example.com',
+        username: 'knowledge-rank',
         name: 'Администратор',
         passwordHash: 'not-a-hash',
         role: 'admin',

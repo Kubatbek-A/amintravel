@@ -70,9 +70,10 @@ export class LoginAttemptsService {
     const since = new Date(now.getTime() - LOGIN_WINDOW_MS);
     const [counts] = await executor
       .select({
-        byUsername: sql<number>`count(*) filter (where ${loginAttempts.username} = ${username})`.mapWith(
-          Number,
-        ),
+        byUsername:
+          sql<number>`count(*) filter (where ${loginAttempts.username} = ${username})`.mapWith(
+            Number,
+          ),
         byIp: sql<number>`count(*) filter (where ${loginAttempts.ip} = ${ip})`.mapWith(Number),
       })
       .from(loginAttempts)

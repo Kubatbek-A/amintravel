@@ -18,7 +18,7 @@ let lastAddress = 0;
 const freshAddress = (): string => `198.51.100.${(lastAddress += 1)}`;
 const runId = randomBytes(3).toString('hex');
 let counter = 0;
-const freshEmail = (): string => `new-${runId}-${(counter += 1)}@example.com`;
+const freshUsername = (): string => `new-${runId}-${(counter += 1)}`;
 
 type Method = 'GET' | 'POST' | 'PATCH';
 
@@ -43,11 +43,11 @@ describe('the «Менеджеры» routes', () => {
       ...(payload === undefined ? {} : { payload }),
     });
 
-  const login = (email: string, password: string) =>
+  const login = (username: string, password: string) =>
     app.inject({
       method: 'POST',
       url: '/api/auth/login',
-      payload: { email, password },
+      payload: { username, password },
       remoteAddress: freshAddress(),
     });
 
@@ -56,7 +56,7 @@ describe('the «Менеджеры» routes', () => {
   describe('access', () => {
     const routes: [Method, string, object?][] = [
       ['GET', '/managers'],
-      ['POST', '/managers', { email: 'x@example.com', name: 'X', role: 'manager' }],
+      ['POST', '/managers', { username: 'x-manager', name: 'X', role: 'manager' }],
       ['PATCH', `/managers/${UNKNOWN_ID}`, { name: 'X' }],
       ['POST', `/managers/${UNKNOWN_ID}/password-reset`],
     ];
@@ -93,7 +93,7 @@ describe('the «Менеджеры» routes', () => {
         method: 'POST',
         url: '/api/managers',
         headers: { cookie: admin.cookie, origin: 'https://evil.example' },
-        payload: { email: freshEmail(), name: 'X', role: 'admin' },
+        payload: { username: freshUsername(), name: 'X', role: 'admin' },
       });
 
       expect(res.statusCode).toBe(403);
@@ -109,7 +109,7 @@ describe('the «Менеджеры» routes', () => {
       expect(res.headers['cache-control']).toBe('no-store');
       const { managers } = ManagerListResponseSchema.parse(res.json());
       expect(managers.find((m) => m.id === admin.manager.id)).toMatchObject({
-        email: admin.manager.email,
+        username: admin.manager.username,
         role: 'admin',
         active: true,
       });
@@ -119,10 +119,10 @@ describe('the «Менеджеры» routes', () => {
 
   describe('POST /api/managers', () => {
     it('opens an account whose issued password signs in once and must be replaced', async () => {
-      const email = freshEmail();
+      const username = freshUsername();
 
       const res = await call('POST', '/managers', admin.cookie, {
-        email,
+        username: `  ${username.toUpperCase()} `,
         name: 'Анна',
         role: 'manager',
       });
@@ -130,31 +130,35 @@ describe('the «Менеджеры» routes', () => {
       expect(res.statusCode).toBe(201);
       const { manager, temporaryPassword } = CreateManagerResponseSchema.parse(res.json());
       expect(manager).toMatchObject({
-        email,
+        username,
         name: 'Анна',
         role: 'manager',
         mustChangePassword: true,
       });
-      const signedIn = await login(email, temporaryPassword);
+      const signedIn = await login(username, temporaryPassword);
       expect(signedIn.statusCode).toBe(200);
       expect(signedIn.json()).toMatchObject({ manager: { mustChangePassword: true } });
     });
 
-    it('refuses an email that is taken in any case', async () => {
+    it('refuses a username that is taken in any case', async () => {
       const res = await call('POST', '/managers', admin.cookie, {
-        email: admin.manager.email.toUpperCase(),
+        username: admin.manager.username.toUpperCase(),
         name: 'Дубль',
         role: 'manager',
       });
 
       expect(res.statusCode).toBe(409);
-      expect(errorCode(res)).toBe(ManagersErrorCode.emailTaken);
+      expect(errorCode(res)).toBe(ManagersErrorCode.usernameTaken);
     });
 
     it.each([
-      ['an unknown role', { email: 'a@example.com', name: 'A', role: 'owner' }],
-      ['a blank name', { email: 'a@example.com', name: ' ', role: 'manager' }],
-      ['a malformed email', { email: 'a.example.com', name: 'A', role: 'manager' }],
+      ['an unknown role', { username: 'abc', name: 'A', role: 'owner' }],
+      ['a blank name', { username: 'abc', name: ' ', role: 'manager' }],
+      ['a username with an at sign', { username: 'a@example.com', name: 'A', role: 'manager' }],
+      ['a username too short', { username: 'ab', name: 'A', role: 'manager' }],
+      ['a username too long', { username: 'a'.repeat(31), name: 'A', role: 'manager' }],
+      ['a username with a space', { username: 'ana ivanova', name: 'A', role: 'manager' }],
+      ['the email of before', { email: 'a@example.com', name: 'A', role: 'manager' }],
     ])('answers %s with a validation error', async (_case, payload) => {
       const res = await call('POST', '/managers', admin.cookie, payload);
 
@@ -182,6 +186,34 @@ describe('the «Менеджеры» routes', () => {
       expect(me.json()).toMatchObject({ role: 'admin' });
     });
 
+    it('changes the username: the session goes on, the next sign-in is by the new one', async () => {
+      const target = await signIn(app);
+      const username = freshUsername();
+
+      const res = await call('PATCH', `/managers/${target.manager.id}`, admin.cookie, {
+        username: username.toUpperCase(),
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(UpdateManagerResponseSchema.parse(res.json()).manager).toMatchObject({ username });
+      const me = await call('GET', '/auth/me', target.cookie);
+      expect(me.statusCode).toBe(200);
+      expect(me.json()).toMatchObject({ username });
+      expect((await login(target.manager.username, target.password)).statusCode).toBe(401);
+      expect((await login(username, target.password)).statusCode).toBe(200);
+    });
+
+    it('refuses a username another account has', async () => {
+      const target = await signIn(app);
+
+      const res = await call('PATCH', `/managers/${target.manager.id}`, admin.cookie, {
+        username: admin.manager.username,
+      });
+
+      expect(res.statusCode).toBe(409);
+      expect(errorCode(res)).toBe(ManagersErrorCode.usernameTaken);
+    });
+
     it('switching an account off signs it out at once', async () => {
       const target = await signIn(app);
 
@@ -192,7 +224,7 @@ describe('the «Менеджеры» routes', () => {
       expect(res.statusCode).toBe(200);
       expect(res.json()).toMatchObject({ manager: { active: false } });
       expect((await call('GET', '/auth/me', target.cookie)).statusCode).toBe(401);
-      expect((await login(target.manager.email, target.password)).statusCode).toBe(401);
+      expect((await login(target.manager.username, target.password)).statusCode).toBe(401);
     });
 
     it('refuses an administrator who changes their own role', async () => {
@@ -246,8 +278,8 @@ describe('the «Менеджеры» routes', () => {
       expect(res.statusCode).toBe(200);
       const { temporaryPassword } = ResetPasswordResponseSchema.parse(res.json());
       expect((await call('GET', '/auth/me', target.cookie)).statusCode).toBe(401);
-      expect((await login(target.manager.email, target.password)).statusCode).toBe(401);
-      const signedIn = await login(target.manager.email, temporaryPassword);
+      expect((await login(target.manager.username, target.password)).statusCode).toBe(401);
+      const signedIn = await login(target.manager.username, temporaryPassword);
       expect(signedIn.statusCode).toBe(200);
       expect(signedIn.json()).toMatchObject({ manager: { mustChangePassword: true } });
     });

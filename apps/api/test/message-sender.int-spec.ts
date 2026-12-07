@@ -116,7 +116,7 @@ describe('sending messages (message.send)', () => {
     const [manager] = await db
       .insert(managers)
       .values({
-        email: `sender-${randomUUID()}@example.test`,
+        username: `sender-${randomUUID().slice(0, 13)}`,
         name: 'Менеджер',
         passwordHash: 'scrypt$placeholder',
         role: 'manager',

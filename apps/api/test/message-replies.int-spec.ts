@@ -83,7 +83,7 @@ describe('replies to a message', () => {
     const [manager] = await db
       .insert(managers)
       .values({
-        email: `replies-${randomUUID()}@example.test`,
+        username: `replies-${randomUUID().slice(0, 13)}`,
         name: 'Менеджер',
         passwordHash: 'scrypt$placeholder',
         role: 'manager',

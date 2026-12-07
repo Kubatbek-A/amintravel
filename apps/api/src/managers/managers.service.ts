@@ -78,7 +78,11 @@ export class ManagersService {
     try {
       const [manager] = await executor
         .update(managers)
-        .set(change)
+        .set(
+          change.username === undefined
+            ? change
+            : { ...change, username: change.username.toLowerCase() },
+        )
         .where(eq(managers.id, managerId))
         .returning();
       return manager;
@@ -90,7 +94,12 @@ export class ManagersService {
 
   async create(input: NewManagerInput): Promise<Manager> {
     const passwordHash = await hashPassword(input.password);
-    return this.insert({ username: input.username, name: input.name, role: input.role, passwordHash });
+    return this.insert({
+      username: input.username,
+      name: input.name,
+      role: input.role,
+      passwordHash,
+    });
   }
 
   /**
@@ -102,7 +111,11 @@ export class ManagersService {
     executor: Db | Tx = this.db,
   ): Promise<Manager> {
     try {
-      const [manager] = await executor.insert(managers).values(account).returning();
+      // Lower-cased here too: the database refuses an upper-case letter (`managers_username_check`).
+      const [manager] = await executor
+        .insert(managers)
+        .values({ ...account, username: account.username.toLowerCase() })
+        .returning();
       return manager!;
     } catch (error) {
       if (isUniqueViolation(error, USERNAME_UNIQUE_INDEX)) throw new ManagerUsernameTakenError();

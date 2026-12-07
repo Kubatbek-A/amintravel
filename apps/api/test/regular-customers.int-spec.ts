@@ -103,7 +103,7 @@ describe('a customer the AI does not answer', () => {
     const [row] = await db
       .insert(managers)
       .values({
-        email: `regular-${randomUUID()}@example.com`,
+        username: `regular-${randomUUID().slice(0, 13)}`,
         name: 'Айпери',
         passwordHash: 'scrypt$placeholder',
         role: 'manager',

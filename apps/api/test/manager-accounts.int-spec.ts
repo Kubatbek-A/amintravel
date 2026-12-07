@@ -17,7 +17,7 @@ import {
   OwnAccessChangeError,
   OwnPasswordResetError,
 } from '../src/managers/manager-accounts.service.js';
-import { ManagerEmailTakenError, ManagersService } from '../src/managers/managers.service.js';
+import { ManagerUsernameTakenError, ManagersService } from '../src/managers/managers.service.js';
 import { createTestManager, signIn } from './support/auth.js';
 import { createTestApp } from './support/create-test-app.js';
 import { createDatabase, dropDatabase } from './support/db-admin.js';
@@ -67,13 +67,13 @@ describe('manager accounts', () => {
       const { manager: admin } = await createTestManager(app, { role: 'admin' });
 
       const { manager, temporaryPassword } = await accounts.create(admin, {
-        email: 'Ana@Example.com',
+        username: 'Ana.Ivanova',
         name: 'Анна',
         role: 'manager',
       });
 
       expect(manager).toMatchObject({
-        email: 'Ana@Example.com',
+        username: 'ana.ivanova',
         name: 'Анна',
         role: 'manager',
         active: true,
@@ -84,22 +84,22 @@ describe('manager accounts', () => {
       await expect(verifyPassword(temporaryPassword, manager.passwordHash)).resolves.toBe(true);
     });
 
-    it('refuses an email that another account has in any case', async () => {
+    it('refuses a username that another account has in any case', async () => {
       const { manager: admin } = await createTestManager(app, {
         role: 'admin',
-        email: 'ana@example.com',
+        username: 'ana',
       });
 
       await expect(
-        accounts.create(admin, { email: 'ANA@example.com', name: 'Анна', role: 'manager' }),
-      ).rejects.toBeInstanceOf(ManagerEmailTakenError);
+        accounts.create(admin, { username: 'ANA', name: 'Анна', role: 'manager' }),
+      ).rejects.toBeInstanceOf(ManagerUsernameTakenError);
     });
 
-    it('logs who opened which account, without the email or the password', async () => {
+    it('logs who opened which account, without the username or the password', async () => {
       const { manager: admin } = await createTestManager(app, { role: 'admin' });
 
       const { manager, temporaryPassword } = await accounts.create(admin, {
-        email: 'ana@example.com',
+        username: 'ana-logged',
         name: 'Анна',
         role: 'admin',
       });
@@ -107,14 +107,14 @@ describe('manager accounts', () => {
       const entry = log.entries().findLast((e) => e.msg === 'manager created');
       expect(entry).toMatchObject({ actorId: admin.id, managerId: manager.id, role: 'admin' });
       const text = JSON.stringify(log.entries());
-      expect(text).not.toContain('ana@example.com');
+      expect(text).not.toContain('ana-logged');
       expect(text).not.toContain(temporaryPassword);
     });
   });
 
   describe('list', () => {
     it('lists active accounts first, then by name regardless of case', async () => {
-      await createTestManager(app, { email: 'b@example.com' });
+      await createTestManager(app, { username: 'b-listed' });
       const ids = await Promise.all(
         [
           ['борис', true],
@@ -123,7 +123,7 @@ describe('manager accounts', () => {
           ['алла', true],
         ].map(async ([name, active], i) => {
           const { manager } = await createTestManager(app, {
-            email: `m${i}@example.com`,
+            username: `m-listed-${i}`,
             active: active as boolean,
           });
           await db
@@ -133,7 +133,7 @@ describe('manager accounts', () => {
           return manager.id;
         }),
       );
-      await db.delete(managers).where(eq(managers.email, 'b@example.com'));
+      await db.delete(managers).where(eq(managers.username, 'b-listed'));
 
       const listed = await app.get(ManagersService).list();
 
@@ -223,7 +223,7 @@ describe('manager accounts', () => {
       await db.update(managers).set({ role: 'manager' }).where(eq(managers.id, actor.id));
 
       await expect(
-        accounts.create(actor, { email: 'x@example.com', name: 'X', role: 'admin' }),
+        accounts.create(actor, { username: 'x-admin', name: 'X', role: 'admin' }),
       ).rejects.toBeInstanceOf(ActorNotAdminError);
       await expect(
         accounts.update(actor, target.manager.id, { role: 'admin' }),

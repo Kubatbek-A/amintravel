@@ -18,18 +18,15 @@ describe('LoginRequestSchema', () => {
   });
 
   it('takes a username that cannot exist: the answer is the one of a wrong password', () => {
-    expect(LoginRequestSchema.safeParse({ username: 'ana@example.com', password: 'x' }).success).toBe(
-      true,
-    );
+    expect(
+      LoginRequestSchema.safeParse({ username: 'ana@example.com', password: 'x' }).success,
+    ).toBe(true);
   });
 
   it.each([
     ['a blank username', { username: '   ', password: 'x' }],
     ['empty password', { username: 'ana', password: '' }],
-    [
-      'password over the limit',
-      { username: 'ana', password: 'x'.repeat(PASSWORD_MAX_LENGTH + 1) },
-    ],
+    ['password over the limit', { username: 'ana', password: 'x'.repeat(PASSWORD_MAX_LENGTH + 1) }],
     [
       'username over the limit',
       { username: 'a'.repeat(LOGIN_USERNAME_MAX_LENGTH + 1), password: 'x' },

@@ -68,7 +68,7 @@ describe('settings read inside a transaction', () => {
     const [manager] = await db
       .insert(managers)
       .values({
-        email: `settings-tx-${randomUUID()}@example.test`,
+        username: `settings-tx-${randomUUID().slice(0, 13)}`,
         name: 'Менеджер',
         passwordHash: 'scrypt$placeholder',
         role: 'manager',

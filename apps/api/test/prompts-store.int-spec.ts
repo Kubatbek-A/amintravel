@@ -30,7 +30,7 @@ describe('the versions of the prompts', () => {
     const [admin] = await db
       .insert(managers)
       .values({
-        email: 'prompts@example.test',
+        username: 'prompts',
         name: 'Анна',
         passwordHash: 'scrypt$placeholder',
         role: 'admin',

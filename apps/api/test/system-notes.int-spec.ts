@@ -41,7 +41,7 @@ describe('the notes of the system of a change of who answers', () => {
     const [row] = await db
       .insert(managers)
       .values({
-        email: `notes-${randomUUID()}@example.test`,
+        username: `notes-${randomUUID().slice(0, 13)}`,
         name,
         passwordHash: 'scrypt$placeholder',
         role: 'manager',

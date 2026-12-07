@@ -94,7 +94,7 @@ describe('the held replies of the AI when the channel is back', () => {
     const [manager] = await db
       .insert(managers)
       .values({
-        email: `held-ai-${randomUUID()}@example.test`,
+        username: `held-ai-${randomUUID().slice(0, 13)}`,
         name: 'Айпери',
         passwordHash: 'scrypt$placeholder',
         role: 'manager',

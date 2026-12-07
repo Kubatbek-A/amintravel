@@ -44,15 +44,15 @@ describe('schema constraints', () => {
     await pool.end();
   });
 
-  const newManager = (email: string) => ({
-    email,
+  const newManager = (username: string) => ({
+    username,
     name: 'Aiperi',
     passwordHash: 'scrypt$placeholder',
     role: 'manager' as const,
   });
 
   it('fills in the id (time-ordered uuid v7), the flags and the timestamps', async () => {
-    const [row] = await db.insert(managers).values(newManager('a@example.test')).returning();
+    const [row] = await db.insert(managers).values(newManager('a-manager')).returning();
 
     expect(row?.id).toMatch(UUID);
     expect(row).toMatchObject({ active: true, mustChangePassword: true });
@@ -60,17 +60,29 @@ describe('schema constraints', () => {
     expect(row?.updatedAt).toEqual(row?.createdAt);
   });
 
-  it('rejects a second manager whose email differs only in case', async () => {
-    await db.insert(managers).values(newManager('Aiperi@example.test'));
+  it('rejects a second manager with the same username', async () => {
+    await db.insert(managers).values(newManager('aiperi'));
 
-    const error = await rejection(db.insert(managers).values(newManager('aiperi@EXAMPLE.test')));
+    const error = await rejection(db.insert(managers).values(newManager('aiperi')));
 
-    expect(isUniqueViolation(error, 'managers_email_lower_key')).toBe(true);
+    expect(isUniqueViolation(error, 'managers_username_key')).toBe(true);
   });
+
+  it.each([['Aiperi'], ['ai'], ['.aiperi'], ['aiperi@example.test'], ['a'.repeat(31)]])(
+    'rejects the username %s against the rule',
+    async (username) => {
+      const error = await rejection(db.insert(managers).values(newManager(username)));
+
+      expect(findPgError(error)).toMatchObject({
+        code: PgErrorCode.checkViolation,
+        constraint: 'managers_username_check',
+      });
+    },
+  );
 
   it('rejects a role outside the allowed list', async () => {
     const error = await rejection(
-      db.insert(managers).values({ ...newManager('b@example.test'), role: 'owner' as 'admin' }),
+      db.insert(managers).values({ ...newManager('b-manager'), role: 'owner' as 'admin' }),
     );
 
     expect(findPgError(error)).toMatchObject({
@@ -80,7 +92,7 @@ describe('schema constraints', () => {
   });
 
   it('deletes the sessions of a manager together with the manager', async () => {
-    const [manager] = await db.insert(managers).values(newManager('c@example.test')).returning();
+    const [manager] = await db.insert(managers).values(newManager('c-manager')).returning();
     await db.insert(managerSessions).values({
       managerId: manager!.id,
       tokenHash: 'hash-1',
@@ -93,7 +105,7 @@ describe('schema constraints', () => {
   });
 
   it('rejects two sessions with the same token hash', async () => {
-    const [manager] = await db.insert(managers).values(newManager('d@example.test')).returning();
+    const [manager] = await db.insert(managers).values(newManager('d-manager')).returning();
     const session = {
       managerId: manager!.id,
       tokenHash: 'hash-2',
@@ -111,7 +123,7 @@ describe('schema constraints', () => {
     const earlier = new Date(Date.now() - 60_000);
     const [created] = await db
       .insert(managers)
-      .values({ ...newManager('e@example.test'), createdAt: earlier, updatedAt: earlier })
+      .values({ ...newManager('e-manager'), createdAt: earlier, updatedAt: earlier })
       .returning();
 
     const [unchanged] = await db
@@ -227,15 +239,15 @@ describe('schema constraints', () => {
       'leads_pkey',
       'leads_status_created_at_idx',
       'leads_unlinked_idx',
-      'login_attempts_email_created_at_idx',
       'login_attempts_ip_created_at_idx',
       'login_attempts_pkey',
+      'login_attempts_username_created_at_idx',
       'manager_sessions_expires_at_idx',
       'manager_sessions_manager_id_idx',
       'manager_sessions_pkey',
       'manager_sessions_token_hash_key',
-      'managers_email_lower_key',
       'managers_pkey',
+      'managers_username_key',
       'media_runs_attachment_id_idx',
       'media_runs_conversation_id_idx',
       'media_runs_created_at_idx',
@@ -344,7 +356,7 @@ describe('schema constraints', () => {
   it('survives a connection lost in the middle of a transaction', async () => {
     const failed = await rejection(
       withTransaction(pool, async (tx) => {
-        await tx.insert(managers).values(newManager('f@example.test'));
+        await tx.insert(managers).values(newManager('f-manager'));
         // The server closes this very connection; the transaction cannot complete.
         await tx.execute(sql`SELECT pg_terminate_backend(pg_backend_pid())`);
       }),
@@ -365,7 +377,7 @@ describe('schema constraints', () => {
 
     await rejection(
       withTransaction(pool, async (tx) => {
-        await tx.insert(managers).values(newManager('g@example.test'));
+        await tx.insert(managers).values(newManager('g-manager'));
         throw new Error('business rule failed');
       }),
     );

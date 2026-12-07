@@ -82,7 +82,7 @@ describe('conversations under the reconcile (stage 3, part 5)', () => {
     const [manager] = await db
       .insert(managers)
       .values({
-        email: `attention-${randomUUID()}@example.test`,
+        username: `attention-${randomUUID().slice(0, 13)}`,
         name: 'Менеджер',
         passwordHash: 'scrypt$placeholder',
         role: 'manager',

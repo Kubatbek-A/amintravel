@@ -59,12 +59,12 @@ describe('queue in the web role', () => {
   });
 
   it('puts the job in the same transaction as the data: a rollback removes both', async () => {
-    const email = `queued-${Date.now()}@example.com`;
+    const username = `queued-${Date.now()}`;
     const passwordHash = await hashPassword('irrelevant-password-1');
 
     const failed = await withTransaction(pool, async (tx) => {
-      await tx.insert(managers).values({ email, name: 'Queued', passwordHash, role: 'manager' });
-      const id = await queue.enqueue(greetings, { to: email }, { tx });
+      await tx.insert(managers).values({ username, name: 'Queued', passwordHash, role: 'manager' });
+      const id = await queue.enqueue(greetings, { to: username }, { tx });
       expect(id).toBeTruthy();
       throw new Error('rolled back on purpose');
     }).then(
@@ -73,23 +73,25 @@ describe('queue in the web role', () => {
     );
 
     expect((failed as Error).message).toBe('rolled back on purpose');
-    expect(await db.select().from(managers).where(eq(managers.email, email))).toHaveLength(0);
+    expect(await db.select().from(managers).where(eq(managers.username, username))).toHaveLength(0);
     const jobs = await boss.findJobs<{ to: string }>(greetings.name);
-    expect(jobs.filter((job) => job.data.to === email)).toHaveLength(0);
+    expect(jobs.filter((job) => job.data.to === username)).toHaveLength(0);
   });
 
   it('commits the job together with the data', async () => {
-    const email = `committed-${Date.now()}@example.com`;
+    const username = `committed-${Date.now()}`;
     const passwordHash = await hashPassword('irrelevant-password-1');
 
     await withTransaction(pool, async (tx) => {
-      await tx.insert(managers).values({ email, name: 'Committed', passwordHash, role: 'manager' });
-      await queue.enqueue(greetings, { to: email }, { tx });
+      await tx
+        .insert(managers)
+        .values({ username, name: 'Committed', passwordHash, role: 'manager' });
+      await queue.enqueue(greetings, { to: username }, { tx });
     });
 
-    expect(await db.select().from(managers).where(eq(managers.email, email))).toHaveLength(1);
+    expect(await db.select().from(managers).where(eq(managers.username, username))).toHaveLength(1);
     const jobs = await boss.findJobs<{ to: string }>(greetings.name);
-    expect(jobs.filter((job) => job.data.to === email)).toHaveLength(1);
+    expect(jobs.filter((job) => job.data.to === username)).toHaveLength(1);
   });
 
   it('refuses a job for a queue that does not exist', async () => {

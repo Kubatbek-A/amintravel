@@ -62,7 +62,9 @@ describe('migration 0113_manager_usernames', () => {
       `INSERT INTO manager_sessions (manager_id, token_hash, expires_at)
        SELECT id, 'token-of-ana', now() + interval '1 day' FROM managers WHERE email = 'Ana@Example.com'`,
     );
-    await client.query("INSERT INTO login_attempts (email, ip, succeeded) VALUES ('ana', '1.2.3.4', false)");
+    await client.query(
+      "INSERT INTO login_attempts (email, ip, succeeded) VALUES ('ana', '1.2.3.4', false)",
+    );
     preview = (await client.query(readFileSync(PREVIEW, 'utf8'))).rows as typeof preview;
     await runMigrations(url);
   });

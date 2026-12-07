@@ -193,7 +193,7 @@ describe('the turn of the test chat', () => {
     const [manager] = await db
       .insert(managers)
       .values({
-        email: `test-chat-${runId}@example.com`,
+        username: `test-chat-${runId}`,
         name: 'Test chat',
         passwordHash: await hashPassword('irrelevant-password-1'),
         role: 'admin',
