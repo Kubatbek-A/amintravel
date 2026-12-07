@@ -5,7 +5,14 @@ import { type FetchMock, mockFetch } from '../test/fetch-mock.js';
 import { MANAGER, renderApp } from '../test/render-app.js';
 
 const MARK = 'Qm9vbXNoYWthbGFrYS1tYXJrLW9mLXJldHVybi0xMjM0';
-const WHATSAPP: WhatsAppChannel = { configured: false, session: 'none', connectedAt: null };
+const WHATSAPP: WhatsAppChannel = {
+  account: 1,
+  name: 'Основной',
+  aiEnabled: true,
+  configured: false,
+  session: 'none',
+  connectedAt: null,
+};
 
 const state = (overrides: Partial<InstagramChannel> = {}): InstagramChannel => ({
   configured: true,
@@ -20,7 +27,10 @@ const state = (overrides: Partial<InstagramChannel> = {}): InstagramChannel => (
 function signedInAdmin(instagram: InstagramChannel): FetchMock {
   const api = mockFetch();
   api.on('GET', '/auth/me', { status: 200, body: MANAGER });
-  api.on('GET', '/channels/whatsapp', { status: 200, body: WHATSAPP });
+  api.on('GET', '/channels/whatsapp/accounts', {
+    status: 200,
+    body: { accounts: [WHATSAPP] },
+  });
   api.on('GET', '/channels/instagram', { status: 200, body: instagram });
   return api;
 }
@@ -127,7 +137,10 @@ describe('Instagram in the «Каналы» section (stage 10, part 29)', () => 
 
   it('takes the return from Zernio even while the state of WhatsApp failed to load', async () => {
     const api = signedInAdmin(state());
-    api.on('GET', '/channels/whatsapp', { status: 500, body: { statusCode: 500, message: 'x' } });
+    api.on('GET', '/channels/whatsapp/accounts', {
+      status: 500,
+      body: { statusCode: 500, message: 'x' },
+    });
     api.on('POST', '/channels/instagram/return', {
       status: 200,
       body: state({ state: 'working', username: 'agency.kg' }),

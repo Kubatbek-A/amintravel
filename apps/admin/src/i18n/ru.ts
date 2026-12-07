@@ -1326,6 +1326,8 @@ export const ru = {
   },
   // The alerts of the channels above every page (ALERT_KINDS, @amin/contracts).
   alerts: {
+    // Two numbers of WhatsApp (stage 10, part 54): the number the alert is about.
+    ofNumber: 'WhatsApp «{{name}}»: {{title}}',
     // By the kind of the alert (ALERT_KINDS, @amin/contracts).
     titles: {
       waha_unavailable: 'WhatsApp не работает',
@@ -1400,6 +1402,10 @@ export const ru = {
     searchPlaceholder: 'Имя, телефон или имя в Instagram',
     channel: 'Канал',
     allChannels: 'Все каналы',
+    // Two numbers of WhatsApp (stage 10, part 54).
+    channelOfNumber: 'WhatsApp: {{name}}',
+    number: '№ {{name}}',
+    otherNumber: 'Есть диалог на номере «{{name}}»',
     notFound: 'Ничего не найдено',
     notFoundHint:
       'Поиск идёт по имени клиента, номеру телефона и имени в Instagram — не по тексту сообщений.',
@@ -1740,6 +1746,18 @@ export const ru = {
       connectedAt: 'Номер подключён {{date}}',
       lostMessages:
         'За последние сутки не сохранено сообщений: {{count}}. Откройте «Диалоги» и нажмите «Обновить».',
+      // Two numbers (stage 10, part 54).
+      titleOf: 'WhatsApp «{{name}}»',
+      nameLabel: 'Название для менеджеров',
+      nameHint:
+        'Видно в «Диалогах» у каждого диалога этого номера и в тревогах. Сам номер телефона нигде не показывается.',
+      nameSave: 'Сохранить',
+      nameSaved: 'Название сохранено.',
+      aiEnabled: 'AI отвечает на этом номере',
+      aiEnabledHint:
+        'Выключено — новые сообщения на этот номер сразу ждут менеджера, бот на них не отвечает. Настройки, промпты и правила — общие для обоих номеров.',
+      secondNotAdded:
+        'Второй номер ещё не подключён. «Подключить» создаст для него отдельную сессию в WAHA и покажет QR-код. Первый номер это не затрагивает.',
     },
     // Instagram through Zernio (stage 10, part 29).
     instagram: {

@@ -21,6 +21,17 @@ const COLOR: Record<ChannelAlert['kind'], string> = {
   instagram_reconnect: 'red',
 };
 
+/** The title of an alert; with two numbers of WhatsApp — the number's name first (part 54). */
+function titleOf(alert: ChannelAlert, t: TFunction): string {
+  const title = t(`alerts.titles.${alert.kind}`);
+  return alert.number === undefined
+    ? title
+    : t('alerts.ofNumber', { name: alert.number.name, title });
+}
+
+/** One alert of one number: its kind and the number it is about. */
+const keyOf = (alert: ChannelAlert) => `${alert.kind}:${alert.number?.id ?? 0}`;
+
 /** The sentence of an alert: what happened and what to do. */
 function messageOf(alert: ChannelAlert, t: TFunction): string {
   const text = t(`alerts.kinds.${alert.kind}`);
@@ -43,13 +54,13 @@ function useAlertNotifications(alerts: readonly ChannelAlert[] | undefined) {
   const known = useRef<ReadonlySet<string> | undefined>(undefined);
   useEffect(() => {
     if (alerts === undefined) return;
-    const kinds = new Set(alerts.map((alert) => alert.kind));
+    const kinds = new Set(alerts.map(keyOf));
     if (known.current !== undefined) {
       for (const alert of alerts) {
-        if (known.current.has(alert.kind)) continue;
-        showNotification(t(`alerts.titles.${alert.kind}`), {
+        if (known.current.has(keyOf(alert))) continue;
+        showNotification(titleOf(alert, t), {
           body: t('realtime.alertBody'),
-          tag: `alert-${alert.kind}`,
+          tag: `alert-${keyOf(alert)}`,
         });
       }
     }
@@ -77,9 +88,9 @@ export function ChannelAlerts() {
     <>
       {data.alerts.map((alert, index) => (
         <AlertRow
-          key={alert.kind}
+          key={keyOf(alert)}
           color={COLOR[alert.kind]}
-          title={t(`alerts.titles.${alert.kind}`)}
+          title={titleOf(alert, t)}
           since={
             alert.since === null
               ? undefined

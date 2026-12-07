@@ -1,6 +1,8 @@
 import {
   type ConversationChannel,
   type ConversationFilter,
+  type ConversationNumbers,
+  ConversationNumbersSchema,
   type ConversationSummary,
   ConversationSummarySchema,
   type ConversationsResponse,
@@ -45,6 +47,13 @@ function queryString(values: Record<string, string | undefined>): string {
 export interface ConversationsNarrowing {
   q?: string | undefined;
   channel?: ConversationChannel | undefined;
+  /** With the channel WhatsApp: one number of the agency (stage 10, part 54). */
+  account?: 1 | 2 | undefined;
+}
+
+/** The numbers of WhatsApp with their names (stage 10, part 54): the filter of the list. */
+export function getConversationNumbers(signal?: AbortSignal): Promise<ConversationNumbers> {
+  return apiRequest('/conversations/numbers', { schema: ConversationNumbersSchema, signal });
 }
 
 export function listConversations(
@@ -54,7 +63,13 @@ export function listConversations(
   narrow: ConversationsNarrowing = {},
 ): Promise<ConversationsResponse> {
   return apiRequest(
-    `/conversations${queryString({ filter, before, q: narrow.q, channel: narrow.channel })}`,
+    `/conversations${queryString({
+      filter,
+      before,
+      q: narrow.q,
+      channel: narrow.channel,
+      account: narrow.account === undefined ? undefined : String(narrow.account),
+    })}`,
     {
       schema: ConversationsResponseSchema,
       signal,

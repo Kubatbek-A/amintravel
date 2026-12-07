@@ -3,7 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mockFetch } from '../test/fetch-mock.js';
 import { MANAGER, renderApp } from '../test/render-app.js';
 
-const WORKING = { configured: true, session: 'WORKING', connectedAt: '2026-10-10T08:00:00.000Z' };
+const WORKING = {
+  account: 1,
+  name: 'Основной',
+  aiEnabled: true,
+  configured: true,
+  session: 'WORKING',
+  connectedAt: '2026-10-10T08:00:00.000Z',
+};
 
 /** The lost messages in the «Каналы» section (stage 3, part 4c). */
 describe('the lost messages of WhatsApp', () => {
@@ -14,7 +21,10 @@ describe('the lost messages of WhatsApp', () => {
   it('tells the administrator how many messages were lost and how to bring them back', async () => {
     const api = mockFetch();
     api.on('GET', '/auth/me', { status: 200, body: MANAGER });
-    api.on('GET', '/channels/whatsapp', { status: 200, body: WORKING });
+    api.on('GET', '/channels/whatsapp/accounts', {
+      status: 200,
+      body: { accounts: [WORKING] },
+    });
     api.on('GET', '/channels/whatsapp/losses', { status: 200, body: { lostMessages: 6 } });
     renderApp('/channels');
 
@@ -28,7 +38,10 @@ describe('the lost messages of WhatsApp', () => {
   it('says nothing while none were lost', async () => {
     const api = mockFetch();
     api.on('GET', '/auth/me', { status: 200, body: MANAGER });
-    api.on('GET', '/channels/whatsapp', { status: 200, body: WORKING });
+    api.on('GET', '/channels/whatsapp/accounts', {
+      status: 200,
+      body: { accounts: [WORKING] },
+    });
     api.on('GET', '/channels/whatsapp/losses', { status: 200, body: { lostMessages: 0 } });
     renderApp('/channels');
 

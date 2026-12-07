@@ -62,6 +62,7 @@ function DealConversations({ card }: { card: DealCard }) {
         {card.conversations.map((item) => (
           <Tabs.Tab key={item.id} value={item.id}>
             {common(`conversations.channels.${item.channel}`)}
+            {item.numberName != null && ` · ${item.numberName}`}
           </Tabs.Tab>
         ))}
       </Tabs.List>

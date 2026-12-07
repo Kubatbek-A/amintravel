@@ -5,6 +5,9 @@ import { type FetchMock, mockFetch } from '../test/fetch-mock.js';
 import { MANAGER, renderApp } from '../test/render-app.js';
 
 const state = (overrides: Partial<WhatsAppChannel> = {}): WhatsAppChannel => ({
+  account: 1,
+  name: 'Основной',
+  aiEnabled: true,
   configured: true,
   session: 'WORKING',
   connectedAt: '2026-10-10T08:00:00.000Z',
@@ -14,12 +17,15 @@ const state = (overrides: Partial<WhatsAppChannel> = {}): WhatsAppChannel => ({
 function signedInAdmin(channel: WhatsAppChannel): FetchMock {
   const api = mockFetch();
   api.on('GET', '/auth/me', { status: 200, body: MANAGER });
-  api.on('GET', '/channels/whatsapp', { status: 200, body: channel });
+  api.on('GET', '/channels/whatsapp/accounts', {
+    status: 200,
+    body: { accounts: [channel] },
+  });
   return api;
 }
 
 const erasures = (api: FetchMock) =>
-  api.calls().filter((call) => call.route === 'POST /api/channels/whatsapp/erase');
+  api.calls().filter((call) => call.route === 'POST /api/channels/whatsapp/accounts/1/erase');
 
 /** «Отвязать и стереть данные WAHA» (stage 6, part 5): confirmed by typing «стереть». */
 describe('the erasure of the data of WAHA in «Каналы»', () => {
@@ -29,7 +35,7 @@ describe('the erasure of the data of WAHA in «Каналы»', () => {
 
   it('erases only once the word is typed, and shows the session gone', async () => {
     const api = signedInAdmin(state());
-    api.on('POST', '/channels/whatsapp/erase', {
+    api.on('POST', '/channels/whatsapp/accounts/1/erase', {
       status: 200,
       body: state({ session: 'none', connectedAt: null }),
     });
@@ -54,7 +60,7 @@ describe('the erasure of the data of WAHA in «Каналы»', () => {
 
   it('says WAHA did not erase, and keeps the dialog open', async () => {
     const api = signedInAdmin(state());
-    api.on('POST', '/channels/whatsapp/erase', {
+    api.on('POST', '/channels/whatsapp/accounts/1/erase', {
       status: 424,
       body: {
         statusCode: 424,

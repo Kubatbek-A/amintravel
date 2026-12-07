@@ -390,6 +390,16 @@ export function ConversationThread({
                 </Text>
               )}
               <ConversationBadges conversation={current} />
+              {/* The customer writes to the other number too (stage 10, part 54). */}
+              {current.otherNumber !== null && (
+                <Anchor
+                  component={Link}
+                  to={`/conversations/${current.otherNumber.conversationId}`}
+                  size="xs"
+                >
+                  {t('conversations.otherNumber', { name: current.otherNumber.name })}
+                </Anchor>
+              )}
             </Group>
           </Stack>
         </Group>

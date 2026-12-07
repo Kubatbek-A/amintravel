@@ -19,6 +19,12 @@ export function ConversationBadges({
           {t(`conversations.channels.${conversation.channel}`)}
         </Badge>
       )}
+      {/* The number of WhatsApp the customer writes to (stage 10, part 54). */}
+      {conversation.whatsappNumber !== null && (
+        <Badge variant="light" color="green">
+          {t('conversations.number', { name: conversation.whatsappNumber.name })}
+        </Badge>
+      )}
       <Badge variant="light" color={conversation.mode === 'ai' ? 'violet' : 'blue'}>
         {t(`conversations.modes.${conversation.mode}`)}
       </Badge>

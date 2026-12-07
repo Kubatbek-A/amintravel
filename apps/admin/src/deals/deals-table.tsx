@@ -159,6 +159,7 @@ export function DealsTable({
         ) : (
           <Anchor component={Link} to={`/conversations/${deal.conversationId}`} size="sm">
             {common(`conversations.channels.${deal.channel}`)}
+            {deal.numberName != null && ` · ${deal.numberName}`}
           </Anchor>
         ),
     },
