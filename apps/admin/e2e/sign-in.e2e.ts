@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-const email = process.env.E2E_EMAIL ?? '';
+const username = process.env.E2E_USERNAME ?? '';
 const issuedPassword = process.env.E2E_PASSWORD ?? '';
 const chosenPassword = 'chosen in the browser 1';
 
@@ -10,7 +10,7 @@ test.describe.configure({ mode: 'serial' });
 test('a new administrator signs in, replaces the issued password and signs out', async ({
   page,
 }) => {
-  test.skip(email === '' || issuedPassword === '', 'E2E_EMAIL and E2E_PASSWORD are not set');
+  test.skip(username === '' || issuedPassword === '', 'E2E_USERNAME and E2E_PASSWORD are not set');
   // The page runs under the server's content security policy: anything it blocks shows up here.
   const consoleErrors: string[] = [];
   page.on('console', (message) => {
@@ -26,7 +26,7 @@ test('a new administrator signs in, replaces the issued password and signs out',
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Вход в админку' })).toBeVisible();
 
-  await page.getByLabel(/^Почта/).fill(email);
+  await page.getByLabel(/^Имя пользователя/).fill(username);
   await page.getByLabel(/^Пароль/).fill(issuedPassword);
   await page.getByRole('button', { name: 'Войти' }).click();
 
@@ -45,7 +45,7 @@ test('a new administrator signs in, replaces the issued password and signs out',
   await page.getByRole('menuitem', { name: 'Выйти' }).click();
   await expect(page.getByRole('heading', { name: 'Вход в админку' })).toBeVisible();
 
-  await page.getByLabel(/^Почта/).fill(email);
+  await page.getByLabel(/^Имя пользователя/).fill(username);
   await page.getByLabel(/^Пароль/).fill(chosenPassword);
   await page.getByRole('button', { name: 'Войти' }).click();
   await expect(page.getByRole('heading', { name: /^Здравствуйте,/ })).toBeVisible();
@@ -57,18 +57,18 @@ test('an administrator opens an account; the manager has no managers section and
   page,
   browser,
 }) => {
-  test.skip(email === '' || issuedPassword === '', 'E2E_EMAIL and E2E_PASSWORD are not set');
-  const managerEmail = `e2e-${Date.now()}@example.com`;
+  test.skip(username === '' || issuedPassword === '', 'E2E_USERNAME and E2E_PASSWORD are not set');
+  const managerUsername = `e2e-${Date.now()}`;
 
   await page.goto('/login');
-  await page.getByLabel(/^Почта/).fill(email);
+  await page.getByLabel(/^Имя пользователя/).fill(username);
   await page.getByLabel(/^Пароль/).fill(chosenPassword);
   await page.getByRole('button', { name: 'Войти' }).click();
   await page.getByRole('link', { name: 'Менеджеры' }).click();
   await page.getByRole('button', { name: 'Добавить менеджера' }).click();
   const create = page.getByRole('dialog', { name: 'Новый менеджер' });
-  await create.getByLabel(/^Почта/).fill(managerEmail);
-  await create.getByLabel(/^Имя/).fill('Менеджер из браузера');
+  await create.getByLabel(/^Имя пользователя/).fill(managerUsername);
+  await create.getByLabel(/^Имя(?! пользователя)/).fill('Менеджер из браузера');
   await create.getByRole('button', { name: 'Добавить' }).click();
   const issued = page.getByRole('dialog', { name: 'Пароль выдан' });
   const managerPassword = await issued.getByLabel('Выданный пароль').inputValue();
@@ -81,7 +81,7 @@ test('an administrator opens an account; the manager has no managers section and
   try {
     const manager = await managerContext.newPage();
     await manager.goto('/login');
-    await manager.getByLabel(/^Почта/).fill(managerEmail);
+    await manager.getByLabel(/^Имя пользователя/).fill(managerUsername);
     await manager.getByLabel(/^Пароль/).fill(managerPassword);
     await manager.getByRole('button', { name: 'Войти' }).click();
     await manager.getByLabel(/^Текущий пароль/).fill(managerPassword);
@@ -112,7 +112,7 @@ test('an administrator opens an account; the manager has no managers section and
 test('an administrator opens the sections of stage 4: the leads, the AI and its failures', async ({
   page,
 }) => {
-  test.skip(email === '' || issuedPassword === '', 'E2E_EMAIL and E2E_PASSWORD are not set');
+  test.skip(username === '' || issuedPassword === '', 'E2E_USERNAME and E2E_PASSWORD are not set');
   // Each section is a file of its own, loaded on first visit under the content security policy.
   const consoleErrors: string[] = [];
   page.on('console', (message) => {
@@ -125,7 +125,7 @@ test('an administrator opens the sections of stage 4: the leads, the AI and its 
   });
 
   await page.goto('/login');
-  await page.getByLabel(/^Почта/).fill(email);
+  await page.getByLabel(/^Имя пользователя/).fill(username);
   await page.getByLabel(/^Пароль/).fill(chosenPassword);
   await page.getByRole('button', { name: 'Войти' }).click();
 

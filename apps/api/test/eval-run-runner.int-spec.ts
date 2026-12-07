@@ -75,7 +75,7 @@ describe('the run of the check from the panel (worker)', () => {
     const [manager] = await db
       .insert(managers)
       .values({
-        email: `eval-${Date.now()}@example.test`,
+        username: `eval-${Date.now()}`,
         name: 'Eval',
         passwordHash: 'x',
         role: 'admin',

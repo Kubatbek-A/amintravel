@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   DEAL_ALL_STAGES,
   DEAL_SORTS,
@@ -62,7 +63,7 @@ describe('the reading of the deals', () => {
     const [row] = await db
       .insert(managers)
       .values({
-        email: `${name}@example.com`,
+        username: `reader-${randomUUID().slice(0, 13)}`,
         name,
         passwordHash: 'x',
         role: 'manager',

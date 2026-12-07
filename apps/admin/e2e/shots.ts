@@ -6,7 +6,7 @@
  *   SHOTS_DIR=/tmp/shots node apps/admin/e2e/shots.ts <stage> [name-filter] [--routes=file.json]
  *     [--widths=1000,1440] [--manager] [--signed-out]
  *
- * Signs in (SHOTS_EMAIL, SHOTS_PASSWORD; the seeded administrator by default), opens each route —
+ * Signs in (SHOTS_USERNAME, SHOTS_PASSWORD; the seeded administrator by default), opens each route —
  * `:conversation`, `:deal`, `:lead`, `:customer` are the first of their lists — does its clicks,
  * saves `<SHOTS_DIR>/<stage>/<name>-<width>.png` and prints per page two numbers: how far the page
  * goes past the window to the side (must be 0) and how many elements on screen scroll vertically
@@ -105,7 +105,7 @@ const routes: Route[] = (
 ).filter((route) => filter === undefined || route.name.includes(filter));
 
 const base = process.env.SHOTS_BASE_URL ?? 'http://127.0.0.1:5273';
-const email = process.env.SHOTS_EMAIL ?? (asManager ? 'manager@example.com' : 'admin@example.com');
+const username = process.env.SHOTS_USERNAME ?? (asManager ? 'manager' : 'admin');
 const password = process.env.SHOTS_PASSWORD ?? 'amin-ui-local-1';
 const outDir = join(process.env.SHOTS_DIR ?? join(tmpdir(), 'amin-shots'), stage);
 mkdirSync(outDir, { recursive: true });
@@ -166,7 +166,7 @@ try {
   const page = await context.newPage();
   if (!signedOut) {
     await page.goto(`${base}/login`);
-    await page.getByLabel(/^Почта/).fill(email);
+    await page.getByLabel(/^Имя пользователя/).fill(username);
     await page.getByLabel(/^Пароль/).fill(password);
     await page.getByRole('button', { name: 'Войти' }).click();
     await page.waitForURL((url) => !url.pathname.startsWith('/login'));

@@ -80,7 +80,7 @@ describe('the card of a deal', () => {
     supplierId = supplier!.id;
     const [manager] = await db
       .insert(managers)
-      .values({ email: 'm@example.com', name: 'Менеджер', passwordHash: 'x', role: 'manager' })
+      .values({ username: 'deal-card', name: 'Менеджер', passwordHash: 'x', role: 'manager' })
       .returning({ id: managers.id });
     managerId = manager!.id;
   }, 60_000);

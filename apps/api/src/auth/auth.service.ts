@@ -19,16 +19,16 @@ export type ChangePasswordResult =
 
 export type LoginResult =
   | { outcome: 'signed-in'; manager: Manager; session: ManagerSession; token: string }
-  /** Unknown email, wrong password or a deactivated manager — the caller cannot tell which. */
+  /** Unknown username, wrong password or a deactivated manager — the caller cannot tell which. */
   | { outcome: 'invalid-credentials' }
-  /** The email or the address has exhausted its failures for the current window. */
+  /** The username or the address has exhausted its failures for the current window. */
   | { outcome: 'locked' };
 
 @Injectable()
 export class AuthService {
   /**
-   * A hash of a password nobody knows, checked when the email is unknown: that way an unknown
-   * email costs the same time as a wrong password, and the response time does not say which.
+   * A hash of a password nobody knows, checked when the username is unknown: that way an unknown
+   * username costs the same time as a wrong password, and the response time does not say which.
    */
   private readonly decoyHash = hashPassword(generatePassword());
 
@@ -43,15 +43,15 @@ export class AuthService {
   /**
    * Reserves the attempt first (a locked attempt is not recorded and costs no hashing), then
    * checks the password; the reservation stays a failure unless the password is right. Neither
-   * the email nor the password reaches the log.
+   * the username nor the password reaches the log.
    */
-  async login(email: string, password: string, client: SessionClient): Promise<LoginResult> {
-    const reservation = await this.attempts.reserve(email, client.ip ?? '');
+  async login(username: string, password: string, client: SessionClient): Promise<LoginResult> {
+    const reservation = await this.attempts.reserve(username, client.ip ?? '');
     if (reservation.locked) {
       this.logger.warn({ reason: 'locked' }, 'sign-in refused');
       return { outcome: 'locked' };
     }
-    const manager = await this.managers.findByEmail(email);
+    const manager = await this.managers.findByUsername(username);
     const matches = await verifyPassword(password, manager?.passwordHash ?? (await this.decoyHash));
     if (!matches || manager === undefined || !manager.active) {
       this.logger.warn({ reason: 'invalid_credentials' }, 'sign-in refused');
@@ -76,7 +76,7 @@ export class AuthService {
     newPassword: string,
     ip: string,
   ): Promise<ChangePasswordResult> {
-    const reservation = await this.attempts.reserve(auth.manager.email, ip);
+    const reservation = await this.attempts.reserve(auth.manager.username, ip);
     if (reservation.locked) {
       this.logger.warn({ managerId: auth.manager.id, reason: 'locked' }, 'password change refused');
       return 'locked';

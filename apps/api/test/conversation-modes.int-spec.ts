@@ -52,7 +52,7 @@ describe('who answers a conversation', () => {
     const [row] = await db
       .insert(managers)
       .values({
-        email: `modes-${crypto.randomUUID()}@example.com`,
+        username: `modes-${crypto.randomUUID().slice(0, 13)}`,
         name: 'Aiperi',
         passwordHash: 'scrypt$placeholder',
         role: 'manager',

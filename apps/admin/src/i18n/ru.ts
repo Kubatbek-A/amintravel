@@ -19,13 +19,14 @@ export const ru = {
   },
   login: {
     title: 'Вход в админку',
-    email: 'Почта',
+    username: 'Имя пользователя',
+    usernameHint: 'Имя пользователя — часть прежней почты до @',
     password: 'Пароль',
     submit: 'Войти',
-    invalidEmail: 'Введите адрес почты',
+    usernameRequired: 'Введите имя пользователя',
     passwordRequired: 'Введите пароль',
     passwordTooLong: 'Не длиннее {{max}} символов',
-    invalidCredentials: 'Неверная почта или пароль',
+    invalidCredentials: 'Неверное имя пользователя или пароль',
     tooManyAttempts: 'Слишком много неудачных попыток. Попробуйте через {{minutes}} мин.',
   },
   changePassword: {
@@ -226,7 +227,7 @@ export const ru = {
     menu: 'Действия: {{name}}',
     empty: 'Учётных записей нет',
     name: 'Имя',
-    email: 'Почта',
+    username: 'Имя пользователя',
     role: 'Роль',
     status: 'Состояние',
     createdAt: 'Создан',
@@ -237,7 +238,9 @@ export const ru = {
     actions: 'Действия',
     cancel: 'Отмена',
     form: {
-      invalidEmail: 'Введите адрес почты',
+      usernameRule:
+        'От {{min}} до {{max}} знаков: латинские буквы, цифры, точка, дефис, подчёркивание; первая — буква или цифра',
+      usernameHint: 'Для входа в админку; регистр не важен',
       nameRequired: 'Введите имя (до {{max}} символов)',
     },
     create: {
@@ -269,6 +272,7 @@ export const ru = {
     issued: {
       title: 'Пароль выдан',
       intro: 'Пароль для «{{name}}»:',
+      username: 'Имя пользователя для входа:',
       password: 'Выданный пароль',
       copy: 'Скопировать',
       copied: 'Скопировано',
@@ -276,7 +280,7 @@ export const ru = {
       done: 'Готово',
     },
     errors: {
-      emailTaken: 'Эта почта уже занята',
+      usernameTaken: 'Такое имя уже занято',
       notFound: 'Учётная запись не найдена: возможно, её уже изменили. Обновите страницу.',
       ownAccess: 'Свою роль изменить и себя отключить нельзя',
       ownPassword: 'Свой пароль меняйте в разделе «Сменить пароль»',

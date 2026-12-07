@@ -48,7 +48,7 @@ describe('the search of the knowledge base', () => {
     [admin] = (await db
       .insert(managers)
       .values({
-        email: 'knowledge-search@example.com',
+        username: 'knowledge-search',
         name: 'Администратор',
         passwordHash: 'not-a-hash',
         role: 'admin',

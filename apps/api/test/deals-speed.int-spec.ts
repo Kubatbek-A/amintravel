@@ -42,7 +42,7 @@ describe('the speed of reading the deals', () => {
     reader = new DealsReader(db);
     const [row] = await db
       .insert(managers)
-      .values({ email: 'speed@example.com', name: 'Speed', passwordHash: 'x', role: 'manager' })
+      .values({ username: 'speed', name: 'Speed', passwordHash: 'x', role: 'manager' })
       .returning({ id: managers.id });
     manager = row!.id;
     const client = await pool.connect();

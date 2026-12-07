@@ -15,7 +15,7 @@ export interface TestManagerOptions {
   mustChangePassword?: boolean;
   active?: boolean;
   password?: string;
-  email?: string;
+  username?: string;
 }
 
 export interface SignedInManager {
@@ -28,7 +28,7 @@ export interface SignedInManager {
   password: string;
 }
 
-/** Every test file gets its own addresses: the files share one database per run. */
+/** Every test file gets its own usernames: the files share one database per run. */
 const runId = randomBytes(3).toString('hex');
 let counter = 0;
 
@@ -42,7 +42,7 @@ export async function createTestManager(
 ): Promise<{ manager: Manager; password: string }> {
   const password = options.password ?? TEST_PASSWORD;
   const created = await app.get(ManagersService).create({
-    email: options.email ?? `manager-${runId}-${(counter += 1)}@example.com`,
+    username: options.username ?? `manager-${runId}-${(counter += 1)}`,
     name: `Manager ${counter}`,
     password,
     role: options.role ?? 'manager',

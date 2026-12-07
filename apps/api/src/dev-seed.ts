@@ -139,21 +139,21 @@ async function chunked<T>(rows: T[], size: number, write: (part: T[]) => Promise
 async function seedAccounts(db: Db) {
   const hash = await hashPassword(DEV_PASSWORD);
   const accounts = [
-    { email: 'admin@example.com', name: 'Админ Тестовый', role: 'admin' as const, active: true },
+    { username: 'admin', name: 'Админ Тестовый', role: 'admin' as const, active: true },
     {
-      email: 'manager@example.com',
+      username: 'manager',
       name: 'Менеджер Тестовая',
       role: 'manager' as const,
       active: true,
     },
     {
-      email: 'manager2@example.com',
+      username: 'manager2',
       name: 'Бакыт Менеджеров',
       role: 'manager' as const,
       active: true,
     },
     {
-      email: 'old@example.com',
+      username: 'old',
       name: 'Уволенный Сотрудник',
       role: 'manager' as const,
       active: false,

@@ -75,7 +75,7 @@ describe('the speed of the queue «Сегодня»', () => {
     listReader = readerOf({ 'ai.enabled': true, 'whatsapp.allowedNumbers': [LISTED_NUMBER] });
     const [row] = await db
       .insert(managers)
-      .values({ email: 'today@example.com', name: 'Today', passwordHash: 'x', role: 'manager' })
+      .values({ username: 'today', name: 'Today', passwordHash: 'x', role: 'manager' })
       .returning({ id: managers.id });
     manager = row!.id;
     const client = await pool.connect();

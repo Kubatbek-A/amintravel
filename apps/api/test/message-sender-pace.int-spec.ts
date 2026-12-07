@@ -119,7 +119,7 @@ describe('the pace and the order of sending (message.send)', () => {
     const [manager] = await db
       .insert(managers)
       .values({
-        email: `pace-${randomUUID()}@example.test`,
+        username: `pace-${randomUUID().slice(0, 13)}`,
         name: 'Менеджер',
         passwordHash: 'scrypt$placeholder',
         role: 'manager',

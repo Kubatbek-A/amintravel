@@ -437,7 +437,7 @@ describe('the changes of a deal', () => {
       const [gone] = await world.db
         .insert(managers)
         .values({
-          email: `gone-${randomUUID()}@example.com`,
+          username: `gone-${randomUUID().slice(0, 13)}`,
           name: 'Ушёл',
           passwordHash: 'x',
           role: 'manager',

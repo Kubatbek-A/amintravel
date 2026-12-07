@@ -34,7 +34,7 @@ import {
   OwnAccessChangeError,
   OwnPasswordResetError,
 } from './manager-accounts.service.js';
-import { ManagerEmailTakenError, ManagersService } from './managers.service.js';
+import { ManagersService, ManagerUsernameTakenError } from './managers.service.js';
 
 /**
  * An id that is not a UUID is a malformed request (400), not a missing account. Lower-cased:
@@ -46,7 +46,7 @@ const ManagerIdSchema = z.uuid().transform((id) => id.toLowerCase());
 export function toManagerView(manager: Manager): ManagerView {
   return {
     id: manager.id,
-    email: manager.email,
+    username: manager.username,
     name: manager.name,
     role: manager.role,
     active: manager.active,
@@ -57,9 +57,9 @@ export function toManagerView(manager: Manager): ManagerView {
 
 /** The service's refusals as API errors with a code the admin panel translates. */
 function toHttpError(error: unknown): unknown {
-  if (error instanceof ManagerEmailTakenError) {
+  if (error instanceof ManagerUsernameTakenError) {
     return new HttpException(error.message, HttpStatus.CONFLICT, {
-      errorCode: ManagersErrorCode.emailTaken,
+      errorCode: ManagersErrorCode.usernameTaken,
     });
   }
   if (error instanceof ManagerNotFoundError) {
@@ -112,7 +112,7 @@ export class ManagersController {
     }
   }
 
-  /** Renames, changes the role, switches on or off. */
+  /** Renames (the name or the username), changes the role, switches on or off. */
   @Patch(':id')
   async update(
     @Param('id', new ZodValidationPipe(ManagerIdSchema)) id: string,

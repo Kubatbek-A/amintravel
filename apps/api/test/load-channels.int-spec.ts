@@ -180,7 +180,7 @@ describe('the load of the channels', () => {
     const [manager] = await db
       .insert(managers)
       .values({
-        email: `load-${randomUUID()}@example.test`,
+        username: `load-${randomUUID().slice(0, 13)}`,
         name: 'Менеджер',
         passwordHash: 'scrypt$placeholder',
         role: 'manager',

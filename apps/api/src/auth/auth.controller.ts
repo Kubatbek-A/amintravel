@@ -46,7 +46,7 @@ export class AuthController {
     @Req() request: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<LoginResponse> {
-    const result = await this.auth.login(body.email, body.password, {
+    const result = await this.auth.login(body.username, body.password, {
       ip: request.ip,
       userAgent: request.headers['user-agent'],
     });
@@ -57,7 +57,7 @@ export class AuthController {
       });
     }
     if (result.outcome === 'invalid-credentials') {
-      throw new HttpException('Invalid email or password', HttpStatus.UNAUTHORIZED, {
+      throw new HttpException('Invalid username or password', HttpStatus.UNAUTHORIZED, {
         errorCode: AuthErrorCode.invalidCredentials,
       });
     }

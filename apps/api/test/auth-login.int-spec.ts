@@ -5,7 +5,7 @@ import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   LOGIN_WINDOW_MS,
-  MAX_FAILURES_PER_EMAIL,
+  MAX_FAILURES_PER_USERNAME,
   MAX_FAILURES_PER_IP,
 } from '../src/auth/login-attempts.service.js';
 import { SESSION_COOKIE } from '../src/auth/session-cookie.js';
@@ -62,7 +62,7 @@ describe('sign-in and sign-out', () => {
       const address = freshAddress();
 
       const res = await login(
-        { email: manager.email, password: TEST_PASSWORD },
+        { username: manager.username, password: TEST_PASSWORD },
         { remoteAddress: address, headers: { 'user-agent': 'vitest/1.0' } },
       );
 
@@ -70,7 +70,7 @@ describe('sign-in and sign-out', () => {
       expect(LoginResponseSchema.parse(res.json())).toEqual({
         manager: {
           id: manager.id,
-          email: manager.email,
+          username: manager.username,
           name: manager.name,
           role: 'admin',
           mustChangePassword: false,
@@ -99,7 +99,7 @@ describe('sign-in and sign-out', () => {
       const [attempt] = await db
         .select()
         .from(loginAttempts)
-        .where(eq(loginAttempts.email, manager.email.toLowerCase()));
+        .where(eq(loginAttempts.username, manager.username));
       expect(attempt).toMatchObject({ ip: address, succeeded: true });
       expect(log.entries().find((entry) => entry['msg'] === 'manager signed in')).toMatchObject({
         level: 30,
@@ -107,28 +107,40 @@ describe('sign-in and sign-out', () => {
       });
     });
 
-    it('accepts the email in any case', async () => {
+    it('accepts the username in any case and with spaces at the ends', async () => {
       const { manager } = await createTestManager(app);
 
-      const res = await login({ email: manager.email.toUpperCase(), password: TEST_PASSWORD });
+      const res = await login({
+        username: `  ${manager.username.toUpperCase()} `,
+        password: TEST_PASSWORD,
+      });
 
       expect(res.statusCode).toBe(200);
     });
 
-    it('answers 401 with one and the same body for a wrong password, an unknown email and a deactivated manager', async () => {
+    it('answers 401 with one and the same body for a wrong password, an unknown username (a whole email among them) and a deactivated manager', async () => {
       const { manager } = await createTestManager(app);
       const inactive = await createTestManager(app, { active: false });
 
-      const wrongPassword = await login({ email: manager.email, password: 'not the password' });
-      const unknownEmail = await login({ email: 'nobody@example.com', password: TEST_PASSWORD });
-      const deactivated = await login({ email: inactive.manager.email, password: TEST_PASSWORD });
+      const wrongPassword = await login({
+        username: manager.username,
+        password: 'not the password',
+      });
+      const unknownUsername = await login({
+        username: 'nobody@example.com',
+        password: TEST_PASSWORD,
+      });
+      const deactivated = await login({
+        username: inactive.manager.username,
+        password: TEST_PASSWORD,
+      });
 
-      for (const res of [wrongPassword, unknownEmail, deactivated]) {
+      for (const res of [wrongPassword, unknownUsername, deactivated]) {
         expect(res.statusCode).toBe(401);
         expect(ApiErrorSchema.parse(res.json())).toMatchObject({
           statusCode: 401,
           code: AuthErrorCode.invalidCredentials,
-          message: 'Invalid email or password',
+          message: 'Invalid username or password',
         });
         expect(res.headers['set-cookie']).toBeUndefined();
       }
@@ -136,10 +148,7 @@ describe('sign-in and sign-out', () => {
         .select()
         .from(loginAttempts)
         .where(
-          and(
-            eq(loginAttempts.email, manager.email.toLowerCase()),
-            eq(loginAttempts.succeeded, false),
-          ),
+          and(eq(loginAttempts.username, manager.username), eq(loginAttempts.succeeded, false)),
         );
       expect(failures).toHaveLength(1);
       expect(log.entries().filter((entry) => entry['msg'] === 'sign-in refused')).toContainEqual(
@@ -149,10 +158,10 @@ describe('sign-in and sign-out', () => {
 
     // Sixteen slow logins (a quarter second each) do not fit the default five-second timeout.
     it(
-      'takes the same time for an unknown email as for a wrong password',
+      'takes the same time for an unknown username as for a wrong password',
       { timeout: 30_000 },
       async () => {
-        // Two managers, because of the per-email limit: the first one takes the warm-up failure and
+        // Two managers, because of the per-username limit: the first one takes the warm-up failure and
         // four samples (five, the limit, before the lock engages), the second one three samples.
         const first = await createTestManager(app);
         const second = await createTestManager(app);
@@ -163,30 +172,33 @@ describe('sign-in and sign-out', () => {
           return performance.now() - started;
         };
         // Warm-up: the first requests of each kind pay for module loading and connection setup.
-        await timed({ email: first.manager.email, password: 'wrong password' });
-        await timed({ email: 'ghost-warmup@example.com', password: 'x' });
+        await timed({ username: first.manager.username, password: 'wrong password' });
+        await timed({ username: 'ghost-warmup', password: 'x' });
 
         const wrongPassword: number[] = [];
-        const unknownEmail: number[] = [];
-        for (let i = 0; i < 2 * (MAX_FAILURES_PER_EMAIL - 1) - 1; i += 1) {
+        const unknownUsername: number[] = [];
+        for (let i = 0; i < 2 * (MAX_FAILURES_PER_USERNAME - 1) - 1; i += 1) {
           const { manager } = i % 2 === 0 ? first : second;
-          wrongPassword.push(await timed({ email: manager.email, password: 'wrong password' }));
-          unknownEmail.push(await timed({ email: `ghost-${i}@example.com`, password: 'x' }));
+          wrongPassword.push(
+            await timed({ username: manager.username, password: 'wrong password' }),
+          );
+          unknownUsername.push(await timed({ username: `ghost-${i}`, password: 'x' }));
         }
 
-        const slower = Math.max(median(wrongPassword), median(unknownEmail));
-        const faster = Math.min(median(wrongPassword), median(unknownEmail));
-        // Both paths hash: an unknown email is checked against a decoy hash. A real difference
+        const slower = Math.max(median(wrongPassword), median(unknownUsername));
+        const faster = Math.min(median(wrongPassword), median(unknownUsername));
+        // Both paths hash: an unknown username is checked against a decoy hash. A real difference
         // would be the whole hashing time (hundreds of milliseconds), not a fraction of it.
         expect(slower - faster).toBeLessThan(slower / 2);
       },
     );
 
     it.each([
-      ['a missing password', { email: 'ana@example.com' }],
-      ['an email that is not one', { email: 'ana', password: TEST_PASSWORD }],
-      ['a password over the limit', { email: 'ana@example.com', password: 'x'.repeat(129) }],
-      ['a JSON body that is not an object', '"ana@example.com"'],
+      ['a missing password', { username: 'ana' }],
+      ['a blank username', { username: '   ', password: TEST_PASSWORD }],
+      ['the email field of before', { email: 'ana@example.com', password: TEST_PASSWORD }],
+      ['a password over the limit', { username: 'ana', password: 'x'.repeat(129) }],
+      ['a JSON body that is not an object', '"ana"'],
     ])('answers 400 to %s without touching the database', async (_name, body) => {
       const before = await db.select().from(loginAttempts);
 
@@ -197,14 +209,17 @@ describe('sign-in and sign-out', () => {
       expect(await db.select().from(loginAttempts)).toHaveLength(before.length);
     });
 
-    it('locks the email after the limit of failures, even for the right password', async () => {
+    it('locks the username after the limit of failures, even for the right password', async () => {
       const { manager } = await createTestManager(app);
-      for (let i = 0; i < MAX_FAILURES_PER_EMAIL; i += 1) {
-        const res = await login({ email: manager.email, password: 'wrong password' });
+      for (let i = 0; i < MAX_FAILURES_PER_USERNAME; i += 1) {
+        const res = await login({ username: manager.username, password: 'wrong password' });
         expect(res.statusCode).toBe(401);
       }
 
-      const res = await login({ email: manager.email.toUpperCase(), password: TEST_PASSWORD });
+      const res = await login({
+        username: `  ${manager.username.toUpperCase()} `,
+        password: TEST_PASSWORD,
+      });
 
       expect(res.statusCode).toBe(429);
       expect(ApiErrorSchema.parse(res.json())).toMatchObject({
@@ -215,8 +230,8 @@ describe('sign-in and sign-out', () => {
       const rows = await db
         .select()
         .from(loginAttempts)
-        .where(eq(loginAttempts.email, manager.email.toLowerCase()));
-      expect(rows).toHaveLength(MAX_FAILURES_PER_EMAIL);
+        .where(eq(loginAttempts.username, manager.username));
+      expect(rows).toHaveLength(MAX_FAILURES_PER_USERNAME);
       expect(log.entries().filter((entry) => entry['msg'] === 'sign-in refused')).toContainEqual(
         expect.objectContaining({ level: 40, reason: 'locked' }),
       );
@@ -226,34 +241,34 @@ describe('sign-in and sign-out', () => {
       const { manager } = await createTestManager(app);
 
       const responses = await Promise.all(
-        Array.from({ length: MAX_FAILURES_PER_EMAIL * 2 }, () =>
-          login({ email: manager.email, password: 'wrong password' }),
+        Array.from({ length: MAX_FAILURES_PER_USERNAME * 2 }, () =>
+          login({ username: manager.username, password: 'wrong password' }),
         ),
       );
 
       const statuses = responses.map((res) => res.statusCode).sort();
-      expect(statuses.filter((s) => s === 401)).toHaveLength(MAX_FAILURES_PER_EMAIL);
-      expect(statuses.filter((s) => s === 429)).toHaveLength(MAX_FAILURES_PER_EMAIL);
+      expect(statuses.filter((s) => s === 401)).toHaveLength(MAX_FAILURES_PER_USERNAME);
+      expect(statuses.filter((s) => s === 429)).toHaveLength(MAX_FAILURES_PER_USERNAME);
       const rows = await db
         .select()
         .from(loginAttempts)
-        .where(eq(loginAttempts.email, manager.email.toLowerCase()));
-      expect(rows).toHaveLength(MAX_FAILURES_PER_EMAIL);
+        .where(eq(loginAttempts.username, manager.username));
+      expect(rows).toHaveLength(MAX_FAILURES_PER_USERNAME);
     });
 
-    it('locks an address after the limit of failures across any emails', async () => {
+    it('locks an address after the limit of failures across any usernames', async () => {
       const { manager } = await createTestManager(app);
       const address = freshAddress();
       await db.insert(loginAttempts).values(
         Array.from({ length: MAX_FAILURES_PER_IP }, (_, i) => ({
-          email: `victim-${i}@example.com`,
+          username: `victim-${i}`,
           ip: address,
           succeeded: false,
         })),
       );
 
       const res = await login(
-        { email: manager.email, password: TEST_PASSWORD },
+        { username: manager.username, password: TEST_PASSWORD },
         { remoteAddress: address },
       );
 
@@ -264,7 +279,7 @@ describe('sign-in and sign-out', () => {
       const { manager } = await createTestManager(app);
 
       const res = await login(
-        { email: manager.email, password: TEST_PASSWORD },
+        { username: manager.username, password: TEST_PASSWORD },
         { headers: { origin: 'https://evil.example' } },
       );
 
@@ -272,16 +287,16 @@ describe('sign-in and sign-out', () => {
       expect(res.json()).toMatchObject({ code: AuthErrorCode.crossSiteRequest });
     });
 
-    it('writes neither the password nor the email to the log', async () => {
+    it('writes neither the password nor the username to the log', async () => {
       const secret = `pw-${randomBytes(8).toString('hex')}`;
       const { manager } = await createTestManager(app, { password: secret });
 
-      await login({ email: manager.email, password: secret });
-      await login({ email: manager.email, password: 'wrong password' });
+      await login({ username: manager.username, password: secret });
+      await login({ username: manager.username, password: 'wrong password' });
 
       expect(log.text()).not.toContain(secret);
       expect(log.text()).not.toContain('wrong password');
-      expect(log.text()).not.toContain(manager.email);
+      expect(log.text()).not.toContain(manager.username);
     });
   });
 

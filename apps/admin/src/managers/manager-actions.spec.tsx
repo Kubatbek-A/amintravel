@@ -5,7 +5,7 @@ import { MANAGER, renderApp } from '../test/render-app.js';
 
 const ME = {
   id: MANAGER.id,
-  email: MANAGER.email,
+  username: MANAGER.username,
   name: MANAGER.name,
   role: 'admin',
   active: true,
@@ -14,7 +14,7 @@ const ME = {
 } as const;
 const BORIS = {
   id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12',
-  email: 'boris@example.com',
+  username: 'boris',
   name: 'Борис',
   role: 'manager',
   active: true,
@@ -24,7 +24,7 @@ const BORIS = {
 const VERA = {
   ...BORIS,
   id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d13',
-  email: 'vera@example.com',
+  username: 'vera',
   name: 'Вера',
   active: false,
 } as const;
@@ -62,7 +62,7 @@ describe('changing accounts in the «Менеджеры» section', () => {
         manager: {
           ...BORIS,
           id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d14',
-          email: 'gleb@example.com',
+          username: 'gleb',
           name: 'Глеб',
           mustChangePassword: true,
         },
@@ -73,16 +73,17 @@ describe('changing accounts in the «Менеджеры» section', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Добавить менеджера' }));
     const dialog = await screen.findByRole('dialog', { name: 'Новый менеджер' });
-    await user.type(within(dialog).getByLabelText('Почта', { exact: false }), ' gleb@example.com ');
-    await user.type(within(dialog).getByLabelText('Имя', { exact: false }), 'Глеб');
+    await user.type(within(dialog).getByLabelText('Имя пользователя', { exact: false }), ' Gleb ');
+    await user.type(within(dialog).getByLabelText(/^Имя(?! пользователя)/), 'Глеб');
     await user.click(within(dialog).getByRole('radio', { name: 'Администратор' }));
     await user.click(within(dialog).getByRole('button', { name: 'Добавить' }));
 
     const issued = await screen.findByRole('dialog', { name: 'Пароль выдан' });
     expect(within(issued).getByLabelText('Выданный пароль')).toHaveValue('Xk3-issued-once-pw');
     expect(within(issued).getByText(/показывается один раз/)).toBeInTheDocument();
+    expect(within(issued).getByText('gleb')).toBeInTheDocument();
     expect(requests(api, 'POST /api/managers')[0]?.body).toEqual({
-      email: 'gleb@example.com',
+      username: 'gleb',
       name: 'Глеб',
       role: 'admin',
     });
@@ -97,28 +98,36 @@ describe('changing accounts in the «Менеджеры» section', () => {
     expect(screen.queryByDisplayValue('Xk3-issued-once-pw')).not.toBeInTheDocument();
   });
 
-  it('checks the form before asking the server, and says when the email is taken', async () => {
+  it('checks the form before asking the server: the rule of the username, and a name taken', async () => {
     const api = signedInAdmin();
     api.on('POST', '/managers', {
       status: 409,
-      body: { statusCode: 409, code: 'MANAGER_EMAIL_TAKEN', message: 'Taken' },
+      body: { statusCode: 409, code: 'MANAGER_USERNAME_TAKEN', message: 'Taken' },
     });
     const { user } = renderApp('/managers');
     await user.click(await screen.findByRole('button', { name: 'Добавить менеджера' }));
     const dialog = await screen.findByRole('dialog', { name: 'Новый менеджер' });
+    const username = within(dialog).getByLabelText('Имя пользователя', { exact: false });
 
-    await user.type(within(dialog).getByLabelText('Почта', { exact: false }), 'not-an-address');
+    await user.type(username, 'boris@example.com');
     await user.click(within(dialog).getByRole('button', { name: 'Добавить' }));
-    expect(within(dialog).getByText('Введите адрес почты')).toBeInTheDocument();
+    expect(within(dialog).getByText(/^От 3 до 30 знаков/)).toBeInTheDocument();
     expect(within(dialog).getByText('Введите имя (до 100 символов)')).toBeInTheDocument();
     expect(requests(api, 'POST /api/managers')).toHaveLength(0);
 
-    await user.clear(within(dialog).getByLabelText('Почта', { exact: false }));
-    await user.type(within(dialog).getByLabelText('Почта', { exact: false }), BORIS.email);
-    await user.type(within(dialog).getByLabelText('Имя', { exact: false }), 'Борис');
+    // Taken by an account of the list, in another case: said at once, nothing sent.
+    await user.clear(username);
+    await user.type(username, 'BORIS');
+    expect(within(dialog).getByText('Такое имя уже занято')).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/^Имя(?! пользователя)/), 'Борис');
     await user.click(within(dialog).getByRole('button', { name: 'Добавить' }));
+    expect(requests(api, 'POST /api/managers')).toHaveLength(0);
 
-    expect(await within(dialog).findByText('Эта почта уже занята')).toBeInTheDocument();
+    // Taken in between, by an account the list does not have yet: the server says so.
+    await user.clear(username);
+    await user.type(username, 'boris2');
+    await user.click(within(dialog).getByRole('button', { name: 'Добавить' }));
+    expect(await within(dialog).findByText('Такое имя уже занято')).toBeInTheDocument();
   });
 
   it('renames and changes the role, sending only what changed', async () => {
@@ -152,7 +161,7 @@ describe('changing accounts in the «Менеджеры» section', () => {
 
     await user.click(await rowAction(user, rowOf('Анна'), 'Изменить'));
     const dialog = await screen.findByRole('dialog', { name: 'Изменить учётную запись' });
-    const name = within(dialog).getByLabelText('Имя', { exact: false });
+    const name = within(dialog).getByLabelText(/^Имя(?! пользователя)/);
     await user.clear(name);
     await user.type(name, 'Анна Петрова');
     await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
@@ -258,8 +267,8 @@ describe('changing accounts in the «Менеджеры» section', () => {
     const { user } = renderApp('/managers');
     await user.click(await screen.findByRole('button', { name: 'Добавить менеджера' }));
     const dialog = await screen.findByRole('dialog', { name: 'Новый менеджер' });
-    await user.type(within(dialog).getByLabelText('Почта', { exact: false }), 'gleb@example.com');
-    await user.type(within(dialog).getByLabelText('Имя', { exact: false }), 'Глеб');
+    await user.type(within(dialog).getByLabelText('Имя пользователя', { exact: false }), 'gleb');
+    await user.type(within(dialog).getByLabelText(/^Имя(?! пользователя)/), 'Глеб');
     await user.click(within(dialog).getByRole('button', { name: 'Добавить' }));
     await waitFor(() => {
       expect(answer).toBeDefined();
@@ -275,7 +284,7 @@ describe('changing accounts in the «Менеджеры» section', () => {
         manager: {
           ...BORIS,
           id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d15',
-          email: 'gleb@example.com',
+          username: 'gleb',
           name: 'Глеб',
         },
         temporaryPassword: 'Gl3-answered-later',

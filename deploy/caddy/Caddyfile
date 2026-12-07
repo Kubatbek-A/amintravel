@@ -20,7 +20,7 @@
 	encode zstd gzip
 
 	# Sign-in and password change cost ~250 ms of CPU each (scrypt). The backend limits failures
-	# per email and per address; this limits the raw rate per address before any hashing happens.
+	# per username and per address; this limits the raw rate per address before any hashing happens.
 	@auth path /api/auth/login /api/auth/password
 	rate_limit @auth {
 		zone auth_per_address {

@@ -244,7 +244,7 @@ describe('the limit of messages to a contact in an hour (stage 10, part 36)', ()
     const [manager] = await db
       .insert(schema.managers)
       .values({
-        email: `hour-${randomUUID()}@example.test`,
+        username: `hour-${randomUUID().slice(0, 13)}`,
         name: 'Менеджер',
         passwordHash: 'scrypt$placeholder',
         role: 'manager',
