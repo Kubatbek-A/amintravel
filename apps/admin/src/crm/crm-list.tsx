@@ -24,6 +24,7 @@ import { DealQuickActions } from '../deals/deal-quick-actions.js';
 import { DealsBoard } from '../deals/deals-board.js';
 import { useDealsTranslation } from '../deals/deals-i18n.js';
 import { formatDateTime } from '../format.js';
+import { priceText } from '../search/search-text.js';
 import { reasonText } from '../today/today-text.js';
 import { type Column, DataTable } from '../ui/data-table.js';
 import { type CrmAddress, crmSearchOf } from './crm-address.js';
@@ -182,8 +183,19 @@ function StageCell({ row }: { row: CrmRow }) {
   );
 }
 
+/**
+ * The trip or the request: the place, the dates, the sum of the deal; under them the sum of the
+ * newest lead (task 11, item 2: the price of a lead stays in the list without the «Заявки» section).
+ */
 function TripCell({ row }: { row: CrmRow }) {
-  if (row.deal === null) return <Text size="sm">{NOTHING}</Text>;
+  const { t } = useDealsTranslation();
+  const leadPrice =
+    row.lead === null || row.lead.price === null
+      ? null
+      : t('crm.leadPrice', { price: priceText(row.lead.price, row.lead.currency) });
+  if (row.deal === null) {
+    return <Text size="sm">{leadPrice ?? NOTHING}</Text>;
+  }
   const amount = amountText(row.deal);
   return (
     <>
@@ -194,6 +206,11 @@ function TripCell({ row }: { row: CrmRow }) {
         {tripDates(row.deal)}
       </Text>
       {amount !== NOTHING && <Text size="xs">{amount}</Text>}
+      {leadPrice !== null && (
+        <Text size="xs" c="dimmed">
+          {leadPrice}
+        </Text>
+      )}
     </>
   );
 }

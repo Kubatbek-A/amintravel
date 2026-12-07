@@ -537,6 +537,7 @@ export const deals = {
     noDeal: 'Без этапа',
     archived: 'В архиве',
     leadMore: 'ещё {{count}}',
+    leadPrice: 'Заявка: {{price}}',
     lastAt: '{{date}}',
     authors: {
       customer: 'Клиент',

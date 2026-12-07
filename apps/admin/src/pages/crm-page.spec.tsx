@@ -81,6 +81,8 @@ describe('the CRM page: the list', () => {
     expect(within(row).getByText(/^Ждёт ответа/)).toBeInTheDocument();
     expect(within(row).getByText('Rixos Premium')).toBeInTheDocument();
     expect(within(row).getByText(/Новая · ещё 1/)).toBeInTheDocument();
+    // The sum of the newest lead beside the tour (the «Заявки» section showed it).
+    expect(within(row).getByText('Заявка: 900 USD')).toBeInTheDocument();
     expect(within(row).getByText('Есть места?')).toBeInTheDocument();
     expect(within(row).getByText('vip')).toBeInTheDocument();
     expect(within(row).getByText(/^Автоматически,/)).toBeInTheDocument();
