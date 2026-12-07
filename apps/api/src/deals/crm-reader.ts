@@ -239,8 +239,17 @@ function oneForEachCustomer(cases: readonly Ranked[]): Map<string, Ranked> {
   return first;
 }
 
+/**
+ * How long a read of the queue serves the CRM page: its rows and its counts are asked at once, and
+ * both need the queue — it is read once for the two. The live updates read the page at most every
+ * 3 s (`use-realtime.ts`), so a case is never older than that on screen.
+ */
+const QUEUE_SHARED_MS = 2_000;
+
 @Injectable()
 export class CrmReader {
+  readonly #queues = new Map<string, { at: number; cases: Promise<Ranked[]> }>();
+
   constructor(
     @InjectDb() private readonly db: Db,
     private readonly today: TodayReader,
@@ -248,29 +257,51 @@ export class CrmReader {
     private readonly holders: CustomerHolders,
   ) {}
 
+  /** The queue of this scope and manager, shared by the requests of one moment. */
+  #queue(scope: CrmRowsQuery['scope'], managerId: string): Promise<Ranked[]> {
+    const key = `${scope}:${managerId}`;
+    const now = Date.now();
+    const kept = this.#queues.get(key);
+    if (kept !== undefined && now - kept.at < QUEUE_SHARED_MS) return kept.cases;
+    for (const [other, entry] of this.#queues) {
+      if (now - entry.at >= QUEUE_SHARED_MS) this.#queues.delete(other);
+    }
+    const cases = this.today.queue(scope, managerId);
+    this.#queues.set(key, { at: now, cases });
+    // A failed read is not kept for the next request.
+    cases.catch(() => this.#queues.delete(key));
+    return cases;
+  }
+
   async rows(query: CrmRowsQuery, managerId: string): Promise<CrmRowsResponse> {
     // The case of each customer: of the scope asked for on «Нужно действие», everybody's elsewhere.
-    const [queue, unheld] = await Promise.all([
-      this.today.queue(query.tab === 'action' ? query.scope : 'all', managerId),
-      this.holders.unheld(),
+    const casesOf = this.#queue(query.tab === 'action' ? query.scope : 'all', managerId);
+    const unheldOf = this.holders.unheld();
+    if (query.tab === 'action') {
+      const [queue, unheld] = await Promise.all([casesOf, unheldOf]);
+      return this.#actionRows(query, managerId, oneForEachCustomer(queue), unheld.customers);
+    }
+
+    // The page of the tab does not wait for the queue: the three are read at once.
+    const sort = SORTS[query.sort];
+    const [queue, unheld, found] = await Promise.all([
+      casesOf,
+      unheldOf,
+      withoutCustomerData('read the customers of the CRM', () =>
+        customerRows(
+          this.db,
+          and(
+            tabOf(query.tab, managerId, []),
+            filtersOf(query, managerId),
+            query.before === undefined ? undefined : afterCursor(sort, query.before),
+          ),
+          orderOf(sort),
+          CRM_PAGE_SIZE + 1,
+          sort.cursorText,
+        ),
+      ),
     ]);
     const cases = oneForEachCustomer(queue);
-    if (query.tab === 'action') return this.#actionRows(query, managerId, cases, unheld.customers);
-
-    const sort = SORTS[query.sort];
-    const found = await withoutCustomerData('read the customers of the CRM', () =>
-      customerRows(
-        this.db,
-        and(
-          tabOf(query.tab, managerId, []),
-          filtersOf(query, managerId),
-          query.before === undefined ? undefined : afterCursor(sort, query.before),
-        ),
-        orderOf(sort),
-        CRM_PAGE_SIZE + 1,
-        sort.cursorText,
-      ),
-    );
     const page = found.slice(0, CRM_PAGE_SIZE);
     const last = page.at(-1);
     return {
@@ -333,13 +364,14 @@ export class CrmReader {
   }
 
   /**
-   * The count of every tab under the filters, and of the stages of one tab (without the filter of
-   * the stage): the tabs and the counters over the list, in one request.
+   * The count of every tab under the filters but the stage, and of the stages of one tab: the tabs
+   * and the counters over the list, in one request.
    */
   async counts(query: CrmCountsQuery, managerId: string): Promise<CrmCounts> {
-    const queue = await this.today.queue(query.scope, managerId);
+    const queue = await this.#queue(query.scope, managerId);
     const queued = [...oneForEachCustomer(queue).keys()];
-    const filters = filtersOf(query, managerId);
+    // The stages are counted under the other filters: the counters do not depend on the stage.
+    const filters = filtersOf(query, managerId, false);
     const countOf = (tab: CrmTab) =>
       sql<number>`(count(*) filter (where ${tabOf(tab, managerId, queued)}))::int`;
     const [tabs, stages] = await withoutCustomerData('count the customers of the CRM', () =>
