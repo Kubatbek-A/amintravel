@@ -113,6 +113,9 @@ describe('the «Каналы» routes', () => {
     const other = await signIn(bare, { role: 'admin' });
 
     expect(stateOf(await call('GET', '', other.cookie, bare))).toEqual({
+      account: 1,
+      name: 'Основной',
+      aiEnabled: true,
       configured: false,
       session: 'none',
       connectedAt: null,
@@ -137,6 +140,9 @@ describe('the «Каналы» routes', () => {
     const res = await call('GET', '', admin.cookie);
 
     expect(res.json()).toEqual({
+      account: 1,
+      name: 'Основной',
+      aiEnabled: true,
       configured: true,
       session: 'WORKING',
       connectedAt: '2026-10-10T08:00:00.000Z',
@@ -271,7 +277,14 @@ describe('the «Каналы» routes', () => {
 
     const res = await call('POST', '/logout', admin.cookie);
 
-    expect(stateOf(res)).toEqual({ configured: true, session: 'SCAN_QR_CODE', connectedAt: null });
+    expect(stateOf(res)).toEqual({
+      account: 1,
+      name: 'Основной',
+      aiEnabled: true,
+      configured: true,
+      session: 'SCAN_QR_CODE',
+      connectedAt: null,
+    });
     expect(
       await db.select().from(whatsappContacts).where(eq(whatsappContacts.number, NUMBER)),
     ).toEqual([]);

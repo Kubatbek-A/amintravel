@@ -22,6 +22,7 @@ import { ChannelWatch, RESTART_ROW_MS, isRestricted } from '../channel-watch.js'
 import { CHANNEL_NOT_TAKEN, UNKNOWN_OUTCOME } from '../message-sender.js';
 import { WAHA_NO_ANSWER, WAHA_NOT_TAKEN } from './waha-gateway.js';
 import { sessionClient, type WahaClient } from './waha-client.js';
+import { accountField } from './waha-names.js';
 import { WAHA_CLIENT } from './waha.providers.js';
 import { WhatsAppAccounts } from './whatsapp-accounts.js';
 import { WhatsAppContacts } from './whatsapp-contacts.js';
@@ -156,7 +157,7 @@ export class WhatsAppWatchdog {
     if (UNPAIRED.includes(session) && (await this.contacts.connectedAt(account)) !== undefined) {
       await this.contacts.forgetBefore(now, account);
       this.logger.warn(
-        { account, session },
+        { ...accountField(account), session },
         'whatsapp number unlinked: what was known of it is forgotten',
       );
     }
@@ -167,10 +168,13 @@ export class WhatsAppWatchdog {
     if (restart !== undefined) {
       try {
         await client.sessionAction('restart', signal);
-        this.logger.warn({ account, session, reason: restart }, 'whatsapp session restarted');
+        this.logger.warn(
+          { ...accountField(account), session, reason: restart },
+          'whatsapp session restarted',
+        );
       } catch {
         this.logger.warn(
-          { account, session, reason: restart },
+          { ...accountField(account), session, reason: restart },
           'whatsapp session not restarted: WAHA refused',
         );
         restart = undefined;
@@ -194,13 +198,17 @@ export class WhatsAppWatchdog {
     );
     if (before?.session !== session) {
       this.logger.info(
-        { account, from: before?.session ?? null, to: session },
+        { ...accountField(account), from: before?.session ?? null, to: session },
         'whatsapp session changed',
       );
     }
     if (before?.restriction !== limits.restriction) {
       this.logger.warn(
-        { account, restriction: limits.restriction, until: limits.until?.toISOString() ?? null },
+        {
+          ...accountField(account),
+          restriction: limits.restriction,
+          until: limits.until?.toISOString() ?? null,
+        },
         'whatsapp restriction changed',
       );
     }
@@ -211,7 +219,8 @@ export class WhatsAppWatchdog {
       await this.settings.get('whatsapp.maxReplyAgeMinutes'),
       account,
     );
-    if (released > 0) this.logger.info({ account, released }, 'held messages given back');
+    if (released > 0)
+      this.logger.info({ ...accountField(account), released }, 'held messages given back');
     if (await this.#reconcileDue(before, now)) {
       await this.queue.enqueue(channelReconcileQueue, {}, { singletonKey: CHANNEL_JOB_KEY });
     }

@@ -29,3 +29,11 @@ export const WAHA_EVENTS = [
   'message.reaction',
   'session.status',
 ] as const;
+
+/**
+ * What a line of the log says of the number (stage 10, part 54): nothing for the first — its lines
+ * read as before — `account` for the second.
+ */
+export function accountField(account: AccountId): { account?: AccountId } {
+  return account === 1 ? {} : { account };
+}

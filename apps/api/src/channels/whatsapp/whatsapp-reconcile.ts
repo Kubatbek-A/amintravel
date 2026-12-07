@@ -25,6 +25,7 @@ import { ChannelWatch } from '../channel-watch.js';
 import { RECENT_MESSAGES_MAX, type WahaClient, sessionClient } from './waha-client.js';
 import { isAlbumHead, type WahaMessage, WahaMessageSchema } from './waha-events.js';
 import { canonicalMessageId, chatIdOf, chatOf } from './waha-ids.js';
+import { accountField } from './waha-names.js';
 import { WAHA_CLIENT } from './waha.providers.js';
 import { WhatsAppAccounts } from './whatsapp-accounts.js';
 import { WhatsAppContacts } from './whatsapp-contacts.js';
@@ -150,13 +151,16 @@ export class WhatsAppReconciler {
       session = 'unavailable';
     }
     if (session !== 'WORKING') {
-      this.logger.info({ account, session }, 'whatsapp not reconciled: the session does not work');
+      this.logger.info(
+        { ...accountField(account), session },
+        'whatsapp not reconciled: the session does not work',
+      );
       return;
     }
     const connectedAt = await this.contacts.connectedAt(account);
     if (connectedAt === undefined) {
       this.logger.info(
-        { account },
+        accountField(account),
         'whatsapp not reconciled: the moment of connection is not known',
       );
       return;
@@ -208,7 +212,7 @@ export class WhatsAppReconciler {
     }
     if (failed > 0) {
       this.logger.warn(
-        { account, numbers: numbers.length, ...counts, failed },
+        { ...accountField(account), numbers: numbers.length, ...counts, failed },
         'whatsapp partly reconciled',
       );
       throw new Error(`whatsapp reconcile: ${failed} of ${numbers.length} numbers failed`);
@@ -217,7 +221,7 @@ export class WhatsAppReconciler {
     // the latest conversations again; not a failure of WAHA.
     if (skipped > 0) {
       this.logger.warn(
-        { account, numbers: numbers.length, ...counts, skipped },
+        { ...accountField(account), numbers: numbers.length, ...counts, skipped },
         'whatsapp reconcile ran out of time',
       );
       return;
@@ -226,10 +230,13 @@ export class WhatsAppReconciler {
     if (!full) await this.watch.markReconciled('whatsapp', now, account);
     else
       this.logger.warn(
-        { account, numbers: numbers.length, ...counts },
+        { ...accountField(account), numbers: numbers.length, ...counts },
         'whatsapp reconcile hit its limit',
       );
-    this.logger.info({ account, numbers: numbers.length, ...counts }, 'whatsapp reconciled');
+    this.logger.info(
+      { ...accountField(account), numbers: numbers.length, ...counts },
+      'whatsapp reconciled',
+    );
   }
 
   /** The listed numbers, each with the LID WAHA gave it. */

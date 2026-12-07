@@ -219,7 +219,7 @@ describe('the WAHA intake', () => {
       { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: numbers }]) },
       { warn: () => undefined },
     );
-    const lids = { lids: () => Promise.resolve(new Map([[LISTED_LID, LISTED]])) };
+    const lids = { lids: () => Promise.resolve(new Map([[lidKey(1, LISTED_LID), LISTED]])) };
     const intake = new WahaIntake(config, settings, new LidDirectory(lids));
     const body = event('message.any', incoming(`${LISTED_LID}@lid`));
     expect((await intake.receive(delivery(body))).outcome).toBe('admitted');

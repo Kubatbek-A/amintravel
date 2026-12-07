@@ -82,6 +82,9 @@ describe('the erasure of the data of WAHA', () => {
 
     expect(res.statusCode).toBe(200);
     expect(WhatsAppChannelSchema.parse(res.json())).toEqual({
+      account: 1,
+      name: 'Основной',
+      aiEnabled: true,
       configured: true,
       session: 'none',
       connectedAt: null,

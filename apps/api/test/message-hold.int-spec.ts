@@ -101,7 +101,7 @@ describe('holding messages for the channel', () => {
         ...values,
       })
       .onConflictDoUpdate({
-        target: channelWatch.channel,
+        target: [channelWatch.channel, channelWatch.account],
         set: { session: 'WORKING', restriction: null, restrictedUntil: null, ...values },
       });
 

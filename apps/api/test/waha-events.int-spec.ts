@@ -106,6 +106,7 @@ describe('the events of WAHA', () => {
           kind: 'inbound',
           message: {
             channel: 'whatsapp',
+            account: 1,
             identities: [
               { kind: 'phone', externalId: number },
               { kind: 'lid', externalId: lid },
@@ -291,16 +292,40 @@ describe('the events of WAHA', () => {
       [
         {
           kind: 'status',
-          ref: { channel: 'whatsapp', externalId: id },
+          ref: { channel: 'whatsapp', account: 1, externalId: id },
           status: 'failed',
           error: 'WhatsApp did not deliver the message',
         },
       ],
       [],
-      [{ kind: 'status', ref: { channel: 'whatsapp', externalId: id }, status: 'sent' }],
-      [{ kind: 'status', ref: { channel: 'whatsapp', externalId: id }, status: 'delivered' }],
-      [{ kind: 'status', ref: { channel: 'whatsapp', externalId: id }, status: 'read' }],
-      [{ kind: 'status', ref: { channel: 'whatsapp', externalId: id }, status: 'read' }],
+      [
+        {
+          kind: 'status',
+          ref: { channel: 'whatsapp', account: 1, externalId: id },
+          status: 'sent',
+        },
+      ],
+      [
+        {
+          kind: 'status',
+          ref: { channel: 'whatsapp', account: 1, externalId: id },
+          status: 'delivered',
+        },
+      ],
+      [
+        {
+          kind: 'status',
+          ref: { channel: 'whatsapp', account: 1, externalId: id },
+          status: 'read',
+        },
+      ],
+      [
+        {
+          kind: 'status',
+          ref: { channel: 'whatsapp', account: 1, externalId: id },
+          status: 'read',
+        },
+      ],
     ]);
     expect(await reader.read(stored(messageAck(chat, id, 3, false)))).toEqual([]);
   });
@@ -323,7 +348,7 @@ describe('the events of WAHA', () => {
     expect(updates).toEqual([
       {
         kind: 'edit',
-        ref: { channel: 'whatsapp', externalId: editedId },
+        ref: { channel: 'whatsapp', account: 1, externalId: editedId },
         text: 'Нужен тур на двоих',
         editedAt: new Date(1_791_619_260_000),
       },
@@ -341,7 +366,7 @@ describe('the events of WAHA', () => {
     expect(updates).toEqual([
       {
         kind: 'revoke',
-        ref: { channel: 'whatsapp', externalId: revokedId },
+        ref: { channel: 'whatsapp', account: 1, externalId: revokedId },
         revokedAt: new Date(1_791_619_300_000),
       },
     ]);
@@ -363,7 +388,7 @@ describe('the events of WAHA', () => {
       stored(messageReaction({ chat, fromMe: true, emoji: '❤️', reactedTo, timestamp })),
     );
 
-    const ref = { channel: 'whatsapp', externalId: reactedTo.split('_')[2] };
+    const ref = { channel: 'whatsapp', account: 1, externalId: reactedTo.split('_')[2] };
     expect(given).toEqual([
       { kind: 'reaction', ref, emoji: '👍', reactedAt: new Date(timestamp * 1000) },
     ]);
