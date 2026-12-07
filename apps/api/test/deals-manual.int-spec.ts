@@ -119,7 +119,9 @@ describe('a deal by hand', () => {
       stageSource: 'manager',
       assignedManager: { id: world.admin.manager.id },
     });
-    expect(card.events.map((event) => event.kind)).toEqual(['created', 'assigned']);
+    // The holder is the customer's (stage 10, part 57): in the history of the customer.
+    expect(card.events.map((event) => event.kind)).toEqual(['created']);
+    expect(await world.holderOf(customerId)).toBe(world.admin.manager.id);
   });
 
   it('changes every field and moves the stage both ways', async () => {

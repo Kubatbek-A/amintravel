@@ -47,6 +47,10 @@ export const LEADS_SEARCH_MAX = 100;
  * Query of `GET /api/leads`; `q` — a part of the customer's name on the lead or of the hotel
  * (stage 9, part 2).
  */
+/** The filters of the queue by the holder of the customer (stage 10, part 57). */
+export const LEAD_HOLDER_FILTERS = ['none', 'mine'] as const;
+export type LeadHolderFilter = (typeof LEAD_HOLDER_FILTERS)[number];
+
 export const LeadsQuerySchema = z.object({
   status: z.enum(LEAD_STATUSES).optional(),
   before: ErrorLogCursorSchema.optional(),
@@ -57,6 +61,11 @@ export const LeadsQuerySchema = z.object({
     .max(LEADS_SEARCH_MAX)
     .refine((text) => !text.includes('\0'), { message: 'NUL is not allowed' })
     .optional(),
+  /**
+   * Whose (stage 10, part 57): `none` — the leads of the customers nobody holds; `mine` — of the
+   * customers the manager asking holds; not given — all.
+   */
+  holder: z.enum(LEAD_HOLDER_FILTERS).optional(),
 });
 export type LeadsQuery = z.infer<typeof LeadsQuerySchema>;
 
@@ -95,7 +104,7 @@ export const LeadSummarySchema = z.object({
   priceAtRecheck: z.number().nullable(),
   recheckStatus: z.enum(RECHECK_STATUSES),
   currency: z.string(),
-  /** The manager who holds it; null until a manager takes the conversation or changes the lead. */
+  /** The holder of the customer (stage 10, part 57); null — nobody holds the customer. */
   assignedManager: ManagerRefSchema.nullable(),
   createdAt: Iso,
   updatedAt: Iso,

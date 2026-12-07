@@ -26,6 +26,7 @@ import {
 import { microsOf, olderThan, readTimeCursor, writeTimeCursor } from '../db/time-cursor.js';
 import { AiTurnSchedule, answersOnReturn, SAID } from './ai-turn-schedule.js';
 import { ContactPolicy, type ContactIdentity } from './contact-policy.js';
+import { waitsForHolder } from '../customers/customer-holder.js';
 import { contains, searchOf } from '../customers/customer-search.js';
 import { withoutCustomerData } from './data-error.js';
 
@@ -75,13 +76,13 @@ const SUMMARY = {
   cursorMicros: microsOf(conversations.lastMessageAt),
 };
 
-/** Conversations with their customer and assigned manager, newest first by the latest message. */
+/** Conversations with their customer and its holder, newest first by the latest message. */
 function summariesOf(db: Db, where: SQL | undefined, limit: number) {
   return db
     .select(SUMMARY)
     .from(conversations)
     .innerJoin(customers, eq(customers.id, conversations.customerId))
-    .leftJoin(managers, eq(managers.id, conversations.assignedManagerId))
+    .leftJoin(managers, eq(managers.id, customers.managerId))
     .where(where)
     .orderBy(desc(conversations.lastMessageAt), desc(conversations.id))
     .limit(limit);
@@ -117,7 +118,7 @@ export class ConversationsReader {
   ) {}
 
   /**
-   * A page of a list; `mine` is the open conversations assigned to `managerId`. `q` narrows it to
+   * A page of a list; `mine` is the open conversations of the customers `managerId` holds. `q` narrows it to
    * the customers whose name (any of them, the Instagram username too) or number holds it, never
    * by the text of the messages; `channel` — to one channel (stage 9, part 2).
    */
@@ -129,7 +130,8 @@ export class ConversationsReader {
   ): Promise<ConversationsResponse> {
     const of: Record<ConversationFilter, SQL | undefined> = {
       open: eq(conversations.status, 'open'),
-      mine: and(eq(conversations.status, 'open'), eq(conversations.assignedManagerId, managerId)),
+      mine: and(eq(conversations.status, 'open'), eq(customers.managerId, managerId)),
+      unheld: and(eq(conversations.status, 'open'), waitsForHolder()),
       attention: isNotNull(conversations.attention),
       closed: eq(conversations.status, 'closed'),
     };

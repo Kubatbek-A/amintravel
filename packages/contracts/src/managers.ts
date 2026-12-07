@@ -46,12 +46,21 @@ export const CreateManagerResponseSchema = z.object({
 });
 export type CreateManagerResponse = z.infer<typeof CreateManagerResponseSchema>;
 
-/** Body of `PATCH /api/managers/:id`: any of the fields, at least one. */
+/**
+ * Body of `PATCH /api/managers/:id`: any of the fields, at least one. `customersTo` (stage 10, part
+ * 57; task 10, item 8) — with `active: false`, whom the customers the manager holds go to: another
+ * active account, or null — to the list «Без ответственного». Needed when the manager holds any.
+ */
 export const UpdateManagerRequestSchema = z
   .object({
     name: ManagerNameSchema.optional(),
     role: ManagerRoleSchema.optional(),
     active: z.boolean().optional(),
+    customersTo: z
+      .uuid()
+      .transform((id) => id.toLowerCase())
+      .nullable()
+      .optional(),
   })
   .refine(
     (body) => body.name !== undefined || body.role !== undefined || body.active !== undefined,
@@ -77,4 +86,11 @@ export const ManagersErrorCode = {
   ownAccess: 'CANNOT_CHANGE_OWN_ACCESS',
   /** 403: an administrator replaces their own password in `POST /api/auth/password`. */
   ownPassword: 'CANNOT_RESET_OWN_PASSWORD',
+  /**
+   * 409 (stage 10, part 57): the manager switched off holds customers and `customersTo` was not
+   * given — whom they go to is the administrator's choice.
+   */
+  holdsCustomers: 'MANAGER_HOLDS_CUSTOMERS',
+  /** 422: `customersTo` is not another active account. */
+  customersToUnknown: 'MANAGER_CUSTOMERS_TO_UNKNOWN',
 } as const;

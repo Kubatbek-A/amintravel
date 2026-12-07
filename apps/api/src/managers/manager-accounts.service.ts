@@ -7,7 +7,8 @@ import { generatePassword, hashPassword } from '../auth/password.js';
 import { SessionsService } from '../auth/sessions.service.js';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
-import { type Manager, managers } from '../db/schema.js';
+import { customers, type Manager, managers } from '../db/schema.js';
+import { isActiveHolder, setHolder } from '../customers/customer-holder.js';
 import { type ManagerChange, ManagersService } from './managers.service.js';
 
 /** No account with this id. */
@@ -23,6 +24,25 @@ export class OwnAccessChangeError extends Error {
   override readonly name = 'OwnAccessChangeError';
   constructor() {
     super('You cannot change your own role or switch yourself off');
+  }
+}
+
+/**
+ * A manager switched off holds customers and the administrator did not say whom they go to
+ * (stage 10, part 57; task 10, item 8).
+ */
+export class HoldsCustomersError extends Error {
+  override readonly name = 'HoldsCustomersError';
+  constructor() {
+    super('The manager holds customers: choose whom they go to');
+  }
+}
+
+/** The account the customers go to is not another active one. */
+export class CustomersToUnknownError extends Error {
+  override readonly name = 'CustomersToUnknownError';
+  constructor() {
+    super('The customers can go only to another active account');
   }
 }
 
@@ -126,9 +146,16 @@ export class ManagerAccountsService {
   /**
    * Renames, changes the role, switches on or off. Switching off or on ends every session of the
    * account in the same transaction (a sign-in that raced the switch-off must not come back with
-   * the account); a new role applies from the manager's next request.
+   * the account); a new role applies from the manager's next request. Stage 10, part 57: switched
+   * off, the customers the manager holds go to `customersTo` (null — nobody), in the same
+   * transaction, each with an entry of its history; without it a manager who holds any is not
+   * switched off.
    */
-  async update(actor: Manager, managerId: string, change: ManagerChange): Promise<Manager> {
+  async update(
+    actor: Manager,
+    managerId: string,
+    { customersTo, ...change }: ManagerChange & { customersTo?: string | null },
+  ): Promise<Manager> {
     const changesAccess = change.role !== undefined || change.active !== undefined;
     if (sameAccount(managerId, actor.id) && changesAccess) {
       const sameRole = change.role === undefined || change.role === actor.role;
@@ -144,6 +171,9 @@ export class ManagerAccountsService {
       async (tx) => {
         const current = await this.managers.findById(managerId, tx);
         if (current === undefined) throw new ManagerNotFoundError();
+        if (change.active === false && current.active) {
+          await handOverCustomers(tx, managerId, customersTo, actor.id);
+        }
         const updated = (await this.managers.update(managerId, change, tx))!;
         const switched = current.active !== updated.active;
         return {
@@ -221,11 +251,39 @@ export class ManagerAccountsService {
   }
 }
 
+/**
+ * The customers of a manager switched off go to `to` (null — nobody: the list «Без ответственного»),
+ * each with an entry of its history by the administrator; refused when they hold any and `to` was
+ * not given, or `to` is not another active account.
+ */
+async function handOverCustomers(
+  tx: Tx,
+  managerId: string,
+  to: string | null | undefined,
+  actorId: string,
+): Promise<void> {
+  const held = await tx
+    .select({ id: customers.id })
+    .from(customers)
+    .where(eq(customers.managerId, managerId));
+  if (held.length === 0) return;
+  if (to === undefined) throw new HoldsCustomersError();
+  if (to !== null && (sameAccount(to, managerId) || !(await isActiveHolder(tx, to)))) {
+    throw new CustomersToUnknownError();
+  }
+  for (const { id } of held) await setHolder(tx, id, to, actorId);
+}
+
 /** Ids compared as UUIDs: case does not matter. */
 function sameAccount(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase();
 }
 
 function isRefusal(error: unknown): error is Error {
-  return error instanceof ManagerNotFoundError || error instanceof ActorNotAdminError;
+  return (
+    error instanceof ManagerNotFoundError ||
+    error instanceof ActorNotAdminError ||
+    error instanceof HoldsCustomersError ||
+    error instanceof CustomersToUnknownError
+  );
 }

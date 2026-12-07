@@ -1,9 +1,10 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { and, eq, isNotNull, isNull, notInArray, type SQL, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
-import { type ConversationMode, conversations, customers, leads, messages } from '../db/schema.js';
+import { claimCustomerOfConversation } from '../customers/customer-holder.js';
+import { type ConversationMode, conversations, customers, messages } from '../db/schema.js';
 import { AiTurnSchedule } from './ai-turn-schedule.js';
 import { withoutCustomerData } from './data-error.js';
 import { addModeNote } from './system-notes.js';
@@ -117,36 +118,12 @@ export async function cancelHandoffReplies(tx: Tx, conversationId: string): Prom
     );
 }
 
-/**
- * The leads of the conversation that nobody holds yet, and are not done, go to the manager who
- * holds the conversation now (the owner's answer 4: every manager sees a new lead, it is nobody's
- * until a manager takes the conversation). In the caller's transaction, after the conversation's
- * row is locked; `leads_conversation_id_offer_id_key` finds them.
- */
-export async function assignLeads(
-  tx: Tx,
-  conversationId: string,
-  managerId: string,
-): Promise<void> {
-  await tx
-    .update(leads)
-    .set({ assignedManagerId: managerId })
-    .where(
-      and(
-        eq(leads.conversationId, conversationId),
-        isNull(leads.assignedManagerId),
-        notInArray(leads.status, ['paid', 'cancelled']),
-      ),
-    );
-}
-
 /** The values of a conversation a manager's action sets. */
 type ModeValues = Partial<
   Pick<
     typeof conversations.$inferInsert,
     | 'mode'
     | 'status'
-    | 'assignedManagerId'
     | 'unreadCount'
     | 'attention'
     | 'attentionAt'
@@ -163,7 +140,8 @@ const ACTED = { attention: null, attentionAt: null } as const;
  * time of the mode, the AI's replies not sent yet cancelled; a turn due finds it not the AI's and
  * does not start (AiTurns: `not_ai`). `managerId` — the manager who set the mark: the conversation
  * and its leads nobody holds are theirs, and its mark for a manager goes; null (the list of the
- * regular customers, a merge, a turn) — nobody's, its mark stays. In the caller's transaction; the
+ * regular customers, a merge, a turn) — nobody's, its mark stays. Stage 10, part 57: the customer
+ * is the manager's if nobody held them. In the caller's transaction; the
  * update locks the row. True when it was the AI's.
  */
 export async function handToManagers(
@@ -176,12 +154,12 @@ export async function handToManagers(
     .set({
       mode: 'human',
       modeChangedAt: sql`now()`,
-      ...(managerId === null ? {} : { assignedManagerId: managerId, ...ACTED }),
+      ...(managerId === null ? {} : ACTED),
     })
     .where(and(eq(conversations.id, conversationId), eq(conversations.mode, 'ai')))
     .returning({ id: conversations.id });
   if (handed.length === 0) return false;
-  if (managerId !== null) await assignLeads(tx, conversationId, managerId);
+  if (managerId !== null) await claimCustomerOfConversation(tx, conversationId, managerId);
   await cancelQueuedAiReplies(tx, conversationId);
   return true;
 }
@@ -217,9 +195,10 @@ export class ConversationModes {
   ) {}
 
   /**
-   * A manager takes the conversation: it goes to `human`, assigned to them, with its leads nobody
-   * holds, and the AI's replies not sent yet are cancelled. Taking a conversation another manager
-   * holds reassigns it.
+   * A manager takes the conversation: it goes to `human` and the AI's replies not sent yet are
+   * cancelled. Stage 10, part 57: the customer becomes theirs if nobody held them (the customer
+   * first, then the conversation: the order of a change of the customer); a customer another
+   * manager holds stays theirs — only «Взять себе» changes the holder.
    */
   async takeOver(
     conversationId: string,
@@ -227,21 +206,20 @@ export class ConversationModes {
   ): Promise<{ outcome: ModeOutcome; cancelled: number }> {
     return withoutCustomerData('change a conversation', () =>
       withTransaction(this.pool, async (tx) => {
-        const { outcome, before } = await this.#change(tx, conversationId, {
-          mode: 'human',
-          assignedManagerId: managerId,
-          ...ACTED,
-        });
-        if (outcome === 'missing') return { outcome, cancelled: 0 };
+        const claimed = await claimCustomerOfConversation(tx, conversationId, managerId);
+        const changed = await this.#change(tx, conversationId, { mode: 'human', ...ACTED });
+        const { before } = changed;
+        if (changed.outcome === 'missing') return { outcome: changed.outcome, cancelled: 0 };
+        const outcome = claimed ? 'changed' : changed.outcome;
         if (before === 'ai') await addModeNote(tx, conversationId, { reason: 'taken', managerId });
-        await assignLeads(tx, conversationId, managerId);
         return { outcome, cancelled: await cancelQueuedAiReplies(tx, conversationId) };
       }),
     );
   }
 
   /**
-   * The AI answers the conversation again, its failures in a row forgotten; nobody is assigned.
+   * The AI answers the conversation again, its failures in a row forgotten. Stage 10, part 57: the
+   * customer keeps their holder — who answers and who holds the customer are apart (task 10, item 6).
    * `managerId` — who gave it back. Stage 10, part 14: the customer's message that came meanwhile
    * is answered — the turn is due as for a new one (AiTurnSchedule.afterReturn). Stage 10, part 20:
    * refused (`ai_off`) while the AI does not answer the customer — a manager clears the mark first.
@@ -254,7 +232,6 @@ export class ConversationModes {
         if (await aiOffOf(tx, conversationId)) return 'ai_off';
         const { outcome, before } = await this.#change(tx, conversationId, {
           mode: 'ai',
-          assignedManagerId: null,
           // The AI starts its failures in a row over: a manager gave it the conversation back.
           aiFailures: 0,
           ...ACTED,

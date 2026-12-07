@@ -48,6 +48,15 @@ describe('who answers a conversation', () => {
   };
   const conversationOf = async (id: string) =>
     (await db.select().from(conversations).where(eq(conversations.id, id)))[0]!;
+  /** The holder of the customer of the conversation (stage 10, part 57). */
+  const holderOf = async (id: string) =>
+    (
+      await db
+        .select({ managerId: customers.managerId })
+        .from(conversations)
+        .innerJoin(customers, eq(customers.id, conversations.customerId))
+        .where(eq(conversations.id, id))
+    )[0]!.managerId;
   const newManager = async () => {
     const [row] = await db
       .insert(managers)
@@ -135,16 +144,14 @@ describe('who answers a conversation', () => {
         cancelled: 1,
       });
 
-      expect(await conversationOf(conversationId)).toMatchObject({
-        mode: 'human',
-        assignedManagerId: manager,
-      });
+      expect(await conversationOf(conversationId)).toMatchObject({ mode: 'human' });
+      expect(await holderOf(conversationId)).toBe(manager);
       expect(await statusOf(queuedAi)).toBe('cancelled');
       expect(await statusOf(sentAi)).toBe('sent');
       expect(await statusOf(queuedManager)).toBe('queued');
     });
 
-    it('changes nothing the second time, and hands it on when another manager takes it', async () => {
+    it('changes nothing the second time, and leaves the customer to the first when another takes it', async () => {
       const conversationId = await newConversation();
       const first = await newManager();
       const second = await newManager();
@@ -155,10 +162,10 @@ describe('who answers a conversation', () => {
         cancelled: 0,
       });
       expect(await modes.takeOver(conversationId, second)).toEqual({
-        outcome: 'changed',
+        outcome: 'unchanged',
         cancelled: 0,
       });
-      expect((await conversationOf(conversationId)).assignedManagerId).toBe(second);
+      expect(await holderOf(conversationId)).toBe(first);
     });
 
     it('applies two managers taking it at once one after the other', async () => {
@@ -170,21 +177,22 @@ describe('who answers a conversation', () => {
         modes.takeOver(conversationId, second),
       ]);
 
-      expect(results.map((result) => result.outcome)).toEqual(['changed', 'changed']);
-      expect([first, second]).toContain((await conversationOf(conversationId)).assignedManagerId);
+      // The first takes the customer; the second finds them held (stage 10, part 57).
+      expect(results.map((result) => result.outcome).sort()).toEqual(['changed', 'unchanged']);
+      const winner = results[0]!.outcome === 'changed' ? first : second;
+      expect(await holderOf(conversationId)).toBe(winner);
     });
   });
 
-  it('returns it to the AI, with nobody assigned', async () => {
+  it('returns it to the AI, the customer staying with the manager (task 10, item 6)', async () => {
     const conversationId = await newConversation();
-    await modes.takeOver(conversationId, await newManager());
+    const manager = await newManager();
+    await modes.takeOver(conversationId, manager);
 
     expect(await modes.returnToAi(conversationId)).toBe('changed');
     expect(await modes.returnToAi(conversationId)).toBe('unchanged');
-    expect(await conversationOf(conversationId)).toMatchObject({
-      mode: 'ai',
-      assignedManagerId: null,
-    });
+    expect(await conversationOf(conversationId)).toMatchObject({ mode: 'ai' });
+    expect(await holderOf(conversationId)).toBe(manager);
   });
 
   it('forgets the failures of the AI in a row when it gets the conversation back', async () => {

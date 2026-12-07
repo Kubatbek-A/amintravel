@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { fileStorageProvider } from '../files/file-storage.provider.js';
 import { CrmTagsController } from './crm-tags.controller.js';
+import { CustomerHolders } from './customer-holders.js';
 import { CustomerMerge } from './customer-merge.js';
 import { CustomerMergeController } from './customer-merge.controller.js';
 import { CustomerMergeReader } from './customer-merge-reader.js';
@@ -21,6 +22,7 @@ import { CustomersStore } from './customers-store.js';
     CustomersReader,
     CustomersList,
     CustomersStore,
+    CustomerHolders,
     CustomerMerge,
     CustomerMergeReader,
     fileStorageProvider,

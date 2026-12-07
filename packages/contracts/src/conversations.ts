@@ -78,7 +78,12 @@ export type AttachmentExtractStatus = (typeof ATTACHMENT_EXTRACT_STATUSES)[numbe
  * the manager asking; `attention` — those that wait for a manager (a message came too late for the
  * AI); `closed` — the closed ones.
  */
-export const CONVERSATION_FILTERS = ['open', 'mine', 'attention', 'closed'] as const;
+/**
+ * The lists of «Диалоги»: `mine` — the open conversations of the customers the manager holds;
+ * `unheld` (stage 10, part 57) — the open ones of the customers nobody holds who wait for a manager
+ * (a lead in work or a conversation of a manager).
+ */
+export const CONVERSATION_FILTERS = ['open', 'mine', 'unheld', 'attention', 'closed'] as const;
 export type ConversationFilter = (typeof CONVERSATION_FILTERS)[number];
 
 /** Conversations on a page of a list, and messages on a page of a conversation. */

@@ -185,6 +185,7 @@ describe('schema constraints', () => {
       'customer_notes_pkey',
       'customer_tags_pkey',
       'customer_tags_tag_idx',
+      'customers_manager_id_idx',
       'customers_phone_idx',
       'customers_pkey',
       'deal_events_deal_id_idx',

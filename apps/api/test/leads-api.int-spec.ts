@@ -148,7 +148,7 @@ describe('the leads of the admin panel', () => {
     expect((await call('GET', '/leads/not-a-lead')).statusCode).toBe(400);
   });
 
-  it("changes a lead, writes the status and the comment in its history, and makes it the manager's", async () => {
+  it('changes a lead, writes the status and the comment in its history; the holder is the customer’s (stage 10, part 57)', async () => {
     const { ids } = await newLeads(1);
     const id = ids[0]!;
     const other = await signIn(app, { role: 'admin' });
@@ -166,13 +166,13 @@ describe('the leads of the admin panel', () => {
     expect(LeadDetailsSchema.parse(booked.json())).toMatchObject({
       status: 'booked',
       supplierBookingRef: 'K-123',
-      assignedManager: { id: manager.manager.id },
+      assignedManager: null,
     });
     const card = LeadDetailsSchema.parse(same.json());
     expect(card).toMatchObject({
       status: 'booked',
       commissionAmount: 120.5,
-      assignedManager: { id: manager.manager.id },
+      assignedManager: null,
     });
     expect(commented.statusCode).toBe(200);
     expect(

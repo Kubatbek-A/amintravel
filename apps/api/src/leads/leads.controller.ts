@@ -80,8 +80,11 @@ export class LeadsController {
   }
 
   @Get()
-  list(@Query(new ZodValidationPipe(LeadsQuerySchema)) query: LeadsQuery): Promise<LeadsResponse> {
-    return this.store.list(query.status, query.before, query.q);
+  list(
+    @Query(new ZodValidationPipe(LeadsQuerySchema)) query: LeadsQuery,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<LeadsResponse> {
+    return this.store.list(query.status, query.before, query.q, query.holder, auth.manager.id);
   }
 
   @Get(':id')

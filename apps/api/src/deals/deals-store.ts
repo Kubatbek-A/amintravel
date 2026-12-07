@@ -17,6 +17,7 @@ import {
   type NewDeal,
 } from '../db/schema.js';
 import { recordChanges } from '../customers/customer-changes.js';
+import { claimCustomer, setHolder } from '../customers/customer-holder.js';
 import {
   cancelLivingLeads,
   isClosedStage,
@@ -108,13 +109,14 @@ export class DealsStore {
             stageSource: 'auto',
             stageChangedAt: at,
             factsSince: at,
-            assignedManagerId: managerId,
             touchedAt: at,
             createdAt: at,
           })
           .onConflictDoNothing()
           .returning({ id: deals.id });
         if (created === undefined) return 'open_exists' as const;
+        // A deal by hand: the customer is the manager's if nobody held them (stage 10, part 57).
+        await claimCustomer(tx, conversation.customerId, managerId);
         await tx.insert(dealEvents).values({
           dealId: created.id,
           at,
@@ -151,9 +153,13 @@ export class DealsStore {
         const customer = await lockCustomer(tx, input.customerId);
         if (customer === undefined) return 'customer_missing' as const;
         if (customer.erasedAt !== null) return 'customer_erased' as const;
-        const holder = input.assignedManagerId === undefined ? managerId : input.assignedManagerId;
-        if (holder !== null && !(await this.#isActive(tx, holder))) {
-          return 'manager_unknown' as const;
+        // The holder of the customer (stage 10, part 57): the one named becomes it; none named —
+        // the manager asking, if nobody held the customer; null — as it is.
+        if (input.assignedManagerId !== undefined && input.assignedManagerId !== null) {
+          const set = await setHolder(tx, input.customerId, input.assignedManagerId, managerId);
+          if (set.outcome === 'manager_unknown') return 'manager_unknown' as const;
+        } else if (input.assignedManagerId === undefined) {
+          await claimCustomer(tx, input.customerId, managerId);
         }
         const [conversation] = await tx
           .select({ id: conversations.id, channel: conversations.channel })
@@ -187,7 +193,6 @@ export class DealsStore {
             stageSource: stage === openedStage ? 'auto' : 'manager',
             stageChangedAt: at,
             factsSince: at,
-            assignedManagerId: holder,
             destination: input.destination ?? null,
             tripFrom: input.tripFrom ?? null,
             tripTo: input.tripTo ?? null,
@@ -203,28 +208,15 @@ export class DealsStore {
           .onConflictDoNothing()
           .returning({ id: deals.id });
         if (created === undefined) return 'open_exists' as const;
-        await tx.insert(dealEvents).values([
-          {
-            dealId: created.id,
-            at,
-            kind: 'created',
-            actor: 'manager',
-            managerId,
-            toStage: stage,
-            comment: input.comment ?? null,
-          },
-          ...(holder !== null && holder !== managerId
-            ? [
-                {
-                  dealId: created.id,
-                  at,
-                  kind: 'assigned' as const,
-                  actor: 'manager' as const,
-                  managerId: holder,
-                },
-              ]
-            : []),
-        ]);
+        await tx.insert(dealEvents).values({
+          dealId: created.id,
+          at,
+          kind: 'created',
+          actor: 'manager',
+          managerId,
+          toStage: stage,
+          comment: input.comment ?? null,
+        });
         return { id: created.id, channel: conversation?.channel ?? null };
       }),
     );
@@ -277,19 +269,12 @@ export class DealsStore {
           events.push(event({ kind: 'comment', comment: change.comment }));
         }
 
-        const assignee = change.assignedManagerId;
-        if (assignee !== undefined && assignee !== deal.assignedManagerId) {
-          if (assignee !== null && !(await this.#isActive(tx, assignee))) return 'manager_unknown';
-          values.assignedManagerId = assignee;
-          // The holder, as the job names them: `actor` tells who did it.
-          events.push(event({ kind: 'assigned', managerId: assignee }));
-        } else if (
-          assignee === undefined &&
-          stage !== undefined &&
-          deal.assignedManagerId === null
-        ) {
-          values.assignedManagerId = managerId;
-          events.push(event({ kind: 'assigned' }));
+        // The holder is the customer's (stage 10, part 57): a change here changes it everywhere.
+        let holderChanged = false;
+        if (change.assignedManagerId !== undefined) {
+          const set = await setHolder(tx, deal.customerId, change.assignedManagerId, managerId);
+          if (set.outcome === 'manager_unknown') return 'manager_unknown';
+          holderChanged = set.outcome === 'changed';
         }
 
         const details = this.#detailsOf(deal, change);
@@ -321,26 +306,17 @@ export class DealsStore {
           events.push(event({ kind: 'details' }));
         }
 
-        const holder = values.assignedManagerId;
-        if (stage !== undefined || typeof holder === 'string') {
+        if (stage !== undefined) {
           const before = await leadsOfDeal(tx, id);
-          const after =
-            stage === undefined
-              ? before
-              : await moveMainLead(
-                  tx,
-                  before,
-                  stage,
-                  managerId,
-                  typeof holder === 'string' ? holder : managerId,
-                );
-          if (typeof holder === 'string') await this.#holdMainLead(tx, after, holder);
+          const after = await moveMainLead(tx, before, stage, managerId);
           if (after !== before && values.detailsByManager !== true) {
             Object.assign(values, recomputedDetails(deal, after));
           }
         }
 
-        if (Object.keys(values).length === 0 && events.length === 0) return 'unchanged';
+        if (Object.keys(values).length === 0 && events.length === 0) {
+          return holderChanged ? 'changed' : 'unchanged';
+        }
         await tx
           .update(deals)
           .set({ ...values, touchedAt: at })
@@ -383,10 +359,6 @@ export class DealsStore {
             comment,
           },
         ];
-        if (deal.assignedManagerId === null) {
-          values.assignedManagerId = managerId;
-          events.push({ dealId: id, at, kind: 'assigned', actor: 'manager', managerId });
-        }
         await tx
           .update(deals)
           .set({ ...values, touchedAt: at })
@@ -439,10 +411,6 @@ export class DealsStore {
               toStage: stage,
             },
           ];
-          if (deal.assignedManagerId === null) {
-            values.assignedManagerId = managerId;
-            events.push({ dealId: id, at, kind: 'assigned', actor: 'manager', managerId });
-          }
           const before = await leadsOfDeal(tx, id);
           // Back in work is not a refund: a paid lead stays paid until a manager changes it.
           const after =
@@ -580,15 +548,6 @@ export class DealsStore {
       : { ...note, erased: customer.erasedAt !== null };
   }
 
-  async #isActive(tx: Tx, managerId: string): Promise<boolean> {
-    const [manager] = await tx
-      .select({ id: managers.id })
-      .from(managers)
-      .where(and(eq(managers.id, managerId), eq(managers.active, true)))
-      .for('key share');
-    return manager !== undefined;
-  }
-
   /** The place, the dates and the sum as they change; `detailsByManager` goes with any of them. */
   #detailsOf(deal: typeof deals.$inferSelect, change: DealUpdate): Partial<NewDeal> {
     const details: Partial<NewDeal> = {};
@@ -607,12 +566,5 @@ export class DealsStore {
       details.currency = change.currency ?? null;
     }
     return details;
-  }
-
-  /** The holder of the card holds the main lead too, if nobody did (section 5.5). */
-  async #holdMainLead(tx: Tx, rows: readonly LeadOfDeal[], holder: string): Promise<void> {
-    const main = mainOf(rows);
-    if (main === undefined || main.assignedManagerId !== null) return;
-    await tx.update(leads).set({ assignedManagerId: holder }).where(eq(leads.id, main.id));
   }
 }

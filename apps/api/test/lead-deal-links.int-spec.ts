@@ -53,15 +53,12 @@ describe('a lead moves its deal', () => {
       expect(await world.row(deal.id)).toMatchObject({ stage: expected });
     });
 
-    it('moves the deal as a manager: the source, the clock, the holder, the history', async () => {
+    it('moves the deal as a manager: the source, the clock, the history; no holder (stage 10, part 57)', async () => {
       const deal = await world.deal('lead', ['new']);
       await patchLead(deal.leadIds[0]!, { status: 'booked' });
       const row = await world.row(deal.id);
-      expect(row).toMatchObject({
-        stage: 'booked',
-        stageSource: 'manager',
-        assignedManagerId: managerId(),
-      });
+      expect(row).toMatchObject({ stage: 'booked', stageSource: 'manager' });
+      expect(await world.holderOf(deal.customerId)).toBeNull();
       expect(row.factsSince.getTime()).toBeGreaterThan(HOUR_AGO.getTime());
       expect(row.touchedAt.getTime()).toBeGreaterThan(HOUR_AGO.getTime());
       expect(await world.events(deal.id)).toMatchObject([
@@ -73,7 +70,6 @@ describe('a lead moves its deal', () => {
           toStage: 'booked',
           fact: 'lead_status',
         },
-        { kind: 'assigned', actor: 'manager', managerId: managerId() },
       ]);
       expect(await world.leadEvents(deal.leadIds[0]!)).toMatchObject([
         { fromStatus: 'new', toStatus: 'booked', managerId: managerId() },
@@ -141,7 +137,6 @@ describe('a lead moves its deal', () => {
         lostReason: 'other',
         lostComment: 'Передумал',
         lostFromStage: 'lead',
-        assignedManagerId: managerId(),
       });
       expect(await world.events(deal.id)).toMatchObject([
         {
@@ -152,7 +147,6 @@ describe('a lead moves its deal', () => {
           fact: 'lead_status',
           comment: 'Передумал',
         },
-        { kind: 'assigned' },
       ]);
     });
 
@@ -331,17 +325,12 @@ describe('a lead moves its deal', () => {
       expect(await world.row(deal.id)).toMatchObject({ stageSource: 'manager' });
     }, 60_000);
 
-    it('gives the holder back from the conversation: taking a deal off a manager who holds its conversation lasts until the next run', async () => {
-      const deal = await world.deal('lead');
-      await world.db
-        .update(conversations)
-        .set({ assignedManagerId: managerId() })
-        .where(eq(conversations.id, deal.conversation.id));
-      await world.call('PATCH', `/deals/${deal.id}`, { body: { assignedManagerId: managerId() } });
+    it('keeps a holder taken off: the job writes no holder (stage 10, part 57)', async () => {
+      const deal = await world.deal('lead', [], { assignedManagerId: managerId() });
       await world.call('PATCH', `/deals/${deal.id}`, { body: { assignedManagerId: null } });
-      expect(await world.row(deal.id)).toMatchObject({ assignedManagerId: null });
+      expect(await world.holderOf(deal.customerId)).toBeNull();
       await sweep.run();
-      expect(await world.row(deal.id)).toMatchObject({ assignedManagerId: managerId() });
+      expect(await world.holderOf(deal.customerId)).toBeNull();
     });
   });
 });

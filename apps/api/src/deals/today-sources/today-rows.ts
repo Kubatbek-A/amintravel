@@ -9,7 +9,7 @@ export const REMINDER_DUE = sql`${deals.reminderOn} <= (now() at time zone 'Asia
 /**
  * The cases over the conversations: the customers' erased ones are out, and each row carries the
  * deal of its customer — the open one, or the newest closed one (the quiet term of section 4.3).
- * A case is held by the holder of the open deal, otherwise by the holder of the conversation.
+ * A case is held by the holder of the customer (stage 10, part 57).
  */
 export function conversationRowsQuery(
   db: Db,
@@ -22,8 +22,6 @@ export function conversationRowsQuery(
     .select({
       id: deals.id,
       stage: deals.stage,
-      assignedManagerId: deals.assignedManagerId,
-      isOpen: sql<boolean>`${DEAL_IS_OPEN}`.as('is_open'),
       reminderOn: sql<
         string | null
       >`case when ${DEAL_IS_OPEN} and ${REMINDER_DUE} then ${deals.reminderOn}::text end`.as(
@@ -40,9 +38,7 @@ export function conversationRowsQuery(
     .orderBy(sql`${DEAL_IS_OPEN} desc`, desc(deals.createdAt), desc(deals.id))
     .limit(1)
     .as('deal');
-  const holder = sql<
-    string | null
-  >`coalesce(case when ${deal.isOpen} then ${deal.assignedManagerId} end, ${conversations.assignedManagerId})`;
+  const holder = sql<string | null>`${customers.managerId}`;
   return db
     .select({
       conversationId: conversations.id,
@@ -79,9 +75,9 @@ export function fromConversations(
 }
 
 /**
- * The cases over the open deals: the conversation of the deal gives the channel and the holder when
- * the deal has none; a deal without a conversation (stage 10, part 46) has neither. The customers'
- * erased ones are out.
+ * The cases over the open deals: the conversation of the deal gives the channel; a deal without a
+ * conversation (stage 10, part 46) has none. The holder is the customer's. The customers' erased
+ * ones are out.
  */
 export function dealRowsQuery(
   db: Db,
@@ -90,9 +86,7 @@ export function dealRowsQuery(
   condition: SQL,
   since: SQL<Date>,
 ) {
-  const holder = sql<
-    string | null
-  >`coalesce(${deals.assignedManagerId}, ${conversations.assignedManagerId})`;
+  const holder = sql<string | null>`${customers.managerId}`;
   return db
     .select({
       conversationId: deals.conversationId,

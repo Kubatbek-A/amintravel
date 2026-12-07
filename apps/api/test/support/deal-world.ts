@@ -8,6 +8,7 @@ import type { Db } from '../../src/db/client.js';
 import { DATABASE } from '../../src/db/database.module.js';
 import { runMigrations } from '../../src/db/migrate.js';
 import {
+  customers,
   dealEvents,
   deals,
   leadEvents,
@@ -88,7 +89,8 @@ export class DealWorld {
   async deal(
     stage: DealStage,
     statuses: readonly LeadStatus[] = [],
-    values: Partial<NewDeal> = {},
+    // `assignedManagerId` — the holder of the customer (stage 10, part 57: the customer's).
+    { assignedManagerId, ...values }: Partial<NewDeal> & { assignedManagerId?: string | null } = {},
   ) {
     const conversation = await this.fixtures.conversation({
       phone: '996555123456',
@@ -113,6 +115,7 @@ export class DealWorld {
         ...values,
       })
       .returning({ id: deals.id });
+    if (assignedManagerId !== undefined) await this.holder(conversation.customerId, assignedManagerId);
     const offerIds =
       statuses.length === 0 ? [] : await this.fixtures.offers(this.supplierId, statuses.length);
     const leadIds: string[] = [];
@@ -134,6 +137,20 @@ export class DealWorld {
   async row(id: string) {
     const [row] = await this.db.select().from(deals).where(eq(deals.id, id));
     return row!;
+  }
+
+  /** Sets the holder of a customer (stage 10, part 57). */
+  async holder(customerId: string, managerId: string | null): Promise<void> {
+    await this.db.update(customers).set({ managerId }).where(eq(customers.id, customerId));
+  }
+
+  /** The holder of a customer (stage 10, part 57). */
+  async holderOf(customerId: string): Promise<string | null> {
+    const [row] = await this.db
+      .select({ managerId: customers.managerId })
+      .from(customers)
+      .where(eq(customers.id, customerId));
+    return row!.managerId;
   }
 
   async lead(id: string) {

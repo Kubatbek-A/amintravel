@@ -53,8 +53,15 @@ describe('the card of a deal', () => {
 
   const newDeal = async (
     conversation: { id: string; customerId: string },
-    values: Partial<NewDeal> = {},
+    // `assignedManagerId` — the holder of the customer (stage 10, part 57).
+    { assignedManagerId, ...values }: Partial<NewDeal> & { assignedManagerId?: string } = {},
   ) => {
+    if (assignedManagerId !== undefined) {
+      await db
+        .update(customers)
+        .set({ managerId: assignedManagerId })
+        .where(eq(customers.id, conversation.customerId));
+    }
     const [deal] = await db
       .insert(deals)
       .values({

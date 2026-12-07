@@ -29,6 +29,8 @@ import type { Manager } from '../db/schema.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import {
   ActorNotAdminError,
+  CustomersToUnknownError,
+  HoldsCustomersError,
   ManagerAccountsService,
   ManagerNotFoundError,
   OwnAccessChangeError,
@@ -75,6 +77,16 @@ function toHttpError(error: unknown): unknown {
   if (error instanceof OwnPasswordResetError) {
     return new HttpException(error.message, HttpStatus.FORBIDDEN, {
       errorCode: ManagersErrorCode.ownPassword,
+    });
+  }
+  if (error instanceof HoldsCustomersError) {
+    return new HttpException(error.message, HttpStatus.CONFLICT, {
+      errorCode: ManagersErrorCode.holdsCustomers,
+    });
+  }
+  if (error instanceof CustomersToUnknownError) {
+    return new HttpException(error.message, HttpStatus.UNPROCESSABLE_ENTITY, {
+      errorCode: ManagersErrorCode.customersToUnknown,
     });
   }
   // The same answer the role guard gives: the admin panel then asks who is signed in.

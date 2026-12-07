@@ -50,7 +50,7 @@ export class CustomersReader {
         return survivor === id ? undefined : this.card(survivor);
       }
       const erased = customer.erasedAt !== null;
-      const [tags, notes, chats, ownDeals, changes, username] = await Promise.all([
+      const [tags, notes, chats, ownDeals, changes, username, holders] = await Promise.all([
         erased
           ? Promise.resolve([])
           : this.db
@@ -95,13 +95,10 @@ export class CustomersReader {
             amount: deals.amount,
             currency: deals.currency,
             lostReason: deals.lostReason,
-            managerId: managers.id,
-            managerName: managers.name,
             closedAt: deals.closedAt,
             createdAt: deals.createdAt,
           })
           .from(deals)
-          .leftJoin(managers, eq(managers.id, deals.assignedManagerId))
           .where(eq(deals.customerId, id))
           .orderBy(desc(deals.createdAt), desc(deals.id)),
         erased ? Promise.resolve([]) : changesOf(this.db, id),
@@ -119,7 +116,15 @@ export class CustomersReader {
               )
               .orderBy(asc(customerIdentities.createdAt))
               .limit(1),
+        // The holder of the customer (stage 10, part 57): every deal shows it.
+        customer.managerId === null
+          ? Promise.resolve([])
+          : this.db
+              .select({ id: managers.id, name: managers.name })
+              .from(managers)
+              .where(eq(managers.id, customer.managerId)),
       ]);
+      const holder = holders[0] ?? null;
       return {
         customer: {
           id: customer.id,
@@ -141,6 +146,7 @@ export class CustomersReader {
         source: customer.source,
         sourceNote: erased ? null : customer.sourceNote,
         aiOff: customer.aiOff,
+        assignedManager: holder,
         tags: tags.map((row) => row.tag),
         notes: notes.map((note): DealNoteView => ({
           id: note.id,
@@ -165,7 +171,7 @@ export class CustomersReader {
           amount: deal.amount,
           currency: deal.currency,
           lostReason: deal.lostReason,
-          assignedManager: managerOf(deal.managerId, deal.managerName),
+          assignedManager: holder,
           closedAt: deal.closedAt?.toISOString() ?? null,
           createdAt: deal.createdAt.toISOString(),
         })),
