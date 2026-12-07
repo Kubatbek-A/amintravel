@@ -12,6 +12,7 @@ import {
   flightsTold,
   hotelDatesForAi,
   withDraftFlights,
+  DRAFT_PRICED_FLIGHT_NOTE,
   includesOfItems,
   PAID_EXTRAS_FOR_AI,
   packageItemsForAi,
@@ -219,6 +220,9 @@ describe('what an offer is made of, as the model reads it (stage 9, part 5)', ()
     const there = withDraftFlights({ there: null, back: sharjah.back }, draft);
     expect(there.flights).toEqual({ there: sharjah.back, back: sharjah.back });
     expect(there.note).toMatch(/^Рейс туда — регулярного расписания на сейчас/u);
+    // The flights a regular flight was priced with (stage 10, part 60): named with the price.
+    expect(withDraftFlights(nothing, draft, true).note).toBe(DRAFT_PRICED_FLIGHT_NOTE);
+    expect(withDraftFlights(sharjah, draft, true).note).toBeNull();
 
     expect(draftFlightNote(true, true)).toBe(
       'Рейсы туда и обратно — регулярного расписания на сейчас, по данным бронирования туроператора: назови номер и время, а окончательно рейс подтвердит менеджер; багаж такого рейса не указан — его уточнит менеджер.',

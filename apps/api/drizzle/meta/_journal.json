@@ -680,6 +680,13 @@
       "when": 1796124000000,
       "tag": "0096_sales_no_other_dates",
       "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1796136000000,
+      "tag": "0108_sales_gds_price",
+      "breakpoints": true
     }
   ]
 }

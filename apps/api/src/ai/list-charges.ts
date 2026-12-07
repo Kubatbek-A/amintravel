@@ -1,4 +1,5 @@
 import { toCents } from '../money/money.js';
+import type { FlightLeg } from '@amin/contracts';
 import type { FinalPrice, FinalPriceReason } from '../search/final-price.js';
 import type { Charge, DinnerState, OfferCharges } from '../search/offer-charges.js';
 import { kgsPriceOf } from '../search/search-results.js';
@@ -127,7 +128,10 @@ const FINAL_REASONS: Readonly<Record<Exclude<FinalPriceReason, 'disabled'>, stri
  * What the model reads of the final price (stage 10, part 41): `final_price` — `supplier_draft`
  * (the supplier priced the draft of the claim) or `search_and_extras`; a draft whose price, in
  * whole units, is not the price of the list — `price` the new one and `price_changed_by_supplier`
- * (was, is, why), told as a price changed at a recheck. Rooms alike — of one room.
+ * (was, is, why), told as a price changed at a recheck. Rooms alike — of one room. A scheduled
+ * flight priced with its flights (stage 10, part 60): `flight_fare` (baggage, fare, refund of its
+ * words), `other_flights` (the other offers of flights, from and to), and the reason of a change —
+ * the flights chosen.
  */
 export function finalForAi(
   offer: { currency: string; fxRate: number | null; raw: unknown },
@@ -138,10 +142,30 @@ export function finalForAi(
     same === undefined ? amount : perRoom(amount, same.count);
   const price = formatMoney(one(final.total), offer.currency);
   const listed = formatMoney(one(final.listTotal), offer.currency);
+  const gds = final.source === 'calc' ? final.gds : undefined;
+  const fare =
+    gds === undefined
+      ? {}
+      : {
+          flight_fare: {
+            baggage: gds.fare.baggage === null ? null : plain(gds.fare.baggage, 120),
+            tariff: gds.fare.tariff === null ? null : plain(gds.fare.tariff, 60),
+            refund: gds.fare.refund === null ? null : plain(gds.fare.refund, 120),
+          },
+          ...(gds.others === null
+            ? {}
+            : {
+                other_flights: `есть другие рейсы или тарифы, цена от ${formatMoney(one(gds.others.from), offer.currency)} до ${formatMoney(one(gds.others.to), offer.currency)}`,
+              }),
+        };
   if (final.source !== 'calc' || price === listed) {
-    return { final_price: final.source === 'calc' ? 'supplier_draft' : 'search_and_extras' };
+    return {
+      final_price: final.source === 'calc' ? 'supplier_draft' : 'search_and_extras',
+      ...fare,
+    };
   }
   return {
+    ...fare,
     price,
     price_kgs: offer.fxRate === null ? null : formatKgs(kgsPriceOf(one(final.total), offer.fxRate)),
     ...(same === undefined ? {} : { total_all_rooms: formatMoney(final.total, offer.currency) }),
@@ -149,7 +173,10 @@ export function finalForAi(
     price_changed_by_supplier: {
       list_price: listed,
       price,
-      reason: 'туроператор пересчитал заявку с обязательными доплатами',
+      reason:
+        gds === undefined
+          ? 'туроператор пересчитал заявку с обязательными доплатами'
+          : 'цена с выбранными рейсами по расчёту туроператора',
       message:
         'Цена изменилась по расчёту туроператора: назови клиенту новую цену price и причину, как при изменении цены на перепроверке; прежнюю цену больше не называй.',
     },
@@ -162,11 +189,36 @@ export function finalForAi(
  * получен»); none while the setting is off.
  */
 export function finalPriceNote(final: FinalPrice): string | undefined {
+  if (final.source === 'calc' && final.gds !== undefined && final.flights !== undefined) {
+    // A scheduled flight priced with its flights (stage 10, part 60): the manager books those.
+    const way = (legs: readonly FlightLeg[] | null, options?: readonly FlightLeg[]) =>
+      legs !== null && legs.length > 0
+        ? legs.map(legNote).join(', ')
+        : options !== undefined && options.length > 0
+          ? `один из ${options.map(legNote).join(', ')}`
+          : 'не названы';
+    const fare = [
+      final.gds.fare.tariff === null ? undefined : `тариф ${final.gds.fare.tariff}`,
+      final.gds.fare.baggage === null ? undefined : `багаж: ${final.gds.fare.baggage}`,
+    ].filter((one): one is string => one !== undefined);
+    return `Расчёт поставщика с рейсами: ${formatMoney(final.total, final.currency)}, итог списка ${formatMoney(final.listTotal, final.currency)}; туда ${way(final.flights.there, final.flights.thereOptions)}; обратно ${way(final.flights.back, final.flights.backOptions)}${fare.length === 0 ? '' : `; ${fare.join(', ')}`}`;
+  }
   if (final.source === 'calc') {
     return `Расчёт поставщика: ${formatMoney(final.total, final.currency)}, итог списка ${formatMoney(final.listTotal, final.currency)}`;
   }
   if (final.reason === undefined || final.reason === 'disabled') return undefined;
   return `${FINAL_REASONS[final.reason]}: итог по цене поиска и обязательным доплатам`;
+}
+
+/** A flight in the note of a lead: «FZ 1690 14.12.2026 05:55 BSZ-DXB». */
+function legNote(leg: FlightLeg): string {
+  const day = leg.date === null ? '' : ` ${leg.date.split('-').reverse().join('.')}`;
+  const time = leg.departure.time === null ? '' : ` ${leg.departure.time}`;
+  const route =
+    leg.departure.code === null || leg.arrival.code === null
+      ? ''
+      : ` ${leg.departure.code}-${leg.arrival.code}`;
+  return `${leg.number}${day}${time}${route}`;
 }
 
 /** The New Year dinner in the words of «Сведения хода». */

@@ -769,6 +769,18 @@ export const SALES_HOTEL_FACTS = `Об отеле: что рядом, пляж, 
 - Нет ни в этих полях, ни в тексте туроператора - скажи, что это уточнит менеджер, и оставь пометку note_for_manager.`;
 
 /**
+ * The block migration 0108 adds to the end of the active `system.sales` (stage 10, part 60 - the
+ * owner of 07.12.2026: «Можно ли делать пересчёт и уже отдавать конечную сумму?»): a regular flight
+ * priced with its flights (`flight_fare`) - the price named with those flights and their baggage,
+ * the other flights one line (`other_flights`); without it - the manager confirms the price with
+ * the flight. Only when the text has not its first line.
+ */
+export const SALES_GDS_PRICE = `Цена регулярного рейса (дополнение к правилам выше).
+- Есть flight_fare - туроператор посчитал price с рейсами flight_there и flight_back: называй цену вместе с этими рейсами (номер, время) и багажом; прежнюю цену списка больше не называй.
+- Есть other_flights - скажи одной строкой его словами, рейсы и тарифы сам не перечисляй; захочет другой рейс - уточнит менеджер.
+- У варианта с regular нет flight_fare - цена по поиску: окончательную цену с перелётом подтвердит менеджер.`;
+
+/**
  * The block migration 0082 adds to the end of the active `system.sales` (stage 10, part 42; the
  * owner of 01.12.2026: the data before the selection, «нужно отправлять точные фото только по
  * запросу клиента», «room only никогда не добавляем в подборку», «когда есть дети … сразу с ними
