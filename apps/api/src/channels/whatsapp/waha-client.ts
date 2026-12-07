@@ -4,7 +4,16 @@ import * as z from 'zod';
 import type { Secret } from '../../config/secret.js';
 import { describeError } from '../../conversations/data-error.js';
 import { chatOf } from './waha-ids.js';
-import { WAHA_SESSION } from './waha-intake.js';
+import { type AccountId, FIRST_ACCOUNT } from '../../db/schema.js';
+import { sessionOf } from './waha-names.js';
+
+/**
+ * The client of the session of a number (stage 10, part 54): the first number's is the client the
+ * platform was given as it is; the second's names its own session (WahaClient.forAccount).
+ */
+export function sessionClient(client: WahaClient, account: AccountId): WahaClient {
+  return account === FIRST_ACCOUNT ? client : client.forAccount(account);
+}
 
 /**
  * The states of a WAHA session (OpenAPI 2026.9.2, `SessionInfo.status`). PASSKEY_* — pairing by a
@@ -139,6 +148,8 @@ export interface WahaClientOptions {
   apiKey: Secret;
   /** `fetch`, or a test's stand-in. */
   fetch?: typeof fetch;
+  /** The session every call names; the first number's (`default`) when none is given. */
+  session?: string;
 }
 
 interface Call {
@@ -162,17 +173,36 @@ export class WahaClient {
   readonly #baseUrl: string;
   readonly #apiKey: Secret;
   readonly #fetch: typeof fetch;
+  /** The session of WAHA every call of this client names (stage 10, part 54). */
+  readonly sessionName: string;
 
   constructor(options: WahaClientOptions) {
     this.#baseUrl = options.baseUrl;
     this.#apiKey = options.apiKey;
     this.#fetch = options.fetch ?? fetch;
+    this.sessionName = options.session ?? sessionOf(FIRST_ACCOUNT);
+  }
+
+  /**
+   * The client of the session of a number (stage 10, part 54): the same WAHA, the same key, every
+   * call naming that number's session. The first number's is the client itself.
+   */
+  forAccount(account: AccountId): WahaClient {
+    const session = sessionOf(account);
+    return session === this.sessionName
+      ? this
+      : new WahaClient({
+          baseUrl: this.#baseUrl,
+          apiKey: this.#apiKey,
+          fetch: this.#fetch,
+          session,
+        });
   }
 
   /** The session, or null when WAHA has none of that name. */
   async session(signal: AbortSignal): Promise<{ status: WahaSessionStatus } | null> {
     const answer = await this.#json('read the session', SessionInfoSchema, {
-      path: ['api', 'sessions', WAHA_SESSION],
+      path: ['api', 'sessions', this.sessionName],
       signal,
       notFound: 'null',
     });
@@ -184,7 +214,7 @@ export class WahaClient {
     await this.#json('create the session', SessionDtoSchema, {
       method: 'POST',
       path: ['api', 'sessions'],
-      body: { name: WAHA_SESSION, start: true, config },
+      body: { name: this.sessionName, start: true, config },
       signal,
     });
   }
@@ -193,7 +223,7 @@ export class WahaClient {
   async updateSession(config: WahaSessionConfig, signal: AbortSignal): Promise<void> {
     await this.#json('update the session', SessionDtoSchema, {
       method: 'PUT',
-      path: ['api', 'sessions', WAHA_SESSION],
+      path: ['api', 'sessions', this.sessionName],
       body: { config },
       signal,
     });
@@ -206,7 +236,7 @@ export class WahaClient {
   ): Promise<void> {
     await this.#json(`${action} the session`, SessionDtoSchema, {
       method: 'POST',
-      path: ['api', 'sessions', WAHA_SESSION, action],
+      path: ['api', 'sessions', this.sessionName, action],
       signal,
     });
   }
@@ -218,7 +248,7 @@ export class WahaClient {
   async deleteSession(signal: AbortSignal): Promise<void> {
     await this.#do('delete the session', {
       method: 'DELETE',
-      path: ['api', 'sessions', WAHA_SESSION],
+      path: ['api', 'sessions', this.sessionName],
       signal,
       notFound: 'null',
     });
@@ -227,7 +257,7 @@ export class WahaClient {
   /** The QR code to pair the number, as a PNG in base64. */
   async qr(signal: AbortSignal): Promise<{ mimeType: string; data: string }> {
     const answer = await this.#json('give the QR code', Base64FileSchema, {
-      path: ['api', WAHA_SESSION, 'auth', 'qr'],
+      path: ['api', this.sessionName, 'auth', 'qr'],
       query: { format: 'image' },
       signal,
     });
@@ -237,7 +267,7 @@ export class WahaClient {
   /** The reachout timelock of the account (`GET /api/sessions/{session}/timelock`): error 463. */
   async timelock(signal: AbortSignal): Promise<WahaLimit> {
     const answer = await this.#json('read the reachout timelock', TimelockSchema, {
-      path: ['api', 'sessions', WAHA_SESSION, 'timelock'],
+      path: ['api', 'sessions', this.sessionName, 'timelock'],
       signal,
     });
     return { active: answer.isActive, until: dateOfSeconds(answer.timeEnforcementEnds) };
@@ -246,7 +276,7 @@ export class WahaClient {
   /** The quota of new chats of the account (`GET /api/sessions/{session}/capping`): error 475. */
   async capping(signal: AbortSignal): Promise<WahaLimit> {
     const answer = await this.#json('read the message capping', CappingSchema, {
-      path: ['api', 'sessions', WAHA_SESSION, 'capping'],
+      path: ['api', 'sessions', this.sessionName, 'capping'],
       signal,
     });
     return { active: answer.cappingStatus === 'CAPPED', until: dateOfSeconds(answer.cycleEnd) };
@@ -265,7 +295,7 @@ export class WahaClient {
     signal: AbortSignal,
   ): Promise<unknown[]> {
     const answer = await this.#json('read the latest messages of a chat', MessageListSchema, {
-      path: ['api', WAHA_SESSION, 'chats', chatId, 'messages'],
+      path: ['api', this.sessionName, 'chats', chatId, 'messages'],
       query: {
         limit: String(Math.min(limit, RECENT_MESSAGES_MAX)),
         downloadMedia: 'false',
@@ -282,7 +312,7 @@ export class WahaClient {
   /** A new id for a message we are about to send, as WAHA gives it. */
   async newMessageId(signal: AbortSignal): Promise<string> {
     const answer = await this.#json('give a message id', NewMessageIdSchema, {
-      path: ['api', WAHA_SESSION, 'new-message-id'],
+      path: ['api', this.sessionName, 'new-message-id'],
       signal,
     });
     return answer.id;
@@ -293,7 +323,7 @@ export class WahaClient {
     await this.#do('mark the chat read', {
       method: 'POST',
       path: ['api', 'sendSeen'],
-      body: { session: WAHA_SESSION, chatId },
+      body: { session: this.sessionName, chatId },
       signal,
     });
   }
@@ -302,7 +332,7 @@ export class WahaClient {
     await this.#do('start typing', {
       method: 'POST',
       path: ['api', 'startTyping'],
-      body: { session: WAHA_SESSION, chatId },
+      body: { session: this.sessionName, chatId },
       signal,
     });
   }
@@ -311,7 +341,7 @@ export class WahaClient {
     await this.#do('stop typing', {
       method: 'POST',
       path: ['api', 'stopTyping'],
-      body: { session: WAHA_SESSION, chatId },
+      body: { session: this.sessionName, chatId },
       signal,
     });
   }
@@ -328,7 +358,7 @@ export class WahaClient {
       method: 'POST',
       path: ['api', 'sendText'],
       body: {
-        session: WAHA_SESSION,
+        session: this.sessionName,
         chatId: message.chatId,
         text: message.text,
         id: message.id,
@@ -351,7 +381,7 @@ export class WahaClient {
       method: 'POST',
       path: ['api', 'sendImage'],
       body: {
-        session: WAHA_SESSION,
+        session: this.sessionName,
         chatId: message.chatId,
         id: message.id,
         file: { mimetype: message.mimeType, url: message.url, filename: 'photo.jpg' },
@@ -374,7 +404,7 @@ export class WahaClient {
   ): Promise<void> {
     await this.#do('edit the message', {
       method: 'PUT',
-      path: ['api', WAHA_SESSION, 'chats', chatId, 'messages', messageId],
+      path: ['api', this.sessionName, 'chats', chatId, 'messages', messageId],
       body: { text },
       signal,
     });
@@ -390,7 +420,7 @@ export class WahaClient {
   ): Promise<{ name: string | null; pushName: string | null } | null> {
     const answer = await this.#json('read a contact', ContactSchema, {
       path: ['api', 'contacts'],
-      query: { contactId: chatId, session: WAHA_SESSION },
+      query: { contactId: chatId, session: this.sessionName },
       signal,
       notFound: 'null',
     });
@@ -406,7 +436,7 @@ export class WahaClient {
   async profilePictureUrl(chatId: string, signal: AbortSignal): Promise<string | null> {
     const answer = await this.#json('read a profile picture', ProfilePictureSchema, {
       path: ['api', 'contacts', 'profile-picture'],
-      query: { contactId: chatId, session: WAHA_SESSION, refresh: 'false' },
+      query: { contactId: chatId, session: this.sessionName, refresh: 'false' },
       signal,
       notFound: 'null',
     });
@@ -470,7 +500,7 @@ export class WahaClient {
   async presence(presence: 'offline', signal: AbortSignal): Promise<void> {
     await this.#do('set the presence', {
       method: 'POST',
-      path: ['api', WAHA_SESSION, 'presence'],
+      path: ['api', this.sessionName, 'presence'],
       body: { presence },
       signal,
     });
@@ -479,7 +509,7 @@ export class WahaClient {
   /** The digits of the LID of a number, or null when WAHA does not know one. */
   async lidOf(number: string, signal: AbortSignal): Promise<string | null> {
     const answer = await this.#json('find the LID of a number', LidSchema, {
-      path: ['api', WAHA_SESSION, 'lids', 'pn', `${number}@c.us`],
+      path: ['api', this.sessionName, 'lids', 'pn', `${number}@c.us`],
       signal,
       notFound: 'null',
     });
@@ -495,7 +525,7 @@ export class WahaClient {
    */
   async numberOfLid(lid: string, signal: AbortSignal): Promise<string | null> {
     const answer = await this.#json('find the number of a LID', LidSchema, {
-      path: ['api', WAHA_SESSION, 'lids', `${lid}@lid`],
+      path: ['api', this.sessionName, 'lids', `${lid}@lid`],
       signal,
       notFound: 'null',
     });
@@ -511,7 +541,7 @@ export class WahaClient {
    */
   async hasMessageBefore(chatId: string, before: Date, signal: AbortSignal): Promise<boolean> {
     const answer = await this.#json('read the history of a chat', MessageListSchema, {
-      path: ['api', WAHA_SESSION, 'chats', chatId, 'messages'],
+      path: ['api', this.sessionName, 'chats', chatId, 'messages'],
       query: {
         limit: '1',
         downloadMedia: 'false',
@@ -529,7 +559,7 @@ export class WahaClient {
    */
   async mediaUrlOf(chatId: string, messageId: string, signal: AbortSignal): Promise<string | null> {
     const answer = await this.#json('fetch the file of a message', MessageWithMediaSchema, {
-      path: ['api', WAHA_SESSION, 'chats', chatId, 'messages', messageId],
+      path: ['api', this.sessionName, 'chats', chatId, 'messages', messageId],
       query: { downloadMedia: 'true' },
       signal,
       notFound: 'null',

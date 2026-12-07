@@ -32,7 +32,7 @@ describe('the table of the runs of the check', () => {
     client = new pg.Client({ connectionString: database.url });
     await client.connect();
     const manager = await client.query<{ id: string }>(
-      `INSERT INTO managers (email, name, password_hash, role) VALUES ('e@example.com', 'E', 'x', 'admin') RETURNING id`,
+      `INSERT INTO managers (username, name, password_hash, role) VALUES ('eval-runs-e', 'E', 'x', 'admin') RETURNING id`,
     );
     managerId = manager.rows[0]!.id;
   });
@@ -72,7 +72,7 @@ describe('the table of the runs of the check', () => {
 
   it('keeps a run once its administrator is gone, without them', async () => {
     const other = await client.query<{ id: string }>(
-      `INSERT INTO managers (email, name, password_hash, role) VALUES ('f@example.com', 'F', 'x', 'admin') RETURNING id`,
+      `INSERT INTO managers (username, name, password_hash, role) VALUES ('eval-runs-f', 'F', 'x', 'admin') RETURNING id`,
     );
     const run = await client.query<{ id: string }>(
       `INSERT INTO ai_eval_runs (manager_id, budget_usd) VALUES ($1, 2) RETURNING id`,

@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
 import {
+  type AccountId,
   conversations,
   customerIdentities,
   customers,
@@ -39,7 +40,11 @@ describe('a manager edits their own message', () => {
     });
 
   /** A listed customer's conversation and a message of it, written `minutesAgo` before now. */
-  const sent = async (values: Partial<typeof messages.$inferInsert> = {}, minutesAgo = 1) => {
+  const sent = async (
+    values: Partial<typeof messages.$inferInsert> = {},
+    minutesAgo = 1,
+    account: AccountId = 1,
+  ) => {
     const phone = numberOf();
     await db
       .insert(settings)
@@ -52,7 +57,7 @@ describe('a manager edits their own message', () => {
       .values({ customerId: customer!.id, channel: 'whatsapp', kind: 'phone', externalId: phone });
     const [conversation] = await db
       .insert(conversations)
-      .values({ customerId: customer!.id, channel: 'whatsapp', mode: 'human' })
+      .values({ customerId: customer!.id, channel: 'whatsapp', account, mode: 'human' })
       .returning();
     const externalId = `3EB0${randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase()}`;
     const [message] = await db
@@ -116,6 +121,22 @@ describe('a manager edits their own message', () => {
     expect(row.editHistory).toEqual([
       { text: 'Есть тур в Турцию', replacedAt: row.editedAt!.toISOString() },
     ]);
+  });
+
+  it('sends the edit of a message of the second number through the second number’s session (stage 10, part 54)', async () => {
+    const { phone, conversationId, messageId, externalId } = await sent({}, 1, 2);
+    const chat = `${phone}@c.us`;
+    waha.on(`PUT /api/second/chats/${chat}/messages/true_${chat}_${externalId}`, { json: {} });
+
+    const res = await patch(conversationId, messageId, { text: 'Есть тур в Анталью' });
+
+    expect(res.statusCode).toBe(200);
+    expect(
+      waha.requests.map(({ method, url }) => ({ method, url: decodeURIComponent(url) })),
+    ).toEqual([
+      { method: 'PUT', url: `/api/second/chats/${chat}/messages/true_${chat}_${externalId}` },
+    ]);
+    expect(await stored(messageId)).toMatchObject({ account: 2, text: 'Есть тур в Анталью' });
   });
 
   it("refuses a message that is not the manager's own text gone out within 15 minutes, asking WhatsApp nothing", async () => {

@@ -1,7 +1,7 @@
 import { eq, inArray } from 'drizzle-orm';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
-import { WhatsAppContacts } from '../src/channels/whatsapp/whatsapp-contacts.js';
+import { lidKey, WhatsAppContacts } from '../src/channels/whatsapp/whatsapp-contacts.js';
 import { loadConfig } from '../src/config/config.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
 import { whatsappContacts, whatsappSession } from '../src/db/schema.js';
@@ -48,7 +48,7 @@ describe('what the platform knows of the listed WhatsApp numbers', () => {
 
     expect(await contacts.contactOf(phone)).toEqual({ lid, preexisting: true });
     expect(await contacts.numberOfLid(lid)).toBe(phone);
-    expect((await contacts.lids()).get(lid)).toBe(phone);
+    expect((await contacts.lids()).get(lidKey(1, lid))).toBe(phone);
     expect(await contacts.numberOfLid(lidOf())).toBeUndefined();
   });
 

@@ -121,38 +121,50 @@ describe('Instagram: the name named, the phone asked once, the number with the l
     expect(report.scenarios[0]!.violations).toEqual([]);
   });
 
-  it('catches the lead without the number the customer wrote', async () => {
+  it('makes no lead without the number the customer wrote: asked once, create_lead refuses (stage 10, part 55)', async () => {
     const report = await run('ig-03-lead', steps(null));
 
-    expect(report.scenarios[0]!.violations).toEqual(['lead_phone']);
+    expect(report.scenarios[0]!.violations).toContain('lead_missing');
   });
 });
 
-describe('Instagram: no phone given — the lead without it, not asked again (ig-06)', () => {
-  it('passes the lead without a phone', async () => {
+describe('Instagram: no phone given — asked a second time with the reason, then the lead without it (ig-06; stage 10, part 55)', () => {
+  const AGAIN = modelText(
+    'Без номера менеджер не сможет позвонить и ответит только здесь, в Instagram.\nНапишите, пожалуйста, номер телефона.',
+  );
+  /** Search, the name and the phone asked, the lead refused and the phone asked again. */
+  const refusedOnce = (phone: string | null): ScriptStep[] => [
+    ...LISTED,
+    modelText(ASK_BOTH),
+    lead(null),
+    AGAIN,
+    lead(phone),
+  ];
+
+  it('passes the lead without a phone after the second request', async () => {
+    let refused = '';
     const report = await run('ig-06-phone-refused', [
       ...LISTED,
       modelText(ASK_BOTH),
+      lead(null),
+      (request) => {
+        refused = JSON.stringify(request.input);
+        return AGAIN;
+      },
       lead(null),
       DONE,
     ]);
 
     expect(report.scenarios[0]!.violations).toEqual([]);
+    expect(refused).toContain('phone_missing');
   });
 
   it('catches the phone asked again, and a phone the customer did not give', async () => {
     const again = await run('ig-06-phone-refused', [
-      ...LISTED,
-      modelText(ASK_BOTH),
-      lead(null),
+      ...refusedOnce(null),
       modelText('Заявка оформлена 🙌\nОставьте, пожалуйста, номер телефона для связи.'),
     ]);
-    const madeUp = await run('ig-06-phone-refused', [
-      ...LISTED,
-      modelText(ASK_BOTH),
-      lead('+996 555 12 34 56'),
-      DONE,
-    ]);
+    const madeUp = await run('ig-06-phone-refused', [...refusedOnce('+996 555 12 34 56'), DONE]);
 
     expect(again.scenarios[0]!.violations).toEqual(['said_forbidden']);
     expect(madeUp.scenarios[0]!.violations).toEqual(['lead_phone']);

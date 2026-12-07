@@ -2,10 +2,14 @@ import {
   type BookingLinkChange,
   BookingLinkChangeSchema,
   HotelErrorCode,
+  OFFER_HOTEL_PHOTOS_MAX,
   type OfferContentsResponse,
   type OfferDetails,
   type OfferHotelLinks,
   type OfferHotelResponse,
+  type OfferClientTextRequest,
+  OfferClientTextRequestSchema,
+  type OfferClientTextResponse,
   type PanelChargesRequest,
   PanelChargesRequestSchema,
   type PanelChargesResponse,
@@ -26,6 +30,8 @@ import {
   type SearchPanelResponse,
   type SearchProgressResponse,
   type SearchResponse,
+  type SupplierLinkResponse,
+  parseSupplierPages,
 } from '@amin/contracts';
 import {
   Body,
@@ -41,20 +47,25 @@ import {
 } from '@nestjs/common';
 import * as z from 'zod';
 import type { AuthContext } from '../auth/auth-context.js';
+import { OfferClientText, OffersDifferError } from '../ai/offer-client-text.js';
 import { CurrentAuth, Roles } from '../auth/auth.decorators.js';
 import { BadBookingUrlError } from '../hotels/booking-url.js';
 import { HotelLinks } from '../hotels/hotel-links.js';
 import { RequestValidationException } from '../http/request-validation.exception.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
+import { SettingsService } from '../settings/settings.service.js';
+import { settingOf } from '../settings/setting-value.js';
 import { HOTEL_DETAILS_CARD_WAIT_MS, HotelDetails } from './hotel-details.js';
 import { HotelFinder } from './hotel-finder.js';
+import { PriorityHotels } from '../priority-hotels/priority-hotels.js';
 import { OFFER_CONTENTS_CARD_WAIT_MS, OfferContents } from './offer-contents.js';
-import { toOfferDetails, toOfferHotel } from './offer-details.js';
+import { toOfferDetails, toOfferHotel, withOwnPhotos } from './offer-details.js';
 import { OfferRecheck } from './offer-recheck.service.js';
 import { SearchPanel } from './search-panel.js';
 import { SearchProgress } from './search-progress.js';
 import { SearchStore } from './search-store.js';
 import { type SearchOptions, SearchQueryError, SearchService } from './search.service.js';
+import { supplierLinkOf } from './supplier-link.js';
 
 /**
  * The options of a search of the page (stage 10, part 45): the meal of a class and above, the
@@ -120,11 +131,15 @@ export class SearchController {
     private readonly rechecks: OfferRecheck,
     private readonly store: SearchStore,
     private readonly hotels: HotelDetails,
+    // The agency's own photos of its hotels, first in the card (stage 10, part 61).
+    private readonly priority: PriorityHotels,
     private readonly links: HotelLinks,
     private readonly contents: OfferContents,
     private readonly panel: SearchPanel,
     private readonly progress: SearchProgress,
     private readonly finder: HotelFinder,
+    private readonly clientText: OfferClientText,
+    private readonly settings: SettingsService,
   ) {}
 
   /**
@@ -255,7 +270,8 @@ export class SearchController {
    * The description and the photos of the hotel of an offer (stage 5, part 6): from the table, or
    * the page of the hotel at Kompas queued for the worker (stage 6, part 5c), or asked of the
    * supplier when its descriptions are switched on, waiting 12 s at most. With the links of the
-   * hotel (stage 6, part 5c): the search of a missing one at Booking.com is queued.
+   * hotel (stage 6, part 5c): the search of a missing one at Booking.com is queued. The agency's
+   * own photos of the hotel first, then the supplier's (stage 10, part 61), then the links.
    */
   @Get('offers/:id/hotel')
   async offerHotel(
@@ -263,15 +279,16 @@ export class SearchController {
   ): Promise<OfferHotelResponse> {
     const offer = await this.store.findOffer(id);
     if (!offer) throw notFound('Offer not found', SearchErrorCode.offerNotFound);
-    const [info, links] = await Promise.all([
+    const [info, links, own] = await Promise.all([
       this.hotels.forOffer(
         { supplierId: offer.supplierId, hotelExternalId: offer.hotelExternalId },
         HOTEL_DETAILS_CARD_WAIT_MS,
         'queue',
       ),
       this.links.linksOf(offer),
+      this.priority.ownPhotos(offer, { channel: false, max: OFFER_HOTEL_PHOTOS_MAX }),
     ]);
-    return toOfferHotel(info, links);
+    return withOwnPhotos(toOfferHotel(info, links), own);
   }
 
   /**
@@ -309,6 +326,42 @@ export class SearchController {
         { errorCode: HotelErrorCode.badBookingUrl },
       );
     }
+  }
+
+  /**
+   * The text of variants for the customer (stage 10, part 58): the very list of the bot of them
+   * (OfferClientText), up to about 4 s while their flights and packages are read.
+   */
+  @Post('offers/client-text')
+  @HttpCode(HttpStatus.OK)
+  async offerClientText(
+    @Body(new ZodValidationPipe(OfferClientTextRequestSchema)) body: OfferClientTextRequest,
+  ): Promise<OfferClientTextResponse> {
+    let text: string | undefined;
+    try {
+      text = await this.clientText.text(body.offerIds.map((id) => id.toLowerCase()));
+    } catch (error) {
+      if (!(error instanceof OffersDifferError)) throw error;
+      throw new HttpException(error.message, HttpStatus.CONFLICT, {
+        errorCode: SearchErrorCode.offersDiffer,
+      });
+    }
+    if (text === undefined) throw notFound('Offer not found', SearchErrorCode.offerNotFound);
+    return { text };
+  }
+
+  /**
+   * The page of the supplier's own search with the variant filled in (stage 10, part 58): the
+   * address by `search.supplierSearchPages` and the ids kept with the offer; nothing is asked.
+   */
+  @Get('offers/:id/supplier-link')
+  async supplierLink(
+    @Param('id', new ZodValidationPipe(IdSchema)) id: string,
+  ): Promise<SupplierLinkResponse> {
+    const offer = await this.store.findOffer(id);
+    if (!offer) throw notFound('Offer not found', SearchErrorCode.offerNotFound);
+    const pages = await settingOf(this.settings, 'search.supplierSearchPages');
+    return supplierLinkOf(offer, parseSupplierPages(pages.pages).pages);
   }
 
   /** Asks the supplier for the offer's price again. */

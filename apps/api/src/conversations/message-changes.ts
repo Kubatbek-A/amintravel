@@ -4,6 +4,7 @@ import type pg from 'pg';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
 import {
+  type AccountId,
   attachments,
   type Channel,
   conversations,
@@ -19,6 +20,8 @@ import { withoutCustomerData } from './data-error.js';
 /** Names a stored message the way its channel does. */
 export interface MessageRef {
   channel: Channel;
+  /** The number of the agency (WhatsApp, stage 10, part 54): ids are unique within one; unset — 1. */
+  account?: AccountId;
   externalId: string;
 }
 
@@ -118,7 +121,13 @@ export class MessageChanges {
         editedAt: messages.editedAt,
       })
       .from(messages)
-      .where(and(eq(messages.channel, ref.channel), eq(messages.externalId, ref.externalId)))
+      .where(
+        and(
+          eq(messages.channel, ref.channel),
+          eq(messages.account, ref.account ?? 1),
+          eq(messages.externalId, ref.externalId),
+        ),
+      )
       .for('update');
     if (message === undefined) return 'missing';
     if (message.editedAt !== null && editedAt.getTime() <= message.editedAt.getTime()) {
@@ -154,6 +163,7 @@ export class MessageChanges {
           .where(
             and(
               eq(messages.channel, ref.channel),
+              eq(messages.account, ref.account ?? 1),
               eq(messages.externalId, ref.externalId),
               sql`${messages.deletedAt} is null`,
             ),
@@ -204,6 +214,7 @@ export class MessageChanges {
         .where(
           and(
             eq(messages.channel, ref.channel),
+            eq(messages.account, ref.account ?? 1),
             eq(messages.externalId, ref.externalId),
             eq(messages.direction, 'out'),
             allowed,
@@ -235,6 +246,7 @@ export class MessageChanges {
         .where(
           and(
             eq(messages.channel, ref.channel),
+            eq(messages.account, ref.account ?? 1),
             eq(messages.externalId, ref.externalId),
             sql`(${messages.reactedAt} is null or ${messages.reactedAt} < ${reactedAt} or (${messages.reactedAt} = ${reactedAt} and ${messages.reaction} is distinct from ${emoji}))`,
           ),
@@ -261,7 +273,13 @@ export class MessageChanges {
           eq(customerIdentities.channel, messages.channel),
         ),
       )
-      .where(and(eq(messages.channel, ref.channel), eq(messages.externalId, ref.externalId)));
+      .where(
+        and(
+          eq(messages.channel, ref.channel),
+          eq(messages.account, ref.account ?? 1),
+          eq(messages.externalId, ref.externalId),
+        ),
+      );
     if (rows.length === 0) return (await this.#exists(ref, executor)) ? 'refused' : 'missing';
     const identities: ContactIdentity[] = rows;
     // Through the caller's transaction, when it has one: not a second connection of the pool.
@@ -272,7 +290,13 @@ export class MessageChanges {
     const [row] = await executor
       .select({ id: messages.id })
       .from(messages)
-      .where(and(eq(messages.channel, ref.channel), eq(messages.externalId, ref.externalId)));
+      .where(
+        and(
+          eq(messages.channel, ref.channel),
+          eq(messages.account, ref.account ?? 1),
+          eq(messages.externalId, ref.externalId),
+        ),
+      );
     return row !== undefined;
   }
 }

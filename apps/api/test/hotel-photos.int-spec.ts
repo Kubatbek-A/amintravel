@@ -170,17 +170,19 @@ describe('the photos of a hotel to the customer', () => {
     ]);
   });
 
-  it('queues the list of the offers right after the reply, before the photos, as a text of the AI with its own job (stage 6, part 5g)', async () => {
+  it('queues the list of the offers first, the reply after it, then the photos, each a message with its own job (stage 6, part 5g; stage 10, part 55)', async () => {
     const phone = numberOf();
     const conversationId = await conversationWith(phone);
     const typingSince = new Date(Date.now() - 30_000);
+    const LIST = '№1 Sunny Bay Resort 4*\n№2 Blue Sea Hotel 3*';
+    const REPLY = 'Подобрала 2 варианта — подборка выше. Какой ближе?';
 
     const outcome = await outgoing([phone]).queueReply(
       {
         conversationId,
         author: 'ai',
-        text: 'Подобрала 2 варианта — список ниже.',
-        list: { kind: 'hotels', text: '№1 Sunny Bay Resort 4*\n№2 Blue Sea Hotel 3*', count: 2 },
+        text: REPLY,
+        list: { kind: 'hotels', text: LIST, count: 2 },
         photos: { caption: 'Sunny Bay Resort 4*', urls: [PHOTO_1] },
       },
       { typingSince },
@@ -189,61 +191,68 @@ describe('the photos of a hotel to the customer', () => {
     expect(outcome.outcome).toBe('queued');
     const rows = await rowsOf(conversationId);
     expect(rows.slice(1).map((row) => [row.type, row.text, row.status, row.author])).toEqual([
-      ['text', 'Подобрала 2 варианта — список ниже.', 'queued', 'ai'],
-      ['text', '№1 Sunny Bay Resort 4*\n№2 Blue Sea Hotel 3*', 'queued', 'ai'],
+      ['text', LIST, 'queued', 'ai'],
+      ['text', REPLY, 'queued', 'ai'],
       ['image', 'Sunny Bay Resort 4*', 'queued', 'ai'],
     ]);
-    const jobs = await db.execute<{ id: string; since: string | null }>(
-      sql`SELECT data ->> 'messageId' AS id, data ->> 'typingSince' AS since FROM pgboss.job WHERE name = 'message.send' AND data ->> 'messageId' IN ${rows.slice(1).map((row) => row.id)}`,
+    // The reply is the one the run points to; the list and the photo are of it (part_of).
+    expect(outcome.outcome === 'queued' && outcome.messageId).toBe(rows[2]!.id);
+    const parts = await db
+      .select({ id: messages.id, partOf: messages.partOf })
+      .from(messages)
+      .where(inArray(messages.id, [rows[1]!.id, rows[3]!.id]));
+    expect(parts.map((row) => row.partOf)).toEqual([rows[2]!.id, rows[2]!.id]);
+    const jobs = await db.execute<{ id: string; since: string | null; part: string | null }>(
+      sql`SELECT data ->> 'messageId' AS id, data ->> 'typingSince' AS since, data ->> 'listPart' AS part FROM pgboss.job WHERE name = 'message.send' AND data ->> 'messageId' IN ${rows.slice(1).map((row) => row.id)}`,
     );
-    const since = new Map(jobs.rows.map((job) => [job.id, job.since]));
-    expect(since.size).toBe(3);
-    // The list goes right after the reply: the customer saw "typing…" all the turn long.
-    expect(since.get(rows[2]!.id)).toBe(typingSince.toISOString());
+    const job = new Map(jobs.rows.map((one) => [one.id, [one.since, one.part]]));
+    expect(job.size).toBe(3);
+    // The list first: the customer saw "typing…" all the turn long; the reply after it with the
+    // short pause of a list and no typing.
+    expect(job.get(rows[1]!.id)).toEqual([typingSince.toISOString(), null]);
+    expect(job.get(rows[2]!.id)).toEqual([null, 'true']);
 
     await sender([phone]).send(rows[1]!.id, true);
     await sender([phone]).send(rows[2]!.id, true);
     await sender([phone]).send(rows[3]!.id, true);
     expect(channel.sent.map((message) => message.text)).toEqual([
-      'Подобрала 2 варианта — список ниже.',
-      '№1 Sunny Bay Resort 4*\n№2 Blue Sea Hotel 3*',
+      LIST,
+      REPLY,
       'Sunny Bay Resort 4*',
     ]);
   });
 
-  it('queues each part of a list of its own, in order: the pace keeps the pause between them (stage 9, part 3)', async () => {
+  it('queues each part of a list of its own, in order, and the reply after the last (stage 9, part 3; stage 10, part 55)', async () => {
     const phone = numberOf();
     const conversationId = await conversationWith(phone);
     const parts = [
       'Хайнань из Бишкека\n\n№1 Sunny Bay Resort 4★',
       '№2 Blue Sea Hotel 3★\n\nВ стоимость входит: …',
     ];
+    const REPLY = 'Подобрала 2 варианта. Какой ближе?';
 
     const outcome = await outgoing([phone]).queueReply({
       conversationId,
       author: 'ai',
-      text: 'Подобрала 2 варианта — список ниже.',
+      text: REPLY,
       list: { kind: 'hotels', text: parts.join('\n\n'), parts, count: 2 },
     });
 
     expect(outcome.outcome).toBe('queued');
     const rows = await rowsOf(conversationId);
     expect(rows.slice(1).map((row) => [row.text, row.status, row.author])).toEqual([
-      ['Подобрала 2 варианта — список ниже.', 'queued', 'ai'],
       [parts[0], 'queued', 'ai'],
       [parts[1], 'queued', 'ai'],
+      [REPLY, 'queued', 'ai'],
     ]);
-    const jobs = await db.execute<{ n: string }>(
-      sql`SELECT count(*) AS n FROM pgboss.job WHERE name = 'message.send' AND data ->> 'messageId' IN ${rows.slice(1).map((row) => row.id)}`,
-    );
-    expect(jobs.rows[0]!.n).toBe('3');
-    // The parts after the first go after the short pause of a list (stage 10, part 32b).
+    // The parts after the first and the reply go after the short pause of a list (stage 10, part 32b).
     const marks = await db.execute<{ id: string; part: string | null }>(
-      sql`SELECT data ->> 'messageId' AS id, data ->> 'listPart' AS part FROM pgboss.job WHERE name = 'message.send' AND data ->> 'messageId' IN ${rows.slice(2).map((row) => row.id)}`,
+      sql`SELECT data ->> 'messageId' AS id, data ->> 'listPart' AS part FROM pgboss.job WHERE name = 'message.send' AND data ->> 'messageId' IN ${rows.slice(1).map((row) => row.id)}`,
     );
     expect(new Map(marks.rows.map((row) => [row.id, row.part]))).toEqual(
       new Map([
-        [rows[2]!.id, null],
+        [rows[1]!.id, null],
+        [rows[2]!.id, 'true'],
         [rows[3]!.id, 'true'],
       ]),
     );

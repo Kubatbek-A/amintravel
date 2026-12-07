@@ -28,7 +28,7 @@ describe('SettingsStore', () => {
     const [manager] = await db
       .insert(managers)
       .values({
-        email: `settings-store-${runId}-${(counter += 1)}@example.com`,
+        username: `settings-${runId}-${(counter += 1)}`,
         name: `Админ ${counter}`,
         passwordHash: 'not-a-hash',
         role: 'admin',

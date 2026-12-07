@@ -20,6 +20,21 @@ const RED: ReadonlySet<SystemAlert['kind']> = new Set([
   'public_down',
 ]);
 
+/** The mark of a finding of the second number of WhatsApp in a code (stage 10, part 54). */
+const SECOND_NUMBER = 'n2:';
+
+/**
+ * Whether the alert is the second number's, and its code as said: without the mark, none when it
+ * is only the kind repeated.
+ */
+function numberOf(alert: SystemAlert): { second: boolean; code: string | null } {
+  if (alert.code === null || !alert.code.startsWith(SECOND_NUMBER)) {
+    return { second: false, code: alert.code };
+  }
+  const code = alert.code.slice(SECOND_NUMBER.length);
+  return { second: true, code: code === alert.kind ? null : code };
+}
+
 /** The texts of the alerts of the platform, added to the panel's i18next when first shown. */
 function useSystemAlertsTranslation() {
   const { i18n } = useTranslation();
@@ -34,20 +49,24 @@ export default function SystemAlertList({ alerts }: { alerts: readonly SystemAle
   const { t } = useSystemAlertsTranslation();
   return (
     <>
-      {alerts.map((alert) => (
-        <AlertRow
-          key={alert.kind}
-          color={RED.has(alert.kind) ? 'red' : 'orange'}
-          title={t(`titles.${alert.kind}`)}
-          since={
-            alert.code === null
-              ? t('since', { date: formatDateTime(alert.since) })
-              : t('sinceWithCode', { date: formatDateTime(alert.since), code: alert.code })
-          }
-        >
-          {t(`actions.${alert.kind}`, { value: alert.value ?? 0 })}
-        </AlertRow>
-      ))}
+      {alerts.map((alert) => {
+        const { second, code } = numberOf(alert);
+        const title = t(`titles.${alert.kind}`);
+        return (
+          <AlertRow
+            key={alert.kind}
+            color={RED.has(alert.kind) ? 'red' : 'orange'}
+            title={second ? t('secondNumber', { title }) : title}
+            since={
+              code === null
+                ? t('since', { date: formatDateTime(alert.since) })
+                : t('sinceWithCode', { date: formatDateTime(alert.since), code })
+            }
+          >
+            {t(`actions.${alert.kind}`, { value: alert.value ?? 0 })}
+          </AlertRow>
+        );
+      })}
     </>
   );
 }

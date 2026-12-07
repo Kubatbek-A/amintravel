@@ -81,7 +81,7 @@ describe('putting replies in the queue', () => {
     const [manager] = await db
       .insert(managers)
       .values({
-        email: `outgoing-${randomUUID()}@example.test`,
+        username: `outgoing-${randomUUID().slice(0, 13)}`,
         name: 'Менеджер',
         passwordHash: 'scrypt$placeholder',
         role: 'manager',

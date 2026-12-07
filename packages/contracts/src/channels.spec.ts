@@ -5,15 +5,35 @@ describe('the «Каналы» contracts', () => {
   it('takes the state of the session, and nothing of the account', () => {
     expect(
       WhatsAppChannelSchema.parse({
+        // The number of stage 10, part 54.
+        account: 1,
+        name: 'Основной',
+        aiEnabled: true,
+        available: true,
         configured: true,
         session: 'WORKING',
         connectedAt: '2026-10-10T08:00:00.000Z',
         me: { id: '996700000000@c.us' },
       }),
-    ).toEqual({ configured: true, session: 'WORKING', connectedAt: '2026-10-10T08:00:00.000Z' });
+    ).toEqual({
+      account: 1,
+      name: 'Основной',
+      aiEnabled: true,
+      available: true,
+      configured: true,
+      session: 'WORKING',
+      connectedAt: '2026-10-10T08:00:00.000Z',
+    });
     expect(
-      WhatsAppChannelSchema.safeParse({ configured: true, session: 'SLEEPING', connectedAt: null })
-        .success,
+      WhatsAppChannelSchema.safeParse({
+        account: 1,
+        name: 'Основной',
+        aiEnabled: true,
+        available: true,
+        configured: true,
+        session: 'SLEEPING',
+        connectedAt: null,
+      }).success,
     ).toBe(false);
   });
 

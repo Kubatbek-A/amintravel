@@ -32,7 +32,8 @@ const OTHER = '996555000222';
 const DISABLED = 'ai_disabled';
 const NOT_LISTED = 'ai_not_listed';
 
-type ChatValues = Partial<typeof conversations.$inferInsert>;
+/** `assignedManagerId` — the holder of the customer (stage 10, part 57). */
+type ChatValues = Partial<typeof conversations.$inferInsert> & { assignedManagerId?: string };
 type Identity = { channel: Channel; kind: IdentityKind; externalId: string };
 
 const wa = (kind: IdentityKind, externalId: string): Identity => ({
@@ -180,8 +181,11 @@ describe('GET /today: a customer nobody answers', () => {
     await world.db.update(conversations).set(values).where(eq(conversations.id, id));
   };
   /** A conversation of the AI in which the customer spoke last, nothing else about it. */
-  const unanswered = async (values: ChatValues = {}) => {
+  const unanswered = async ({ assignedManagerId, ...values }: ChatValues = {}) => {
     const conversation = await world.fixtures.conversation({ name: 'Айгуль' });
+    if (assignedManagerId !== undefined) {
+      await world.holder(conversation.customerId, assignedManagerId);
+    }
     await update(conversation.id, {
       lastCustomerMessageAt: ago(HOUR),
       lastMessageAt: ago(HOUR),
@@ -494,7 +498,8 @@ describe('GET /today: a customer nobody answers', () => {
       const conversation = await unanswered();
       await world.call('POST', `/conversations/${conversation.id}/takeover`);
 
-      await managerSaid(conversation.id, ago(MINUTE));
+      // After the takeover (stage 10, part 57: a message of before it is no answer to the handover).
+      await managerSaid(conversation.id, new Date());
 
       await expect(read()).resolves.toMatchObject({ total: 0 });
     });
@@ -553,7 +558,7 @@ describe('GET /today: a customer nobody answers', () => {
       });
     });
 
-    it('is held by the holder of the conversation', async () => {
+    it('is held by the holder of the customer', async () => {
       await unanswered({ assignedManagerId: world.manager.manager.id });
 
       await expect(read('', world.admin)).resolves.toMatchObject({ total: 0 });

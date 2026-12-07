@@ -76,12 +76,16 @@ describe('the conversations of the admin panel', () => {
   /** A customer with a number and a conversation, its latest message `minutes` after FUTURE. */
   const conversation = async (
     minutes: number,
-    values: Partial<typeof conversations.$inferInsert> = {},
+    // `assignedManagerId` — the holder of the customer (stage 10, part 57).
+    {
+      assignedManagerId,
+      ...values
+    }: Partial<typeof conversations.$inferInsert> & { assignedManagerId?: string } = {},
     phone = numberOf(),
   ) => {
     const [customer] = await db
       .insert(customers)
-      .values({ phone, name: `Клиент ${minutes}` })
+      .values({ phone, name: `Клиент ${minutes}`, managerId: assignedManagerId ?? null })
       .returning();
     created.push(customer!.id);
     await db
@@ -201,6 +205,8 @@ describe('the conversations of the admin panel', () => {
       aiAnswersOnReturn: false,
       id: listed.id,
       channel: 'whatsapp',
+      whatsappNumber: { id: 1, name: 'Основной' },
+      otherNumber: null,
       customer: {
         id: listed.customerId,
         name: 'Клиент 1',
@@ -244,12 +250,15 @@ describe('the conversations of the admin panel', () => {
       attentionAt: new Date(),
     });
     const closed = await conversation(4, { status: 'closed' });
-    const ours = new Set([mine.id, theirs.id, waiting.id, closed.id]);
+    // Handed to the managers, the customer nobody's (stage 10, part 57): «Без ответственного».
+    const unheld = await conversation(0, { mode: 'human' });
+    const ours = new Set([mine.id, theirs.id, waiting.id, closed.id, unheld.id]);
     const idsOf = async (query: string, as?: SignedInManager) =>
       (await list(query, as)).conversations.map((entry) => entry.id).filter((id) => ours.has(id));
 
-    expect(await idsOf('?filter=open')).toEqual([waiting.id, theirs.id, mine.id]);
+    expect(await idsOf('?filter=open')).toEqual([waiting.id, theirs.id, mine.id, unheld.id]);
     expect(await idsOf('?filter=mine')).toEqual([mine.id]);
+    expect(await idsOf('?filter=unheld')).toEqual([unheld.id]);
     expect(await idsOf('?filter=mine', other)).toEqual([theirs.id]);
     expect(await idsOf('?filter=attention')).toEqual([waiting.id]);
     expect(await idsOf('?filter=closed')).toEqual([closed.id]);
@@ -504,6 +513,25 @@ describe('the conversations of the admin panel', () => {
     ).toMatchObject({ mode: 'human', assignedManager: { id: manager.manager.id } });
   });
 
+  it('sends a reply to a customer another manager holds, and leaves the customer theirs (task 10, item 7)', async () => {
+    const { id, phone, customerId } = await conversation(1, {
+      assignedManagerId: other.manager.id,
+    });
+    await message(id, 1);
+    await listNumbers([phone]);
+
+    const res = await call('POST', `/conversations/${id}/messages`, {
+      body: { text: 'Добрый день!' },
+    });
+
+    expect(res.statusCode).toBe(201);
+    const [customer] = await db.select().from(customers).where(eq(customers.id, customerId));
+    expect(customer!.managerId).toBe(other.manager.id);
+    expect(
+      ConversationSummarySchema.parse((await call('GET', `/conversations/${id}`)).json()),
+    ).toMatchObject({ mode: 'human', assignedManager: { id: other.manager.id } });
+  });
+
   it('refuses a reply to a contact not on the list, an empty or too long one, and one while WhatsApp is not configured', async () => {
     const { id, phone } = await conversation(1);
 
@@ -592,7 +620,11 @@ describe('the conversations of the admin panel', () => {
       attention: null,
     });
     expect(await act('read')).toMatchObject({ unreadCount: 0 });
-    expect(await act('return-to-ai')).toMatchObject({ mode: 'ai', assignedManager: null });
+    // Who answers and who holds the customer are apart (stage 10, part 57; task 10, item 6).
+    expect(await act('return-to-ai')).toMatchObject({
+      mode: 'ai',
+      assignedManager: { id: manager.manager.id },
+    });
     expect(await act('close')).toMatchObject({ status: 'closed' });
     expect((await call('POST', `/conversations/${randomUUID()}/takeover`)).statusCode).toBe(404);
   });

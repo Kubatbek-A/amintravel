@@ -242,3 +242,44 @@ export const PanelHotelListResponseSchema = z.object({
   truncated: z.boolean(),
 });
 export type PanelHotelListResponse = z.infer<typeof PanelHotelListResponseSchema>;
+
+/*
+ * The text of variants for the customer and the page of the supplier's own search (stage 10, part
+ * 58 — the owner, 2026-12-07: «кнопка скопировать шаблон… в таком же стиле», «перейти к
+ * поставщику… страницу поиска с уже нашими данными всеми»).
+ */
+
+/** The variants of one text at most (the task of 2026-12-07, point 21: «не больше 5 вариантов»). */
+export const OFFER_TEXT_MAX = 5;
+
+/** Body of `POST /api/offers/client-text`: the variants, in any order (the text orders them by price). */
+export const OfferClientTextRequestSchema = z.object({
+  offerIds: boundedList(z.uuid(), OFFER_TEXT_MAX).pipe(z.array(z.uuid()).min(1)),
+});
+export type OfferClientTextRequest = z.infer<typeof OfferClientTextRequestSchema>;
+
+/**
+ * Response of `POST /api/offers/client-text`: the text the bot would send of these variants (the
+ * same code, `offerListText`) — one variant without its number «№1».
+ */
+export const OfferClientTextResponseSchema = z.object({ text: z.string() });
+export type OfferClientTextResponse = z.infer<typeof OfferClientTextResponseSchema>;
+
+/**
+ * Why the page of the supplier's search cannot be opened: `supplier` — no page of this supplier is
+ * known (`search.supplierSearchPages`); `ids` — the offer keeps no ids of the supplier's search.
+ */
+export const SUPPLIER_LINK_MISSING = ['supplier', 'ids'] as const;
+export type SupplierLinkMissing = (typeof SUPPLIER_LINK_MISSING)[number];
+
+/**
+ * Response of `GET /api/offers/:id/supplier-link`: the page of the supplier's search of the agency's
+ * account with the variant filled in (`DOLOAD=1`), or why there is none; `choose` — what the page
+ * does not take in its address and the manager picks there: the room and the meal.
+ */
+export const SupplierLinkResponseSchema = z.object({
+  url: z.url({ protocol: /^https$/ }).nullable(),
+  missing: z.enum(SUPPLIER_LINK_MISSING).nullable(),
+  choose: z.object({ room: z.string(), meal: z.string() }),
+});
+export type SupplierLinkResponse = z.infer<typeof SupplierLinkResponseSchema>;

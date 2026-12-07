@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, eq, gt, inArray, isNull, like, max, or, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { workTimeBetween } from '../../ai/work-hours.js';
@@ -6,10 +6,12 @@ import { ContactPolicy, ruleHasChats } from '../../conversations/contact-policy.
 import type { Db } from '../../db/client.js';
 import { InjectDb } from '../../db/database.module.js';
 import {
+  type AccountId,
   type ChannelRestriction,
   type ChannelSessionState,
   type ChannelWatchRow,
   channelEvents,
+  FIRST_ACCOUNT,
   messages,
   type RestartReason,
 } from '../../db/schema.js';
@@ -19,8 +21,10 @@ import { SettingsService } from '../../settings/settings.service.js';
 import { ChannelWatch, RESTART_ROW_MS, isRestricted } from '../channel-watch.js';
 import { CHANNEL_NOT_TAKEN, UNKNOWN_OUTCOME } from '../message-sender.js';
 import { WAHA_NO_ANSWER, WAHA_NOT_TAKEN } from './waha-gateway.js';
-import type { WahaClient } from './waha-client.js';
+import { sessionClient, type WahaClient } from './waha-client.js';
+import { accountField } from './waha-names.js';
 import { WAHA_CLIENT } from './waha.providers.js';
+import { WhatsAppAccounts } from './whatsapp-accounts.js';
 import { WhatsAppContacts } from './whatsapp-contacts.js';
 
 /** The longest one run asks WAHA for: within the worker's 20 s to stop. */
@@ -77,6 +81,11 @@ interface Limits {
  *
  * WAHA that does not answer is a state (`unavailable`), not a failure of the job. The log names
  * states, reasons and counts only.
+ *
+ * Each number of the agency is watched on its own (stage 10, part 54): the first always, the second
+ * once the administrator pressed «Подключить» for it (WhatsAppAccounts.watched) — its own row of
+ * `channel_watch`, its own restarts, held messages, failures and silence. A failure of one number's
+ * run does not stop the other's.
  */
 @Injectable()
 export class WhatsAppWatchdog {
@@ -90,6 +99,8 @@ export class WhatsAppWatchdog {
     private readonly settings: SettingsService,
     private readonly queue: QueueService,
     @InjectPinoLogger(WhatsAppWatchdog.name) private readonly logger: PinoLogger,
+    /** The numbers watched; none (the tests of stage 3) — the first alone. */
+    @Optional() private readonly accounts?: WhatsAppAccounts,
   ) {
     this.#policy = new ContactPolicy(settings);
   }
@@ -97,9 +108,26 @@ export class WhatsAppWatchdog {
   async run(now = new Date()): Promise<void> {
     // Nothing to watch while WAHA is not configured: no session, no alert.
     if (this.client === null) return;
-    const client = this.client;
     const signal = AbortSignal.timeout(WATCHDOG_TIMEOUT_MS);
-    const before = await this.watch.read('whatsapp');
+    let failed: Error | undefined;
+    for (const account of (await this.accounts?.watched()) ?? [FIRST_ACCOUNT]) {
+      try {
+        await this.#runOne(sessionClient(this.client, account), account, now, signal);
+      } catch (error) {
+        // The other number is still watched; the job fails after, so the error is seen.
+        failed ??= error instanceof Error ? error : new Error(String(error));
+      }
+    }
+    if (failed !== undefined) throw failed;
+  }
+
+  async #runOne(
+    client: WahaClient,
+    account: AccountId,
+    now: Date,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const before = await this.watch.read('whatsapp', account);
     let session: ChannelSessionState;
     try {
       session = (await client.session(signal))?.status ?? 'none';
@@ -126,19 +154,27 @@ export class WhatsAppWatchdog {
     if (limits.until !== null && limits.until.getTime() <= now.getTime()) {
       limits = { restriction: null, until: null };
     }
-    if (UNPAIRED.includes(session) && (await this.contacts.connectedAt()) !== undefined) {
-      await this.contacts.forgetBefore(now);
-      this.logger.warn({ session }, 'whatsapp number unlinked: what was known of it is forgotten');
+    if (UNPAIRED.includes(session) && (await this.contacts.connectedAt(account)) !== undefined) {
+      await this.contacts.forgetBefore(now, account);
+      this.logger.warn(
+        { ...accountField(account), session },
+        'whatsapp number unlinked: what was known of it is forgotten',
+      );
     }
     let restart =
-      limits.restriction === null ? await this.#restartReason(session, before, now) : undefined;
+      limits.restriction === null
+        ? await this.#restartReason(account, session, before, now)
+        : undefined;
     if (restart !== undefined) {
       try {
         await client.sessionAction('restart', signal);
-        this.logger.warn({ session, reason: restart }, 'whatsapp session restarted');
+        this.logger.warn(
+          { ...accountField(account), session, reason: restart },
+          'whatsapp session restarted',
+        );
       } catch {
         this.logger.warn(
-          { session, reason: restart },
+          { ...accountField(account), session, reason: restart },
           'whatsapp session not restarted: WAHA refused',
         );
         restart = undefined;
@@ -151,18 +187,28 @@ export class WhatsAppWatchdog {
         restriction: limits.restriction,
         restrictedUntil: limits.until,
         ...(restart ? { restart } : {}),
-        ...(session === 'WORKING' && restart === undefined && (await this.#recovered(before))
+        ...(session === 'WORKING' &&
+        restart === undefined &&
+        (await this.#recovered(account, before))
           ? { recovered: true }
           : {}),
       },
       now,
+      account,
     );
     if (before?.session !== session) {
-      this.logger.info({ from: before?.session ?? null, to: session }, 'whatsapp session changed');
+      this.logger.info(
+        { ...accountField(account), from: before?.session ?? null, to: session },
+        'whatsapp session changed',
+      );
     }
     if (before?.restriction !== limits.restriction) {
       this.logger.warn(
-        { restriction: limits.restriction, until: limits.until?.toISOString() ?? null },
+        {
+          ...accountField(account),
+          restriction: limits.restriction,
+          until: limits.until?.toISOString() ?? null,
+        },
         'whatsapp restriction changed',
       );
     }
@@ -171,8 +217,10 @@ export class WhatsAppWatchdog {
       'whatsapp',
       isRestricted(written, now),
       await this.settings.get('whatsapp.maxReplyAgeMinutes'),
+      account,
     );
-    if (released > 0) this.logger.info({ released }, 'held messages given back');
+    if (released > 0)
+      this.logger.info({ ...accountField(account), released }, 'held messages given back');
     if (await this.#reconcileDue(before, now)) {
       await this.queue.enqueue(channelReconcileQueue, {}, { singletonKey: CHANNEL_JOB_KEY });
     }
@@ -192,6 +240,7 @@ export class WhatsAppWatchdog {
   }
 
   async #restartReason(
+    account: AccountId,
     session: ChannelSessionState,
     before: ChannelWatchRow | undefined,
     now: Date,
@@ -213,7 +262,7 @@ export class WhatsAppWatchdog {
     if (restartedAt !== null && now.getTime() - restartedAt.getTime() < RESTART_INTERVAL_MS) {
       return undefined;
     }
-    const connectedAt = await this.contacts.connectedAt();
+    const connectedAt = await this.contacts.connectedAt(account);
     // A session that never worked with a number (a QR code not scanned in time) is the
     // administrator's to start again from «Каналы».
     if (connectedAt === undefined) return undefined;
@@ -230,11 +279,11 @@ export class WhatsAppWatchdog {
       Math.max(now.getTime() - SEND_FAILURES_WINDOW_MS, restartedAt?.getTime() ?? 0),
     );
     const threshold = await this.settings.get('watchdog.sendFailuresBeforeRestart');
-    if ((await this.#sendFailures(since)) >= threshold) return 'send_failures';
+    if ((await this.#sendFailures(account, since)) >= threshold) return 'send_failures';
     const silence = await this.settings.get('watchdog.silenceMinutes');
     if (silence > 0) {
       const last = Math.max(
-        (await this.#lastEventAt())?.getTime() ?? 0,
+        (await this.#lastEventAt(account))?.getTime() ?? 0,
         connectedAt.getTime(),
         restartedAt?.getTime() ?? 0,
       );
@@ -255,8 +304,12 @@ export class WhatsAppWatchdog {
    * did not take, or did not answer. A lasting refusal of one chat (4xx) or a contact taken off the
    * allow-list is no failure of the channel.
    */
-  async #sendFailures(since: Date): Promise<number> {
-    const outgoing = and(eq(messages.direction, 'out'), eq(messages.channel, 'whatsapp'));
+  async #sendFailures(account: AccountId, since: Date): Promise<number> {
+    const outgoing = and(
+      eq(messages.direction, 'out'),
+      eq(messages.channel, 'whatsapp'),
+      eq(messages.account, account),
+    );
     const [taken] = await this.db
       .select({ at: max(messages.occurredAt) })
       .from(messages)
@@ -287,7 +340,7 @@ export class WhatsAppWatchdog {
    * A session restarted for send failures or silence has done what the restart was for since:
    * the channel took a message (send failures), or an event of a listed chat came (silence).
    */
-  async #recovered(before: ChannelWatchRow | undefined): Promise<boolean> {
+  async #recovered(account: AccountId, before: ChannelWatchRow | undefined): Promise<boolean> {
     const at = before?.restartedAt;
     if (before === undefined || at == null) return false;
     if (before.restartReason === 'send_failures') {
@@ -298,6 +351,7 @@ export class WhatsAppWatchdog {
           and(
             eq(messages.direction, 'out'),
             eq(messages.channel, 'whatsapp'),
+            eq(messages.account, account),
             inArray(messages.status, ['sent', 'delivered', 'read']),
             gt(messages.occurredAt, at),
           ),
@@ -305,18 +359,18 @@ export class WhatsAppWatchdog {
       return (row?.count ?? 0) > 0;
     }
     if (before.restartReason === 'silence') {
-      const last = await this.#lastEventAt();
+      const last = await this.#lastEventAt(account);
       return last !== undefined && last.getTime() > at.getTime();
     }
     return false;
   }
 
   /** When the latest event of a listed chat came in. */
-  async #lastEventAt(): Promise<Date | undefined> {
+  async #lastEventAt(account: AccountId): Promise<Date | undefined> {
     const [row] = await this.db
       .select({ at: max(channelEvents.receivedAt) })
       .from(channelEvents)
-      .where(eq(channelEvents.channel, 'whatsapp'));
+      .where(and(eq(channelEvents.channel, 'whatsapp'), eq(channelEvents.account, account)));
     return row?.at ?? undefined;
   }
 

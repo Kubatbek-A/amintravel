@@ -212,9 +212,22 @@ describe('the «AI» section', () => {
         ],
       },
     });
+    // The photos of the hotels shown in 30 days (stage 10, part 61).
+    api.on('GET', '/hotel-photos/coverage', {
+      status: 200,
+      body: { days: 30, shown: 120, own: 4, operator: 70, bookingOnly: 30, none: 16 },
+    });
     renderApp('/ai/usage');
 
     expect(await screen.findByText('Потрачено $0,1234 из $5')).toBeInTheDocument();
+    expect(
+      await screen.findByText('С фото 74 из 120 отелей, показанных клиентам за 30 дней'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Свои фото турфирмы — 4, фото туроператора — 70; без фото, только ссылка на Booking — 30, без фото и ссылки — 16.',
+      ),
+    ).toBeInTheDocument();
     const days = await screen.findByRole('table', { name: 'Расход по дням' });
     const row = within(days).getByRole('row', { name: /gpt-6-luna/ });
     expect(within(row).getByText('72 000')).toBeInTheDocument();

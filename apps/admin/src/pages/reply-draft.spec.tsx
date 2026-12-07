@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
+  AT,
   conversation,
   ID,
   message,
@@ -9,27 +10,45 @@ import {
   STAFF,
   withConversation,
 } from '../test/conversations.js';
-import { DEAL, dealCard, renderAt, withDrawer } from '../test/deals.js';
+import { cardRoute, withCard } from '../test/crm.js';
+import { customerCard, customerDeal } from '../test/customers.js';
+import { renderAt } from '../test/deals.js';
 import { renderApp } from '../test/render-app.js';
-import { dealCardKey } from '../deals/deals-keys.js';
+import { customerCardKey } from '../deals/deals-keys.js';
 
-const twoChannels = dealCard({
+/** The conversations of a customer: task 11 reads them from the card of the customer. */
+const twoChannels = customerCard({
+  deals: [customerDeal()],
   conversations: [
-    { id: ID, channel: 'whatsapp', status: 'open' },
-    { id: OTHER, channel: 'instagram', status: 'open' },
+    {
+      id: ID,
+      channel: 'whatsapp',
+      status: 'open',
+      mode: 'ai',
+      lastMessageAt: AT,
+      whatsappNumber: { id: 1, name: 'Основной' },
+    },
+    {
+      id: OTHER,
+      channel: 'instagram',
+      status: 'open',
+      mode: 'ai',
+      lastMessageAt: AT,
+      whatsappNumber: null,
+    },
   ],
 });
 
-const panelOf = () => screen.findByRole('dialog', { name: 'Сделка' });
+const panelOf = () => screen.findByRole('dialog', { name: 'Клиент' });
 const fieldIn = (panel: HTMLElement) =>
   within(panel).findByRole('textbox', { name: 'Ответ клиенту' });
 
 /** The draft of a reply belongs to its conversation (stage 8, part 9; a carry-over of part 6). */
 describe('the draft of a reply', () => {
-  beforeAll(() => import('./deals-page.js'));
+  beforeAll(() => import('./crm-page.js'));
 
   function withTwo(api: ReturnType<typeof signedIn>) {
-    withDrawer(api, twoChannels);
+    withCard(api, { card: twoChannels });
     withConversation(api, conversation({ id: OTHER, channel: 'instagram' }), [
       message({ text: 'Из Instagram' }),
     ]);
@@ -38,7 +57,7 @@ describe('the draft of a reply', () => {
   it('stays when the tab of the channel changes and comes back', async () => {
     const api = signedIn(STAFF);
     withTwo(api);
-    const { user } = renderAt(`/deals?deal=${DEAL}`);
+    const { user } = renderAt(cardRoute());
     const panel = await panelOf();
 
     await user.type(await fieldIn(panel), 'Почти готово');
@@ -46,37 +65,37 @@ describe('the draft of a reply', () => {
     expect(await within(panel).findByText('Из Instagram')).toBeInTheDocument();
     expect(await fieldIn(panel)).toHaveValue('');
 
-    await user.click(within(panel).getByRole('tab', { name: 'WhatsApp' }));
+    await user.click(within(panel).getByRole('tab', { name: 'WhatsApp · № Основной' }));
 
     await waitFor(async () => expect(await fieldIn(panel)).toHaveValue('Почти готово'));
   });
 
   it('stays when a second conversation appears', async () => {
     const api = signedIn(STAFF);
-    withDrawer(api, dealCard());
+    withCard(api);
     withConversation(api, conversation({ id: OTHER, channel: 'instagram' }), [
       message({ text: 'Из Instagram' }),
     ]);
-    const { user, queryClient } = renderApp(`/deals?deal=${DEAL}`);
+    const { user, queryClient } = renderApp(cardRoute());
     const panel = await panelOf();
     await user.type(await fieldIn(panel), 'Черновик');
 
-    // What a merge does: the card now has two conversations, and the tree goes another way.
-    api.on('GET', `/deals/${DEAL}`, { status: 200, body: twoChannels });
-    await queryClient.invalidateQueries({ queryKey: dealCardKey(DEAL) });
-    await within(panel).findByRole('tab', { name: 'WhatsApp' });
+    // What a merge does: the card of the customer now has two conversations, and the tree goes another way.
+    api.on('GET', `/customers/${twoChannels.customer.id}`, { status: 200, body: twoChannels });
+    await queryClient.invalidateQueries({ queryKey: customerCardKey(twoChannels.customer.id) });
+    await within(panel).findByRole('tab', { name: 'WhatsApp · № Основной' });
 
     expect(await fieldIn(panel)).toHaveValue('Черновик');
   });
 
   it('is empty after the reply goes', async () => {
     const api = signedIn(STAFF);
-    withDrawer(api, dealCard());
+    withCard(api);
     api.on('POST', `/conversations/${ID}/messages`, {
       status: 201,
       body: { messageId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e09' },
     });
-    const { user } = renderAt(`/deals?deal=${DEAL}`);
+    const { user } = renderAt(cardRoute());
     const panel = await panelOf();
 
     await user.type(await fieldIn(panel), 'Готово');

@@ -68,7 +68,7 @@ describe('settings read inside a transaction', () => {
     const [manager] = await db
       .insert(managers)
       .values({
-        email: `settings-tx-${randomUUID()}@example.test`,
+        username: `settings-tx-${randomUUID().slice(0, 13)}`,
         name: 'Менеджер',
         passwordHash: 'scrypt$placeholder',
         role: 'manager',
@@ -173,7 +173,7 @@ describe('settings read inside a transaction', () => {
     expect(outcome).toBe('edited');
   });
 
-  it('hands the conversation to the manager who replies, and leaves it with another who holds it', async () => {
+  it('gives the customer to the manager who replies first; another taking the conversation leaves them so (stage 10, part 57)', async () => {
     const phone = numberOf();
     const first = await conversationWith(phone);
     const writer = await newManager();
@@ -191,10 +191,10 @@ describe('settings read inside a transaction', () => {
       managerId: writer,
       text: 'Добрый день!',
     });
-    expect(await conversationOf(first.conversationId)).toMatchObject({
-      mode: 'human',
-      assignedManagerId: writer,
-    });
+    const holderOf = async () =>
+      (await db.select().from(customers).where(eq(customers.id, first.customerId)))[0]!.managerId;
+    expect(await conversationOf(first.conversationId)).toMatchObject({ mode: 'human' });
+    expect(await holderOf()).toBe(writer);
 
     await new ConversationModes(pool).takeOver(first.conversationId, holder);
     await outgoing.queueReply({
@@ -203,6 +203,6 @@ describe('settings read inside a transaction', () => {
       managerId: writer,
       text: 'Уточню цену.',
     });
-    expect((await conversationOf(first.conversationId)).assignedManagerId).toBe(holder);
+    expect(await holderOf()).toBe(writer);
   });
 });

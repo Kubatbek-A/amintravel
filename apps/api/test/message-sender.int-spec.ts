@@ -116,7 +116,7 @@ describe('sending messages (message.send)', () => {
     const [manager] = await db
       .insert(managers)
       .values({
-        email: `sender-${randomUUID()}@example.test`,
+        username: `sender-${randomUUID().slice(0, 13)}`,
         name: 'Менеджер',
         passwordHash: 'scrypt$placeholder',
         role: 'manager',
@@ -167,6 +167,7 @@ describe('sending messages (message.send)', () => {
     expect(message.externalId).toMatch(/^3EB0[0-9A-F]{16}$/);
     expect(channel.sent).toEqual([
       {
+        account: 1,
         messageId,
         externalId: message.externalId,
         numbers: [phone],

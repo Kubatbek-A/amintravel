@@ -15,13 +15,14 @@ function sources(dir: string): string[] {
   });
 }
 
-describe('the methods of the booking the code may call (stage 10, parts 41 and 51)', () => {
-  it('are the three of the price of a draft and the flights of its scheduled flight, in their order', () => {
+describe('the methods of the booking the code may call (stage 10, parts 41, 51 and 60)', () => {
+  it('are those of the price of a draft, the flights of its scheduled flight and the choice of one in the draft, in their order', () => {
     expect(BOOKING_CALC_ACTIONS).toEqual([
       'Booking_Init',
       'Booking_GetClaimInfo',
       'Booking_CalcClaim',
       'Booking_GetFreights',
+      'Booking_SetFreight',
     ]);
   });
 
@@ -35,14 +36,13 @@ describe('the methods of the booking the code may call (stage 10, parts 41 and 5
     expect([...named].sort()).toEqual([...BOOKING_CALC_ACTIONS].sort());
   });
 
-  it('never change a draft or a claim and never take a tourist: none sets, saves, updates, adds, removes or deletes', () => {
+  it('never save a claim and never take a tourist: the flight of the draft is the one change (the owner, 2026-12-07)', () => {
     const changing =
       /^Booking_(?:Set|Save|Update|Add|Remove|Delete|Create|Change|Confirm|Annul|Cancel|Pay|Person|People)/u;
-    for (const name of BOOKING_CALC_ACTIONS) {
+    for (const name of BOOKING_CALC_ACTIONS.filter((one) => one !== 'Booking_SetFreight')) {
       expect([name, changing.test(name)]).toEqual([name, false]);
     }
     for (const name of [
-      'Booking_SetFreight',
       'Booking_SaveClaim',
       'Booking_UpdatePeople',
       'Booking_SetService',

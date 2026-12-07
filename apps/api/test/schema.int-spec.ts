@@ -35,7 +35,7 @@ describe('schema constraints', () => {
     // are deleted, not truncated: the prompts refer to them (`set null`), and their first versions
     // (migration 0023) are shared by every file of the run.
     await pool.query(
-      'TRUNCATE TABLE manager_sessions, settings, settings_history, customer_notes, deal_events, lead_events, leads, deals, conversation_offers, ai_test_turns, tool_calls, ai_tool_traces, ai_runs, ai_turns, offers, searches, media_runs, attachments, messages, conversations',
+      'TRUNCATE TABLE manager_sessions, settings, settings_history, customer_notes, deal_events, lead_events, leads, deals, conversation_offers, ai_test_turns, tool_calls, ai_tool_traces, ai_runs, ai_turns, favourite_tours, offers, searches, media_runs, attachments, messages, conversations',
     );
     await pool.query('DELETE FROM managers');
   });
@@ -44,15 +44,15 @@ describe('schema constraints', () => {
     await pool.end();
   });
 
-  const newManager = (email: string) => ({
-    email,
+  const newManager = (username: string) => ({
+    username,
     name: 'Aiperi',
     passwordHash: 'scrypt$placeholder',
     role: 'manager' as const,
   });
 
   it('fills in the id (time-ordered uuid v7), the flags and the timestamps', async () => {
-    const [row] = await db.insert(managers).values(newManager('a@example.test')).returning();
+    const [row] = await db.insert(managers).values(newManager('a-manager')).returning();
 
     expect(row?.id).toMatch(UUID);
     expect(row).toMatchObject({ active: true, mustChangePassword: true });
@@ -60,17 +60,29 @@ describe('schema constraints', () => {
     expect(row?.updatedAt).toEqual(row?.createdAt);
   });
 
-  it('rejects a second manager whose email differs only in case', async () => {
-    await db.insert(managers).values(newManager('Aiperi@example.test'));
+  it('rejects a second manager with the same username', async () => {
+    await db.insert(managers).values(newManager('aiperi'));
 
-    const error = await rejection(db.insert(managers).values(newManager('aiperi@EXAMPLE.test')));
+    const error = await rejection(db.insert(managers).values(newManager('aiperi')));
 
-    expect(isUniqueViolation(error, 'managers_email_lower_key')).toBe(true);
+    expect(isUniqueViolation(error, 'managers_username_key')).toBe(true);
   });
+
+  it.each([['Aiperi'], ['ai'], ['.aiperi'], ['aiperi@example.test'], ['a'.repeat(31)]])(
+    'rejects the username %s against the rule',
+    async (username) => {
+      const error = await rejection(db.insert(managers).values(newManager(username)));
+
+      expect(findPgError(error)).toMatchObject({
+        code: PgErrorCode.checkViolation,
+        constraint: 'managers_username_check',
+      });
+    },
+  );
 
   it('rejects a role outside the allowed list', async () => {
     const error = await rejection(
-      db.insert(managers).values({ ...newManager('b@example.test'), role: 'owner' as 'admin' }),
+      db.insert(managers).values({ ...newManager('b-manager'), role: 'owner' as 'admin' }),
     );
 
     expect(findPgError(error)).toMatchObject({
@@ -80,7 +92,7 @@ describe('schema constraints', () => {
   });
 
   it('deletes the sessions of a manager together with the manager', async () => {
-    const [manager] = await db.insert(managers).values(newManager('c@example.test')).returning();
+    const [manager] = await db.insert(managers).values(newManager('c-manager')).returning();
     await db.insert(managerSessions).values({
       managerId: manager!.id,
       tokenHash: 'hash-1',
@@ -93,7 +105,7 @@ describe('schema constraints', () => {
   });
 
   it('rejects two sessions with the same token hash', async () => {
-    const [manager] = await db.insert(managers).values(newManager('d@example.test')).returning();
+    const [manager] = await db.insert(managers).values(newManager('d-manager')).returning();
     const session = {
       managerId: manager!.id,
       tokenHash: 'hash-2',
@@ -111,7 +123,7 @@ describe('schema constraints', () => {
     const earlier = new Date(Date.now() - 60_000);
     const [created] = await db
       .insert(managers)
-      .values({ ...newManager('e@example.test'), createdAt: earlier, updatedAt: earlier })
+      .values({ ...newManager('e-manager'), createdAt: earlier, updatedAt: earlier })
       .returning();
 
     const [unchanged] = await db
@@ -157,10 +169,12 @@ describe('schema constraints', () => {
       'attachments_message_id_position_key',
       'attachments_pkey',
       'attachments_stored_created_at_idx',
+      'channel_events_channel_account_source_id_key',
       'channel_events_channel_source_id_key',
       'channel_events_message_chat_idx',
       'channel_events_pkey',
       'channel_events_received_at_idx',
+      'channel_watch_channel_account_key',
       'channel_watch_pkey',
       'conversation_offers_conversation_id_number_key',
       'conversation_offers_conversation_id_offer_id_key',
@@ -168,6 +182,7 @@ describe('schema constraints', () => {
       'conversation_offers_pkey',
       'conversations_assigned_manager_id_idx',
       'conversations_attention_idx',
+      'conversations_customer_id_channel_account_key',
       'conversations_customer_id_channel_key',
       'conversations_last_message_at_idx',
       'conversations_pkey',
@@ -185,6 +200,7 @@ describe('schema constraints', () => {
       'customer_notes_pkey',
       'customer_tags_pkey',
       'customer_tags_tag_idx',
+      'customers_manager_id_idx',
       'customers_phone_idx',
       'customers_pkey',
       'deal_events_deal_id_idx',
@@ -200,6 +216,15 @@ describe('schema constraints', () => {
       'deals_reminder_idx',
       'destination_calendar_direction_key',
       'destination_calendar_pkey',
+      // Stage 10, part 63: «Избранное».
+      'favourite_searches_customer_id_idx',
+      'favourite_searches_manager_id_idx',
+      'favourite_searches_pkey',
+      'favourite_tours_customer_id_idx',
+      'favourite_tours_manager_id_idx',
+      'favourite_tours_manager_id_offer_id_key',
+      'favourite_tours_offer_id_idx',
+      'favourite_tours_pkey',
       'file_removals_pkey',
       // Stage 10, part 52: the facts of the hotels at Booking.com.
       'hotel_facts_hotel_link_id_source_key',
@@ -212,6 +237,8 @@ describe('schema constraints', () => {
       'instagram_account_pkey',
       'instagram_connect_marks_expires_at_idx',
       'instagram_connect_marks_pkey',
+      // Stage 10, part 59.
+      'kgs_rates_pkey',
       'knowledge_article_versions_article_id_version_key',
       'knowledge_article_versions_pkey',
       'knowledge_articles_keywords_idx',
@@ -230,16 +257,19 @@ describe('schema constraints', () => {
       'login_attempts_email_created_at_idx',
       'login_attempts_ip_created_at_idx',
       'login_attempts_pkey',
+      'login_attempts_username_created_at_idx',
       'manager_sessions_expires_at_idx',
       'manager_sessions_manager_id_idx',
       'manager_sessions_pkey',
       'manager_sessions_token_hash_key',
       'managers_email_lower_key',
       'managers_pkey',
+      'managers_username_key',
       'media_runs_attachment_id_idx',
       'media_runs_conversation_id_idx',
       'media_runs_created_at_idx',
       'media_runs_pkey',
+      'messages_channel_account_external_id_key',
       'messages_channel_external_id_key',
       'messages_conversation_id_occurred_at_idx',
       'messages_held_at_idx',
@@ -249,6 +279,10 @@ describe('schema constraints', () => {
       'messages_reply_to_id_idx',
       'offers_pkey',
       'offers_search_id_rank_key',
+      // Stage 10, part 61.
+      'priority_hotel_photos_hotel_idx',
+      'priority_hotel_photos_pkey',
+      'priority_hotel_photos_storage_key_key',
       'priority_hotels_country_name_key',
       'priority_hotels_pkey',
       'prompts_key_active_key',
@@ -294,6 +328,10 @@ describe('schema constraints', () => {
       'tool_calls_created_at_idx',
       'tool_calls_error_created_at_idx',
       'tool_calls_pkey',
+      'whatsapp_accounts_pkey',
+      'whatsapp_accounts_session_key',
+      'whatsapp_contacts_account_lid_key',
+      'whatsapp_contacts_account_number_key',
       'whatsapp_contacts_lid_key',
       'whatsapp_contacts_pkey',
       'whatsapp_session_pkey',
@@ -344,7 +382,7 @@ describe('schema constraints', () => {
   it('survives a connection lost in the middle of a transaction', async () => {
     const failed = await rejection(
       withTransaction(pool, async (tx) => {
-        await tx.insert(managers).values(newManager('f@example.test'));
+        await tx.insert(managers).values(newManager('f-manager'));
         // The server closes this very connection; the transaction cannot complete.
         await tx.execute(sql`SELECT pg_terminate_backend(pg_backend_pid())`);
       }),
@@ -365,7 +403,7 @@ describe('schema constraints', () => {
 
     await rejection(
       withTransaction(pool, async (tx) => {
-        await tx.insert(managers).values(newManager('g@example.test'));
+        await tx.insert(managers).values(newManager('g-manager'));
         throw new Error('business rule failed');
       }),
     );

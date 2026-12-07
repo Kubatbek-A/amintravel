@@ -3,11 +3,12 @@ import * as z from 'zod';
 import type { AppConfig } from '../../config/config.js';
 import { InjectConfig } from '../../config/config.module.js';
 import { ContactPolicy, ruleAdmitsNumber } from '../../conversations/contact-policy.js';
+import type { AccountId } from '../../db/schema.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import type { ChannelIntake, DropReason, Reception, WebhookDelivery } from '../channel-intake.js';
 import { EventShapes, NOT_JSON } from './event-shapes.js';
 import { LidDirectory } from './lid-directory.js';
-import { WAHA_EVENTS, WAHA_SESSION } from './waha-names.js';
+import { accountOfSession, WAHA_EVENTS } from './waha-names.js';
 import { chatIdOf, chatOf, isOwnChat } from './waha-ids.js';
 import {
   hasValidWahaSignature,
@@ -16,7 +17,7 @@ import {
 } from './waha-signature.js';
 
 // Defined apart, so the modules the intake depends on can use them without an import cycle.
-export { WAHA_EVENTS, WAHA_SESSION };
+export { WAHA_EVENTS };
 
 /** The events of a listed chat that are kept: messages, receipts, edits, deletions, reactions. */
 const CHAT_EVENTS: readonly string[] = [
@@ -145,9 +146,11 @@ export class WahaIntake implements ChannelIntake {
     if (!envelope.success) return dropped('other', 'malformed');
     const { id, timestamp, event, session, payload } = envelope.data;
     const label = (WAHA_EVENTS as readonly string[]).includes(event) ? event : 'other';
-    if (session !== WAHA_SESSION) return dropped(label, 'other-session');
+    // Either number's session (stage 10, part 54); any other is none of ours.
+    const account = accountOfSession(session);
+    if (account === undefined) return dropped(label, 'other-session');
     if (Date.now() - timestamp > STALE_EVENT_MS) return dropped(label, 'stale');
-    if (event === 'session.status') return admitted(envelope.data);
+    if (event === 'session.status') return admitted(envelope.data, account);
     if (!CHAT_EVENTS.includes(event)) return dropped(label, 'unused-event');
 
     // A deletion names the chat in the message that replaced the deleted one.
@@ -164,11 +167,11 @@ export class WahaIntake implements ChannelIntake {
         number = chat.number;
         break;
       case 'lid': {
-        const resolved = await this.lids.numberOf(chat.lid);
+        const resolved = await this.lids.numberOf(chat.lid, account);
         if (resolved === undefined) {
           // «Отвечать всем»: a LID nobody resolved yet may be anyone's — the worker asks WAHA.
           if ((await this.#policy.cachedRule('whatsapp')).kind === 'all') {
-            return admitted({ ...envelope.data, id, event });
+            return admitted({ ...envelope.data, id, event }, account);
           }
           return dropped(label, 'unknown-lid');
         }
@@ -184,15 +187,24 @@ export class WahaIntake implements ChannelIntake {
     if (!ruleAdmitsNumber(rule, number)) {
       return dropped(label, rule.kind === 'all' ? 'excluded' : 'not-listed');
     }
-    return admitted({ ...envelope.data, id, event });
+    return admitted({ ...envelope.data, id, event }, account);
   }
 }
 
 /** The event as it is kept: as it came, without the fields that are never stored. */
-function admitted(envelope: Record<string, unknown> & { id: string; event: string }): Reception {
+function admitted(
+  envelope: Record<string, unknown> & { id: string; event: string },
+  account: AccountId,
+): Reception {
   const kept: Record<string, unknown> = { ...envelope };
   for (const field of NOT_KEPT) delete kept[field];
-  return { outcome: 'admitted', sourceId: envelope.id, event: envelope.event, payload: kept };
+  return {
+    outcome: 'admitted',
+    sourceId: envelope.id,
+    event: envelope.event,
+    payload: kept,
+    account,
+  };
 }
 
 function dropped(event: string, reason: DropReason): Reception {

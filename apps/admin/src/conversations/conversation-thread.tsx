@@ -33,6 +33,7 @@ import type { ConversationAction } from '../api/conversations.js';
 import { errorMessage } from '../api/error-message.js';
 import { useCurrentManager } from '../auth/session.js';
 import { formatTime } from '../format.js';
+import { Responsible } from '../customers/responsible.js';
 import { ConversationBadges } from './conversation-badges.js';
 import { customerTitle } from './conversation-text.js';
 import { conversationsErrorMessage } from './conversations-error.js';
@@ -54,13 +55,13 @@ import {
 type Dialog = 'shown' | 'name' | 'erase';
 
 /**
- * The actions a manager may take on the conversation as it is now: taking it, unless it is already
- * theirs; giving it back to the AI while a manager answers it; closing it while it is open.
+ * The actions a manager may take on the conversation as it is now: taking it from the AI; giving
+ * it back to the AI while a manager answers it; closing it while it is open. Stage 10, part 57: who
+ * holds the customer is «Ответственный» (Responsible), apart from who answers.
  */
-function actionsOf(conversation: ConversationSummary, managerId: string | undefined) {
+function actionsOf(conversation: ConversationSummary) {
   const actions: ConversationAction[] = [];
-  const theirs = conversation.mode === 'human' && conversation.assignedManager?.id === managerId;
-  if (!theirs) actions.push('takeover');
+  if (conversation.mode !== 'human') actions.push('takeover');
   if (conversation.mode === 'human') actions.push('return-to-ai');
   if (conversation.status === 'open') actions.push('close');
   return actions;
@@ -246,7 +247,7 @@ export function ConversationThread({
   const current = conversation.data;
   const title = customerTitle(current.customer, t);
   const { phone, whatsappName, avatarUrl } = current.customer;
-  const actions = actionsOf(current, me.data?.id);
+  const actions = actionsOf(current);
   // The customer's data was erased (stage 6, part 4): nothing of them is left to show or edit.
   const erased = current.customer.erasedAt !== null;
   const admin = me.data?.role === 'admin';
@@ -276,7 +277,7 @@ export function ConversationThread({
         {!erased && (
           <Menu.Item
             component={Link}
-            to={`/customers/${current.customer.id}`}
+            to={{ search: `?customer=${current.customer.id}` }}
             leftSection={<IconUser size={16} aria-hidden />}
           >
             {t('conversations.customer.card')}
@@ -366,7 +367,7 @@ export function ConversationThread({
               ) : (
                 <Anchor
                   component={Link}
-                  to={`/customers/${current.customer.id}`}
+                  to={{ search: `?customer=${current.customer.id}` }}
                   c="inherit"
                   fw={600}
                   size="lg"
@@ -390,6 +391,16 @@ export function ConversationThread({
                 </Text>
               )}
               <ConversationBadges conversation={current} />
+              {/* The customer writes to the other number too (stage 10, part 54). */}
+              {current.otherNumber !== null && (
+                <Anchor
+                  component={Link}
+                  to={`/conversations/${current.otherNumber.conversationId}`}
+                  size="xs"
+                >
+                  {t('conversations.otherNumber', { name: current.otherNumber.name })}
+                </Anchor>
+              )}
             </Group>
           </Stack>
         </Group>
@@ -411,6 +422,15 @@ export function ConversationThread({
         </Group>
       </Group>
       <Box pt={6} style={{ flex: '0 0 auto' }}>
+        {!erased && (
+          <Box mb={6}>
+            <Responsible
+              customerId={current.customer.id}
+              holder={current.assignedManager}
+              compact={compact}
+            />
+          </Box>
+        )}
         {actions.includes('return-to-ai') && (
           <Text size="xs" c="dimmed" ta="right" mb={6}>
             {t(`conversations.conversation.returnHint.${returnHintOf(current)}`)}

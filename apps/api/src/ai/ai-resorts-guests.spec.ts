@@ -240,7 +240,7 @@ describe('the advice of a list: the agency’s hotel first (stage 10, part 39)',
     expect(result.output['message']).toContain(
       'первым — отель, который советует турфирма (why agency_pick)',
     );
-    expect(result.output['message']).toContain('задай один вопрос: какой нравится');
+    expect(result.output['message']).toContain('закончи одним вопросом: какой нравится');
     expect(description).toContain(
       'agency_pick — отель, который турфирма советует (советуй его первым',
     );

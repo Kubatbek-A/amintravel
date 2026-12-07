@@ -13,7 +13,6 @@ import {
 const lead = (id: string, status: LeadStatus, price = 100): LeadOfDeal => ({
   id,
   status,
-  assignedManagerId: null,
   checkIn: '2027-02-01',
   nights: 7,
   resortName: 'Кемер',

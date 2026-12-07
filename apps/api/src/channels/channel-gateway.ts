@@ -2,7 +2,7 @@ import type { Readable } from 'node:stream';
 import type { InboundMessage, PhoneMessage } from '../conversations/conversations-store.js';
 import { describeError } from '../conversations/data-error.js';
 import type { DeliveryStatus, MessageRef } from '../conversations/message-changes.js';
-import type { Channel, ChannelRestriction } from '../db/schema.js';
+import type { AccountId, Channel, ChannelRestriction } from '../db/schema.js';
 
 /** A stored channel event (`channel_events`), as its gateway reads it. */
 export interface StoredChannelEvent {
@@ -18,6 +18,8 @@ export interface StoredChannelEvent {
    * (WahaEventReader, stage 5, part 6c).
    */
   receivedAt?: Date;
+  /** The number of the channel it came to (WhatsApp, stage 10, part 54); unset — the first. */
+  account?: AccountId;
 }
 
 /**
@@ -52,6 +54,11 @@ export type ChannelUpdate =
 export interface OutgoingMessage {
   /** Our id of the message: the only one an error may name. */
   messageId: string;
+  /**
+   * The number of the agency it goes from: its conversation's (WhatsApp, stage 10, part 54);
+   * unset — the first. A reply never goes from another number.
+   */
+  account?: AccountId;
   /**
    * The channel's id of the message, given before the first attempt (`newMessageId`) and stored
    * then: every attempt sends the same one, and the channel's echo of it is a repeat, not a new
@@ -92,6 +99,8 @@ export interface OutgoingMessage {
 export interface PresenceTarget {
   conversationId: string;
   numbers: readonly string[];
+  /** The number of the conversation (stage 10, part 54); unset — the first. */
+  account?: AccountId;
 }
 
 /**
@@ -201,11 +210,14 @@ export interface ChannelGateway {
    */
   interpret(event: StoredChannelEvent): Promise<readonly ChannelUpdate[]>;
   /** The session works (an update `connected`): what the gateway does then, if anything. */
-  connected?(at: Date): Promise<void>;
+  connected?(at: Date, account?: AccountId): Promise<void>;
   /** The session waits to be paired again (an update `unpaired`): what the gateway does then. */
-  unpaired?(at: Date): Promise<void>;
-  /** A new id for an outgoing message, in the canonical form `messages.external_id` stores. */
-  newMessageId(signal: AbortSignal): Promise<string>;
+  unpaired?(at: Date, account?: AccountId): Promise<void>;
+  /**
+   * A new id for an outgoing message, in the canonical form `messages.external_id` stores, from the
+   * session of the number it goes from (stage 10, part 54).
+   */
+  newMessageId(signal: AbortSignal, account?: AccountId): Promise<string>;
   /**
    * Shows the customer that a reply is coming (WhatsApp: the chat read, then "typing…"), before the
    * pause of typing; `send` ends it. Only a courtesy: message.send logs a failure and goes on.
@@ -217,7 +229,7 @@ export interface ChannelGateway {
    * without "typing…" has none.
    */
   abandon?(
-    message: Pick<OutgoingMessage, 'messageId' | 'numbers'>,
+    message: Pick<OutgoingMessage, 'messageId' | 'numbers' | 'account'>,
     signal: AbortSignal,
   ): Promise<void>;
   /**

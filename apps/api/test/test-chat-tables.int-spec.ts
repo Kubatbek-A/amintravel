@@ -37,7 +37,7 @@ describe('the tables of the test chat', () => {
     client = new pg.Client({ connectionString: url });
     await client.connect();
     const manager = await client.query<{ id: string }>(
-      `INSERT INTO managers (email, name, password_hash, role) VALUES ('t@example.com', 'T', 'x', 'admin') RETURNING id`,
+      `INSERT INTO managers (username, name, password_hash, role) VALUES ('test-chat-t', 'T', 'x', 'admin') RETURNING id`,
     );
     managerId = manager.rows[0]!.id;
     const customer = await client.query<{ id: string }>(
@@ -118,7 +118,7 @@ describe('the tables of the test chat', () => {
       `INSERT INTO ai_runs (conversation_id, source, model, effort) VALUES (NULL, 'test_chat', 'gpt-6-luna', 'low') RETURNING id`,
     );
     const other = await client.query<{ id: string }>(
-      `INSERT INTO managers (email, name, password_hash, role) VALUES ('o@example.com', 'O', 'x', 'admin') RETURNING id`,
+      `INSERT INTO managers (username, name, password_hash, role) VALUES ('test-chat-o', 'O', 'x', 'admin') RETURNING id`,
     );
     await client.query(
       `INSERT INTO ai_test_turns (manager_id, status, request, ai_run_id, finished_at)

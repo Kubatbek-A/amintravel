@@ -215,17 +215,14 @@ describe('the changes of a deal', () => {
       }
     });
 
-    it('takes the stage from the job, and gives the deal to the manager', async () => {
+    it('takes the stage from the job; the customer stays nobody’s (stage 10, part 57)', async () => {
       const deal = await world.deal('lead');
       await world.call('PATCH', `/deals/${deal.id}`, {
         body: { stage: 'booked', comment: 'Бронь в кабинете' },
       });
       const row = await world.row(deal.id);
-      expect(row).toMatchObject({
-        stage: 'booked',
-        stageSource: 'manager',
-        assignedManagerId: managerId(),
-      });
+      expect(row).toMatchObject({ stage: 'booked', stageSource: 'manager' });
+      expect(await world.holderOf(deal.customerId)).toBeNull();
       expect(row.factsSince.getTime()).toBeGreaterThan(HOUR_AGO.getTime());
       expect(row.stageChangedAt.getTime()).toBeGreaterThan(HOUR_AGO.getTime());
       expect(row.touchedAt.getTime()).toBeGreaterThan(HOUR_AGO.getTime());
@@ -238,7 +235,6 @@ describe('the changes of a deal', () => {
           toStage: 'booked',
           comment: 'Бронь в кабинете',
         },
-        { kind: 'assigned', actor: 'manager', managerId: managerId() },
       ]);
     });
 
@@ -253,11 +249,8 @@ describe('the changes of a deal', () => {
     it('does nothing for the stage already there', async () => {
       const deal = await world.deal('lead');
       await world.call('PATCH', `/deals/${deal.id}`, { body: { stage: 'lead' } });
-      expect(await world.row(deal.id)).toMatchObject({
-        stageSource: 'auto',
-        touchedAt: HOUR_AGO,
-        assignedManagerId: null,
-      });
+      expect(await world.row(deal.id)).toMatchObject({ stageSource: 'auto', touchedAt: HOUR_AGO });
+      expect(await world.holderOf(deal.customerId)).toBeNull();
       expect(await world.events(deal.id)).toEqual([]);
     });
 
@@ -378,52 +371,53 @@ describe('the changes of a deal', () => {
     });
   });
 
-  describe('the holder of a deal', () => {
-    it('gives the deal, and the main lead if nobody holds it', async () => {
+  describe('the holder of a deal: the customer’s (stage 10, part 57)', () => {
+    it('gives the customer: the deal, its lead, the conversation and the card show it, the history has it', async () => {
       const deal = await world.deal('lead', ['new']);
       await world.call('PATCH', `/deals/${deal.id}`, {
         as: world.admin,
         body: { assignedManagerId: managerId() },
       });
-      expect(await world.row(deal.id)).toMatchObject({ assignedManagerId: managerId() });
-      expect(await world.lead(deal.leadIds[0]!)).toMatchObject({ assignedManagerId: managerId() });
-      expect(await world.events(deal.id)).toMatchObject([
-        { kind: 'assigned', actor: 'manager', managerId: managerId() },
-      ]);
+      expect(await world.holderOf(deal.customerId)).toBe(managerId());
+      const holder = { id: managerId(), name: world.manager.manager.name };
+      expect((await world.call('GET', `/deals/${deal.id}`)).json()).toMatchObject({
+        assignedManager: holder,
+      });
+      expect((await world.call('GET', `/leads/${deal.leadIds[0]!}`)).json()).toMatchObject({
+        assignedManager: holder,
+      });
+      expect(
+        (await world.call('GET', `/conversations/${deal.conversation.id}`)).json(),
+      ).toMatchObject({ assignedManager: holder });
+      expect((await world.call('GET', `/customers/${deal.customerId}`)).json()).toMatchObject({
+        assignedManager: holder,
+        changes: [
+          {
+            field: 'manager',
+            before: null,
+            after: world.manager.manager.name,
+            manager: { id: world.admin.manager.id },
+          },
+        ],
+      });
     });
 
-    it('leaves a lead somebody holds', async () => {
-      const deal = await world.deal('lead', ['new']);
-      await world.db.update(deals).set({ assignedManagerId: null }).where(eq(deals.id, deal.id));
-      await world.call('PATCH', `/deals/${deal.id}`, {
-        body: { assignedManagerId: world.admin.manager.id },
-      });
-      const leadId = deal.leadIds[0]!;
-      await world.call('PATCH', `/deals/${deal.id}`, {
-        as: world.admin,
-        body: { assignedManagerId: managerId() },
-      });
-      expect(await world.lead(leadId)).toMatchObject({ assignedManagerId: world.admin.manager.id });
-    });
-
-    it('takes the deal off a manager', async () => {
+    it('takes the customer off a manager', async () => {
       const deal = await world.deal('lead', [], { assignedManagerId: managerId() });
-      await world.call('PATCH', `/deals/${deal.id}`, { body: { assignedManagerId: null } });
-      expect(await world.row(deal.id)).toMatchObject({ assignedManagerId: null });
-      expect(await world.events(deal.id)).toMatchObject([
-        { kind: 'assigned', actor: 'manager', managerId: null },
-      ]);
+      const response = await world.call('PATCH', `/deals/${deal.id}`, {
+        body: { assignedManagerId: null },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(await world.holderOf(deal.customerId)).toBeNull();
     });
 
-    it('does not take a holder given with the stage for another', async () => {
-      const deal = await world.deal('lead', ['new']);
+    it('changes the holder given with the stage', async () => {
+      const deal = await world.deal('lead', ['new'], { assignedManagerId: managerId() });
       await world.call('PATCH', `/deals/${deal.id}`, {
         body: { stage: 'booked', assignedManagerId: world.admin.manager.id },
       });
-      expect(await world.row(deal.id)).toMatchObject({ assignedManagerId: world.admin.manager.id });
-      expect(await world.lead(deal.leadIds[0]!)).toMatchObject({
-        assignedManagerId: world.admin.manager.id,
-      });
+      expect(await world.holderOf(deal.customerId)).toBe(world.admin.manager.id);
+      expect(await world.row(deal.id)).toMatchObject({ stage: 'booked' });
     });
 
     it('refuses a manager who does not exist or is not active: 400', async () => {
@@ -437,7 +431,7 @@ describe('the changes of a deal', () => {
       const [gone] = await world.db
         .insert(managers)
         .values({
-          email: `gone-${randomUUID()}@example.com`,
+          username: `gone-${randomUUID().slice(0, 13)}`,
           name: 'Ушёл',
           passwordHash: 'x',
           role: 'manager',
@@ -471,11 +465,7 @@ describe('the changes of a deal', () => {
       );
       expect(statuses).toEqual(['paid', 'cancelled', 'cancelled', 'cancelled', 'cancelled']);
       const row = await world.row(deal.id);
-      expect(row).toMatchObject({
-        stage: 'lost',
-        stageSource: 'manager',
-        assignedManagerId: managerId(),
-      });
+      expect(row).toMatchObject({ stage: 'lost', stageSource: 'manager' });
       expect(row.closedAt).not.toBeNull();
       const events = await world.events(deal.id);
       expect(events).toMatchObject([
@@ -486,7 +476,6 @@ describe('the changes of a deal', () => {
           toStage: 'lost',
           comment: 'Передумал',
         },
-        { kind: 'assigned' },
       ]);
       expect(await world.leadEvents(deal.leadIds[1]!)).toMatchObject([
         { fromStatus: 'booked', toStatus: 'cancelled', managerId: managerId() },
@@ -548,12 +537,10 @@ describe('the changes of a deal', () => {
         lostComment: null,
         lostFromStage: null,
         closedAt: null,
-        assignedManagerId: managerId(),
       });
       expect(row.factsSince.getTime()).toBeGreaterThan(HOUR_AGO.getTime());
       expect(await world.events(deal.id)).toMatchObject([
         { kind: 'reopened', actor: 'manager', fromStage: 'lost', toStage: 'discovery' },
-        { kind: 'assigned' },
       ]);
     });
 

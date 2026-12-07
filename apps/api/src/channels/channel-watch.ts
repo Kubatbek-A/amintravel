@@ -4,6 +4,7 @@ import { withoutCustomerData } from '../conversations/data-error.js';
 import type { Db, Tx } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import {
+  type AccountId,
   type Channel,
   type ChannelRestriction,
   type ChannelSessionState,
@@ -76,6 +77,7 @@ export async function holdOf(
   conversationId: string,
   now: Date,
 ): Promise<HoldReason | null> {
+  // The number of the conversation (stage 10, part 54): each number has its own watch.
   const [row] = await tx
     .select({
       session: channelWatch.session,
@@ -83,7 +85,12 @@ export async function holdOf(
       restrictedUntil: channelWatch.restrictedUntil,
     })
     .from(channelWatch)
-    .where(eq(channelWatch.channel, channel));
+    .where(
+      and(
+        eq(channelWatch.channel, channel),
+        sql`${channelWatch.account} = (select c.account from ${conversations} c where c.id = ${conversationId}::uuid)`,
+      ),
+    );
   if (row === undefined) return null;
   if (row.session !== 'WORKING') return 'session';
   if (!isRestricted(row, now)) return null;
@@ -102,12 +109,14 @@ export async function restrictChannel(
   db: Db,
   channel: Channel,
   restriction: ChannelRestriction,
+  account: AccountId = 1,
 ): Promise<void> {
   await withoutCustomerData('record a restriction of a channel', () =>
     db
       .insert(channelWatch)
       .values({
         channel,
+        account,
         session: 'WORKING',
         sessionSince: sql`now()`,
         restriction,
@@ -117,7 +126,7 @@ export async function restrictChannel(
         checkedAt: sql`now()`,
       })
       .onConflictDoUpdate({
-        target: channelWatch.channel,
+        target: [channelWatch.channel, channelWatch.account],
         set: {
           restriction,
           restrictedUntil: sql`greatest(case when ${channelWatch.restrictedUntil} > now() then ${channelWatch.restrictedUntil} end, now() + interval '1 hour')`,
@@ -139,10 +148,13 @@ export class ChannelWatch {
     private readonly queue: QueueService,
   ) {}
 
-  /** What the watchdog last saw of the channel; undefined before its first run. */
-  async read(channel: Channel): Promise<ChannelWatchRow | undefined> {
+  /** What the watchdog last saw of a number of the channel; undefined before its first run. */
+  async read(channel: Channel, account: AccountId = 1): Promise<ChannelWatchRow | undefined> {
     const [row] = await withoutCustomerData('read the watch of a channel', () =>
-      this.db.select().from(channelWatch).where(eq(channelWatch.channel, channel)),
+      this.db
+        .select()
+        .from(channelWatch)
+        .where(and(eq(channelWatch.channel, channel), eq(channelWatch.account, account))),
     );
     return row;
   }
@@ -151,13 +163,18 @@ export class ChannelWatch {
    * Records what the watchdog saw at `now`: the session (its time kept while it stays the same), a
    * restriction, a restart made now. Gives the row as written.
    */
-  async record(channel: Channel, state: WatchedState, now: Date): Promise<ChannelWatchRow> {
+  async record(
+    channel: Channel,
+    state: WatchedState,
+    now: Date,
+    account: AccountId = 1,
+  ): Promise<ChannelWatchRow> {
     return withoutCustomerData('record the watch of a channel', () =>
       this.db.transaction(async (tx) => {
         const [before] = await tx
           .select()
           .from(channelWatch)
-          .where(eq(channelWatch.channel, channel))
+          .where(and(eq(channelWatch.channel, channel), eq(channelWatch.account, account)))
           .for('update');
         // A restriction recorded meanwhile (a send ran into 463/475 while WAHA was asked) whose end
         // is still ahead is not lifted by a reading that says none.
@@ -221,20 +238,23 @@ export class ChannelWatch {
         };
         await tx
           .insert(channelWatch)
-          .values({ channel, ...values })
-          .onConflictDoUpdate({ target: channelWatch.channel, set: values });
-        return { channel, ...values, reconciledAt: before?.reconciledAt ?? null };
+          .values({ channel, account, ...values })
+          .onConflictDoUpdate({
+            target: [channelWatch.channel, channelWatch.account],
+            set: values,
+          });
+        return { channel, account, ...values, reconciledAt: before?.reconciledAt ?? null };
       }),
     );
   }
 
   /** The reconcile read everything up to `at`. */
-  async markReconciled(channel: Channel, at: Date): Promise<void> {
+  async markReconciled(channel: Channel, at: Date, account: AccountId = 1): Promise<void> {
     await withoutCustomerData('record the reconcile of a channel', () =>
       this.db
         .update(channelWatch)
         .set({ reconciledAt: at })
-        .where(eq(channelWatch.channel, channel)),
+        .where(and(eq(channelWatch.channel, channel), eq(channelWatch.account, account))),
     );
   }
 
@@ -248,11 +268,12 @@ export class ChannelWatch {
     channel: Channel,
     exceptNewContacts: boolean,
     maxReplyAgeMinutes?: number,
+    account: AccountId = 1,
   ): Promise<number> {
     return withoutCustomerData('release the held messages', () =>
       this.db.transaction(async (tx) => {
         if (maxReplyAgeMinutes !== undefined) {
-          await this.#cancelStale(tx, channel, maxReplyAgeMinutes);
+          await this.#cancelStale(tx, channel, account, maxReplyAgeMinutes);
         }
         const released = await tx
           .update(messages)
@@ -261,6 +282,7 @@ export class ChannelWatch {
             and(
               isNotNull(messages.heldAt),
               eq(messages.channel, channel),
+              eq(messages.account, account),
               eq(messages.status, 'queued'),
               exceptNewContacts ? sql`not ${isNewContact(messages.conversationId)}` : undefined,
             ),
@@ -293,7 +315,7 @@ export class ChannelWatch {
    * conversations are locked first, in one order, then the messages': the order of every writer of
    * both.
    */
-  async #cancelStale(tx: Tx, channel: Channel, minutes: number): Promise<void> {
+  async #cancelStale(tx: Tx, channel: Channel, account: AccountId, minutes: number): Promise<void> {
     const stale = await tx
       .select({ id: messages.id, conversationId: messages.conversationId })
       .from(messages)
@@ -301,6 +323,7 @@ export class ChannelWatch {
         and(
           isNotNull(messages.heldAt),
           eq(messages.channel, channel),
+          eq(messages.account, account),
           eq(messages.status, 'queued'),
           eq(messages.author, 'ai'),
           sql`${messages.createdAt} < now() - ${minutes}::int * interval '1 minute'`,
@@ -332,8 +355,8 @@ export class ChannelWatch {
       .where(and(inArray(conversations.id, conversationIds), isNull(conversations.attention)));
   }
 
-  /** How many messages of the channel are held now. */
-  async heldCount(channel: Channel): Promise<number> {
+  /** How many messages of a number of the channel are held now. */
+  async heldCount(channel: Channel, account: AccountId = 1): Promise<number> {
     const [row] = await withoutCustomerData('count the held messages', () =>
       this.db
         .select({ count: sql<number>`count(*)::int` })
@@ -342,6 +365,7 @@ export class ChannelWatch {
           and(
             isNotNull(messages.heldAt),
             eq(messages.channel, channel),
+            eq(messages.account, account),
             eq(messages.status, 'queued'),
           ),
         ),

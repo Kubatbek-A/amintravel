@@ -32,7 +32,6 @@ export type SettableStage = Exclude<DealStage, 'lost'>;
 export interface LeadOfDeal {
   id: string;
   status: LeadStatus;
-  assignedManagerId: string | null;
   /** Null for a lead by hand without them (stage 10, part 46). */
   checkIn: string | null;
   nights: number | null;
@@ -241,7 +240,6 @@ export function leadsOfDeal(tx: Tx, dealId: string): Promise<LeadOfDeal[]> {
     .select({
       id: leads.id,
       status: leads.status,
-      assignedManagerId: leads.assignedManagerId,
       checkIn: LEAD_CHECK_IN,
       nights: LEAD_NIGHTS,
       resortName: LEAD_RESORT,
@@ -255,21 +253,14 @@ export function leadsOfDeal(tx: Tx, dealId: string): Promise<LeadOfDeal[]> {
     .for('update', { of: leads });
 }
 
-/** A status a manager's action gave a lead, in its history; the lead is theirs if nobody held it. */
+/** A status a manager's action gave a lead, in its history. */
 export async function setLeadStatus(
   tx: Tx,
   lead: LeadOfDeal,
   status: LeadStatus,
   managerId: string,
-  assignTo: string = managerId,
 ): Promise<void> {
-  await tx
-    .update(leads)
-    .set({
-      status,
-      ...(lead.assignedManagerId === null ? { assignedManagerId: assignTo } : {}),
-    })
-    .where(eq(leads.id, lead.id));
+  await tx.update(leads).set({ status }).where(eq(leads.id, lead.id));
   await tx.insert(leadEvents).values({
     leadId: lead.id,
     managerId,
@@ -285,18 +276,13 @@ export async function moveMainLead(
   rows: LeadOfDeal[],
   stage: DealStage,
   managerId: string,
-  assignTo: string = managerId,
 ): Promise<LeadOfDeal[]> {
   const main = mainOf(rows);
   if (main === undefined) return rows;
   const status = mainLeadStatusFor(stage, main.status);
   if (status === null) return rows;
-  await setLeadStatus(tx, main, status, managerId, assignTo);
-  return rows.map((row) =>
-    row.id === main.id
-      ? { ...row, status, assignedManagerId: row.assignedManagerId ?? assignTo }
-      : row,
-  );
+  await setLeadStatus(tx, main, status, managerId);
+  return rows.map((row) => (row.id === main.id ? { ...row, status } : row));
 }
 
 /** Lost (5.6): every living lead of the deal is cancelled; paid ones stay as they are. */
@@ -350,13 +336,7 @@ export async function followLeadStatus(
       comment: lost.comment,
     });
   }
-  if (events.length > 0) {
-    values.touchedAt = at;
-    if (deal.assignedManagerId === null) {
-      values.assignedManagerId = managerId;
-      events.push({ ...base, kind: 'assigned' });
-    }
-  }
+  if (events.length > 0) values.touchedAt = at;
   if (Object.keys(values).length === 0) return;
   await tx.update(deals).set(values).where(eq(deals.id, deal.id));
   if (events.length > 0) await tx.insert(dealEvents).values(events);

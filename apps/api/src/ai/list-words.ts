@@ -107,8 +107,6 @@ export interface ListWords {
   partyShort(adults: number, children: number): string;
   /** The room of a block of Instagram: «номер Deluxe». */
   room(room: string): string;
-  /** The question a list of hotels of Instagram ends with. */
-  question: string;
   /** The words of the line of a family's choice. */
   choice: ChoiceWords;
   /** «в том числе обязательный новогодний ужин 31.12 - 350 EUR» under a price (stage 10, part 41). */
@@ -216,8 +214,6 @@ const kyIncludes = (words: readonly string[]): string =>
 
 /** The line of the prices of a Kyrgyz list (the setting `ai.listPriceLine` is Russian). */
 export const KY_PRICE_LINE = '💰 баалар эсептелген учурга карата актуалдуу';
-/** The question a Kyrgyz list of hotels of Instagram ends with. */
-export const KY_LIST_QUESTION = 'Кайсы вариантты кененирээк айтып берейин?';
 
 /** The words of the line of a family's choice in Kyrgyz. */
 const KY_CHOICE_WORDS: ChoiceWords = {
@@ -266,7 +262,6 @@ export const KY_LIST_WORDS: ListWords = {
   partyShort: (adults, children) =>
     `${adults} чоң киши${children === 0 ? '' : ` + ${children} бала`}`,
   room: (room) => `номер ${room}`,
-  question: KY_LIST_QUESTION,
   choice: KY_CHOICE_WORDS,
   chargesIncluded: (parts) => {
     const [one] = parts;

@@ -22,8 +22,10 @@ import {
   dealCardsKey,
   dealCountsKey,
   dealListsKey,
+  crmRowsKey,
   todayKey,
 } from '../deals/deals-keys.js';
+import { UNHELD_KEY } from '../customers/responsible.js';
 import { LEADS_KEY, leadKey, leadListsKey } from '../leads/use-leads.js';
 import { showNotification } from './notifications.js';
 import { connectRealtime, type RealtimeStatus } from './realtime-connection.js';
@@ -58,6 +60,12 @@ function batcher(client: QueryClient) {
   let todayReadAt = Number.NEGATIVE_INFINITY;
   const readToday = () => {
     todayTimer = undefined;
+    // Reading the rows of the CRM page again would cancel a page of «Показать ещё» on its way: the
+    // queue waits for it to come, as the list of the deals does (stage 10, part 62).
+    if (client.isFetching({ queryKey: crmRowsKey() }) > 0) {
+      todayTimer = setTimeout(readToday, BATCH_MS);
+      return;
+    }
     todayReadAt = Date.now();
     void client.invalidateQueries({ queryKey: todayKey() });
   };
@@ -101,6 +109,7 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
       add(conversationKey(event.conversationId));
       add(customerCardsKey());
       add(customerListsKey());
+      add(UNHELD_KEY);
       add(todayKey());
       // The alert of an administrator about the AI (AI_TODAY_KEY) is not read on every message:
       // it is read every few minutes and after a gap (`resync`).
@@ -108,6 +117,7 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
     case 'conversation.handoff':
       add(conversationListsKey());
       add(conversationKey(event.conversationId));
+      add(UNHELD_KEY);
       add(todayKey());
       return;
     case 'lead.created':
@@ -116,6 +126,7 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
       add(leadKey(event.leadId));
       // A lead may change without its deal moving; an open card shows it.
       add(dealCardsKey());
+      add(UNHELD_KEY);
       add(todayKey());
       return;
     case 'message.created':
@@ -139,6 +150,7 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
       add(dealCardKey(event.dealId));
       add(customerCardKey(event.customerId));
       add(customerListsKey());
+      add(UNHELD_KEY);
       add(todayKey());
       return;
     // The notes, the tags, the source, the name of a customer, or an erasure: every card and list
@@ -149,6 +161,7 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
       add(dealCardsKey());
       add(customerCardKey(event.customerId));
       add(customerListsKey());
+      add(UNHELD_KEY);
       add(todayKey());
       return;
     case 'resync':
@@ -157,6 +170,7 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
       add(LEADS_KEY);
       add(DEALS_KEY);
       add(AI_TODAY_KEY);
+      add(UNHELD_KEY);
   }
 }
 
@@ -170,7 +184,7 @@ function noticeOf(
       title: t('realtime.lead.title'),
       body: t('realtime.lead.body'),
       tag: `lead-${event.leadId}`,
-      to: `/leads/${event.leadId}`,
+      to: `/?lead=${event.leadId}&card=tour`,
     };
   }
   // A lead hands its conversation over too: its own notice says it already.

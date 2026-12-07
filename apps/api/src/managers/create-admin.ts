@@ -1,28 +1,28 @@
 import { parseArgs } from 'node:util';
-import { EmailSchema, ManagerNameSchema } from '@amin/contracts';
+import { ManagerNameSchema, UsernameSchema } from '@amin/contracts';
 import * as z from 'zod';
 import { generatePassword } from '../auth/password.js';
 import type { Db } from '../db/client.js';
 import type { Manager } from '../db/schema.js';
 import { ManagersService } from './managers.service.js';
 
-export const CREATE_ADMIN_USAGE = 'usage: create-admin --email <address> --name <name>';
+export const CREATE_ADMIN_USAGE = 'usage: create-admin --username <username> --name <name>';
 
 const CreateAdminInputSchema = z.object({
-  email: EmailSchema,
+  username: UsernameSchema,
   name: ManagerNameSchema,
 });
 export type CreateAdminInput = z.infer<typeof CreateAdminInputSchema>;
 
 export type ParsedArgs = { ok: true; input: CreateAdminInput } | { ok: false; message: string };
 
-/** `--email <address> --name <name>`, validated the way the API validates them. */
+/** `--username <username> --name <name>`, validated the way the API validates them. */
 export function parseCreateAdminArgs(argv: string[]): ParsedArgs {
-  let values: { email?: string; name?: string };
+  let values: { username?: string; name?: string };
   try {
     ({ values } = parseArgs({
       args: argv,
-      options: { email: { type: 'string' }, name: { type: 'string' } },
+      options: { username: { type: 'string' }, name: { type: 'string' } },
       strict: true,
       allowPositionals: false,
     }));

@@ -263,6 +263,9 @@ describe('the merge of two customers', () => {
         { tbl: 'customer_notes', col: 'customer_id' },
         { tbl: 'customer_tags', col: 'customer_id' },
         { tbl: 'deals', col: 'customer_id' },
+        // Stage 10, part 63: «Избранное» follows the customer.
+        { tbl: 'favourite_searches', col: 'customer_id' },
+        { tbl: 'favourite_tours', col: 'customer_id' },
         { tbl: 'leads', col: 'customer_id' },
       ]);
     });
@@ -357,13 +360,11 @@ describe('the merge of two customers', () => {
 
       expect(await customerRow(instagram.customerId)).toMatchObject({ aiOff: true });
       const rows = await world.db
-        .select({ mode: conversations.mode, assigned: conversations.assignedManagerId })
+        .select({ mode: conversations.mode })
         .from(conversations)
         .where(eq(conversations.customerId, instagram.customerId));
-      expect(rows).toEqual([
-        { mode: 'human', assigned: null },
-        { mode: 'human', assigned: null },
-      ]);
+      expect(rows).toEqual([{ mode: 'human' }, { mode: 'human' }]);
+      expect(await customerRow(instagram.customerId)).toMatchObject({ managerId: null });
     });
 
     it('notes what did not move, in the name of the manager who merged', async () => {
@@ -654,7 +655,7 @@ describe('the merge of two customers', () => {
       expect(await world.row(survivor.id)).toMatchObject({ amount: 5, currency: 'USD' });
     });
 
-    it('takes the holder and the term of payment of the deal that closes, when empty', async () => {
+    it('takes the holder of the other customer and the term of payment of the deal that closes, when empty (task 10, item 9)', async () => {
       const { survivor, other } = await open(
         'booked',
         [],
@@ -666,10 +667,23 @@ describe('the merge of two customers', () => {
 
       await merge(survivor.customerId, other.customerId);
 
-      expect(await world.row(survivor.id)).toMatchObject({
-        assignedManagerId: world.manager.manager.id,
-        paymentDueOn: '2026-12-01',
-      });
+      expect(await world.row(survivor.id)).toMatchObject({ paymentDueOn: '2026-12-01' });
+      expect(await world.holderOf(survivor.customerId)).toBe(world.manager.manager.id);
+    });
+
+    it('keeps the holder of the customer that stays (task 10, item 9)', async () => {
+      const { survivor, other } = await open(
+        'booked',
+        [],
+        'booked',
+        [],
+        { assignedManagerId: world.admin.manager.id },
+        { assignedManagerId: world.manager.manager.id },
+      );
+
+      await merge(survivor.customerId, other.customerId);
+
+      expect(await world.holderOf(survivor.customerId)).toBe(world.admin.manager.id);
     });
 
     it('leaves the deal for the job to read again', async () => {

@@ -1,4 +1,4 @@
-import { SYSTEM_ALERT_CODE_PATTERN } from '@amin/contracts';
+import { KGS_RATE_STALE_DAYS, SYSTEM_ALERT_CODE_PATTERN } from '@amin/contracts';
 import { isRestricted } from '../channels/channel-watch.js';
 import type { ChannelRestriction, ChannelSessionState, SystemAlertKind } from '../db/schema.js';
 import type { BackupPart, BackupStatus } from './backup-status.js';
@@ -73,6 +73,13 @@ export interface SuppliersReading {
   staleSupplier: string | null;
 }
 
+/** A som rate the worker recorded (`kgs_rates`, stage 10, part 59). */
+export interface KgsRateReading {
+  fetchedAt: Date;
+  /** The last value refused, the rate kept then, and when; null — none. */
+  refused: { rate: number; kept: number; at: Date } | null;
+}
+
 export interface QueueReading {
   /** Jobs of the watched queues ready for more than 5 minutes, and the queue of the oldest. */
   stuckJobs: number;
@@ -104,10 +111,17 @@ export interface PublicReading {
  */
 export interface Readings {
   channel?: ChannelReading | null;
+  /**
+   * The second number of WhatsApp, once added in «Каналы» (stage 10, part 54); absent — not added.
+   * Its findings come with the code `n2:…`, when the first number has none of that kind.
+   */
+  secondChannel?: ChannelReading | null;
   openai?: OpenAiReading;
   budget?: BudgetReading;
   suppliers?: SuppliersReading;
   queue?: QueueReading;
+  /** The som rates of Kompas; null — set by hand (`business.kgsRatesFromKompas` off). */
+  kgsRates?: readonly KgsRateReading[] | null;
   lostMessages?: number | null;
   disk?: DiskReading | null;
   backup?: BackupReading | null;
@@ -135,6 +149,7 @@ export const WATCHED_KINDS: readonly SystemAlertKind[] = [
   'ai_budget',
   'supplier_auth',
   'catalog_stale',
+  'kgs_rate',
   'queue_stuck',
   'dead_letter',
   'delivery_failed',
@@ -165,6 +180,56 @@ export function alertCode(code: string | null): string | null {
   return SYSTEM_ALERT_CODE_PATTERN.test(lower) ? lower : 'other';
 }
 
+/** The findings of the three alerts of WhatsApp for the watch of one number. */
+function channelFindings(
+  channel: ChannelReading | null,
+  now: Date,
+): Map<'whatsapp_down' | 'whatsapp_unpaired' | 'whatsapp_restricted', Finding | null> {
+  const findings = new Map<
+    'whatsapp_down' | 'whatsapp_unpaired' | 'whatsapp_restricted',
+    Finding | null
+  >();
+  const at = now.getTime();
+  const minutes = (ms: number) => Math.floor(ms / MINUTE);
+  const set = (
+    kind: 'whatsapp_down' | 'whatsapp_unpaired' | 'whatsapp_restricted',
+    finding: Finding | null,
+  ) => findings.set(kind, finding);
+  let down: Finding | null = null;
+  if (channel !== null && at - channel.checkedAt.getTime() > WATCHDOG_SILENT_AFTER_MS) {
+    down = { code: 'watchdog_silent', value: minutes(at - channel.checkedAt.getTime()) };
+  } else if (
+    channel !== null &&
+    DOWN.has(channel.session) &&
+    at - channel.sessionSince.getTime() >= WHATSAPP_DOWN_AFTER_MS
+  ) {
+    down = {
+      code: channel.session.toLowerCase(),
+      value: minutes(at - channel.sessionSince.getTime()),
+    };
+  }
+  set('whatsapp_down', down);
+  set(
+    'whatsapp_unpaired',
+    channel !== null && channel.connected && UNPAIRED.has(channel.session)
+      ? { code: channel.session.toLowerCase(), value: null }
+      : null,
+  );
+  set(
+    'whatsapp_restricted',
+    channel !== null && isRestricted(channel, now)
+      ? {
+          code: channel.restriction,
+          value:
+            channel.restrictedUntil === null
+              ? null
+              : Math.ceil((channel.restrictedUntil.getTime() - at) / MINUTE),
+        }
+      : null,
+  );
+  return findings;
+}
+
 /** What every rule of the map (section 3б) makes of the readings, at `now`. */
 export function evaluate(
   readings: Readings,
@@ -173,43 +238,22 @@ export function evaluate(
 ): Verdicts {
   const verdicts: Verdicts = new Map();
   const at = now.getTime();
-  const minutes = (ms: number) => Math.floor(ms / MINUTE);
   const set = (kind: SystemAlertKind, finding: Finding | null) => verdicts.set(kind, finding);
 
-  const channel = readings.channel;
-  if (channel !== undefined) {
-    let down: Finding | null = null;
-    if (channel !== null && at - channel.checkedAt.getTime() > WATCHDOG_SILENT_AFTER_MS) {
-      down = { code: 'watchdog_silent', value: minutes(at - channel.checkedAt.getTime()) };
-    } else if (
-      channel !== null &&
-      DOWN.has(channel.session) &&
-      at - channel.sessionSince.getTime() >= WHATSAPP_DOWN_AFTER_MS
-    ) {
-      down = {
-        code: channel.session.toLowerCase(),
-        value: minutes(at - channel.sessionSince.getTime()),
-      };
+  if (readings.channel !== undefined) {
+    const first = channelFindings(readings.channel, now);
+    const second =
+      readings.secondChannel === undefined
+        ? undefined
+        : channelFindings(readings.secondChannel, now);
+    for (const [kind, finding] of first) {
+      const other = second?.get(kind) ?? null;
+      set(
+        kind,
+        finding ??
+          (other === null ? null : { code: `n2:${other.code ?? kind}`, value: other.value }),
+      );
     }
-    set('whatsapp_down', down);
-    set(
-      'whatsapp_unpaired',
-      channel !== null && channel.connected && UNPAIRED.has(channel.session)
-        ? { code: channel.session.toLowerCase(), value: null }
-        : null,
-    );
-    set(
-      'whatsapp_restricted',
-      channel !== null && isRestricted(channel, now)
-        ? {
-            code: channel.restriction,
-            value:
-              channel.restrictedUntil === null
-                ? null
-                : Math.ceil((channel.restrictedUntil.getTime() - at) / MINUTE),
-          }
-        : null,
-    );
   }
 
   const openai = readings.openai;
@@ -264,6 +308,9 @@ export function evaluate(
     );
   }
 
+  const kgsRates = readings.kgsRates;
+  if (kgsRates !== undefined) set('kgs_rate', kgsRateFinding(kgsRates, now));
+
   const queue = readings.queue;
   if (queue !== undefined) {
     set(
@@ -309,6 +356,26 @@ export function evaluate(
     set('public_down', reached === null || reached.ok ? null : { code: reached.code, value: null });
   }
   return verdicts;
+}
+
+/**
+ * The som rates of Kompas (stage 10, part 59): a value refused and no rate taken after it —
+ * `refused`, the change in percent; else no rate for KGS_RATE_STALE_DAYS — `stale`, the days.
+ */
+export function kgsRateFinding(rates: readonly KgsRateReading[] | null, now: Date): Finding | null {
+  if (rates === null || rates.length === 0) return null;
+  for (const rate of rates) {
+    const refused = rate.refused;
+    if (refused !== null && refused.at.getTime() > rate.fetchedAt.getTime() && refused.kept > 0) {
+      return {
+        code: 'refused',
+        value: Math.round((Math.abs(refused.rate - refused.kept) / refused.kept) * 100),
+      };
+    }
+  }
+  const oldest = Math.min(...rates.map((rate) => rate.fetchedAt.getTime()));
+  const days = Math.floor((now.getTime() - oldest) / (24 * HOUR));
+  return days >= KGS_RATE_STALE_DAYS ? { code: 'stale', value: days } : null;
 }
 
 /** The backup and the restore check: missing, off, failed or stale. */
@@ -401,6 +468,7 @@ export const AREA_OF: Record<SystemAlertKind, MonitorSlug> = {
   model_rate_limited: 'amin-openai',
   supplier_auth: 'amin-suppliers',
   catalog_stale: 'amin-suppliers',
+  kgs_rate: 'amin-suppliers',
   queue_stuck: 'amin-queue',
   dead_letter: 'amin-queue',
   delivery_failed: 'amin-queue',

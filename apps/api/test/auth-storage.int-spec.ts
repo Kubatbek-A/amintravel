@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   LOGIN_WINDOW_MS,
   LoginAttemptsService,
-  MAX_FAILURES_PER_EMAIL,
+  MAX_FAILURES_PER_USERNAME,
   MAX_FAILURES_PER_IP,
 } from '../src/auth/login-attempts.service.js';
 import { hashPassword, verifyPassword } from '../src/auth/password.js';
@@ -18,7 +18,7 @@ import {
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
 import { loginAttempts, managerSessions, managers } from '../src/db/schema.js';
-import { ManagerEmailTakenError, ManagersService } from '../src/managers/managers.service.js';
+import { ManagerUsernameTakenError, ManagersService } from '../src/managers/managers.service.js';
 import { createTestApp } from './support/create-test-app.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -27,7 +27,7 @@ const sha256 = (value: string): string => createHash('sha256').update(value).dig
 /** Test files share one database per run: addresses carry a prefix of this file's own. */
 const runId = randomBytes(3).toString('hex');
 let counter = 0;
-const uniqueEmail = (): string => `storage-${runId}-${(counter += 1)}@example.com`;
+const uniqueUsername = (): string => `storage-${runId}-${(counter += 1)}`;
 
 describe('authentication storage', () => {
   let app: NestFastifyApplication;
@@ -50,54 +50,59 @@ describe('authentication storage', () => {
 
   describe('ManagersService', () => {
     it('creates a manager with a hashed password who must change it at first login', async () => {
-      const email = uniqueEmail();
+      const username = uniqueUsername();
 
       const manager = await managersService.create({
-        email,
+        username,
         name: 'Ana',
         password: 'issued-password-1',
         role: 'manager',
       });
 
-      expect(manager).toMatchObject({ email, name: 'Ana', role: 'manager', active: true });
+      expect(manager).toMatchObject({ username, name: 'Ana', role: 'manager', active: true });
       expect(manager.mustChangePassword).toBe(true);
       expect(manager.passwordHash.startsWith('scrypt$')).toBe(true);
       await expect(verifyPassword('issued-password-1', manager.passwordHash)).resolves.toBe(true);
     });
 
-    it('finds a manager by email regardless of case', async () => {
-      const email = uniqueEmail();
+    it('stores the username lower-cased and finds it regardless of case', async () => {
+      const username = uniqueUsername();
       const created = await managersService.create({
-        email: email.toUpperCase(),
+        username: username.toUpperCase(),
         name: 'Ana',
         password: 'issued-password-1',
         role: 'admin',
       });
 
-      const found = await managersService.findByEmail(email);
+      const found = await managersService.findByUsername(username.toUpperCase());
 
       expect(found?.id).toBe(created.id);
-      expect(found?.email).toBe(email.toUpperCase());
-      await expect(managersService.findByEmail('nobody@example.com')).resolves.toBeUndefined();
+      expect(found?.username).toBe(username);
+      await expect(managersService.findByUsername('nobody')).resolves.toBeUndefined();
     });
 
-    it('refuses a second account with the same email in another case', async () => {
-      const email = uniqueEmail();
-      await managersService.create({ email, name: 'A', password: 'issued-pw-1', role: 'manager' });
+    it('refuses a second account with the same username in another case', async () => {
+      const username = uniqueUsername();
+      await managersService.create({
+        username,
+        name: 'A',
+        password: 'issued-pw-1',
+        role: 'manager',
+      });
 
       await expect(
         managersService.create({
-          email: email.toUpperCase(),
+          username: username.toUpperCase(),
           name: 'B',
           password: 'issued-pw-2',
           role: 'manager',
         }),
-      ).rejects.toBeInstanceOf(ManagerEmailTakenError);
+      ).rejects.toBeInstanceOf(ManagerUsernameTakenError);
     });
 
     it('replaces the password and clears the must-change flag', async () => {
       const manager = await managersService.create({
-        email: uniqueEmail(),
+        username: uniqueUsername(),
         name: 'Ana',
         password: 'issued-password-1',
         role: 'manager',
@@ -118,7 +123,7 @@ describe('authentication storage', () => {
 
     it('keeps a password that changed after the current one was checked', async () => {
       const manager = await managersService.create({
-        email: uniqueEmail(),
+        username: uniqueUsername(),
         name: 'Ana',
         password: 'issued-password-1',
         role: 'manager',
@@ -141,7 +146,7 @@ describe('authentication storage', () => {
   describe('SessionsService', () => {
     const createManager = () =>
       managersService.create({
-        email: uniqueEmail(),
+        username: uniqueUsername(),
         name: 'Ana',
         password: 'issued-password-1',
         role: 'manager',
@@ -173,7 +178,7 @@ describe('authentication storage', () => {
 
       expect(found?.session.id).toBe(session.id);
       expect(found?.manager.id).toBe(manager.id);
-      expect(found?.manager.email).toBe(manager.email);
+      expect(found?.manager.username).toBe(manager.username);
       await expect(sessions.findActive('no-such-token')).resolves.toBeUndefined();
     });
 
@@ -268,10 +273,10 @@ describe('authentication storage', () => {
     const freshAddress = (): string => `198.51.100.${(lastAddress += 1)}`;
     const insertFailures = async (
       count: number,
-      fields: { email?: string; ip?: string; ageMs?: number; succeeded?: boolean },
+      fields: { username?: string; ip?: string; ageMs?: number; succeeded?: boolean },
     ): Promise<void> => {
       const rows = Array.from({ length: count }, (_, i) => ({
-        email: fields.email ?? `someone${i}@example.com`,
+        username: fields.username ?? `someone${i}`,
         ip: fields.ip ?? freshAddress(),
         succeeded: fields.succeeded ?? false,
         createdAt: new Date(Date.now() - (fields.ageMs ?? 0)),
@@ -279,68 +284,85 @@ describe('authentication storage', () => {
       await db.insert(loginAttempts).values(rows);
     };
 
-    it('reserves an attempt as a failure, with the email lower-cased, until it is marked a success', async () => {
-      const email = uniqueEmail();
+    it('reserves an attempt as a failure, with the username lower-cased, until it is marked a success', async () => {
+      const username = uniqueUsername();
       const ip = freshAddress();
 
-      const reserved = await attempts.reserve(email.toUpperCase(), ip);
+      const reserved = await attempts.reserve(username.toUpperCase(), ip);
 
       expect(reserved.locked).toBe(false);
-      const rows = await db.select().from(loginAttempts).where(eq(loginAttempts.email, email));
+      const rows = await db
+        .select()
+        .from(loginAttempts)
+        .where(eq(loginAttempts.username, username));
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ ip, succeeded: false });
 
       if (!reserved.locked) await attempts.markSucceeded(reserved.attemptId);
-      const [row] = await db.select().from(loginAttempts).where(eq(loginAttempts.email, email));
+      const [row] = await db
+        .select()
+        .from(loginAttempts)
+        .where(eq(loginAttempts.username, username));
       expect(row?.succeeded).toBe(true);
     });
 
-    it('locks an email after the limit of failures within the window, counting case-insensitively, and records nothing for a locked attempt', async () => {
-      const email = uniqueEmail();
-      await insertFailures(MAX_FAILURES_PER_EMAIL - 1, { email });
+    it('locks a username after the limit of failures within the window, counting case-insensitively, and records nothing for a locked attempt', async () => {
+      const username = uniqueUsername();
+      await insertFailures(MAX_FAILURES_PER_USERNAME - 1, { username });
 
-      await expect(attempts.reserve(email, freshAddress())).resolves.toMatchObject({
+      await expect(attempts.reserve(username, freshAddress())).resolves.toMatchObject({
         locked: false,
       });
-      await expect(attempts.reserve(email.toUpperCase(), freshAddress())).resolves.toEqual({
+      await expect(attempts.reserve(username.toUpperCase(), freshAddress())).resolves.toEqual({
         locked: true,
       });
 
-      const rows = await db.select().from(loginAttempts).where(eq(loginAttempts.email, email));
-      expect(rows).toHaveLength(MAX_FAILURES_PER_EMAIL);
+      const rows = await db
+        .select()
+        .from(loginAttempts)
+        .where(eq(loginAttempts.username, username));
+      expect(rows).toHaveLength(MAX_FAILURES_PER_USERNAME);
     });
 
-    it('locks an address after the limit of failures across any emails', async () => {
+    it('locks an address after the limit of failures across any usernames', async () => {
       const ip = freshAddress();
       await insertFailures(MAX_FAILURES_PER_IP - 1, { ip });
 
-      await expect(attempts.reserve(uniqueEmail(), ip)).resolves.toMatchObject({ locked: false });
-      await expect(attempts.reserve(uniqueEmail(), ip)).resolves.toEqual({ locked: true });
+      await expect(attempts.reserve(uniqueUsername(), ip)).resolves.toMatchObject({
+        locked: false,
+      });
+      await expect(attempts.reserve(uniqueUsername(), ip)).resolves.toEqual({ locked: true });
     });
 
     it('does not count failures older than the window, nor successes', async () => {
-      const email = uniqueEmail();
-      await insertFailures(MAX_FAILURES_PER_EMAIL, { email, ageMs: LOGIN_WINDOW_MS + MINUTE_MS });
-      await insertFailures(MAX_FAILURES_PER_EMAIL, { email, succeeded: true });
+      const username = uniqueUsername();
+      await insertFailures(MAX_FAILURES_PER_USERNAME, {
+        username,
+        ageMs: LOGIN_WINDOW_MS + MINUTE_MS,
+      });
+      await insertFailures(MAX_FAILURES_PER_USERNAME, { username, succeeded: true });
 
-      await expect(attempts.reserve(email, freshAddress())).resolves.toMatchObject({
+      await expect(attempts.reserve(username, freshAddress())).resolves.toMatchObject({
         locked: false,
       });
     });
 
     it('holds the limit against concurrent attempts: a burst reserves exactly the limit', async () => {
-      const email = uniqueEmail();
+      const username = uniqueUsername();
 
       const results = await Promise.all(
-        Array.from({ length: MAX_FAILURES_PER_EMAIL * 2 }, () =>
-          attempts.reserve(email, freshAddress()),
+        Array.from({ length: MAX_FAILURES_PER_USERNAME * 2 }, () =>
+          attempts.reserve(username, freshAddress()),
         ),
       );
 
-      expect(results.filter((r) => !r.locked)).toHaveLength(MAX_FAILURES_PER_EMAIL);
-      expect(results.filter((r) => r.locked)).toHaveLength(MAX_FAILURES_PER_EMAIL);
-      const rows = await db.select().from(loginAttempts).where(eq(loginAttempts.email, email));
-      expect(rows).toHaveLength(MAX_FAILURES_PER_EMAIL);
+      expect(results.filter((r) => !r.locked)).toHaveLength(MAX_FAILURES_PER_USERNAME);
+      expect(results.filter((r) => r.locked)).toHaveLength(MAX_FAILURES_PER_USERNAME);
+      const rows = await db
+        .select()
+        .from(loginAttempts)
+        .where(eq(loginAttempts.username, username));
+      expect(rows).toHaveLength(MAX_FAILURES_PER_USERNAME);
     });
   });
 });

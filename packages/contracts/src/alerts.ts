@@ -45,6 +45,11 @@ export const AlertSchema = z.object({
   until: z.iso.datetime({ offset: true }).nullable(),
   /** `restarted`: why; null for other kinds. */
   reason: z.enum(ALERT_RESTART_REASONS).nullable(),
+  /**
+   * WhatsApp: the number of the agency it is about, with its name (stage 10, part 54: «WhatsApp
+   * «Второй» не подключён»); absent for Instagram.
+   */
+  number: z.object({ id: z.int().min(1).max(2), name: z.string() }).optional(),
 });
 export type Alert = z.infer<typeof AlertSchema>;
 
@@ -68,6 +73,8 @@ export type Alert = z.infer<typeof AlertSchema>;
  *   part 3), open until a pass succeeds;
  * - `supplier_auth` — a supplier refused our token or address (`auth`) within the hour;
  * - `catalog_stale` — a supplier's catalog was not synced for 48 hours;
+ * - `kgs_rate` — the som rates of Kompas (stage 10, part 59): none for 2 days (`stale`, the days),
+ *   or a value refused (`refused`, the change in percent);
  * - `queue_stuck` — a job of the messages, the AI or the files has waited for more than 5 minutes;
  * - `dead_letter` — jobs failed for good within the hour;
  * - `delivery_failed` — 3 outgoing messages failed within the hour;
@@ -89,6 +96,7 @@ export const SYSTEM_ALERT_KINDS = [
   'model_rate_limited',
   'supplier_auth',
   'catalog_stale',
+  'kgs_rate',
   'queue_stuck',
   'dead_letter',
   'delivery_failed',

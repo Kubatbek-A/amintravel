@@ -14,6 +14,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatDateTime, formatDay } from '../format.js';
 import { bishkekDate } from '../search/search-form-values.js';
+import { daysText } from '../search/search-words.js';
 import { type FetchMock, type MockResponse, mockFetch } from '../test/fetch-mock.js';
 import { CUSTOMER, customerCard, withCustomer } from '../test/customers.js';
 import { AT, customer } from '../test/conversations.js';
@@ -232,6 +233,11 @@ async function searchVietnam(user: ReturnType<typeof renderApp>['user']) {
   return screen.findByRole('article', { name: 'Ttc Lotus' });
 }
 
+/** Unfolds «Ещё параметры» of the form: the suppliers (stage 10, part 58). */
+async function openMore(user: ReturnType<typeof renderApp>['user']) {
+  await user.click(screen.getByRole('button', { name: /^Ещё параметры/ }));
+}
+
 const summaryBlock = () => within(screen.getByRole('region', { name: 'Поставщики' }));
 
 describe('the «Поиск туров» section', () => {
@@ -261,7 +267,10 @@ describe('the «Поиск туров» section', () => {
 
     expect(await screen.findByRole('option', { name: 'Дуонг Донг' })).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: '3★' })).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Kompas' })).toBeChecked();
+    // The suppliers: a rare field, under «Ещё параметры».
+    expect(screen.queryByRole('checkbox', { name: 'Kompas' })).toBeNull();
+    await openMore(user);
+    expect(await screen.findByRole('checkbox', { name: 'Kompas' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Crystal Bay' })).toBeChecked();
     expect(requests(api, 'GET /api/search/options').map((call) => call.search)).toContain(
       `?departure=${encodeURIComponent('Бишкек')}&country=${encodeURIComponent('Вьетнам')}`,
@@ -280,7 +289,11 @@ describe('the «Поиск туров» section', () => {
     await user.type(screen.getByRole('textbox', { name: 'Ночей до' }), '9');
     await user.type(screen.getByRole('textbox', { name: 'Бюджет, не дороже' }), '2500');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Питание' }), 'breakfast');
-    await user.click(screen.getByRole('checkbox', { name: 'Crystal Bay' }));
+    await openMore(user);
+    await user.click(await screen.findByRole('checkbox', { name: 'Crystal Bay' }));
+    expect(screen.getByRole('button', { name: /^Ещё параметры/ })).toHaveTextContent(
+      'заполнено: 1',
+    );
 
     await user.click(screen.getByRole('button', { name: 'Найти туры' }));
 
@@ -317,6 +330,13 @@ describe('the «Поиск туров» section', () => {
     expect(card.getByLabelText('Рейтинг гостей 8.6 из 10')).toBeInTheDocument();
     expect(card.getByText('Отель у моря, рядом рынок.')).toBeInTheDocument();
     expect(card.getByRole('button', { name: 'Фото отеля Ttc Lotus' })).toBeInTheDocument();
+    // What the card is for, and its cheapest variant in words (the owner's remarks 1 and 5).
+    expect(card.getByText('за 2 взрослых, 7 ночей')).toBeInTheDocument();
+    expect(
+      card.getByText(
+        `Самый дешёвый: ${daysText(CHECK_IN, null)}, 7 ночей, Питание на базе завтрака (BB)`,
+      ),
+    ).toBeInTheDocument();
     expect(screen.getAllByRole('article').map((one) => one.getAttribute('aria-label'))).toEqual([
       'Ttc Lotus',
       'Sea Star',
@@ -325,6 +345,13 @@ describe('the «Поиск туров» section', () => {
     const star = within(screen.getByRole('article', { name: 'Sea Star' }));
     expect(star.queryByRole('button', { name: /Фото отеля/ })).toBeNull();
     expect(star.queryByText(/Рейтинг/)).toBeNull();
+    // Nothing stored of it: quiet words in their place, not an empty card.
+    expect(star.getByText('Фото пока нет')).toBeInTheDocument();
+    expect(star.getByText('Описания отеля пока нет')).toBeInTheDocument();
+    // The button of the variants says what it opens.
+    expect(card.getByRole('button', { name: 'Показать варианты: Ttc Lotus' })).toHaveTextContent(
+      'Варианты (2)',
+    );
 
     await user.click(card.getByRole('button', { name: 'Показать варианты: Ttc Lotus' }));
 
@@ -335,9 +362,13 @@ describe('the «Поиск туров» section', () => {
     expect(within(rows[0]!).getByText('Чартер')).toBeInTheDocument();
     expect(within(rows[0]!).getByText('VN: Фукуок из Бишкека (BLOCK)')).toBeInTheDocument();
     expect(within(rows[0]!).getByText(formatDay(CHECK_IN))).toBeInTheDocument();
-    expect(within(rows[0]!).getByText('7 нч')).toBeInTheDocument();
-    expect(within(rows[0]!).getByText('Superior / 2 взр')).toBeInTheDocument();
-    expect(within(rows[0]!).getByText('рейсы: мало / под запрос')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('7 ночей')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('Superior')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('Питание на базе завтрака (BB)')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('2 взрослых')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('Отель: есть')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('Рейс туда: мало')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('Обратно: под запрос')).toBeInTheDocument();
     expect(within(rows[1]!).getByText('Crystal Bay')).toBeInTheDocument();
     expect(within(rows[1]!).getByText('Регулярный рейс')).toBeInTheDocument();
     expect(within(rows[1]!).getByText('2 100 USD')).toBeInTheDocument();
@@ -434,7 +465,7 @@ describe('the «Поиск туров» section', () => {
     answers(api);
     const { user } = renderApp('/search');
     await searchVietnam(user);
-    const filters = within(screen.getByRole('group', { name: 'Фильтры списка' }));
+    const filters = within(screen.getByRole('group', { name: 'Фильтры результатов' }));
 
     await user.selectOptions(filters.getByRole('combobox', { name: 'Питание' }), 'breakfast');
     expect(screen.queryByRole('article', { name: 'Sea Star' })).toBeNull();
@@ -443,13 +474,19 @@ describe('the «Поиск туров» section', () => {
     await user.click(filters.getByRole('checkbox', { name: 'Только чартер' }));
     expect(screen.getByRole('article', { name: 'Sea Star' })).toBeInTheDocument();
     await user.click(filters.getByRole('checkbox', { name: /^Только с местами/ }));
-    expect(await screen.findByText('Под фильтры ничего не подходит.')).toBeInTheDocument();
+    expect(await screen.findByText('Под фильтры ничего не подходит')).toBeInTheDocument();
+    // The filters on are counted, and reset at once.
+    expect(
+      within(screen.getByRole('region', { name: 'Фильтры результатов' })).getByText('включено: 2'),
+    ).toBeInTheDocument();
     // The suppliers have offers, all hidden by the filters: not «ничего не нашёл».
     expect(summaryBlock().getAllByText('нет вариантов по фильтрам списка').length).toBeGreaterThan(
       0,
     );
     expect(summaryBlock().queryByText('ничего не нашёл')).toBeNull();
     expect(requests(api, 'POST /api/search')).toHaveLength(1);
+    await user.click(screen.getAllByRole('button', { name: 'Сбросить фильтры' })[0]!);
+    expect(screen.getByRole('article', { name: 'Sea Star' })).toBeInTheDocument();
   });
 
   it('orders by stars, groups by resort, and shows the prices in som', async () => {
@@ -457,11 +494,14 @@ describe('the «Поиск туров» section', () => {
     answers(api);
     const { user } = renderApp('/search');
     await searchVietnam(user);
-    const toolbar = within(screen.getByRole('toolbar', { name: 'Предложения' }));
+    const toolbar = within(screen.getByRole('toolbar', { name: 'Найденные туры' }));
+    // What the currency switch is: «Цена в:» (the owner's remark 3).
+    expect(toolbar.getByText('Цена в:')).toBeInTheDocument();
+    expect(toolbar.getByRole('button', { name: 'Сводка по поставщикам' })).toBeInTheDocument();
 
     await user.click(toolbar.getByRole('switch', { name: 'Сгруппировать по курортам' }));
     expect(screen.getByRole('region', { name: 'Дуонг Донг' })).toBeInTheDocument();
-    await user.click(toolbar.getByText('Сомы'));
+    await user.click(toolbar.getByText('сомах'));
     expect(
       within(screen.getByRole('article', { name: 'Ttc Lotus' })).getByText('167 038 сом'),
     ).toBeInTheDocument();
@@ -496,7 +536,7 @@ describe('the «Поиск туров» section', () => {
     expect(await card.findByText('2 100 USD')).toBeInTheDocument();
     await user.click(card.getByRole('button', { name: 'Показать варианты: Ttc Lotus' }));
     expect(card.getByText('2 109 USD')).toBeInTheDocument();
-    expect(card.getByText('в т.ч. доплата 200 USD')).toBeInTheDocument();
+    expect(card.getByText('включая доплаты 200 USD')).toBeInTheDocument();
     expect(requests(api, `POST /api/searches/${SEARCH_ID}/charges`)[0]?.body).toEqual({
       offerIds: [LOTUS_KOMPAS.id, STAR.id],
     });
@@ -529,8 +569,13 @@ describe('the «Поиск туров» section', () => {
       expect(screen.getByRole('button', { name: 'Найти туры' })).toBeDisabled();
     });
     expect(screen.getByText('Ищем у поставщиков…')).toBeInTheDocument();
-    expect(await screen.findByText('Crystal Bay: предложений: 89')).toBeInTheDocument();
-    expect(screen.getByText('Ждём: Kompas')).toBeInTheDocument();
+    const running = within(screen.getByRole('status', { name: 'Идёт поиск у поставщиков' }));
+    expect(await running.findByText('Crystal Bay: ответил, туров 89')).toBeInTheDocument();
+    expect(running.getByText('Kompas: ищет…')).toBeInTheDocument();
+    expect(running.getByText('найдено туров: 89')).toBeInTheDocument();
+    expect(
+      running.getByText('Поиск спрашивает всех поставщиков сразу и занимает до 30 секунд.'),
+    ).toBeInTheDocument();
     await user.type(screen.getByRole('textbox', { name: 'Ночей до' }), '{Enter}');
     expect(requests(api, 'POST /api/search')).toHaveLength(1);
 
@@ -585,10 +630,16 @@ describe('the «Поиск туров» section', () => {
 
     await user.click(screen.getByRole('button', { name: 'Найти туры' }));
 
-    expect(
-      await screen.findByText('Ничего не найдено. Попробуйте другие даты, ночи или условия.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Ничего не найдено')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Найти больше туров' })).toBeNull();
+    // What to loosen, as buttons that change the form.
+    expect(screen.getByRole('button', { name: 'Ночей шире (±2)' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Без бюджета' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Ночей шире (±2)' }));
+    expect(screen.getByRole('textbox', { name: 'Ночей от' })).toHaveValue('5');
+    expect(screen.getByRole('textbox', { name: 'Ночей до' })).toHaveValue('12');
+    await user.click(screen.getByRole('button', { name: 'Даты шире (±3 дня)' }));
+    expect(screen.getByLabelText('Вылет по')).toHaveValue(bishkekDate(10));
   });
 
   it('tells the page of the results did not load, with a retry', async () => {
@@ -932,7 +983,7 @@ describe('the «Поиск туров» section', () => {
 
     await user.click(card.getByRole('button', { name: 'Найти больше туров' }));
 
-    expect(await card.findByText('Bungalow / 2 взр')).toBeInTheDocument();
+    expect(await card.findByText('Bungalow')).toBeInTheDocument();
     expect(card.getAllByText('1 800 USD').length).toBeGreaterThan(0);
     expect(requests(api, `POST /api/searches/${SEARCH_ID}/hotel-more`)[0]?.body).toEqual({
       hotelKey: KOMPAS_LOTUS,
@@ -954,7 +1005,7 @@ describe('the «Поиск туров» section', () => {
 
     await user.click(card.getByRole('button', { name: 'Найти больше туров' }));
 
-    await card.findByText('Bungalow / 2 взр');
+    await card.findByText('Bungalow');
     await vi.waitFor(() =>
       expect(requests(api, `POST /api/searches/${MORE_ID}/charges`)).toHaveLength(1),
     );
@@ -971,7 +1022,8 @@ describe('the «Поиск туров» section', () => {
     const { user } = renderApp('/search');
     await chooseVietnam(user);
     await user.selectOptions(screen.getByRole('combobox', { name: 'Питание' }), 'breakfast');
-    await user.click(screen.getByRole('checkbox', { name: 'Crystal Bay' }));
+    await openMore(user);
+    await user.click(await screen.findByRole('checkbox', { name: 'Crystal Bay' }));
     await user.click(screen.getByRole('button', { name: 'Найти туры' }));
     const card = within(await screen.findByRole('article', { name: 'Ttc Lotus' }));
     await user.click(card.getByRole('button', { name: 'Показать варианты: Ttc Lotus' }));
@@ -993,8 +1045,9 @@ describe('the «Поиск туров» section', () => {
     answers(api);
     const { user } = renderApp('/search');
     await chooseVietnam(user);
+    await openMore(user);
 
-    await user.click(screen.getByRole('checkbox', { name: 'Crystal Bay' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'Crystal Bay' }));
     await user.click(screen.getByRole('checkbox', { name: 'Kompas' }));
 
     expect(screen.getByRole('checkbox', { name: 'Kompas' })).toBeChecked();
@@ -1104,7 +1157,12 @@ describe('the «Поиск туров» section', () => {
       summaryBlock().getByRole('button', { name: /^Открыть самый дешёвый тур Kompas/ }),
     );
     const dialog = within(await screen.findByRole('dialog', { name: 'Подробнее о туре' }));
-    expect(await dialog.findByText('Вьетнам, из Бишкек')).toBeInTheDocument();
+    expect(await dialog.findByRole('heading', { name: 'Ttc Lotus' })).toBeInTheDocument();
+    // The labels say what the values are (the owner's remark 6).
+    const city = dialog.getByText('Город вылета').parentElement as HTMLElement;
+    expect(within(city).getByText('Бишкек')).toBeInTheDocument();
+    const direction = dialog.getByText('Направление').parentElement as HTMLElement;
+    expect(within(direction).getByText('Вьетнам, Фукуок')).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'Перепроверить цену' }));
 
     expect(await dialog.findByText(text)).toBeInTheDocument();
@@ -1162,6 +1220,7 @@ describe('the «Поиск туров» section', () => {
       source: null,
       tags: [],
       lastContactAt: AT,
+      assignedManager: null,
       openDeal: null,
       archivedAt: null,
       createdAt: AT,
@@ -1202,7 +1261,7 @@ describe('the «Поиск туров» section', () => {
         summaryBlock().getByRole('button', { name: /^Открыть самый дешёвый тур Kompas/ }),
       );
       const dialog = within(await screen.findByRole('dialog', { name: 'Подробнее о туре' }));
-      await dialog.findByText('Вьетнам, из Бишкек');
+      await dialog.findByRole('heading', { name: 'Ttc Lotus' });
       return dialog;
     }
     const leadCalls = (api: FetchMock) => requests(api, 'POST /api/leads');
@@ -1300,6 +1359,185 @@ describe('the «Поиск туров» section', () => {
       await user.click(tour.getByRole('button', { name: 'Создать заявку' }));
       const dialog = within(await screen.findByRole('dialog', { name: 'Заявка по этому туру' }));
       expect(dialog.getByRole('textbox', { name: /Клиент/ })).toBeInTheDocument();
+    });
+  });
+  // «Скопировать шаблон», «в подборку» and «Перейти к поставщику» (stage 10, part 58).
+  describe('the text for the customer and the page of the supplier', () => {
+    const details = {
+      ...LOTUS_KOMPAS,
+      supplierName: 'Kompas',
+      foundAt: SEARCHED_AT,
+      checkOut: null,
+      hotelNights: null,
+      tour: 'VN: Фукуок из Бишкека (BLOCK)',
+      programType: null,
+      placement: null,
+      specialOffer: null,
+      specialOfferUntil: null,
+      earlyBooking: false,
+      flight: null,
+      packageItems: [],
+      hotelAttributes: [],
+      roomNote: null,
+      mealNote: null,
+      specialOfferNote: null,
+      note: null,
+      cancelBefore: null,
+      cancelPenalty: null,
+      cancelPenaltyCurrency: null,
+      receivingParty: null,
+      hotelUrl: null,
+      tourUrl: null,
+      bookable: null,
+    };
+    const TEXT = 'Фукуок из Бишкека\n\nTtc Lotus 4* (Фукуок)\n1 909 USD';
+    const recheck = {
+      offerId: LOTUS_KOMPAS.id,
+      status: 'same',
+      price: LOTUS_KOMPAS.price,
+      currency: 'USD',
+      newPrice: LOTUS_KOMPAS.price,
+      newCurrency: 'USD',
+      newPriceKgs: null,
+      kgsRate: null,
+      error: null,
+      checkedAt: CHECKED_AT,
+    };
+
+    /**
+     * The clipboard of the browser: user-event's own (renderApp sets it up); the text is written
+     * by `writeText` (no ClipboardItem here) and read back.
+     */
+    function clipboard() {
+      vi.stubGlobal('ClipboardItem', undefined);
+    }
+    const copied = () => globalThis.navigator.clipboard.readText();
+
+    function prepared() {
+      const api = signedIn();
+      answers(api);
+      api.on('GET', `/offers/${LOTUS_KOMPAS.id}`, { status: 200, body: details });
+      api.on('POST', `/offers/${LOTUS_KOMPAS.id}/recheck`, { status: 200, body: recheck });
+      api.on('POST', '/offers/client-text', { status: 200, body: { text: TEXT } });
+      return api;
+    }
+
+    async function openWindow(user: ReturnType<typeof renderApp>['user']) {
+      await user.click(
+        summaryBlock().getByRole('button', { name: /^Открыть самый дешёвый тур Kompas/ }),
+      );
+      const dialog = within(await screen.findByRole('dialog', { name: 'Подробнее о туре' }));
+      await dialog.findByRole('heading', { name: 'Ttc Lotus' });
+      return dialog;
+    }
+
+    it('copies the text of the variant made by the server, the price checked first when it is old', async () => {
+      const api = prepared();
+      clipboard();
+      const { user } = renderApp('/search');
+      await searchVietnam(user);
+      const dialog = await openWindow(user);
+
+      await user.click(dialog.getByRole('button', { name: 'Скопировать шаблон' }));
+
+      expect(await dialog.findByRole('button', { name: 'Скопировано' })).toBeInTheDocument();
+      expect(await copied()).toBe(TEXT);
+      expect(requests(api, 'POST /api/offers/client-text')[0]?.body).toEqual({
+        offerIds: [LOTUS_KOMPAS.id],
+      });
+      // The price was found long ago: checked again before the text, and the manager sees it.
+      expect(requests(api, `POST /api/offers/${LOTUS_KOMPAS.id}/recheck`)).toHaveLength(1);
+      expect(dialog.getByText('Цена та же: 1 909 USD')).toBeInTheDocument();
+    });
+
+    it('says to copy apart the variants the server cannot put under one head', async () => {
+      const api = prepared();
+      clipboard();
+      api.on('POST', '/offers/client-text', {
+        status: 409,
+        body: { statusCode: 409, code: 'SEARCH_OFFERS_DIFFER', message: 'differ' },
+      });
+      const { user } = renderApp('/search');
+      await searchVietnam(user);
+      const dialog = await openWindow(user);
+
+      await user.click(dialog.getByRole('button', { name: 'Скопировать шаблон' }));
+
+      expect(
+        await dialog.findByText(
+          'У вариантов разный состав туристов или город вылета — копируйте их по отдельности.',
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('copies the variants marked «в подборку» as one text, five at most', async () => {
+      const api = prepared();
+      clipboard();
+      const { user } = renderApp('/search');
+      const card = within(await searchVietnam(user));
+      await user.click(card.getByRole('button', { name: 'Показать варианты: Ttc Lotus' }));
+      const boxes = card.getAllByRole('checkbox', { name: /^В подборку:/ });
+      expect(boxes).toHaveLength(2);
+
+      await user.click(boxes[1]!);
+      await user.click(boxes[0]!);
+
+      const bar = within(screen.getByRole('region', { name: 'В подборке: 2' }));
+      await user.click(bar.getByRole('button', { name: 'Скопировать подборку' }));
+      expect(await bar.findByRole('button', { name: 'Скопировано' })).toBeInTheDocument();
+      expect(await copied()).toBe(TEXT);
+      expect(requests(api, 'POST /api/offers/client-text')[0]?.body).toEqual({
+        offerIds: [LOTUS_CRYSTAL.id, LOTUS_KOMPAS.id],
+      });
+      // The mark is the window's too.
+      await user.click(screen.getAllByRole('button', { name: /^Открыть тур: Superior/ })[0]!);
+      const dialog = within(await screen.findByRole('dialog', { name: 'Подробнее о туре' }));
+      expect(await dialog.findByRole('checkbox', { name: /^В подборку:/ })).toBeChecked();
+
+      await user.click(screen.getByRole('button', { name: 'Закрыть' }));
+      await user.click(bar.getByRole('button', { name: 'Очистить' }));
+      expect(screen.queryByRole('region', { name: /^В подборке/ })).toBeNull();
+    });
+
+    it('opens the page of the search of the supplier with the variant, and names what to pick there', async () => {
+      const api = prepared();
+      const url =
+        'https://online.kz.kompastour.com/search_tour?TOWNFROMINC=912&STATEINC=32&DOLOAD=1';
+      api.on('GET', `/offers/${LOTUS_KOMPAS.id}/supplier-link`, {
+        status: 200,
+        body: { url, missing: null, choose: { room: 'Superior', meal: 'BB' } },
+      });
+      const tab = { opener: {} as unknown, location: { href: 'about:blank' } };
+      const open = vi.fn(() => tab);
+      vi.stubGlobal('open', open);
+      const { user } = renderApp('/search');
+      await searchVietnam(user);
+      const dialog = await openWindow(user);
+
+      expect(await dialog.findByText('Выберите на странице: Superior, BB')).toBeInTheDocument();
+      await user.click(dialog.getByRole('button', { name: 'Перейти к поставщику' }));
+
+      expect(open).toHaveBeenCalledWith('about:blank', '_blank');
+      await waitFor(() => expect(tab.location.href).toBe(url));
+      // Not told where it came from; the price checked first.
+      expect(tab.opener).toBeNull();
+      expect(requests(api, `POST /api/offers/${LOTUS_KOMPAS.id}/recheck`)).toHaveLength(1);
+    });
+
+    it('keeps the button off with why when the address cannot be made', async () => {
+      const api = prepared();
+      api.on('GET', `/offers/${LOTUS_KOMPAS.id}/supplier-link`, {
+        status: 200,
+        body: { url: null, missing: 'ids', choose: { room: 'Superior', meal: 'BB' } },
+      });
+      const { user } = renderApp('/search');
+      await searchVietnam(user);
+      const dialog = await openWindow(user);
+
+      expect(
+        await dialog.findByText('У этого варианта нет данных для страницы поиска поставщика.'),
+      ).toBeInTheDocument();
+      expect(dialog.getByRole('button', { name: 'Перейти к поставщику' })).toBeDisabled();
     });
   });
 });

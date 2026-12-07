@@ -119,7 +119,7 @@ describe('the pace and the order of sending (message.send)', () => {
     const [manager] = await db
       .insert(managers)
       .values({
-        email: `pace-${randomUUID()}@example.test`,
+        username: `pace-${randomUUID().slice(0, 13)}`,
         name: 'Менеджер',
         passwordHash: 'scrypt$placeholder',
         role: 'manager',
@@ -309,7 +309,7 @@ describe('the pace and the order of sending (message.send)', () => {
     await typingOver(messageId);
     await sender([phone], TYPING).send(messageId, false);
 
-    expect(channel.abandoned).toEqual([{ messageId, numbers: [phone] }]);
+    expect(channel.abandoned).toEqual([{ account: 1, messageId, numbers: [phone] }]);
     expect(channel.attempts).toEqual([]);
     expect(lines.at(-1)).toEqual({ message: 'message typing stopped', fields: { messageId } });
   });

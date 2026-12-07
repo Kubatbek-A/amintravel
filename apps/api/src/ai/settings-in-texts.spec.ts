@@ -80,8 +80,9 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // («есть» only to a question of the places: the review);
       // part 51: the aircraft, the length and the change of a flight (task 3); the rooms of a
       // family with a teenager asked, one room of a small family (task 4);
-      // part 52: the beach of Booking.com (beachfront, beach_distance) before the agency's line; the owner, 2026-12-02: no offer of other dates in the answer with the list.
-    ).toBe('284b9ebae017f5b4fb8d550c0186459e751bde8f0017ad3bbd2201d4839606a8');
+      // part 52: the beach of Booking.com (beachfront, beach_distance) before the agency's line; the owner, 2026-12-02: no offer of other dates in the answer with the list;
+      // part 55: the list before the reply, the hotel and its number, the term once in the words of reply_promise, no photos with a list.
+    ).toBe('87ebe5fdbaa15a1b7dc982a25c79f4a3426fe300df758229b5617609923d387e');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {
@@ -162,10 +163,7 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
     const instagram = offerList({ ...input, channel: 'instagram' })!.text;
     expect(instagram).toContain('№1 Sea Star 4★\n📍 Аланья');
     expect(instagram).toContain('📅 20.12, 7 ночей\n🍽 завтраки, номер Standard Room');
-    expect(instagram.split('\n\n').slice(-2)).toEqual([
-      '💵 цены на сегодня',
-      'Какой вариант рассказать подробнее?',
-    ]);
+    expect(instagram.split('\n\n').at(-1)).toBe('💵 цены на сегодня');
     expect(mealWords('bb', TEXTS.meals)).toBe('завтраки');
     expect(mealWords('HB', TEXTS.meals)).toBe('питание HB');
   });

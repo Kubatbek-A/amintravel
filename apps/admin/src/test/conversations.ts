@@ -24,6 +24,8 @@ export const conversation = (
 ): ConversationSummary => ({
   id: ID,
   channel: 'whatsapp',
+  whatsappNumber: { id: 1, name: 'Основной' },
+  otherNumber: null,
   customer: {
     id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f11',
     name: 'Айгуль',

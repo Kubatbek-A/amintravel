@@ -13,10 +13,10 @@ import {
 import { IconDotsVertical } from '@tabler/icons-react';
 import { useState } from 'react';
 import { customerTitle } from '../conversations/conversation-text.js';
+import { Responsible } from '../customers/responsible.js';
 import { dealErrorMessage } from './deals-error.js';
 import { useDealsTranslation } from './deals-i18n.js';
 import { useAddDealNote, useUpdateDeal } from './use-deal.js';
-import { useAssignees } from './use-deals.js';
 
 /**
  * What a manager does with a deal from its row (stage 10, part 46; task 3, item 7) without opening
@@ -38,10 +38,8 @@ export function DealQuickActions({
   const [saved, setSaved] = useState(false);
   const update = useUpdateDeal(deal.id);
   const addNote = useAddDealNote(deal.id);
-  const assignees = useAssignees();
   const closed = deal.closedAt !== null;
   const erased = deal.customer.erasedAt !== null;
-  const people = assignees.data?.managers ?? [];
   const holder = deal.assignedManager;
   const error = update.error ?? addNote.error;
 
@@ -97,25 +95,7 @@ export function DealQuickActions({
               }}
             />
           )}
-          <NativeSelect
-            label={t('quick.manager')}
-            value={holder?.id ?? ''}
-            disabled={update.isPending}
-            data={[
-              { value: '', label: t('drawer.assignee.nobody') },
-              ...people.map((person) => ({ value: person.id, label: person.name })),
-              ...(holder !== null && !people.some((person) => person.id === holder.id)
-                ? [{ value: holder.id, label: holder.name }]
-                : []),
-            ]}
-            onChange={(event) => {
-              const value = event.currentTarget.value;
-              update.mutate(
-                { assignedManagerId: value === '' ? null : value },
-                { onSuccess: () => setSaved(true) },
-              );
-            }}
-          />
+          <Responsible customerId={deal.customer.id} holder={holder} disabled={erased} />
           {!erased && (
             <form
               onSubmit={(event) => {

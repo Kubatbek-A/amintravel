@@ -117,7 +117,12 @@ export class MediaFetcher {
       throw new TerminalJobError(new Error(`the channel ${file.channel} has no gateway`));
     }
     const [event] = await this.db
-      .select({ id: channelEvents.id, event: channelEvents.event, payload: channelEvents.payload })
+      .select({
+        id: channelEvents.id,
+        event: channelEvents.event,
+        payload: channelEvents.payload,
+        account: channelEvents.account,
+      })
       .from(channelEvents)
       .where(eq(channelEvents.id, eventId));
     if (event === undefined) {

@@ -1,4 +1,5 @@
 import {
+  type LeadHolderFilter,
   type LeadCreate,
   type LeadCreated,
   LeadCreatedSchema,
@@ -17,9 +18,11 @@ export function listLeads(
   before: string | undefined,
   signal?: AbortSignal,
   q?: string,
+  holder?: LeadHolderFilter,
 ): Promise<LeadsResponse> {
   const params = new URLSearchParams();
   if (status !== undefined) params.set('status', status);
+  if (holder !== undefined) params.set('holder', holder);
   if (before !== undefined) params.set('before', before);
   if (q !== undefined) params.set('q', q);
   const query = params.toString();

@@ -30,7 +30,7 @@ describe('the versions of the prompts', () => {
     const [admin] = await db
       .insert(managers)
       .values({
-        email: 'prompts@example.test',
+        username: 'prompts',
         name: 'Анна',
         passwordHash: 'scrypt$placeholder',
         role: 'admin',
@@ -195,14 +195,14 @@ describe('the versions of the prompts', () => {
           // fifteenth; 0075 (part 35b): the sixteenth; 0079 (part 39): the seventeenth; 0081
           // (part 41): the eighteenth; 0082 (part 42): the nineteenth; 0089 (part 47): the
           // twentieth; 0092 (part 49): the twenty-first; 0093 (part 51): the twenty-second;
-          // 0095 (part 52): the twenty-third; 0096 (part 52): the twenty-fourth.
-          'system.sales': 24,
-          // Migration 0068 (stage 10, part 30): Kyrgyz, the handoff and the time; 0077 (part 37a): the handoff later, the greeting once; 0078 (part 38): the language line.
-          'system.handoff': 4,
+          // 0095 (part 52): the twenty-third; 0096 (part 52): the twenty-fourth; 0108 (part 60): the twenty-fifth.
+          'system.sales': 25,
+          // Migration 0068 (stage 10, part 30): Kyrgyz, the handoff and the time; 0077 (part 37a): the handoff later, the greeting once; 0078 (part 38): the language line; 0105 (part 55): the term by reply_promise.
+          'system.handoff': 5,
           'system.style': 6,
           'system.channel.whatsapp': 5,
-          // Migration 0070 (stage 10, part 32b): the look of Instagram.
-          'system.channel.instagram': 4,
+          // Migration 0070 (stage 10, part 32b): the look of Instagram; 0109 (part 55): the phone always.
+          'system.channel.instagram': 5,
           'service.greeting': 4,
           'service.handoff': 3,
           'service.after_lead': 2,
@@ -243,8 +243,10 @@ describe('the versions of the prompts', () => {
       { version: 1, active: false },
     ]);
     expect(await versionsOf('system.sales')).toEqual([
+      // Migration 0108 (stage 10, part 60).
+      { version: 25, active: true },
       // Migration 0096 (stage 10, part 52).
-      { version: 24, active: true },
+      { version: 24, active: false },
       // Migration 0095 (stage 10, part 52).
       { version: 23, active: false },
       // Migration 0093 (stage 10, part 51).

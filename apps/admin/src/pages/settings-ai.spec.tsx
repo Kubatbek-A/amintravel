@@ -220,7 +220,7 @@ describe('the settings of the AI on «Настройки AI», and of the busine
     await waitFor(() =>
       expect(bodyOf(api, 'business.replyPromise')).toEqual({
         value: {
-          workHours: 'Менеджер свяжется с вами в течение часа.',
+          workHours: 'Менеджер свяжется с вами в течение 15 минут.',
           offHours: 'Ответим завтра после 10:00.',
         },
       }),

@@ -539,6 +539,8 @@ const TEXT_ROWS: Partial<Record<SettingKey, number>> = {
   // Stage 10, part 11.
   'ai.mealWords': 10,
   'search.directionNames': 6,
+  // Stage 10, part 58.
+  'search.supplierSearchPages': 3,
   'ai.mandatoryHandoff': 5,
   'search.defaultDeparture': 1,
   'search.nightFlightUntil': 1,
@@ -584,6 +586,8 @@ function textFieldLabel(settingKey: SettingKey, field: string, t: TFunction): st
       return t('settings.edit.timeOfDay');
     case 'search.directionNames:names':
       return t('settings.edit.directionNames.names');
+    case 'search.supplierSearchPages:pages':
+      return t('settings.edit.supplierSearchPages.pages');
     case 'ai.mandatoryHandoff:cases':
       return t('settings.edit.mandatoryHandoff.cases');
     case 'ai.mealWords:words':

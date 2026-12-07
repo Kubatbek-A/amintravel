@@ -73,6 +73,7 @@ export class WebhookReceiver {
       sourceId: reception.sourceId,
       event: reception.event,
       payload: reception.payload,
+      ...(reception.account === undefined ? {} : { account: reception.account }),
     });
     if (eventId === undefined) {
       this.logger.debug(

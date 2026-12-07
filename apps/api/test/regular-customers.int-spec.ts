@@ -103,7 +103,7 @@ describe('a customer the AI does not answer', () => {
     const [row] = await db
       .insert(managers)
       .values({
-        email: `regular-${randomUUID()}@example.com`,
+        username: `regular-${randomUUID().slice(0, 13)}`,
         name: 'Айпери',
         passwordHash: 'scrypt$placeholder',
         role: 'manager',
@@ -177,7 +177,7 @@ describe('a customer the AI does not answer', () => {
     expect(await aiOffOf(first.customerId)).toBe(true);
     expect(await conversationOf(first.conversationId)).toMatchObject({
       mode: 'human',
-      assignedManagerId: null,
+      formerManagerId: null,
       preexisting: false,
       aiDueAt: null,
     });
@@ -236,7 +236,7 @@ describe('a customer the AI does not answer', () => {
     expect(await aiOffOf(first.customerId)).toBe(true);
     expect(await conversationOf(first.conversationId)).toMatchObject({
       mode: 'human',
-      assignedManagerId: null,
+      formerManagerId: null,
     });
     expect(await statusOf(reply)).toBe('cancelled');
     expect(await notesOf(first.conversationId)).toEqual([HANDED]);
@@ -258,10 +258,11 @@ describe('a customer the AI does not answer', () => {
       'changed',
     );
 
-    expect(await conversationOf(first.conversationId)).toMatchObject({
-      mode: 'human',
-      assignedManagerId: manager,
-    });
+    expect(await conversationOf(first.conversationId)).toMatchObject({ mode: 'human' });
+    // The customer is the manager's (stage 10, part 57: the holder is the customer's).
+    expect(
+      (await db.select().from(customers).where(eq(customers.id, first.customerId)))[0]!.managerId,
+    ).toBe(manager);
     expect(await statusOf(reply)).toBe('cancelled');
     expect(await notesOf(first.conversationId)).toEqual([MARKED]);
     await dueNow(first.conversationId);
@@ -294,10 +295,11 @@ describe('a customer the AI does not answer', () => {
 
     expect(await store.update(first.customerId, { aiOff: true }, manager)).toBe('unchanged');
 
-    expect(await conversationOf(first.conversationId)).toMatchObject({
-      mode: 'human',
-      assignedManagerId: manager,
-    });
+    expect(await conversationOf(first.conversationId)).toMatchObject({ mode: 'human' });
+    // The customer is the manager's (stage 10, part 57: the holder is the customer's).
+    expect(
+      (await db.select().from(customers).where(eq(customers.id, first.customerId)))[0]!.managerId,
+    ).toBe(manager);
     expect(await notesOf(first.conversationId)).toEqual([MARKED]);
     // Once more: nothing left to hand over, no second note.
     await store.update(first.customerId, { aiOff: true }, manager);
@@ -318,10 +320,11 @@ describe('a customer the AI does not answer', () => {
     expect(await store.update(first.customerId, { aiOff: false }, manager)).toBe('changed');
     expect(await store.update(first.customerId, { aiOff: false }, manager)).toBe('unchanged');
     expect(await aiOffOf(first.customerId)).toBe(false);
-    expect(await conversationOf(first.conversationId)).toMatchObject({
-      mode: 'human',
-      assignedManagerId: manager,
-    });
+    expect(await conversationOf(first.conversationId)).toMatchObject({ mode: 'human' });
+    // The customer is the manager's (stage 10, part 57: the holder is the customer's).
+    expect(
+      (await db.select().from(customers).where(eq(customers.id, first.customerId)))[0]!.managerId,
+    ).toBe(manager);
 
     expect(await modes.returnToAi(first.conversationId, manager)).toBe('changed');
     expect(await conversationOf(first.conversationId)).toMatchObject({ mode: 'ai' });
@@ -357,7 +360,7 @@ describe('a customer the AI does not answer', () => {
 
       expect(await conversationOf(conversation!.id)).toMatchObject({
         mode: 'human',
-        assignedManagerId: null,
+        formerManagerId: null,
         aiDueAt: null,
         attention: null,
       });

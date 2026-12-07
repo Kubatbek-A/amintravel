@@ -40,7 +40,10 @@ export function DealFilterBar({
   onChange,
   counters,
   children,
+  hideView = false,
 }: {
+  /** The CRM page (stage 10, part 62): its tabs are the view. */
+  hideView?: boolean;
   address: DealsAddress;
   onChange: ChangeAddress;
   /** The counters of the stages: the second line of the block. */
@@ -101,16 +104,18 @@ export function DealFilterBar({
           style={{ flex: '1 1 160px' }}
           {...text('q')}
         />
-        <NativeSelect
-          aria-label={t('filters.view')}
-          data={DEAL_VIEWS.map((value) => ({ value, label: t(`filters.views.${value}`) }))}
-          value={address.view}
-          w={124}
-          onChange={(event) => {
-            const view = DEAL_VIEWS.find((value) => value === event.currentTarget.value);
-            if (view !== undefined) onChange((current) => ({ ...current, view, stages: [] }));
-          }}
-        />
+        {!hideView && (
+          <NativeSelect
+            aria-label={t('filters.view')}
+            data={DEAL_VIEWS.map((value) => ({ value, label: t(`filters.views.${value}`) }))}
+            value={address.view}
+            w={124}
+            onChange={(event) => {
+              const view = DEAL_VIEWS.find((value) => value === event.currentTarget.value);
+              if (view !== undefined) onChange((current) => ({ ...current, view, stages: [] }));
+            }}
+          />
+        )}
         <NativeSelect
           aria-label={t('filters.assignee')}
           data={[

@@ -1,10 +1,12 @@
 import { createHmac } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../../config/config.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import type { Reception } from '../channel-intake.js';
 import { LidDirectory } from './lid-directory.js';
 import { STALE_EVENT_MS, WahaIntake } from './waha-intake.js';
+import { secondNumber } from './waha-names.js';
+import { lidKey } from './whatsapp-contacts.js';
 
 const KEY = 'test-webhook-key-0123456789abcdef0123';
 const LISTED = '996555000111';
@@ -30,9 +32,9 @@ function intakeListing(numbers: string[], key: string | null = KEY) {
       lids.reads += 1;
       return Promise.resolve(
         new Map([
-          [LISTED_LID, LISTED],
-          [OTHER_LID, OTHER],
-          [OWNER_LID, OWNER],
+          [lidKey(1, LISTED_LID), LISTED],
+          [lidKey(1, OTHER_LID), OTHER],
+          [lidKey(1, OWNER_LID), OWNER],
         ]),
       );
     },
@@ -109,6 +111,10 @@ const droppedAs = (event: string, reason: string): Reception => ({
 });
 
 describe('the WAHA intake', () => {
+  afterEach(() => {
+    secondNumber.open = false;
+  });
+
   it('admits a message of a listed number, keeping the event without the account and the gateway', async () => {
     const { intake } = intakeListing([LISTED]);
 
@@ -118,6 +124,7 @@ describe('the WAHA intake', () => {
 
     expect(reception).toEqual({
       outcome: 'admitted',
+      account: 1,
       sourceId: 'evt_01K8TESTINTAKE000000000000',
       event: 'message.any',
       payload: {
@@ -217,7 +224,7 @@ describe('the WAHA intake', () => {
       { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: numbers }]) },
       { warn: () => undefined },
     );
-    const lids = { lids: () => Promise.resolve(new Map([[LISTED_LID, LISTED]])) };
+    const lids = { lids: () => Promise.resolve(new Map([[lidKey(1, LISTED_LID), LISTED]])) };
     const intake = new WahaIntake(config, settings, new LidDirectory(lids));
     const body = event('message.any', incoming(`${LISTED_LID}@lid`));
     expect((await intake.receive(delivery(body))).outcome).toBe('admitted');
@@ -281,6 +288,41 @@ describe('the WAHA intake', () => {
     expect(
       await intake.receive(delivery(event('message.any', incoming(`${LISTED}@c.us`), 'other'))),
     ).toEqual(droppedAs('message.any', 'other-session'));
+  });
+
+  it('drops an event of the second number’s session while the second number is closed (stage 10, part 54)', async () => {
+    const { intake } = intakeListing([LISTED]);
+
+    expect(
+      await intake.receive(delivery(event('message.any', incoming(`${LISTED}@c.us`), 'second'))),
+    ).toEqual(droppedAs('message.any', 'other-session'));
+    expect(
+      await intake.receive(delivery(event('message.any', incoming(`${LISTED}@c.us`)))),
+    ).toMatchObject({ outcome: 'admitted', account: 1 });
+  });
+
+  it('admits an event of the session of the second number, naming that number (stage 10, part 54)', async () => {
+    secondNumber.open = true;
+    const { intake } = intakeListing([LISTED]);
+
+    const reception = await intake.receive(
+      delivery(event('message.any', incoming(`${LISTED}@c.us`), 'second')),
+    );
+
+    expect(reception).toMatchObject({ outcome: 'admitted', account: 2 });
+    expect(
+      await intake.receive(delivery(event('message.any', incoming(`${LISTED}@c.us`)))),
+    ).toMatchObject({ outcome: 'admitted', account: 1 });
+  });
+
+  it('admits a LID by what the session of its own number resolved, not the other one (stage 10, part 54)', async () => {
+    secondNumber.open = true;
+    const { intake } = intakeListing([LISTED]);
+
+    // LISTED_LID was resolved by the first number's session only.
+    expect(
+      await intake.receive(delivery(event('message.any', incoming(`${LISTED_LID}@lid`), 'second'))),
+    ).toEqual(droppedAs('message.any', 'unknown-lid'));
   });
 
   it.each([

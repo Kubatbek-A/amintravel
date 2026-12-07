@@ -1,11 +1,13 @@
-import type { PanelHotel, PanelOffer } from '@amin/contracts';
+import type { FavouriteTourContext, PanelHotel, PanelOffer } from '@amin/contracts';
 import {
   ActionIcon,
   Alert,
   Badge,
   Box,
   Button,
+  Center,
   Collapse,
+  Flex,
   Group,
   Image,
   Modal,
@@ -16,16 +18,24 @@ import {
   Title,
   UnstyledButton,
 } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
 import {
+  IconCalendar,
   IconChevronDown,
   IconChevronLeft,
   IconChevronRight,
+  IconMapPin,
+  IconPhoto,
+  IconPhotoOff,
   IconStarFilled,
-  IconZoomIn,
 } from '@tabler/icons-react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDay } from '../format.js';
+import { SEARCH_LOOK } from '../theme.js';
+import { FavouriteHeart } from '../favourites/favourite-heart.js';
+import { CopyTextButton } from './copy-button.js';
+import { AvailabilityBadge, ratingWord } from './offer-marks.js';
 import {
   byRoom,
   type ChargesById,
@@ -33,7 +43,9 @@ import {
   type PanelCurrency,
   shownPrice,
 } from './panel-model.js';
-import { extrasLine, partyText, priceLines, ratingColor, supplierColor } from './panel-text.js';
+import { extrasLine, priceLines, ratingColor, supplierColor } from './panel-text.js';
+import { PickCheckbox } from './picked.js';
+import { daysText, hotelTitle, mealLine, nightsText, partyLine } from './search-words.js';
 import { SupplierLabel } from './supplier-summary.js';
 
 /** The stars of a hotel, as many as it has; none — nothing. */
@@ -71,11 +83,17 @@ export function PhotosModal({
     <Modal
       opened={start !== null && count > 0}
       onClose={close}
-      title={t('search.panel.photos', { name: hotel.name })}
+      title={t('search.panel.photos', { name: hotelTitle(hotel.name) })}
       size="xl"
     >
       {count > 0 && (
-        <Stack gap="xs">
+        <Stack
+          gap="xs"
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowLeft') setMoved((value) => value - 1);
+            if (event.key === 'ArrowRight') setMoved((value) => value + 1);
+          }}
+        >
           <Image
             src={hotel.photos[at]}
             alt={t('search.panel.photoOf', { number: at + 1, count })}
@@ -112,26 +130,38 @@ export function PhotosModal({
   );
 }
 
+/** The rating of a hotel: the number on its colour, its word, the reviews. */
+function RatingMark({ hotel }: { hotel: PanelHotel }) {
+  const { t } = useTranslation();
+  if (hotel.rating === null) return null;
+  return (
+    <Group gap={6} wrap="nowrap">
+      <Badge
+        color={ratingColor(hotel.rating)}
+        variant="filled"
+        radius="sm"
+        aria-label={t('search.panel.rating', { score: hotel.rating.toFixed(1) })}
+      >
+        {hotel.rating.toFixed(1)}
+      </Badge>
+      <Text size="sm" fw={600}>
+        {ratingWord(hotel.rating, t)}
+      </Text>
+      {hotel.reviews !== null && (
+        <Text size="xs" c="dimmed">
+          {t('search.panel.reviews', { count: hotel.reviews })}
+        </Text>
+      )}
+    </Group>
+  );
+}
+
 /** The agency's mark of a hotel, the line of its beach, its rating: only what is known. */
 export function HotelMarks({ hotel }: { hotel: PanelHotel }) {
   const { t } = useTranslation();
   return (
     <Group gap={6} wrap="wrap">
-      {hotel.rating !== null && (
-        <Badge
-          color={ratingColor(hotel.rating)}
-          variant="filled"
-          radius="sm"
-          aria-label={t('search.panel.rating', { score: hotel.rating.toFixed(1) })}
-        >
-          {hotel.rating.toFixed(1)}
-        </Badge>
-      )}
-      {hotel.rating !== null && hotel.reviews !== null && (
-        <Text size="xs" c="dimmed">
-          {t('search.panel.reviews', { count: hotel.reviews })}
-        </Text>
-      )}
+      <RatingMark hotel={hotel} />
       {hotel.agency !== null && (
         <Badge
           color={hotel.agency.mark === 'last' ? 'gray' : 'violet'}
@@ -147,19 +177,106 @@ export function HotelMarks({ hotel }: { hotel: PanelHotel }) {
               : t('search.panel.agency')}
         </Badge>
       )}
-      {hotel.beachLine !== null && (
-        <Badge color="cyan" variant="outline" radius="sm" style={{ textTransform: 'none' }}>
-          {t('search.panel.beachLine', { line: hotel.beachLine })}
-        </Badge>
-      )}
     </Group>
   );
 }
 
+/** What a row of the variants shows, for the table and the rows of a phone alike. */
+interface VariantView {
+  offer: PanelOffer;
+  main: string;
+  sub: string | null;
+  extra: string | null;
+  extraColor: string;
+  name: string;
+  supplier: string;
+  color: string;
+  /** What «Избранное» keeps of the variant with it (stage 10, part 63). */
+  favourite: FavouriteTourContext;
+}
+
+/** A variant as a card-row of a phone (the task, point 5): nothing scrolls to the side. */
+function VariantRow({ view, onOpen }: { view: VariantView; onOpen: (offerId: string) => void }) {
+  const { t } = useTranslation();
+  const { offer } = view;
+  return (
+    <Paper withBorder p="sm" radius="md" component="li" style={{ listStyle: 'none' }}>
+      <Stack gap={6}>
+        <Group justify="space-between" wrap="nowrap" align="flex-start" gap="xs">
+          <Stack gap={2} style={{ minWidth: 0 }}>
+            <Text size="sm" fw={600} style={{ overflowWrap: 'anywhere' }}>
+              {offer.room}
+            </Text>
+            <Text size="xs" c="dimmed">
+              {`${mealLine(offer.meal)} · ${partyLine(offer.adults, offer.childrenAges)}`}
+            </Text>
+          </Stack>
+          <SupplierLabel name={view.supplier} color={view.color} />
+        </Group>
+        <Group gap={6} wrap="wrap">
+          <Badge
+            size="sm"
+            variant="light"
+            color={offer.flightKind === 'charter' ? 'blue' : 'grape'}
+          >
+            {t(`search.window.kind.${offer.flightKind}`)}
+          </Badge>
+          <Text size="xs">{`${formatDay(offer.checkIn)}, ${nightsText(offer.nights)}`}</Text>
+        </Group>
+        <Group gap={4} wrap="wrap">
+          <AvailabilityBadge
+            value={offer.hotelAvailability}
+            label={t('search.window.placesHotel')}
+          />
+          <AvailabilityBadge value={offer.flightThere} label={t('search.window.placesThere')} />
+          <AvailabilityBadge value={offer.flightBack} label={t('search.window.placesBack')} />
+        </Group>
+        <Group justify="space-between" align="flex-end" wrap="nowrap" gap="xs">
+          <Group gap={4} wrap="nowrap">
+            <PickCheckbox offerId={offer.id} name={view.name} compact />
+            <CopyTextButton
+              offerIds={[offer.id]}
+              label={t('search.copy.row', { name: view.name })}
+              compact
+            />
+            <FavouriteHeart offerId={offer.id} context={view.favourite} compact />
+          </Group>
+          <Stack gap={0} align="flex-end">
+            <Button
+              variant="light"
+              size="compact-md"
+              onClick={() => onOpen(offer.id)}
+              aria-label={t('search.panel.openOffer', {
+                room: offer.room,
+                date: formatDay(offer.checkIn),
+                price: view.main,
+              })}
+            >
+              {view.main}
+            </Button>
+            {view.sub !== null && (
+              <Text size="xs" c="dimmed">
+                {view.sub}
+              </Text>
+            )}
+            {view.extra !== null && (
+              <Text size="xs" c={view.extraColor}>
+                {view.extra}
+              </Text>
+            )}
+          </Stack>
+        </Group>
+      </Stack>
+    </Paper>
+  );
+}
+
 /**
- * The variants of a hotel (stage 10, part 45 — the columns of the owner's pictures): the supplier as
- * a coloured label, the flight (a charter or a scheduled one, the program), the date and nights, the
- * room and party and the meal, the places, the price with its required extras; a row opens the tour.
+ * The variants of a hotel (stage 10, part 45; part 58 — the task, points 5 and 22): one meaning a
+ * column — the supplier, the flight (its kind as a mark, the program), the date and the nights in
+ * words, the room with the meal and the placement in words, the places as marks, the price (a
+ * button «Подробнее» with the sum) with its required extras; the mark «в подборку» and the copy of
+ * the text of a variant. On a phone — card-rows, nothing scrolls to the side.
  */
 function VariantsTable({
   hotel,
@@ -181,15 +298,56 @@ function VariantsTable({
   onOpen: (offerId: string) => void;
 }) {
   const { t } = useTranslation();
+  const phone = useMediaQuery(SEARCH_LOOK.phone) ?? false;
+  const views: VariantView[] = variants.map((offer) => {
+    const price = shownPrice(offer, charges);
+    const lines = priceLines(price, currency, t);
+    return {
+      offer,
+      main: lines.main,
+      sub: lines.sub,
+      extra: extrasLine(price, pending.has(offer.id), t),
+      extraColor: price.extra !== null ? SEARCH_LOOK.color.mark : 'dimmed',
+      name: `${offer.room}, ${formatDay(offer.checkIn)}, ${lines.main}`,
+      supplier: names.get(offer.supplier) ?? offer.supplier,
+      color: supplierColor(offer.supplier, order),
+      favourite: {
+        photo: hotel.photos[0] ?? null,
+        beachLine: hotel.beachLine,
+        flightKind: offer.flightKind,
+        charges: charges.get(offer.id) ?? offer.charges,
+      },
+    };
+  });
+  if (phone) {
+    return (
+      <Stack
+        gap="xs"
+        component="ul"
+        p={0}
+        m={0}
+        aria-label={t('search.panel.variants', { name: hotelTitle(hotel.name) })}
+      >
+        {views.map((view) => (
+          <VariantRow key={view.offer.id} view={view} onOpen={onOpen} />
+        ))}
+      </Stack>
+    );
+  }
   return (
-    <Table.ScrollContainer minWidth={720} type="native">
+    <Table.ScrollContainer minWidth={760} type="native">
       <Table
-        verticalSpacing={6}
+        verticalSpacing="xs"
         highlightOnHover
-        aria-label={t('search.panel.variants', { name: hotel.name })}
+        aria-label={t('search.panel.variants', { name: hotelTitle(hotel.name) })}
       >
         <Table.Thead>
           <Table.Tr>
+            <Table.Th w={36}>
+              <Text span size="xs" style={{ position: 'absolute', clip: 'rect(0 0 0 0)' }}>
+                {t('search.pick.add')}
+              </Text>
+            </Table.Th>
             <Table.Th>{t('search.panel.colSupplier')}</Table.Th>
             <Table.Th>{t('search.panel.colFlight')}</Table.Th>
             <Table.Th>{t('search.panel.colDate')}</Table.Th>
@@ -199,26 +357,26 @@ function VariantsTable({
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
-          {variants.map((offer) => {
-            const price = shownPrice(offer, charges);
-            const lines = priceLines(price, currency, t);
-            const extra = extrasLine(price, pending.has(offer.id), t);
+          {views.map((view) => {
+            const { offer } = view;
             return (
               <Table.Tr key={offer.id}>
                 <Table.Td>
-                  <SupplierLabel
-                    name={names.get(offer.supplier) ?? offer.supplier}
-                    color={supplierColor(offer.supplier, order)}
-                  />
+                  <PickCheckbox offerId={offer.id} name={view.name} compact />
                 </Table.Td>
                 <Table.Td>
-                  <Text size="sm" fw={600}>
-                    {offer.flightKind === 'charter'
-                      ? t('search.panel.charter')
-                      : t('search.panel.regular')}
-                  </Text>
+                  <SupplierLabel name={view.supplier} color={view.color} />
+                </Table.Td>
+                <Table.Td>
+                  <Badge
+                    size="sm"
+                    variant="light"
+                    color={offer.flightKind === 'charter' ? 'blue' : 'grape'}
+                  >
+                    {t(`search.window.kind.${offer.flightKind}`)}
+                  </Badge>
                   {(offer.program ?? offer.flight) !== null && (
-                    <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+                    <Text size="xs" c="dimmed" mt={2} style={{ overflowWrap: 'anywhere' }}>
                       {offer.program ?? offer.flight}
                     </Text>
                   )}
@@ -226,53 +384,69 @@ function VariantsTable({
                 <Table.Td style={{ whiteSpace: 'nowrap' }}>
                   <Text size="sm">{formatDay(offer.checkIn)}</Text>
                   <Text size="xs" c="dimmed">
-                    {t('search.panel.nightsShort', { count: offer.nights })}
+                    {nightsText(offer.nights)}
                   </Text>
                 </Table.Td>
                 <Table.Td>
                   <Text size="sm" fw={600} style={{ overflowWrap: 'anywhere' }}>
-                    {`${offer.room} / ${partyText(offer, t)}`}
+                    {offer.room}
                   </Text>
                   <Text size="xs" c="dimmed">
-                    {offer.meal}
+                    {mealLine(offer.meal)}
+                  </Text>
+                  <Text size="xs" c="dimmed">
+                    {partyLine(offer.adults, offer.childrenAges)}
                   </Text>
                 </Table.Td>
                 <Table.Td>
-                  <Text size="xs">
-                    {t('search.panel.placesHotel', {
-                      value: t(`search.availability.${offer.hotelAvailability}`),
-                    })}
-                  </Text>
-                  <Text size="xs" c="dimmed">
-                    {t('search.panel.placesFlights', {
-                      there: t(`search.availability.${offer.flightThere}`),
-                      back: t(`search.availability.${offer.flightBack}`),
-                    })}
-                  </Text>
+                  <Stack gap={4} align="flex-start">
+                    <AvailabilityBadge
+                      value={offer.hotelAvailability}
+                      label={t('search.window.placesHotel')}
+                    />
+                    <AvailabilityBadge
+                      value={offer.flightThere}
+                      label={t('search.window.placesThere')}
+                    />
+                    <AvailabilityBadge
+                      value={offer.flightBack}
+                      label={t('search.window.placesBack')}
+                    />
+                  </Stack>
                 </Table.Td>
                 <Table.Td ta="right">
-                  <Button
-                    variant="light"
-                    size="compact-md"
-                    onClick={() => onOpen(offer.id)}
-                    aria-label={t('search.panel.openOffer', {
-                      room: offer.room,
-                      date: formatDay(offer.checkIn),
-                      price: lines.main,
-                    })}
-                  >
-                    {lines.main}
-                  </Button>
-                  {lines.sub !== null && (
-                    <Text size="xs" c="dimmed">
-                      {lines.sub}
-                    </Text>
-                  )}
-                  {extra !== null && (
-                    <Text size="xs" c={price.extra !== null ? 'orange' : 'dimmed'}>
-                      {extra}
-                    </Text>
-                  )}
+                  <Group gap={4} justify="flex-end" wrap="nowrap" align="flex-start">
+                    <FavouriteHeart offerId={offer.id} context={view.favourite} compact />
+                    <CopyTextButton
+                      offerIds={[offer.id]}
+                      label={t('search.copy.row', { name: view.name })}
+                      compact
+                    />
+                    <Stack gap={0} align="flex-end">
+                      <Button
+                        variant="light"
+                        size="compact-md"
+                        onClick={() => onOpen(offer.id)}
+                        aria-label={t('search.panel.openOffer', {
+                          room: offer.room,
+                          date: formatDay(offer.checkIn),
+                          price: view.main,
+                        })}
+                      >
+                        {view.main}
+                      </Button>
+                      {view.sub !== null && (
+                        <Text size="xs" c="dimmed">
+                          {view.sub}
+                        </Text>
+                      )}
+                      {view.extra !== null && (
+                        <Text size="xs" c={view.extraColor}>
+                          {view.extra}
+                        </Text>
+                      )}
+                    </Stack>
+                  </Group>
                 </Table.Td>
               </Table.Tr>
             );
@@ -284,10 +458,11 @@ function VariantsTable({
 }
 
 /**
- * A hotel's card (stage 10, part 45): its photo (the magnifier opens the photos), stars, name, resort
- * and marks, the start of its description, the price «от» of its best variant; the arrow opens its
- * variants under it, with «Найти больше туров» (every variant of the hotel) and «Группировать по
- * номерам». Of what is stored of the hotel only what is known is shown.
+ * A hotel's card (stage 10, part 45; part 58 — the owner's remarks 1 to 5): its photo large (on a
+ * phone too; none — a quiet placeholder), the stars and the name without the supplier's litter, the
+ * place and the beach, the rating, two lines of the description, the dates and the meal of its
+ * cheapest variant; the price «от» on the right with what it is for; «Варианты (N)» opens its
+ * variants under it, with «Найти больше туров» and «Группировать по номерам».
  */
 export function HotelCardView({
   card,
@@ -319,11 +494,12 @@ export function HotelCardView({
   more: { pending: boolean; failed: string | null; none: boolean };
 }) {
   const { t } = useTranslation();
-  const { hotel } = card;
+  const { hotel, best } = card;
   const [photo, setPhoto] = useState<number | null>(null);
   const variantsId = useId();
-  const best = priceLines(card.bestPrice, currency, t);
-  const extra = extrasLine(card.bestPrice, pending.has(card.best.id), t);
+  const price = priceLines(card.bestPrice, currency, t);
+  const extra = extrasLine(card.bestPrice, pending.has(best.id), t);
+  const title = hotelTitle(hotel.name);
   const table = (variants: readonly PanelOffer[]) => (
     <VariantsTable
       hotel={hotel}
@@ -336,98 +512,198 @@ export function HotelCardView({
       onOpen={onOpen}
     />
   );
-  return (
-    <Paper withBorder p="sm" component="article" aria-label={hotel.name}>
-      <Group align="flex-start" gap="md" wrap="nowrap">
-        {hotel.photos.length > 0 && (
-          <UnstyledButton
-            onClick={() => setPhoto(0)}
-            aria-label={t('search.panel.photo', { name: hotel.name })}
-            pos="relative"
-            visibleFrom="xs"
-            style={{ flexShrink: 0 }}
-          >
-            <Image
-              src={hotel.photos[0]}
-              alt=""
-              w={168}
-              h={120}
-              radius="sm"
-              fit="cover"
-              referrerPolicy="no-referrer"
-              loading="lazy"
-            />
-            <Box pos="absolute" bottom={6} right={6} c="white" style={{ lineHeight: 0 }}>
-              <IconZoomIn size={18} aria-hidden />
-            </Box>
-          </UnstyledButton>
-        )}
-        <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
-          <Stars count={hotel.stars} />
-          <Title order={3} size="h5" style={{ overflowWrap: 'anywhere' }}>
-            {hotel.name}
-          </Title>
-          <Text size="sm" c="dimmed">
-            {hotel.resort}
+  const place = [
+    hotel.resort,
+    hotel.beachLine === null ? null : t('search.panel.beachLine', { line: hotel.beachLine }),
+  ]
+    .filter((part) => part !== null)
+    .join(' · ');
+  const photoBox =
+    hotel.photos.length > 0 ? (
+      <UnstyledButton
+        onClick={() => setPhoto(0)}
+        aria-label={t('search.panel.photo', { name: title })}
+        pos="relative"
+        w={{ base: '100%', xs: SEARCH_LOOK.cardPhoto.w }}
+        style={{ flexShrink: 0, borderRadius: 'var(--mantine-radius-md)', overflow: 'hidden' }}
+      >
+        <Image
+          src={hotel.photos[0]}
+          alt=""
+          h={{ base: SEARCH_LOOK.cardPhoto.phoneH, xs: SEARCH_LOOK.cardPhoto.h }}
+          fit="cover"
+          referrerPolicy="no-referrer"
+          loading="lazy"
+        />
+        <Group
+          gap={4}
+          pos="absolute"
+          bottom={6}
+          right={6}
+          px={6}
+          py={1}
+          c="white"
+          style={{ borderRadius: 'var(--mantine-radius-sm)', background: 'rgba(0, 0, 0, 0.55)' }}
+          aria-hidden
+        >
+          <IconPhoto size={14} />
+          <Text size="xs" fw={600} c="white">
+            {hotel.photos.length}
           </Text>
-          <HotelMarks hotel={hotel} />
-          {hotel.description !== null && (
-            <Text size="sm" lineClamp={3}>
-              {hotel.description}
-            </Text>
-          )}
-          <Group gap={4} wrap="wrap">
-            {card.suppliers.map((supplier) => (
-              <SupplierLabel
-                key={supplier}
-                name={names.get(supplier) ?? supplier}
-                color={supplierColor(supplier, order)}
-              />
-            ))}
-          </Group>
-        </Stack>
-        <Stack gap={2} align="flex-end" style={{ flexShrink: 0 }}>
+        </Group>
+      </UnstyledButton>
+    ) : (
+      <Center
+        w={{ base: '100%', xs: SEARCH_LOOK.cardPhoto.w }}
+        h={{ base: 96, xs: SEARCH_LOOK.cardPhoto.h }}
+        bg="var(--mantine-color-gray-0)"
+        c="dimmed"
+        style={{
+          flexShrink: 0,
+          borderRadius: 'var(--mantine-radius-md)',
+          border: '1px dashed var(--mantine-color-gray-3)',
+        }}
+      >
+        <Stack gap={2} align="center">
+          <IconPhotoOff size={22} aria-hidden />
           <Text size="xs" c="dimmed">
-            {t('search.panel.from')}
+            {t('search.panel.noPhoto')}
           </Text>
-          <Text fw={700} size="lg" style={{ whiteSpace: 'nowrap' }}>
-            {best.main}
-          </Text>
-          {best.sub !== null && (
-            <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
-              {best.sub}
-            </Text>
-          )}
-          {extra !== null && (
-            <Text size="xs" c={card.bestPrice.extra !== null ? 'orange' : 'dimmed'} ta="right">
-              {extra}
-            </Text>
-          )}
-          <ActionIcon
-            variant={opened ? 'filled' : 'light'}
-            radius="xl"
-            size="lg"
-            mt={4}
-            onClick={onToggle}
-            aria-expanded={opened}
-            aria-controls={variantsId}
-            aria-label={
-              opened
-                ? t('search.panel.close', { name: hotel.name })
-                : t('search.panel.open', { name: hotel.name })
-            }
-          >
-            {opened ? (
-              <IconChevronDown size={18} aria-hidden />
-            ) : (
-              <IconChevronRight size={18} aria-hidden />
-            )}
-          </ActionIcon>
         </Stack>
-      </Group>
+      </Center>
+    );
+  return (
+    <Paper
+      withBorder
+      p={SEARCH_LOOK.card.padding}
+      radius={SEARCH_LOOK.card.radius}
+      component="article"
+      aria-label={hotel.name}
+    >
+      <Flex
+        direction={{ base: 'column', xs: 'row' }}
+        gap="md"
+        align={{ base: 'stretch', xs: 'flex-start' }}
+      >
+        {photoBox}
+        <Flex
+          direction={{ base: 'column', md: 'row' }}
+          gap="md"
+          style={{ flex: 1, minWidth: 0 }}
+          justify="space-between"
+        >
+          <Stack gap={6} style={{ flex: 1, minWidth: 0 }}>
+            <Stack gap={2}>
+              <Stars count={hotel.stars} />
+              <Title order={3} {...SEARCH_LOOK.text.card} style={{ overflowWrap: 'anywhere' }}>
+                {title}
+              </Title>
+            </Stack>
+            <Group gap={4} wrap="nowrap">
+              <IconMapPin
+                size={15}
+                color="var(--mantine-color-dimmed)"
+                aria-hidden
+                style={{ flexShrink: 0 }}
+              />
+              <Text size="sm" c="dimmed">
+                {place}
+              </Text>
+            </Group>
+            <HotelMarks hotel={hotel} />
+            {hotel.description !== null ? (
+              <Text size="sm" lineClamp={2}>
+                {hotel.description}
+              </Text>
+            ) : (
+              <Text size="sm" c="dimmed" fs="italic">
+                {t('search.panel.noDescription')}
+              </Text>
+            )}
+            <Group gap={6} wrap="nowrap" align="flex-start">
+              <IconCalendar size={15} aria-hidden style={{ flexShrink: 0, marginTop: 2 }} />
+              <Text size="sm">
+                {t('search.panel.bestLine', {
+                  date: daysText(best.checkIn, null),
+                  nights: nightsText(best.nights),
+                  meal: mealLine(best.meal),
+                })}
+              </Text>
+            </Group>
+            <Group gap={4} wrap="wrap">
+              {card.suppliers.map((supplier) => (
+                <SupplierLabel
+                  key={supplier}
+                  name={names.get(supplier) ?? supplier}
+                  color={supplierColor(supplier, order)}
+                />
+              ))}
+            </Group>
+          </Stack>
+          <Flex
+            direction={{ base: 'row', md: 'column' }}
+            justify="space-between"
+            align={{ base: 'flex-end', md: 'flex-end' }}
+            gap="xs"
+            style={{ flexShrink: 0 }}
+            miw={{ md: 190 }}
+          >
+            <Stack gap={0} align="flex-end" ta="right">
+              <Text {...SEARCH_LOOK.text.caption}>{t('search.panel.from')}</Text>
+              <Text {...SEARCH_LOOK.text.cardPrice} style={{ whiteSpace: 'nowrap' }}>
+                {price.main}
+              </Text>
+              {price.sub !== null && (
+                <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
+                  {price.sub}
+                </Text>
+              )}
+              {extra !== null && (
+                <Text
+                  size="xs"
+                  c={card.bestPrice.extra !== null ? SEARCH_LOOK.color.mark : 'dimmed'}
+                >
+                  {extra}
+                </Text>
+              )}
+              <Text size="xs" c="dimmed">
+                {t('search.panel.priceFor', {
+                  party: partyLine(best.adults, best.childrenAges),
+                  nights: nightsText(best.nights),
+                })}
+              </Text>
+            </Stack>
+            <Button
+              variant={opened ? 'filled' : 'light'}
+              onClick={onToggle}
+              aria-expanded={opened}
+              aria-controls={variantsId}
+              aria-label={
+                opened
+                  ? t('search.panel.close', { name: hotel.name })
+                  : t('search.panel.open', { name: hotel.name })
+              }
+              rightSection={
+                <IconChevronDown
+                  size={16}
+                  aria-hidden
+                  style={{
+                    transform: opened ? 'rotate(180deg)' : undefined,
+                    transition: 'transform 150ms',
+                  }}
+                />
+              }
+            >
+              {opened
+                ? t('search.panel.variantsHide')
+                : t('search.panel.variantsShow', { count: card.variants.length })}
+            </Button>
+          </Flex>
+        </Flex>
+      </Flex>
       <Collapse expanded={opened} id={variantsId}>
         {opened && (
-          <Stack gap="xs" mt="sm">
+          <Stack gap="xs" mt="md">
             {groupRooms
               ? byRoom(card.variants).map((group) => (
                   <Stack key={group.room} gap={2}>
@@ -459,7 +735,9 @@ export function HotelCardView({
           </Stack>
         )}
       </Collapse>
-      <PhotosModal hotel={hotel} start={photo} onClose={() => setPhoto(null)} />
+      <Box>
+        <PhotosModal hotel={hotel} start={photo} onClose={() => setPhoto(null)} />
+      </Box>
     </Paper>
   );
 }

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LID_CACHE_MS, LidDirectory } from './lid-directory.js';
+import { lidKey } from './whatsapp-contacts.js';
 
 const LID = '123456789012345';
 const NUMBER = '996555000111';
@@ -27,7 +28,7 @@ describe('the LIDs the webhook knows', () => {
     });
     expect(await directory.numberOf(LID)).toBeUndefined();
 
-    known = new Map([[LID, NUMBER]]);
+    known = new Map([[lidKey(1, LID), NUMBER]]);
     expect(await directory.numberOf(LID)).toBeUndefined();
     vi.advanceTimersByTime(LID_CACHE_MS);
     // The values read before are given at once while the next read runs.
@@ -44,7 +45,7 @@ describe('the LIDs the webhook knows', () => {
       lids: () =>
         failing
           ? Promise.reject(new Error('database down'))
-          : Promise.resolve(new Map([[LID, NUMBER]])),
+          : Promise.resolve(new Map([[lidKey(1, LID), NUMBER]])),
     });
     expect(await directory.numberOf(LID)).toBe(NUMBER);
 

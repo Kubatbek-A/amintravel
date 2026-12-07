@@ -493,7 +493,6 @@ export class DealSweep {
           id: conversations.id,
           mode: conversations.mode,
           modeChangedAt: conversations.modeChangedAt,
-          assignedManagerId: conversations.assignedManagerId,
           lastCustomerMessageAt: conversations.lastCustomerMessageAt,
         })
         .from(conversations)
@@ -522,21 +521,6 @@ export class DealSweep {
           fromStage: deal.stage,
           toStage: move.stage,
           fact: move.fact,
-        });
-      }
-
-      if (
-        deal.assignedManagerId === null &&
-        conversation !== undefined &&
-        conversation.assignedManagerId !== null
-      ) {
-        change.assignedManagerId = conversation.assignedManagerId;
-        events.push({
-          dealId: deal.id,
-          at,
-          kind: 'assigned',
-          actor: 'auto',
-          managerId: conversation.assignedManagerId,
         });
       }
 

@@ -222,6 +222,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // Stage 10, part 51: the aircraft, the length and the change of a flight, +36.
     // Stage 10, part 51: the rooms of a family with a teenager asked, one room of a small family, +162.
     // Stage 10, part 52: the beach of Booking.com before the agency's line, «линия» only of beachfront, +266.
+    // Stage 10, part 55: the list before the reply, the hotel and its number; the term once in the
+    // words of reply_promise; no photos with a list, +49.
     expect(now).toBeLessThanOrEqual(
       AI_RULES_BEFORE * 1.05 +
         242 +
@@ -245,7 +247,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
         46 +
         36 +
         162 +
-        266,
+        266 +
+        49,
     );
   });
 

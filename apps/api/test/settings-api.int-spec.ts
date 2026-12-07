@@ -186,7 +186,7 @@ describe('the «Настройки» routes', () => {
       expect(list.find((setting) => setting.key === 'business.kgsRates')).toMatchObject({
         group: 'business',
         value: {},
-        input: { kind: 'rates', currencies: ['USD', 'EUR', 'RUB', 'KZT'] },
+        input: { kind: 'rates', currencies: ['USD', 'EUR'] },
       });
     });
 
@@ -204,14 +204,14 @@ describe('the «Настройки» routes', () => {
 
   describe('PUT /api/settings/:key', () => {
     it('stores a value, shows who stored it, and records the change', async () => {
-      const res = await put('business.kgsRates', { USD: 87.45, KZT: 0.1727 });
+      const res = await put('business.kgsRates', { USD: 87.45, EUR: 101.2 });
 
       expect(res.statusCode).toBe(200);
       const { setting, changed } = SettingChangeResponseSchema.parse(res.json());
       expect(changed).toBe(true);
       expect(setting).toMatchObject({
         key: 'business.kgsRates',
-        value: { USD: 87.45, KZT: 0.1727 },
+        value: { USD: 87.45, EUR: 101.2 },
         default: {},
         overridden: true,
         storedValueIgnored: false,
@@ -223,7 +223,7 @@ describe('the «Настройки» routes', () => {
         {
           key: 'business.kgsRates',
           oldValue: null,
-          newValue: { USD: 87.45, KZT: 0.1727 },
+          newValue: { USD: 87.45, EUR: 101.2 },
           managerName: admin.manager.name,
         },
       ]);
@@ -299,7 +299,10 @@ describe('the «Настройки» routes', () => {
       ['a number as a string', 'search.supplierConcurrency', '2', ['value']],
       ['nothing', 'search.supplierConcurrency', undefined, ['value']],
       ['a currency outside the list', 'business.kgsRates', { GBP: 110 }, ['value']],
-      ['a rate with five decimals', 'business.kgsRates', { KZT: 0.17271 }, ['value', 'KZT']],
+      ['a rate with five decimals', 'business.kgsRates', { EUR: 101.27271 }, ['value', 'EUR']],
+      // Stage 10, part 59: roubles and tenge are no longer currencies of a rate.
+      ['a rate of roubles', 'business.kgsRates', { USD: 87.45, RUB: 1.08 }, ['value']],
+      ['a rate of tenge', 'business.kgsRates', { KZT: 0.1727 }, ['value']],
     ])('refuses %s with the issues of the value', async (_name, key, value, path) => {
       const res = await put(key, value);
 

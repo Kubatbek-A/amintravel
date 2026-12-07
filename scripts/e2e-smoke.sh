@@ -30,8 +30,8 @@ export DATABASE_URL
 
 MIGRATE=$(pnpm --filter @amin/api migrate 2>&1 | grep -o '"applied":[0-9]*')
 echo "migrate: $MIGRATE"
-EMAIL="smoke-$(date +%s)@example.com"
-CREATED=$(pnpm --filter @amin/api create-admin --email "$EMAIL" --name "Smoke Admin" 2>&1)
+USERNAME="smoke-$(date +%s)"
+CREATED=$(pnpm --filter @amin/api create-admin --username "$USERNAME" --name "Smoke Admin" 2>&1)
 PASSWORD=$(printf '%s\n' "$CREATED" | sed -n 's/^Password (shown once, must be changed at first login): //p')
 # Without a password both browser scenarios skip and Playwright still exits 0.
 [ -n "$PASSWORD" ] || { echo "smoke: FAILED (no administrator password)" >&2; exit 1; }
@@ -44,7 +44,7 @@ PAGE=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' http://127.0.0.1:3
 echo "page: $PAGE"
 API404=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' http://127.0.0.1:3100/api/nope)
 echo "api 404: $API404"
-E2E_BASE_URL=http://127.0.0.1:3100 E2E_EMAIL="$EMAIL" E2E_PASSWORD="$PASSWORD" pnpm e2e > smoke-e2e.log 2>&1
+E2E_BASE_URL=http://127.0.0.1:3100 E2E_USERNAME="$USERNAME" E2E_PASSWORD="$PASSWORD" pnpm e2e > smoke-e2e.log 2>&1
 E2E=$?
 PASSED=$(grep -oE '[0-9]+ passed' smoke-e2e.log)
 echo "e2e exit: $E2E $PASSED"

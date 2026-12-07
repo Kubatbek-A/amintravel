@@ -1,3 +1,4 @@
+import { numberNameOfConversation } from '../channels/whatsapp/whatsapp-accounts.js';
 import {
   DEAL_ALL_STAGES,
   type DealAssigneesResponse,
@@ -29,7 +30,7 @@ import {
 import { microsOf } from '../db/time-cursor.js';
 
 /** The condition of a closed deal, as the partial index `deals_closed_idx` has it. */
-const DEAL_IS_CLOSED = sql`${deals.stage} in ('returned', 'lost')`;
+export const DEAL_IS_CLOSED = sql`${deals.stage} in ('returned', 'lost')`;
 
 /**
  * The last move of a deal (the spec of the CRM, section 6): of its stage, of a manager, or a message
@@ -43,7 +44,7 @@ const MOVED_AT =
 // A deal without a conversation (stage 10, part 46) is silent since it was opened.
 const SILENT_SINCE = sql`coalesce(${conversations.lastCustomerMessageAt}, ${conversations.createdAt}, ${deals.createdAt})`;
 /** The place of the stage on the way of a deal; `lost` is last. */
-const STAGE_RANK = sql`array_position(array[${sql.raw(
+export const STAGE_RANK = sql`array_position(array[${sql.raw(
   DEAL_ALL_STAGES.map((stage) => `'${stage}'`).join(', '),
 )}]::text[], ${deals.stage})`;
 
@@ -111,21 +112,21 @@ function afterCursor(sort: SortOf, before: string): SQL {
   return sort.nullable ? sql`(${further} or ${isNull(sort.value)})` : further;
 }
 
-function assigneeOf(assignee: string, managerId: string): SQL {
-  if (assignee === 'none') return isNull(deals.assignedManagerId);
+export function assigneeOf(assignee: string, managerId: string): SQL {
+  if (assignee === 'none') return isNull(customers.managerId);
   if (assignee === 'mine_or_none') {
-    return sql`(${eq(deals.assignedManagerId, managerId)} or ${isNull(deals.assignedManagerId)})`;
+    return sql`(${eq(customers.managerId, managerId)} or ${isNull(customers.managerId)})`;
   }
-  return eq(deals.assignedManagerId, assignee === 'me' ? managerId : assignee);
+  return eq(customers.managerId, assignee === 'me' ? managerId : assignee);
 }
 
 /** The filter of a month: the window of dates meets it, one given date being a window of a day. */
-function tripMonthOf(month: string): SQL {
+export function tripMonthOf(month: string): SQL {
   const start = `${month}-01`;
   return sql`coalesce(${deals.tripFrom}, ${deals.tripTo}) < (${start}::date + interval '1 month') and coalesce(${deals.tripTo}, ${deals.tripFrom}) >= ${start}::date`;
 }
 
-const daysAgo = (days: number): SQL => sql`now() - make_interval(days => ${days})`;
+export const daysAgo = (days: number): SQL => sql`now() - make_interval(days => ${days})`;
 
 type Conditions = DealCountsQuery & Pick<DealsQuery, 'stages'>;
 
@@ -169,6 +170,7 @@ const SUMMARY = {
   erasedAt: customers.erasedAt,
   conversationId: deals.conversationId,
   channel: conversations.channel,
+  numberName: numberNameOfConversation,
   stage: deals.stage,
   stageSource: deals.stageSource,
   stageChangedAt: deals.stageChangedAt,
@@ -197,7 +199,7 @@ function summariesOf(db: Db, where: SQL | undefined, sort: SortOf, limit: number
     .from(deals)
     .leftJoin(conversations, eq(conversations.id, deals.conversationId))
     .innerJoin(customers, eq(customers.id, deals.customerId))
-    .leftJoin(managers, eq(managers.id, deals.assignedManagerId))
+    .leftJoin(managers, eq(managers.id, customers.managerId))
     .where(where)
     .orderBy(...orderOf(sort))
     .limit(limit);
@@ -295,6 +297,15 @@ export class DealsReader {
     return view;
   }
 
+  /** These deals as the list shows them (the CRM page, stage 10, part 62); the order is not kept. */
+  async byIds(ids: readonly string[]): Promise<DealSummary[]> {
+    if (ids.length === 0) return [];
+    const rows = await withoutCustomerData('read the deals', () =>
+      summariesOf(this.db, inArray(deals.id, [...ids]), SORTS.created, ids.length),
+    );
+    return this.#views(rows);
+  }
+
   /** The rows as the table shows them, with the latest action of each: only for these rows. */
   async #views(rows: readonly SummaryRow[]): Promise<DealSummary[]> {
     if (rows.length === 0) return [];
@@ -335,6 +346,7 @@ export class DealsReader {
         },
         conversationId: row.conversationId,
         channel: row.channel,
+        numberName: row.numberName,
         stage: row.stage,
         stageSource: row.stageSource,
         stageChangedAt: row.stageChangedAt.toISOString(),

@@ -1,5 +1,7 @@
 import {
+  WHATSAPP_ACCOUNT_NAME_MAX,
   WHATSAPP_ERASE_WORD,
+  type WhatsAppAccountId,
   type WhatsAppChannel,
   type WhatsAppSessionState,
 } from '@amin/contracts';
@@ -17,6 +19,7 @@ import {
   Modal,
   Paper,
   Stack,
+  Switch,
   Text,
   TextInput,
   ThemeIcon,
@@ -37,6 +40,7 @@ import { errorMessage } from '../api/error-message.js';
 import { channelsErrorMessage } from '../channels/channels-error.js';
 import {
   useWhatsApp,
+  useWhatsAppAccountChange,
   useWhatsAppAction,
   useWhatsAppErase,
   useWhatsAppLosses,
@@ -72,9 +76,9 @@ const EXISTING: readonly WhatsAppSessionState[] = [
 ];
 
 /** The QR code while the session waits for it, with what to do on the phone. */
-function QrCode() {
+function QrCode({ account }: { account: WhatsAppAccountId }) {
   const { t } = useTranslation();
-  const qr = useWhatsAppQr(true);
+  const qr = useWhatsAppQr(account, true);
   return (
     <Stack gap="xs" align="flex-start">
       <Text>{t('channels.qr.howTo')}</Text>
@@ -95,9 +99,9 @@ function QrCode() {
 }
 
 /** The unlinking of the number is confirmed first: the phone's own WhatsApp drops the device. */
-function UnlinkDialog({ onClose }: { onClose: () => void }) {
+function UnlinkDialog({ account, onClose }: { account: WhatsAppAccountId; onClose: () => void }) {
   const { t } = useTranslation();
-  const action = useWhatsAppAction();
+  const action = useWhatsAppAction(account);
   return (
     <Modal opened onClose={onClose} title={t('channels.unlink.title')}>
       <Stack>
@@ -129,9 +133,9 @@ function UnlinkDialog({ onClose }: { onClose: () => void }) {
  * the number's messages, chats and contacts on the server cannot be brought back. The server checks
  * the word too.
  */
-function EraseDialog({ onClose }: { onClose: () => void }) {
+function EraseDialog({ account, onClose }: { account: WhatsAppAccountId; onClose: () => void }) {
   const { t } = useTranslation();
-  const erase = useWhatsAppErase();
+  const erase = useWhatsAppErase(account);
   const [typed, setTyped] = useState('');
   const confirmed = typed.trim().toLowerCase() === WHATSAPP_ERASE_WORD;
   return (
@@ -183,9 +187,54 @@ function LostMessagesNotice() {
   );
 }
 
+/**
+ * The name of the number for the managers and «AI отвечает на этом номере» (stage 10, part 54):
+ * each saved on its own; an error stays on this card.
+ */
+function NumberSettings({ channel }: { channel: WhatsAppChannel }) {
+  const { t } = useTranslation();
+  const change = useWhatsAppAccountChange(channel.account);
+  const [name, setName] = useState(channel.name);
+  const trimmed = name.trim();
+  return (
+    <Stack gap="xs">
+      <Group gap="sm" align="flex-end" wrap="wrap">
+        <TextInput
+          label={t('channels.whatsapp.nameLabel')}
+          description={t('channels.whatsapp.nameHint')}
+          value={name}
+          maxLength={WHATSAPP_ACCOUNT_NAME_MAX}
+          onChange={(event) => setName(event.currentTarget.value)}
+          style={{ flex: '1 1 240px' }}
+        />
+        <Button
+          variant="default"
+          disabled={trimmed === '' || trimmed === channel.name}
+          loading={change.isPending && change.variables?.name !== undefined}
+          onClick={() => change.mutate({ name: trimmed })}
+        >
+          {t('channels.whatsapp.nameSave')}
+        </Button>
+      </Group>
+      <Switch
+        label={t('channels.whatsapp.aiEnabled')}
+        description={t('channels.whatsapp.aiEnabledHint')}
+        checked={channel.aiEnabled}
+        disabled={change.isPending}
+        onChange={(event) => change.mutate({ aiEnabled: event.currentTarget.checked })}
+      />
+      {change.error && (
+        <Alert color="red" role="alert">
+          {channelsErrorMessage(change.error, t)}
+        </Alert>
+      )}
+    </Stack>
+  );
+}
+
 function WhatsAppCard({ channel }: { channel: WhatsAppChannel }) {
   const { t } = useTranslation();
-  const action = useWhatsAppAction();
+  const action = useWhatsAppAction(channel.account);
   const [unlinking, setUnlinking] = useState(false);
   const [erasing, setErasing] = useState(false);
   const [danger, setDanger] = useState(false);
@@ -200,7 +249,7 @@ function WhatsAppCard({ channel }: { channel: WhatsAppChannel }) {
               <IconBrandWhatsapp size={22} aria-hidden />
             </ThemeIcon>
             <Stack gap={2}>
-              <Title order={3}>{t('channels.whatsapp.title')}</Title>
+              <Title order={3}>{t('channels.whatsapp.titleOf', { name: channel.name })}</Title>
               {channel.configured && channel.connectedAt !== null && (
                 <Text size="sm" c="dimmed">
                   {t('channels.whatsapp.connectedAt', {
@@ -223,9 +272,16 @@ function WhatsAppCard({ channel }: { channel: WhatsAppChannel }) {
                 {t(`channels.states.${session}`)}
               </Badge>
             </Group>
-            <Text>{t(`channels.hints.${session}`)}</Text>
-            <LostMessagesNotice />
-            {session === 'SCAN_QR_CODE' && <QrCode />}
+            <Text>
+              {!channel.available
+                ? t('channels.whatsapp.secondLater')
+                : channel.account !== 1 && session === 'none'
+                  ? t('channels.whatsapp.secondNotAdded')
+                  : t(`channels.hints.${session}`)}
+            </Text>
+            {/* The count is of both numbers together: shown once, on the first. */}
+            {channel.account === 1 && <LostMessagesNotice />}
+            {session === 'SCAN_QR_CODE' && <QrCode account={channel.account} />}
             {action.error && (
               <Alert color="red" role="alert">
                 {channelsErrorMessage(action.error, t)}
@@ -233,7 +289,12 @@ function WhatsAppCard({ channel }: { channel: WhatsAppChannel }) {
             )}
             <Group gap="sm">
               {STARTABLE.includes(session) && (
-                <Button loading={action.isPending} onClick={() => action.mutate('start')}>
+                // The second number works from the next release (stage 10, part 54).
+                <Button
+                  loading={action.isPending}
+                  disabled={!channel.available}
+                  onClick={() => action.mutate('start')}
+                >
                   {t('channels.actions.start')}
                 </Button>
               )}
@@ -248,6 +309,7 @@ function WhatsAppCard({ channel }: { channel: WhatsAppChannel }) {
                 </Button>
               )}
             </Group>
+            <NumberSettings channel={channel} />
             {existing && (
               <Paper withBorder p="sm" bg="var(--mantine-color-red-light)">
                 <UnstyledButton
@@ -287,8 +349,8 @@ function WhatsAppCard({ channel }: { channel: WhatsAppChannel }) {
           </>
         )}
       </Stack>
-      {unlinking && <UnlinkDialog onClose={() => setUnlinking(false)} />}
-      {erasing && <EraseDialog onClose={() => setErasing(false)} />}
+      {unlinking && <UnlinkDialog account={channel.account} onClose={() => setUnlinking(false)} />}
+      {erasing && <EraseDialog account={channel.account} onClose={() => setErasing(false)} />}
     </Card>
   );
 }
@@ -327,7 +389,10 @@ export function ChannelsPage() {
   return (
     <Page title={t('channels.title')} description={t('channels.intro')}>
       <Stack gap="lg">
-        <WhatsAppCard channel={whatsapp.data} />
+        {/* Two numbers (stage 10, part 54): a card each, its own buttons and errors. */}
+        {whatsapp.data.accounts.map((channel) => (
+          <WhatsAppCard key={channel.account} channel={channel} />
+        ))}
         {/* Instagram through Zernio (stage 10, part 29): its own state, its own errors. */}
         <InstagramCard />
       </Stack>

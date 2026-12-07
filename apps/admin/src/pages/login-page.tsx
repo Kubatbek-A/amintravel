@@ -28,19 +28,19 @@ export function LoginPage() {
   const location = useLocation();
   const me = useCurrentManager();
   const login = useLogin();
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
+  const [fieldErrors, setFieldErrors] = useState<{ username?: string; password?: string }>({});
 
   if (me.data) return <Navigate to={returnPath(location.state)} replace />;
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    const parsed = LoginRequestSchema.safeParse({ email, password });
+    const parsed = LoginRequestSchema.safeParse({ username, password });
     if (!parsed.success) {
       const invalid = new Set(parsed.error.issues.map((issue) => issue.path[0]));
       setFieldErrors({
-        email: invalid.has('email') ? t('login.invalidEmail') : undefined,
+        username: invalid.has('username') ? t('login.usernameRequired') : undefined,
         password: !invalid.has('password')
           ? undefined
           : password.length > PASSWORD_MAX_LENGTH
@@ -82,12 +82,15 @@ export function LoginPage() {
             </Alert>
           )}
           <TextInput
-            label={t('login.email')}
-            type="email"
+            label={t('login.username')}
+            description={t('login.usernameHint')}
+            inputWrapperOrder={['label', 'input', 'description', 'error']}
             autoComplete="username"
-            value={email}
-            onChange={(event) => setEmail(event.currentTarget.value)}
-            error={fieldErrors.email}
+            autoCapitalize="none"
+            spellCheck={false}
+            value={username}
+            onChange={(event) => setUsername(event.currentTarget.value)}
+            error={fieldErrors.username}
             required
           />
           <PasswordInput

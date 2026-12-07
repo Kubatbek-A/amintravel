@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CURRENT_MANAGER_KEY } from '../auth/session.js';
 import { mockFetch, type MockResponse } from '../test/fetch-mock.js';
 import { MANAGER, renderApp, signOut, UNAUTHORIZED } from '../test/render-app.js';
-import { withToday } from '../test/today.js';
+import { withCrm } from '../test/crm.js';
 
 const PASSWORD = 'correct horse battery';
 
@@ -20,7 +20,10 @@ describe('admin panel pages', () => {
       api.on('POST', '/auth/login', { status: 200, body: { manager: MANAGER } });
       const { user } = renderApp('/no-such-page?tab=ai');
 
-      await user.type(await screen.findByLabelText('Почта', { exact: false }), MANAGER.email);
+      await user.type(
+        await screen.findByLabelText('Имя пользователя', { exact: false }),
+        MANAGER.username,
+      );
       await user.type(screen.getByLabelText('Пароль', { exact: false }), PASSWORD);
       await user.click(screen.getByRole('button', { name: 'Войти' }));
 
@@ -28,7 +31,7 @@ describe('admin panel pages', () => {
         await screen.findByRole('heading', { name: 'Такой страницы нет' }),
       ).toBeInTheDocument();
       expect(api.calls().find((call) => call.route === 'POST /api/auth/login')?.body).toEqual({
-        email: MANAGER.email,
+        username: MANAGER.username,
         password: PASSWORD,
       });
     });
@@ -39,13 +42,16 @@ describe('admin panel pages', () => {
       api.on('POST', '/auth/login', { status: 200, body: { manager: MANAGER } });
       const { user } = renderApp('/login');
 
-      await user.type(await screen.findByLabelText('Почта', { exact: false }), MANAGER.email);
+      await user.type(
+        await screen.findByLabelText('Имя пользователя', { exact: false }),
+        MANAGER.username,
+      );
       await user.type(screen.getByLabelText('Пароль', { exact: false }), PASSWORD);
       await user.click(screen.getByRole('button', { name: 'Войти' }));
 
-      expect(
-        await screen.findByRole('heading', { name: 'Здравствуйте, Анна' }),
-      ).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Клиенты' })).toBeInTheDocument();
+      // Changed: the home page is the CRM page, titled «Клиенты»; the name is in the account menu.
+      expect(screen.getByText('Анна')).toBeInTheDocument();
       expect(screen.getByText('Администратор')).toBeInTheDocument();
     });
 
@@ -54,15 +60,15 @@ describe('admin panel pages', () => {
       api.on('GET', '/auth/me', UNAUTHORIZED);
       const { user } = renderApp('/login');
 
-      await user.type(await screen.findByLabelText('Почта', { exact: false }), 'not-an-email');
+      await user.type(await screen.findByLabelText('Имя пользователя', { exact: false }), '   ');
       await user.click(screen.getByRole('button', { name: 'Войти' }));
 
-      expect(await screen.findByText('Введите адрес почты')).toBeInTheDocument();
+      expect(await screen.findByText('Введите имя пользователя')).toBeInTheDocument();
       expect(screen.getByText('Введите пароль')).toBeInTheDocument();
       expect(api.calls().some((call) => call.route === 'POST /api/auth/login')).toBe(false);
     });
 
-    it('says the email or the password is wrong, without saying which', async () => {
+    it('says the username or the password is wrong, without saying which', async () => {
       const api = mockFetch();
       api.on('GET', '/auth/me', UNAUTHORIZED);
       api.on('POST', '/auth/login', {
@@ -70,16 +76,21 @@ describe('admin panel pages', () => {
         body: {
           statusCode: 401,
           code: 'INVALID_CREDENTIALS',
-          message: 'Invalid email or password',
+          message: 'Invalid username or password',
         },
       });
       const { user } = renderApp('/login');
 
-      await user.type(await screen.findByLabelText('Почта', { exact: false }), MANAGER.email);
+      await user.type(
+        await screen.findByLabelText('Имя пользователя', { exact: false }),
+        MANAGER.username,
+      );
       await user.type(screen.getByLabelText('Пароль', { exact: false }), 'wrong password');
       await user.click(screen.getByRole('button', { name: 'Войти' }));
 
-      expect(await screen.findByRole('alert')).toHaveTextContent('Неверная почта или пароль');
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Неверное имя пользователя или пароль',
+      );
     });
 
     it('tells how long to wait after too many attempts', async () => {
@@ -92,7 +103,10 @@ describe('admin panel pages', () => {
       });
       const { user } = renderApp('/login');
 
-      await user.type(await screen.findByLabelText('Почта', { exact: false }), MANAGER.email);
+      await user.type(
+        await screen.findByLabelText('Имя пользователя', { exact: false }),
+        MANAGER.username,
+      );
       await user.type(screen.getByLabelText('Пароль', { exact: false }), PASSWORD);
       await user.click(screen.getByRole('button', { name: 'Войти' }));
 
@@ -105,7 +119,10 @@ describe('admin panel pages', () => {
       api.on('POST', '/auth/login', { status: 502, text: '<html>Bad Gateway</html>' });
       const { user } = renderApp('/login');
 
-      await user.type(await screen.findByLabelText('Почта', { exact: false }), MANAGER.email);
+      await user.type(
+        await screen.findByLabelText('Имя пользователя', { exact: false }),
+        MANAGER.username,
+      );
       await user.type(screen.getByLabelText('Пароль', { exact: false }), PASSWORD);
       await user.click(screen.getByRole('button', { name: 'Войти' }));
 
@@ -117,7 +134,10 @@ describe('admin panel pages', () => {
       api.on('GET', '/auth/me', UNAUTHORIZED);
       const { user } = renderApp('/login');
 
-      await user.type(await screen.findByLabelText('Почта', { exact: false }), MANAGER.email);
+      await user.type(
+        await screen.findByLabelText('Имя пользователя', { exact: false }),
+        MANAGER.username,
+      );
       await user.click(screen.getByLabelText('Пароль', { exact: false }));
       await user.paste('x'.repeat(129));
       await user.click(screen.getByRole('button', { name: 'Войти' }));
@@ -137,7 +157,10 @@ describe('admin panel pages', () => {
       });
       const { user } = renderApp('/login');
 
-      await user.type(await screen.findByLabelText('Почта', { exact: false }), MANAGER.email);
+      await user.type(
+        await screen.findByLabelText('Имя пользователя', { exact: false }),
+        MANAGER.username,
+      );
       await user.type(screen.getByLabelText('Пароль', { exact: false }), PASSWORD);
       await user.click(screen.getByRole('button', { name: 'Войти' }));
 
@@ -155,7 +178,10 @@ describe('admin panel pages', () => {
       });
       const { user } = renderApp('/login');
 
-      await user.type(await screen.findByLabelText('Почта', { exact: false }), MANAGER.email);
+      await user.type(
+        await screen.findByLabelText('Имя пользователя', { exact: false }),
+        MANAGER.username,
+      );
       await user.type(screen.getByLabelText('Пароль', { exact: false }), PASSWORD);
       await user.click(screen.getByRole('button', { name: 'Войти' }));
 
@@ -187,9 +213,7 @@ describe('admin panel pages', () => {
       api.on('GET', '/auth/me', { status: 200, body: MANAGER });
       await user.click(retry);
 
-      expect(
-        await screen.findByRole('heading', { name: 'Здравствуйте, Анна' }),
-      ).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Клиенты' })).toBeInTheDocument();
     });
   });
 
@@ -215,9 +239,7 @@ describe('admin panel pages', () => {
       await user.type(screen.getByLabelText('Новый пароль ещё раз', { exact: false }), PASSWORD);
       await user.click(screen.getByRole('button', { name: 'Сменить пароль' }));
 
-      expect(
-        await screen.findByRole('heading', { name: 'Здравствуйте, Анна' }),
-      ).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Клиенты' })).toBeInTheDocument();
       expect(api.calls().find((call) => call.route === 'POST /api/auth/password')?.body).toEqual({
         currentPassword: 'issued-password',
         newPassword: PASSWORD,
@@ -359,9 +381,7 @@ describe('admin panel pages', () => {
         return { status: 204 };
       });
       const { queryClient, user } = renderApp('/');
-      expect(
-        await screen.findByRole('heading', { name: 'Здравствуйте, Анна' }),
-      ).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Клиенты' })).toBeInTheDocument();
 
       // Something that stays on screen across the sign-out (a header, a notification badge)
       // keeps watching the manager: TanStack would otherwise cancel the check itself when every
@@ -414,7 +434,10 @@ describe('admin panel pages', () => {
       expect(await screen.findByRole('heading', { name: 'Вход в админку' })).toBeInTheDocument();
 
       api.on('GET', '/auth/me', { status: 200, body: MANAGER });
-      await user.type(screen.getByLabelText('Почта', { exact: false }), MANAGER.email);
+      await user.type(
+        screen.getByLabelText('Имя пользователя', { exact: false }),
+        MANAGER.username,
+      );
       await user.type(screen.getByLabelText('Пароль', { exact: false }), PASSWORD);
       await user.click(screen.getByRole('button', { name: 'Войти' }));
 
@@ -426,11 +449,9 @@ describe('admin panel pages', () => {
     it('keeps the page when a background check of the session fails', async () => {
       const api = mockFetch();
       api.on('GET', '/auth/me', { status: 200, body: MANAGER });
-      withToday(api, []);
+      withCrm(api, []);
       const { queryClient } = renderApp('/');
-      expect(
-        await screen.findByRole('heading', { name: 'Здравствуйте, Анна' }),
-      ).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Клиенты' })).toBeInTheDocument();
 
       api.on('GET', '/auth/me', { status: 502, text: '<html>Bad Gateway</html>' });
       await queryClient.refetchQueries({ queryKey: CURRENT_MANAGER_KEY });
@@ -440,7 +461,7 @@ describe('admin panel pages', () => {
       // TanStack notifies the page on the next tick: let it render the failed check.
       await new Promise((resolve) => setTimeout(resolve, 0));
 
-      expect(screen.getByRole('heading', { name: 'Здравствуйте, Анна' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Клиенты' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Повторить' })).not.toBeInTheDocument();
     });
 
@@ -459,26 +480,27 @@ describe('admin panel pages', () => {
       const { user } = renderApp('/no-such-page');
 
       await signOut(user);
-      await user.type(await screen.findByLabelText('Почта', { exact: false }), MANAGER.email);
+      await user.type(
+        await screen.findByLabelText('Имя пользователя', { exact: false }),
+        MANAGER.username,
+      );
       await user.type(screen.getByLabelText('Пароль', { exact: false }), PASSWORD);
       await user.click(screen.getByRole('button', { name: 'Войти' }));
 
-      expect(
-        await screen.findByRole('heading', { name: 'Здравствуйте, Анна' }),
-      ).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: 'Клиенты' })).toBeInTheDocument();
     });
 
     it('stays signed in and says so when signing out fails on the server', async () => {
       const api = mockFetch();
       api.on('GET', '/auth/me', { status: 200, body: MANAGER });
       api.on('POST', '/auth/logout', { status: 503, text: 'Service Unavailable' });
-      withToday(api, []);
+      withCrm(api, []);
       const { user } = renderApp('/');
 
       await signOut(user);
 
       expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось выйти');
-      expect(screen.getByRole('heading', { name: 'Здравствуйте, Анна' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Клиенты' })).toBeInTheDocument();
     });
 
     it('offers the password form from the account menu, inside the frame', async () => {

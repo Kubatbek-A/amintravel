@@ -2,7 +2,7 @@ import { ApiErrorSchema, AuthErrorCode, PASSWORD_MIN_LENGTH } from '@amin/contra
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { LOGIN_WINDOW_MS, MAX_FAILURES_PER_EMAIL } from '../src/auth/login-attempts.service.js';
+import { LOGIN_WINDOW_MS, MAX_FAILURES_PER_USERNAME } from '../src/auth/login-attempts.service.js';
 import { SessionsService } from '../src/auth/sessions.service.js';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
@@ -30,11 +30,11 @@ describe('POST /api/auth/password', () => {
       remoteAddress: freshAddress(),
       headers: cookie === undefined ? {} : { cookie },
     });
-  const login = (email: string, password: string) =>
+  const login = (username: string, password: string) =>
     app.inject({
       method: 'POST',
       url: '/api/auth/login',
-      payload: { email, password },
+      payload: { username, password },
       remoteAddress: freshAddress(),
     });
 
@@ -65,8 +65,8 @@ describe('POST /api/auth/password', () => {
     expect(me.statusCode).toBe(200);
     expect(me.json()).toMatchObject({ mustChangePassword: false });
     await expect(app.get(SessionsService).findActive(other.token)).resolves.toBeUndefined();
-    expect((await login(signedIn.manager.email, TEST_PASSWORD)).statusCode).toBe(401);
-    expect((await login(signedIn.manager.email, NEW_PASSWORD)).statusCode).toBe(200);
+    expect((await login(signedIn.manager.username, TEST_PASSWORD)).statusCode).toBe(401);
+    expect((await login(signedIn.manager.username, NEW_PASSWORD)).statusCode).toBe(200);
     expect(log.entries().find((entry) => entry['msg'] === 'password changed')).toMatchObject({
       level: 30,
       managerId: signedIn.manager.id,
@@ -88,13 +88,13 @@ describe('POST /api/auth/password', () => {
     expect(ApiErrorSchema.parse(res.json())).toMatchObject({
       code: AuthErrorCode.invalidCurrentPassword,
     });
-    expect((await login(signedIn.manager.email, TEST_PASSWORD)).statusCode).toBe(200);
+    expect((await login(signedIn.manager.username, TEST_PASSWORD)).statusCode).toBe(200);
     const failures = await db
       .select()
       .from(loginAttempts)
       .where(
         and(
-          eq(loginAttempts.email, signedIn.manager.email.toLowerCase()),
+          eq(loginAttempts.username, signedIn.manager.username),
           eq(loginAttempts.succeeded, false),
         ),
       );
@@ -103,7 +103,7 @@ describe('POST /api/auth/password', () => {
 
   it('answers 429 after the login limit of wrong current passwords: a stolen session cannot guess', async () => {
     const signedIn = await signIn(app);
-    for (let i = 0; i < MAX_FAILURES_PER_EMAIL; i += 1) {
+    for (let i = 0; i < MAX_FAILURES_PER_USERNAME; i += 1) {
       const res = await changePassword(signedIn.cookie, {
         currentPassword: 'not the current one',
         newPassword: NEW_PASSWORD,
@@ -120,8 +120,8 @@ describe('POST /api/auth/password', () => {
     expect(locked.json()).toMatchObject({ code: AuthErrorCode.tooManyAttempts });
     expect(locked.headers['retry-after']).toBe(String(LOGIN_WINDOW_MS / 1000));
     // The same limit guards the front door: the account is locked for signing in too.
-    expect((await login(signedIn.manager.email, TEST_PASSWORD)).statusCode).toBe(429);
-    expect((await login(signedIn.manager.email, TEST_PASSWORD)).statusCode).toBe(429);
+    expect((await login(signedIn.manager.username, TEST_PASSWORD)).statusCode).toBe(429);
+    expect((await login(signedIn.manager.username, TEST_PASSWORD)).statusCode).toBe(429);
   });
 
   it('answers 400 when the new password is the current one', async () => {

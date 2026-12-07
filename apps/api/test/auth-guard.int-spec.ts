@@ -40,8 +40,8 @@ function cookieAttributes(header: string | string[] | undefined): {
 @Controller('probe')
 class AccessController {
   @Get('private')
-  whoAmI(@CurrentAuth() auth: AuthContext): { email: string; sessionId: string } {
-    return { email: auth.manager.email, sessionId: auth.session.id };
+  whoAmI(@CurrentAuth() auth: AuthContext): { username: string; sessionId: string } {
+    return { username: auth.manager.username, sessionId: auth.session.id };
   }
 
   @Post('private')
@@ -134,7 +134,10 @@ describe('route protection', () => {
       });
 
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual({ email: signedIn.manager.email, sessionId: signedIn.session.id });
+      expect(res.json()).toEqual({
+        username: signedIn.manager.username,
+        sessionId: signedIn.session.id,
+      });
     });
 
     it('GET /api/auth/me describes the signed-in manager without secrets', async () => {
@@ -149,7 +152,7 @@ describe('route protection', () => {
       expect(res.statusCode).toBe(200);
       expect(CurrentManagerSchema.parse(res.json())).toEqual({
         id: signedIn.manager.id,
-        email: signedIn.manager.email,
+        username: signedIn.manager.username,
         name: signedIn.manager.name,
         role: 'admin',
         mustChangePassword: false,

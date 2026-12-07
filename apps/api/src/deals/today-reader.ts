@@ -20,7 +20,7 @@ import {
   type TodaySource,
 } from './today-sources/today-source.js';
 
-type Ranked = TodayRow & { readonly rank: number };
+export type Ranked = TodayRow & { readonly rank: number };
 
 /** One case for a deal (or for a conversation without one): the senior one. */
 function oneForEachDeal(rows: readonly Ranked[]): Ranked[] {
@@ -63,8 +63,12 @@ export class TodayReader {
     @Inject(TODAY_SOURCES) private readonly sources: readonly TodaySource[],
   ) {}
 
-  async today(query: TodayQuery, managerId: string): Promise<TodayResponse> {
-    const audience = { scope: query.scope, managerId };
+  /**
+   * Every case of the queue, in its order, without the names: what the CRM page (stage 10, part 62)
+   * takes the rows of its tab «Нужно действие» and the case of each customer from.
+   */
+  async queue(scope: TodayQuery['scope'], managerId: string): Promise<Ranked[]> {
+    const audience = { scope, managerId };
     const batches = await withoutCustomerData('read the queue of today', () =>
       Promise.all(
         this.sources.map(async (source) =>
@@ -75,7 +79,11 @@ export class TodayReader {
         ),
       ),
     );
-    const cases = oneForEachDeal(batches.flat()).sort(inQueueOrder);
+    return oneForEachDeal(batches.flat()).sort(inQueueOrder);
+  }
+
+  async today(query: TodayQuery, managerId: string): Promise<TodayResponse> {
+    const cases = await this.queue(query.scope, managerId);
     const counts = zeroCounts();
     for (const row of cases) counts[row.kind] += 1;
     return {
@@ -138,6 +146,7 @@ export class TodayReader {
             erasedAt: null,
           },
           channel: row.channel,
+          numberName: row.numberName ?? null,
           stage: row.stage,
           assignedManager: holder === undefined ? null : { id: holder.id, name: holder.name },
           attention: row.attention,

@@ -14,6 +14,7 @@ import {
 import { canonicalMessageId } from '../../src/channels/whatsapp/waha-ids.js';
 import type { ContactIdentity } from '../../src/conversations/contact-policy.js';
 import type { DeliveryStatus } from '../../src/conversations/message-changes.js';
+import type { AccountId } from '../../src/db/schema.js';
 
 /**
  * What an event of the test channel says (its payload, under `test`). Ids of messages go through
@@ -68,7 +69,7 @@ export class TestChannel implements ChannelGateway {
   /** Every reply whose typing it was told to stop, in order. */
   readonly abandoned: Pick<OutgoingMessage, 'messageId' | 'numbers'>[] = [];
   /** Every presence of an AI's turn it showed, in order (stage 4, part 4). */
-  readonly presences: { conversationId: string; state: PresenceState }[] = [];
+  readonly presences: { conversationId: string; state: PresenceState; account: AccountId }[] = [];
   /** Runs inside `presence`, before it is recorded; what it throws, `presence` throws. */
   beforePresence: (state: PresenceState) => Promise<void> = () => Promise.resolve();
 
@@ -183,7 +184,12 @@ export class TestChannel implements ChannelGateway {
 
   async presence(target: PresenceTarget, state: PresenceState): Promise<void> {
     await this.beforePresence(state);
-    this.presences.push({ conversationId: target.conversationId, state });
+    // Unset is the first number, as the gateway reads it (stage 10, part 54).
+    this.presences.push({
+      conversationId: target.conversationId,
+      state,
+      account: target.account ?? 1,
+    });
   }
 
   abandon(message: Pick<OutgoingMessage, 'messageId' | 'numbers'>): Promise<void> {

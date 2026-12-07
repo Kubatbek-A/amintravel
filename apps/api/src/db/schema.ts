@@ -51,7 +51,13 @@ export const managers = pgTable(
     id: uuid('id')
       .primaryKey()
       .default(sql`uuidv7()`),
-    email: text('email').notNull(),
+    /**
+     * The name to sign in with (stage 10, part 56; there is no email any more): lower case, 3–30 of
+     * a-z 0-9 . - _, beginning with a letter or a digit — `UsernameSchema`, and the CHECK below.
+     */
+    username: text('username').notNull(),
+    /** Kept until the next release: the release before reads it while deploying and after a rollback; drop it with a separate migration. Nothing reads or writes it now. */
+    email: text('email'),
     name: text('name').notNull(),
     passwordHash: text('password_hash').notNull(),
     // `enum` narrows the TypeScript type only; the CHECK below is what the database enforces.
@@ -62,9 +68,12 @@ export const managers = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    // Case-insensitive uniqueness. A lookup must use lower(email) = lower($1) to hit this index.
+    // Stored lower-cased (the CHECK), so a plain unique index is unique regardless of case.
+    uniqueIndex('managers_username_key').on(t.username),
+    // Of the release before, kept with the column (several NULLs are allowed).
     uniqueIndex('managers_email_lower_key').on(sql`lower(${t.email})`),
     check('managers_role_check', sql`${t.role} in ('manager', 'admin')`),
+    check('managers_username_check', sql`${t.username} ~ '^[a-z0-9][a-z0-9._-]{2,29}$'`),
   ],
 );
 
@@ -96,7 +105,7 @@ export const managerSessions = pgTable(
 );
 
 /**
- * Every login attempt, so that the limits (per email, per address, within a window) hold across
+ * Every login attempt, so that the limits (per username, per address, within a window) hold across
  * web processes and restarts. Rows older than the window are useless; a cleanup job (part 4)
  * removes them.
  */
@@ -106,8 +115,10 @@ export const loginAttempts = pgTable(
     id: uuid('id')
       .primaryKey()
       .default(sql`uuidv7()`),
-    /** Lower-cased before insert, so the count per address ignores case like the managers index. */
-    email: text('email').notNull(),
+    /** As typed, trimmed and lower-cased — a username that does not exist is counted too. */
+    username: text('username').notNull().default(''),
+    /** Kept until the next release (the release before writes it while deploying and after a rollback); drop it with a separate migration. */
+    email: text('email'),
     ip: text('ip').notNull(),
     succeeded: boolean('succeeded').notNull(),
     createdAt: createdAt(),
@@ -115,6 +126,7 @@ export const loginAttempts = pgTable(
   (t) => [
     index('login_attempts_email_created_at_idx').on(t.email, t.createdAt),
     index('login_attempts_ip_created_at_idx').on(t.ip, t.createdAt),
+    index('login_attempts_username_created_at_idx').on(t.username, t.createdAt),
   ],
 );
 
@@ -580,6 +592,31 @@ export const settingsHistory = pgTable('settings_history', {
   createdAt: createdAt(),
 });
 
+/**
+ * The som rates the worker recorded (stage 10, part 59): a row per currency of KGS_RATE_CURRENCIES —
+ * the last rate taken, where from (`kompas`; `manual` — the value set by hand, recorded when the
+ * table was made) and when; and the last value refused (with the rate kept then), shown in «Курс
+ * сома» and alerted while no rate was taken after it. The rate in force is `business.kgsRates`.
+ */
+export const kgsRates = pgTable(
+  'kgs_rates',
+  {
+    currency: text('currency', { enum: ['USD', 'EUR'] }).primaryKey(),
+    rate: doublePrecision('rate').notNull(),
+    derived: boolean('derived').notNull().default(false),
+    source: text('source', { enum: ['kompas', 'manual'] }).notNull(),
+    fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull(),
+    refusedRate: doublePrecision('refused_rate'),
+    refusedKept: doublePrecision('refused_kept'),
+    refusedAt: timestamp('refused_at', { withTimezone: true }),
+  },
+  (t) => [
+    check('kgs_rates_currency_check', sql`${t.currency} in ('USD', 'EUR')`),
+    check('kgs_rates_source_check', sql`${t.source} in ('kompas', 'manual')`),
+    check('kgs_rates_rate_check', sql`${t.rate} > 0`),
+  ],
+);
+
 /*
  * Sales (spec, section 4 «Продажа»): every search and every offer it found. An offer is a snapshot
  * of what a supplier answered at that moment — what the manager or the AI showed the customer — and
@@ -813,6 +850,18 @@ export const CHANNELS = ['whatsapp', 'instagram'] as const;
 export type Channel = (typeof CHANNELS)[number];
 
 /**
+ * The numbers of WhatsApp the agency connects (stage 10, part 54; the owner's decision of
+ * 2026-12-07: two, no more): `whatsapp_accounts.id`. The `account` of a conversation, a message, a
+ * channel event and the watch of a channel is one of them for WhatsApp, and 1 for Instagram — it has
+ * one account. Every row written before part 54 is the first number's (the column's default).
+ */
+export const ACCOUNT_IDS = [1, 2] as const;
+export type AccountId = (typeof ACCOUNT_IDS)[number];
+/** The first number: the one connected before part 54, its WAHA session `default`. */
+export const FIRST_ACCOUNT: AccountId = 1;
+const accountColumn = () => smallint('account').$type<AccountId>().notNull().default(1);
+
+/**
  * How a channel names a customer: `phone` — the digits of the international number (the stored
  * form of `PhoneNumberSchema`, @amin/contracts); `lid` — WhatsApp's hidden id of the contact
  * (`…@lid`), without the suffix; `instagram` — the Instagram-scoped id of the person (IGSID), the
@@ -905,6 +954,9 @@ export type MediaRunStatus = (typeof MEDIA_RUN_STATUSES)[number];
 /** A list of allowed values as SQL, for a CHECK: `('a', 'b')`. */
 const sqlList = (values: readonly string[]) =>
   sql.raw(`(${values.map((value) => `'${value}'`).join(', ')})`);
+/** The number of a row of a channel (stage 10, part 54): WhatsApp 1 or 2, Instagram 1. */
+const accountRule = (channel: AnyPgColumn, account: AnyPgColumn) =>
+  sql`${account} in (1, 2) and (${channel} = 'whatsapp' or ${account} = 1)`;
 /** The stored form of a phone number (`PhoneNumberSchema` of @amin/contracts), for a CHECK. */
 const PHONE_NUMBER_SQL = sql.raw(`'^[1-9][0-9]{7,14}$'`);
 
@@ -955,6 +1007,7 @@ export const CUSTOMER_CHANGE_FIELDS = [
   'note',
   'archived',
   'aiOff',
+  'manager',
 ] as const;
 export type CustomerChangeField = (typeof CUSTOMER_CHANGE_FIELDS)[number];
 
@@ -1034,10 +1087,19 @@ export const customers = pgTable(
      * Their messages and deals go on as before.
      */
     archivedAt: timestamp('archived_at', { withTimezone: true }),
+    /**
+     * The holder of the customer — «Ответственный» (stage 10, part 57; task 10): a manager or an
+     * administrator, one for every conversation, lead and deal of the customer, which show it and
+     * keep none of their own. Empty — nobody took the customer yet (no queue, no automatic choice:
+     * the owner's decision of 2026-12-07). Set by «Взять себе», a reply from the panel, a deal or a
+     * lead by hand, a change anywhere; each change is in the history (`customer_changes`, `manager`).
+     */
+    managerId: uuid('manager_id').references(() => managers.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
+    index('customers_manager_id_idx').on(t.managerId),
     // Two customers with one number are merged by a manager (spec, section 4): not unique.
     index('customers_phone_idx')
       .on(t.phone)
@@ -1152,12 +1214,22 @@ export const conversations = pgTable(
       .notNull()
       .references(() => customers.id),
     channel: text('channel', { enum: CHANNELS }).notNull(),
+    /**
+     * The number of the agency the customer writes to (stage 10, part 54): WhatsApp 1 or 2, 1 for
+     * Instagram. One conversation per customer, channel and number: a customer who writes to both
+     * numbers has one card and two conversations; a reply goes from the number of its conversation.
+     */
+    account: accountColumn(),
     /** Who answers: the AI (stage 4) or a manager. */
     mode: text('mode', { enum: CONVERSATION_MODES }).notNull(),
     status: text('status', { enum: CONVERSATION_STATUSES }).notNull().default('open'),
     /** The contact existed in WhatsApp before the number was connected (spec, section 8). */
     preexisting: boolean('preexisting').notNull().default(false),
-    assignedManagerId: uuid('assigned_manager_id').references(() => managers.id, {
+    /**
+     * Not read and not written since stage 10, part 57 (task 10: the holder is the customer's,
+     * `customers.manager_id`): kept as history until a later migration drops it.
+     */
+    formerManagerId: uuid('assigned_manager_id').references(() => managers.id, {
       onDelete: 'set null',
     }),
     /** The time of the latest message either way, as the channel gave it. */
@@ -1192,7 +1264,14 @@ export const conversations = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
+    // The key the release before part 54 writes by (its ON CONFLICT): it goes in the migration of
+    // the release after, and the second number opens then (`secondNumber`, «Переносы» of part 54).
     uniqueIndex('conversations_customer_id_channel_key').on(t.customerId, t.channel),
+    uniqueIndex('conversations_customer_id_channel_account_key').on(
+      t.customerId,
+      t.channel,
+      t.account,
+    ),
     // The lists of the «Диалоги» section (part 6), newest first: `last_message_at desc, id desc`
     // — the backward scan of these indexes; `id` breaks ties of the paging. A conversation is
     // stored together with its first message, so the column is set from its first commit on; the
@@ -1201,7 +1280,7 @@ export const conversations = pgTable(
     // wait for a manager (few at any time).
     index('conversations_last_message_at_idx').on(t.lastMessageAt, t.id),
     index('conversations_status_last_message_at_idx').on(t.status, t.lastMessageAt, t.id),
-    index('conversations_assigned_manager_id_idx').on(t.assignedManagerId, t.lastMessageAt, t.id),
+    index('conversations_assigned_manager_id_idx').on(t.formerManagerId, t.lastMessageAt, t.id),
     index('conversations_attention_idx')
       .on(t.lastMessageAt, t.id)
       .where(sql`${t.attention} is not null`),
@@ -1217,6 +1296,7 @@ export const conversations = pgTable(
         sql`${t.status} = 'open' and ${t.mode} = 'human' and ${t.lastMessageAt} = ${t.lastCustomerMessageAt}`,
       ),
     check('conversations_channel_check', sql`${t.channel} in ${sqlList(CHANNELS)}`),
+    check('conversations_account_check', accountRule(t.channel, t.account)),
     check('conversations_mode_check', sql`${t.mode} in ${sqlList(CONVERSATION_MODES)}`),
     check('conversations_status_check', sql`${t.status} in ${sqlList(CONVERSATION_STATUSES)}`),
     check('conversations_unread_count_check', sql`${t.unreadCount} >= 0`),
@@ -1258,6 +1338,12 @@ export const messages = pgTable(
       .notNull()
       .references(() => conversations.id, { onDelete: 'cascade' }),
     channel: text('channel', { enum: CHANNELS }).notNull(),
+    /**
+     * The number of its conversation (stage 10, part 54): the trigger of migration 0100 copies it
+     * from the conversation on every insert, whatever the writer gives. The id of a message is
+     * unique within one number: two sessions of WAHA may give the same one.
+     */
+    account: accountColumn(),
     direction: text('direction', { enum: MESSAGE_DIRECTIONS }).notNull(),
     author: text('author', { enum: MESSAGE_AUTHORS }).notNull(),
     /** The manager who wrote it in the panel; empty for one sent from the phone. */
@@ -1338,7 +1424,9 @@ export const messages = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
+    // The old key stays for the release before part 54, until the migration of the release after.
     uniqueIndex('messages_channel_external_id_key').on(t.channel, t.externalId),
+    uniqueIndex('messages_channel_account_external_id_key').on(t.channel, t.account, t.externalId),
     // The replies to a message: what its removal clears (`set null`) without reading the table.
     index('messages_reply_to_id_idx')
       .on(t.replyToId)
@@ -1360,6 +1448,7 @@ export const messages = pgTable(
       .on(t.heldAt)
       .where(sql`${t.heldAt} is not null`),
     check('messages_channel_check', sql`${t.channel} in ${sqlList(CHANNELS)}`),
+    check('messages_account_check', accountRule(t.channel, t.account)),
     check('messages_direction_check', sql`${t.direction} in ${sqlList(MESSAGE_DIRECTIONS)}`),
     check('messages_author_check', sql`${t.author} in ${sqlList(MESSAGE_AUTHORS)}`),
     check('messages_type_check', sql`${t.type} in ${sqlList(MESSAGE_TYPES)}`),
@@ -1507,6 +1596,8 @@ export const channelEvents = pgTable(
       .primaryKey()
       .default(sql`uuidv7()`),
     channel: text('channel', { enum: CHANNELS }).notNull(),
+    /** The number whose session sent it (stage 10, part 54): WhatsApp 1 or 2, 1 for Instagram. */
+    account: accountColumn(),
     /** The channel's id of the event (WAHA: `evt_…`). */
     sourceId: text('source_id').notNull(),
     /** The kind of event (WAHA: `message.any`, `message.ack`, …). */
@@ -1516,10 +1607,17 @@ export const channelEvents = pgTable(
     processedAt: timestamp('processed_at', { withTimezone: true }),
   },
   (t) => [
+    // The old key stays for the release before part 54, until the migration of the release after.
     uniqueIndex('channel_events_channel_source_id_key').on(t.channel, t.sourceId),
+    uniqueIndex('channel_events_channel_account_source_id_key').on(
+      t.channel,
+      t.account,
+      t.sourceId,
+    ),
     // The cleanup, oldest first.
     index('channel_events_received_at_idx').on(t.receivedAt),
     check('channel_events_channel_check', sql`${t.channel} in ${sqlList(CHANNELS)}`),
+    check('channel_events_account_check', accountRule(t.channel, t.account)),
   ],
 );
 
@@ -1533,7 +1631,15 @@ export const channelEvents = pgTable(
 export const whatsappContacts = pgTable(
   'whatsapp_contacts',
   {
-    /** Digits of the international number, as the allow-list has it. */
+    /**
+     * The number of the agency whose session WAHA was asked (stage 10, part 54): the LID and the
+     * history of a contact are each number's own.
+     */
+    account: accountColumn(),
+    /**
+     * Digits of the international number, as the allow-list has it. The primary key alone until the
+     * migration of the release after part 54 makes it `(account, number)` («Переносы» of part 54).
+     */
     number: text('number').primaryKey(),
     /** The digits of the LID (`…@lid` without the suffix); empty until WAHA gives one. */
     lid: text('lid'),
@@ -1542,7 +1648,11 @@ export const whatsappContacts = pgTable(
     checkedAt: timestamp('checked_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    // The old LID key stays for the release before part 54, until the migration of the release after.
     uniqueIndex('whatsapp_contacts_lid_key').on(t.lid),
+    uniqueIndex('whatsapp_contacts_account_number_key').on(t.account, t.number),
+    uniqueIndex('whatsapp_contacts_account_lid_key').on(t.account, t.lid),
+    check('whatsapp_contacts_account_check', sql`${t.account} in (1, 2)`),
     check('whatsapp_contacts_number_check', sql`${t.number} ~ ${PHONE_NUMBER_SQL}`),
     check('whatsapp_contacts_lid_check', sql`${t.lid} ~ '^[0-9]{1,20}$'`),
   ],
@@ -1557,6 +1667,33 @@ export const whatsappSession = pgTable('whatsapp_session', {
   name: text('name').primaryKey(),
   connectedAt: timestamp('connected_at', { withTimezone: true }).notNull(),
 });
+
+/**
+ * The numbers of WhatsApp of the agency (stage 10, part 54): two rows, 1 and 2, written by the
+ * migration. `session` — the name of its session in WAHA (the first keeps `default`, so the linked
+ * number stays linked); `name` — what the managers see («Основной», «Второй»; the administrator
+ * changes it in «Каналы»); `ai_enabled` — the AI answers the conversations of this number;
+ * `added_at` — the administrator first pressed «Подключить» (the second number is watched only from
+ * then; the first always). The number of the phone itself is never stored.
+ */
+export const whatsappAccounts = pgTable(
+  'whatsapp_accounts',
+  {
+    id: smallint('id').$type<AccountId>().primaryKey(),
+    session: text('session').notNull(),
+    name: text('name').notNull(),
+    aiEnabled: boolean('ai_enabled').notNull().default(true),
+    addedAt: timestamp('added_at', { withTimezone: true }),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('whatsapp_accounts_session_key').on(t.session),
+    check('whatsapp_accounts_id_check', sql`${t.id} in (1, 2)`),
+    check('whatsapp_accounts_session_check', sql`${t.session} ~ '^[a-z0-9_-]{1,40}$'`),
+    check('whatsapp_accounts_name_check', sql`char_length(${t.name}) between 1 and 40`),
+  ],
+);
+export type WhatsAppAccountRow = typeof whatsappAccounts.$inferSelect;
 
 /**
  * The Instagram account of Zernio the channel goes through (stage 10, part 29; before,
@@ -1653,7 +1790,13 @@ export type RestartReason = (typeof RESTART_REASONS)[number];
 export const channelWatch = pgTable(
   'channel_watch',
   {
+    /**
+     * The primary key alone until the migration of the release after part 54 makes it
+     * `(channel, account)` («Переносы» of part 54); the new code writes by the key with the number.
+     */
     channel: text('channel', { enum: CHANNELS }).primaryKey(),
+    /** The number watched (stage 10, part 54): a row per number of WhatsApp. */
+    account: accountColumn(),
     session: text('session', { enum: CHANNEL_SESSION_STATES }).notNull(),
     /** When the session was first seen in this state. */
     sessionSince: timestamp('session_since', { withTimezone: true }).notNull(),
@@ -1671,7 +1814,9 @@ export const channelWatch = pgTable(
     checkedAt: timestamp('checked_at', { withTimezone: true }).notNull(),
   },
   (t) => [
+    uniqueIndex('channel_watch_channel_account_key').on(t.channel, t.account),
     check('channel_watch_channel_check', sql`${t.channel} in ${sqlList(CHANNELS)}`),
+    check('channel_watch_account_check', accountRule(t.channel, t.account)),
     check('channel_watch_session_check', sql`${t.session} in ${sqlList(CHANNEL_SESSION_STATES)}`),
     check(
       'channel_watch_restriction_check',
@@ -1709,6 +1854,7 @@ export const SYSTEM_ALERT_KINDS = [
   'model_rate_limited',
   'supplier_auth',
   'catalog_stale',
+  'kgs_rate',
   'queue_stuck',
   'dead_letter',
   'delivery_failed',
@@ -2357,7 +2503,8 @@ export const leads = pgTable(
     supplierBookingRef: text('supplier_booking_ref'),
     /** Our commission on the lead, in `currency`; empty until known. */
     commissionAmount: numeric('commission_amount', { precision: 12, scale: 2, mode: 'number' }),
-    assignedManagerId: uuid('assigned_manager_id').references(() => managers.id, {
+    /** Not read and not written since stage 10, part 57: as `conversations.assigned_manager_id`. */
+    formerManagerId: uuid('assigned_manager_id').references(() => managers.id, {
       onDelete: 'set null',
     }),
     note: text('note'),
@@ -2522,7 +2669,8 @@ export const deals = pgTable(
     stageChangedAt: timestamp('stage_changed_at', { withTimezone: true }).notNull().defaultNow(),
     /** Facts older than this do not move the stage. */
     factsSince: timestamp('facts_since', { withTimezone: true }).notNull(),
-    assignedManagerId: uuid('assigned_manager_id').references(() => managers.id, {
+    /** Not read and not written since stage 10, part 57: as `conversations.assigned_manager_id`. */
+    formerManagerId: uuid('assigned_manager_id').references(() => managers.id, {
       onDelete: 'set null',
     }),
     destination: text('destination'),
@@ -2563,7 +2711,7 @@ export const deals = pgTable(
       .on(t.stage, t.stageChangedAt, t.id)
       .where(sql`${t.stage} not in ('returned', 'lost')`),
     index('deals_open_assigned_idx')
-      .on(t.assignedManagerId, t.stageChangedAt, t.id)
+      .on(t.formerManagerId, t.stageChangedAt, t.id)
       .where(sql`${t.stage} not in ('returned', 'lost')`),
     index('deals_closed_idx')
       .on(t.closedAt, t.id)
@@ -2711,6 +2859,67 @@ export const savedDealFilters = pgTable(
   (t) => [
     uniqueIndex('saved_deal_filters_manager_id_name_key').on(t.managerId, t.name),
     check('saved_deal_filters_name_check', sql`char_length(${t.name}) between 1 and 60`),
+  ],
+);
+
+/**
+ * A tour a manager saved to «Избранное» (stage 10, part 63): their own, nobody else's. `snapshot` —
+ * the offer's row with its supplier's code and name (OfferCardRow, `createdAt` as ISO), the request
+ * of its search and what the page knew of it (`FavouriteSnapshot` of favourites-store.ts): it stays
+ * when the cleanup removes the search, and `offer_id` becomes empty. Only a link to the customer;
+ * an erasure empties it, the tour stays.
+ */
+export const favouriteTours = pgTable(
+  'favourite_tours',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    managerId: uuid('manager_id')
+      .notNull()
+      .references(() => managers.id, { onDelete: 'cascade' }),
+    offerId: uuid('offer_id').references(() => offers.id, { onDelete: 'set null' }),
+    customerId: uuid('customer_id').references(() => customers.id, { onDelete: 'set null' }),
+    hotelName: text('hotel_name').notNull(),
+    checkIn: date('check_in', { mode: 'string' }).notNull(),
+    snapshot: jsonb('snapshot').$type<Record<string, unknown>>().notNull(),
+    note: text('note').notNull().default(''),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('favourite_tours_manager_id_idx').on(t.managerId, t.createdAt),
+    uniqueIndex('favourite_tours_manager_id_offer_id_key').on(t.managerId, t.offerId),
+    // The removal of offers by the cleanup sets the link empty: found by this index.
+    index('favourite_tours_offer_id_idx').on(t.offerId),
+    index('favourite_tours_customer_id_idx').on(t.customerId),
+    check('favourite_tours_note_check', sql`char_length(${t.note}) <= 200`),
+  ],
+);
+
+/**
+ * A search a manager saved to «Избранное» (stage 10, part 63): the body of the search
+ * (FavouriteSearchParams), never its results. Only a link to the customer.
+ */
+export const favouriteSearches = pgTable(
+  'favourite_searches',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    managerId: uuid('manager_id')
+      .notNull()
+      .references(() => managers.id, { onDelete: 'cascade' }),
+    customerId: uuid('customer_id').references(() => customers.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    params: jsonb('params').$type<Record<string, unknown>>().notNull(),
+    note: text('note').notNull().default(''),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('favourite_searches_manager_id_idx').on(t.managerId, t.createdAt),
+    index('favourite_searches_customer_id_idx').on(t.customerId),
+    check('favourite_searches_name_check', sql`char_length(${t.name}) between 1 and 80`),
+    check('favourite_searches_note_check', sql`char_length(${t.note}) <= 200`),
   ],
 );
 
@@ -3236,3 +3445,48 @@ export const priorityHotels = pgTable(
   ],
 );
 export type PriorityHotelRow = typeof priorityHotels.$inferSelect;
+
+/**
+ * The agency's own photos of a hotel of its list (stage 10, part 61; task 12, item 3):
+ * `HOTEL_PHOTO_KINDS` and the limits of @amin/contracts (a test checks they agree).
+ */
+export const HOTEL_PHOTO_KINDS = ['hotel', 'room', 'beach', 'territory'] as const;
+export const HOTEL_PHOTO_CAPTION_MAX = 150;
+
+/**
+ * The photos a manager uploaded to a hotel of the agency's list (stage 10, part 61): a JPEG file of
+ * the storage of the files of messages (`hotels/<hotel id>/<photo id>`, the volume `media`), what it
+ * shows, a caption, its place. The bot sends them first, before the photos of the page of the
+ * hotel at Kompas; the card of a tour shows them first too. A row of the list deleted takes its
+ * photos with it (the files are removed by the store).
+ */
+export const priorityHotelPhotos = pgTable(
+  'priority_hotel_photos',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    hotelId: uuid('hotel_id')
+      .notNull()
+      .references(() => priorityHotels.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: HOTEL_PHOTO_KINDS }).notNull(),
+    caption: text('caption'),
+    position: smallint('position').notNull().default(0),
+    storageKey: text('storage_key').notNull(),
+    /** The bytes of the file. */
+    size: integer('size').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('priority_hotel_photos_hotel_idx').on(t.hotelId, t.position),
+    uniqueIndex('priority_hotel_photos_storage_key_key').on(t.storageKey),
+    check(
+      'priority_hotel_photos_kind_check',
+      sql`${t.kind} in ('hotel', 'room', 'beach', 'territory')`,
+    ),
+    check('priority_hotel_photos_caption_check', sql`char_length(${t.caption}) <= 150`),
+    check('priority_hotel_photos_position_check', sql`${t.position} between 0 and 99`),
+    check('priority_hotel_photos_size_check', sql`${t.size} > 0`),
+  ],
+);
+export type PriorityHotelPhotoRow = typeof priorityHotelPhotos.$inferSelect;

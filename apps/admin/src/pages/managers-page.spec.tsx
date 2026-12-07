@@ -9,7 +9,7 @@ const STAFF = { ...MANAGER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d11', role: 'm
 const ACCOUNTS = [
   {
     id: MANAGER.id,
-    email: MANAGER.email,
+    username: MANAGER.username,
     name: MANAGER.name,
     role: 'admin',
     active: true,
@@ -18,7 +18,7 @@ const ACCOUNTS = [
   },
   {
     id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12',
-    email: 'boris@example.com',
+    username: 'boris',
     name: 'Борис',
     role: 'manager',
     active: true,
@@ -27,7 +27,7 @@ const ACCOUNTS = [
   },
   {
     id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d13',
-    email: 'vera@example.com',
+    username: 'vera',
     name: 'Вера',
     role: 'manager',
     active: false,

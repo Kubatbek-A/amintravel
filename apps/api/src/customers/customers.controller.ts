@@ -4,6 +4,9 @@ import {
   type CustomerCreateResponse,
   CustomerCreateSchema,
   CustomerErrorCode,
+  type CustomerHolderChange,
+  CustomerHolderChangeSchema,
+  type CustomerHolderResponse,
   type CustomersQuery,
   CustomersQuerySchema,
   type CustomersResponse,
@@ -12,6 +15,7 @@ import {
   type DealNoteCreate,
   DealNoteCreateSchema,
   type DealNoteView,
+  type UnheldCustomersResponse,
 } from '@amin/contracts';
 import {
   Body,
@@ -22,6 +26,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Res,
 } from '@nestjs/common';
@@ -32,6 +37,7 @@ import type { AuthContext } from '../auth/auth-context.js';
 import { CurrentAuth, Roles } from '../auth/auth.decorators.js';
 import { dealRefusal } from '../deals/deal-refusals.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
+import { CustomerHolders } from './customer-holders.js';
 import { CustomersList } from './customers-list.js';
 import { CustomersReader } from './customers-reader.js';
 import { CustomersStore } from './customers-store.js';
@@ -57,6 +63,7 @@ export class CustomersController {
     private readonly reader: CustomersReader,
     private readonly store: CustomersStore,
     private readonly customers: CustomersList,
+    private readonly holders: CustomerHolders,
     @InjectPinoLogger(CustomersController.name) private readonly logger: PinoLogger,
   ) {}
 
@@ -100,6 +107,45 @@ export class CustomersController {
       matchedBy: outcome.created ? null : outcome.matchedBy,
       customer,
     };
+  }
+
+  /**
+   * «Без ответственного» (stage 10, part 57; task 10, item 5): the customers nobody holds who wait
+   * for a manager, oldest first, with the counts for the menu and «Сегодня».
+   */
+  @Get('unheld')
+  unheld(): Promise<UnheldCustomersResponse> {
+    return this.holders.unheld();
+  }
+
+  /**
+   * «Ответственный» (stage 10, part 57; task 10, items 3 and 5): the holder of the customer — from
+   * any section; «Взять себе» is the manager themselves with the holder they saw (`expected`). The
+   * log names the ids and the outcome.
+   */
+  @Put(':id/manager')
+  async changeHolder(
+    @Param('id', customerIdPipe) id: string,
+    @Body(new ZodValidationPipe(CustomerHolderChangeSchema)) body: CustomerHolderChange,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<CustomerHolderResponse> {
+    const done = await this.holders.change(id, body, auth.manager.id);
+    if (done.outcome === 'missing') throw customerMissing();
+    if (!('holder' in done)) {
+      throw new HttpException('No such active manager', HttpStatus.UNPROCESSABLE_ENTITY, {
+        errorCode: CustomerErrorCode.managerUnknown,
+      });
+    }
+    this.logger.info(
+      {
+        customerId: id,
+        managerId: auth.manager.id,
+        holderId: done.holder?.id ?? null,
+        outcome: done.outcome,
+      },
+      'customer holder changed',
+    );
+    return { outcome: done.outcome, holder: done.holder };
   }
 
   @Get(':id')

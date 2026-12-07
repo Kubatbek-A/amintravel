@@ -19,7 +19,7 @@ import { createLogCapture } from './support/log-capture.js';
 const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const runId = randomBytes(3).toString('hex');
-const email = (tag: string): string => `cleanup-${runId}-${tag}@example.com`;
+const username = (tag: string): string => `cleanup-${runId}-${tag}`;
 
 describe('cleanup job', () => {
   const capture = createLogCapture();
@@ -51,7 +51,7 @@ describe('cleanup job', () => {
     const [manager] = await db
       .insert(managers)
       .values({
-        email: email(tag),
+        username: username(tag),
         name: tag,
         passwordHash: await hashPassword('irrelevant-password-1'),
         role: 'manager',
@@ -82,13 +82,13 @@ describe('cleanup job', () => {
     const inactiveManager = await seedManager('inactive', false);
     await db.insert(loginAttempts).values([
       {
-        email: email('old'),
+        username: username('old'),
         ip: '192.0.2.1',
         succeeded: false,
         createdAt: new Date(now.getTime() - LOGIN_WINDOW_MS - MINUTE_MS),
       },
       {
-        email: email('fresh'),
+        username: username('fresh'),
         ip: '192.0.2.2',
         succeeded: false,
         createdAt: new Date(now.getTime() - MINUTE_MS),
@@ -113,10 +113,10 @@ describe('cleanup job', () => {
     await cleanup.run(now);
 
     const attempts = await db
-      .select({ email: loginAttempts.email })
+      .select({ username: loginAttempts.username })
       .from(loginAttempts)
-      .where(inArray(loginAttempts.email, [email('old'), email('fresh')]));
-    expect(attempts.map((row) => row.email)).toEqual([email('fresh')]);
+      .where(inArray(loginAttempts.username, [username('old'), username('fresh')]));
+    expect(attempts.map((row) => row.username)).toEqual([username('fresh')]);
     const sessions = await db
       .select({ id: managerSessions.id })
       .from(managerSessions)
@@ -161,7 +161,7 @@ describe('cleanup job', () => {
     const inactive = await db
       .select()
       .from(managers)
-      .where(eq(managers.email, email('inactive')));
+      .where(eq(managers.username, username('inactive')));
     expect(inactive).toHaveLength(1);
   });
 });

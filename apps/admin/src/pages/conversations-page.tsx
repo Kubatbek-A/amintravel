@@ -31,7 +31,7 @@ import { errorMessage } from '../api/error-message.js';
 import { ConversationBadges } from '../conversations/conversation-badges.js';
 import { customerTitle, previewText } from '../conversations/conversation-text.js';
 import { RefreshButton } from '../conversations/refresh-button.js';
-import { useConversations } from '../conversations/use-conversations.js';
+import { useConversationNumbers, useConversations } from '../conversations/use-conversations.js';
 import { formatDateTime } from '../format.js';
 import { useNotificationPermission } from '../realtime/notifications.js';
 import { ListState, LoadMore } from '../ui/list-state.js';
@@ -41,6 +41,37 @@ const isFilter = (value: string | null): value is ConversationFilter =>
   CONVERSATION_FILTERS.some((filter) => filter === value);
 const channelOf = (value: string | null): ConversationChannel | undefined =>
   CONVERSATION_CHANNELS.find((channel) => channel === value);
+const accountOf = (value: string | null): 1 | 2 | undefined =>
+  value === '1' ? 1 : value === '2' ? 2 : undefined;
+
+/**
+ * Where the browser keeps the manager's filter of the channel (stage 10, part 54): `whatsapp:2`,
+ * `instagram`, … — the list opens with it while the address names none.
+ */
+export const CHANNEL_FILTER_KEY = 'amin.conversations.channel';
+
+function storedFilter(): string | null {
+  try {
+    return window.localStorage.getItem(CHANNEL_FILTER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function storeFilter(value: string): void {
+  try {
+    if (value === '') window.localStorage.removeItem(CHANNEL_FILTER_KEY);
+    else window.localStorage.setItem(CHANNEL_FILTER_KEY, value);
+  } catch {
+    // A browser that keeps nothing: the filter lasts for the page only.
+  }
+}
+
+/** The value of the select of the channel: `''`, `instagram`, `whatsapp`, `whatsapp:1`, … */
+function filterValueOf(channel: ConversationChannel | undefined, account: 1 | 2 | undefined) {
+  if (channel === undefined) return '';
+  return channel === 'whatsapp' && account !== undefined ? `whatsapp:${account}` : channel;
+}
 
 /** Where a click belongs to a control inside the row, not to the row. */
 const INTERACTIVE = 'a, button, input, select, textarea, label';
@@ -185,7 +216,15 @@ export function ConversationsPage() {
   const [params, setParams] = useSearchParams();
   const asked = params.get('filter');
   const filter: ConversationFilter = isFilter(asked) ? asked : 'open';
-  const channel = channelOf(params.get('channel'));
+  // The address first; without a channel in it — the filter the browser kept (stage 10, part 54).
+  const remembered = params.has('channel') ? null : storedFilter();
+  const [rememberedChannel, rememberedAccount] = (remembered ?? '').split(':');
+  const channel = channelOf(params.get('channel') ?? rememberedChannel ?? null);
+  const account =
+    channel === 'whatsapp'
+      ? accountOf(params.has('channel') ? params.get('account') : (rememberedAccount ?? null))
+      : undefined;
+  const numbers = useConversationNumbers();
   const q = (params.get('q') ?? '').trim();
   const [typed, setTyped] = useState(params.get('q') ?? '');
   // The address changed by itself (the menu, «Назад»): the field shows its search.
@@ -195,7 +234,7 @@ export function ConversationsPage() {
     if (q !== typed.trim()) setTyped(q);
   }
   const [debounced] = useDebouncedValue(typed, 300);
-  const list = useConversations(filter, { q: q === '' ? undefined : q, channel });
+  const list = useConversations(filter, { q: q === '' ? undefined : q, channel, account });
 
   const write = (change: (next: URLSearchParams) => void) => {
     const next = new URLSearchParams(params);
@@ -217,9 +256,11 @@ export function ConversationsPage() {
   const conversations = list.data?.pages.flatMap((page) => page.conversations) ?? [];
   const reset = () => {
     setTyped('');
+    storeFilter('');
     write((next) => {
       next.delete('q');
       next.delete('channel');
+      next.delete('account');
     });
   };
 
@@ -245,22 +286,35 @@ export function ConversationsPage() {
         />
         <NativeSelect
           aria-label={t('conversations.channel')}
-          value={channel ?? ''}
-          onChange={(event) =>
+          value={filterValueOf(channel, account)}
+          onChange={(event) => {
+            const selected = event.currentTarget.value;
+            storeFilter(selected);
             write((next) => {
-              const value = channelOf(event.currentTarget.value);
+              const [name, number] = selected.split(':');
+              const value = channelOf(name ?? null);
               if (value === undefined) next.delete('channel');
               else next.set('channel', value);
-            })
-          }
+              const chosen = accountOf(number ?? null);
+              if (chosen === undefined) next.delete('account');
+              else next.set('account', String(chosen));
+            });
+          }}
           data={[
             { value: '', label: t('conversations.allChannels') },
-            ...CONVERSATION_CHANNELS.map((value) => ({
+            // Each number of WhatsApp on its own (stage 10, part 54), then Instagram.
+            ...(numbers.data?.numbers ?? []).map((number) => ({
+              value: `whatsapp:${number.id}`,
+              label: t('conversations.channelOfNumber', { name: number.name }),
+            })),
+            ...CONVERSATION_CHANNELS.filter(
+              (value) => value !== 'whatsapp' || numbers.data === undefined,
+            ).map((value) => ({
               value,
               label: t(`conversations.channels.${value}`),
             })),
           ]}
-          w={160}
+          w={200}
         />
         <SegmentedControl
           aria-label={t('conversations.filter')}

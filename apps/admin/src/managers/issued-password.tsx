@@ -7,10 +7,13 @@ import { useTranslation } from 'react-i18next';
  */
 export function IssuedPassword({
   name,
+  username,
   password,
   onDone,
 }: {
   name: string;
+  /** The name to sign in with: passed on together with the password. */
+  username: string;
   password: string;
   onDone: () => void;
 }) {
@@ -18,6 +21,12 @@ export function IssuedPassword({
   return (
     <Stack>
       <Text>{t('managers.issued.intro', { name })}</Text>
+      <Text size="sm">
+        {t('managers.issued.username')}{' '}
+        <Text span ff="monospace" fw={500}>
+          {username}
+        </Text>
+      </Text>
       <Group gap="xs" wrap="nowrap" align="flex-end">
         <TextInput
           label={t('managers.issued.password')}

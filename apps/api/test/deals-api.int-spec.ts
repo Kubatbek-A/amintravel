@@ -52,10 +52,14 @@ describe('the routes of the deals', () => {
       ...(options.body === undefined ? {} : { payload: options.body }),
     });
 
-  const newDeal = async (values: Partial<NewDeal> = {}) => {
+  // `assignedManagerId` — the holder of the customer (stage 10, part 57).
+  const newDeal = async ({
+    assignedManagerId,
+    ...values
+  }: Partial<NewDeal> & { assignedManagerId?: string } = {}) => {
     const [customer] = await db
       .insert(customers)
-      .values({ name: 'Айгуль' })
+      .values({ name: 'Айгуль', managerId: assignedManagerId ?? null })
       .returning({ id: customers.id });
     const [conversation] = await db
       .insert(conversations)

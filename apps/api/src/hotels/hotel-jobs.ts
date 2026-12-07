@@ -4,7 +4,7 @@ import type { HotelLinkJob, HotelPageJob } from '../queue/queues.js';
 import { HOTEL_DETAILS_JOB_WAIT_MS, HotelDetails } from '../search/hotel-details.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { HotelLinkSearch } from './hotel-link-search.js';
-import { HotelLinks } from './hotel-links.js';
+import { HotelLinks, NIGHT_PAGES_LIMIT } from './hotel-links.js';
 import { HotelSync, type HotelSyncResult } from './hotel-sync.js';
 
 /**
@@ -14,7 +14,8 @@ import { HotelSync, type HotelSyncResult } from './hotel-sync.js';
  * `hotel.link` — the search of the page of one hotel at Booking.com (HotelLinkSearch); its
  * outcome is the job's output too. `hotel.sync` — once a day: the pages from the site map and
  * the matching of the hotels (HotelSync), then the searches of links of the night (part 5h; stage
- * 10, part 49: `hotels.bookingNightly` of the hotels shown in 30 days); its counts are the output.
+ * 10, part 49: `hotels.bookingNightly` of the hotels shown in 30 days) and the readings of the
+ * pages at Kompas of the hotels shown and not read (part 61); its counts are the output.
  */
 @Injectable()
 export class HotelJobs {
@@ -31,6 +32,8 @@ export class HotelJobs {
   async sync(signal?: AbortSignal): Promise<HotelSyncResult> {
     const result = await this.hotelSync.run(signal);
     await this.hotelLinks.queueBackfill(await this.settings.get('hotels.bookingNightly'));
+    // The pages at Kompas of the hotels shown in 30 days, not read yet (stage 10, part 61).
+    await this.hotelLinks.queuePageBackfill(NIGHT_PAGES_LIMIT);
     return result;
   }
 

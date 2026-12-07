@@ -680,6 +680,83 @@
       "when": 1796124000000,
       "tag": "0096_sales_no_other_dates",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1796130000000,
+      "tag": "0100_two_whatsapp_numbers",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1796131000000,
+      "tag": "0105_handoff_reply_promise",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1796132000000,
+      "tag": "0106_kgs_rates_currencies",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1796133000000,
+      "tag": "0107_kgs_rates",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1796136000000,
+      "tag": "0108_sales_gds_price",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1796137000000,
+      "tag": "0109_instagram_phone_always",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1796138000000,
+      "tag": "0111_favourites",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1796141000000,
+      "tag": "0113_manager_usernames",
+      "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1796142000000,
+      "tag": "0114_login_attempts_username",
+      "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1796143000000,
+      "tag": "0115_customer_manager",
+      "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1796144000000,
+      "tag": "0117_priority_hotel_photos",
+      "breakpoints": true
     }
   ]
 }

@@ -158,8 +158,13 @@ export function OfferLeadButton({
   offer,
   price,
   customer,
+  size = 'xs',
+  fullWidth = false,
 }: {
   offer: OfferDetails;
+  /** The window of a tour shows it larger, the whole width of its column (stage 10, part 58). */
+  size?: 'xs' | 'sm';
+  fullWidth?: boolean;
   /** Undefined — the extras are still asked: the button waits. */
   price: LeadPrice | undefined;
   customer: ChosenCustomer | undefined;
@@ -169,7 +174,8 @@ export function OfferLeadButton({
   return (
     <>
       <Button
-        size="xs"
+        size={size}
+        fullWidth={fullWidth}
         variant="filled"
         disabled={price === undefined}
         onClick={() => setOpened(true)}

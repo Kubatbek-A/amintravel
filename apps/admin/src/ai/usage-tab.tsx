@@ -18,6 +18,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorMessage } from '../api/error-message.js';
 import { formatDay, formatDecimal } from '../format.js';
+import { HotelPhotoCoverage } from '../priority-hotels/hotel-photo-coverage.js';
 import { dollars } from './ai-text.js';
 import { useAiToday, useUsage } from './use-ai.js';
 
@@ -245,6 +246,8 @@ export function UsageTab({ days: period }: { days?: number } = {}) {
   return (
     <Stack gap="lg">
       <Today />
+      {/* The photos of the hotels shown to the customers (stage 10, part 61). */}
+      <HotelPhotoCoverage />
       <Stack gap="xs">
         <Title order={3}>{t('ai.usage.daysTitle')}</Title>
         {days}

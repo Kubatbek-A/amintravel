@@ -23,6 +23,7 @@ import { type ReactNode, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { filterHotels, HOTEL_LIST_STEP, hotelLine, indexHotels } from './hotel-list-model.js';
 import { usePanelHotelList, usePanelHotelOptions } from './use-search.js';
+import { hotelTitle } from './search-words.js';
 
 /** The longest name of a hotel the form names (SearchPanelHotelAskSchema). */
 const ASK_NAME_MAX = 200;
@@ -62,7 +63,7 @@ function HotelRow({
       label={
         <>
           <Text span size="sm">
-            {hotel.name}
+            {hotelTitle(hotel.name)}
           </Text>
           {place !== '' && (
             <Text span size="xs" c="dimmed" ml={6}>
@@ -257,7 +258,7 @@ export function HotelListField({
                 'aria-label': t('search.form.hotelsRemove', { name: hotel.name }),
               }}
             >
-              {hotel.name}
+              {hotelTitle(hotel.name)}
             </Pill>
           ))}
         </Group>

@@ -213,7 +213,7 @@ describe('what stays in the results', () => {
 
   it('drops an offer over the budget, in any currency with a rate', () => {
     // 601 USD = 52 557.45 som = 519.34 EUR.
-    const within = (budget: { max: number; currency: 'KGS' | 'USD' | 'EUR' | 'RUB' }) =>
+    const within = (budget: { max: number; currency: 'KGS' | 'USD' | 'EUR' }) =>
       keepsOffer(OFFER, record(), { stars: [], budget }, RATES);
 
     expect(within({ max: 601, currency: 'USD' })).toBe(true);
@@ -222,8 +222,11 @@ describe('what stays in the results', () => {
     expect(within({ max: 52_000, currency: 'KGS' })).toBe(false);
     expect(within({ max: 520, currency: 'EUR' })).toBe(true);
     expect(within({ max: 519, currency: 'EUR' })).toBe(false);
-    // No rate for roubles: nobody can tell, the offer stays.
-    expect(within({ max: 1, currency: 'RUB' })).toBe(true);
+    // An offer in roubles has no rate (stage 10, part 59): nobody can tell, it stays.
+    const roubles = record({ currency: 'RUB', price: 90_000 });
+    expect(
+      keepsOffer(OFFER, roubles, { stars: [], budget: { max: 1, currency: 'KGS' } }, RATES),
+    ).toBe(true);
   });
 
   it('converts a price into the currency of a budget through som', () => {

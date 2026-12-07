@@ -23,10 +23,18 @@ export class DealSeed {
   }
 
   async manager(): Promise<string> {
+    // A database migrated before 0113 (stage 10, part 56) has an email and no username.
+    const named = await this.client.query(
+      "SELECT 1 FROM information_schema.columns WHERE table_name = 'managers' AND column_name = 'username'",
+    );
     const { rows } = await this.client.query<{ id: string }>(
-      `INSERT INTO managers (email, name, password_hash, role)
+      `INSERT INTO managers (${named.rowCount === 0 ? 'email' : 'username'}, name, password_hash, role)
        VALUES ($1, 'Менеджер', 'x', 'manager') RETURNING id`,
-      [`seed-${randomUUID()}@example.test`],
+      [
+        named.rowCount === 0
+          ? `seed-${randomUUID()}@example.test`
+          : `seed-${randomUUID().slice(0, 13)}`,
+      ],
     );
     return rows[0]!.id;
   }

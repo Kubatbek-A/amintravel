@@ -16,6 +16,11 @@ import {
   type CustomerMergeResponse,
   CustomerMergeResponseSchema,
   type CustomerUpdateInput,
+  type CustomerHolderChangeInput,
+  type CustomerHolderResponse,
+  CustomerHolderResponseSchema,
+  type UnheldCustomersResponse,
+  UnheldCustomersResponseSchema,
   type NoteUpdate,
   type DealNoteCreate,
   type DealNoteView,
@@ -134,4 +139,24 @@ export function editNote(noteId: string, body: NoteUpdate): Promise<DealNoteView
     body,
     schema: DealNoteViewSchema,
   });
+}
+
+/**
+ * «Ответственный» of a customer (stage 10, part 57): the holder, from any section; «Взять себе» is
+ * the manager themselves with the holder they saw (`expected`).
+ */
+export function changeCustomerHolder(
+  id: string,
+  body: CustomerHolderChangeInput,
+): Promise<CustomerHolderResponse> {
+  return apiRequest(`${customerPath(id)}/manager`, {
+    method: 'PUT',
+    body,
+    schema: CustomerHolderResponseSchema,
+  });
+}
+
+/** «Без ответственного» (stage 10, part 57): the customers nobody holds who wait for a manager. */
+export function getUnheldCustomers(signal?: AbortSignal): Promise<UnheldCustomersResponse> {
+  return apiRequest('/customers/unheld', { schema: UnheldCustomersResponseSchema, signal });
 }

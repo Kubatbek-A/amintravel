@@ -8,6 +8,7 @@ import {
   parseCountrySuppliers,
   parseDirectionNames,
   parseMealWords,
+  parseSupplierPages,
 } from './setting-lines.js';
 
 /*
@@ -57,11 +58,13 @@ export const SETTING_UNITS = [
 export type SettingUnit = (typeof SETTING_UNITS)[number];
 
 /**
- * Currencies a som rate can be set for: the ones the suppliers quote prices in (SAMO operators
- * of the region: US dollars, euros, roubles, tenge). Another one is a code change: the rates of
+ * Currencies a som rate can be set for: US dollars and euros, what the suppliers price tours in
+ * (stage 10, part 59 — the owner, 2026-12-07: «оставить валюты только сом, доллар и евро»; 30 days
+ * of the server: 59 150 offers in dollars, 4 310 in euros, none in roubles or tenge). A tour in
+ * another currency is shown in it, without a som price. Another one is a code change: the rates of
  * a currency outside this list would never be read.
  */
-export const KGS_RATE_CURRENCIES = ['USD', 'EUR', 'RUB', 'KZT'] as const;
+export const KGS_RATE_CURRENCIES = ['USD', 'EUR'] as const;
 export type KgsRateCurrency = (typeof KGS_RATE_CURRENCIES)[number];
 /** Som for one unit of a currency: from a hundredth of a tiyin to ten thousand som. */
 export const KGS_RATE_MIN = 0.0001;
@@ -279,9 +282,10 @@ function replyPromiseSetting(group: SettingGroup): SettingDefinition<ReplyPromis
     group,
     schema: z.object({ workHours: ReplyPromiseTextSchema, offHours: ReplyPromiseTextSchema }),
     default: Object.freeze({
-      workHours: 'Менеджер свяжется с вами в течение часа.',
-      offHours:
-        'Сейчас нерабочее время: менеджер свяжется с вами в ближайший рабочий день после 10:00.',
+      // Stage 10, part 55 (the owner, 2026-12-07): 15 minutes; outside the hours the code puts the
+      // next opening in place of {когда} (work-hours.ts, replyPromiseAt).
+      workHours: 'Менеджер свяжется с вами в течение 15 минут.',
+      offHours: 'Сейчас нерабочее время: менеджер свяжется с вами {когда}.',
     }),
     input: { kind: 'texts', fields: [...REPLY_PROMISE_FIELDS], maxLength: REPLY_PROMISE_MAX },
   };
@@ -644,6 +648,13 @@ export const SETTINGS = {
    */
   'search.bookingCalc': switchSetting('search', true),
   /**
+   * The final price of a tour on a scheduled flight (stage 10, part 60 — the owner, 2026-12-07: a
+   * flight of its booking chosen in the draft, `Booking_SetFreight`, then its price): on — asked
+   * as `search.bookingCalc` (which it needs on too); off — the price of the search, as part 51.
+   * Off until the owner compares the prices with «Пересчитать» on the supplier's site.
+   */
+  'search.bookingCalcGds': switchSetting('search', false),
+  /**
    * Requests to one supplier at a time, per process (web and worker each). Stage 10, part 31: 8 —
    * the AI's search asks a request a day of departure (`search.windowDays`); 31 of them at Kompas,
    * 8 at a time, took 9.9 s on 2026-11-25 (2 at a time would take about 32 s).
@@ -762,6 +773,17 @@ export const SETTINGS = {
    * «Алания» → «Аланья»): a pair a line, «как у поставщика = как клиенту»; names of suppliers that
    * lead to one name are one direction. Empty — the names of the suppliers.
    */
+  /**
+   * The pages of the suppliers' own search in the agency's account (stage 10, part 58 — the owner,
+   * 2026-12-07: «перейти к поставщику… страницу поиска с уже нашими данными всеми»): a line
+   * «код поставщика = адрес»; the button of the window of a tour opens it with the variant filled in.
+   */
+  'search.supplierSearchPages': oneTextSetting(
+    'search',
+    'pages',
+    'kompas = https://online.kz.kompastour.com/search_tour\ncrystalbay = https://booking.crystalbay.com/search_tour',
+    { min: 0, max: 1_000, check: (text) => parseSupplierPages(text).errors },
+  ),
   'search.directionNames': oneTextSetting('search', 'names', '', {
     min: 0,
     max: 3_000,
@@ -790,6 +812,11 @@ export const SETTINGS = {
   'hotels.sendPhotos': switchSetting('hotels', true),
   /** Som per unit of a supplier's currency, for the som price shown next to it. */
   'business.kgsRates': kgsRatesSetting('business'),
+  /**
+   * The som rates are Kompas's (stage 10, part 59): the worker reads them once a day and writes
+   * `business.kgsRates`. Off — the rates are set by hand and the worker leaves them as they are.
+   */
+  'business.kgsRatesFromKompas': switchSetting('business', true),
   /** When the managers work, by Bishkek time. */
   'business.workHours': workHoursSetting('business'),
   /** What the customer is told of the manager's answer after a lead, in and out of those hours. */

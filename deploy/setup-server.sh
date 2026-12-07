@@ -142,5 +142,5 @@ cat <<NEXT
 3. Push to main: after CI, the "Deploy" workflow publishes the images and deploys them to $APP_DIR.
 
 4. First administrator, once the first deploy is done:
-   cd $APP_DIR && sudo -u $DEPLOY_USER docker compose run --rm --no-deps migrate node dist/create-admin.js --email <address> --name "<name>"
+   cd $APP_DIR && sudo -u $DEPLOY_USER docker compose run --rm --no-deps migrate node dist/create-admin.js --username <username> --name "<name>"
 NEXT

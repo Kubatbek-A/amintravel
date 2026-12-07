@@ -53,8 +53,15 @@ describe('the card of a deal', () => {
 
   const newDeal = async (
     conversation: { id: string; customerId: string },
-    values: Partial<NewDeal> = {},
+    // `assignedManagerId` — the holder of the customer (stage 10, part 57).
+    { assignedManagerId, ...values }: Partial<NewDeal> & { assignedManagerId?: string } = {},
   ) => {
+    if (assignedManagerId !== undefined) {
+      await db
+        .update(customers)
+        .set({ managerId: assignedManagerId })
+        .where(eq(customers.id, conversation.customerId));
+    }
     const [deal] = await db
       .insert(deals)
       .values({
@@ -80,7 +87,7 @@ describe('the card of a deal', () => {
     supplierId = supplier!.id;
     const [manager] = await db
       .insert(managers)
-      .values({ email: 'm@example.com', name: 'Менеджер', passwordHash: 'x', role: 'manager' })
+      .values({ username: 'deal-card', name: 'Менеджер', passwordHash: 'x', role: 'manager' })
       .returning({ id: managers.id });
     managerId = manager!.id;
   }, 60_000);
@@ -150,8 +157,9 @@ describe('the card of a deal', () => {
     const view = await card.card(id);
 
     expect(view!.conversations).toEqual([
-      { id: instagram.id, channel: 'instagram', status: 'closed' },
-      { id: whatsapp.id, channel: 'whatsapp', status: 'open' },
+      // The name of the number of WhatsApp (stage 10, part 54).
+      { id: instagram.id, channel: 'instagram', status: 'closed', numberName: null },
+      { id: whatsapp.id, channel: 'whatsapp', status: 'open', numberName: 'Основной' },
     ]);
   });
 

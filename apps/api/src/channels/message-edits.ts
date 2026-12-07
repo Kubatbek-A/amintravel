@@ -8,7 +8,7 @@ import { MessageChanges } from '../conversations/message-changes.js';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import { conversations, customerIdentities, type MessageStatus, messages } from '../db/schema.js';
-import type { WahaClient } from './whatsapp/waha-client.js';
+import { sessionClient, type WahaClient } from './whatsapp/waha-client.js';
 import { chatIdOfAddress } from './whatsapp/waha-ids.js';
 import { WAHA_CLIENT } from './whatsapp/waha.providers.js';
 
@@ -64,6 +64,7 @@ export class MessageEdits {
         .select({
           conversationId: messages.conversationId,
           channel: messages.channel,
+          account: messages.account,
           author: messages.author,
           managerId: messages.managerId,
           type: messages.type,
@@ -107,7 +108,8 @@ export class MessageEdits {
     if (this.client === null) return 'not-configured';
     try {
       const chatId = chatIdOfAddress(number);
-      await this.client.editMessage(
+      // Through the session of the number the message went from (stage 10, part 54).
+      await sessionClient(this.client, message.account).editMessage(
         chatId,
         `true_${chatId}_${message.externalId}`,
         edit.text,
@@ -121,7 +123,7 @@ export class MessageEdits {
       return 'failed';
     }
     await this.changes.recordEdit(
-      { channel: message.channel, externalId: message.externalId },
+      { channel: message.channel, account: message.account, externalId: message.externalId },
       edit.text,
       now,
     );

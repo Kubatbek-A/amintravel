@@ -121,6 +121,8 @@ describe('worker role with the queue', () => {
         'hotel.page',
         'hotel.link',
         'hotel.sync',
+        // Stage 10, part 59.
+        'kgs.rates',
         'destination.sync',
         echo.name,
         flaky.name,

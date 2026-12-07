@@ -12,5 +12,8 @@ export function channelsErrorMessage(error: unknown, t: TFunction): string {
     return t('channels.errors.unavailable');
   }
   if (isApiRequestError(error, ChannelsErrorCode.noQr)) return t('channels.errors.noQr');
+  if (isApiRequestError(error, ChannelsErrorCode.numberClosed)) {
+    return t('channels.errors.numberClosed');
+  }
   return errorMessage(error, t);
 }

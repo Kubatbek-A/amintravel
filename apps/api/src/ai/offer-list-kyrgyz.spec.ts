@@ -1,6 +1,6 @@
 import type { OfferChoice } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
-import { KY_LIST_QUESTION, KY_PRICE_LINE } from './list-words.js';
+import { KY_PRICE_LINE } from './list-words.js';
 import {
   choiceLine,
   type ListedOffer,
@@ -513,10 +513,8 @@ describe('the list in Kyrgyz (stage 10, part 37b)', () => {
           '💰 2 461 USD',
         ].join('\n'),
         KY_PRICE_LINE,
-        KY_LIST_QUESTION,
       ].join('\n\n'),
     );
-    expect(KY_LIST_QUESTION).toBe('Кайсы вариантты кененирээк айтып берейин?');
     expect(list.parts).toEqual([list.text]);
     expect(list.text).not.toMatch(RUSSIAN_WORDS);
   });

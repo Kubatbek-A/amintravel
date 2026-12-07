@@ -1,4 +1,5 @@
 import type { Secret } from '../../config/secret.js';
+import { type AccountId, FIRST_ACCOUNT } from '../../db/schema.js';
 import type { WahaSessionConfig } from './waha-client.js';
 import { WAHA_EVENTS } from './waha-intake.js';
 
@@ -7,6 +8,11 @@ import { WAHA_EVENTS } from './waha-intake.js';
  * instead of GOWS's own `Firefox (Ubuntu)`, so the owner knows which device is the platform.
  */
 export const WAHA_DEVICE_NAME = 'Amin';
+/**
+ * The device of the second number (stage 10, part 54): `Amin 2`. The first keeps `Amin` — its
+ * configuration is the one of its linked session, unchanged.
+ */
+export const WAHA_SECOND_DEVICE_NAME = 'Amin 2';
 
 /**
  * The configuration of the session, written by the platform every time the «Каналы» section
@@ -25,9 +31,15 @@ export const WAHA_DEVICE_NAME = 'Amin';
  *   reads, signed with WAHA_WEBHOOK_HMAC_KEY, retried by WAHA a few times (what is lost after them
  *   the reconciliation of part 5 brings back).
  */
-export function wahaSessionConfig(webhook: { url: string; hmacKey: Secret }): WahaSessionConfig {
+export function wahaSessionConfig(
+  webhook: { url: string; hmacKey: Secret },
+  account: AccountId = FIRST_ACCOUNT,
+): WahaSessionConfig {
   return {
-    client: { deviceName: WAHA_DEVICE_NAME, browserName: 'Chrome' },
+    client: {
+      deviceName: account === FIRST_ACCOUNT ? WAHA_DEVICE_NAME : WAHA_SECOND_DEVICE_NAME,
+      browserName: 'Chrome',
+    },
     ignore: { status: true, groups: true, channels: true, broadcast: true },
     gows: {
       storage: { messages: true, chats: true, contacts: true, groups: false, labels: false },

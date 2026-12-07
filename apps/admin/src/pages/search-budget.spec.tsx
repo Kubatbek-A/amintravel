@@ -122,7 +122,7 @@ describe('a budget in the «Поиск туров» section (stage 4, part 7)', 
 
     await search(user);
 
-    expect(await screen.findByText(/Ничего не найдено/)).toBeInTheDocument();
+    expect(await screen.findByText('Ничего не найдено')).toBeInTheDocument();
     expect(screen.queryByText('Бюджет применён не ко всем предложениям')).toBeNull();
   });
 
@@ -152,7 +152,7 @@ describe('a budget in the «Поиск туров» section (stage 4, part 7)', 
     renderApp('/search');
 
     await screen.findByRole('combobox', { name: /^Валюта бюджета/ });
-    expect(currencyOptions()).toEqual(['KGS', 'USD', 'EUR', 'RUB', 'KZT']);
+    expect(currencyOptions()).toEqual(['KGS', 'USD', 'EUR']);
     expect(screen.queryByText(/Другие валюты/)).toBeNull();
   });
 
@@ -165,7 +165,7 @@ describe('a budget in the «Поиск туров» section (stage 4, part 7)', 
 
     await search(user, '130 000', 'KGS');
 
-    await screen.findByText(/Ничего не найдено/);
+    await screen.findByText('Ничего не найдено');
     expect(calls(api, 'POST /api/search')[0]?.body).toMatchObject({
       budget: { max: 130_000, currency: 'KGS' },
     });

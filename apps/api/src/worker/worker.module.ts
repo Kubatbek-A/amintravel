@@ -25,6 +25,9 @@ import { HotelJobs } from '../hotels/hotel-jobs.js';
 import { HotelSync } from '../hotels/hotel-sync.js';
 import { HotelsModule } from '../hotels/hotels.module.js';
 import { DatabaseModule } from '../db/database.module.js';
+import { KgsRateStart } from '../kgs-rates/kgs-rate-start.js';
+import { KgsRateUpdater } from '../kgs-rates/kgs-rate-updater.js';
+import { KgsRatesModule } from '../kgs-rates/kgs-rates.module.js';
 import { DealSweep } from '../deals/deal-sweep.service.js';
 import { DestinationCalendar } from '../destinations/destination-calendar.js';
 import { DestinationsModule } from '../destinations/destinations.module.js';
@@ -51,6 +54,7 @@ import {
   hotelLinkQueue,
   hotelPageQueue,
   hotelSyncQueue,
+  kgsRatesQueue,
   mediaDescribeQueue,
   mediaFetchQueue,
   mediaTranscribeQueue,
@@ -137,6 +141,7 @@ function appJobHandlers(
   destinations: DestinationCalendar,
   sweep: DealSweep,
   sweepEnabled: boolean,
+  kgsRates: KgsRateUpdater,
 ): JobHandler[] {
   return [
     jobHandler(cleanupQueue, async () => {
@@ -195,6 +200,8 @@ function appJobHandlers(
     jobHandler(hotelSyncQueue, (job) => hotels.sync(job.signal)),
     // The tours and days of departure of the directions (stage 6, part 5k); its counts are the output.
     jobHandler(destinationSyncQueue, (job) => destinations.sync(job.signal)),
+    // The som rates of Kompas (stage 10, part 59); the outcome is the job's output.
+    jobHandler(kgsRatesQueue, (job) => kgsRates.daily(new Date(), job.signal)),
   ];
 }
 
@@ -225,6 +232,8 @@ export class WorkerModule {
         HotelsModule,
         // What the directions sell and when (stage 6, part 5k): the night's read.
         DestinationsModule,
+        // The som rates of Kompas (stage 10, part 59).
+        KgsRatesModule,
       ],
       providers: [
         HeartbeatService,
@@ -260,6 +269,7 @@ export class WorkerModule {
         DealSweep,
         HotelSync,
         HotelJobs,
+        KgsRateStart,
         {
           provide: JOB_HANDLERS,
           inject: [
@@ -281,6 +291,7 @@ export class WorkerModule {
             HotelJobs,
             DestinationCalendar,
             DealSweep,
+            KgsRateUpdater,
           ],
           useFactory: (
             cleanup: CleanupService,
@@ -301,6 +312,7 @@ export class WorkerModule {
             hotels: HotelJobs,
             destinations: DestinationCalendar,
             sweep: DealSweep,
+            kgsRates: KgsRateUpdater,
           ): JobHandler[] => [
             ...appJobHandlers(
               cleanup,
@@ -324,6 +336,7 @@ export class WorkerModule {
               destinations,
               sweep,
               options.dealSweep ?? config.NODE_ENV !== 'test',
+              kgsRates,
             ),
             ...(options.extraJobHandlers ?? []),
           ],

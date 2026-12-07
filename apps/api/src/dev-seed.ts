@@ -139,21 +139,21 @@ async function chunked<T>(rows: T[], size: number, write: (part: T[]) => Promise
 async function seedAccounts(db: Db) {
   const hash = await hashPassword(DEV_PASSWORD);
   const accounts = [
-    { email: 'admin@example.com', name: 'Админ Тестовый', role: 'admin' as const, active: true },
+    { username: 'admin', name: 'Админ Тестовый', role: 'admin' as const, active: true },
     {
-      email: 'manager@example.com',
+      username: 'manager',
       name: 'Менеджер Тестовая',
       role: 'manager' as const,
       active: true,
     },
     {
-      email: 'manager2@example.com',
+      username: 'manager2',
       name: 'Бакыт Менеджеров',
       role: 'manager' as const,
       active: true,
     },
     {
-      email: 'old@example.com',
+      username: 'old',
       name: 'Уволенный Сотрудник',
       role: 'manager' as const,
       active: false,
@@ -297,7 +297,6 @@ async function seed(db: Db) {
         channel,
         mode: human ? 'human' : 'ai',
         status: closed ? 'closed' : 'open',
-        assignedManagerId: human ? (kind === 2 ? manager2 : manager) : null,
         lastMessageAt: lastAt,
         lastCustomerMessageAt: lastAt,
         unreadCount: n % 6 === 0 && n < 72 ? rnd.int(1, 9) : 0,
@@ -804,7 +803,6 @@ async function seed(db: Db) {
       stageSource: index % 4 === 0 ? 'manager' : 'auto',
       stageChangedAt: changed,
       factsSince: new Date(now - 60 * DAY),
-      assignedManagerId: index % 5 === 0 ? null : managers[index % 2]!,
       destination: withAmount ? DESTINATIONS[index % DESTINATIONS.length]! : null,
       tripFrom: withAmount ? isoDate(new Date(now + (index % 30) * DAY)) : null,
       tripTo: withAmount ? isoDate(new Date(now + ((index % 30) + 8) * DAY)) : null,
@@ -828,6 +826,14 @@ async function seed(db: Db) {
     .insert(schema.deals)
     .values(dealValues)
     .returning({ id: schema.deals.id });
+  // The holders of the customers (stage 10, part 57): every fifth one nobody's.
+  for (const [i, deal] of dealValues.entries()) {
+    if ((i + 1) % 5 === 0) continue;
+    await db
+      .update(schema.customers)
+      .set({ managerId: managers[(i + 1) % 2]! })
+      .where(eq(schema.customers.id, deal.customerId));
+  }
   const dealEventValues: (typeof schema.dealEvents.$inferInsert)[] = [];
   dealRows.forEach((row, i) => {
     const deal = dealValues[i]!;
@@ -910,7 +916,6 @@ async function seed(db: Db) {
       phone: index <= 55 ? phoneOf(index) : null,
       supplierBookingRef: status === 'booked' || status === 'paid' ? `BK-${100200 + i}` : null,
       commissionAmount: status === 'paid' ? 96 + i : null,
-      assignedManagerId: i % 4 === 0 ? null : manager,
       note: i % 6 === 0 ? 'Клиент просит номер с видом на море' : null,
       dealId: dealRows[i]!.id,
       createdAt: new Date(now - i * 7 * 60 * MINUTE),

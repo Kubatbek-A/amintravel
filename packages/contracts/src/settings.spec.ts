@@ -67,6 +67,7 @@ describe('the settings registry', () => {
       'search.supplierStallRetries': 4,
       'search.supplierWarmup': true,
       'search.bookingCalc': true,
+      'search.bookingCalcGds': false,
       'search.supplierConcurrency': 8,
       'search.supplierMaxResponseMebibytes': 32,
       'search.maxRequestsPerSearch': 80,
@@ -101,6 +102,10 @@ describe('the settings registry', () => {
       'search.hotelVariants': 12,
       'search.lateArrivalFrom': { time: '20:00' },
       'search.earlyDepartureUntil': { time: '10:00' },
+      'search.supplierSearchPages': {
+        pages:
+          'kompas = https://online.kz.kompastour.com/search_tour\ncrystalbay = https://booking.crystalbay.com/search_tour',
+      },
       'search.directionNames': { names: '' },
       'hotels.kompasPages': true,
       'hotels.bookingLinks': true,
@@ -109,12 +114,14 @@ describe('the settings registry', () => {
       'hotels.sendPhotos': true,
       'instagram.maxReplyAgeMinutes': 120,
       'business.kgsRates': {},
+      // Stage 10, part 59: the som rates of Kompas by default.
+      'business.kgsRatesFromKompas': true,
       // Stage 9, part 3: the agency works 10:00–18:00 (its rules and its articles say so).
       'business.workHours': { days: [1, 2, 3, 4, 5, 6], from: '10:00', to: '18:00' },
       'business.replyPromise': {
-        workHours: 'Менеджер свяжется с вами в течение часа.',
-        offHours:
-          'Сейчас нерабочее время: менеджер свяжется с вами в ближайший рабочий день после 10:00.',
+        // Stage 10, part 55: 15 minutes; the next opening by the code ({когда}).
+        workHours: 'Менеджер свяжется с вами в течение 15 минут.',
+        offHours: 'Сейчас нерабочее время: менеджер свяжется с вами {когда}.',
       },
       'whatsapp.allowedNumbers': [],
       'whatsapp.answerAll': false,
@@ -210,6 +217,7 @@ describe('the settings registry', () => {
       'search.supplierStallRetries': { kind: 'integer', min: 0, max: 10, unit: 'count' },
       'search.supplierWarmup': { kind: 'switch' },
       'search.bookingCalc': { kind: 'switch' },
+      'search.bookingCalcGds': { kind: 'switch' },
       'search.supplierConcurrency': { kind: 'integer', min: 1, max: 10, unit: 'count' },
       'search.supplierMaxResponseMebibytes': {
         kind: 'integer',
@@ -244,6 +252,7 @@ describe('the settings registry', () => {
       'search.hotelVariants': { kind: 'integer', min: 1, max: 16, unit: 'count' },
       'search.lateArrivalFrom': { kind: 'texts', fields: ['time'], maxLength: 5 },
       'search.earlyDepartureUntil': { kind: 'texts', fields: ['time'], maxLength: 5 },
+      'search.supplierSearchPages': { kind: 'texts', fields: ['pages'], maxLength: 1000 },
       'search.directionNames': { kind: 'texts', fields: ['names'], maxLength: 3000 },
       'hotels.kompasPages': { kind: 'switch' },
       'hotels.bookingLinks': { kind: 'switch' },
@@ -258,6 +267,7 @@ describe('the settings registry', () => {
         max: 10_000,
         fractionDigits: 4,
       },
+      'business.kgsRatesFromKompas': { kind: 'switch' },
       'business.workHours': { kind: 'workHours' },
       'business.replyPromise': { kind: 'texts', fields: ['workHours', 'offHours'], maxLength: 300 },
       'whatsapp.allowedNumbers': { kind: 'phones', maxItems: 20 },
@@ -382,14 +392,10 @@ describe('the settings registry', () => {
       max: 10_000,
       fractionDigits: 4,
     });
-    expect(schema.parse({ USD: 87.45, KZT: 0.1727 })).toEqual({ USD: 87.45, KZT: 0.1727 });
-    expect(schema.parse({ USD: 87.45, EUR: 101.2, RUB: 1.08, KZT: 0.1727 })).toEqual({
-      USD: 87.45,
-      EUR: 101.2,
-      RUB: 1.08,
-      KZT: 0.1727,
-    });
-    expect(schema.parse({ EUR: 10_000, RUB: 0.0001 })).toEqual({ EUR: 10_000, RUB: 0.0001 });
+    expect(KGS_RATE_CURRENCIES).toEqual(['USD', 'EUR']);
+    expect(schema.parse({ USD: 87.45 })).toEqual({ USD: 87.45 });
+    expect(schema.parse({ USD: 87.45, EUR: 101.2 })).toEqual({ USD: 87.45, EUR: 101.2 });
+    expect(schema.parse({ EUR: 10_000, USD: 0.0001 })).toEqual({ EUR: 10_000, USD: 0.0001 });
     expect(Object.isFrozen(SETTINGS['business.kgsRates'].default)).toBe(true);
   });
 
@@ -399,7 +405,10 @@ describe('the settings registry', () => {
     ['zero', { USD: 0 }],
     ['a negative rate', { USD: -1 }],
     ['a rate over the cap', { USD: 10_000.01 }],
-    ['five decimals', { KZT: 0.17271 }],
+    ['five decimals', { USD: 87.45271 }],
+    // Stage 10, part 59: roubles and tenge are no longer currencies of a rate.
+    ['roubles', { USD: 87.45, RUB: 1.08 }],
+    ['tenge', { KZT: 0.1727 }],
     ['a rate as a string', { USD: '87.45' }],
     ['a list instead of a map', [87.45]],
     ['null', null],

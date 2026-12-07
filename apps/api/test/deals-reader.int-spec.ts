@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   DEAL_ALL_STAGES,
   DEAL_SORTS,
@@ -43,7 +44,8 @@ const LOST: Partial<NewDeal> = {
 interface Seed {
   customer?: Partial<typeof customers.$inferInsert>;
   conversation?: Partial<typeof conversations.$inferInsert>;
-  deal?: Partial<NewDeal>;
+  /** `assignedManagerId` — the holder of the customer (stage 10, part 57). */
+  deal?: Partial<NewDeal> & { assignedManagerId?: string | null };
 }
 
 /**
@@ -62,7 +64,7 @@ describe('the reading of the deals', () => {
     const [row] = await db
       .insert(managers)
       .values({
-        email: `${name}@example.com`,
+        username: `reader-${randomUUID().slice(0, 13)}`,
         name,
         passwordHash: 'x',
         role: 'manager',
@@ -72,9 +74,10 @@ describe('the reading of the deals', () => {
   };
 
   const newDeal = async (seed: Seed = {}) => {
+    const { assignedManagerId, ...dealValues } = seed.deal ?? {};
     const [customer] = await db
       .insert(customers)
-      .values({ name: null, ...seed.customer })
+      .values({ name: null, managerId: assignedManagerId ?? null, ...seed.customer })
       .returning({ id: customers.id });
     const [conversation] = await db
       .insert(conversations)
@@ -97,7 +100,7 @@ describe('the reading of the deals', () => {
         touchedAt: LONG_AGO,
         factsSince: LONG_AGO,
         createdAt: LONG_AGO,
-        ...seed.deal,
+        ...dealValues,
       })
       .returning({ id: deals.id });
     return { id: deal!.id, customerId: customer!.id, conversationId: conversation!.id };

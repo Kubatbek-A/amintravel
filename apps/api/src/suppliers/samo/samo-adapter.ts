@@ -8,6 +8,7 @@ import {
   type SupplierCapability,
   type SupplierContentsQuery,
   type SupplierCountry,
+  type SupplierCurrencyRate,
   type SupplierDeparture,
   type SupplierExtra,
   type SupplierHotel,
@@ -27,7 +28,16 @@ import {
 } from '../travel-supplier.js';
 import { samoDecimal, samoList, samoOptional, samoOptionalBoolean } from './samo-codecs.js';
 import { readHotelDetails } from './samo-hotel-details.js';
-import { readDraftFlights, readExtras, readFlights, readPackage } from './samo-offer-contents.js';
+import {
+  type DraftFare,
+  type DraftFreightOffer,
+  readDraftFlights,
+  readDraftOffers,
+  readExtras,
+  readFlights,
+  readFreightMessage,
+  readPackage,
+} from './samo-offer-contents.js';
 import {
   findRechecked,
   PriceSchema,
@@ -214,7 +224,7 @@ export const HotelSchema = z.object({
 /**
  * `SearchTour_CURRENCIES` of a direction, one row: the id is what `CURRENCY` of a price request
  * takes; `alias` and `currencyISO` are its ISO code (`USD`); `selected` marks the currency of the
- * operator's search form. Names and rates are not used.
+ * operator's search form. Names are not used; the rates are read apart (readCurrencyRates).
  */
 export const CurrencySchema = z.object({
   id: samoId,
@@ -222,6 +232,62 @@ export const CurrencySchema = z.object({
   currencyISO: extra(z.string().trim()),
   selected: samoOptionalBoolean.catch(undefined),
 });
+
+/**
+ * A rate of `SearchTour_CURRENCIES` (stage 10, part 59: the live answers of Kompas, 2026-12-07 —
+ * `{"id":7,"nominal":1,"value":"95.8","currencyISO":"KGS","alias":"KGS"}` in the rates of EUR):
+ * `nominal` units of the row's currency are `value` units of this one. The value comes as a string,
+ * sometimes in exponent form (`8.19E-5`); a nominal missing is one.
+ */
+const RateValue = z
+  .union([
+    z.number(),
+    z
+      .string()
+      .trim()
+      .regex(/^\d+(\.\d+)?([eE][-+]?\d+)?$/),
+  ])
+  .transform(Number)
+  .pipe(z.number().positive().finite());
+export const CurrencyRateSchema = z.object({
+  value: RateValue,
+  nominal: extra(z.union([z.number(), z.string().trim().regex(/^\d+$/)]).transform(Number)),
+  alias: extra(z.string().trim()),
+  currencyISO: extra(z.string().trim()),
+});
+
+/** A currency with its rates; a rate that cannot be read is left out, not the currency. */
+export const CurrencyWithRatesSchema = z.object({
+  alias: extra(z.string().trim()),
+  currencyISO: extra(z.string().trim()),
+  rates: extra(z.array(z.unknown())),
+});
+
+/** The ISO code of a currency or a rate: `currencyISO`, else `alias`, upper case. */
+function isoOf(entry: { alias?: string | undefined; currencyISO?: string | undefined }) {
+  const code = (entry.currencyISO || entry.alias)?.toUpperCase();
+  return code === undefined || code === '' ? undefined : code;
+}
+
+/** The rates of a `SearchTour_CURRENCIES` answer, one unit of `from` in `to`. */
+export function readCurrencyRates(values: readonly unknown[]): SupplierCurrencyRate[] {
+  const rates: SupplierCurrencyRate[] = [];
+  for (const value of values) {
+    const currency = CurrencyWithRatesSchema.safeParse(value);
+    if (!currency.success) continue;
+    const from = isoOf(currency.data);
+    if (from === undefined) continue;
+    for (const raw of currency.data.rates ?? []) {
+      const rate = CurrencyRateSchema.safeParse(raw);
+      if (!rate.success) continue;
+      const to = isoOf(rate.data);
+      const nominal = rate.data.nominal ?? 1;
+      if (to === undefined || to === from || !(nominal > 0)) continue;
+      rates.push({ from, to, rate: rate.data.value / nominal });
+    }
+  }
+  return rates;
+}
 
 /**
  * The currency a price request asks in, when the direction lists it. `CURRENCY` does not change
@@ -244,15 +310,18 @@ const RowsSchema = samoList(z.unknown());
  * their order: a draft of a claim of the offer, what it is made of, its price; and, of a tour on a
  * scheduled flight, the flights the booking found for the draft (part 51 — the owner, 2026-12-01:
  * «нужно всегда корректно отвечать по доп вопросам как еда в самолете, вес, время»; reference,
- * section 16). Nothing else of the booking is called — no claim saved, no tourist, no service or
- * flight set, nothing deleted: the test of the sources (booking-actions.spec.ts) finds no other name
- * of it in the code.
+ * section 16); and the flight of the draft chosen among them, to price the tour with it (part 60 —
+ * the owner, 2026-12-07: «Можно ли делать пересчёт и уже отдавать конечную сумму?»; the probe,
+ * reference, section 17: it changes the draft only). Nothing else of the booking is called — no
+ * claim saved, no tourist, no service set, nothing deleted: the test of the sources
+ * (booking-actions.spec.ts) finds no other name of it in the code.
  */
 export const BOOKING_CALC_ACTIONS = [
   'Booking_Init',
   'Booking_GetClaimInfo',
   'Booking_CalcClaim',
   'Booking_GetFreights',
+  'Booking_SetFreight',
 ] as const;
 type BookingCalcAction = (typeof BOOKING_CALC_ACTIONS)[number];
 
@@ -277,6 +346,51 @@ const CalcClaimSchema = z.object({
   currency_id: samoId,
   currency_alias: z.string().trim().min(1).max(10),
 });
+
+/**
+ * `Booking_CalcClaim` of a draft whose flight was chosen (stage 10, part 60): the price and whether
+ * the flight is in it — `external_freight_error` 0 and the words of the flight
+ * (`external_freight_message`); `commission` is not read.
+ */
+const GdsCalcSchema = CalcClaimSchema.extend({
+  external_freight_error: z.unknown().optional(),
+  external_freight_message: z.unknown().optional(),
+});
+
+/** `Booking_SetFreight`: `success` 1 — the flight is in the draft. */
+const SetFreightSchema = z.object({ success: z.coerce.number().pipe(z.literal(1)) });
+
+/**
+ * How many offers of the flights of a draft are priced at most, and from the start of the draft
+ * how long a next one may still be started (stage 10, part 60: the probe of 07.12.2026 — the
+ * choice 0.2–1.2 s, its price 1.9–10.6 s, the whole chain 7–15 s; the details wait
+ * BOOKING_GDS_WAIT_MS of final-price.ts: 20 s).
+ */
+export interface DraftPriceTiming {
+  offersMax: number;
+  startWithinMs: number;
+}
+
+export const DRAFT_PRICE_TIMING: Readonly<DraftPriceTiming> = Object.freeze({
+  offersMax: 3,
+  startWithinMs: 9_000,
+});
+
+/**
+ * The flights a draft was priced with, each with the kilograms of the baggage of its fare when the
+ * fare says one number and the flight none (stage 10, part 60).
+ */
+function withBaggage(flights: SupplierOfferFlights, kg: number | null): SupplierOfferFlights {
+  if (kg === null) return flights;
+  const add = (legs: SupplierOfferFlights['there']) =>
+    legs?.map((leg) => (leg.baggageKg === undefined ? { ...leg, baggageKg: kg } : leg)) ?? null;
+  return {
+    there: add(flights.there),
+    back: add(flights.back),
+    ...(flights.thereOptions === undefined ? {} : { thereOptions: add(flights.thereOptions)! }),
+    ...(flights.backOptions === undefined ? {} : { backOptions: add(flights.backOptions)! }),
+  };
+}
 
 /** How long the flights of a draft are waited for, and the pause between two questions. */
 export interface DraftFlightsTiming {
@@ -380,6 +494,8 @@ export class SamoAdapter implements TravelSupplier {
     private readonly transport: SamoTransport,
     /** How long the flights of a draft are waited for (stage 10, part 51): shorter in the tests. */
     private readonly draftFlights: Readonly<DraftFlightsTiming> = DRAFT_FLIGHTS_TIMING,
+    /** How many offers of flights are priced and until when (stage 10, part 60). */
+    private readonly draftPrice: Readonly<DraftPriceTiming> = DRAFT_PRICE_TIMING,
   ) {}
 
   /** Closes the connections of its transport (stage 10, part 44). */
@@ -698,12 +814,21 @@ export class SamoAdapter implements TravelSupplier {
    * the booking found for the same draft (#draftFlights). The supplier's words that its API has no
    * booking — `off`, and it is not asked again BOOKING_OFF_TTL_MS. Any other failure is the
    * SupplierError of the step. An id or a currency that cannot be one is refused before any request.
+   * With `gdsPrice` (part 60) a tour on a scheduled flight is priced with its flights (#gdsPrice);
+   * none priced — `gds` with the flights read.
    */
   async calcOffer(
-    query: { externalId: string; currencyId: string; flights?: boolean },
+    query: {
+      externalId: string;
+      currencyId: string;
+      flights?: boolean;
+      gdsPrice?: boolean;
+      onScheduledFlight?: () => void;
+    },
     options: SupplierCallOptions = {},
   ): Promise<SupplierBookingCalc> {
     options.signal?.throwIfAborted();
+    const started = performance.now();
     const id = this.#priceId(query.externalId, 'Booking_Init');
     this.#params('Booking_CalcClaim', { currency: query.currencyId });
     if (this.#bookingOffUntil > performance.now()) return { status: 'off' };
@@ -717,10 +842,17 @@ export class SamoAdapter implements TravelSupplier {
       const claim = { claim_guid: draft.claim_guid };
       const info = await this.#booking('Booking_GetClaimInfo', ClaimInfoSchema, claim, options);
       if (info.is_gds_freight) {
-        return {
-          status: 'gds',
-          flights: query.flights === true ? await this.#draftFlights(claim, options) : null,
-        };
+        query.onScheduledFlight?.();
+        if (query.gdsPrice !== true && query.flights !== true)
+          return { status: 'gds', flights: null };
+        const answer = await this.#draftFlights(claim, options);
+        const priced =
+          query.gdsPrice === true && answer !== null
+            ? await this.#gdsPrice(claim, answer, query.currencyId, started, options)
+            : undefined;
+        return (
+          priced ?? { status: 'gds', flights: answer === null ? null : readDraftFlights(answer) }
+        );
       }
       const calc = await this.#booking(
         'Booking_CalcClaim',
@@ -748,17 +880,19 @@ export class SamoAdapter implements TravelSupplier {
    * `Booking_GetFreights` by its claim, asked again while SAMO says it searches them
    * (GDS_FLIGHTS_SEARCHING), within `draftFlights.waitMs`; null — none told in time, or another
    * failure (the transport logs it as any): the manager confirms the flight. A caller that gives up
-   * gets its signal's reason.
+   * gets its signal's reason. The answer as it came (readDraftFlights, readDraftOffers read it).
    */
-  async #draftFlights(
-    claim: SamoParams,
-    options: SupplierCallOptions,
-  ): Promise<SupplierOfferFlights | null> {
+  async #draftFlights(claim: SamoParams, options: SupplierCallOptions): Promise<unknown> {
     const until = performance.now() + this.draftFlights.waitMs;
     for (;;) {
       try {
-        const answer = await this.#booking('Booking_GetFreights', z.unknown(), claim, options);
-        return readDraftFlights(answer);
+        const answer: unknown = await this.#booking(
+          'Booking_GetFreights',
+          z.unknown(),
+          claim,
+          options,
+        );
+        return answer ?? null;
       } catch (error) {
         if (options.signal?.aborted) throw error;
         const searching =
@@ -774,7 +908,85 @@ export class SamoAdapter implements TravelSupplier {
     }
   }
 
-  /** A step of the draft: one of BOOKING_CALC_ACTIONS only, `Booking_Init` by POST. */
+  /**
+   * The price of a draft of a tour on a scheduled flight with its flights (stage 10, part 60; the
+   * probe of 07.12.2026, reference, section 17): the offers of `Booking_GetFreights` in their order,
+   * `draftPrice.offersMax` at most, one after another — `Booking_SetFreight` (the offer in the draft)
+   * and `Booking_CalcClaim`; a next one is not started `draftPrice.startWithinMs` after the start of
+   * the draft. A price is taken only when it has the flight (`external_freight_error` 0 and its
+   * words): a price without it is the ground part alone. The first choice or price that fails — no
+   * other is asked (the draft may hold the flight of the one before), and what was priced is
+   * taken; none — its error (a caller that gave up — its reason). The cheapest offer is the price,
+   * with its flights and fare; the others — from and to. Undefined — no offer was priced.
+   */
+  async #gdsPrice(
+    claim: { claim_guid: string },
+    answer: unknown,
+    currencyId: string,
+    started: number,
+    options: SupplierCallOptions,
+  ): Promise<SupplierBookingCalc | undefined> {
+    const priced: {
+      price: number;
+      currency: string;
+      currencyId: string;
+      offer: DraftFreightOffer;
+      fare: DraftFare;
+    }[] = [];
+    for (const offer of readDraftOffers(answer).slice(0, this.draftPrice.offersMax)) {
+      if (priced.length > 0 && performance.now() - started > this.draftPrice.startWithinMs) break;
+      try {
+        await this.#booking(
+          'Booking_SetFreight',
+          SetFreightSchema,
+          { ...claim, offer_guid: offer.guid },
+          options,
+        );
+        const calc = await this.#booking(
+          'Booking_CalcClaim',
+          GdsCalcSchema,
+          { ...claim, currency: currencyId },
+          options,
+        );
+        const words = calc.external_freight_message;
+        const withFlight =
+          String(calc.external_freight_error) === '0' &&
+          typeof words === 'string' &&
+          words.trim() !== '';
+        if (!withFlight) break;
+        priced.push({
+          price: calc.price,
+          currency: calc.currency_alias.toUpperCase(),
+          currencyId: calc.currency_id,
+          offer,
+          fare: readFreightMessage(words),
+        });
+      } catch (error) {
+        if (priced.length === 0) throw error;
+        break;
+      }
+    }
+    const [best, ...rest] = [...priced].sort((one, other) => one.price - other.price);
+    if (best === undefined) return undefined;
+    const others = rest.filter((one) => one.currency === best.currency).map((one) => one.price);
+    const { baggageKg, ...fare } = best.fare;
+    return {
+      status: 'priced',
+      price: best.price,
+      currency: best.currency,
+      currencyId: best.currencyId,
+      gds: {
+        flights: withBaggage(best.offer.flights, baggageKg),
+        fare,
+        others: others.length === 0 ? null : { from: Math.min(...others), to: Math.max(...others) },
+      },
+    };
+  }
+
+  /**
+   * A step of the draft: one of BOOKING_CALC_ACTIONS only, `Booking_Init` by POST,
+   * `Booking_SetFreight` by POST with a JSON body (stage 10, part 60).
+   */
   #booking<S extends z.ZodType>(
     action: BookingCalcAction,
     schema: S,
@@ -783,7 +995,8 @@ export class SamoAdapter implements TravelSupplier {
   ): Promise<z.output<S>> {
     return this.transport.call(action, schema, params, {
       ...options,
-      method: action === 'Booking_Init' ? 'POST' : 'GET',
+      method: action === 'Booking_Init' || action === 'Booking_SetFreight' ? 'POST' : 'GET',
+      ...(action === 'Booking_SetFreight' ? { jsonBody: true } : {}),
     });
   }
 
@@ -870,6 +1083,21 @@ export class SamoAdapter implements TravelSupplier {
     if (chosen === undefined) return undefined;
     this.#currencies.set(key, { id: chosen.id, until: performance.now() + SAMO_CURRENCY_TTL_MS });
     return chosen.id;
+  }
+
+  /**
+   * The rates of a direction's currencies (`SearchTour_CURRENCIES`, stage 10, part 59): the same
+   * for every direction of Kompas (the probe of 2026-12-07, five directions). Not cached: read once
+   * a day.
+   */
+  async listCurrencyRates(
+    departureId: string,
+    countryId: string,
+    options: SupplierCallOptions = {},
+  ): Promise<SupplierCurrencyRate[]> {
+    const action = 'SearchTour_CURRENCIES';
+    const params = this.#params(action, { TOWNFROMINC: departureId, STATEINC: countryId });
+    return readCurrencyRates(await this.#call(action, RowsSchema, params, options));
   }
 
   async listTours(

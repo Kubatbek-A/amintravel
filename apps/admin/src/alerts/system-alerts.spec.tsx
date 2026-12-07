@@ -42,6 +42,34 @@ describe('the alerts of the platform', () => {
     expect(screen.getByText(`Открыта ${formatDateTime(SINCE)} · код ai.reply`)).toBeInTheDocument();
   });
 
+  it('names the second number of WhatsApp in words, not by its code (stage 10, part 54)', async () => {
+    signedIn(MANAGER, {
+      alerts: [],
+      heldMessages: 0,
+      system: [
+        { kind: 'whatsapp_down', code: 'n2:stopped', value: null, since: SINCE, lastSeen: SINCE },
+        {
+          kind: 'whatsapp_unpaired',
+          code: 'n2:whatsapp_unpaired',
+          value: null,
+          since: SINCE,
+          lastSeen: SINCE,
+        },
+      ],
+    });
+    const { user } = renderApp('/');
+
+    await user.click(await screen.findByRole('button', { name: /Оповещений: 2/ }));
+    expect(screen.getByText('Второй номер: WhatsApp не работает')).toBeVisible();
+    expect(screen.getByText('Второй номер: Номер WhatsApp отвязан')).toBeVisible();
+    for (const details of screen.getAllByRole('button', { name: 'Подробнее' })) {
+      await user.click(details);
+    }
+    expect(screen.getByText(`Открыта ${formatDateTime(SINCE)} · код stopped`)).toBeInTheDocument();
+    expect(screen.getByText(`Открыта ${formatDateTime(SINCE)}`)).toBeInTheDocument();
+    expect(screen.queryByText(/n2:/)).not.toBeInTheDocument();
+  });
+
   it('shows a manager none of them, even if they came', async () => {
     const api = signedIn(STAFF, { alerts: [], heldMessages: 0, system: SYSTEM });
     renderApp('/');

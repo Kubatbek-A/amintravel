@@ -57,13 +57,13 @@ describe('the knowledge store', () => {
       .insert(managers)
       .values([
         {
-          email: 'knowledge-admin@example.com',
+          username: 'knowledge-admin',
           name: 'Администратор',
           passwordHash: 'not-a-hash',
           role: 'admin',
         },
         {
-          email: 'knowledge-manager@example.com',
+          username: 'knowledge-manager',
           name: 'Менеджер',
           passwordHash: 'not-a-hash',
           role: 'manager',

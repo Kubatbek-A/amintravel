@@ -131,8 +131,8 @@ export interface AiTurnReply {
   /** The photos of a hotel to send after the reply (stage 6, part 5c); none or null when none. */
   photos?: ReplyPhotos | null;
   /**
-   * The list of the offers to send right after the reply, before the photos (stage 6, part 5g):
-   * the last one a tool of the pass made; none or null when none.
+   * The list of the offers to send before the reply (stage 6, part 5g; stage 10, part 55): the last
+   * one a tool of the pass made; none or null when none.
    */
   list?: ReplyList | null;
 }
@@ -242,7 +242,7 @@ export class AiTurn {
     let handoff: AiHandoff | null = null;
     // The photos of a hotel to send after the reply (stage 6, part 5c): the last call's.
     let photos: ReplyPhotos | null = null;
-    // The lists of the offers to send after the reply (stage 6, part 5g): every call's — two
+    // The lists of the offers to send before the reply (stage 6, part 5g): every call's — two
     // destinations asked at once give two — the later of one destination only (addReplyList).
     let lists: ReplyList[] = [];
     // The answers of the calls of the pass by repeatKey (stage 10, part 49).
@@ -352,7 +352,9 @@ export class AiTurn {
             language: context.language,
             steps: step,
             handoff,
-            photos,
+            // No photos with a new list (stage 10, part 55: the owner — only when the customer asks):
+            // photos asked before the search of the pass do not go either.
+            photos: lists.length > 0 ? null : photos,
             list: joinReplyLists(await refreshReplyLists(lists)),
           };
         }
@@ -375,6 +377,8 @@ export class AiTurn {
             if (settled !== undefined) lists = addReplyList(lists, settled);
           }
           const callStarted = performance.now();
+          // A new list goes in this pass: no photos with it (stage 10, part 55; send_hotel_photos).
+          toolContext.listInTurn = lists.length > 0 || toolContext.choice !== undefined;
           // The same tool with the same arguments again in the pass: its answer, the tool not
           // called (stage 10, part 49); the list and the photos of the first call are the pass's.
           const key = repeatKey(call.name, call.arguments);

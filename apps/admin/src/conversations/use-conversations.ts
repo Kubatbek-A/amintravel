@@ -8,6 +8,7 @@ import {
   editMessage,
   eraseCustomer,
   getConversation,
+  getConversationNumbers,
   getRefresh,
   getShownOffers,
   getUnreadConversations,
@@ -42,7 +43,13 @@ export const REFRESH_POLL_MS = 1_500;
 /** A list of conversations, page by page, newest first. */
 export function useConversations(filter: ConversationFilter, narrow: ConversationsNarrowing = {}) {
   return useInfiniteQuery({
-    queryKey: [...conversationListsKey(), filter, narrow.q ?? '', narrow.channel ?? ''],
+    queryKey: [
+      ...conversationListsKey(),
+      filter,
+      narrow.q ?? '',
+      narrow.channel ?? '',
+      narrow.account ?? '',
+    ],
     queryFn: ({ pageParam, signal }) => listConversations(filter, pageParam, signal, narrow),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextBefore ?? undefined,
@@ -200,4 +207,13 @@ export function useConversationsRefresh(id: string | undefined) {
     failed: state === 'failed' || (current !== undefined && status.isError),
     error: start.error,
   };
+}
+
+/** The numbers of WhatsApp with their names (stage 10, part 54); they change seldom. */
+export function useConversationNumbers() {
+  return useQuery({
+    queryKey: ['conversation-numbers'],
+    queryFn: ({ signal }) => getConversationNumbers(signal),
+    staleTime: 5 * 60_000,
+  });
 }

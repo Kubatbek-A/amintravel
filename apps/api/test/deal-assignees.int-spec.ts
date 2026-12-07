@@ -57,6 +57,6 @@ describe('GET /deals/assignees', () => {
     const response = await read(manager.cookie);
     const body = response.json<{ managers: Record<string, unknown>[] }>();
     for (const entry of body.managers) expect(Object.keys(entry).sort()).toEqual(['id', 'name']);
-    expect(response.body).not.toContain(manager.manager.email);
+    expect(response.body).not.toContain(manager.manager.username);
   });
 });

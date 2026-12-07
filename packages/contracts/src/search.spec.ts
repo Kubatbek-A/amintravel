@@ -94,6 +94,9 @@ describe('SearchQuerySchema', () => {
       { budget: { max: 100, currency: 'TRY' } },
       ['budget', 'currency'],
     ],
+    // Stage 10, part 59: som, dollars and euros only.
+    ['a budget in roubles', { budget: { max: 100, currency: 'RUB' } }, ['budget', 'currency']],
+    ['a budget in tenge', { budget: { max: 100, currency: 'KZT' } }, ['budget', 'currency']],
   ])('refuses %s', (_name, change, path) => {
     expect(issuesOf({ ...QUERY, ...change }).map((issue) => issue.path)).toContainEqual(path);
   });

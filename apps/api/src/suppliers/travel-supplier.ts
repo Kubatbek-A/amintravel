@@ -377,9 +377,29 @@ export type SupplierOfferFlights = Pick<
  * agency.
  */
 export type SupplierBookingCalc =
-  | { status: 'priced'; price: number; currency: string; currencyId: string }
+  | {
+      status: 'priced';
+      price: number;
+      currency: string;
+      currencyId: string;
+      /** Of a tour on a scheduled flight priced with its flights (stage 10, part 60). */
+      gds?: SupplierGdsPriced;
+    }
   | { status: 'gds'; flights: SupplierOfferFlights | null }
   | { status: 'off' };
+
+/**
+ * The price of a draft of a tour on a scheduled flight with a flight of its booking chosen (stage
+ * 10, part 60: SAMO `Booking_SetFreight`, then `Booking_CalcClaim`): `flights` — those it was
+ * priced with (their baggage in kilograms when the fare says one number), `fare` — the words of the
+ * fare (baggage, its name, a refund; null — not said), `others` — the prices of the other offers of
+ * flights priced (other flights or another fare; null — none).
+ */
+export interface SupplierGdsPriced {
+  flights: SupplierOfferFlights;
+  fare: { baggage: string | null; tariff: string | null; refund: string | null };
+  others: { from: number; to: number } | null;
+}
 
 /** The offer whose contents are asked for: the supplier's id of it, and the currency of its price. */
 export interface SupplierContentsQuery {
@@ -405,6 +425,13 @@ export function isSellable(offer: SupplierOffer): boolean {
     offer.flightThere !== 'no' &&
     offer.flightBack !== 'no'
   );
+}
+
+/** A rate of a supplier: `rate` units of `to` for one unit of `from` (ISO codes, upper case). */
+export interface SupplierCurrencyRate {
+  from: string;
+  to: string;
+  rate: number;
 }
 
 /**
@@ -499,6 +526,17 @@ export interface TravelSupplier {
     options?: SupplierCallOptions,
   ): Promise<SupplierListing<SupplierOffer>>;
 
+  /**
+   * The rates of the supplier's currencies one to another, as a direction lists them (stage 10,
+   * part 59: the som rates of Kompas); present only on an adapter that has them. Nothing listed —
+   * an empty list.
+   */
+  listCurrencyRates?(
+    departureId: string,
+    countryId: string,
+    options?: SupplierCallOptions,
+  ): Promise<SupplierCurrencyRate[]>;
+
   /** `calendar`, present only on an adapter that declares it (stage 6, part 5k): the tours of a direction. */
   listTours?(
     departureId: string,
@@ -567,11 +605,20 @@ export interface TravelSupplier {
    * supplier prices a draft of a claim of the offer at — its required extras added by the supplier
    * itself — in the currency `currencyId`; `off` — the supplier's API has no booking. `flights` — of
    * a tour on a scheduled flight, its flights read off the same draft too (stage 10, part 51: a few
-   * seconds more). Nothing is booked, the draft is not changed and no tourist is sent. Fails with a
+   * seconds more); `gdsPrice` — such a tour priced with a flight of its booking chosen in the draft
+   * (stage 10, part 60: the draft only, nothing saved). Nothing is booked and no tourist is sent.
+   * Fails with a
    * SupplierError (a call the caller cancelled rejects with its reason).
    */
   calcOffer?(
-    query: { externalId: string; currencyId: string; flights?: boolean },
+    query: {
+      externalId: string;
+      currencyId: string;
+      flights?: boolean;
+      gdsPrice?: boolean;
+      /** Called once the draft is known to be of a scheduled flight (stage 10, part 60). */
+      onScheduledFlight?: () => void;
+    },
     options?: SupplierCallOptions,
   ): Promise<SupplierBookingCalc>;
 }

@@ -6,11 +6,12 @@ import { I18nextProvider } from 'react-i18next';
 import { useState } from 'react';
 import { Navigate, Outlet, Route, Routes } from 'react-router';
 import { RequireRole } from './auth/require-role.js';
+import { MANAGER_OPEN_PATHS } from './layout/nav.js';
 import { RequireSession } from './auth/require-session.js';
 import { AppLayout } from './layout/app-layout.js';
 import { lazySection } from './layout/section-boundary.js';
 import { ChangePasswordPage } from './pages/change-password-page.js';
-import { HomePage } from './pages/home-page.js';
+import { OldCustomer, OldCustomers, OldDeals, OldLead, OldLeads } from './crm/old-addresses.js';
 import { LoginPage } from './pages/login-page.js';
 import { NotFoundPage } from './pages/not-found-page.js';
 import { useCurrentManager } from './auth/session.js';
@@ -34,6 +35,9 @@ const SuppliersPage = lazySection(() =>
 const SearchPage = lazySection(() =>
   import('./pages/search-page.js').then((module) => module.SearchPage),
 );
+const FavouritesPage = lazySection(() =>
+  import('./favourites/favourites-page.js').then((module) => module.FavouritesPage),
+);
 const ErrorsPage = lazySection(() =>
   import('./pages/errors-page.js').then((module) => module.ErrorsPage),
 );
@@ -46,21 +50,8 @@ const ConversationsPage = lazySection(() =>
 const ConversationPage = lazySection(() =>
   import('./pages/conversation-page.js').then((module) => module.ConversationPage),
 );
-const DealsPage = lazySection(() =>
-  import('./pages/deals-page.js').then((module) => module.DealsPage),
-);
-const CustomersPage = lazySection(() =>
-  import('./pages/customers-page.js').then((module) => module.CustomersPage),
-);
-const CustomerPage = lazySection(() =>
-  import('./pages/customer-page.js').then((module) => module.CustomerPage),
-);
-const LeadsPage = lazySection(() =>
-  import('./pages/leads-page.js').then((module) => module.LeadsPage),
-);
-const LeadPage = lazySection(() =>
-  import('./pages/lead-page.js').then((module) => module.LeadPage),
-);
+/** The CRM on one page (stage 10, part 62): «Клиенты», the home page of the panel. */
+const CrmPage = lazySection(() => import('./pages/crm-page.js').then((module) => module.CrmPage));
 const AiPromptsPage = lazySection(() =>
   import('./pages/ai-page.js').then((module) => module.AiPromptsPage),
 );
@@ -117,19 +108,21 @@ export function AppRoutes() {
           </RequireSession>
         }
       >
-        <Route index element={<HomePage />} />
-        <Route path="deals" element={<DealsPage />} />
+        <Route index element={<CrmPage />} />
+        {/* The sections the CRM page replaced: their addresses open it (task 11, item 6). */}
+        <Route path="deals" element={<OldDeals />} />
         <Route path="conversations" element={<ConversationsPage />} />
         <Route path="conversations/:id" element={<ConversationPage />} />
-        <Route path="customers" element={<CustomersPage />} />
-        <Route path="customers/:id" element={<CustomerPage />} />
-        <Route path="leads" element={<LeadsPage />} />
-        <Route path="leads/:id" element={<LeadPage />} />
+        <Route path="customers" element={<OldCustomers />} />
+        <Route path="customers/:id" element={<OldCustomer />} />
+        <Route path="leads" element={<OldLeads />} />
+        <Route path="leads/:id" element={<OldLead />} />
         <Route path="search" element={<SearchPage />} />
+        <Route path="favourites" element={<FavouritesPage />} />
         <Route
           path="ai"
           element={
-            <RequireRole role="admin">
+            <RequireRole role="admin" open={MANAGER_OPEN_PATHS}>
               <Outlet />
             </RequireRole>
           }

@@ -7,18 +7,19 @@ import { InjectDb } from '../db/database.module.js';
 import { isUniqueViolation } from '../db/errors.js';
 import { type Manager, managers } from '../db/schema.js';
 
-/** The unique index on lower(email): `managers_email_lower_key`. */
-const EMAIL_UNIQUE_INDEX = 'managers_email_lower_key';
+/** The unique index on the username (stored lower-cased): `managers_username_key`. */
+const USERNAME_UNIQUE_INDEX = 'managers_username_key';
 
-export class ManagerEmailTakenError extends Error {
-  override readonly name = 'ManagerEmailTakenError';
+export class ManagerUsernameTakenError extends Error {
+  override readonly name = 'ManagerUsernameTakenError';
   constructor() {
-    super('A manager with this email already exists');
+    super('A manager with this username already exists');
   }
 }
 
 export interface NewManagerInput {
-  email: string;
+  /** Lower-cased and held to the rule already (`UsernameSchema`). */
+  username: string;
   name: string;
   /** The password as issued; stored hashed. The manager must replace it at first login. */
   password: string;
@@ -26,6 +27,7 @@ export interface NewManagerInput {
 }
 
 export interface ManagerChange {
+  username?: string;
   name?: string;
   role?: ManagerRole;
   active?: boolean;
@@ -36,12 +38,12 @@ export interface ManagerChange {
 export class ManagersService {
   constructor(@InjectDb() private readonly db: Db) {}
 
-  /** Case-insensitive, through the `lower(email)` index. */
-  async findByEmail(email: string): Promise<Manager | undefined> {
+  /** Case-insensitive: usernames are stored lower-cased, the one asked is lower-cased here. */
+  async findByUsername(username: string): Promise<Manager | undefined> {
     const [manager] = await this.db
       .select()
       .from(managers)
-      .where(sql`lower(${managers.email}) = lower(${email})`)
+      .where(eq(managers.username, username.toLowerCase()))
       .limit(1);
     return manager;
   }
@@ -63,7 +65,8 @@ export class ManagersService {
   }
 
   /**
-   * Writes the given fields; returns the updated account, or nothing when there is no such id.
+   * Writes the given fields; returns the updated account, or nothing when there is no such id. A
+   * username another account has: ManagerUsernameTakenError.
    * A change of `role` or `active` goes through ManagerAccountsService only: there it is made
    * under the access lock that keeps an active administrator in place.
    */
@@ -72,17 +75,31 @@ export class ManagersService {
     change: ManagerChange,
     executor: Db | Tx = this.db,
   ): Promise<Manager | undefined> {
-    const [manager] = await executor
-      .update(managers)
-      .set(change)
-      .where(eq(managers.id, managerId))
-      .returning();
-    return manager;
+    try {
+      const [manager] = await executor
+        .update(managers)
+        .set(
+          change.username === undefined
+            ? change
+            : { ...change, username: change.username.toLowerCase() },
+        )
+        .where(eq(managers.id, managerId))
+        .returning();
+      return manager;
+    } catch (error) {
+      if (isUniqueViolation(error, USERNAME_UNIQUE_INDEX)) throw new ManagerUsernameTakenError();
+      throw error;
+    }
   }
 
   async create(input: NewManagerInput): Promise<Manager> {
     const passwordHash = await hashPassword(input.password);
-    return this.insert({ email: input.email, name: input.name, role: input.role, passwordHash });
+    return this.insert({
+      username: input.username,
+      name: input.name,
+      role: input.role,
+      passwordHash,
+    });
   }
 
   /**
@@ -90,14 +107,18 @@ export class ManagersService {
    * must not run inside a transaction). The manager must replace the password at first sign-in.
    */
   async insert(
-    account: { email: string; name: string; role: ManagerRole; passwordHash: string },
+    account: { username: string; name: string; role: ManagerRole; passwordHash: string },
     executor: Db | Tx = this.db,
   ): Promise<Manager> {
     try {
-      const [manager] = await executor.insert(managers).values(account).returning();
+      // Lower-cased here too: the database refuses an upper-case letter (`managers_username_check`).
+      const [manager] = await executor
+        .insert(managers)
+        .values({ ...account, username: account.username.toLowerCase() })
+        .returning();
       return manager!;
     } catch (error) {
-      if (isUniqueViolation(error, EMAIL_UNIQUE_INDEX)) throw new ManagerEmailTakenError();
+      if (isUniqueViolation(error, USERNAME_UNIQUE_INDEX)) throw new ManagerUsernameTakenError();
       throw error;
     }
   }

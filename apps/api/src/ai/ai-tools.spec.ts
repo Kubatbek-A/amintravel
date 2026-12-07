@@ -305,17 +305,17 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(result.list!.text.match(/https:/g)).toHaveLength(1);
     expect(result.list!.text).not.toContain('/tours/');
     expect(result.output).toMatchObject({ customer_gets_list: true });
-    expect(result.output['message']).toContain('клиент получит сразу после твоего ответа');
+    expect(result.output['message']).toContain('клиент получит перед твоим ответом');
     // Stage 10, part 9: the model is not to tell the customer how the list is sent.
     expect(result.output['message']).toContain(
-      'о том, что список придёт отдельно, клиенту не пиши',
+      'о том, что список пришёл отдельно, клиенту не пиши',
     );
     // ai-eval (stage 9, part 1): the three parts of the reply on lines of their own.
     expect(result.output['message']).toContain(
       'каждое отдельной строкой, по одному предложению в строке',
     );
     // Stage 10, part 5: one question — of the bed or the rooms when the rules say so.
-    expect(result.output['message']).toContain('задай один вопрос');
+    expect(result.output['message']).toContain('закончи одним вопросом');
     expect(JSON.stringify(result.output)).not.toContain('http');
     const description = toolsFinding(resultsOf([])).definitions.find(
       (definition) => definition.name === 'search_tours',
@@ -1101,13 +1101,9 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(offers).toHaveLength(result.list!.count);
     expect(result.output['list_shows']).toBe(result.list!.count);
     expect(String(result.output['message'])).toContain('поместились');
-    // Stage 10, part 32b: the list ends with its question — the model asks none of the choice.
-    expect(String(result.output['message'])).toContain(
-      'Список в Instagram сам заканчивается вопросом «Какой вариант рассказать подробнее?»',
-    );
-    expect(result.list!.text.endsWith('Какой вариант рассказать подробнее?')).toBe(true);
-    const whatsapp = await toolsFinding(resultsOf(many)).call('search_tours', search, context);
-    expect(String(whatsapp.output['message'])).not.toContain('Список в Instagram');
+    // Stage 10, part 55: the list goes first and asks nothing — the reply's text after it asks.
+    expect(String(result.output['message'])).not.toContain('Список в Instagram');
+    expect(result.list!.text.endsWith('?')).toBe(false);
   });
 
   /** Eight families' hotels for Instagram with the choice of a bed of the child's own and a cheaper variant. */
@@ -1578,7 +1574,7 @@ describe('a direction not sold from the customer’s city (stage 9, part 3)', ()
       departure_changed: true,
     });
     expect(result.output['departure_note']).toBe(
-      'Из Бишкека это направление сейчас не продаётся. Варианты найдены с вылетом из Алматы. Скажи об этом клиенту первой строкой. Список уходит клиенту сразу после твоего сообщения: не спрашивай, подходит ли вылет, и не жди ответа.',
+      'Из Бишкека это направление сейчас не продаётся. Варианты найдены с вылетом из Алматы. Скажи об этом клиенту первой строкой. Список уходит клиенту сразу, перед твоим сообщением: не спрашивай, подходит ли вылет, и не жди ответа.',
     );
     expect(result.list!.text.split('\n')[1]).toBe('Пхукет из Алматы');
     expect(result.handoff).toBeUndefined();

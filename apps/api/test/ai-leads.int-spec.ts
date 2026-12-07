@@ -313,7 +313,7 @@ describe('the leads of the AI', () => {
       currency: 'USD',
       customerName: 'Айгуль',
       phone,
-      assignedManagerId: null,
+      formerManagerId: null,
       note: null,
     });
     expect(recheck.asked).toEqual([offerIds[1]]);

@@ -144,7 +144,7 @@ const CURSOR_VALUES: Record<DealSort, string> = {
   moved: '\\d{1,18}',
   silent: '\\d{1,18}',
   created: '\\d{1,18}',
-  stage: '\\d{1,2}',
+  stage: '\\d{1,2}|null',
   tripFrom: '-?\\d{1,6}|null',
   amount: '\\d{1,10}(?:\\.\\d{1,2})?|null',
 };
@@ -242,6 +242,8 @@ export const DealSummarySchema = z.object({
    */
   conversationId: z.uuid().nullable(),
   channel: z.enum(CONVERSATION_CHANNELS).nullable(),
+  /** The name of the number of WhatsApp of that conversation (stage 10, part 54); null — none. */
+  numberName: z.string().nullable().optional(),
   stage: z.enum(DEAL_ALL_STAGES),
   stageSource: z.enum(DEAL_STAGE_SOURCES),
   stageChangedAt: Iso,
@@ -342,6 +344,8 @@ export const DealCardSchema = DealSummarySchema.extend({
       id: z.uuid(),
       channel: z.enum(CONVERSATION_CHANNELS),
       status: z.enum(CONVERSATION_STATUSES),
+      /** The name of its number of WhatsApp (stage 10, part 54); null — Instagram. */
+      numberName: z.string().nullable().optional(),
     }),
   ),
   /** The newest paid lead, else the newest not cancelled; null when there is none. */

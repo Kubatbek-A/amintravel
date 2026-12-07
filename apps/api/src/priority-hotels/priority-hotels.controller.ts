@@ -27,6 +27,7 @@ import type { AuthContext } from '../auth/auth-context.js';
 import { CurrentAuth, Roles } from '../auth/auth.decorators.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { ActorNotAdminError } from '../managers/manager-accounts.service.js';
+import { HotelPhotosStore } from './hotel-photos-store.js';
 import {
   PriorityHotelContentError,
   PriorityHotelExistsError,
@@ -64,13 +65,17 @@ async function refusedAsHttp<T>(work: Promise<T>): Promise<T> {
 }
 
 /**
- * The agency's list of hotels of the «AI» section (stage 10, part 1): administrators only, as the
- * knowledge base. Deleting removes the row; switching off is an edit (`active: false`).
+ * The agency's list of hotels of the «AI» section (stage 10, part 1): administrators change it, as
+ * the knowledge base; the managers read it too (stage 10, part 61: they upload the photos of its
+ * hotels). Deleting removes the row and the files of its photos; switching off is an edit
+ * (`active: false`).
  */
 @Controller('priority-hotels')
-@Roles('admin')
 export class PriorityHotelsController {
-  constructor(private readonly store: PriorityHotelsStore) {}
+  constructor(
+    private readonly store: PriorityHotelsStore,
+    private readonly photos: HotelPhotosStore,
+  ) {}
 
   @Get()
   list(
@@ -87,6 +92,7 @@ export class PriorityHotelsController {
   }
 
   @Post()
+  @Roles('admin')
   create(
     @Body(new ZodValidationPipe(PriorityHotelInputSchema)) body: PriorityHotelInput,
     @CurrentAuth() auth: AuthContext,
@@ -95,6 +101,7 @@ export class PriorityHotelsController {
   }
 
   @Put(':id')
+  @Roles('admin')
   async update(
     @Param('id', idPipe) id: string,
     @Body(new ZodValidationPipe(PriorityHotelInputSchema)) body: PriorityHotelInput,
@@ -106,8 +113,11 @@ export class PriorityHotelsController {
   }
 
   @Delete(':id')
+  @Roles('admin')
   @HttpCode(HttpStatus.NO_CONTENT)
   async remove(@Param('id', idPipe) id: string, @CurrentAuth() auth: AuthContext): Promise<void> {
+    const files = await this.photos.keysOf(id);
     if (!(await refusedAsHttp(this.store.remove(auth.manager, id)))) throw missing();
+    await this.photos.removeFiles(files);
   }
 }

@@ -63,7 +63,15 @@ const FOUND: HotelInfo = {
 
 const waits: (number | undefined)[] = [];
 
-function toolsWith(info: HotelInfo, sendPhotos = true) {
+/** The agency's own photos of the hotel (stage 10, part 61), as PriorityHotels gives them. */
+type Own = {
+  url: string;
+  caption: string | null;
+  kind: 'hotel' | 'room' | 'beach' | 'territory';
+}[];
+const asked: { channel: boolean; max: number }[] = [];
+
+function toolsWith(info: HotelInfo, sendPhotos = true, own?: Own) {
   const settings = {
     get: (key: SettingKey) =>
       Promise.resolve(key === 'hotels.sendPhotos' ? sendPhotos : settingDefinition(key).default),
@@ -87,6 +95,21 @@ function toolsWith(info: HotelInfo, sendPhotos = true) {
     { active: unused },
     undefined,
     hotels,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    own === undefined
+      ? undefined
+      : {
+          noteFor: () => Promise.resolve(null),
+          ownPhotos: (_offer, options) => {
+            asked.push(options);
+            return Promise.resolve(own.slice(0, options.max));
+          },
+        },
   );
 }
 const send = (tools: AiTools, offer = '№1', room: string | null = null) =>
@@ -109,6 +132,21 @@ describe('the tool send_hotel_photos (stage 6, part 5c)', () => {
     expect(JSON.stringify(result.output)).not.toContain('useruploads');
   });
 
+  it('sends no photos in a pass that sends a new list, and tells the model to send them when asked after it (stage 10, part 55)', async () => {
+    const before = waits.length;
+    const result = await toolsWith(FOUND).call(
+      'send_hotel_photos',
+      JSON.stringify({ offer: '№1', list: null, room: null }),
+      { ...CONTEXT, listInTurn: true },
+    );
+
+    expect(result.output).toMatchObject({ status: 'with_list' });
+    expect(String(result.output['message'])).toContain('когда клиент попросит после подборки');
+    expect(result.photos).toBeUndefined();
+    // The hotel is not even read.
+    expect(waits).toHaveLength(before);
+  });
+
   it('gives the links instead while the sending is switched off, and says when there are no photos', async () => {
     const links = await send(toolsWith(FOUND, false));
     expect(links.output).toMatchObject({
@@ -124,6 +162,8 @@ describe('the tool send_hotel_photos (stage 6, part 5c)', () => {
       'Ссылка на отель, если она есть, уже стоит в списке клиента',
     );
     expect(String(none.output['message'])).not.toContain('Предложи клиенту ссылку');
+    // No promise of photos (stage 10, part 61; task 12, item 4).
+    expect(String(none.output['message'])).toContain('Прислать фото позже не обещай');
     expect(none.photos).toBeUndefined();
 
     const unknown = await send(toolsWith(FOUND), '№9');
@@ -234,5 +274,35 @@ describe('the photos of a room (stage 6, part 5l; the owner: «фотограф�
     await send(toolsWith(WITH_ROOMS));
 
     expect(waits).toEqual([10_000, 4_000]);
+  });
+
+  it('sends the agency’s own photos first, at the addresses of our server, with the caption of the first (stage 10, part 61)', async () => {
+    const own: Own = [1, 2, 3, 4].map((n) => ({
+      url: `https://admin.example.com/api/hotel-photos/0193${n}`,
+      caption: n === 1 ? 'Песчаный пляж' : null,
+      kind: 'beach',
+    }));
+    asked.length = 0;
+
+    const result = await send(toolsWith(FOUND, true, own));
+    expect(asked).toEqual([{ channel: true, max: 3 }]);
+    expect(result.photos).toEqual({
+      caption: 'Sunny Bay Resort 4* - Песчаный пляж',
+      urls: own.slice(0, 3).map((photo) => photo.url),
+    });
+    // A hotel the supplier says nothing of: the own photos all the same.
+    expect((await send(toolsWith({ status: 'none' }, true, own))).output).toMatchObject({
+      status: 'queued',
+      photos: 3,
+    });
+    // None of ours: the page's, as before.
+    expect((await send(toolsWith(FOUND, true, []))).photos?.urls[0]).toBe(
+      'https://kompastour.com/useruploads/hotels/h1.jpg',
+    );
+    // A room asked about: the page's photos of that room, never ours.
+    asked.length = 0;
+    const room = await send(toolsWith(WITH_ROOMS, true, own), '№1', 'DELUXE ROOM');
+    expect(asked).toEqual([]);
+    expect(room.photos?.urls.every((url) => url.includes('kompastour.com'))).toBe(true);
   });
 });

@@ -120,7 +120,7 @@ describe('the limit of messages to a contact in an hour (stage 10, part 36)', ()
     if (outcome.outcome !== 'queued') throw new Error(outcome.outcome);
     return outcome.messageId;
   };
-  /** The AI's reply with a list of two parts (and a photo): the ids of its messages, in order. */
+  /** The AI's reply with a list of two parts (and a photo): its messages, in order — the list first. */
   const replyWithList = async (phone: string, conversationId: string, photo = false) => {
     const outcome = await outgoing([phone]).queueReply({
       conversationId,
@@ -244,7 +244,7 @@ describe('the limit of messages to a contact in an hour (stage 10, part 36)', ()
     const [manager] = await db
       .insert(schema.managers)
       .values({
-        email: `hour-${randomUUID()}@example.test`,
+        username: `hour-${randomUUID().slice(0, 13)}`,
         name: 'Менеджер',
         passwordHash: 'scrypt$placeholder',
         role: 'manager',
@@ -273,14 +273,13 @@ describe('the limit of messages to a contact in an hour (stage 10, part 36)', ()
     const conversationId = await conversationWith(phone);
     await goneOut(conversationId, 1, 'ai');
     const rows = await replyWithList(phone, conversationId, true);
-    const [first, ...rest] = rows;
     expect(rows).toHaveLength(4);
-    expect(rest.map((row) => row.partOf)).toEqual([first!.id, first!.id, first!.id]);
-    expect(first!.partOf).toBeNull();
+    // Stage 10, part 55: the list first, then the reply (rows[2]), then the photo — all of the reply.
+    const head = rows[2]!;
+    expect(rows.map((row) => row.partOf)).toEqual([head.id, head.id, null, head.id]);
     const pace = paceOf(2);
 
-    await sender([phone], pace).send(first!.id, false);
-    for (const part of rest) await sender([phone], pace).send(part.id, false);
+    for (const row of rows) await sender([phone], pace).send(row.id, false);
 
     expect(sentIds()).toEqual(rows.map((row) => row.id));
     // Two places of two: the one gone before and the reply with its list and photo.

@@ -64,6 +64,8 @@ export interface FakeSamoRequest {
   rawQuery: string;
   /** The HTTP method (stage 10, part 41: `Booking_Init` goes by POST). */
   method: string;
+  /** The JSON body, read (stage 10, part 60: `Booking_SetFreight`); undefined — none. */
+  body?: Record<string, unknown>;
   /** The whole answer was written (false: the client went away first). */
   finished: boolean;
   /** The connection of this request is closed (answered in full, or the client went away). */
@@ -178,6 +180,20 @@ export class FakeSamoServer {
       record.closed = true;
     });
 
+    if (req.method === 'POST') {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      if (chunks.length > 0) {
+        try {
+          record.body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<
+            string,
+            unknown
+          >;
+        } catch {
+          record.body = {};
+        }
+      }
+    }
     if (query.get('samo_action') !== 'api' || query.get('version') !== '1.0') {
       return sendJson(res, 400, { error: 'unknown samo_action or version' });
     }
@@ -189,7 +205,11 @@ export class FakeSamoServer {
     if (token !== this.token) return sendJson(res, 403, { error: 'apiKey provided, but invalid' });
 
     const scripted = this.#replies.get(action);
-    const reply = typeof scripted === 'function' ? scripted(params) : (scripted ?? {});
+    const bodyParams = Object.fromEntries(
+      Object.entries(record.body ?? {}).map(([name, value]) => [name, String(value)]),
+    );
+    const reply =
+      typeof scripted === 'function' ? scripted({ ...params, ...bodyParams }) : (scripted ?? {});
     if (reply.delayMs) await sleep(reply.delayMs);
     if (res.destroyed) return;
     if (reply.drop) {

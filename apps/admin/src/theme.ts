@@ -18,6 +18,48 @@ import {
 } from '@mantine/core';
 
 /**
+ * The look of «Поиск туров» (stage 10, part 58 — the owner, 2026-12-07: «всё должно быть понятно,
+ * читабельно, красиво»; the colours are the panel's own blue): one scale for the whole page — the
+ * spaces, four levels of text (the name of a hotel, the head of a block, a value, a caption), the
+ * colours of a price, a mark and a warning, the card and its parts. The components of the page take
+ * them from here, not each its own; the theme's defaults of the other sections stay as they were
+ * (this is kept in `theme.other.search` and read by the page only).
+ */
+export const SEARCH_LOOK = {
+  space: { card: 'md', block: 'lg', line: 'xs', tight: 4 },
+  text: {
+    hotel: { fz: 'clamp(1.25rem, 1.1rem + 0.6vw, 1.625rem)', fw: 700, lh: 1.25 },
+    card: { fz: 'lg', fw: 700, lh: 1.3 },
+    block: { fz: 'md', fw: 700, lh: 1.35 },
+    value: { fz: 'sm', fw: 500 },
+    caption: { fz: 'xs', c: 'dimmed', fw: 500 },
+    price: { fz: 'clamp(1.5rem, 1.3rem + 0.6vw, 1.875rem)', fw: 800, lh: 1.15 },
+    cardPrice: { fz: 'xl', fw: 800, lh: 1.2 },
+  },
+  color: {
+    price: 'var(--mantine-color-text)',
+    priceSurface: 'var(--mantine-color-blue-light)',
+    mark: 'orange.7',
+    warning: 'orange.8',
+    good: 'teal',
+  },
+  card: { radius: 'md', padding: { base: 'sm', sm: 'md' } },
+  /** The photo of a card of the list: wide on a phone, beside the words from 576 px. */
+  cardPhoto: { w: 240, h: 168, phoneH: 180 },
+  headPhoto: { w: 132, h: 96 },
+  galleryHeight: 'clamp(220px, 42vw, 420px)',
+  thumbHeight: 56,
+  descriptionHeight: 140,
+  priceColumn: 300,
+  stickyTop: 8,
+  windowWidth: 'min(1180px, 100%)',
+  /** A phone: one column, the window on the whole screen. */
+  phone: '(max-width: 47.99em)',
+  /** The window of a tour wide enough for the price in a column of its own. */
+  wideWindow: '(min-width: 62em)',
+} as const;
+
+/**
  * The look of the panel (stage 9, part 2): sizes are set here once, so pages do not set them one by
  * one. `lg` is 1200 px and `xl` 1400 px of the window: the columns of a table that appear from those
  * widths (ui/data-table.tsx).
@@ -26,6 +68,7 @@ export const theme = createTheme({
   primaryColor: 'blue',
   defaultRadius: 'md',
   breakpoints: { xs: '36em', sm: '48em', md: '62em', lg: '75em', xl: '87.5em' },
+  other: { search: SEARCH_LOOK },
   headings: {
     sizes: {
       h1: { fontSize: '1.75rem', lineHeight: '1.3' },

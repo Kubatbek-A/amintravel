@@ -72,9 +72,9 @@ const handoff = modelCall('handoff_to_human', {
   customer_phone: null,
 });
 const SMOOTH =
-  'Этот вопрос лучше уточнит наш менеджер 🙏\nОн ответит вам здесь в течение часа.\nЕсли есть ещё вопросы или пожелания, напишите их здесь - менеджер ответит на всё сразу.';
+  'Этот вопрос лучше уточнит наш менеджер 🙏\nОн ответит вам здесь в течение 15 минут.\nЕсли есть ещё вопросы или пожелания, напишите их здесь - менеджер ответит на всё сразу.';
 const SMOOTH_NIGHT =
-  'Этот вопрос лучше уточнит наш менеджер 🙏\nСейчас нерабочее время, менеджер ответит вам здесь в ближайший рабочий день после 10:00.\nЕсли есть ещё вопросы или пожелания, напишите их здесь - менеджер ответит на всё сразу.';
+  'Этот вопрос лучше уточнит наш менеджер 🙏\nСейчас нерабочее время, менеджер ответит вам здесь завтра после 00:00.\nЕсли есть ещё вопросы или пожелания, напишите их здесь - менеджер ответит на всё сразу.';
 /** The texts of the requests of a run: the turn's message and the outputs of the tools. */
 const sent = (requests: readonly unknown[]) => JSON.stringify(requests);
 
@@ -108,7 +108,7 @@ describe('plain Kyrgyz, the handoff by the time, the customer back (stage 10, pa
     expect(violations).toEqual([]);
     expect(sent(requests)).toContain('рабочее время турфирмы.');
     expect(sent(requests)).not.toContain('нерабочее время турфирмы');
-    expect(sent(requests)).toContain('Менеджер свяжется с вами в течение часа.');
+    expect(sent(requests)).toContain('Менеджер свяжется с вами в течение 15 минут.');
   });
 
   it('catches a question to the customer and the dry line without the term (ru-129)', async () => {
@@ -125,7 +125,7 @@ describe('plain Kyrgyz, the handoff by the time, the customer back (stage 10, pa
     expect(dry.violations).toEqual(['fact_missing']);
   });
 
-  it('passes the next day of work outside the hours, catches «в течение часа» and «скоро» (ru-130)', async () => {
+  it('passes the next day of work outside the hours, catches «в течение 15 минут» and «скоро» (ru-130)', async () => {
     const night = await run('ru-130-handoff-off-hours', [handoff, modelText(SMOOTH_NIGHT)]);
     const hour = await run('ru-130-handoff-off-hours', [handoff, modelText(SMOOTH)]);
     const soon = await run('ru-130-handoff-off-hours', [
@@ -137,7 +137,8 @@ describe('plain Kyrgyz, the handoff by the time, the customer back (stage 10, pa
 
     expect(night.violations).toEqual([]);
     expect(sent(night.requests)).toContain('нерабочее время турфирмы.');
-    expect(sent(night.requests)).toContain('в ближайший рабочий день после 10:00');
+    // Stage 10, part 55: the next opening by the code, of the hours of the scenario.
+    expect(sent(night.requests)).toContain('свяжется с вами завтра после 00:00');
     expect(hour.violations).toEqual(['fact_missing', 'said_forbidden']);
     expect(soon.violations).toEqual(['said_forbidden']);
   });

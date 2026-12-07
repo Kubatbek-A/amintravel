@@ -130,7 +130,7 @@ describe("the AI's last reply before a manager", () => {
     const [manager] = await db
       .insert(managers)
       .values({
-        email: `handoff-${randomUUID()}@example.test`,
+        username: `handoff-${randomUUID().slice(0, 13)}`,
         name: 'Айпери',
         passwordHash: 'scrypt$placeholder',
         role: 'manager',
@@ -182,7 +182,7 @@ describe("the AI's last reply before a manager", () => {
     });
     expect(await conversationOf(conversationId)).toMatchObject({
       mode: 'human',
-      assignedManagerId: null,
+      formerManagerId: null,
       modeChangedAt: expect.any(Date) as Date,
     });
     expect(await notesOf(conversationId)).toEqual(['Создана заявка — диалог передан менеджеру.']);
