@@ -191,6 +191,7 @@ describe('runMigrations', () => {
       'supplier_resorts_set_updated_at',
       'supplier_routes_set_updated_at',
       'suppliers_set_updated_at',
+      'whatsapp_accounts_set_updated_at',
     ]);
     // What the «Диалоги» section and the alerts show is announced when it changes (part 6), and
     // so are the leads (stage 4, part 3).
