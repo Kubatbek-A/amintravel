@@ -11,6 +11,7 @@ import { InjectDb } from '../db/database.module.js';
 import {
   aiRuns,
   channelWatch,
+  kgsRates,
   mediaRuns,
   messages,
   supplierErrors,
@@ -35,6 +36,7 @@ import {
   type BudgetReading,
   type ChannelReading,
   type DiskReading,
+  type KgsRateReading,
   MODEL_RATE_LIMITED_WINDOW_MS,
   type OpenAiReading,
   type PublicReading,
@@ -106,18 +108,29 @@ export class SystemReadings {
   ) {}
 
   async read(now: Date): Promise<Readings> {
-    const [channel, openai, budget, supplierState, queue, lostMessages, disk, backup, reached] =
-      await Promise.all([
-        this.#group('channel', () => this.#channel()),
-        this.#group('openai', () => this.#openai(now)),
-        this.#group('budget', () => this.#budget(now)),
-        this.#group('suppliers', () => this.#suppliers(now)),
-        this.#group('queue', () => this.#queue(now)),
-        this.#group('lost', () => this.#lostMessages(now)),
-        this.#group('disk', () => this.#disk()),
-        this.#group('backup', () => this.#backup()),
-        this.#group('public', () => this.#public()),
-      ]);
+    const [
+      channel,
+      openai,
+      budget,
+      supplierState,
+      queue,
+      lostMessages,
+      disk,
+      backup,
+      reached,
+      rates,
+    ] = await Promise.all([
+      this.#group('channel', () => this.#channel()),
+      this.#group('openai', () => this.#openai(now)),
+      this.#group('budget', () => this.#budget(now)),
+      this.#group('suppliers', () => this.#suppliers(now)),
+      this.#group('queue', () => this.#queue(now)),
+      this.#group('lost', () => this.#lostMessages(now)),
+      this.#group('disk', () => this.#disk()),
+      this.#group('backup', () => this.#backup()),
+      this.#group('public', () => this.#public()),
+      this.#group('kgsRates', () => this.#kgsRates()),
+    ]);
     return {
       channel,
       openai,
@@ -128,7 +141,21 @@ export class SystemReadings {
       disk,
       backup,
       public: reached,
+      kgsRates: rates,
     };
+  }
+
+  /** The som rates the worker recorded (stage 10, part 59); null while they are set by hand. */
+  async #kgsRates(): Promise<KgsRateReading[] | null> {
+    if ((await this.settings.get('business.kgsRatesFromKompas')) !== true) return null;
+    const rows = await this.db.select().from(kgsRates);
+    return rows.map((row) => ({
+      fetchedAt: row.fetchedAt,
+      refused:
+        row.refusedAt === null || row.refusedRate === null || row.refusedKept === null
+          ? null
+          : { rate: row.refusedRate, kept: row.refusedKept, at: row.refusedAt },
+    }));
   }
 
   /** One group: its reading, or undefined when it failed (a line of the log, no data). */

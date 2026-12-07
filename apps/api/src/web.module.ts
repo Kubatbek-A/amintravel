@@ -17,6 +17,7 @@ import { HealthController } from './health/health.controller.js';
 import { ReadinessService } from './health/readiness.service.js';
 import { AllExceptionsFilter } from './http/all-exceptions.filter.js';
 import { KnowledgeAdminModule } from './knowledge/knowledge-admin.module.js';
+import { KgsRatesAdminModule } from './kgs-rates/kgs-rates.controller.js';
 import { PriorityHotelsAdminModule } from './priority-hotels/priority-hotels-admin.module.js';
 import { LeadsAdminModule } from './leads/leads-admin.module.js';
 import { loggerModule } from './logging/logger.js';
@@ -52,6 +53,8 @@ export class WebModule {
         ManagersModule,
         SettingsAdminModule,
         SuppliersModule,
+        // The som rates of Kompas (stage 10, part 59): the block «Курс сома».
+        KgsRatesAdminModule,
         CatalogModule,
         SuppliersAdminModule,
         SearchModule,

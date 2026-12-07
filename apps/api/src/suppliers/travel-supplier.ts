@@ -407,6 +407,13 @@ export function isSellable(offer: SupplierOffer): boolean {
   );
 }
 
+/** A rate of a supplier: `rate` units of `to` for one unit of `from` (ISO codes, upper case). */
+export interface SupplierCurrencyRate {
+  from: string;
+  to: string;
+  rate: number;
+}
+
 /**
  * The contract every supplier adapter implements. A method fails with a SupplierError, whose
  * `code` is one of SUPPLIER_ERROR_CODES (supplier-error.ts), except a call the caller cancelled:
@@ -498,6 +505,17 @@ export interface TravelSupplier {
     snapshot: SupplierOfferSnapshot,
     options?: SupplierCallOptions,
   ): Promise<SupplierListing<SupplierOffer>>;
+
+  /**
+   * The rates of the supplier's currencies one to another, as a direction lists them (stage 10,
+   * part 59: the som rates of Kompas); present only on an adapter that has them. Nothing listed —
+   * an empty list.
+   */
+  listCurrencyRates?(
+    departureId: string,
+    countryId: string,
+    options?: SupplierCallOptions,
+  ): Promise<SupplierCurrencyRate[]>;
 
   /** `calendar`, present only on an adapter that declares it (stage 6, part 5k): the tours of a direction. */
   listTours?(
