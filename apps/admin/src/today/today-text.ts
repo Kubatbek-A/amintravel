@@ -17,12 +17,18 @@ export function elapsedText(since: string, now: number, t: TFunction<'deals'>): 
 
 const dayInBishkek = new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE });
 
+/** What a reason is told from: a case of «Сегодня», or the case of a row of the CRM page. */
+export type Reasoned = Pick<
+  TodayItem,
+  'kind' | 'since' | 'attention' | 'paymentDueOn' | 'reminder'
+>;
+
 /** Whole days from today to the due date, in Bishkek; below zero — overdue. */
 function daysUntil(dueOn: string, now: number): number {
   return Math.round((Date.parse(dueOn) - Date.parse(dayInBishkek.format(now))) / DAY);
 }
 
-function paymentReason(item: TodayItem, now: number, t: TFunction<'deals'>): string {
+function paymentReason(item: Reasoned, now: number, t: TFunction<'deals'>): string {
   if (item.paymentDueOn === null) {
     return t('today.reasons.noDueDate', { time: elapsedText(item.since, now, t) });
   }
@@ -37,7 +43,7 @@ function paymentReason(item: TodayItem, now: number, t: TFunction<'deals'>): str
 
 /** Why a case is in the queue, in words. */
 export function reasonText(
-  item: TodayItem,
+  item: Reasoned,
   now: number,
   t: TFunction<'deals'>,
   common: TFunction,
@@ -60,7 +66,7 @@ export function reasonText(
 }
 
 /** A reminder (stage 10, part 46): its day — today, or how long overdue. */
-function reminderReason(item: TodayItem, now: number, t: TFunction<'deals'>): string {
+function reminderReason(item: Reasoned, now: number, t: TFunction<'deals'>): string {
   if (item.reminder === null) return t('today.reasons.reminderToday');
   const days = daysUntil(item.reminder.on, now);
   return days >= 0

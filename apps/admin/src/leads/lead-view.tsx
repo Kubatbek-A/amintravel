@@ -11,7 +11,6 @@ import {
   Badge,
   Button,
   Center,
-  Grid,
   Group,
   Loader,
   NativeSelect,
@@ -21,24 +20,21 @@ import {
   Text,
   Textarea,
   Title,
-  useMatches,
 } from '@mantine/core';
 import type { TFunction } from 'i18next';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams } from 'react-router';
 import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { DealLostDialog, type LostChoice } from '../deals/deal-lost-dialog.js';
 import { dealErrorMessage } from '../deals/deals-error.js';
 import { useDealsTranslation } from '../deals/deals-i18n.js';
 import { formatDateTime, formatDay, formatDecimal } from '../format.js';
-import { priceLine, STATUS_COLOR } from '../leads/lead-text.js';
-import { LeadFieldsForm } from '../leads/lead-fields-form.js';
-import { useLead, useUpdateLead } from '../leads/use-leads.js';
+import { priceLine, STATUS_COLOR } from './lead-text.js';
+import { LeadFieldsForm } from './lead-fields-form.js';
+import { useLead, useUpdateLead } from './use-leads.js';
 import { OfferDetailsModal } from '../search/offer-details.js';
 import { priceText } from '../search/search-text.js';
-import { Page } from '../ui/page.js';
 
 /** A line of the card: what, and its value. */
 function Fact({ label, children }: { label: string; children: ReactNode }) {
@@ -206,120 +202,40 @@ function History({ lead }: { lead: LeadDetails }) {
 }
 
 /**
- * The card of a lead (spec, section 9: the tour with the price as found and as rechecked, the
- * status, the booking number at the supplier, the commission, the manager who holds it; stage 4,
- * part 5): what the AI took from the customer, the offer as it was found (all of it in «Подробнее
- * о туре», part 7), the way to the conversation, a change of status with a comment, the fields a
- * manager fills, and the history. The customer's number is shown here in full: a lead is where a
- * manager calls back.
+ * A lead inside the card of its customer (stage 10, part 62; before — its own page, spec, section 9:
+ * the tour with the price as found and as rechecked, the status, the booking number at the
+ * supplier, the commission, the manager who holds it): what the AI took from the customer, the
+ * offer as it was found (all of it in «Подробнее о туре»), a change of status with a comment, the
+ * fields a manager fills, and the history. The customer's number is shown in full: a lead is where
+ * a manager calls back.
  */
-export function LeadPage() {
+export function LeadView({ id, onClose }: { id: string; onClose?: () => void }) {
   const { t } = useTranslation();
-  const { id = '' } = useParams();
   const lead = useLead(id);
   const [card, setCard] = useState<string>();
-  const wide = useMatches({ base: false, lg: true });
 
   if (lead.data === undefined) {
-    return (
-      <Page title={t('leads.title')} back={{ to: '/leads', label: t('leads.card.back') }}>
-        {lead.isError ? (
-          <Stack align="flex-start">
-            <Alert color="red" role="alert">
-              {changeError(lead.error, t)}
-            </Alert>
-            <Button onClick={() => void lead.refetch()}>{t('errors.retry')}</Button>
-          </Stack>
-        ) : (
-          <Center py="xl">
-            <Loader aria-label={t('app.loading')} />
-          </Center>
-        )}
-      </Page>
+    return lead.isError ? (
+      <Stack align="flex-start">
+        <Alert color="red" role="alert">
+          {changeError(lead.error, t)}
+        </Alert>
+        <Button onClick={() => void lead.refetch()}>{t('errors.retry')}</Button>
+      </Stack>
+    ) : (
+      <Center py="xl">
+        <Loader aria-label={t('app.loading')} />
+      </Center>
     );
   }
 
   const current = lead.data;
   const { offer } = current;
-  const facts = (
-    <Paper withBorder p="md">
-      <Stack gap="sm">
-        <SimpleGrid cols={{ base: 1, xs: 2, md: 3 }} spacing="md" verticalSpacing="sm">
-          <Fact label={t('leads.card.customer')}>{current.customerName}</Fact>
-          <Fact label={t('leads.card.phone')}>
-            {current.phone === null ? t('leads.card.noPhone') : formatPhoneNumber(current.phone)}
-          </Fact>
-          <Fact label={t('leads.card.assigned')}>
-            {current.assignedManager?.name ?? t('leads.nobody')}
-          </Fact>
-          {offer !== null && (
-            <>
-              <Fact label={t('leads.card.offerHotel')}>
-                {offer.category === null ? offer.hotel : `${offer.hotel} ${offer.category}`}
-              </Fact>
-              <Fact label={t('leads.card.resort')}>{offer.resort}</Fact>
-              <Fact label={t('leads.card.supplier')}>{offer.supplier}</Fact>
-              <Fact label={t('leads.card.dates')}>
-                {t('leads.card.datesValue', {
-                  date: formatDay(offer.checkIn),
-                  nights: offer.nights,
-                })}
-              </Fact>
-              <Fact label={t('leads.card.party')}>
-                {offer.childrenAges.length === 0
-                  ? t('leads.card.adults', { adults: offer.adults })
-                  : t('leads.card.adultsChildren', {
-                      adults: offer.adults,
-                      ages: offer.childrenAges.join(', '),
-                    })}
-              </Fact>
-              <Fact label={t('leads.card.room')}>{`${offer.room}, ${offer.meal}`}</Fact>
-            </>
-          )}
-          <Fact label={t('leads.card.prices')}>{priceLine(current, t)}</Fact>
-          {offer !== null && (
-            <Fact label={t('leads.card.priceKgs')}>
-              {offer.priceKgs === null
-                ? t('leads.card.noKgs')
-                : t('leads.card.kgs', { value: formatDecimal(offer.priceKgs, 0) })}
-            </Fact>
-          )}
-          <Fact label={t('leads.card.commissionNow')}>
-            {current.commissionAmount === null
-              ? t('leads.card.none')
-              : priceText(current.commissionAmount, current.currency)}
-          </Fact>
-          <Fact label={t('leads.card.createdAt')}>{formatDateTime(current.createdAt)}</Fact>
-          <Fact label={t('leads.card.bookingRefNow')}>
-            {current.supplierBookingRef ?? t('leads.card.none')}
-          </Fact>
-        </SimpleGrid>
-        {offer !== null && (
-          <Text size="xs" c="dimmed">
-            {t('leads.card.priceNote')}
-          </Text>
-        )}
-      </Stack>
-    </Paper>
-  );
-  const forms = (
-    <Stack gap="md">
-      <Paper withBorder p="md">
-        <StatusForm key={`status-${current.id}`} lead={current} />
-      </Paper>
-      <Paper withBorder p="md">
-        <LeadFieldsForm lead={current} />
-      </Paper>
-    </Stack>
-  );
-  const history = <History lead={current} />;
-
   return (
-    <Page
-      back={{ to: '/leads', label: t('leads.card.back') }}
-      title={
+    <Stack gap="md" data-lead={current.id}>
+      <Group justify="space-between" align="flex-start" wrap="wrap" gap="xs">
         <Group gap="sm" wrap="wrap">
-          <Title order={2}>{t('leads.card.title', { name: current.customerName })}</Title>
+          <Title order={4}>{t('leads.card.title', { name: current.customerName })}</Title>
           <Badge variant="light" color={STATUS_COLOR[current.status]}>
             {t(`leads.statuses.${current.status}`)}
           </Badge>
@@ -327,43 +243,86 @@ export function LeadPage() {
             {t(`leads.sources.${current.source}`)}
           </Badge>
         </Group>
-      }
-      actions={
-        <>
+        <Group gap="xs">
           {offer !== null && (
-            <Button variant="default" onClick={() => setCard(offer.id)}>
+            <Button size="xs" variant="default" onClick={() => setCard(offer.id)}>
               {t('search.card.title')}
             </Button>
           )}
-          <Button variant="default" component={Link} to={`/customers/${current.customerId}`}>
-            {t('leads.card.customerCard')}
-          </Button>
-          {current.conversationId !== null && (
-            <Button component={Link} to={`/conversations/${current.conversationId}`}>
-              {t('leads.card.conversation')}
+          {onClose !== undefined && (
+            <Button size="xs" variant="subtle" onClick={onClose}>
+              {t('leads.card.collapse')}
             </Button>
           )}
-        </>
-      }
-    >
+        </Group>
+      </Group>
       <OfferDetailsModal offerId={card} onClose={() => setCard(undefined)} />
-      {wide ? (
-        <Grid gap="md" align="flex-start">
-          <Grid.Col span={7}>
-            <Stack gap="md">
-              {facts}
-              {history}
-            </Stack>
-          </Grid.Col>
-          <Grid.Col span={5}>{forms}</Grid.Col>
-        </Grid>
-      ) : (
-        <Stack gap="md">
-          {facts}
-          {forms}
-          {history}
+      <Paper withBorder p="md">
+        <Stack gap="sm">
+          <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="md" verticalSpacing="sm">
+            <Fact label={t('leads.card.customer')}>{current.customerName}</Fact>
+            <Fact label={t('leads.card.phone')}>
+              {current.phone === null ? t('leads.card.noPhone') : formatPhoneNumber(current.phone)}
+            </Fact>
+            <Fact label={t('leads.card.assigned')}>
+              {current.assignedManager?.name ?? t('leads.nobody')}
+            </Fact>
+            {offer !== null && (
+              <>
+                <Fact label={t('leads.card.offerHotel')}>
+                  {offer.category === null ? offer.hotel : `${offer.hotel} ${offer.category}`}
+                </Fact>
+                <Fact label={t('leads.card.resort')}>{offer.resort}</Fact>
+                <Fact label={t('leads.card.supplier')}>{offer.supplier}</Fact>
+                <Fact label={t('leads.card.dates')}>
+                  {t('leads.card.datesValue', {
+                    date: formatDay(offer.checkIn),
+                    nights: offer.nights,
+                  })}
+                </Fact>
+                <Fact label={t('leads.card.party')}>
+                  {offer.childrenAges.length === 0
+                    ? t('leads.card.adults', { adults: offer.adults })
+                    : t('leads.card.adultsChildren', {
+                        adults: offer.adults,
+                        ages: offer.childrenAges.join(', '),
+                      })}
+                </Fact>
+                <Fact label={t('leads.card.room')}>{`${offer.room}, ${offer.meal}`}</Fact>
+              </>
+            )}
+            <Fact label={t('leads.card.prices')}>{priceLine(current, t)}</Fact>
+            {offer !== null && (
+              <Fact label={t('leads.card.priceKgs')}>
+                {offer.priceKgs === null
+                  ? t('leads.card.noKgs')
+                  : t('leads.card.kgs', { value: formatDecimal(offer.priceKgs, 0) })}
+              </Fact>
+            )}
+            <Fact label={t('leads.card.commissionNow')}>
+              {current.commissionAmount === null
+                ? t('leads.card.none')
+                : priceText(current.commissionAmount, current.currency)}
+            </Fact>
+            <Fact label={t('leads.card.createdAt')}>{formatDateTime(current.createdAt)}</Fact>
+            <Fact label={t('leads.card.bookingRefNow')}>
+              {current.supplierBookingRef ?? t('leads.card.none')}
+            </Fact>
+          </SimpleGrid>
+          {offer !== null && (
+            <Text size="xs" c="dimmed">
+              {t('leads.card.priceNote')}
+            </Text>
+          )}
         </Stack>
-      )}
-    </Page>
+      </Paper>
+      <Paper withBorder p="md">
+        <StatusForm key={`status-${current.id}`} lead={current} />
+      </Paper>
+      <Paper withBorder p="md">
+        <LeadFieldsForm lead={current} />
+      </Paper>
+      <History lead={current} />
+    </Stack>
   );
 }

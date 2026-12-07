@@ -3,13 +3,10 @@ import {
   IconAddressBook,
   IconAlertTriangle,
   IconBook2,
-  IconBriefcase,
   IconBuildingSkyscraper,
   IconBuildingStore,
   IconChartBar,
   IconChecklist,
-  IconFileText,
-  IconHome,
   IconMessageChatbot,
   IconMessages,
   IconPlugConnected,
@@ -23,11 +20,8 @@ import {
 
 /** The key of a text of the menu (`ui.nav.*`). */
 export type NavLabel =
-  | 'today'
   | 'conversations'
   | 'customers'
-  | 'deals'
-  | 'leads'
   | 'search'
   | 'aiPrompts'
   | 'aiKnowledge'
@@ -49,10 +43,10 @@ export interface NavItem {
   /** Active only on this exact address (the home page). */
   end?: boolean;
   /**
-   * A count beside it: the unread conversations; the customers nobody holds who wait for a manager
-   * (stage 10, part 57: «Без ответственного»).
+   * A count beside it: the unread conversations; the cases of «Нужно действие» of the manager, with
+   * the customers nobody holds who wait for a manager (stage 10, parts 57 and 62).
    */
-  badge?: 'unread' | 'unheld';
+  badge?: 'unread' | 'action';
 }
 
 export interface NavGroup {
@@ -72,11 +66,10 @@ export const NAV: readonly NavGroup[] = [
     key: 'work',
     role: 'any',
     items: [
-      { to: '/', label: 'today', icon: IconHome, end: true, badge: 'unheld' },
+      // The CRM on one page (stage 10, part 62; task 11, item 7): «Сегодня», «Клиенты»,
+      // «Сделки» and «Заявки» are its tabs and its card; their addresses open it (app.tsx).
+      { to: '/', label: 'customers', icon: IconAddressBook, end: true, badge: 'action' },
       { to: '/conversations', label: 'conversations', icon: IconMessages, badge: 'unread' },
-      { to: '/customers', label: 'customers', icon: IconAddressBook },
-      { to: '/deals', label: 'deals', icon: IconBriefcase },
-      { to: '/leads', label: 'leads', icon: IconFileText },
       { to: '/search', label: 'search', icon: IconSearch },
     ],
   },

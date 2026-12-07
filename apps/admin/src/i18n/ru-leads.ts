@@ -50,6 +50,7 @@ export const leads = {
   nights: 'ночей: {{count}}',
   card: {
     back: 'Все заявки',
+    collapse: 'Свернуть',
     title: 'Заявка: {{name}}',
     notFound: 'Заявка не найдена: возможно, ссылка устарела.',
     conversation: 'Открыть диалог',

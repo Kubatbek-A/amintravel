@@ -88,7 +88,7 @@ const ROUTES: Route[] = [
   { name: 'not-found', path: '/no-such-page' },
 ];
 
-const SIZES: Record<number, number> = { 1000: 700, 1280: 800, 1440: 900, 390: 844 };
+const SIZES: Record<number, number> = { 1000: 700, 1280: 800, 1440: 900, 390: 844, 768: 1024 };
 
 const args = process.argv.slice(2);
 const stage = args.find((arg) => !arg.startsWith('--')) ?? 'now';

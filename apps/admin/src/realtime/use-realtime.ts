@@ -177,7 +177,7 @@ function noticeOf(
       title: t('realtime.lead.title'),
       body: t('realtime.lead.body'),
       tag: `lead-${event.leadId}`,
-      to: `/leads/${event.leadId}`,
+      to: `/?lead=${event.leadId}&card=tour`,
     };
   }
   // A lead hands its conversation over too: its own notice says it already.
