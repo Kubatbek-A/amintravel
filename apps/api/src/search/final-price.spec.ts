@@ -46,6 +46,7 @@ function serviceWith(
     externalId: string,
     signal: AbortSignal | undefined,
     flights: boolean,
+    query: { onScheduledFlight?: () => void },
   ) => Promise<SupplierBookingCalc>,
   options: { enabled?: boolean; rooms?: ChargesOffer[]; gds?: boolean } = {},
 ) {
@@ -58,13 +59,19 @@ function serviceWith(
   const adapter = {
     capabilities: new Set(['offerContents', 'bookingCalc']),
     calcOffer: (
-      query: { externalId: string; currencyId: string; flights?: boolean; gdsPrice?: boolean },
+      query: {
+        externalId: string;
+        currencyId: string;
+        flights?: boolean;
+        gdsPrice?: boolean;
+        onScheduledFlight?: () => void;
+      },
       call?: { signal?: AbortSignal },
     ) => {
       asked.push([query.externalId, query.currencyId]);
       gdsAsked.push(query.gdsPrice === true);
       flightsAsked.push(query.flights === true);
-      return calc(query.externalId, call?.signal, query.flights === true);
+      return calc(query.externalId, call?.signal, query.flights === true, query);
     },
   } as unknown as TravelSupplier;
   const suppliers = {
@@ -460,8 +467,9 @@ describe('the price of a tour on a scheduled flight with its flights (stage 10, 
 
     vi.useFakeTimers();
     const silent = serviceWith(
-      (_id, signal) =>
+      (_id, signal, _flights, query) =>
         new Promise((_resolve, reject) => {
+          query.onScheduledFlight?.();
           signal?.addEventListener('abort', () => {
             reject(signal.reason as Error);
           });
@@ -496,5 +504,109 @@ describe('the price of a tour on a scheduled flight with its flights (stage 10, 
     await service.forOffer(offerOf(1), LIST);
     await service.forOffer(offerOf(1), LIST, { fresh: true });
     expect(asked).toHaveLength(1);
+  });
+
+  it('gives the price kept when the new one at the lead fails or is late: the customer heard it (review of part 60)', async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    const { service } = serviceWith(
+      (_id, signal) => {
+        calls += 1;
+        if (calls === 1) return Promise.resolve(GDS_PRICED);
+        return new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => {
+            reject(signal.reason as Error);
+          });
+        });
+      },
+      { gds: true },
+    );
+    await service.forOffer(offerOf(1), DUBAI);
+    const lead = service.forOffer(offerOf(1), DUBAI, { fresh: true });
+    await vi.advanceTimersByTimeAsync(BOOKING_GDS_WAIT_MS);
+    expect(await lead).toMatchObject({ total: 1_405.18, source: 'calc' });
+
+    // Its term out: nothing to give but the price of the search.
+    await vi.advanceTimersByTimeAsync(GDS_PRICE_TTL_MS);
+    const late = service.forOffer(offerOf(1), DUBAI, { fresh: true });
+    await vi.advanceTimersByTimeAsync(BOOKING_GDS_WAIT_MS);
+    expect(await late).toMatchObject({ source: 'sum', reason: 'failed' });
+  });
+
+  it('takes no sum of rooms priced with different flights or fares: the price of the search, reason gds, the flights of the first (review of part 60)', async () => {
+    const one = offerOf(7, { price: 1_000 });
+    const two = offerOf(8, { price: 900 });
+    const rooms = offerOf(9, {
+      externalOfferId: '0x7',
+      price: 1_900,
+      raw: { currencyId: '2', aminRooms: [{ offerId: one.id }, { offerId: two.id }] },
+    });
+    const other: SupplierBookingCalc = {
+      ...GDS_PRICED,
+      gds: {
+        ...GDS_PRICED.gds!,
+        flights: {
+          there: [leg('FZ 1692', '2026-12-14', 'BSZ', 'DXB')],
+          back: GDS_PRICED.gds!.flights.back,
+        },
+      },
+    };
+    const differ = serviceWith((id) => Promise.resolve(id === '0x7' ? GDS_PRICED : other), {
+      gds: true,
+      rooms: [one, two],
+    });
+    const final = await differ.service.forOffer(rooms, charges(1_900, 2_050));
+    expect(final).toMatchObject({ source: 'sum', reason: 'gds', total: 2_050 });
+    expect(final.flights?.there?.[0]?.number).toBe('FZ 1690');
+
+    const alike = serviceWith(() => Promise.resolve(GDS_PRICED), { gds: true, rooms: [one, two] });
+    expect(await alike.service.forOffer(rooms, charges(1_900, 2_050))).toMatchObject({
+      source: 'calc',
+      total: 2_810.36,
+    });
+  });
+
+  it('does not give the answer of a question without flights to one that asks them (review of part 60)', async () => {
+    const { service, flightsAsked } = serviceWith(() => Promise.resolve(GDS));
+    await Promise.all([
+      service.forOffer(offerOf(1), LIST),
+      service.forOffer(offerOf(1), LIST, { flights: true }),
+    ]);
+    expect(flightsAsked.sort()).toEqual([false, true]);
+  });
+
+  it('waits BOOKING_CALC_WAIT_MS for a tour on a block of seats even with the setting on, BOOKING_GDS_WAIT_MS once it is a scheduled flight (review of part 60)', async () => {
+    vi.useFakeTimers();
+    const slow = (
+      scheduled: boolean,
+      result: SupplierBookingCalc,
+      _id: string,
+      signal: AbortSignal | undefined,
+      _flights: boolean,
+      query: { onScheduledFlight?: () => void },
+    ) =>
+      new Promise<SupplierBookingCalc>((resolve, reject) => {
+        if (scheduled) query.onScheduledFlight?.();
+        const timer = setTimeout(() => {
+          resolve(result);
+        }, 12_000);
+        signal?.addEventListener('abort', () => {
+          clearTimeout(timer);
+          reject(new Error('aborted'));
+        });
+      });
+    const block = serviceWith((...args) => slow(false, priced(2_401.87), ...args), { gds: true });
+    const scheduled = serviceWith((...args) => slow(true, GDS_PRICED, ...args), { gds: true });
+    const charter = block.service.forOffer(offerOf(1), LIST);
+    const regular = scheduled.service.forOffer(offerOf(2), DUBAI);
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(await charter).toMatchObject({ source: 'sum', reason: 'failed' });
+    expect(await regular).toMatchObject({ source: 'calc', total: 1_405.18 });
+  });
+
+  it('counts the prices of the day that failed too (review of part 60)', async () => {
+    const { service, infos } = serviceWith(() => Promise.reject(new Error('down')), { gds: true });
+    await service.forOffer(offerOf(1), DUBAI);
+    expect(infos).toMatchObject([{ outcome: 'failed', gdsPricesToday: 1 }]);
   });
 });

@@ -124,6 +124,12 @@ const FINAL_REASONS: Readonly<Record<Exclude<FinalPriceReason, 'disabled'>, stri
   other_currency: 'Расчёт поставщика в другой валюте',
 };
 
+/** The line of the other flights: one price when the lowest and the highest are the same. */
+const otherFlights = (from: string, to: string): string =>
+  from === to
+    ? `есть другие рейсы или тарифы, цена ${from}`
+    : `есть другие рейсы или тарифы, цена от ${from} до ${to}`;
+
 /**
  * What the model reads of the final price (stage 10, part 41): `final_price` — `supplier_draft`
  * (the supplier priced the draft of the claim) or `search_and_extras`; a draft whose price, in
@@ -136,6 +142,7 @@ const FINAL_REASONS: Readonly<Record<Exclude<FinalPriceReason, 'disabled'>, stri
 export function finalForAi(
   offer: { currency: string; fxRate: number | null; raw: unknown },
   final: FinalPrice,
+  shown: { flightsNamed?: boolean } = {},
 ): Record<string, unknown> {
   const same = sameRoomsOf(offer.raw);
   const one = (amount: number): number =>
@@ -143,8 +150,9 @@ export function finalForAi(
   const price = formatMoney(one(final.total), offer.currency);
   const listed = formatMoney(one(final.listTotal), offer.currency);
   const gds = final.source === 'calc' ? final.gds : undefined;
+  // The fare belongs to the flights named with the price: not named (the tour's own flights) — none.
   const fare =
-    gds === undefined
+    gds === undefined || shown.flightsNamed === false
       ? {}
       : {
           flight_fare: {
@@ -155,7 +163,10 @@ export function finalForAi(
           ...(gds.others === null
             ? {}
             : {
-                other_flights: `есть другие рейсы или тарифы, цена от ${formatMoney(one(gds.others.from), offer.currency)} до ${formatMoney(one(gds.others.to), offer.currency)}`,
+                other_flights: otherFlights(
+                  formatMoney(one(gds.others.from), offer.currency),
+                  formatMoney(one(gds.others.to), offer.currency),
+                ),
               }),
         };
   if (final.source !== 'calc' || price === listed) {

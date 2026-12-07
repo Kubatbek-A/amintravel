@@ -561,7 +561,7 @@ export interface DraftFare {
 }
 
 /** The kilograms of a line («30kg», «20 кг»), one number only. */
-const KILOGRAMS = /(\d{1,2})\s*(?:kg|кг)(?![a-zа-я])/giu;
+const KILOGRAMS = /(?<!\d)(\d{1,2})\s*(?:kg|кг)(?![a-zа-я])/giu;
 
 /**
  * `external_freight_message` of `Booking_CalcClaim` after `Booking_SetFreight` (the probe of
@@ -577,7 +577,7 @@ export function readFreightMessage(value: unknown): DraftFare {
     .replace(/<[^>]*>/gu, '\n')
     .split(/\r?\n/u)
     .map((line) => line.replace(/\s+/gu, ' ').trim())
-    .filter((line) => line !== '' && !/time-?limit|таймлимит|сокращен/iu.test(line));
+    .filter((line) => line !== '' && !/time-?limit|тайм-?лимит|сокращен/iu.test(line));
   const field = (name: RegExp): string | null => {
     const line = lines.find((one) => name.test(one));
     const said = line

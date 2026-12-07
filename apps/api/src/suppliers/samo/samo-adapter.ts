@@ -761,7 +761,13 @@ export class SamoAdapter implements TravelSupplier {
    * none priced — `gds` with the flights read.
    */
   async calcOffer(
-    query: { externalId: string; currencyId: string; flights?: boolean; gdsPrice?: boolean },
+    query: {
+      externalId: string;
+      currencyId: string;
+      flights?: boolean;
+      gdsPrice?: boolean;
+      onScheduledFlight?: () => void;
+    },
     options: SupplierCallOptions = {},
   ): Promise<SupplierBookingCalc> {
     options.signal?.throwIfAborted();
@@ -779,6 +785,7 @@ export class SamoAdapter implements TravelSupplier {
       const claim = { claim_guid: draft.claim_guid };
       const info = await this.#booking('Booking_GetClaimInfo', ClaimInfoSchema, claim, options);
       if (info.is_gds_freight) {
+        query.onScheduledFlight?.();
         if (query.gdsPrice !== true && query.flights !== true)
           return { status: 'gds', flights: null };
         const answer = await this.#draftFlights(claim, options);

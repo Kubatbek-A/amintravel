@@ -195,6 +195,21 @@ export class OfferFinalPrice {
         .find((one): one is OfferFlights => one !== undefined && one !== null);
       return found === undefined ? sum(missing.reason) : { ...sum(missing.reason), flights: found };
     }
+    // The rooms of a variant fly one tour: priced with other flights or another fare — no sum of them
+    // (review of part 60); the price of the search, and the flights of the first room.
+    const gdsOf = (draft: RoomDraft) => ('gds' in draft ? draft.gds : undefined);
+    const [firstDraft] = drafts;
+    const firstGds = firstDraft === undefined ? undefined : gdsOf(firstDraft);
+    if (
+      firstGds !== undefined &&
+      drafts.some(
+        (draft) =>
+          JSON.stringify(gdsOf(draft)?.flights) !== JSON.stringify(firstGds.flights) ||
+          JSON.stringify(gdsOf(draft)?.fare) !== JSON.stringify(firstGds.fare),
+      )
+    ) {
+      return { ...sum('gds'), flights: firstGds.flights };
+    }
     const total = drafts.reduce(
       (all, draft) => toCents(all + ('price' in draft ? draft.price : 0)),
       0,
@@ -238,14 +253,24 @@ export class OfferFinalPrice {
     ) {
       return kept.value;
     }
-    const asking = this.#asking.get(key);
-    if (asking !== undefined) return asking;
+    // A new price at the lead that fails or is late gives the price the customer was told, while it
+    // is kept (review of part 60).
+    const fallback =
+      ask.fresh && kept !== undefined && kept.until > Date.now() && 'price' in kept.value
+        ? kept.value
+        : undefined;
+    const settle = (got: RoomDraft): RoomDraft =>
+      fallback !== undefined && 'reason' in got && got.reason === 'failed' ? fallback : got;
+    // Questions with and without the flights do not share an answer; the key of keeping is the same.
+    const askingKey = JSON.stringify([key, ask.flights]);
+    const asking = this.#asking.get(askingKey);
+    if (asking !== undefined) return settle(await asking);
     const draft = this.#askDraft(room, currencyId, key, ask);
-    this.#asking.set(key, draft);
+    this.#asking.set(askingKey, draft);
     try {
-      return await draft;
+      return settle(await draft);
     } finally {
-      this.#asking.delete(key);
+      this.#asking.delete(askingKey);
     }
   }
 
@@ -257,25 +282,31 @@ export class OfferFinalPrice {
   ): Promise<RoomDraft> {
     const { flights } = ask;
     const late = new AbortController();
-    const timer = setTimeout(
-      () => {
-        late.abort(new Error('the draft was not priced in time'));
-      },
-      ask.gdsPrice ? BOOKING_GDS_WAIT_MS : flights ? BOOKING_FLIGHTS_WAIT_MS : BOOKING_CALC_WAIT_MS,
-    );
+    const giveUp = () => {
+      late.abort(new Error('the draft was not priced in time'));
+    };
+    const started = Date.now();
+    const usual = flights ? BOOKING_FLIGHTS_WAIT_MS : BOOKING_CALC_WAIT_MS;
+    let timer = setTimeout(giveUp, usual);
+    // A tour on a scheduled flight priced with its flights waits longer; a charter keeps its time
+    // (review of part 60): the adapter tells which it is once it knows.
+    const scheduled = () => {
+      if (!ask.gdsPrice) return;
+      clearTimeout(timer);
+      timer = setTimeout(giveUp, Math.max(0, started + BOOKING_GDS_WAIT_MS - Date.now()));
+    };
     try {
       const supplier = await this.suppliers.findById(room.supplierId);
       const adapter = supplier?.enabled === true ? this.suppliers.adapterFor(supplier) : undefined;
       if (adapter?.calcOffer === undefined || !adapter.capabilities.has('bookingCalc')) {
         return { reason: 'off' };
       }
-      const started = Date.now();
       const said = await adapter.calcOffer(
         {
           externalId: room.externalOfferId,
           currencyId,
           ...(flights ? { flights: true } : {}),
-          ...(ask.gdsPrice ? { gdsPrice: true } : {}),
+          ...(ask.gdsPrice ? { gdsPrice: true, onScheduledFlight: scheduled } : {}),
         },
         { signal: late.signal },
       );
@@ -308,6 +339,7 @@ export class OfferFinalPrice {
       }
       return this.#keep(key, { price: said.price });
     } catch (error) {
+      if (ask.gdsPrice) this.#countGds(room.supplierId, 'failed', started);
       this.logger.warn(
         {
           offerId: room.id,
@@ -327,9 +359,9 @@ export class OfferFinalPrice {
 
   /**
    * One line of the log a price of a scheduled flight asked (stage 10, part 60): the supplier, the
-   * outcome, its time and how many were asked this day (UTC) — nothing of the customer or the tour.
+   * outcome (a failure too), its time and how many were asked this day (UTC) — nothing of the customer or the tour.
    */
-  #countGds(supplierId: string, outcome: 'priced' | 'no_price', started: number): void {
+  #countGds(supplierId: string, outcome: 'priced' | 'no_price' | 'failed', started: number): void {
     const day = new Date().toISOString().slice(0, 10);
     this.#gdsDay = { day, count: this.#gdsDay.day === day ? this.#gdsDay.count + 1 : 1 };
     this.logger.info?.(

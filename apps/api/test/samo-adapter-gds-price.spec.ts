@@ -264,4 +264,15 @@ describe('the words of the fare of a scheduled flight priced (stage 10, part 60)
       ),
     ).toMatchObject({ baggage: null, baggageKg: null });
   });
+
+  it('reads no kilograms off the tail of a longer number, and never the time limit written with a hyphen (review of part 60)', () => {
+    expect(readFreightMessage('Багаж: 123kg')).toMatchObject({ baggageKg: null });
+    expect(readFreightMessage('Багаж: 23kg')).toMatchObject({ baggageKg: 23 });
+    expect(readFreightMessage('Возврат: Тайм-лимит 07.12.2026 23:59\nТариф: Lite')).toEqual({
+      baggage: null,
+      baggageKg: null,
+      tariff: 'Lite',
+      refund: null,
+    });
+  });
 });

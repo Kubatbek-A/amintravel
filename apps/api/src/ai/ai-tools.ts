@@ -4201,7 +4201,7 @@ export class AiTools {
             // apart, the New Year dinner (stage 10, part 41) — over the price of the tour above;
             // the draft of the supplier over it, when it priced another one.
             ...chargesForAi(offer, charges),
-            ...finalForAi(offer, final),
+            ...finalForAi(offer, final, { flightsNamed: drafted.note !== null }),
             flight: text(raw.flight, FLIGHT_FOR_AI),
             // By its flights, as the list (stage 10, part 34c: listAirlines); a scheduled flight
             // whose tour names one — its tour's.

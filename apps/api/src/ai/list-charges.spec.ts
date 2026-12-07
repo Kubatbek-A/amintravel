@@ -245,7 +245,7 @@ describe('the price of a regular flight priced with its flights (stage 10, part 
       price: '1 405 USD',
       final_price: 'supplier_draft',
       flight_fare: { baggage: '20 кг', tariff: 'Lite', refund: null },
-      other_flights: 'есть другие рейсы или тарифы, цена от 1 510 USD до 1 510 USD',
+      other_flights: 'есть другие рейсы или тарифы, цена 1 510 USD',
       price_changed_by_supplier: {
         list_price: '1 445 USD',
         reason: 'цена с выбранными рейсами по расчёту туроператора',
@@ -255,7 +255,7 @@ describe('the price of a regular flight priced with its flights (stage 10, part 
     expect(finalForAi(offer, { ...final, listTotal: 1_405.18 })).toEqual({
       final_price: 'supplier_draft',
       flight_fare: { baggage: '20 кг', tariff: 'Lite', refund: null },
-      other_flights: 'есть другие рейсы или тарифы, цена от 1 510 USD до 1 510 USD',
+      other_flights: 'есть другие рейсы или тарифы, цена 1 510 USD',
     });
     // Not priced with them: the search, nothing of a fare.
     expect(
@@ -267,6 +267,24 @@ describe('the price of a regular flight priced with its flights (stage 10, part 
         listTotal: 1_445.4,
       }),
     ).toEqual({ final_price: 'search_and_extras' });
+  });
+
+  it('tells the other flights by one price when from and to are equal, and no fare when the flights were not named (review of part 60)', () => {
+    expect(finalForAi(offer, final)).toMatchObject({
+      other_flights: 'есть другие рейсы или тарифы, цена 1 510 USD',
+    });
+    expect(
+      finalForAi(offer, {
+        ...final,
+        gds: { ...final.gds, others: { from: 1_509.54, to: 1_700 } },
+      }),
+    ).toMatchObject({
+      other_flights: 'есть другие рейсы или тарифы, цена от 1 510 USD до 1 700 USD',
+    });
+    const quiet = finalForAi(offer, final, { flightsNamed: false });
+    expect(quiet).not.toHaveProperty('flight_fare');
+    expect(quiet).not.toHaveProperty('other_flights');
+    expect(quiet).toMatchObject({ price: '1 405 USD' });
   });
 
   it('gives the manager the price, the list total and the flights there and back it was priced with', () => {

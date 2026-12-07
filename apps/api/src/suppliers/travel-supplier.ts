@@ -593,7 +593,14 @@ export interface TravelSupplier {
    * SupplierError (a call the caller cancelled rejects with its reason).
    */
   calcOffer?(
-    query: { externalId: string; currencyId: string; flights?: boolean; gdsPrice?: boolean },
+    query: {
+      externalId: string;
+      currencyId: string;
+      flights?: boolean;
+      gdsPrice?: boolean;
+      /** Called once the draft is known to be of a scheduled flight (stage 10, part 60). */
+      onScheduledFlight?: () => void;
+    },
     options?: SupplierCallOptions,
   ): Promise<SupplierBookingCalc>;
 }
