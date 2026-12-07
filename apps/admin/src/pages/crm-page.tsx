@@ -191,7 +191,9 @@ export function CrmPage() {
       ? address.kind === undefined
         ? queue?.total
         : queue?.counts[address.kind]
-      : tabCounts?.[address.tab];
+      : counts.data !== undefined && address.stages.length > 0
+        ? address.stages.reduce((sum, stage) => sum + counts.data.stages[stage], 0)
+        : tabCounts?.[address.tab];
 
   return (
     <Page

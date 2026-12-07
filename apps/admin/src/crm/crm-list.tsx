@@ -13,14 +13,14 @@ import {
 import { IconBell } from '@tabler/icons-react';
 import { Link } from 'react-router';
 import { customerTitle } from '../conversations/conversation-text.js';
-import { amountText, NOTHING, STAGE_COLOR, tripDates } from '../deals/deal-text.js';
+import { amountText, idleDays, NOTHING, STAGE_COLOR, tripDates } from '../deals/deal-text.js';
 import { DealQuickActions } from '../deals/deal-quick-actions.js';
 import { DealsBoard } from '../deals/deals-board.js';
 import { useDealsTranslation } from '../deals/deals-i18n.js';
 import { formatDateTime } from '../format.js';
 import { reasonText } from '../today/today-text.js';
 import { type Column, DataTable } from '../ui/data-table.js';
-import type { CrmAddress } from './crm-address.js';
+import { type CrmAddress, crmSearchOf } from './crm-address.js';
 
 /*
  * The list of the CRM page (stage 10, part 62; task 11, items 2 and 4): one row — one customer with
@@ -63,7 +63,15 @@ export function TodoText({ row, now }: { row: CrmRow; now: number }) {
 }
 
 /** The name opens the card; the number, the Instagram name under it. */
-function CustomerCell({ row, onSelect }: { row: CrmRow; onSelect: (id: string) => void }) {
+function CustomerCell({
+  row,
+  address,
+  onSelect,
+}: {
+  row: CrmRow;
+  address: CrmAddress;
+  onSelect: (id: string) => void;
+}) {
   const { t, common } = useDealsTranslation();
   const title = customerTitle(row.customer, common);
   const { phone } = row.customer;
@@ -71,7 +79,7 @@ function CustomerCell({ row, onSelect }: { row: CrmRow; onSelect: (id: string) =
     <>
       <Anchor
         component={Link}
-        to={{ search: `?customer=${row.customer.id}` }}
+        to={{ search: crmSearchOf(address, { customer: row.customer.id }).toString() }}
         fw={600}
         size="sm"
         style={{ overflowWrap: 'anywhere' }}
@@ -221,7 +229,7 @@ export function CrmTable({
       key: 'customer',
       header: t('crm.columns.customer'),
       width: 180,
-      cell: (row) => <CustomerCell row={row} onSelect={onSelect} />,
+      cell: (row) => <CustomerCell row={row} address={address} onSelect={onSelect} />,
     },
     {
       key: 'stage',
@@ -291,6 +299,31 @@ export function CrmTable({
               </Badge>
             ))}
           </Group>
+        ),
+    },
+    {
+      key: 'idle',
+      header: t('columns.idle'),
+      from: 1400,
+      align: 'right',
+      cell: (row) => (
+        <Text size="sm">{row.deal === null ? NOTHING : idleDays(row.deal.movedAt, now)}</Text>
+      ),
+    },
+    {
+      key: 'lastAction',
+      header: t('columns.lastAction'),
+      from: 1400,
+      cell: (row) =>
+        row.deal?.lastAction == null ? (
+          NOTHING
+        ) : (
+          <Text size="xs">
+            {t('lastAction', {
+              who: row.deal.lastAction.manager?.name ?? t(`actors.${row.deal.lastAction.actor}`),
+              date: formatDateTime(row.deal.lastAction.at),
+            })}
+          </Text>
         ),
     },
     {

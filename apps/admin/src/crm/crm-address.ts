@@ -56,10 +56,10 @@ function put(params: URLSearchParams, name: string, value: string | number | und
   if (value !== undefined && value !== '') params.set(name, String(value));
 }
 
-/** The filters as the API reads them, and as the address writes them. */
-function filterParams(address: CrmAddress): URLSearchParams {
+/** The filters as the API reads them, and as the address writes them; the stages apart. */
+function filterParams(address: CrmAddress, withStages = true): URLSearchParams {
   const params = new URLSearchParams();
-  for (const stage of address.stages) params.append('stages', stage);
+  if (withStages) for (const stage of address.stages) params.append('stages', stage);
   if (address.assignee !== ASSIGNEE_ALL) params.set('assignee', address.assignee);
   put(params, 'channel', address.channel);
   put(params, 'destination', address.destination);
@@ -104,9 +104,9 @@ export function crmSearchOf(address: CrmAddress, card?: Partial<CardState>): URL
   return params;
 }
 
-/** The query of `GET /crm/counts`. */
+/** The query of `GET /crm/counts`: the counters do not depend on the stage. */
 export function countsParams(address: CrmAddress): URLSearchParams {
-  const params = filterParams(address);
+  const params = filterParams(address, false);
   params.set('tab', address.tab);
   params.set('scope', address.scope);
   return params;
@@ -115,6 +115,7 @@ export function countsParams(address: CrmAddress): URLSearchParams {
 /** The query of `GET /crm/rows` (the cursor is added page by page). */
 export function rowsParams(address: CrmAddress, limit: number): URLSearchParams {
   const params = countsParams(address);
+  for (const stage of address.stages) params.append('stages', stage);
   params.set('sort', address.sort);
   if (address.tab === 'action') {
     put(params, 'kind', address.kind);
