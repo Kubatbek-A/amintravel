@@ -1162,6 +1162,7 @@ describe('the «Поиск туров» section', () => {
       source: null,
       tags: [],
       lastContactAt: AT,
+      assignedManager: null,
       openDeal: null,
       archivedAt: null,
       createdAt: AT,

@@ -10,6 +10,12 @@ export function managersErrorMessage(error: unknown, t: TFunction): string {
   }
   if (isApiRequestError(error, ManagersErrorCode.notFound)) return t('managers.errors.notFound');
   if (isApiRequestError(error, ManagersErrorCode.ownAccess)) return t('managers.errors.ownAccess');
+  if (isApiRequestError(error, ManagersErrorCode.holdsCustomers)) {
+    return t('managers.errors.holdsCustomers');
+  }
+  if (isApiRequestError(error, ManagersErrorCode.customersToUnknown)) {
+    return t('managers.errors.customersToUnknown');
+  }
   if (isApiRequestError(error, ManagersErrorCode.ownPassword)) {
     return t('managers.errors.ownPassword');
   }

@@ -3,6 +3,8 @@ import {
   CrmTagsQuerySchema,
   CrmTagsResponseSchema,
   CustomerCardSchema,
+  CustomerHolderChangeSchema,
+  CUSTOMER_CHANGE_FIELDS,
   CustomerUpdateSchema,
 } from './customers-crm.js';
 import { CUSTOMER_TAG_MAX, CUSTOMER_TAGS_MAX } from './deals.js';
@@ -31,6 +33,7 @@ const CARD = {
   source: 'ad',
   sourceNote: 'Реклама в Instagram',
   aiOff: false,
+  assignedManager: null,
   tags: ['vip'],
   notes: [
     { id: ID, dealId: null, manager: { id: ID, name: 'Анна' }, text: 'Заметка', createdAt: AT },
@@ -134,5 +137,20 @@ describe('the suggestions of tags', () => {
     expect(CrmTagsQuerySchema.parse({})).toEqual({});
     expect(CrmTagsQuerySchema.safeParse({ prefix: 'a'.repeat(41) }).success).toBe(false);
     expect(CrmTagsResponseSchema.parse({ tags: ['vip'] })).toEqual({ tags: ['vip'] });
+  });
+});
+
+describe('the holder of a customer (stage 10, part 57)', () => {
+  it('takes a holder or nobody, with the holder seen; refuses anything else', () => {
+    expect(
+      CustomerHolderChangeSchema.parse({ managerId: ID.toUpperCase(), expected: null }),
+    ).toEqual({ managerId: ID, expected: null });
+    expect(CustomerHolderChangeSchema.safeParse({ managerId: null }).success).toBe(true);
+    expect(CustomerHolderChangeSchema.safeParse({}).success).toBe(false);
+    expect(CustomerHolderChangeSchema.safeParse({ managerId: ID, other: 1 }).success).toBe(false);
+  });
+
+  it('records a change of the holder in the history', () => {
+    expect(CUSTOMER_CHANGE_FIELDS).toContain('manager');
   });
 });

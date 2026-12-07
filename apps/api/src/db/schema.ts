@@ -1007,6 +1007,7 @@ export const CUSTOMER_CHANGE_FIELDS = [
   'note',
   'archived',
   'aiOff',
+  'manager',
 ] as const;
 export type CustomerChangeField = (typeof CUSTOMER_CHANGE_FIELDS)[number];
 
@@ -1086,10 +1087,19 @@ export const customers = pgTable(
      * Their messages and deals go on as before.
      */
     archivedAt: timestamp('archived_at', { withTimezone: true }),
+    /**
+     * The holder of the customer — «Ответственный» (stage 10, part 57; task 10): a manager or an
+     * administrator, one for every conversation, lead and deal of the customer, which show it and
+     * keep none of their own. Empty — nobody took the customer yet (no queue, no automatic choice:
+     * the owner's decision of 2026-12-07). Set by «Взять себе», a reply from the panel, a deal or a
+     * lead by hand, a change anywhere; each change is in the history (`customer_changes`, `manager`).
+     */
+    managerId: uuid('manager_id').references(() => managers.id, { onDelete: 'set null' }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
+    index('customers_manager_id_idx').on(t.managerId),
     // Two customers with one number are merged by a manager (spec, section 4): not unique.
     index('customers_phone_idx')
       .on(t.phone)
@@ -1215,7 +1225,11 @@ export const conversations = pgTable(
     status: text('status', { enum: CONVERSATION_STATUSES }).notNull().default('open'),
     /** The contact existed in WhatsApp before the number was connected (spec, section 8). */
     preexisting: boolean('preexisting').notNull().default(false),
-    assignedManagerId: uuid('assigned_manager_id').references(() => managers.id, {
+    /**
+     * Not read and not written since stage 10, part 57 (task 10: the holder is the customer's,
+     * `customers.manager_id`): kept as history until a later migration drops it.
+     */
+    formerManagerId: uuid('assigned_manager_id').references(() => managers.id, {
       onDelete: 'set null',
     }),
     /** The time of the latest message either way, as the channel gave it. */
@@ -1266,7 +1280,7 @@ export const conversations = pgTable(
     // wait for a manager (few at any time).
     index('conversations_last_message_at_idx').on(t.lastMessageAt, t.id),
     index('conversations_status_last_message_at_idx').on(t.status, t.lastMessageAt, t.id),
-    index('conversations_assigned_manager_id_idx').on(t.assignedManagerId, t.lastMessageAt, t.id),
+    index('conversations_assigned_manager_id_idx').on(t.formerManagerId, t.lastMessageAt, t.id),
     index('conversations_attention_idx')
       .on(t.lastMessageAt, t.id)
       .where(sql`${t.attention} is not null`),
@@ -2489,7 +2503,8 @@ export const leads = pgTable(
     supplierBookingRef: text('supplier_booking_ref'),
     /** Our commission on the lead, in `currency`; empty until known. */
     commissionAmount: numeric('commission_amount', { precision: 12, scale: 2, mode: 'number' }),
-    assignedManagerId: uuid('assigned_manager_id').references(() => managers.id, {
+    /** Not read and not written since stage 10, part 57: as `conversations.assigned_manager_id`. */
+    formerManagerId: uuid('assigned_manager_id').references(() => managers.id, {
       onDelete: 'set null',
     }),
     note: text('note'),
@@ -2654,7 +2669,8 @@ export const deals = pgTable(
     stageChangedAt: timestamp('stage_changed_at', { withTimezone: true }).notNull().defaultNow(),
     /** Facts older than this do not move the stage. */
     factsSince: timestamp('facts_since', { withTimezone: true }).notNull(),
-    assignedManagerId: uuid('assigned_manager_id').references(() => managers.id, {
+    /** Not read and not written since stage 10, part 57: as `conversations.assigned_manager_id`. */
+    formerManagerId: uuid('assigned_manager_id').references(() => managers.id, {
       onDelete: 'set null',
     }),
     destination: text('destination'),
@@ -2695,7 +2711,7 @@ export const deals = pgTable(
       .on(t.stage, t.stageChangedAt, t.id)
       .where(sql`${t.stage} not in ('returned', 'lost')`),
     index('deals_open_assigned_idx')
-      .on(t.assignedManagerId, t.stageChangedAt, t.id)
+      .on(t.formerManagerId, t.stageChangedAt, t.id)
       .where(sql`${t.stage} not in ('returned', 'lost')`),
     index('deals_closed_idx')
       .on(t.closedAt, t.id)

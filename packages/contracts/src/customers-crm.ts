@@ -176,7 +176,7 @@ export const CUSTOMER_OPEN_DEAL_FILTERS = ['yes', 'no'] as const;
 /**
  * Query of `GET /api/customers`: the latest contact first, page by page. `q` — a part of a name, of
  * the Instagram username or of a tag; only digits (as a number is written) — of a number. `manager`
- * — the manager of the customer's open deal.
+ * — the holder of the customer (stage 10, part 57); `none` — the customers nobody holds.
  */
 export const CustomersQuerySchema = z.object({
   // A search of spaces alone is no search: the whole list, not a refusal.
@@ -186,10 +186,7 @@ export const CustomersQuerySchema = z.object({
   ),
   source: z.enum(CUSTOMER_SOURCES).optional(),
   tag: CustomerTagSchema.optional(),
-  manager: z
-    .uuid()
-    .transform((id) => id.toLowerCase())
-    .optional(),
+  manager: z.union([z.literal('none'), z.uuid().transform((id) => id.toLowerCase())]).optional(),
   openDeal: z.enum(CUSTOMER_OPEN_DEAL_FILTERS).optional(),
   /** `yes` — the archive only; otherwise the archived customers are left out. */
   archived: z.enum(['yes']).optional(),
@@ -197,7 +194,7 @@ export const CustomersQuerySchema = z.object({
 });
 export type CustomersQuery = z.infer<typeof CustomersQuerySchema>;
 
-/** The open deal of a customer in the list, shortly. */
+/** The open deal of a customer in the list, shortly; `assignedManager` — the customer's holder. */
 export const CustomerOpenDealSchema = z.object({
   id: z.uuid(),
   stage: z.enum(DEAL_ALL_STAGES),
@@ -212,6 +209,8 @@ export const CustomerListItemSchema = z.object({
   tags: z.array(z.string()),
   /** The customer's latest message in any channel; when there is none, when they were added. */
   lastContactAt: Iso,
+  /** The holder of the customer (stage 10, part 57); null — nobody. */
+  assignedManager: ManagerRefSchema.nullable(),
   openDeal: CustomerOpenDealSchema.nullable(),
   /** In the archive since then; null — not archived. */
   archivedAt: Iso.nullable(),
@@ -319,6 +318,7 @@ export const CUSTOMER_CHANGE_FIELDS = [
   'note',
   'archived',
   'aiOff',
+  'manager',
 ] as const;
 export type CustomerChangeField = (typeof CUSTOMER_CHANGE_FIELDS)[number];
 
@@ -376,6 +376,8 @@ export const CustomerCardSchema = z.object({
    * managers'.
    */
   aiOff: z.boolean(),
+  /** The holder of the customer (stage 10, part 57): one for all their conversations, leads, deals. */
+  assignedManager: ManagerRefSchema.nullable(),
   tags: z.array(z.string()),
   /** The latest DEAL_NOTES_MAX notes, newest first. */
   notes: z.array(DealNoteViewSchema),
@@ -386,9 +388,80 @@ export const CustomerCardSchema = z.object({
 });
 export type CustomerCard = z.infer<typeof CustomerCardSchema>;
 
+/*
+ * The holder of a customer — «Ответственный» (stage 10, part 57; task 10): one for every
+ * conversation, lead and deal of the customer. Nobody is chosen automatically: a manager or an
+ * administrator takes the customer («Взять себе») or changes the holder anywhere.
+ */
+
+/**
+ * Body of `PUT /api/customers/:id/manager`: the new holder (null — nobody). `expected` — the holder
+ * the manager saw (null — nobody): given, the change is made only while the customer still has
+ * that one — two pressing «Взять себе» at once, the first takes the customer, the second is told
+ * who (`held`).
+ */
+export const CustomerHolderChangeSchema = z.strictObject({
+  managerId: z
+    .uuid()
+    .transform((id) => id.toLowerCase())
+    .nullable(),
+  expected: z
+    .uuid()
+    .transform((id) => id.toLowerCase())
+    .nullable()
+    .optional(),
+});
+export type CustomerHolderChange = z.infer<typeof CustomerHolderChangeSchema>;
+export type CustomerHolderChangeInput = z.input<typeof CustomerHolderChangeSchema>;
+
+/** `changed`; `unchanged` — it was so; `held` — another holder than the one expected, kept. */
+export const CUSTOMER_HOLDER_OUTCOMES = ['changed', 'unchanged', 'held'] as const;
+export type CustomerHolderOutcome = (typeof CUSTOMER_HOLDER_OUTCOMES)[number];
+
+/** Response of `PUT /api/customers/:id/manager`: what it did and the holder now. */
+export const CustomerHolderResponseSchema = z.object({
+  outcome: z.enum(CUSTOMER_HOLDER_OUTCOMES),
+  holder: ManagerRefSchema.nullable(),
+});
+export type CustomerHolderResponse = z.infer<typeof CustomerHolderResponseSchema>;
+
+/** Why a customer nobody holds waits for a manager: a lead in work, a conversation of a manager. */
+export const UNHELD_REASONS = ['lead', 'handoff'] as const;
+export type UnheldReason = (typeof UNHELD_REASONS)[number];
+
+/** How long a customer with a lead may wait for a holder, in the hours of work (task 5: 15 minutes). */
+export const UNHELD_LEAD_MINUTES = 15;
+/** The longest list «Без ответственного». */
+export const UNHELD_MAX = 200;
+
+/** A customer nobody holds who waits for a manager. */
+export const UnheldCustomerSchema = z.object({
+  customer: DealCustomerSchema,
+  reason: z.enum(UNHELD_REASONS),
+  /** Since when: the oldest lead in work, else the oldest conversation handed to a manager. */
+  since: Iso,
+  /** The conversation to open; null — the customer has none. */
+  conversationId: z.uuid().nullable(),
+  /** The open deal; null — none. */
+  dealId: z.uuid().nullable(),
+  /** A lead waits longer than UNHELD_LEAD_MINUTES of the hours of work. */
+  overdue: z.boolean(),
+});
+export type UnheldCustomer = z.infer<typeof UnheldCustomerSchema>;
+
+/** Response of `GET /api/customers/unheld`: the oldest first, at most UNHELD_MAX; the counts of all. */
+export const UnheldCustomersResponseSchema = z.object({
+  customers: z.array(UnheldCustomerSchema),
+  count: z.int().min(0),
+  overdue: z.int().min(0),
+});
+export type UnheldCustomersResponse = z.infer<typeof UnheldCustomersResponseSchema>;
+
 export const CustomerErrorCode = {
   /** 404: no such customer. */
   notFound: 'CUSTOMER_NOT_FOUND',
   /** 409: another customer has this number or Instagram username (stage 10, part 46). */
   contactTaken: 'CUSTOMER_CONTACT_TAKEN',
+  /** 422: the holder named is not an active manager (stage 10, part 57). */
+  managerUnknown: 'CUSTOMER_MANAGER_UNKNOWN',
 } as const;

@@ -66,7 +66,11 @@ export class CustomersList {
           query.tag === undefined
             ? undefined
             : sql`exists (select 1 from customer_tags t where t.customer_id = ${customers.id} and t.tag = ${query.tag})`,
-          query.manager === undefined ? undefined : eq(deals.assignedManagerId, query.manager),
+          query.manager === undefined
+            ? undefined
+            : query.manager === 'none'
+              ? isNull(customers.managerId)
+              : eq(customers.managerId, query.manager),
           query.openDeal === 'yes' ? sql`${deals.id} is not null` : undefined,
           query.openDeal === 'no' ? sql`${deals.id} is null` : undefined,
           query.before === undefined
@@ -126,7 +130,7 @@ function rowsOf(db: Db, where: SQL | undefined, limit: number) {
     })
     .from(customers)
     .leftJoin(deals, and(eq(deals.customerId, customers.id), DEAL_IS_OPEN))
-    .leftJoin(managers, eq(managers.id, deals.assignedManagerId))
+    .leftJoin(managers, eq(managers.id, customers.managerId))
     .where(where)
     .orderBy(desc(LAST_CONTACT), desc(customers.id))
     .limit(limit);
@@ -151,6 +155,10 @@ function itemOf(row: Row): CustomerListItem {
     source: row.source,
     tags: row.tags,
     lastContactAt: new Date(row.lastContactMs).toISOString(),
+    assignedManager:
+      row.managerId === null || row.managerName === null
+        ? null
+        : { id: row.managerId, name: row.managerName },
     openDeal:
       row.dealId === null || row.dealStage === null
         ? null

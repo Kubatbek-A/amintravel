@@ -4,6 +4,7 @@ import {
   type LeadCreate,
   LEADS_PAGE_SIZE,
   type LeadDetails,
+  type LeadHolderFilter,
   type LeadEventView,
   type LeadStatus,
   type LeadSummary,
@@ -11,9 +12,15 @@ import {
   type LeadUpdate,
 } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, getTableColumns, ilike, or, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, ilike, isNull, or, type SQL, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { withoutCustomerData } from '../conversations/data-error.js';
+import {
+  claimCustomer,
+  holderOf,
+  isActiveHolder,
+  setHolder,
+} from '../customers/customer-holder.js';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
 import {
@@ -107,26 +114,6 @@ function tripValuesOf(
   return values;
 }
 
-/** Whether a manager may hold a lead: there and active. */
-async function isActiveManager(tx: Tx, managerId: string): Promise<boolean> {
-  const [manager] = await tx
-    .select({ id: managers.id })
-    .from(managers)
-    .where(and(eq(managers.id, managerId), eq(managers.active, true)))
-    .for('key share');
-  return manager !== undefined;
-}
-
-/** The name of a manager for the history of a lead; null — nobody. */
-async function managerName(tx: Tx, managerId: string | null): Promise<string | null> {
-  if (managerId === null) return null;
-  const [manager] = await tx
-    .select({ name: managers.name })
-    .from(managers)
-    .where(eq(managers.id, managerId));
-  return manager?.name ?? null;
-}
-
 /** How many times a change starts over when the job linked the lead to a deal meanwhile. */
 const LEAD_UPDATE_TRIES = 3;
 
@@ -160,13 +147,14 @@ const SUMMARY = {
   cursorMicros: microsOf(leads.createdAt),
 };
 
-/** Leads with their offer and the manager who holds them, newest first. */
+/** Leads with their offer and the holder of their customer (stage 10, part 57), newest first. */
 function summariesOf(db: Db, where: SQL | undefined, limit: number) {
   return db
     .select(SUMMARY)
     .from(leads)
     .leftJoin(offers, eq(offers.id, leads.offerId))
-    .leftJoin(managers, eq(managers.id, leads.assignedManagerId))
+    .innerJoin(customers, eq(customers.id, leads.customerId))
+    .leftJoin(managers, eq(managers.id, customers.managerId))
     .where(where)
     .orderBy(desc(leads.createdAt), desc(leads.id))
     .limit(limit);
@@ -228,13 +216,23 @@ export class LeadsStore {
    * A page of the queue: all leads, or those of one status; `q` — those whose customer's name or
    * hotel holds it (stage 9, part 2).
    */
-  async list(status?: LeadStatus, before?: string, q?: string): Promise<LeadsResponse> {
+  async list(
+    status?: LeadStatus,
+    before?: string,
+    q?: string,
+    holder?: LeadHolderFilter,
+    managerId?: string,
+  ): Promise<LeadsResponse> {
     const pattern = q === undefined ? undefined : `%${q.replace(/[\\%_]/g, '\\$&')}%`;
     const rows = await withoutCustomerData('read the leads', () =>
       summariesOf(
         this.db,
         and(
           status === undefined ? undefined : eq(leads.status, status),
+          holder === 'none' ? isNull(customers.managerId) : undefined,
+          holder === 'mine' && managerId !== undefined
+            ? eq(customers.managerId, managerId)
+            : undefined,
           pattern === undefined
             ? undefined
             : or(ilike(leads.customerName, pattern), sql`${LEAD_HOTEL} ilike ${pattern}`),
@@ -350,7 +348,7 @@ export class LeadsStore {
         supplierBookingRef: leads.supplierBookingRef,
         commissionAmount: leads.commissionAmount,
         note: leads.note,
-        assignedManagerId: leads.assignedManagerId,
+        customerId: leads.customerId,
         dealId: leads.dealId,
         offerId: leads.offerId,
         hotelName: leads.hotelName,
@@ -399,24 +397,15 @@ export class LeadsStore {
     // What a manager writes over the offer (stage 10, part 46).
     const trip = tripValuesOf(lead, change);
     Object.assign(values, trip);
-    let holderNames: { before: string | null; after: string | null } | undefined;
     if (
       change.assignedManagerId !== undefined &&
-      change.assignedManagerId !== lead.assignedManagerId
+      change.assignedManagerId !== null &&
+      !(await isActiveHolder(tx, change.assignedManagerId))
     ) {
-      if (
-        change.assignedManagerId !== null &&
-        !(await isActiveManager(tx, change.assignedManagerId))
-      ) {
-        return 'manager_unknown';
-      }
-      values.assignedManagerId = change.assignedManagerId;
-      holderNames = {
-        before: await managerName(tx, lead.assignedManagerId),
-        after: await managerName(tx, change.assignedManagerId),
-      };
+      return 'manager_unknown';
     }
-    if (Object.keys(values).length === 0 && change.comment === undefined) return 'unchanged';
+    const onlyHolder = Object.keys(values).length === 0 && change.comment === undefined;
+    if (onlyHolder && change.assignedManagerId === undefined) return 'unchanged';
 
     // The deal's side is decided before anything is written: a refusal leaves no trace.
     let effect: { plan: LeadStatusPlan; rows: Awaited<ReturnType<typeof leadsOfDeal>> } | undefined;
@@ -430,11 +419,20 @@ export class LeadsStore {
       effect = { plan, rows };
     }
 
-    // The lead becomes the manager's if nobody held it, unless the change names its holder.
-    if (lead.assignedManagerId === null && change.assignedManagerId === undefined) {
-      values.assignedManagerId = managerId;
+    // The holder is the customer's (stage 10, part 57): a change here changes it everywhere, and
+    // the history of the customer has it. After the refusals: a refusal leaves no trace.
+    let holderNames: { before: string | null; after: string | null } | undefined;
+    if (change.assignedManagerId !== undefined) {
+      const was = await holderOf(tx, lead.customerId);
+      const holder = await setHolder(tx, lead.customerId, change.assignedManagerId, managerId);
+      if (holder.outcome === 'changed') {
+        holderNames = { before: was?.name ?? null, after: holder.holder?.name ?? null };
+      } else if (onlyHolder) {
+        return 'unchanged';
+      }
     }
-    // A comment alone on a lead somebody holds changes no column: only its history.
+
+    // A comment alone changes no column: only its history.
     if (Object.keys(values).length > 0) {
       await tx.update(leads).set(values).where(eq(leads.id, id));
     }
@@ -448,12 +446,10 @@ export class LeadsStore {
         comment: change.comment ?? null,
       });
     }
+    // The line «Менеджер» stays in the history of the lead too.
     const fields = fieldChangesText(
       { ...lead, assignedManager: holderNames?.before ?? null },
-      {
-        ...values,
-        ...(holderNames === undefined ? {} : { assignedManager: holderNames.after }),
-      },
+      { ...values, ...(holderNames === undefined ? {} : { assignedManager: holderNames.after }) },
     );
     if (fields !== null) {
       await tx.insert(leadEvents).values({
@@ -525,8 +521,14 @@ export class LeadsStore {
             .where(and(eq(deals.customerId, customerId), DEAL_IS_OPEN))
             .for('update');
         }
-        const holder = input.assignedManagerId === undefined ? managerId : input.assignedManagerId;
-        if (holder !== null && !(await isActiveManager(tx, holder))) return 'manager_unknown';
+        // The holder of the customer (stage 10, part 57): the one named becomes it; none named —
+        // the manager asking, if nobody held the customer; null — as it is.
+        if (input.assignedManagerId !== undefined && input.assignedManagerId !== null) {
+          const set = await setHolder(tx, customerId, input.assignedManagerId, managerId);
+          if (set.outcome === 'manager_unknown') return 'manager_unknown';
+        } else if (input.assignedManagerId === undefined) {
+          await claimCustomer(tx, customerId, managerId);
+        }
         const [customer] = await tx
           .select({
             manualName: customers.manualName,
@@ -561,7 +563,6 @@ export class LeadsStore {
               stageSource: 'manager',
               stageChangedAt: at,
               factsSince: at,
-              assignedManagerId: holder,
               touchedAt: at,
               createdAt: at,
             })
@@ -611,7 +612,6 @@ export class LeadsStore {
                 : `+${customer.phone}`)
             ).slice(0, 200),
             phone: customer?.phone ?? null,
-            assignedManagerId: holder,
             note: input.note ?? null,
             dealId: owner.id,
             hotelName: input.hotel ?? null,

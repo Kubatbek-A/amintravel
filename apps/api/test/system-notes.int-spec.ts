@@ -9,7 +9,7 @@ import { ConversationModes } from '../src/conversations/conversation-modes.js';
 import { ConversationsStore } from '../src/conversations/conversations-store.js';
 import { noteText } from '../src/conversations/system-notes.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
-import { conversations, leads, managers, messages, suppliers } from '../src/db/schema.js';
+import { conversations, customers, managers, messages } from '../src/db/schema.js';
 import { createBoss } from '../src/queue/pg-boss.js';
 import { QueueService } from '../src/queue/queue.module.js';
 import { SettingsService } from '../src/settings/settings.service.js';
@@ -27,7 +27,6 @@ describe('the notes of the system of a change of who answers', () => {
   let queue: QueueService;
   let modes: ConversationModes;
   let fixtures: LeadFixtures;
-  let kompasId: string;
   const managerIds: string[] = [];
 
   const allowListOf = (numbers: string[]) =>
@@ -83,7 +82,7 @@ describe('the notes of the system of a change of who answers', () => {
   const conversationOf = async (id: string) =>
     (await db.select().from(conversations).where(eq(conversations.id, id)))[0]!;
 
-  beforeAll(async () => {
+  beforeAll(() => {
     pool = createPool(
       loadConfig({ DATABASE_URL: inject('databaseUrl') }),
       'amin-test',
@@ -93,8 +92,6 @@ describe('the notes of the system of a change of who answers', () => {
     queue = new QueueService(createBoss({ pool, role: 'web' }));
     modes = new ConversationModes(pool);
     fixtures = new LeadFixtures(db, `test-notes-${runId}-`);
-    const [kompas] = await db.select().from(suppliers).where(eq(suppliers.code, 'kompas'));
-    kompasId = kompas!.id;
   });
 
   afterEach(async () => {
@@ -218,27 +215,21 @@ describe('the notes of the system of a change of who answers', () => {
     expect(await notesOf(outcome.conversationId)).toEqual([]);
   });
 
-  it('gives the leads nobody holds to the manager who takes the conversation, and leaves the rest', async () => {
+  it('gives the customer nobody holds to the manager who takes the conversation, and leaves a held one (stage 10, part 57)', async () => {
     const conversationId = await conversationWith(numberOf());
     const conversation = await conversationOf(conversationId);
-    const [first, second, third] = await fixtures.offers(kompasId, 3);
     const aiperi = await newManager('Айпери');
     const bakyt = await newManager('Бакыт');
-    const open = await fixtures.lead(conversation, first!);
-    const paid = await fixtures.lead(conversation, second!, { status: 'paid' });
-    const held = await fixtures.lead(conversation, third!, { assignedManagerId: bakyt });
+    const holderOf = async () =>
+      (await db.select().from(customers).where(eq(customers.id, conversation.customerId)))[0]!
+        .managerId;
 
     await modes.takeOver(conversationId, aiperi);
+    expect(await holderOf()).toBe(aiperi);
 
-    const rows = await db
-      .select({ id: leads.id, assigned: leads.assignedManagerId })
-      .from(leads)
-      .where(eq(leads.conversationId, conversationId));
-    expect(Object.fromEntries(rows.map((row) => [row.id, row.assigned]))).toEqual({
-      [open]: aiperi,
-      [paid]: null,
-      [held]: bakyt,
-    });
+    await modes.returnToAi(conversationId, aiperi);
+    await modes.takeOver(conversationId, bakyt);
+    expect(await holderOf()).toBe(aiperi);
   });
 
   it('writes what the AI says of a handoff for the manager to read', () => {

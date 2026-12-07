@@ -33,6 +33,7 @@ export const customerCard = (overrides: Partial<CustomerCard> = {}): CustomerCar
   source: null,
   sourceNote: null,
   aiOff: false,
+  assignedManager: null,
   tags: [],
   notes: [],
   conversations: [

@@ -12,6 +12,7 @@ const found = (overrides: Partial<CustomerListItem> = {}): CustomerListItem => (
   source: 'call',
   tags: [],
   lastContactAt: AT,
+  assignedManager: null,
   openDeal: null,
   archivedAt: null,
   createdAt: AT,

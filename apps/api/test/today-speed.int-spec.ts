@@ -85,10 +85,16 @@ describe('the speed of the queue «Сегодня»', () => {
            SELECT i, uuidv7() AS customer_id, uuidv7() AS conversation_id, uuidv7() AS deal_id
            FROM generate_series(1, 20000) i`,
       );
-      await client.query(`
-        INSERT INTO customers (id, name, phone)
-          SELECT customer_id, 'Клиент ' || i, '99655' || lpad(i::text, 7, '0') FROM seed
-      `);
+      // The holders of the customers (stage 10, part 57): as the deals and the conversations had.
+      await client.query(
+        `
+        INSERT INTO customers (id, name, phone, manager_id)
+          SELECT customer_id, 'Клиент ' || i, '99655' || lpad(i::text, 7, '0'),
+            CASE WHEN i <= 500 OR i % 7 = 0 THEN $1::uuid END
+          FROM seed
+      `,
+        [manager],
+      );
       await client.query(`
         INSERT INTO customer_identities (customer_id, channel, kind, external_id)
           SELECT customer_id, 'whatsapp', 'phone', '99655' || lpad(i::text, 7, '0') FROM seed

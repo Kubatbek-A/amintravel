@@ -164,9 +164,14 @@ describe('the card of a customer', () => {
           assignedManager: { id: world.manager.manager.id, name: world.manager.manager.name },
         }),
       ]);
+      expect(card.assignedManager).toEqual({
+        id: world.manager.manager.id,
+        name: world.manager.manager.name,
+      });
       expect(Object.keys(card).sort()).toEqual([
         'aiOff',
         'archivedAt',
+        'assignedManager',
         'birthday',
         'changes',
         'city',
@@ -546,10 +551,8 @@ describe('the card of a customer', () => {
         aiOff: true,
         conversations: [{ id: deal.conversation.id, mode: 'human' }],
       });
-      expect(await conversationRow(deal.conversation.id)).toMatchObject({
-        mode: 'human',
-        assignedManagerId: world.manager.manager.id,
-      });
+      expect(await conversationRow(deal.conversation.id)).toMatchObject({ mode: 'human' });
+      expect(await world.holderOf(deal.customerId)).toBe(world.manager.manager.id);
       const refused = await returnToAi(deal.conversation.id);
       expect(refused.statusCode).toBe(409);
       expect(world.codeOf(refused)).toBe(ConversationsErrorCode.aiOff);

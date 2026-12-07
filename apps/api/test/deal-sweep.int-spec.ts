@@ -715,28 +715,17 @@ describe('deal.sweep', () => {
       return rows[0]!.id;
     };
 
-    it('takes the manager of the conversation, with an event', async () => {
+    it('writes no holder: the customer keeps theirs, the deal shows it (stage 10, part 57)', async () => {
       const managerId = await manager();
-      const of = await conversation({ assignedManagerId: managerId });
+      const of = await conversation();
+      await db.update(customers).set({ managerId }).where(eq(customers.id, of.customerId));
       const open = await deal(of);
 
       await sweep.run({ at: NOW });
 
-      expect((await dealRow(open.id)).assignedManagerId).toBe(managerId);
-      expect(await historyOf(open.id)).toMatchObject([
-        { kind: 'assigned', actor: 'auto', managerId },
-      ]);
-    });
-
-    it('never replaces an assignee', async () => {
-      const managerId = await manager();
-      const other = await manager();
-      const of = await conversation({ assignedManagerId: managerId });
-      const open = await deal(of, { assignedManagerId: other });
-
-      await sweep.run({ at: NOW });
-
-      expect((await dealRow(open.id)).assignedManagerId).toBe(other);
+      const [customer] = await db.select().from(customers).where(eq(customers.id, of.customerId));
+      expect(customer!.managerId).toBe(managerId);
+      expect((await historyOf(open.id)).filter((event) => event.kind === 'assigned')).toEqual([]);
     });
 
     it('follows the customer to the conversation written to last, and its facts', async () => {

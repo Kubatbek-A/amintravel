@@ -3,8 +3,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { ContactPolicy } from '../conversations/contact-policy.js';
+import { claimCustomerOfConversation } from '../customers/customer-holder.js';
 import {
-  assignLeads,
   cancelQueuedAiReplies,
   modeBefore,
   modeChangedAtFor,
@@ -432,10 +432,10 @@ export class OutgoingMessages {
   }
 
   /**
-   * A manager answers: the conversation is theirs (assigned to them, unless another manager holds
-   * it: only «Взять себе» takes it from them), with its leads nobody holds, the AI's replies not
-   * sent yet are cancelled, and it no longer waits for a manager. Taking it from the AI writes a
-   * note of the system (stage 4, part 3).
+   * A manager answers: the conversation is a manager's, the AI's replies not sent yet are
+   * cancelled, and it no longer waits for a manager. Taking it from the AI writes a note of the
+   * system (stage 4, part 3). Stage 10, part 57: the customer becomes the manager's if nobody held
+   * them; another manager's customer stays theirs (only «Взять себе» changes the holder).
    */
   async #handToManager(tx: Tx, conversationId: string, managerId: string): Promise<void> {
     const [handed] = await tx
@@ -443,19 +443,16 @@ export class OutgoingMessages {
       .set({
         mode: 'human',
         status: 'open',
-        assignedManagerId: sql`coalesce(${conversations.assignedManagerId}, ${managerId}::uuid)`,
         modeChangedAt: modeChangedAtFor('human'),
         attention: null,
         attentionAt: null,
       })
       .where(eq(conversations.id, conversationId))
-      .returning({ before: modeBefore, assignedManagerId: conversations.assignedManagerId });
+      .returning({ before: modeBefore });
     if (handed?.before === 'ai') {
       await addModeNote(tx, conversationId, { reason: 'manager_reply', managerId });
     }
-    if (handed?.assignedManagerId != null) {
-      await assignLeads(tx, conversationId, handed.assignedManagerId);
-    }
+    await claimCustomerOfConversation(tx, conversationId, managerId);
     await cancelQueuedAiReplies(tx, conversationId);
   }
 }

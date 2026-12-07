@@ -113,11 +113,11 @@ function afterCursor(sort: SortOf, before: string): SQL {
 }
 
 function assigneeOf(assignee: string, managerId: string): SQL {
-  if (assignee === 'none') return isNull(deals.assignedManagerId);
+  if (assignee === 'none') return isNull(customers.managerId);
   if (assignee === 'mine_or_none') {
-    return sql`(${eq(deals.assignedManagerId, managerId)} or ${isNull(deals.assignedManagerId)})`;
+    return sql`(${eq(customers.managerId, managerId)} or ${isNull(customers.managerId)})`;
   }
-  return eq(deals.assignedManagerId, assignee === 'me' ? managerId : assignee);
+  return eq(customers.managerId, assignee === 'me' ? managerId : assignee);
 }
 
 /** The filter of a month: the window of dates meets it, one given date being a window of a day. */
@@ -199,7 +199,7 @@ function summariesOf(db: Db, where: SQL | undefined, sort: SortOf, limit: number
     .from(deals)
     .leftJoin(conversations, eq(conversations.id, deals.conversationId))
     .innerJoin(customers, eq(customers.id, deals.customerId))
-    .leftJoin(managers, eq(managers.id, deals.assignedManagerId))
+    .leftJoin(managers, eq(managers.id, customers.managerId))
     .where(where)
     .orderBy(...orderOf(sort))
     .limit(limit);

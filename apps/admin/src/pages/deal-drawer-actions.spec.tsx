@@ -1,16 +1,7 @@
 import type { DealCard } from '@amin/contracts';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import {
-  AT,
-  calls,
-  conversation,
-  customer,
-  message,
-  signedIn,
-  STAFF,
-  withConversation,
-} from '../test/conversations.js';
+import { AT, calls, customer, signedIn, STAFF } from '../test/conversations.js';
 import {
   BAKYT,
   DEAL,
@@ -327,71 +318,52 @@ describe('the card of a deal, changing it', () => {
     expect(await within(panel).findByText(/стадию меняет только/)).toBeInTheDocument();
   });
 
-  it('gives the deal to a manager of the list', async () => {
-    const { api, panel, user } = await opened();
+  // Stage 10, part 57: the holder is the customer's — one block «Ответственный» everywhere.
+  const HOLDER = `PUT /api/customers/${dealCard().customer.id}/manager`;
+  const withHolder = (api: FetchMock) =>
+    api.on('PUT', `/customers/${dealCard().customer.id}/manager`, {
+      status: 200,
+      body: { outcome: 'changed', holder: { id: BAKYT.id, name: BAKYT.name } },
+    });
+
+  it('gives the customer to a manager of the list, with the holder seen', async () => {
+    const { api, panel, user } = await opened(dealCard(), withHolder);
     const assignee = await within(panel).findByRole('combobox', { name: 'Ответственный' });
     await within(assignee).findByRole('option', { name: BAKYT.name });
 
     await user.selectOptions(assignee, BAKYT.id);
 
-    await waitFor(() => expect(calls(api, PATCH)).toHaveLength(1));
-    expect(calls(api, PATCH)[0]?.body).toEqual({ assignedManagerId: BAKYT.id });
-  });
-
-  it('warns when the conversation holds the manager being taken off', async () => {
-    const held = dealCard({ assignedManager: { id: BAKYT.id, name: BAKYT.name } });
-    const { api, panel, user } = await opened(held, (mock) => {
-      withConversation(
-        mock,
-        conversation({ assignedManager: { id: BAKYT.id, name: BAKYT.name } }),
-        [message()],
-      );
-    });
-    await within(panel).findByText('Здравствуйте');
-
-    await user.selectOptions(within(panel).getByRole('combobox', { name: 'Ответственный' }), '');
-
-    const dialog = await screen.findByRole('dialog', { name: 'Снять ответственного?' });
-    expect(within(dialog).getByText(/за менеджером Бакыт/)).toBeInTheDocument();
+    await waitFor(() => expect(calls(api, HOLDER)).toHaveLength(1));
+    expect(calls(api, HOLDER)[0]?.body).toEqual({ managerId: BAKYT.id, expected: null });
     expect(calls(api, PATCH)).toHaveLength(0);
-    await user.click(within(dialog).getByRole('button', { name: 'Снять' }));
-
-    await waitFor(() => expect(calls(api, PATCH)).toHaveLength(1));
-    expect(calls(api, PATCH)[0]?.body).toEqual({ assignedManagerId: null });
   });
 
-  it('says a refusal inside the window of taking a manager off', async () => {
+  it('takes a manager off the customer', async () => {
     const held = dealCard({ assignedManager: { id: BAKYT.id, name: BAKYT.name } });
-    const { panel, user } = await opened(held, (mock) => {
-      withConversation(
-        mock,
-        conversation({ assignedManager: { id: BAKYT.id, name: BAKYT.name } }),
-        [message()],
-      );
-      mock.on('PATCH', `/deals/${DEAL}`, {
-        status: 409,
-        body: { statusCode: 409, code: 'DEAL_CLOSED', message: 'closed' },
-      });
-    });
-    await within(panel).findByText('Здравствуйте');
-    await user.selectOptions(within(panel).getByRole('combobox', { name: 'Ответственный' }), '');
-    const dialog = await screen.findByRole('dialog', { name: 'Снять ответственного?' });
-
-    await user.click(within(dialog).getByRole('button', { name: 'Снять' }));
-
-    expect(await within(dialog).findByText(/стадию меняет только/)).toBeInTheDocument();
-    expect(screen.getAllByText(/стадию меняет только/)).toHaveLength(1);
-  });
-
-  it('takes a manager off at once when the conversation does not hold them', async () => {
-    const held = dealCard({ assignedManager: { id: BAKYT.id, name: BAKYT.name } });
-    const { api, panel, user } = await opened(held);
+    const { api, panel, user } = await opened(held, withHolder);
     await within(panel).findByText('Здравствуйте');
 
     await user.selectOptions(within(panel).getByRole('combobox', { name: 'Ответственный' }), '');
 
-    await waitFor(() => expect(calls(api, PATCH)).toHaveLength(1));
-    expect(screen.queryByRole('dialog', { name: 'Снять ответственного?' })).not.toBeInTheDocument();
+    await waitFor(() => expect(calls(api, HOLDER)).toHaveLength(1));
+    expect(calls(api, HOLDER)[0]?.body).toEqual({ managerId: null, expected: BAKYT.id });
+  });
+
+  it('«Взять себе» takes the customer of another; the second of two is told who took them', async () => {
+    const held = dealCard({ assignedManager: { id: BAKYT.id, name: BAKYT.name } });
+    const { api, panel, user } = await opened(held, (mock) =>
+      mock.on('PUT', `/customers/${dealCard().customer.id}/manager`, {
+        status: 200,
+        body: { outcome: 'held', holder: { id: BAKYT.id, name: BAKYT.name } },
+      }),
+    );
+    expect(await within(panel).findByText('Клиент закреплён за Бакыт')).toBeInTheDocument();
+
+    await user.click(within(panel).getAllByRole('button', { name: 'Взять себе' })[0]!);
+
+    await waitFor(() => expect(calls(api, HOLDER)).toHaveLength(1));
+    expect(calls(api, HOLDER)[0]?.body).toEqual({ managerId: STAFF.id, expected: BAKYT.id });
+    expect(await within(panel).findByText('Клиента уже взял Бакыт')).toBeInTheDocument();
   });
 
   it('saves a field of the trip at once, in place', async () => {

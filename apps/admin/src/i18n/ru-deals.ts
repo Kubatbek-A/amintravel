@@ -123,7 +123,7 @@ export const deals = {
     assignees: {
       mine_or_none: 'Мои и ничьи',
       me: 'Мои',
-      none: 'Ничьи',
+      none: 'Без ответственного',
       all: 'Все',
       one: 'Один менеджер',
     },
@@ -165,7 +165,8 @@ export const deals = {
     searchPlaceholder: 'Имя, телефон, Instagram или метка',
     source: 'Источник',
     tag: 'Метка',
-    manager: 'Менеджер сделки',
+    manager: 'Ответственный',
+    nobodyManager: 'Без ответственного',
     openDeal: 'Открытая сделка',
     openDeals: { yes: 'Есть', no: 'Нет' },
     any: 'Любой',
@@ -310,6 +311,7 @@ export const deals = {
         note: 'Заметка',
         archived: 'В архиве',
         aiOff: 'AI не отвечает',
+        manager: 'Ответственный',
       },
     },
     // «AI не отвечает этому клиенту» (stage 10, part 20): CustomerCard.aiOff.

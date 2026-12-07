@@ -13,8 +13,11 @@ const ago = (ms: number) => new Date(NOW - ms);
 const bishkekDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bishkek' });
 const inDays = (days: number) => bishkekDay.format(NOW + days * DAY);
 
-type ChatValues = Partial<typeof conversations.$inferInsert>;
-type DealValues = Partial<typeof deals.$inferInsert>;
+/** `assignedManagerId` — the holder of the customer (stage 10, part 57: the customer's). */
+type ChatValues = Partial<typeof conversations.$inferInsert> & {
+  assignedManagerId?: string | null;
+};
+type DealValues = Partial<typeof deals.$inferInsert> & { assignedManagerId?: string | null };
 
 describe('GET /today', () => {
   let world: DealWorld;
@@ -24,8 +27,17 @@ describe('GET /today', () => {
     expect(response.statusCode).toBe(200);
     return TodayResponseSchema.parse(response.json());
   };
-  const update = async (id: string, values: ChatValues) => {
-    await world.db.update(conversations).set(values).where(eq(conversations.id, id));
+  const update = async (id: string, { assignedManagerId, ...values }: ChatValues) => {
+    if (Object.keys(values).length > 0) {
+      await world.db.update(conversations).set(values).where(eq(conversations.id, id));
+    }
+    if (assignedManagerId !== undefined) {
+      const [row] = await world.db
+        .select({ customerId: conversations.customerId })
+        .from(conversations)
+        .where(eq(conversations.id, id));
+      await world.holder(row!.customerId, assignedManagerId);
+    }
   };
   const updateDeal = async (id: string, values: DealValues) => {
     await world.db.update(deals).set(values).where(eq(deals.id, id));
@@ -214,7 +226,9 @@ describe('GET /today', () => {
       await expect(read()).resolves.toMatchObject({ total: 0 });
     });
 
-    it('counts a new message of the customer from its time, not from an old mark', async () => {
+    // Stage 10, part 57: the customer has a holder and the handover (an hour ago) is not answered
+    // yet, so the case is also «handed over»: the longest wait of the conversation, never the mark.
+    it('counts a new message of the customer from the handover, not from an old mark', async () => {
       const conversation = await chat({
         mode: 'human',
         modeChangedAt: ago(HOUR),
@@ -230,7 +244,7 @@ describe('GET /today', () => {
       expect(items[0]).toMatchObject({
         kind: 'customer_waiting',
         conversationId: conversation.id,
-        since: ago(MINUTE).toISOString(),
+        since: ago(HOUR).toISOString(),
         attention: null,
       });
     });
@@ -259,14 +273,20 @@ describe('GET /today', () => {
       expect(counts.handed_over).toBe(1);
     });
 
-    it('ends when a manager takes it', async () => {
-      await chat({
+    it('stays for the holder of the customer: a taken customer is handed over still, until a manager answers', async () => {
+      const conversation = await chat({
         mode: 'human',
         modeChangedAt: ago(HOUR),
         assignedManagerId: world.manager.manager.id,
       });
 
-      await expect(read()).resolves.toMatchObject({ total: 0 });
+      await expect(read()).resolves.toMatchObject({
+        counts: { handed_over: 1 },
+        items: [{ kind: 'handed_over', conversationId: conversation.id }],
+      });
+      await expect(read('?scope=all', world.admin)).resolves.toMatchObject({
+        counts: { handed_over: 1 },
+      });
     });
 
     it('ends with a message of a manager, a message from the phone at the very moment too', async () => {
@@ -572,22 +592,14 @@ describe('GET /today', () => {
       expect(all.total).toBe(3);
     });
 
-    it('takes the holder of the deal before the holder of its conversation', async () => {
+    it('takes the holder of the customer (stage 10, part 57)', async () => {
       const deal = await stuck('lead', { assignedManagerId: world.admin.manager.id });
-      await update(deal.conversation.id, { assignedManagerId: world.manager.manager.id });
 
       await expect(read()).resolves.toMatchObject({ total: 0 });
 
       await expect(read('?scope=all')).resolves.toMatchObject({
-        items: [{ assignedManager: { id: world.admin.manager.id } }],
+        items: [{ dealId: deal.id, assignedManager: { id: world.admin.manager.id } }],
       });
-    });
-
-    it('takes the holder of the conversation when the deal has none', async () => {
-      const deal = await stuck('lead');
-      await update(deal.conversation.id, { assignedManagerId: world.admin.manager.id });
-
-      await expect(read()).resolves.toMatchObject({ total: 0 });
     });
 
     it('takes a switched-off holder of a deal for nobody, and the deal stays named after them', async () => {
@@ -607,7 +619,7 @@ describe('GET /today', () => {
       });
     });
 
-    it('takes a switched-off holder of a conversation for nobody', async () => {
+    it('takes a switched-off holder of a customer with a conversation for nobody', async () => {
       const gone = await signIn(world.app, { role: 'manager' });
       await waitingChat({ assignedManagerId: gone.manager.id });
       await world.db
@@ -618,27 +630,11 @@ describe('GET /today', () => {
       await expect(read()).resolves.toMatchObject({ total: 1 });
     });
 
-    it('takes the holder of the conversation for a conversation', async () => {
+    it('takes the holder of the customer for a conversation', async () => {
       await waitingChat({ assignedManagerId: world.admin.manager.id });
 
       await expect(read()).resolves.toMatchObject({ total: 0 });
       await expect(read('?scope=all')).resolves.toMatchObject({ total: 1 });
-    });
-
-    it('does not take the holder of a closed deal', async () => {
-      const conversation = await waitingChat();
-      await world.db.insert(deals).values({
-        customerId: conversation.customerId,
-        conversationId: conversation.id,
-        stage: 'returned',
-        factsSince: ago(30 * DAY),
-        stageChangedAt: ago(30 * DAY),
-        touchedAt: ago(30 * DAY),
-        closedAt: ago(10 * DAY),
-        assignedManagerId: world.admin.manager.id,
-      });
-
-      await expect(read()).resolves.toMatchObject({ total: 1 });
     });
   });
 

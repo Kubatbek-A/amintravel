@@ -33,6 +33,7 @@ import { useCurrentManager } from '../auth/session.js';
 import { errorMessage } from '../api/error-message.js';
 import { customerTitle } from '../conversations/conversation-text.js';
 import { CustomerAiOffSwitch } from '../customers/customer-ai-off.js';
+import { Responsible } from '../customers/responsible.js';
 import { CustomerHistory } from '../customers/customer-history.js';
 import { CustomerProfile } from '../customers/customer-profile.js';
 import {
@@ -199,6 +200,11 @@ export function CustomerPage() {
       {!erased && (
         <Paper withBorder p="md">
           <CustomerProfile card={card} />
+        </Paper>
+      )}
+      {!erased && (
+        <Paper withBorder p="md">
+          <Responsible customerId={card.customer.id} holder={card.assignedManager} />
         </Paper>
       )}
       {!erased && (

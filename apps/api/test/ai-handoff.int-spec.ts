@@ -182,7 +182,7 @@ describe("the AI's last reply before a manager", () => {
     });
     expect(await conversationOf(conversationId)).toMatchObject({
       mode: 'human',
-      assignedManagerId: null,
+      formerManagerId: null,
       modeChangedAt: expect.any(Date) as Date,
     });
     expect(await notesOf(conversationId)).toEqual(['Создана заявка — диалог передан менеджеру.']);

@@ -96,7 +96,7 @@ describe('the conversation tables', () => {
       id: expect.stringMatching(UUID) as string,
       status: 'open',
       preexisting: false,
-      assignedManagerId: null,
+      formerManagerId: null,
       lastMessageAt: null,
       unreadCount: 0,
     });

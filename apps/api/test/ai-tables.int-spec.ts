@@ -364,7 +364,7 @@ describe('the tables of the AI and the leads', () => {
       priceAtRecheck: 1000,
       supplierBookingRef: null,
       commissionAmount: null,
-      assignedManagerId: null,
+      formerManagerId: null,
     });
     expect(await violation(db.insert(leads).values(lead(conversation, offerIds[0]!)))).toEqual({
       code: PgErrorCode.uniqueViolation,

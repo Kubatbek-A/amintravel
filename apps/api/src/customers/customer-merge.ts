@@ -44,6 +44,7 @@ import {
   mergeRefusal,
   type MergeSide,
 } from './customer-merge-rules.js';
+import { setHolder } from './customer-holder.js';
 import { survivorOf } from './merged-customers.js';
 
 export type CustomerMergeOutcome =
@@ -306,6 +307,11 @@ export class CustomerMerge {
       .update(customers)
       .set({ ...merged, updatedAt: sql`now()` })
       .where(eq(customers.id, survivorId));
+    // The holder (stage 10, part 57; task 10, item 9): the record's that stays; nobody there — the
+    // other's, if they are still active. In the history of the customer, by the manager merging.
+    if (survivor.managerId === null && other.managerId !== null) {
+      await setHolder(tx, survivorId, other.managerId, managerId);
+    }
     if (merged.aiOff) {
       // «AI не отвечает этому клиенту» of either record (stage 10, part 20): the conversations of
       // the AI of the record that stays go to the managers; their rows are locked above.
@@ -389,16 +395,6 @@ export class CustomerMerge {
       },
     ];
     if (closing !== undefined) {
-      if (kept.assignedManagerId === null && closing.assignedManagerId !== null) {
-        values.assignedManagerId = closing.assignedManagerId;
-        events.push({
-          dealId: kept.id,
-          at,
-          kind: 'assigned',
-          actor: 'manager',
-          managerId: closing.assignedManagerId,
-        });
-      }
       if (kept.stage === 'booked' && kept.paymentDueOn === null) {
         values.paymentDueOn = closing.paymentDueOn;
       }

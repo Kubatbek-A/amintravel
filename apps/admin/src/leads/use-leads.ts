@@ -1,4 +1,4 @@
-import type { LeadCreate, LeadStatus, LeadUpdate } from '@amin/contracts';
+import type { LeadHolderFilter, LeadCreate, LeadStatus, LeadUpdate } from '@amin/contracts';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createLead, getLead, listLeads, updateLead } from '../api/leads.js';
 import { customerCardKey, dealCardKey } from '../deals/deals-keys.js';
@@ -15,10 +15,11 @@ export const leadKey = (id: string) => [...LEADS_KEY, 'one', id] as const;
  * The queue, page by page, newest first: all leads, or those of one status; `q` — those whose
  * customer or hotel holds it.
  */
-export function useLeads(status: LeadStatus | undefined, q?: string) {
+/** `holder` (stage 10, part 57): the leads of the customers nobody holds, or the manager's own. */
+export function useLeads(status: LeadStatus | undefined, q?: string, holder?: LeadHolderFilter) {
   return useInfiniteQuery({
-    queryKey: [...leadListsKey(), status ?? 'all', q ?? ''],
-    queryFn: ({ pageParam, signal }) => listLeads(status, pageParam, signal, q),
+    queryKey: [...leadListsKey(), status ?? 'all', q ?? '', holder ?? 'any'],
+    queryFn: ({ pageParam, signal }) => listLeads(status, pageParam, signal, q, holder),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextBefore ?? undefined,
   });

@@ -1,4 +1,9 @@
-import { formatPhoneNumber, LEAD_STATUSES, type LeadSummary } from '@amin/contracts';
+import {
+  formatPhoneNumber,
+  LEAD_HOLDER_FILTERS,
+  LEAD_STATUSES,
+  type LeadSummary,
+} from '@amin/contracts';
 import { Alert, Anchor, Badge, Group, NativeSelect, Text, TextInput } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconSearch } from '@tabler/icons-react';
@@ -26,6 +31,7 @@ export function LeadsPage() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const status = LEAD_STATUSES.find((value) => value === params.get('status'));
+  const holder = LEAD_HOLDER_FILTERS.find((value) => value === params.get('holder'));
   const q = (params.get('q') ?? '').trim();
   const [typed, setTyped] = useState(params.get('q') ?? '');
   // The address changed by itself (the menu, «Назад»): the field shows its search.
@@ -35,7 +41,7 @@ export function LeadsPage() {
     if (q !== typed.trim()) setTyped(q);
   }
   const [debounced] = useDebouncedValue(typed, 300);
-  const leads = useLeads(status, q === '' ? undefined : q);
+  const leads = useLeads(status, q === '' ? undefined : q, holder);
   const write = (change: (next: URLSearchParams) => void) => {
     const next = new URLSearchParams(params);
     change(next);
@@ -53,7 +59,7 @@ export function LeadsPage() {
   }, [debounced]);
 
   const rows = leads.data?.pages.flatMap((page) => page.leads) ?? [];
-  const narrowed = status !== undefined || q !== '';
+  const narrowed = status !== undefined || q !== '' || holder !== undefined;
   const columns: Column<LeadSummary>[] = [
     {
       key: 'customer',
@@ -139,6 +145,22 @@ export function LeadsPage() {
               const value = LEAD_STATUSES.find((item) => item === event.currentTarget.value);
               if (value === undefined) next.delete('status');
               else next.set('status', value);
+            })
+          }
+        />
+        <NativeSelect
+          aria-label={t('leads.holderFilter')}
+          w={200}
+          data={[
+            { value: ALL, label: t('leads.holders.all') },
+            ...LEAD_HOLDER_FILTERS.map((value) => ({ value, label: t(`leads.holders.${value}`) })),
+          ]}
+          value={holder ?? ALL}
+          onChange={(event) =>
+            write((next) => {
+              const value = LEAD_HOLDER_FILTERS.find((item) => item === event.currentTarget.value);
+              if (value === undefined) next.delete('holder');
+              else next.set('holder', value);
             })
           }
         />

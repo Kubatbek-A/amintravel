@@ -52,7 +52,7 @@ function filtersOf(params: URLSearchParams): CustomerFilters {
 /**
  * The «Клиенты» section (stage 10, part 46; task 3, items 1 and 2): every customer, the latest
  * contact first — found by a name, a number, the Instagram username or a tag (300 ms after the
- * typing stops), filtered by the source, a tag, the manager of the open deal and whether there is
+ * typing stops), filtered by the source, a tag, the holder of the customer and whether there is
  * one. A row opens the card. «Добавить клиента» adds one who phoned or came in; a number or a
  * username another customer has already opens that one instead. The filters live in the address.
  */
@@ -128,13 +128,18 @@ export function CustomersPage() {
         ) : (
           <>
             <Badge variant="light">{t(`stages.${item.openDeal.stage}`)}</Badge>
-            {item.openDeal.assignedManager !== null && (
-              <Text size="xs" c="dimmed">
-                {item.openDeal.assignedManager.name}
-              </Text>
-            )}
           </>
         ),
+    },
+    {
+      // The holder of the customer (stage 10, part 57): «Ответственный», the same everywhere.
+      key: 'manager',
+      header: t('customers.manager'),
+      cell: (item) => (
+        <Text size="sm" c={item.assignedManager === null ? 'dimmed' : undefined}>
+          {item.assignedManager?.name ?? t('customers.nobodyManager')}
+        </Text>
+      ),
     },
     {
       key: 'tags',
@@ -216,6 +221,7 @@ export function CustomersPage() {
           value={filters.manager ?? ANY}
           data={[
             { value: ANY, label: t('customers.any') },
+            { value: 'none', label: t('customers.nobodyManager') },
             ...(assignees.data?.managers ?? []).map((manager) => ({
               value: manager.id,
               label: manager.name,
