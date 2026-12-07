@@ -2,14 +2,14 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mockFetch } from '../test/fetch-mock.js';
 import { MANAGER, renderApp } from '../test/render-app.js';
-import { withToday } from '../test/today.js';
+import { withCrm } from '../test/crm.js';
 
 const STAFF = { ...MANAGER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d11', role: 'manager' } as const;
 
 function signedIn(manager: typeof MANAGER | typeof STAFF) {
   const api = mockFetch();
   api.on('GET', '/auth/me', { status: 200, body: manager });
-  withToday(api, []);
+  withCrm(api, []);
   return api;
 }
 
@@ -31,7 +31,8 @@ describe('the frame of the panel', () => {
     const links = within(menu)
       .getAllByRole('link')
       .map((link) => link.textContent);
-    expect(links).toEqual(['Сегодня', 'Диалоги', 'Клиенты', 'Сделки', 'Заявки', 'Поиск туров']);
+    // Changed: «Сегодня», «Клиенты», «Сделки» and «Заявки» are one item, «Клиенты» (the CRM page).
+    expect(links).toEqual(['Клиенты', 'Диалоги', 'Поиск туров']);
     expect(within(menu).queryByText('AI-ассистент')).not.toBeInTheDocument();
     expect(within(menu).queryByText('Система')).not.toBeInTheDocument();
   });
@@ -48,9 +49,6 @@ describe('the frame of the panel', () => {
     expect(links).toEqual([
       '/',
       '/conversations',
-      '/customers',
-      '/deals',
-      '/leads',
       '/search',
       '/ai/prompts',
       '/ai/knowledge',

@@ -1,8 +1,9 @@
 import type { LeadDetails, LeadSummary } from '@amin/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AT, CURSOR, signedIn, STAFF } from '../test/conversations.js';
-import { renderApp } from '../test/render-app.js';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AT, conversation, customer, signedIn, STAFF } from '../test/conversations.js';
+import { crmRow, rowsOf, withCard, withCrm } from '../test/crm.js';
+import { addressNow, dealSummary, MOVED_CURSOR, pathNow, renderAt } from '../test/deals.js';
 
 const LEAD = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7c01';
 const CONVERSATION = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f01';
@@ -98,8 +99,17 @@ class FakeSocket {
   }
 }
 
-/** The «Заявки» section (stage 4, part 5). */
-describe('the «Заявки» section', () => {
+/** The address of the card of the test customer with the lead opened in it. */
+const leadRoute = `/?tab=open&customer=${conversation().customer.id}&card=tour&lead=${LEAD}`;
+
+/**
+ * The «Заявки» section (stage 4, part 5) on the CRM page (stage 10, part 62; task 11): the list of
+ * the leads is the lead column of the rows and the filter «Заявка: <статус>», the card of a lead is
+ * the tab «Тур и заявки» of the card of its customer.
+ */
+describe('the leads on the CRM page', () => {
+  beforeAll(() => import('./crm-page.js'));
+
   beforeEach(() => {
     FakeSocket.instances = [];
     vi.stubGlobal('WebSocket', FakeSocket);
@@ -109,66 +119,111 @@ describe('the «Заявки» section', () => {
     vi.unstubAllGlobals();
   });
 
-  it('is in the menu of every manager and lists the leads page by page, all or of one status', async () => {
+  it('is in the menu of every manager and lists the customers with their leads page by page, all or of one status', async () => {
     const api = signedIn(STAFF);
-    api.on('GET', '/leads', (_init, url) => ({
+    withCrm(api);
+    api.on('GET', '/crm/rows', (_init, url) => ({
       status: 200,
       body:
-        url.searchParams.get('status') === 'booked'
-          ? { leads: [], nextBefore: null }
-          : url.searchParams.get('before') === CURSOR
-            ? {
-                leads: [summary({ id: CONVERSATION, customerName: 'Бакыт', phone: null })],
-                nextBefore: null,
-              }
-            : { leads: [summary()], nextBefore: CURSOR },
+        url.searchParams.get('leadStatus') === 'booked'
+          ? rowsOf([])
+          : url.searchParams.get('before') === MOVED_CURSOR
+            ? rowsOf([
+                crmRow(
+                  dealSummary({
+                    id: CONVERSATION,
+                    customer: customer({ id: CONVERSATION, name: 'Бакыт', phone: null }),
+                  }),
+                ),
+              ])
+            : rowsOf(
+                [
+                  crmRow(dealSummary(), {
+                    lead: {
+                      id: LEAD,
+                      status: 'new',
+                      hotel: 'Rixos Downtown',
+                      price: 1_000,
+                      currency: 'USD',
+                      count: 2,
+                    },
+                  }),
+                ],
+                { nextBefore: MOVED_CURSOR },
+              ),
     }));
-    const { user } = renderApp('/');
+    const { user } = renderAt('/');
 
-    await user.click(await screen.findByRole('link', { name: 'Заявки' }));
+    // Changed: «Заявки» is not a link of the menu; the leads are in «Клиенты», the first of it.
+    const menu = await screen.findByRole('navigation', { name: 'Меню' });
+    expect(within(menu).queryByRole('link', { name: 'Заявки' })).not.toBeInTheDocument();
+    await user.click(await within(menu).findByRole('link', { name: /^Клиенты/ }));
+    await user.click(screen.getByRole('tab', { name: /Все в работе/ }));
 
-    const table = await screen.findByRole('table', { name: 'Заявки' });
+    const table = await screen.findByRole('table', { name: 'Клиенты' });
     const row = within(table).getByRole('row', { name: /Айгуль/ });
     expect(within(row).getByText('+996555123456')).toBeInTheDocument();
     expect(within(row).getByText('Rixos Downtown')).toBeInTheDocument();
-    expect(within(row).getByText('1 000 USD → 1 100 USD при перепроверке')).toBeInTheDocument();
-    expect(within(row).getByText('Новая')).toBeInTheDocument();
-    expect(within(row).getByText('никто')).toBeInTheDocument();
+    expect(within(row).getByText('Новая · ещё 1')).toBeInTheDocument();
+    expect(within(row).getByText('Ответственный: Никто')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Показать ещё' }));
     expect(await within(table).findByRole('row', { name: /Бакыт/ })).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Статус' }), 'Забронирована');
-    expect(await screen.findByText('Заявок по этим условиям нет.')).toBeInTheDocument();
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Статус заявки' }),
+      'Заявка: Забронирована',
+    );
+    expect(await screen.findByText('Измените фильтры или сбросьте их.')).toBeInTheDocument();
+    expect(addressNow().get('leadStatus')).toBe('booked');
   });
 
   it('opens the card of a lead with its tour, prices, conversation and history', async () => {
     const api = signedIn(STAFF);
+    withCard(api);
     api.on('GET', `/leads/${LEAD}`, { status: 200, body: details() });
-    renderApp(`/leads/${LEAD}`);
+    renderAt(leadRoute);
 
     expect(await screen.findByRole('heading', { name: 'Заявка: Айгуль' })).toBeInTheDocument();
-    expect(screen.getByText('+996555123456')).toBeInTheDocument();
+    // The number is in the card of the customer and in the lead too.
+    expect(screen.getAllByText('+996555123456').length).toBeGreaterThan(0);
     expect(screen.getByText('Rixos Downtown 5*')).toBeInTheDocument();
+    // Moved from the row of the old list: the recheck of the price is in the card of the lead.
+    expect(screen.getByText('1 000 USD → 1 100 USD при перепроверке')).toBeInTheDocument();
     expect(screen.getByText('Взрослых: 2, дети: 5')).toBeInTheDocument();
     expect(screen.getByText('≈ 87 000 сом при подборе')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Открыть диалог' })).toHaveAttribute(
+    // The link is in the actions of the customer's card, over the lead.
+    expect(screen.getAllByRole('link', { name: 'Открыть диалог' })[0]).toHaveAttribute(
       'href',
       `/conversations/${CONVERSATION}`,
     );
-    const history = screen.getByRole('list');
+    const history = within(screen.getByRole('dialog')).getByRole('list');
     expect(within(history).getByText('Создана со статусом «Новая»')).toBeInTheDocument();
     expect(within(history).getByText(/AI/)).toBeInTheDocument();
   });
 
+  it('opens the card of a lead by the old address of the lead, in the card of its customer', async () => {
+    const api = signedIn(STAFF);
+    withCard(api);
+    api.on('GET', `/leads/${LEAD}`, { status: 200, body: details() });
+    renderAt(`/leads/${LEAD}`);
+
+    expect(await screen.findByRole('heading', { name: 'Заявка: Айгуль' })).toBeInTheDocument();
+    await waitFor(() => expect(addressNow().get('customer')).toBe(conversation().customer.id));
+    expect(addressNow().get('card')).toBe('tour');
+    expect(addressNow().get('lead')).toBe(LEAD);
+    expect(pathNow()).toBe('/');
+  });
+
   it('changes the status with a comment, then the commission and the booking number', async () => {
     const api = signedIn(STAFF);
+    withCard(api);
     api.on('GET', `/leads/${LEAD}`, { status: 200, body: details() });
     api.on('PATCH', `/leads/${LEAD}`, (init) => {
       const change = JSON.parse(init.body as string) as Partial<LeadDetails>;
       return { status: 200, body: details({ ...change, events: details().events }) };
     });
-    const { user } = renderApp(`/leads/${LEAD}`);
+    const { user } = renderAt(leadRoute);
     const save = await screen.findByRole('button', { name: 'Сохранить статус' });
     expect(save).toBeDisabled();
 
@@ -223,13 +278,14 @@ describe('the «Заявки» section', () => {
 
   it('sends only what the manager changed, not the values another manager set meanwhile', async () => {
     const api = signedIn(STAFF);
+    withCard(api);
     let current = details();
     api.on('GET', `/leads/${LEAD}`, () => ({ status: 200, body: current }));
     api.on('PATCH', `/leads/${LEAD}`, (init) => {
       const change = JSON.parse(init.body as string) as Partial<LeadDetails>;
       return { status: 200, body: details({ ...current, ...change, events: details().events }) };
     });
-    const { user } = renderApp(`/leads/${LEAD}`);
+    const { user } = renderAt(leadRoute);
     await screen.findByRole('button', { name: 'Сохранить статус' });
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
 
@@ -259,8 +315,9 @@ describe('the «Заявки» section', () => {
   });
 
   it('says when the lead is not there', async () => {
-    signedIn(STAFF);
-    renderApp(`/leads/${LEAD}`);
+    const api = signedIn(STAFF);
+    withCard(api);
+    renderAt(leadRoute);
 
     expect(
       await screen.findByText('Заявка не найдена: возможно, ссылка устарела.'),

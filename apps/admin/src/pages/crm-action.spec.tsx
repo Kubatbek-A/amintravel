@@ -1,45 +1,78 @@
+import type { CrmAction, CrmRow } from '@amin/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { STAFF, conversation, customer, signedIn } from '../test/conversations.js';
-import { DEAL, addressNow, dealCard, renderAt, withDrawer } from '../test/deals.js';
+import { crmRow, lastRows, rowsCalls, rowsOf, withCard, withCrm } from '../test/crm.js';
+import { DEAL, DEAL_2, addressNow, dealCard, dealSummary, renderAt } from '../test/deals.js';
 import type { MockResponse } from '../test/fetch-mock.js';
-import { todayCalls, todayItem, todayOf, withToday } from '../test/today.js';
 
 const since = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
-const queue = () => screen.findByRole('list', { name: 'Дела на сегодня' });
+const table = () => screen.findByRole('table', { name: 'Клиенты' });
 
-describe('the screen «Сегодня»', () => {
-  /** The section's file is loaded here: under load the first test would wait for it over 1 s. */
-  beforeAll(() => import('./today-page.js'));
+/** A case of the queue: the row of a customer with what is to be done. */
+const action = (overrides: Partial<CrmAction> = {}): CrmAction => ({
+  kind: 'customer_waiting',
+  since: since(12),
+  attention: null,
+  paymentDueOn: null,
+  reminder: null,
+  ...overrides,
+});
+const caseRow = (overrides: Partial<CrmRow> = {}) =>
+  crmRow(dealSummary(), { action: action(), ...overrides });
+/** A second customer with a stuck deal. */
+const stuckRow = () =>
+  crmRow(
+    dealSummary({ id: DEAL_2, customer: customer({ id: DEAL_2, name: 'Бакыт', phone: null }) }),
+    { action: action({ kind: 'deal_stuck' }) },
+  );
+
+/*
+ * The queue «Сегодня» (stage 8) is the tab «Нужно действие» of the CRM page (stage 10, part 62;
+ * task 11): the checks of the screen «Сегодня» moved here, rows of `GET /crm/rows` with `action`
+ * in place of the items of `GET /today`.
+ */
+describe('the CRM page: the tab «Нужно действие»', () => {
+  /** The page's file is loaded here: under load the first test would wait for it over 1 s. */
+  beforeAll(() => import('./crm-page.js'));
 
   it('shows a case: the customer, the reason, the stage, who holds it', async () => {
     const api = signedIn(STAFF);
-    withToday(api, [
-      todayItem({
-        since: since(12),
+    withCrm(api, [
+      caseRow({
         customer: customer({ name: 'Айгуль' }),
         channel: 'instagram',
-        assignedManager: { id: STAFF.id, name: 'Анна' },
+        deal: dealSummary({
+          channel: 'instagram',
+          assignedManager: { id: STAFF.id, name: 'Анна' },
+        }),
+        holder: { id: STAFF.id, name: 'Анна' },
       }),
     ]);
 
     renderAt('/');
 
-    const row = await within(await queue()).findByRole('button', { name: /Айгуль/ });
+    const row = within(await table()).getByRole('row', { name: /Айгуль/ });
     expect(row).toHaveTextContent('Ждёт ответа 12 мин');
     expect(row).toHaveTextContent('Заявка');
-    expect(row).toHaveTextContent('Instagram');
+    // The channel is a column of the windows from 1400 px: hidden on the test's narrower one.
+    expect(within(row).getByRole('link', { name: 'Instagram', hidden: true })).toBeInTheDocument();
     expect(row).toHaveTextContent('Анна');
-    // One page: the greeting is its only title.
-    expect(screen.queryByRole('heading', { name: 'Сегодня' })).not.toBeInTheDocument();
+    // The queue is the first tab and the home page.
+    expect(screen.getByRole('tab', { name: /Нужно действие/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(lastRows(api).get('tab')).toBe('action');
   });
 
-  it('shows the greeting and a loader, not an empty page, while the queue is read', async () => {
+  it('shows the title and a loader, not an empty page, while the queue is read', async () => {
     const api = signedIn(STAFF);
+    withCrm(api);
     let release: (response: MockResponse) => void = () => undefined;
     api.on(
       'GET',
-      '/today',
+      '/crm/rows',
       () =>
         new Promise<MockResponse>((resolve) => {
           release = resolve;
@@ -48,24 +81,20 @@ describe('the screen «Сегодня»', () => {
 
     renderAt('/');
 
-    expect(
-      await screen.findByRole('heading', { name: `Здравствуйте, ${STAFF.name}` }),
-    ).toBeInTheDocument();
-    await waitFor(() => expect(todayCalls(api)).toHaveLength(1));
+    // Changed: the greeting «Здравствуйте, …» of the old home page is gone; the page has its title.
+    expect(await screen.findByRole('heading', { name: 'Клиенты' })).toBeInTheDocument();
+    await waitFor(() => expect(rowsCalls(api)).toHaveLength(1));
     expect(screen.getAllByLabelText('Загрузка…').length).toBeGreaterThan(0);
     expect(screen.queryByText('Дел нет', { exact: false })).not.toBeInTheDocument();
 
-    release({ status: 200, body: todayOf([]) });
+    release({ status: 200, body: rowsOf([], { queue: true }) });
 
     expect(await screen.findByText('Дел нет', { exact: false })).toBeInTheDocument();
   });
 
   it('counts the cases above the list, by kind', async () => {
     const api = signedIn(STAFF);
-    withToday(api, [
-      todayItem({ conversationId: conversation().id }),
-      todayItem({ kind: 'deal_stuck', dealId: DEAL }),
-    ]);
+    withCrm(api, [caseRow(), stuckRow()]);
 
     renderAt('/');
 
@@ -78,136 +107,159 @@ describe('the screen «Сегодня»', () => {
 
   it('shows the first 50 cases and adds 50 on «Показать ещё»', async () => {
     const api = signedIn(STAFF);
-    api.on('GET', '/today', { status: 200, body: todayOf([todayItem()], 240) });
+    withCrm(api);
+    const base = rowsOf([caseRow()], { queue: true });
+    api.on('GET', '/crm/rows', {
+      status: 200,
+      body: { ...base, queue: { total: 240, counts: base.queue?.counts } },
+    });
     const { user } = renderAt('/');
 
     expect(await screen.findByText('Показано 1 из 240')).toBeInTheDocument();
-    expect(todayCalls(api).at(-1)?.search).toContain('limit=50');
+    expect(lastRows(api).get('limit')).toBe('50');
     await user.click(screen.getByRole('button', { name: 'Показать ещё' }));
 
-    await waitFor(() => expect(todayCalls(api).at(-1)?.search).toContain('limit=100'));
+    await waitFor(() => expect(lastRows(api).get('limit')).toBe('100'));
   });
 
-  it('asks for every case the server gives once a kind is chosen: its cases may lie past the first 50', async () => {
+  it('asks the server for the cases of the kind chosen: they may lie past the first 50', async () => {
     const api = signedIn(STAFF);
-    const body = todayOf([todayItem()], 240);
-    api.on('GET', '/today', {
+    withCrm(api);
+    const base = rowsOf([caseRow()], { queue: true });
+    api.on('GET', '/crm/rows', {
       status: 200,
-      body: { ...body, counts: { ...body.counts, deal_stuck: 7 } },
+      body: {
+        ...base,
+        queue: { total: 240, counts: { ...base.queue?.counts, deal_stuck: 7 } },
+      },
     });
     const { user } = renderAt('/');
     expect(await screen.findByText('Показано 1 из 240')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Застряли: 7' }));
 
-    await waitFor(() => expect(todayCalls(api).at(-1)?.search).toContain('limit=200'));
+    // Changed: the old screen asked for limit=200 and cut the kind itself; the server now takes the
+    // kind first and the limit after it, so the request names the kind and the total is the kind's.
+    await waitFor(() => expect(lastRows(api).get('kind')).toBe('deal_stuck'));
+    expect(await screen.findByText('Показано 1 из 7')).toBeInTheDocument();
   });
 
   it('chooses the cases of one kind by its counter, in the address', async () => {
     const api = signedIn(STAFF);
-    withToday(api, [
-      todayItem({ customer: customer({ name: 'Айгуль' }) }),
-      todayItem({
-        kind: 'deal_stuck',
-        dealId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7a09',
-        customer: customer({ name: 'Бакыт' }),
-      }),
-    ]);
+    withCrm(api);
+    const all = [caseRow({ customer: customer({ name: 'Айгуль' }) }), stuckRow()];
+    api.on('GET', '/crm/rows', (_init, url) => {
+      const kind = url.searchParams.get('kind');
+      return {
+        status: 200,
+        body: {
+          ...rowsOf(kind === null ? all : all.filter((row) => row.action?.kind === kind)),
+          queue: rowsOf(all, { queue: true }).queue,
+        },
+      };
+    });
     const { user } = renderAt('/');
-    const list = await queue();
-    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    const list = await table();
+    // The header and two cases.
+    expect(within(list).getAllByRole('row')).toHaveLength(3);
 
     await user.click(screen.getByRole('button', { name: 'Застряли: 1' }));
 
     expect(addressNow().get('kind')).toBe('deal_stuck');
-    expect(within(await queue()).getAllByRole('listitem')).toHaveLength(1);
-    expect(within(await queue()).getByText('Бакыт')).toBeInTheDocument();
+    await waitFor(() => expect(within(list).getAllByRole('row')).toHaveLength(2));
+    expect(within(list).getByText('Бакыт')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Все: 2' }));
     expect(addressNow().get('kind')).toBeNull();
   });
 
-  it('opens the card of the deal beside the list, and closes it', async () => {
+  it('opens the card of the customer beside the list, and closes it', async () => {
     const api = signedIn(STAFF);
-    withDrawer(api, dealCard());
-    withToday(api, [todayItem()]);
+    withCard(api, { rows: [caseRow()] });
     const { user } = renderAt('/');
 
-    await user.click(await within(await queue()).findByRole('button', { name: /Айгуль/ }));
+    await user.click(within(await table()).getByText('Айгуль'));
 
     const panel = await screen.findByRole('dialog');
-    expect(addressNow().get('deal')).toBe(DEAL);
-    await within(panel).findByText('Заявки', { exact: false });
-    expect(await queue()).toBeInTheDocument();
+    expect(addressNow().get('customer')).toBe(conversation().customer.id);
+    await within(panel).findByText('Чат', { exact: false });
+    expect(await table()).toBeInTheDocument();
 
     await user.click(within(panel).getByRole('button', { name: 'Закрыть карточку' }));
 
-    await waitFor(() => expect(addressNow().get('deal')).toBeNull());
+    await waitFor(() => expect(addressNow().get('customer')).toBeNull());
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('opens the card by the address', async () => {
+  it('opens the card by the address, an old one of a deal too', async () => {
     const api = signedIn(STAFF);
-    withDrawer(api, dealCard());
-    withToday(api, []);
+    withCard(api, { deal: dealCard(), rows: [] });
 
     renderAt(`/?deal=${DEAL}`);
 
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    // Changed: the deal of the address is read, and the address becomes the card of its customer.
+    await waitFor(() => expect(addressNow().get('customer')).toBe(conversation().customer.id));
+    expect(addressNow().get('deal')).toBeNull();
   });
 
-  it('leads a case without a deal to its conversation', async () => {
+  it('shows a case without a deal with no stage, and the way to its conversation', async () => {
     const api = signedIn(STAFF);
-    withToday(api, [todayItem({ dealId: null, stage: null })]);
+    withCrm(api, [
+      crmRow(null, { conversationId: conversation().id, channel: 'whatsapp', action: action() }),
+    ]);
 
     renderAt('/');
 
-    const row = await within(await queue()).findByRole('link', { name: /Айгуль/ });
-    expect(row).toHaveAttribute('href', `/conversations/${conversation().id}`);
-    expect(row).toHaveTextContent('Сделки ещё нет');
+    const row = within(await table()).getByRole('row', { name: /Айгуль/ });
+    // Changed: «Сделки ещё нет» is «Без этапа»; a click opens the card (its chat), the link of the
+    // channel leads to the conversation.
+    expect(row).toHaveTextContent('Без этапа');
+    expect(within(row).getByRole('link', { name: 'WhatsApp', hidden: true })).toHaveAttribute(
+      'href',
+      `/conversations/${conversation().id}`,
+    );
   });
 
   it("asks for a manager's own and nobody's first, and for everybody by the switch", async () => {
     const api = signedIn(STAFF);
-    withToday(api);
+    withCrm(api);
     const { user } = renderAt('/');
 
-    await queue();
-    expect(new URLSearchParams(todayCalls(api)[0]?.search).get('scope')).toBe('mine_or_none');
+    await table();
+    expect(new URLSearchParams(rowsCalls(api)[0]?.search).get('scope')).toBe('mine_or_none');
     expect(addressNow().has('scope')).toBe(false);
 
     await user.click(screen.getByRole('radio', { name: 'Все' }));
 
-    await waitFor(() =>
-      expect(new URLSearchParams(todayCalls(api).at(-1)?.search).get('scope')).toBe('all'),
-    );
+    await waitFor(() => expect(lastRows(api).get('scope')).toBe('all'));
     expect(addressNow().get('scope')).toBe('all');
   });
 
-  it('keeps the scope of the address, and the deal when the scope changes', async () => {
+  it('keeps the scope of the address, and the card when the scope changes', async () => {
     const api = signedIn(STAFF);
-    withDrawer(api, dealCard());
-    withToday(api);
+    withCard(api, { deal: dealCard() });
     const { user } = renderAt(`/?scope=all&deal=${DEAL}`);
 
     await screen.findByRole('dialog');
-    expect(new URLSearchParams(todayCalls(api)[0]?.search).get('scope')).toBe('all');
+    expect(new URLSearchParams(rowsCalls(api)[0]?.search).get('scope')).toBe('all');
 
     await user.click(screen.getByRole('radio', { name: 'Мои и ничьи', hidden: true }));
 
     await waitFor(() => expect(addressNow().has('scope')).toBe(false));
-    expect(addressNow().get('deal')).toBe(DEAL);
+    expect(addressNow().get('customer')).toBe(conversation().customer.id);
   });
 
   it('says what went wrong and reads again', async () => {
     const api = signedIn(STAFF);
+    withCrm(api);
     let fail = true;
-    api.on('GET', '/today', () =>
+    api.on('GET', '/crm/rows', () =>
       fail
         ? {
             status: 500,
             body: { statusCode: 500, code: 'INTERNAL_ERROR', message: 'broken' },
           }
-        : { status: 200, body: todayOf([]) },
+        : { status: 200, body: rowsOf([], { queue: true }) },
     );
     const { user } = renderAt('/');
 
