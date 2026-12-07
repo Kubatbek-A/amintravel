@@ -459,4 +459,9 @@ export const SearchErrorCode = {
   offerNotFound: 'OFFER_NOT_FOUND',
   /** 404: the search has no offer of this hotel, or its hotel cannot be searched now (part 45). */
   hotelNotInSearch: 'SEARCH_HOTEL_NOT_FOUND',
+  /**
+   * 409: the variants of one text for the customer are of different parties or departures (stage
+   * 10, part 58): the head of the text cannot be one — each is copied apart.
+   */
+  offersDiffer: 'SEARCH_OFFERS_DIFFER',
 } as const;

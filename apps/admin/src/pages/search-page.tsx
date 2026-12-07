@@ -10,8 +10,13 @@ import { useCustomer } from '../customers/use-customer.js';
 import type { ChosenCustomer } from '../deals/new-deal-dialog.js';
 import { NO_FILTERS, type PanelFilters } from '../search/panel-model.js';
 import { SearchForm } from '../search/search-form.js';
-import { formErrorsOf, type SearchFormErrors } from '../search/search-form-values.js';
-import { SearchResultsView } from '../search/search-results.js';
+import {
+  formErrorsOf,
+  initialSearchForm,
+  type SearchFormErrors,
+  type SearchFormValues,
+} from '../search/search-form-values.js';
+import { type LoosenKind, SearchResultsView } from '../search/search-results.js';
 import { unknownText } from '../search/search-text.js';
 import { SearchRunning } from '../search/supplier-summary.js';
 import { useSearchOptions, useSearchProgress, useSearchTours } from '../search/use-search.js';
@@ -34,6 +39,58 @@ function SearchNotice({ response }: { response: Exclude<SearchResponse, { kind: 
       </Stack>
     </Alert>
   );
+}
+
+/** A day `days` after an ISO date. */
+function dayAfter(iso: string, days: number): string {
+  const date = new Date(`${iso}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+/** What of the form an empty answer may loosen (the task, point 22): what narrows the search now. */
+export function loosenable(values: SearchFormValues): LoosenKind[] {
+  const nightsFrom = Number(values.nightsFrom);
+  const nightsTo = Number(values.nightsTo);
+  return [
+    ...(values.checkInFrom !== '' && values.checkInTo !== '' ? (['dates'] as const) : []),
+    ...(Number.isInteger(nightsFrom) &&
+    Number.isInteger(nightsTo) &&
+    (nightsFrom > 1 || nightsTo < 30)
+      ? (['nights'] as const)
+      : []),
+    ...(values.mealFrom !== null ? (['meal'] as const) : []),
+    ...(values.stars.length > 0 ? (['stars'] as const) : []),
+    ...(values.budget.trim() !== '' ? (['budget'] as const) : []),
+  ];
+}
+
+/**
+ * The form loosened by `kind`: the days of departure three days wider each way (31 days at most),
+ * the nights two wider, the meal any, the stars any, no budget. «Найти туры» searches again.
+ */
+export function loosened(values: SearchFormValues, kind: LoosenKind): Partial<SearchFormValues> {
+  switch (kind) {
+    case 'dates': {
+      const today = initialSearchForm().checkInFrom;
+      const from =
+        dayAfter(values.checkInFrom, -3) < today ? today : dayAfter(values.checkInFrom, -3);
+      const last = dayAfter(from, 30);
+      const to = dayAfter(values.checkInTo, 3) > last ? last : dayAfter(values.checkInTo, 3);
+      return { checkInFrom: from, checkInTo: to };
+    }
+    case 'nights':
+      return {
+        nightsFrom: String(Math.max(1, Number(values.nightsFrom) - 2)),
+        nightsTo: String(Math.min(30, Number(values.nightsTo) + 2)),
+      };
+    case 'meal':
+      return { mealFrom: null };
+    case 'stars':
+      return { stars: [] };
+    case 'budget':
+      return { budget: '' };
+  }
 }
 
 /**
@@ -79,6 +136,9 @@ export function SearchPage() {
   const [serverErrors, setServerErrors] = useState<SearchFormErrors>({});
   const [filters, setFilters] = useState<PanelFilters>(NO_FILTERS);
   const [asked, setAsked] = useState<SearchPanelRequestInput>();
+  const [values, setValues] = useState<SearchFormValues>(() => initialSearchForm());
+  const changeValues = (change: Partial<SearchFormValues>) =>
+    setValues((current) => ({ ...current, ...change }));
   const progress = useSearchProgress(asked?.progressId, search.isPending);
   // The suppliers a search asks: those still waited for while it runs.
   const suppliers = useSearchOptions(null, null).data?.suppliers ?? [];
@@ -107,6 +167,10 @@ export function SearchPage() {
       },
     });
   };
+  const onRepeat = () => {
+    if (asked === undefined || search.isPending) return;
+    onSearch({ ...asked, progressId: crypto.randomUUID() });
+  };
   const onFindMore = () => {
     if (asked === undefined || deeper.isPending) return;
     deeper.mutate({ ...asked, more: true, progressId: crypto.randomUUID() });
@@ -123,13 +187,13 @@ export function SearchPage() {
     )
     .map((supplier) => supplier.name);
   return (
-    <Page title={t('search.title')} description={t('search.intro')}>
+    <Page title={t('search.title')}>
       <SearchForm
         pending={search.isPending}
         serverErrors={serverErrors}
         onSearch={onSearch}
-        filters={filters}
-        onFilters={changeFilters}
+        values={values}
+        onChange={changeValues}
       />
       {chosenCustomer !== undefined && (
         <ForCustomer
@@ -162,6 +226,9 @@ export function SearchPage() {
           }}
           onFindMore={onFindMore}
           customer={chosenCustomer}
+          onRepeat={onRepeat}
+          loosen={loosenable(values)}
+          onLoosen={(kind) => changeValues(loosened(values, kind))}
           ask={{
             ...(asked?.mealFrom === undefined ? {} : { mealFrom: asked.mealFrom }),
             ...(asked?.suppliers === undefined ? {} : { suppliers: asked.suppliers }),

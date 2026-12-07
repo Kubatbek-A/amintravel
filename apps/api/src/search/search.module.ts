@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { OfferClientText } from '../ai/offer-client-text.js';
 import { SearchCoreModule } from './search-core.module.js';
 import { SearchHotelList } from './search-hotel-list.js';
 import { SearchPanel } from './search-panel.js';
@@ -19,6 +20,8 @@ import { SearchController } from './search.controller.js';
   providers: [
     SearchPanel,
     SearchHotelList,
+    // The text of variants for the customer (stage 10, part 58).
+    OfferClientText,
     { provide: SearchProgress, useFactory: () => new SearchProgress() },
   ],
   exports: [SearchCoreModule],

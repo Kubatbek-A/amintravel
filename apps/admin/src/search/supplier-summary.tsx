@@ -5,8 +5,10 @@ import {
   Checkbox,
   CloseButton,
   Group,
+  Loader,
   Paper,
   SimpleGrid,
+  Skeleton,
   Stack,
   Text,
   Title,
@@ -80,7 +82,13 @@ export function SupplierSummaryBlock({
     <SupplierLabel name={status.name} color={supplierColor(status.supplier, order)} />
   );
   return (
-    <Paper withBorder p="sm" aria-label={t('search.panel.summary')} component="section">
+    <Paper
+      withBorder
+      p="sm"
+      aria-label={t('search.panel.summary')}
+      component="section"
+      data-summary
+    >
       <Group justify="space-between" align="flex-start" wrap="nowrap">
         <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md" style={{ flex: 1 }}>
           {column(
@@ -179,8 +187,9 @@ export function SupplierSummaryBlock({
 }
 
 /**
- * Who has answered while the search runs (stage 10, part 45): the suppliers that have, with their
- * offers as they answered, and those still waited for.
+ * The search running (stage 10, part 45; part 58 — the task, point 22): one strip of state — a mark
+ * per supplier (ищет / ответил, N туров / не ответил), the tours found so far, that a search takes up
+ * to 30 seconds; under it the shape of the cards to come.
  */
 export function SearchRunning({
   answered,
@@ -190,25 +199,77 @@ export function SearchRunning({
   waiting: readonly string[];
 }) {
   const { t } = useTranslation();
+  const found = answered.reduce((sum, status) => sum + status.offers, 0);
   return (
-    <Paper withBorder p="sm" role="status" aria-live="polite">
-      <Stack gap={4}>
-        <Text size="sm" fw={500}>
-          {answered.length === 0 ? t('search.panel.runningNone') : t('search.panel.running')}
-        </Text>
-        {answered.map((status) => (
-          <Text key={status.supplier} size="sm">
-            {status.outcome === 'failed'
-              ? `${status.name}: ${t('search.panel.failedColumn').toLowerCase()}`
-              : `${status.name}: ${t('search.panel.offers', { count: status.offers })}`}
+    <Stack gap="sm">
+      <Paper
+        withBorder
+        p="sm"
+        role="status"
+        aria-live="polite"
+        aria-label={t('search.panel.runningTitle')}
+      >
+        <Stack gap={6}>
+          <Group justify="space-between" gap="xs" wrap="wrap">
+            <Group gap="xs">
+              <Loader size="xs" aria-hidden />
+              <Text size="sm" fw={600}>
+                {t('search.panel.runningTitle')}
+              </Text>
+            </Group>
+            <Text size="sm" c="dimmed">
+              {t('search.panel.runningFound', { count: found })}
+            </Text>
+          </Group>
+          <Group gap={6} wrap="wrap">
+            {answered.map((status) => (
+              <Badge
+                key={status.supplier}
+                variant="light"
+                color={status.outcome === 'failed' ? 'red' : 'teal'}
+                style={{ textTransform: 'none' }}
+              >
+                {status.outcome === 'failed'
+                  ? t('search.panel.runningFailed', { name: status.name })
+                  : t('search.panel.runningDone', { name: status.name, count: status.offers })}
+              </Badge>
+            ))}
+            {waiting.map((name) => (
+              <Badge
+                key={name}
+                variant="outline"
+                color="gray"
+                style={{ textTransform: 'none' }}
+                leftSection={<Loader size={10} color="gray" aria-hidden />}
+              >
+                {t('search.panel.runningWait', { name })}
+              </Badge>
+            ))}
+          </Group>
+          <Text size="xs" c="dimmed">
+            {t('search.panel.runningHint')}
           </Text>
-        ))}
-        {waiting.length > 0 && answered.length > 0 && (
-          <Text size="sm" c="dimmed">
-            {t('search.panel.waiting', { names: waiting.join(', ') })}
-          </Text>
-        )}
-      </Stack>
-    </Paper>
+        </Stack>
+      </Paper>
+      {Array.from({ length: 3 }, (_, at) => (
+        <Paper key={at} withBorder p="md" aria-hidden>
+          <Group align="flex-start" gap="md" wrap="nowrap">
+            <Skeleton w={240} h={150} radius="md" visibleFrom="xs" />
+            <Stack gap={8} style={{ flex: 1 }}>
+              <Skeleton h={12} w={70} />
+              <Skeleton h={20} w="60%" />
+              <Skeleton h={12} w="40%" />
+              <Skeleton h={12} w="90%" />
+              <Skeleton h={12} w="80%" />
+            </Stack>
+            <Stack gap={8} align="flex-end" visibleFrom="sm">
+              <Skeleton h={12} w={40} />
+              <Skeleton h={24} w={120} />
+              <Skeleton h={32} w={140} />
+            </Stack>
+          </Group>
+        </Paper>
+      ))}
+    </Stack>
   );
 }

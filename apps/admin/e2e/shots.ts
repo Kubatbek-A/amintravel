@@ -4,7 +4,11 @@
  * с данными»):
  *
  *   SHOTS_DIR=/tmp/shots node apps/admin/e2e/shots.ts <stage> [name-filter] [--routes=file.json]
- *     [--widths=1000,1440] [--manager] [--signed-out]
+ *     [--widths=1000,1440] [--manager] [--signed-out] [--mock]
+ *
+ * `--mock` (stage 10, part 58): no database, no API — the requests of the panel are answered in the
+ * browser by e2e/search-mock.ts (the search of «Поиск туров» with its results); only the routes of
+ * the search make sense with it: `node apps/admin/e2e/shots.ts <stage> search --mock`.
  *
  * Signs in (SHOTS_USERNAME, SHOTS_PASSWORD; the seeded administrator by default), opens each route —
  * `:conversation`, `:deal`, `:lead`, `:customer` are the first of their lists — does its clicks,
@@ -17,14 +21,25 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Page } from '@playwright/test';
 
+/**
+ * The answers of the API of `--mock`: node runs the file itself (its `.ts` name), the types come
+ * from the same file.
+ */
+const MOCK_MODULE: string = './search-mock.ts';
+const { installSearchMock } = (await import(MOCK_MODULE)) as typeof import('./search-mock.js');
+
 interface Step {
   /** A control by its role and accessible name, clicked. */
-  role?: 'button' | 'tab' | 'link' | 'row' | 'menuitem' | 'switch' | 'combobox';
+  role?: 'button' | 'tab' | 'link' | 'row' | 'menuitem' | 'switch' | 'combobox' | 'option';
   name?: string;
+  /** Or a field by the start of its label, clicked (a list of the form opens). */
+  label?: string;
   /** Or a CSS selector, clicked (the first match). */
   css?: string;
   /** Or a pause, ms. */
   wait?: number;
+  /** Or the page scrolled so that the element (CSS, the first match) is at the top of the window. */
+  into?: string;
   /** Or a scroll of the element (CSS) to its top. */
   scrollTop?: string;
 }
@@ -58,6 +73,7 @@ const ROUTES: Route[] = [
   { name: 'lead', path: '/leads/:lead' },
   { name: 'customer', path: '/customers/:customer' },
   { name: 'search', path: '/search' },
+  ...searchRoutes(),
   { name: 'ai-prompts', path: '/ai/prompts' },
   { name: 'ai-prompt-edit', path: '/ai/prompts', steps: [{ css: '[data-prompt-edit]' }] },
   { name: 'ai-knowledge', path: '/ai/knowledge' },
@@ -88,7 +104,59 @@ const ROUTES: Route[] = [
   { name: 'not-found', path: '/no-such-page' },
 ];
 
-const SIZES: Record<number, number> = { 1000: 700, 1280: 800, 1440: 900, 390: 844 };
+/**
+ * The states of «Поиск туров» (stage 10, part 58): the form filled, the results, a card open, the
+ * window of a tour — with `--mock`, the made-up search of search-mock.ts.
+ */
+function searchRoutes(): Route[] {
+  const filled: Step[] = [
+    { label: 'Город вылета' },
+    { role: 'option', name: 'Алматы' },
+    { label: 'Страна' },
+    { role: 'option', name: 'Вьетнам' },
+  ];
+  const found: Step[] = [...filled, { css: 'button[type="submit"]' }, { wait: 1200 }];
+  /** The results at the top of the window: the form above them is shot of its own. */
+  const results = '[data-shot="results"], [role="toolbar"]';
+  return [
+    { name: 'search-form', path: '/search', steps: filled },
+    { name: 'search-results', path: '/search', steps: [...found, { into: results }] },
+    {
+      name: 'search-card',
+      path: '/search',
+      steps: [
+        ...found,
+        { role: 'button', name: 'Показать варианты: Cuu Long' },
+        { wait: 800 },
+        { into: 'article[aria-label^="Cuu Long"]' },
+      ],
+    },
+    {
+      name: 'search-window',
+      path: '/search',
+      steps: [
+        ...found,
+        { role: 'button', name: 'Показать варианты: TTC Lotus' },
+        { wait: 600 },
+        { role: 'button', name: 'Открыть тур: Superior' },
+        { wait: 1500 },
+      ],
+    },
+    {
+      name: 'search-window-empty',
+      path: '/search',
+      steps: [
+        ...found,
+        { role: 'button', name: 'Показать варианты: Cuu Long' },
+        { wait: 600 },
+        { role: 'button', name: 'Открыть тур: TWIN' },
+        { wait: 1500 },
+      ],
+    },
+  ];
+}
+
+const SIZES: Record<number, number> = { 1000: 700, 1280: 800, 1440: 900, 390: 844, 768: 1024 };
 
 const args = process.argv.slice(2);
 const stage = args.find((arg) => !arg.startsWith('--')) ?? 'now';
@@ -100,6 +168,8 @@ const routesFile = option('routes');
 const asManager = args.includes('--manager');
 /** Shots of the pages before signing in (the sign-in form). */
 const signedOut = args.includes('--signed-out');
+/** The API answered in the browser (search-mock.ts): no sign-in, no database. */
+const mocked = args.includes('--mock');
 const routes: Route[] = (
   routesFile === undefined ? ROUTES : (JSON.parse(readFileSync(routesFile, 'utf8')) as Route[])
 ).filter((route) => filter === undefined || route.name.includes(filter));
@@ -164,21 +234,23 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   const context = await browser.newContext({ locale: 'ru-RU' });
   const page = await context.newPage();
-  if (!signedOut) {
+  if (mocked) await installSearchMock(page);
+  if (!signedOut && !mocked) {
     await page.goto(`${base}/login`);
     await page.getByLabel(/^Имя пользователя/).fill(username);
     await page.getByLabel(/^Пароль/).fill(password);
     await page.getByRole('button', { name: 'Войти' }).click();
     await page.waitForURL((url) => !url.pathname.startsWith('/login'));
   }
-  const customer =
-    /"customer":\{"id":"([0-9a-f-]{36})"/.exec(await read(page, '/api/deals'))?.[1] ?? 'none';
-  const ids: Record<string, string> = {
-    conversation: await firstId(page, '/api/conversations'),
-    deal: await firstId(page, '/api/deals'),
-    lead: await firstId(page, '/api/leads'),
-    customer,
-  };
+  const ids: Record<string, string> = mocked
+    ? {}
+    : {
+        conversation: await firstId(page, '/api/conversations'),
+        deal: await firstId(page, '/api/deals'),
+        lead: await firstId(page, '/api/leads'),
+        customer:
+          /"customer":\{"id":"([0-9a-f-]{36})"/.exec(await read(page, '/api/deals'))?.[1] ?? 'none',
+      };
   const rows: string[] = [];
   for (const width of widths) {
     await page.setViewportSize({ width, height: SIZES[width] ?? 800 });
@@ -194,6 +266,16 @@ try {
       for (const step of route.steps ?? []) {
         try {
           if (step.wait !== undefined) await page.waitForTimeout(step.wait);
+          else if (step.into !== undefined)
+            await page
+              .locator(step.into)
+              .first()
+              .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+          else if (step.label !== undefined)
+            await page
+              .getByLabel(new RegExp(`^${step.label}`))
+              .first()
+              .click({ timeout: 3000 });
           else if (step.css !== undefined)
             await page.locator(step.css).first().click({ timeout: 3000 });
           else if (step.scrollTop !== undefined)
