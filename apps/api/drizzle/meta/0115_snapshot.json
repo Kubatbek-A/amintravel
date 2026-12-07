@@ -1,6 +1,6 @@
 {
   "id": "392fd118-6710-43ed-93d7-1f47543e3daf",
-  "prevId": "d52e444d-6fe2-4fc8-abe1-efc3f6943333",
+  "prevId": "39958424-6a3b-49c3-a0e0-856ee9fde8bb",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1235,6 +1235,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "account": {
+          "name": "account",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
         }
       },
       "indexes": {
@@ -1273,6 +1280,33 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "channel_events_channel_account_source_id_key": {
+          "name": "channel_events_channel_account_source_id_key",
+          "columns": [
+            {
+              "expression": "channel",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "account",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -1283,6 +1317,10 @@
         "channel_events_channel_check": {
           "name": "channel_events_channel_check",
           "value": "\"channel_events\".\"channel\" in ('whatsapp', 'instagram')"
+        },
+        "channel_events_account_check": {
+          "name": "channel_events_account_check",
+          "value": "\"channel_events\".\"account\" in (1, 2) and (\"channel_events\".\"channel\" = 'whatsapp' or \"channel_events\".\"account\" = 1)"
         }
       },
       "isRLSEnabled": false
@@ -1351,9 +1389,38 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
+        },
+        "account": {
+          "name": "account",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
         }
       },
-      "indexes": {},
+      "indexes": {
+        "channel_watch_channel_account_key": {
+          "name": "channel_watch_channel_account_key",
+          "columns": [
+            {
+              "expression": "channel",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "account",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
@@ -1386,6 +1453,10 @@
         "channel_watch_restarts_in_row_check": {
           "name": "channel_watch_restarts_in_row_check",
           "value": "\"channel_watch\".\"restarts_in_row\" >= 0"
+        },
+        "channel_watch_account_check": {
+          "name": "channel_watch_account_check",
+          "value": "\"channel_watch\".\"account\" in (1, 2) and (\"channel_watch\".\"channel\" = 'whatsapp' or \"channel_watch\".\"account\" = 1)"
         }
       },
       "isRLSEnabled": false
@@ -1643,6 +1714,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "account": {
+          "name": "account",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
         }
       },
       "indexes": {
@@ -1795,6 +1873,33 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "conversations_customer_id_channel_account_key": {
+          "name": "conversations_customer_id_channel_account_key",
+          "columns": [
+            {
+              "expression": "customer_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "channel",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "account",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -1860,6 +1965,10 @@
         "conversations_ai_due_at_check": {
           "name": "conversations_ai_due_at_check",
           "value": "(\"conversations\".\"ai_due_at\" is null) = (\"conversations\".\"ai_series_started_at\" is null)"
+        },
+        "conversations_account_check": {
+          "name": "conversations_account_check",
+          "value": "\"conversations\".\"account\" in (1, 2) and (\"conversations\".\"channel\" = 'whatsapp' or \"conversations\".\"account\" = 1)"
         }
       },
       "isRLSEnabled": false
@@ -4873,7 +4982,7 @@
           "name": "email",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "ip": {
           "name": "ip",
@@ -4893,6 +5002,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "username": {
+          "name": "username",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
         }
       },
       "indexes": {
@@ -4937,6 +5053,27 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "login_attempts_username_created_at_idx": {
+          "name": "login_attempts_username_created_at_idx",
+          "columns": [
+            {
+              "expression": "username",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -5078,7 +5215,7 @@
           "name": "email",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "name": {
           "name": "name",
@@ -5125,6 +5262,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "username": {
+          "name": "username",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
         }
       },
       "indexes": {
@@ -5142,6 +5285,21 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "managers_username_key": {
+          "name": "managers_username_key",
+          "columns": [
+            {
+              "expression": "username",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
         }
       },
       "foreignKeys": {},
@@ -5152,6 +5310,10 @@
         "managers_role_check": {
           "name": "managers_role_check",
           "value": "\"managers\".\"role\" in ('manager', 'admin')"
+        },
+        "managers_username_check": {
+          "name": "managers_username_check",
+          "value": "\"managers\".\"username\" ~ '^[a-z0-9][a-z0-9._-]{2,29}$'"
         }
       },
       "isRLSEnabled": false
@@ -5529,6 +5691,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "account": {
+          "name": "account",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
         }
       },
       "indexes": {
@@ -5649,6 +5818,33 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "messages_channel_account_external_id_key": {
+          "name": "messages_channel_account_external_id_key",
+          "columns": [
+            {
+              "expression": "channel",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "account",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "external_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -5739,6 +5935,10 @@
         "messages_cancel_reason_check": {
           "name": "messages_cancel_reason_check",
           "value": "\"messages\".\"cancel_reason\" in ('stale')"
+        },
+        "messages_account_check": {
+          "name": "messages_account_check",
+          "value": "\"messages\".\"account\" in (1, 2) and (\"messages\".\"channel\" = 'whatsapp' or \"messages\".\"account\" = 1)"
         }
       },
       "isRLSEnabled": false
@@ -8018,7 +8218,7 @@
       "checkConstraints": {
         "system_alerts_kind_check": {
           "name": "system_alerts_kind_check",
-          "value": "\"system_alerts\".\"kind\" in ('whatsapp_down', 'whatsapp_unpaired', 'whatsapp_restricted', 'openai_quota', 'openai_key', 'ai_budget', 'ai_failing', 'model_rate_limited', 'supplier_auth', 'catalog_stale', 'queue_stuck', 'dead_letter', 'delivery_failed', 'lost_messages', 'disk_low', 'backup_stale', 'backup_check_stale', 'public_down', 'probe')"
+          "value": "\"system_alerts\".\"kind\" in ('whatsapp_down', 'whatsapp_unpaired', 'whatsapp_restricted', 'openai_quota', 'openai_key', 'ai_budget', 'ai_failing', 'model_rate_limited', 'supplier_auth', 'catalog_stale', 'kgs_rate', 'queue_stuck', 'dead_letter', 'delivery_failed', 'lost_messages', 'disk_low', 'backup_stale', 'backup_check_stale', 'public_down', 'probe')"
         },
         "system_alerts_status_check": {
           "name": "system_alerts_status_check",
@@ -8226,12 +8426,61 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "account": {
+          "name": "account",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
         }
       },
       "indexes": {
         "whatsapp_contacts_lid_key": {
           "name": "whatsapp_contacts_lid_key",
           "columns": [
+            {
+              "expression": "lid",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "whatsapp_contacts_account_number_key": {
+          "name": "whatsapp_contacts_account_number_key",
+          "columns": [
+            {
+              "expression": "account",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "number",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "whatsapp_contacts_account_lid_key": {
+          "name": "whatsapp_contacts_account_lid_key",
+          "columns": [
+            {
+              "expression": "account",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
             {
               "expression": "lid",
               "isExpression": false,
@@ -8257,6 +8506,10 @@
         "whatsapp_contacts_lid_check": {
           "name": "whatsapp_contacts_lid_check",
           "value": "\"whatsapp_contacts\".\"lid\" ~ '^[0-9]{1,20}$'"
+        },
+        "whatsapp_contacts_account_check": {
+          "name": "whatsapp_contacts_account_check",
+          "value": "\"whatsapp_contacts\".\"account\" in (1, 2)"
         }
       },
       "isRLSEnabled": false
@@ -8284,6 +8537,161 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.whatsapp_accounts": {
+      "name": "whatsapp_accounts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "smallint",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "session": {
+          "name": "session",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ai_enabled": {
+          "name": "ai_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "added_at": {
+          "name": "added_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "whatsapp_accounts_session_key": {
+          "name": "whatsapp_accounts_session_key",
+          "columns": [
+            {
+              "expression": "session",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "whatsapp_accounts_id_check": {
+          "name": "whatsapp_accounts_id_check",
+          "value": "\"whatsapp_accounts\".\"id\" in (1, 2)"
+        },
+        "whatsapp_accounts_session_check": {
+          "name": "whatsapp_accounts_session_check",
+          "value": "\"whatsapp_accounts\".\"session\" ~ '^[a-z0-9_-]{1,40}$'"
+        },
+        "whatsapp_accounts_name_check": {
+          "name": "whatsapp_accounts_name_check",
+          "value": "char_length(\"whatsapp_accounts\".\"name\") between 1 and 40"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.kgs_rates": {
+      "name": "kgs_rates",
+      "schema": "",
+      "columns": {
+        "currency": {
+          "name": "currency",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "rate": {
+          "name": "rate",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "derived": {
+          "name": "derived",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fetched_at": {
+          "name": "fetched_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "refused_rate": {
+          "name": "refused_rate",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refused_kept": {
+          "name": "refused_kept",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refused_at": {
+          "name": "refused_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "kgs_rates_currency_check": {
+          "name": "kgs_rates_currency_check",
+          "value": "\"kgs_rates\".\"currency\" in ('USD', 'EUR')"
+        },
+        "kgs_rates_source_check": {
+          "name": "kgs_rates_source_check",
+          "value": "\"kgs_rates\".\"source\" in ('kompas', 'manual')"
+        },
+        "kgs_rates_rate_check": {
+          "name": "kgs_rates_rate_check",
+          "value": "\"kgs_rates\".\"rate\" > 0"
+        }
+      },
       "isRLSEnabled": false
     }
   },
