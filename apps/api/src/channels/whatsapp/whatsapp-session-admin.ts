@@ -1,18 +1,24 @@
-import type { WhatsAppChannel, WhatsAppQr } from '@amin/contracts';
+import type {
+  WhatsAppAccountChange,
+  WhatsAppChannel,
+  WhatsAppChannels,
+  WhatsAppQr,
+} from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import type { AppConfig } from '../../config/config.js';
 import { InjectConfig } from '../../config/config.module.js';
 import { DATABASE_POOL } from '../../db/database.module.js';
-import type { Manager } from '../../db/schema.js';
+import { type AccountId, FIRST_ACCOUNT, type Manager } from '../../db/schema.js';
 import {
   ActorNotAdminError,
   underAdminAccessLock,
 } from '../../managers/manager-accounts.service.js';
-import { type WahaClient, WahaCallError } from './waha-client.js';
+import { type WahaClient, WahaCallError, sessionClient } from './waha-client.js';
 import { wahaSessionConfig } from './waha-session-config.js';
 import { WAHA_CLIENT } from './waha.providers.js';
+import { WhatsAppAccounts } from './whatsapp-accounts.js';
 import { WhatsAppContacts } from './whatsapp-contacts.js';
 
 /** The longest the section waits for WAHA per call. */
@@ -51,6 +57,11 @@ export type SessionAction = 'start' | 'restart' | 'logout' | 'erase';
  * with WAHA's copy of the number's messages, chats and contacts on the server; the phone keeps
  * them, the conversations of the panel stay).
  *
+ * Each number of the agency has its own session and its own buttons (stage 10, part 54): an action
+ * names its number and calls WAHA for that session alone — the other is never touched. The session
+ * of the second number is created only when an administrator presses its «Подключить»; a refusal
+ * of WAHA is that number's error. Its name and «AI отвечает на этом номере» are written here too.
+ *
  * Every action is an administrator's change of access to the channel (stage 2, part 3): the actor
  * is checked under the access lock first (underAdminAccessLock), then WAHA is called — outside
  * the transaction, it is a call outside the database. Each action and each refusal is logged with
@@ -64,25 +75,66 @@ export class WhatsAppSessionAdmin {
     private readonly contacts: WhatsAppContacts,
     @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
     @InjectPinoLogger(WhatsAppSessionAdmin.name) private readonly logger: PinoLogger,
+    private readonly accounts: WhatsAppAccounts,
   ) {}
 
-  /** The state the section shows. */
-  async state(): Promise<WhatsAppChannel> {
-    const connectedAt = (await this.contacts.connectedAt())?.toISOString() ?? null;
+  /** Both numbers as the section shows them, the first first. */
+  async list(): Promise<WhatsAppChannels> {
+    const rows = await this.accounts.list();
+    return { accounts: await Promise.all(rows.map((row) => this.state(row.id))) };
+  }
+
+  /**
+   * The state the section shows of a number. The second one's session is not asked about before
+   * the administrator first pressed its «Подключить»: it has none (`none`).
+   */
+  async state(account: AccountId = FIRST_ACCOUNT): Promise<WhatsAppChannel> {
+    const row = (await this.accounts.list()).find((found) => found.id === account);
+    const number = {
+      account,
+      name: row?.name ?? String(account),
+      aiEnabled: row?.aiEnabled ?? true,
+    };
+    const connectedAt = (await this.contacts.connectedAt(account))?.toISOString() ?? null;
     if (this.#configured() === null) {
-      return { configured: false, session: 'none', connectedAt };
+      return { ...number, configured: false, session: 'none', connectedAt };
+    }
+    if (account !== FIRST_ACCOUNT && row?.addedAt == null) {
+      return { ...number, configured: true, session: 'none', connectedAt };
     }
     try {
-      const session = await this.client!.session(AbortSignal.timeout(SESSION_CALL_TIMEOUT_MS));
-      return { configured: true, session: session?.status ?? 'none', connectedAt };
+      const session = await sessionClient(this.client!, account).session(
+        AbortSignal.timeout(SESSION_CALL_TIMEOUT_MS),
+      );
+      return { ...number, configured: true, session: session?.status ?? 'none', connectedAt };
     } catch {
-      return { configured: true, session: 'unavailable', connectedAt };
+      return { ...number, configured: true, session: 'unavailable', connectedAt };
     }
   }
 
+  /** A new name of a number, or the AI on or off on it: an administrator's change too. */
+  async change(
+    actor: Manager,
+    account: AccountId,
+    change: WhatsAppAccountChange,
+  ): Promise<WhatsAppChannel> {
+    await this.#checkActor(actor, 'change');
+    await this.accounts.change(account, change);
+    this.logger.info(
+      {
+        actorId: actor.id,
+        account,
+        ...(change.name === undefined ? {} : { renamed: true }),
+        ...(change.aiEnabled === undefined ? {} : { aiEnabled: change.aiEnabled }),
+      },
+      'whatsapp number changed',
+    );
+    return this.state(account);
+  }
+
   /** The QR code to scan, while the session waits for one. */
-  async qr(): Promise<WhatsAppQr> {
-    const client = this.#client();
+  async qr(account: AccountId = FIRST_ACCOUNT): Promise<WhatsAppQr> {
+    const client = sessionClient(this.#client(), account);
     const signal = AbortSignal.timeout(SESSION_CALL_TIMEOUT_MS);
     const qr = await this.#call(async () => {
       const session = await client.session(signal);
@@ -95,10 +147,50 @@ export class WhatsAppSessionAdmin {
     return { image: `data:image/png;base64,${qr.data}` };
   }
 
-  async act(actor: Manager, action: SessionAction): Promise<WhatsAppChannel> {
-    const client = this.#client();
+  async act(
+    actor: Manager,
+    action: SessionAction,
+    account: AccountId = FIRST_ACCOUNT,
+  ): Promise<WhatsAppChannel> {
+    // The session of this number alone (stage 10, part 54).
+    const client = sessionClient(this.#client(), account);
+    await this.#checkActor(actor, action);
+    const signal = AbortSignal.timeout(SESSION_CALL_TIMEOUT_MS);
+    await this.#call(async () => {
+      switch (action) {
+        case 'start':
+          await this.#start(client, account, signal);
+          // From now on the watchdog watches the number (the first always is).
+          await this.accounts.markAdded(account);
+          return;
+        case 'restart':
+          return this.#restart(client, account, signal);
+        case 'erase':
+          await this.#erase(client, account, signal);
+          await this.accounts.markRemoved(account);
+          return;
+        case 'logout':
+          try {
+            await client.sessionAction('logout', signal);
+          } catch (error) {
+            // WAHA refused (the number was unlinked already, the session is gone): what the
+            // platform knew of the number goes all the same; the administrator sees the refusal.
+            const status = error instanceof WahaCallError ? error.status : undefined;
+            if (status !== undefined && status >= 400 && status < 500) {
+              await this.contacts.forget(account);
+            }
+            throw error;
+          }
+          await this.contacts.forget(account);
+      }
+    });
+    this.logger.info({ actorId: actor.id, account, action }, 'whatsapp session changed');
+    return this.state(account);
+  }
+
+  /** Only an active administrator acts; the call to WAHA is made after, outside the lock. */
+  async #checkActor(actor: Manager, action: string): Promise<void> {
     try {
-      // Only an active administrator acts; the call to WAHA is made after, outside the lock.
       await underAdminAccessLock(this.pool, actor.id, () => Promise.resolve());
     } catch (error) {
       if (error instanceof ActorNotAdminError) {
@@ -109,32 +201,6 @@ export class WhatsAppSessionAdmin {
       }
       throw error;
     }
-    const signal = AbortSignal.timeout(SESSION_CALL_TIMEOUT_MS);
-    await this.#call(async () => {
-      switch (action) {
-        case 'start':
-          return this.#start(client, signal);
-        case 'restart':
-          return this.#restart(client, signal);
-        case 'erase':
-          return this.#erase(client, signal);
-        case 'logout':
-          try {
-            await client.sessionAction('logout', signal);
-          } catch (error) {
-            // WAHA refused (the number was unlinked already, the session is gone): what the
-            // platform knew of the number goes all the same; the administrator sees the refusal.
-            const status = error instanceof WahaCallError ? error.status : undefined;
-            if (status !== undefined && status >= 400 && status < 500) {
-              await this.contacts.forget();
-            }
-            throw error;
-          }
-          await this.contacts.forget();
-      }
-    });
-    this.logger.info({ actorId: actor.id, action }, 'whatsapp session changed');
-    return this.state();
   }
 
   /**
@@ -142,23 +208,23 @@ export class WhatsAppSessionAdmin {
    * forgets what the platform knew of it, and deletes the session with WAHA's data of the number.
    * WAHA that does not answer the unlinking deletes nothing and forgets nothing.
    */
-  async #erase(client: WahaClient, signal: AbortSignal): Promise<void> {
+  async #erase(client: WahaClient, account: AccountId, signal: AbortSignal): Promise<void> {
     try {
       await client.sessionAction('logout', signal);
     } catch (error) {
       const status = error instanceof WahaCallError ? error.status : undefined;
       if (status === undefined || status < 400 || status >= 500) throw error;
     }
-    await this.contacts.forget();
+    await this.contacts.forget(account);
     await client.deleteSession(signal);
   }
 
   /** Creates the session, or writes its configuration again, and has it start. */
-  async #start(client: WahaClient, signal: AbortSignal): Promise<void> {
-    const config = wahaSessionConfig({
-      url: this.config.WAHA_WEBHOOK_URL,
-      hmacKey: this.config.WAHA_WEBHOOK_HMAC_KEY!,
-    });
+  async #start(client: WahaClient, account: AccountId, signal: AbortSignal): Promise<void> {
+    const config = wahaSessionConfig(
+      { url: this.config.WAHA_WEBHOOK_URL, hmacKey: this.config.WAHA_WEBHOOK_HMAC_KEY! },
+      account,
+    );
     const session = await client.session(signal);
     if (session === null) {
       await client.createSession(config, signal);
@@ -178,16 +244,16 @@ export class WhatsAppSessionAdmin {
    * session, or none, has nothing to restart: it is started as «Start» does, which writes the
    * configuration of the code first.
    */
-  async #restart(client: WahaClient, signal: AbortSignal): Promise<void> {
+  async #restart(client: WahaClient, account: AccountId, signal: AbortSignal): Promise<void> {
     const session = await client.session(signal);
     if (session === null || session.status === 'STOPPED') {
-      return this.#start(client, signal);
+      return this.#start(client, account, signal);
     }
     await client.updateSession(
-      wahaSessionConfig({
-        url: this.config.WAHA_WEBHOOK_URL,
-        hmacKey: this.config.WAHA_WEBHOOK_HMAC_KEY!,
-      }),
+      wahaSessionConfig(
+        { url: this.config.WAHA_WEBHOOK_URL, hmacKey: this.config.WAHA_WEBHOOK_HMAC_KEY! },
+        account,
+      ),
       signal,
     );
   }

@@ -5,6 +5,7 @@ import { SettingsService } from '../../settings/settings.service.js';
 import type { Reception } from '../channel-intake.js';
 import { LidDirectory } from './lid-directory.js';
 import { STALE_EVENT_MS, WahaIntake } from './waha-intake.js';
+import { lidKey } from './whatsapp-contacts.js';
 
 const KEY = 'test-webhook-key-0123456789abcdef0123';
 const LISTED = '996555000111';
@@ -30,9 +31,9 @@ function intakeListing(numbers: string[], key: string | null = KEY) {
       lids.reads += 1;
       return Promise.resolve(
         new Map([
-          [LISTED_LID, LISTED],
-          [OTHER_LID, OTHER],
-          [OWNER_LID, OWNER],
+          [lidKey(1, LISTED_LID), LISTED],
+          [lidKey(1, OTHER_LID), OTHER],
+          [lidKey(1, OWNER_LID), OWNER],
         ]),
       );
     },
@@ -118,6 +119,7 @@ describe('the WAHA intake', () => {
 
     expect(reception).toEqual({
       outcome: 'admitted',
+      account: 1,
       sourceId: 'evt_01K8TESTINTAKE000000000000',
       event: 'message.any',
       payload: {
@@ -281,6 +283,28 @@ describe('the WAHA intake', () => {
     expect(
       await intake.receive(delivery(event('message.any', incoming(`${LISTED}@c.us`), 'other'))),
     ).toEqual(droppedAs('message.any', 'other-session'));
+  });
+
+  it('admits an event of the session of the second number, naming that number (stage 10, part 54)', async () => {
+    const { intake } = intakeListing([LISTED]);
+
+    const reception = await intake.receive(
+      delivery(event('message.any', incoming(`${LISTED}@c.us`), 'second')),
+    );
+
+    expect(reception).toMatchObject({ outcome: 'admitted', account: 2 });
+    expect(
+      await intake.receive(delivery(event('message.any', incoming(`${LISTED}@c.us`)))),
+    ).toMatchObject({ outcome: 'admitted', account: 1 });
+  });
+
+  it('admits a LID by what the session of its own number resolved, not the other one (stage 10, part 54)', async () => {
+    const { intake } = intakeListing([LISTED]);
+
+    // LISTED_LID was resolved by the first number's session only.
+    expect(
+      await intake.receive(delivery(event('message.any', incoming(`${LISTED_LID}@lid`), 'second'))),
+    ).toEqual(droppedAs('message.any', 'unknown-lid'));
   });
 
   it.each([

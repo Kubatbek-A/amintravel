@@ -19,6 +19,7 @@ import { LidDirectory } from './whatsapp/lid-directory.js';
 import { LostMessages } from './whatsapp/lost-messages.js';
 import { WahaIntake } from './whatsapp/waha-intake.js';
 import { wahaClientProvider } from './whatsapp/waha.providers.js';
+import { WhatsAppAccounts } from './whatsapp/whatsapp-accounts.js';
 import { WhatsAppContacts } from './whatsapp/whatsapp-contacts.js';
 import { WhatsAppSessionAdmin } from './whatsapp/whatsapp-session-admin.js';
 import { WebhookController } from './webhook.controller.js';
@@ -48,6 +49,8 @@ import { CHANNEL_INTAKES, WebhookReceiver } from './webhook-receiver.js';
     SystemAlertsStore,
     wahaClientProvider,
     WhatsAppSessionAdmin,
+    // The two numbers of WhatsApp (stage 10, part 54).
+    WhatsAppAccounts,
     WhatsAppContacts,
     LidDirectory,
     LostMessages,

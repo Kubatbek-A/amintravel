@@ -1,6 +1,11 @@
 import {
   ChannelsErrorCode,
+  type WhatsAppAccountChange,
+  WhatsAppAccountChangeSchema,
+  type WhatsAppAccountId,
+  WhatsAppAccountIdSchema,
   type WhatsAppChannel,
+  type WhatsAppChannels,
   type WhatsAppEraseRequest,
   WhatsAppEraseRequestSchema,
   type WhatsAppLosses,
@@ -14,6 +19,9 @@ import {
   HttpCode,
   HttpException,
   HttpStatus,
+  NotFoundException,
+  Param,
+  Patch,
   Post,
 } from '@nestjs/common';
 import type { AuthContext } from '../auth/auth-context.js';
@@ -52,7 +60,17 @@ function toHttpError(error: unknown): unknown {
   return error;
 }
 
-/** The «Каналы» section: administrators only. */
+/** The number of the agency in the address (stage 10, part 54): 1 or 2, anything else is none. */
+function accountOf(param: string): WhatsAppAccountId {
+  const parsed = WhatsAppAccountIdSchema.safeParse(Number(param));
+  if (!parsed.success) throw new NotFoundException('No such number of WhatsApp');
+  return parsed.data;
+}
+
+/**
+ * The «Каналы» section: administrators only. The addresses without a number are the first
+ * number's, as before stage 10, part 54; `accounts/:account/…` — either number.
+ */
 @Controller('channels/whatsapp')
 @Roles('admin')
 export class ChannelsController {
@@ -112,9 +130,79 @@ export class ChannelsController {
     return this.#act(auth, 'erase');
   }
 
-  async #act(auth: AuthContext, action: SessionAction): Promise<WhatsAppChannel> {
+  /** Both numbers (stage 10, part 54). */
+  @Get('accounts')
+  accounts(): Promise<WhatsAppChannels> {
+    return this.whatsapp.list();
+  }
+
+  @Get('accounts/:account/qr')
+  async accountQr(@Param('account') account: string): Promise<WhatsAppQr> {
     try {
-      return await this.whatsapp.act(auth.manager, action);
+      return await this.whatsapp.qr(accountOf(account));
+    } catch (error) {
+      throw toHttpError(error);
+    }
+  }
+
+  /** A new name of the number, or «AI отвечает на этом номере». */
+  @Patch('accounts/:account')
+  async change(
+    @Param('account') account: string,
+    @Body(new ZodValidationPipe(WhatsAppAccountChangeSchema)) change: WhatsAppAccountChange,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<WhatsAppChannel> {
+    try {
+      return await this.whatsapp.change(auth.manager, accountOf(account), change);
+    } catch (error) {
+      throw toHttpError(error);
+    }
+  }
+
+  @Post('accounts/:account/start')
+  @HttpCode(HttpStatus.OK)
+  accountStart(
+    @Param('account') account: string,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<WhatsAppChannel> {
+    return this.#act(auth, 'start', accountOf(account));
+  }
+
+  @Post('accounts/:account/restart')
+  @HttpCode(HttpStatus.OK)
+  accountRestart(
+    @Param('account') account: string,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<WhatsAppChannel> {
+    return this.#act(auth, 'restart', accountOf(account));
+  }
+
+  @Post('accounts/:account/logout')
+  @HttpCode(HttpStatus.OK)
+  accountLogout(
+    @Param('account') account: string,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<WhatsAppChannel> {
+    return this.#act(auth, 'logout', accountOf(account));
+  }
+
+  @Post('accounts/:account/erase')
+  @HttpCode(HttpStatus.OK)
+  accountErase(
+    @Param('account') account: string,
+    @Body(new ZodValidationPipe(WhatsAppEraseRequestSchema)) _confirmed: WhatsAppEraseRequest,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<WhatsAppChannel> {
+    return this.#act(auth, 'erase', accountOf(account));
+  }
+
+  async #act(
+    auth: AuthContext,
+    action: SessionAction,
+    account: WhatsAppAccountId = 1,
+  ): Promise<WhatsAppChannel> {
+    try {
+      return await this.whatsapp.act(auth.manager, action, account);
     } catch (error) {
       throw toHttpError(error);
     }

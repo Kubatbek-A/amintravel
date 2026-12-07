@@ -10,9 +10,9 @@ import {
 import { withoutCustomerData } from '../../conversations/data-error.js';
 import type { Db } from '../../db/client.js';
 import { InjectDb } from '../../db/database.module.js';
-import { customerIdentities } from '../../db/schema.js';
+import { type AccountId, customerIdentities, FIRST_ACCOUNT } from '../../db/schema.js';
 import { SettingsService } from '../../settings/settings.service.js';
-import type { WahaClient } from './waha-client.js';
+import { sessionClient, type WahaClient } from './waha-client.js';
 import { WAHA_CLIENT } from './waha.providers.js';
 import { WhatsAppContacts } from './whatsapp-contacts.js';
 
@@ -81,6 +81,7 @@ export class WhatsAppNewContacts {
    * WAHA (a message); otherwise (a receipt, an edit, a reaction) it stays a LID.
    */
   async contactOf(
+    account: AccountId,
     chat: PersonChat,
     excluded: readonly string[],
     resolve: boolean,
@@ -89,9 +90,10 @@ export class WhatsAppNewContacts {
     let number = chat.kind === 'phone' ? chat.number : undefined;
     let unresolved = false;
     if (lid !== undefined) {
-      number = (await this.contacts.numberOfLid(lid)) ?? (await this.#numberOfCustomerLid(lid));
+      number =
+        (await this.contacts.numberOfLid(lid, account)) ?? (await this.#numberOfCustomerLid(lid));
       if (number === undefined && resolve) {
-        const asked = await this.#askNumber(lid);
+        const asked = await this.#askNumber(account, lid);
         number = asked.number;
         unresolved = asked.failed;
       }
@@ -103,13 +105,14 @@ export class WhatsAppNewContacts {
     ];
     return {
       identities,
-      known: await this.#known(identities),
+      known: await this.#known(account, identities),
       ...(unresolved ? { unresolved: true as const } : {}),
     };
   }
 
   /** Whether a new contact talked to the account before `connectedAt`; true when WAHA cannot say. */
   async preexisting(
+    account: AccountId,
     identities: readonly ContactIdentity[],
     connectedAt: Date,
     eventId: string,
@@ -123,7 +126,7 @@ export class WhatsAppNewContacts {
       for (const identity of identities) {
         const chat =
           identity.kind === 'phone' ? `${identity.externalId}@c.us` : `${identity.externalId}@lid`;
-        if (await this.client.hasMessageBefore(chat, connectedAt, signal)) {
+        if (await sessionClient(this.client, account).hasMessageBefore(chat, connectedAt, signal)) {
           this.logger.info({ eventId, preexisting: true }, 'whatsapp new contact checked');
           return true;
         }
@@ -162,10 +165,10 @@ export class WhatsAppNewContacts {
    * The number WAHA knows for a LID — none when it knows none; `failed` when WAHA did not answer or
    * is not configured (who the contact is is not known then).
    */
-  async #askNumber(lid: string): Promise<{ number?: string; failed: boolean }> {
+  async #askNumber(account: AccountId, lid: string): Promise<{ number?: string; failed: boolean }> {
     if (this.client === null) return { failed: true };
     try {
-      const number = await this.client.numberOfLid(
+      const number = await sessionClient(this.client, account).numberOfLid(
         lid,
         AbortSignal.timeout(NEW_CONTACT_TIMEOUT_MS),
       );
@@ -176,8 +179,12 @@ export class WhatsAppNewContacts {
     }
   }
 
-  /** Whether a customer has one of the identities already. */
-  async #known(identities: readonly ContactIdentity[]): Promise<boolean> {
+  /**
+   * Whether a customer has one of the identities already — for the number of the agency asked
+   * about (stage 10, part 54): a customer of the first number who writes to the second the first
+   * time is a new contact of the second, asked about as such. The first number's rule is as before.
+   */
+  async #known(account: AccountId, identities: readonly ContactIdentity[]): Promise<boolean> {
     const [row] = await withoutCustomerData('find a customer', () =>
       this.db
         .select({ id: customerIdentities.customerId })
@@ -188,8 +195,8 @@ export class WhatsAppNewContacts {
             // A number a manager wrote (stage 10, part 46) is no contact of the account yet: until
             // the customer has a conversation in WhatsApp, the first message is asked about as new.
             or(
-              eq(customerIdentities.manual, false),
-              sql`exists (select 1 from conversations v where v.customer_id = ${customerIdentities.customerId} and v.channel = 'whatsapp')`,
+              account === FIRST_ACCOUNT ? eq(customerIdentities.manual, false) : undefined,
+              sql`exists (select 1 from conversations v where v.customer_id = ${customerIdentities.customerId} and v.channel = 'whatsapp' and v.account = ${account})`,
             ),
             or(
               ...identities.map((identity) =>

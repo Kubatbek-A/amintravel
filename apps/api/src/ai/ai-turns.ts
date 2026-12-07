@@ -3,6 +3,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { holdOf } from '../channels/channel-watch.js';
+import { numberAiOff } from '../channels/whatsapp/whatsapp-accounts.js';
 import { ContactPolicy, ruleAddresses } from '../conversations/contact-policy.js';
 import { handToManagers } from '../conversations/conversation-modes.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
@@ -300,6 +301,10 @@ export class AiTurns {
       .from(customers)
       .where(eq(customers.id, conversation.customerId));
     if (customer?.aiOff === true) return { kind: 'skip', reason: 'regular' };
+    // «AI отвечает на этом номере» off in «Каналы» (stage 10, part 54): switched off meanwhile.
+    if (conversation.channel === 'whatsapp' && (await numberAiOff(tx, conversationId))) {
+      return { kind: 'skip', reason: 'disabled' };
+    }
     // A mark of a message that came late is lifted by one the customer wrote in time after it
     // (stage 9, part 3): the turn reads both and answers once. Any other mark waits for a manager.
     const lifts = conversation.attention === 'late_message';
@@ -354,7 +359,13 @@ export class AiTurns {
       const contacts = await tx
         .select({ preexisting: whatsappContacts.preexisting })
         .from(whatsappContacts)
-        .where(inArray(whatsappContacts.number, numbers));
+        .where(
+          and(
+            inArray(whatsappContacts.number, numbers),
+            // The marks of the number of the conversation (stage 10, part 54).
+            sql`${whatsappContacts.account} = (select c.account from conversations c where c.id = ${conversationId}::uuid)`,
+          ),
+        );
       // A manager gave the conversation to the AI (or it began as a manager's): theirs to decide.
       const handedByManager = conversation.preexisting || conversation.modeChangedAt !== null;
       if (!handedByManager && contacts.some((contact) => contact.preexisting === true)) {

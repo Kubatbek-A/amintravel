@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import type { ChannelRestriction } from '../../db/schema.js';
+import { type AccountId, type ChannelRestriction, FIRST_ACCOUNT } from '../../db/schema.js';
 import type { QueueService } from '../../queue/queue.module.js';
 import { WHATSAPP_CONTACTS_KEY, whatsappContactsQueue } from '../../queue/queues.js';
 import {
@@ -13,7 +13,7 @@ import {
   type PresenceTarget,
   type StoredChannelEvent,
 } from '../channel-gateway.js';
-import { WahaCallError, type WahaClient } from './waha-client.js';
+import { WahaCallError, type WahaClient, sessionClient } from './waha-client.js';
 import type { WahaEventReader } from './waha-events.js';
 import { canonicalMessageId, chatIdOf, chatIdOfAddress } from './waha-ids.js';
 import type { WhatsAppContacts } from './whatsapp-contacts.js';
@@ -80,10 +80,10 @@ export class WahaGateway implements ChannelGateway {
    * `offline` only after a reply it sent, and the owner's phone stayed silent during the live check
    * of 2026-10-12. Only a courtesy: a failure of it changes nothing else.
    */
-  async connected(at: Date): Promise<void> {
-    await this.contacts.markConnected(at);
+  async connected(at: Date, account: AccountId = FIRST_ACCOUNT): Promise<void> {
+    await this.contacts.markConnected(at, account);
     await this.queue.enqueue(whatsappContactsQueue, {}, { singletonKey: WHATSAPP_CONTACTS_KEY });
-    await this.client
+    await this.#client(account)
       .presence('offline', AbortSignal.timeout(PRESENCE_TIMEOUT_MS))
       .catch(() => undefined);
   }
@@ -93,20 +93,21 @@ export class WahaGateway implements ChannelGateway {
    * dropped the device). What the platform knew of it before that moment is forgotten — the moment
    * of connection and the LIDs — so a number paired next starts afresh (its history is not added).
    */
-  async unpaired(at: Date): Promise<void> {
-    await this.contacts.forgetBefore(at);
+  async unpaired(at: Date, account: AccountId = FIRST_ACCOUNT): Promise<void> {
+    await this.contacts.forgetBefore(at, account);
   }
 
-  async newMessageId(signal: AbortSignal): Promise<string> {
-    const id = canonicalMessageId(await this.client.newMessageId(signal));
+  async newMessageId(signal: AbortSignal, account: AccountId = FIRST_ACCOUNT): Promise<string> {
+    const id = canonicalMessageId(await this.#client(account).newMessageId(signal));
     if (id === undefined) throw new Error('WAHA gave a message id of another form');
     return id;
   }
 
   async prepare(message: OutgoingMessage, signal: AbortSignal): Promise<void> {
     const chatId = chatOf(message);
-    await this.client.sendSeen(chatId, signal);
-    await this.client.startTyping(chatId, signal);
+    const client = this.#client(message.account);
+    await client.sendSeen(chatId, signal);
+    await client.startTyping(chatId, signal);
   }
 
   /**
@@ -116,37 +117,41 @@ export class WahaGateway implements ChannelGateway {
    */
   async presence(target: PresenceTarget, state: PresenceState, signal: AbortSignal): Promise<void> {
     const chatId = chatOf(target);
+    const client = this.#client(target.account);
     switch (state) {
       case 'read':
-        await this.client.sendSeen(chatId, signal);
+        await client.sendSeen(chatId, signal);
         return;
       case 'typing':
-        await this.client.startTyping(chatId, signal);
+        await client.startTyping(chatId, signal);
         return;
       case 'paused':
-        await this.client.stopTyping(chatId, signal);
-        await this.client.presence('offline', signal).catch(() => undefined);
+        await client.stopTyping(chatId, signal);
+        await client.presence('offline', signal).catch(() => undefined);
         return;
     }
   }
 
   /** "Typing…" stops, and the presence goes back to `offline`, for a reply that will not go. */
   async abandon(
-    message: Pick<OutgoingMessage, 'messageId' | 'numbers'>,
+    message: Pick<OutgoingMessage, 'messageId' | 'numbers' | 'account'>,
     signal: AbortSignal,
   ): Promise<void> {
     const chatId = chatOf(message);
-    await this.client.stopTyping(chatId, signal);
-    await this.client.presence('offline', signal).catch(() => undefined);
+    const client = this.#client(message.account);
+    await client.stopTyping(chatId, signal);
+    await client.presence('offline', signal).catch(() => undefined);
   }
 
   async send(message: OutgoingMessage, signal: AbortSignal): Promise<void> {
     const chatId = chatOf(message);
-    await this.client.stopTyping(chatId, signal).catch(() => undefined);
+    // From the number of the conversation (stage 10, part 54), never another.
+    const client = this.#client(message.account);
+    await client.stopTyping(chatId, signal).catch(() => undefined);
     try {
       if (message.image !== undefined) {
         // A photo of a hotel (stage 6, part 5c): by its address, the text as the caption.
-        await this.client.sendImage(
+        await client.sendImage(
           {
             chatId,
             id: message.externalId,
@@ -157,7 +162,7 @@ export class WahaGateway implements ChannelGateway {
           signal,
         );
       } else {
-        await this.client.sendText(
+        await client.sendText(
           {
             chatId,
             text: message.text,
@@ -196,7 +201,7 @@ export class WahaGateway implements ChannelGateway {
         unknown,
       );
     }
-    await this.client.presence('offline', signal).catch(() => undefined);
+    await client.presence('offline', signal).catch(() => undefined);
   }
 
   async fetchMedia(
@@ -214,11 +219,18 @@ export class WahaGateway implements ChannelGateway {
     if (chatId === undefined) throw new MediaUnavailableError('the event names no file of WAHA');
     // WAHA wants the chat in the path, and the message by the id the event gave (GOWS keeps the
     // chat of a customer it names by LID under that LID).
-    const url = await this.client.mediaUrlOf(chatId, message.id, signal);
+    // The session the event came from keeps the file (stage 10, part 54).
+    const client = this.#client(event.account);
+    const url = await client.mediaUrlOf(chatId, message.id, signal);
     if (url === null) throw new MediaUnavailableError('WAHA no longer has the file');
-    const file = await this.client.file(url, signal);
+    const file = await client.file(url, signal);
     if (file === null) throw new MediaUnavailableError('WAHA no longer has the file');
     return file;
+  }
+
+  /** The client of the session of a number (stage 10, part 54); none named — the first's. */
+  #client(account: AccountId | undefined): WahaClient {
+    return sessionClient(this.client, account ?? FIRST_ACCOUNT);
   }
 }
 

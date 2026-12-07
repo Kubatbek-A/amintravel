@@ -1,10 +1,12 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { ContactPolicy, type WhatsAppRule } from '../../conversations/contact-policy.js';
+import { type AccountId, FIRST_ACCOUNT } from '../../db/schema.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import { LostMessages } from './lost-messages.js';
-import type { WahaClient } from './waha-client.js';
+import { sessionClient, type WahaClient } from './waha-client.js';
 import { WAHA_CLIENT } from './waha.providers.js';
+import { WhatsAppAccounts } from './whatsapp-accounts.js';
 import { WhatsAppContacts } from './whatsapp-contacts.js';
 import { WhatsAppProfiles } from './whatsapp-profiles.js';
 
@@ -63,6 +65,7 @@ export class WhatsAppContactsSync {
     @InjectPinoLogger(WhatsAppContactsSync.name) private readonly logger: PinoLogger,
     @Optional() private readonly profiles?: WhatsAppProfiles,
     @Optional() private readonly lost?: LostMessages,
+    @Optional() private readonly accounts?: WhatsAppAccounts,
   ) {
     this.#policy = new ContactPolicy(settings);
   }
@@ -76,46 +79,75 @@ export class WhatsAppContactsSync {
       this.logger.info({ removed }, 'whatsapp contacts not resolved: WAHA is not configured');
       return;
     }
+    // Each number of the agency resolves its own (stage 10, part 54): its session, its LIDs.
+    let failed = 0;
+    for (const account of (await this.accounts?.watched()) ?? [FIRST_ACCOUNT]) {
+      failed += await this.#resolve(sessionClient(this.client, account), account, rule, removed);
+      removed = 0;
+    }
+    // The list as stored now: a number taken off while WAHA was asked goes now, and its profile is
+    // not asked about.
+    const current = await this.#policy.rule('whatsapp');
+    removed = await this.contacts.keepOnly(numbersOf(current));
+    if (current.kind === 'list') await this.profiles?.refresh(current.numbers);
+    else await this.profiles?.refreshRecent(current.excluded);
+    if (failed > 0) {
+      this.logger.warn(
+        { numbers: numbers.length, removed, failed },
+        'whatsapp contacts partly resolved',
+      );
+      throw new Error(`whatsapp contacts: ${failed} of ${numbers.length} numbers failed`);
+    }
+  }
+
+  /** Resolves the listed numbers with the session of one number of the agency; the failures. */
+  async #resolve(
+    client: WahaClient,
+    account: AccountId,
+    rule: WhatsAppRule,
+    removed: number,
+  ): Promise<number> {
+    const numbers = numbersOf(rule);
     const signal = AbortSignal.timeout(CONTACTS_SYNC_TIMEOUT_MS);
     let session: Awaited<ReturnType<WahaClient['session']>>;
     try {
-      session = await this.client.session(signal);
+      session = await client.session(signal);
     } catch {
-      this.logger.info({ removed }, 'whatsapp contacts not resolved: WAHA did not answer');
-      return;
+      this.logger.info({ account, removed }, 'whatsapp contacts not resolved: WAHA did not answer');
+      return 0;
     }
     if (session?.status !== 'WORKING') {
       this.logger.info(
-        { removed, session: session?.status ?? 'none' },
+        { account, removed, session: session?.status ?? 'none' },
         'whatsapp contacts not resolved: the session does not work',
       );
-      return;
+      return 0;
     }
     // A second writer of the moment of connection: if the webhook of the session's WORKING was
     // lost, messages wait for it (WahaEventReader) and the first run to find the session working
     // records it. The first moment recorded stays.
-    if ((await this.contacts.connectedAt()) === undefined) {
-      await this.contacts.markConnected(new Date());
+    if ((await this.contacts.connectedAt(account)) === undefined) {
+      await this.contacts.markConnected(new Date(), account);
     }
-    const connectedAt = await this.contacts.connectedAt();
-    const known = new Map((await this.contacts.all()).map((row) => [row.number, row]));
+    const connectedAt = await this.contacts.connectedAt(account);
+    const known = new Map((await this.contacts.all(account)).map((row) => [row.number, row]));
     let lids = 0;
     let failed = 0;
     for (const number of numbers) {
       try {
         const own = AbortSignal.timeout(CONTACTS_SYNC_NUMBER_TIMEOUT_MS);
-        const lid = await this.client.lidOf(number, own);
+        const lid = await client.lidOf(number, own);
         let preexisting = known.get(number)?.preexisting ?? null;
         // An exception of «Отвечать всем» is never answered: whether it is preexisting is not asked.
         if (rule.kind === 'list' && preexisting === null && connectedAt !== undefined) {
           // GOWS may keep a 1:1 chat under the LID: both names of the chat are asked. A chat WAHA
           // does not know has no history (the client answers false for a 404).
-          preexisting = await this.client.hasMessageBefore(`${number}@c.us`, connectedAt, own);
+          preexisting = await client.hasMessageBefore(`${number}@c.us`, connectedAt, own);
           if (!preexisting && lid !== null) {
-            preexisting = await this.client.hasMessageBefore(`${lid}@lid`, connectedAt, own);
+            preexisting = await client.hasMessageBefore(`${lid}@lid`, connectedAt, own);
           }
         }
-        await this.contacts.save({ number, lid, preexisting });
+        await this.contacts.save({ number, lid, preexisting }, account);
         if (lid !== null) lids += 1;
       } catch {
         // The number is never logged, nor the error (it may carry the address asked): the next
@@ -123,20 +155,11 @@ export class WhatsAppContactsSync {
         failed += 1;
       }
     }
-    // The list as stored now: a number taken off while WAHA was asked goes now, and its profile is
-    // not asked about.
-    const current = await this.#policy.rule('whatsapp');
-    removed += await this.contacts.keepOnly(numbersOf(current));
-    if (current.kind === 'list') await this.profiles?.refresh(current.numbers);
-    else await this.profiles?.refreshRecent(current.excluded);
-    if (failed > 0) {
-      this.logger.warn(
-        { numbers: numbers.length, lids, removed, failed },
-        'whatsapp contacts partly resolved',
-      );
-      throw new Error(`whatsapp contacts: ${failed} of ${numbers.length} numbers failed`);
-    }
-    this.logger.info({ numbers: numbers.length, lids, removed }, 'whatsapp contacts resolved');
+    this.logger[failed > 0 ? 'warn' : 'info'](
+      { account, numbers: numbers.length, lids, removed, failed },
+      failed > 0 ? 'whatsapp contacts partly resolved' : 'whatsapp contacts resolved',
+    );
+    return failed;
   }
 
   /** One line with the count of the messages lost within the last day, when there are any. */

@@ -6,6 +6,7 @@ import { announce } from '../db/change-notifications.js';
 import { createDb, type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
 import {
+  type AccountId,
   attachments,
   type Channel,
   conversations,
@@ -24,6 +25,7 @@ import {
   modeBefore,
 } from './conversation-modes.js';
 import { withoutCustomerData } from './data-error.js';
+import { accountAiEnabled } from '../channels/whatsapp/whatsapp-accounts.js';
 import { lockIdentities } from './identity-locks.js';
 import { addModeNote } from './system-notes.js';
 
@@ -40,6 +42,11 @@ export interface InboundAttachment {
 /** A message a customer wrote, as a channel read it from its event. */
 export interface InboundMessage {
   channel: Channel;
+  /**
+   * The number of the agency it came to (WhatsApp, stage 10, part 54): its conversation is that
+   * number's; unset — the first.
+   */
+  account?: AccountId;
   /** How the channel names the sender; at least one. The first one known finds the customer. */
   identities: readonly ContactIdentity[];
   /** The name the channel shows (WhatsApp: the push name); kept only while the customer has none. */
@@ -178,11 +185,25 @@ export class ConversationsStore {
           customerId,
           regular || (await this.#knownRegular(tx, message.channel, customerId)),
         );
-        const conversation = await this.#conversationOf(tx, message, customerId, from, aiOff);
+        // «AI отвечает на этом номере» off in «Каналы» (stage 10, part 54): the same as for the
+        // customer, for the conversations of that number alone.
+        const numberOff =
+          message.channel === 'whatsapp' && !(await accountAiEnabled(tx, message.account ?? 1));
+        const conversation = await this.#conversationOf(
+          tx,
+          message,
+          customerId,
+          from,
+          aiOff || numberOff,
+        );
         // The AI does not answer the customer (stage 10, part 20): a conversation of the AI goes to
         // the managers — marked by the list now, or meanwhile; no turn is set below.
-        if (aiOff && (await handToManagers(tx, conversation, null))) {
-          await addModeNote(tx, conversation, { reason: 'ai_off', managerId: null });
+        if ((aiOff || numberOff) && (await handToManagers(tx, conversation, null))) {
+          await addModeNote(
+            tx,
+            conversation,
+            aiOff ? { reason: 'ai_off', managerId: null } : { reason: 'number_ai_off' },
+          );
         }
         const replyToId =
           message.replyTo === undefined
@@ -205,7 +226,9 @@ export class ConversationsStore {
             occurredAt: message.occurredAt,
             replyToId,
           })
-          .onConflictDoNothing({ target: [messages.channel, messages.externalId] })
+          .onConflictDoNothing({
+            target: [messages.channel, messages.account, messages.externalId],
+          })
           .returning({ id: messages.id });
         if (inserted === undefined) {
           const [existing] = await tx
@@ -214,6 +237,7 @@ export class ConversationsStore {
             .where(
               and(
                 eq(messages.channel, message.channel),
+                eq(messages.account, message.account ?? 1),
                 eq(messages.externalId, message.externalId),
               ),
             );
@@ -331,7 +355,11 @@ export class ConversationsStore {
         .from(messages)
         .innerJoin(conversations, eq(conversations.id, messages.conversationId))
         .where(
-          and(eq(messages.channel, message.channel), eq(messages.externalId, message.externalId)),
+          and(
+            eq(messages.channel, message.channel),
+            eq(messages.account, message.account ?? 1),
+            eq(messages.externalId, message.externalId),
+          ),
         ),
     );
     return row === undefined ? undefined : { outcome: 'duplicate', ...row };
@@ -499,15 +527,22 @@ export class ConversationsStore {
       .values({
         customerId,
         channel: message.channel,
+        account: message.account ?? 1,
         mode: preexisting || aiOff || from === 'phone' ? 'human' : 'ai',
         preexisting,
       })
-      .onConflictDoNothing({ target: [conversations.customerId, conversations.channel] });
+      .onConflictDoNothing({
+        target: [conversations.customerId, conversations.channel, conversations.account],
+      });
     const [row] = await tx
       .select({ id: conversations.id })
       .from(conversations)
       .where(
-        and(eq(conversations.customerId, customerId), eq(conversations.channel, message.channel)),
+        and(
+          eq(conversations.customerId, customerId),
+          eq(conversations.channel, message.channel),
+          eq(conversations.account, message.account ?? 1),
+        ),
       )
       .for('update');
     return row!.id;

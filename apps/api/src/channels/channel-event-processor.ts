@@ -5,7 +5,7 @@ import { ConversationsStore } from '../conversations/conversations-store.js';
 import { MessageChanges } from '../conversations/message-changes.js';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
-import { attachments, type Channel, channelEvents } from '../db/schema.js';
+import { type AccountId, attachments, type Channel, channelEvents } from '../db/schema.js';
 import { QueueService } from '../queue/queue.module.js';
 import { mediaFetchQueue } from '../queue/queues.js';
 import { TerminalJobError } from '../queue/terminal-job-error.js';
@@ -98,6 +98,7 @@ export class ChannelEventProcessor {
       .select({
         id: channelEvents.id,
         channel: channelEvents.channel,
+        account: channelEvents.account,
         event: channelEvents.event,
         payload: channelEvents.payload,
         receivedAt: channelEvents.receivedAt,
@@ -122,6 +123,7 @@ export class ChannelEventProcessor {
         event: event.event,
         payload: event.payload,
         receivedAt: event.receivedAt,
+        account: event.account,
       });
     } catch (error) {
       if (error instanceof ChannelEventShapeError) throw new TerminalJobError(error);
@@ -131,7 +133,7 @@ export class ChannelEventProcessor {
     let notYet = false;
     const outcomes: string[] = [];
     for (const update of updates) {
-      const outcome = await this.#apply(event.id, update, gateway);
+      const outcome = await this.#apply(event.id, update, gateway, event.account);
       outcomes.push(outcome);
       this.logger.info(
         { eventId, update: update.kind, outcome, ...(again ? { again } : {}) },
@@ -154,7 +156,12 @@ export class ChannelEventProcessor {
     return outcomes;
   }
 
-  async #apply(eventId: string, update: ChannelUpdate, gateway: ChannelGateway): Promise<string> {
+  async #apply(
+    eventId: string,
+    update: ChannelUpdate,
+    gateway: ChannelGateway,
+    account: AccountId,
+  ): Promise<string> {
     switch (update.kind) {
       case 'inbound':
       case 'from-phone': {
@@ -187,10 +194,10 @@ export class ChannelEventProcessor {
       case 'reaction':
         return this.changes.recordReaction(update.ref, update.emoji, update.reactedAt);
       case 'connected':
-        await gateway.connected?.(update.at);
+        await gateway.connected?.(update.at, account);
         return 'noted';
       case 'unpaired':
-        await gateway.unpaired?.(update.at);
+        await gateway.unpaired?.(update.at, account);
         return 'noted';
       case 'dropped':
         // Nothing is written: the line of the log says why. The chat of an exception of «Отвечать

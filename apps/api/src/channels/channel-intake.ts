@@ -1,4 +1,4 @@
-import type { Channel } from '../db/schema.js';
+import type { AccountId, Channel } from '../db/schema.js';
 
 /** A webhook as it came: the bytes of its body, before any parsing, and its headers. */
 export interface WebhookDelivery {
@@ -60,6 +60,8 @@ export type Reception =
       event: string;
       /** What is stored of the event: as it came, less what we must not keep. */
       payload: Record<string, unknown>;
+      /** The number whose session sent it (WhatsApp, stage 10, part 54); none — the first. */
+      account?: AccountId;
     };
 
 /**
