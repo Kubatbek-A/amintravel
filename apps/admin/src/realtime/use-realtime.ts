@@ -22,6 +22,7 @@ import {
   dealCardsKey,
   dealCountsKey,
   dealListsKey,
+  crmRowsKey,
   todayKey,
 } from '../deals/deals-keys.js';
 import { UNHELD_KEY } from '../customers/responsible.js';
@@ -59,6 +60,12 @@ function batcher(client: QueryClient) {
   let todayReadAt = Number.NEGATIVE_INFINITY;
   const readToday = () => {
     todayTimer = undefined;
+    // Reading the rows of the CRM page again would cancel a page of «Показать ещё» on its way: the
+    // queue waits for it to come, as the list of the deals does (stage 10, part 62).
+    if (client.isFetching({ queryKey: crmRowsKey() }) > 0) {
+      todayTimer = setTimeout(readToday, BATCH_MS);
+      return;
+    }
     todayReadAt = Date.now();
     void client.invalidateQueries({ queryKey: todayKey() });
   };
@@ -177,7 +184,7 @@ function noticeOf(
       title: t('realtime.lead.title'),
       body: t('realtime.lead.body'),
       tag: `lead-${event.leadId}`,
-      to: `/leads/${event.leadId}`,
+      to: `/?lead=${event.leadId}&card=tour`,
     };
   }
   // A lead hands its conversation over too: its own notice says it already.

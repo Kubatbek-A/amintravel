@@ -277,7 +277,7 @@ export function ConversationThread({
         {!erased && (
           <Menu.Item
             component={Link}
-            to={`/customers/${current.customer.id}`}
+            to={{ search: `?customer=${current.customer.id}` }}
             leftSection={<IconUser size={16} aria-hidden />}
           >
             {t('conversations.customer.card')}
@@ -367,7 +367,7 @@ export function ConversationThread({
               ) : (
                 <Anchor
                   component={Link}
-                  to={`/customers/${current.customer.id}`}
+                  to={{ search: `?customer=${current.customer.id}` }}
                   c="inherit"
                   fw={600}
                   size="lg"

@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ConversationsModule } from '../conversations/conversations.module.js';
+import { CustomerHolders } from '../customers/customer-holders.js';
+import { CrmController } from './crm.controller.js';
+import { CrmReader } from './crm-reader.js';
 import { DealCardReader } from './deal-card-reader.js';
 import { DealFiltersController } from './deal-filters.controller.js';
 import { DealFiltersStore } from './deal-filters-store.js';
@@ -36,13 +39,22 @@ const TODAY_SOURCE_CLASSES = [
  */
 @Module({
   imports: [ConversationsModule],
-  controllers: [DealsController, DealNotesController, DealFiltersController, TodayController],
+  controllers: [
+    DealsController,
+    DealNotesController,
+    DealFiltersController,
+    TodayController,
+    CrmController,
+  ],
   providers: [
     DealsReader,
     DealCardReader,
     DealsStore,
     DealFiltersStore,
     TodayReader,
+    CrmReader,
+    // The list «Без ответственного» of the CRM page: the same reader as `GET /customers/unheld`.
+    CustomerHolders,
     ...TODAY_SOURCE_CLASSES,
     {
       provide: TODAY_SOURCES,

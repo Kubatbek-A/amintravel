@@ -10,7 +10,8 @@ import {
   STAFF,
   withConversation,
 } from '../test/conversations.js';
-import { DEAL, renderAt, withDrawer } from '../test/deals.js';
+import { cardRoute, withCard } from '../test/crm.js';
+import { renderAt } from '../test/deals.js';
 import { MANAGER, renderApp } from '../test/render-app.js';
 
 const REPLY = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e02';
@@ -127,15 +128,16 @@ describe('the layout of a conversation', () => {
   });
 });
 
-describe('the card of a deal and its tabs', () => {
-  beforeAll(() => import('./deals-page.js'));
+/** Task 11: the card of a deal and its tabs are the tabs of the one card of a customer. */
+describe('the card of a customer and its tabs', () => {
+  beforeAll(() => import('./crm-page.js'));
 
   it('opens the tab the address names', async () => {
     const api = signedIn(STAFF);
-    withDrawer(api);
-    renderAt(`/deals?deal=${DEAL}&tab=history`);
+    withCard(api);
+    renderAt(cardRoute('history'));
 
-    const panel = await screen.findByRole('dialog', { name: 'Сделка' });
+    const panel = await screen.findByRole('dialog', { name: 'Клиент' });
     expect(
       await within(panel).findByRole('tab', { name: 'История', selected: true }),
     ).toBeInTheDocument();
@@ -144,12 +146,12 @@ describe('the card of a deal and its tabs', () => {
 
   it('opens on the conversation by default, the reply at the bottom of the card', async () => {
     const api = signedIn(STAFF);
-    withDrawer(api);
-    renderAt(`/deals?deal=${DEAL}`);
+    withCard(api);
+    renderAt(cardRoute());
 
-    const panel = await screen.findByRole('dialog', { name: 'Сделка' });
+    const panel = await screen.findByRole('dialog', { name: 'Клиент' });
     expect(
-      await within(panel).findByRole('tab', { name: 'Переписка', selected: true }),
+      await within(panel).findByRole('tab', { name: 'Чат', selected: true }),
     ).toBeInTheDocument();
     expect(await within(panel).findByRole('log', { name: 'Переписка' })).toBeInTheDocument();
     expect(within(panel).getByRole('textbox', { name: 'Ответ клиенту' })).toBeInTheDocument();

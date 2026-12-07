@@ -2,6 +2,8 @@ import type { LeadDetails } from '@amin/contracts';
 import { screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { AT, ID, signedIn, STAFF } from '../test/conversations.js';
+import { withCard } from '../test/crm.js';
+import { CUSTOMER } from '../test/customers.js';
 import { LEAD } from '../test/deals.js';
 import type { FetchMock } from '../test/fetch-mock.js';
 import { renderApp } from '../test/render-app.js';
@@ -12,7 +14,7 @@ const lead: LeadDetails = {
   id: LEAD,
   conversationId: ID,
   offerId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d01',
-  customerId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f11',
+  customerId: CUSTOMER,
   source: 'ai',
   status: 'in_progress',
   customerName: 'Айгуль',
@@ -69,6 +71,7 @@ const patches = (api: FetchMock) => api.calls().filter((call) => call.route === 
 describe('the sum in the card of a lead with an offer', () => {
   async function open(withOffer: boolean) {
     const api = signedIn(STAFF);
+    withCard(api);
     api.on('GET', `/leads/${LEAD}`, {
       status: 200,
       body: withOffer ? lead : { ...lead, offerId: null, offer: null },
@@ -78,7 +81,7 @@ describe('the sum in the card of a lead with an offer', () => {
       body: { ...lead, ...(JSON.parse(init.body as string) as object) },
     }));
     const { user } = renderApp(`/leads/${LEAD}`);
-    await screen.findByRole('heading', { name: /Айгуль/ });
+    await screen.findByRole('heading', { name: /Заявка: Айгуль/ });
     await user.click(await screen.findByRole('button', { name: 'Изменить: Сумма' }));
     return { api, user, field: screen.getByRole('textbox', { name: 'Сумма' }) };
   }

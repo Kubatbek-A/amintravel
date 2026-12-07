@@ -20,6 +20,11 @@ import { AiAlerts } from '../alerts/ai-alerts.js';
 import { ChannelAlerts } from '../alerts/channel-alerts.js';
 import { SystemAlerts } from '../alerts/system-alerts.js';
 import { useUnheldCustomers } from '../customers/unheld-customers.js';
+import { crmAddressOf } from '../crm/crm-address.js';
+import { useCrmCounts } from '../crm/use-crm.js';
+
+/** The CRM page as it opens: «Нужно действие», no filter. */
+const DEFAULT_CRM = crmAddressOf(new URLSearchParams());
 import { useCurrentManager, useLogout } from '../auth/session.js';
 import { useUnreadConversations } from '../conversations/use-conversations.js';
 import { useRealtime } from '../realtime/use-realtime.js';
@@ -52,6 +57,9 @@ export function AppLayout() {
   const live = useRealtime(active);
   const unread = useUnreadConversations(active);
   const unheld = useUnheldCustomers(active).data?.count ?? 0;
+  // «Нужно действие» of this manager (stage 10, part 62): the count of its tab without filters, as
+  // the CRM page reads it (one request, the same cache).
+  const action = useCrmCounts(DEFAULT_CRM, active).data?.tabs.action ?? 0;
   const groups = navFor(me.data?.role);
 
   return (
@@ -114,15 +122,29 @@ export function AppLayout() {
                   py={5}
                   style={{ borderRadius: 6 }}
                   rightSection={
-                    item.badge === 'unheld' && unheld > 0 ? (
-                      <Badge
-                        size="sm"
-                        circle={unheld < 10}
-                        color="orange"
-                        aria-label={t('layout.unheld', { count: unheld })}
-                      >
-                        {unheld > 99 ? '99+' : unheld}
-                      </Badge>
+                    item.badge === 'action' && (action > 0 || unheld > 0) ? (
+                      <Group gap={4} wrap="nowrap">
+                        {action > 0 && (
+                          <Badge
+                            size="sm"
+                            circle={action < 10}
+                            color="red"
+                            aria-label={t('layout.action', { count: action })}
+                          >
+                            {action > 99 ? '99+' : action}
+                          </Badge>
+                        )}
+                        {unheld > 0 && (
+                          <Badge
+                            size="sm"
+                            circle={unheld < 10}
+                            color="orange"
+                            aria-label={t('layout.unheld', { count: unheld })}
+                          >
+                            {unheld > 99 ? '99+' : unheld}
+                          </Badge>
+                        )}
+                      </Group>
                     ) : item.badge === 'unread' && unread > 0 ? (
                       <Badge
                         size="sm"

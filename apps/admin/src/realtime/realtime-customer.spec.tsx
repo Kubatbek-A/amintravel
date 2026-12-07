@@ -1,9 +1,9 @@
 import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { conversation, signedIn, STAFF } from '../test/conversations.js';
-import { CUSTOMER, customerCalls, withCustomer } from '../test/customers.js';
-import { DEAL, listCalls, renderAt, withDeals } from '../test/deals.js';
-import { todayCalls, withToday } from '../test/today.js';
+import { cardRoute, crmCountCalls, rowsCalls, withCard, withCrm } from '../test/crm.js';
+import { CUSTOMER, customerCalls } from '../test/customers.js';
+import { DEAL, renderAt } from '../test/deals.js';
 
 /** A WebSocket the test drives: it opens and delivers when told. */
 class FakeSocket {
@@ -40,9 +40,8 @@ const UPDATED = { type: 'customer.updated', customerId: CUSTOMER };
 /** `customer.updated` in the live updates (stage 8, part 8). */
 describe('the live updates of a customer', () => {
   beforeAll(async () => {
-    await import('../pages/customer-page.js');
-    await import('../pages/deals-page.js');
-    await import('../pages/today-page.js');
+    await import('../pages/crm-page.js');
+    await import('../crm/customer-card.js');
   });
 
   beforeEach(() => {
@@ -62,8 +61,8 @@ describe('the live updates of a customer', () => {
     ['resync', { type: 'resync' }],
   ])('reads the card of the customer again on %s', async (_, event) => {
     const api = signedIn(STAFF);
-    withCustomer(api);
-    renderAt(`/customers/${CUSTOMER}`);
+    withCard(api);
+    renderAt(cardRoute());
     await screen.findByRole('heading', { name: 'Айгуль' });
     await opened();
     const reads = customerCalls(api).length;
@@ -73,48 +72,43 @@ describe('the live updates of a customer', () => {
     await waitFor(() => expect(customerCalls(api).length).toBe(reads + 1));
   });
 
-  it('reads the table of the deals again', async () => {
+  it('reads the rows of the CRM page again', async () => {
     const api = signedIn(STAFF);
-    withDeals(api);
-    renderAt('/deals');
-    await screen.findByRole('table', { name: 'Сделки' });
+    withCrm(api);
+    renderAt('/?tab=open');
+    await screen.findByRole('table', { name: 'Клиенты' });
     await opened();
-    const reads = listCalls(api).length;
+    const reads = rowsCalls(api).length;
 
     latest().deliver(UPDATED);
 
-    await waitFor(() => expect(listCalls(api)).toHaveLength(reads + 1));
+    await waitFor(() => expect(rowsCalls(api)).toHaveLength(reads + 1));
   });
 
-  it('reads the counts of the deals again', async () => {
+  it('reads the counts of the tabs and the stages again', async () => {
     const api = signedIn(STAFF);
-    withDeals(api);
-    renderAt('/deals');
-    await screen.findByRole('table', { name: 'Сделки' });
+    withCrm(api);
+    renderAt('/?tab=open');
+    await screen.findByRole('table', { name: 'Клиенты' });
     await opened();
-    const countsBefore = api
-      .calls()
-      .filter((call) => call.route === 'GET /api/deals/counts').length;
+    const countsBefore = crmCountCalls(api).length;
 
     latest().deliver(UPDATED);
 
-    await waitFor(() =>
-      expect(api.calls().filter((call) => call.route === 'GET /api/deals/counts').length).toBe(
-        countsBefore + 1,
-      ),
-    );
+    // Two counts: for the tab on screen and for the queue («Нужно действие») of its badge.
+    await waitFor(() => expect(crmCountCalls(api)).toHaveLength(countsBefore + 2));
   });
 
-  it('reads the queue of today again', async () => {
+  it('reads the queue «Нужно действие» again', async () => {
     const api = signedIn(STAFF);
-    withToday(api);
+    withCrm(api);
     renderAt('/');
-    await screen.findByRole('list', { name: 'Дела на сегодня' });
+    await screen.findByRole('table', { name: 'Клиенты' });
     await opened();
-    const reads = todayCalls(api).length;
+    const reads = rowsCalls(api).length;
 
     latest().deliver(UPDATED);
 
-    await waitFor(() => expect(todayCalls(api)).toHaveLength(reads + 1));
+    await waitFor(() => expect(rowsCalls(api)).toHaveLength(reads + 1));
   });
 });

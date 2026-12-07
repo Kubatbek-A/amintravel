@@ -52,6 +52,7 @@ export const ru = {
     // The badge of «Диалоги» (stage 5, part 6c): how many conversations are unread.
     unread: 'Непрочитанных диалогов: {{count}}',
     unheld: 'Клиентов без ответственного: {{count}}',
+    action: 'Нужно действие: {{count}}',
     leads: 'Заявки',
     ai: 'AI',
     search: 'Поиск туров',

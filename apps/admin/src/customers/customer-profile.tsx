@@ -207,7 +207,7 @@ function PhonesField({
           {error === t('customer.profile.taken.phone') && (
             <>
               {' '}
-              <Anchor component={Link} size="xs" to={`/customers?q=${encodeURIComponent(typed)}`}>
+              <Anchor component={Link} size="xs" to={`/?tab=open&q=${encodeURIComponent(typed)}`}>
                 {t('customer.profile.findOwner')}
               </Anchor>
             </>

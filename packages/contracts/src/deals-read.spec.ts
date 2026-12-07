@@ -71,6 +71,8 @@ describe('the reading of the deals', () => {
       `silent_1_${ID}`,
       `created_1_${ID}`,
       `stage_10_${ID}`,
+      // A customer without a deal on the CRM page (stage 10, part 62) has no stage.
+      `stage_null_${ID}`,
       `tripFrom_20500_${ID}`,
       `tripFrom_-5_${ID}`,
       `tripFrom_null_${ID}`,
@@ -82,7 +84,6 @@ describe('the reading of the deals', () => {
       `1731234567000000_${ID}`,
       `moved_null_${ID}`,
       `moved_x_${ID}`,
-      `stage_null_${ID}`,
       `tripFrom_2027-03-01_${ID}`,
       `amount_-1_${ID}`,
       `amount_1.555_${ID}`,

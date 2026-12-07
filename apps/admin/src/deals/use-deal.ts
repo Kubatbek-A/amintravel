@@ -11,8 +11,10 @@ import {
 } from '../api/deals.js';
 import { customerCardKey, customerListsKey, dealCardKey } from './deals-keys.js';
 
+/** An empty id reads nothing (the card of a customer without a deal, stage 10, part 62). */
 export function useDeal(id: string) {
   return useQuery({
+    enabled: id !== '',
     queryKey: dealCardKey(id),
     queryFn: ({ signal }) => getDeal(id, signal),
   });

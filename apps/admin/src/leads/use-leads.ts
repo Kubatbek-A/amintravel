@@ -26,7 +26,12 @@ export function useLeads(status: LeadStatus | undefined, q?: string, holder?: Le
 }
 
 export function useLead(id: string) {
-  return useQuery({ queryKey: leadKey(id), queryFn: ({ signal }) => getLead(id, signal) });
+  return useQuery({
+    // An empty id reads nothing (the CRM page, stage 10, part 62).
+    enabled: id !== '',
+    queryKey: leadKey(id),
+    queryFn: ({ signal }) => getLead(id, signal),
+  });
 }
 
 /** A change answers with the card: it is kept as is, and the lists load again. */

@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ID as CONVERSATION_ID, signedIn, STAFF } from '../test/conversations.js';
+import { rowsCalls, withCrm } from '../test/crm.js';
 import { renderApp } from '../test/render-app.js';
 
 const LEAD = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7c01';
@@ -165,12 +166,13 @@ describe('the live updates of the leads and of the handovers', () => {
 
   it('reads the leads again when one is made or changed', async () => {
     const api = signedIn(STAFF);
-    api.on('GET', '/leads', { status: 200, body: { leads: [], nextBefore: null } });
+    // The list of the leads is the CRM page now: the old address opens it, its rows carry the leads.
+    withCrm(api);
     renderApp('/leads');
-    await screen.findByText('Заявок пока нет.');
+    await screen.findByRole('table', { name: 'Клиенты' });
     await waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
     latest().open();
-    const lists = () => api.calls().filter((call) => call.route === 'GET /api/leads').length;
+    const lists = () => rowsCalls(api).length;
     const before = lists();
 
     latest().deliver({ type: 'lead.updated', leadId: LEAD, conversationId: CONVERSATION_ID });
