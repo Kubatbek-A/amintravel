@@ -114,7 +114,7 @@ export function Responsible({
           </Button>
         )}
       </Group>
-      {holder !== null && !mine && me !== null && !compact && (
+      {holder !== null && !mine && me !== null && (
         <Text size="xs" c="orange" mt={4}>
           {t('responsible.heldBy', { name: holder.name })}
         </Text>

@@ -75,6 +75,26 @@ describe('the live updates of «Сегодня»', () => {
     await waitFor(() => expect(todayCalls(api)).toHaveLength(reads + 1));
   });
 
+  it.each([
+    DEAL_EVENT,
+    { type: 'customer.updated', customerId: CUSTOMER },
+    { type: 'conversation.updated', conversationId: CONVERSATION },
+    { type: 'conversation.handoff', conversationId: CONVERSATION, reason: 'lead' },
+    { type: 'lead.created', leadId: LEAD, conversationId: CONVERSATION },
+    { type: 'lead.updated', leadId: LEAD, conversationId: CONVERSATION },
+    { type: 'resync' },
+  ])('reads the list «Без ответственного» again on $type (stage 10, part 57)', async (event) => {
+    const api = signedIn(STAFF);
+    await opened(api);
+    const unheld = () => api.calls().filter((call) => call.route === 'GET /api/customers/unheld');
+    await waitFor(() => expect(unheld().length).toBeGreaterThan(0));
+    const reads = unheld().length;
+
+    latest().deliver(event);
+
+    await waitFor(() => expect(unheld()).toHaveLength(reads + 1));
+  });
+
   it('reads again after a gap', async () => {
     const api = signedIn(STAFF);
     await opened(api);

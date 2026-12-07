@@ -226,7 +226,9 @@ describe('GET /today', () => {
       await expect(read()).resolves.toMatchObject({ total: 0 });
     });
 
-    it('counts a new message of the customer from its time, not from an old mark', async () => {
+    // Stage 10, part 57: the customer has a holder and the handover (an hour ago) is not answered
+    // yet, so the case is also «handed over»: the longest wait of the conversation, never the mark.
+    it('counts a new message of the customer from the handover, not from an old mark', async () => {
       const conversation = await chat({
         mode: 'human',
         modeChangedAt: ago(HOUR),
@@ -242,7 +244,7 @@ describe('GET /today', () => {
       expect(items[0]).toMatchObject({
         kind: 'customer_waiting',
         conversationId: conversation.id,
-        since: ago(MINUTE).toISOString(),
+        since: ago(HOUR).toISOString(),
         attention: null,
       });
     });
@@ -271,14 +273,20 @@ describe('GET /today', () => {
       expect(counts.handed_over).toBe(1);
     });
 
-    it('ends when a manager takes the customer (stage 10, part 57: the holder is the customer’s)', async () => {
-      await chat({
+    it('stays for the holder of the customer: a taken customer is handed over still, until a manager answers', async () => {
+      const conversation = await chat({
         mode: 'human',
         modeChangedAt: ago(HOUR),
         assignedManagerId: world.manager.manager.id,
       });
 
-      await expect(read()).resolves.toMatchObject({ total: 0 });
+      await expect(read()).resolves.toMatchObject({
+        counts: { handed_over: 1 },
+        items: [{ kind: 'handed_over', conversationId: conversation.id }],
+      });
+      await expect(read('?scope=all', world.admin)).resolves.toMatchObject({
+        counts: { handed_over: 1 },
+      });
     });
 
     it('ends with a message of a manager, a message from the phone at the very moment too', async () => {

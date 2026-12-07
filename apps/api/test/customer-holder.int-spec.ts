@@ -8,7 +8,8 @@ import { eq } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { MIGRATIONS_SCHEMA, MIGRATIONS_TABLE, runMigrations } from '../src/db/migrate.js';
-import { conversations, customerChanges } from '../src/db/schema.js';
+import { claimCustomer } from '../src/customers/customer-holder.js';
+import { conversations, customerChanges, managers } from '../src/db/schema.js';
 import { signIn } from './support/auth.js';
 import { createDatabase, dropDatabase } from './support/db-admin.js';
 import { DealSeed } from './support/deal-seed.js';
@@ -129,6 +130,19 @@ describe('the holder of a customer', () => {
     expect(done.statusCode).toBe(200);
     expect(await world.holderOf(first.customerId)).toBe(world.manager.manager.id);
     expect(await world.holderOf(second.customerId)).toBe(world.manager.manager.id);
+  });
+
+  it('a customer is not claimed for an account switched off', async () => {
+    const gone = await signIn(world.app, { role: 'manager' });
+    await world.db.update(managers).set({ active: false }).where(eq(managers.id, gone.manager.id));
+    const deal = await world.deal('lead', []);
+
+    const claimed = await world.db.transaction((tx) =>
+      claimCustomer(tx as never, deal.customerId, gone.manager.id),
+    );
+
+    expect(claimed).toBe(false);
+    expect(await world.holderOf(deal.customerId)).toBeNull();
   });
 
   it('a switch-off to nobody: the customers are in «Без ответственного»', async () => {

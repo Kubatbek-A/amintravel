@@ -58,7 +58,7 @@ export async function holderOf(tx: Tx, customerId: string): Promise<Holder | nul
 /**
  * The customer becomes `managerId`'s if nobody holds them (a reply from the panel, a deal or a lead
  * by hand, a manager taking a conversation). True when it was given now. An erased customer is
- * nobody's.
+ * nobody's, and an account switched off takes none.
  */
 export async function claimCustomer(
   tx: Tx,
@@ -69,7 +69,13 @@ export async function claimCustomer(
     .update(customers)
     .set({ managerId })
     .where(
-      and(eq(customers.id, customerId), isNull(customers.managerId), isNull(customers.erasedAt)),
+      and(
+        eq(customers.id, customerId),
+        isNull(customers.managerId),
+        isNull(customers.erasedAt),
+        // Not for an account switched off (a reply that came with the switch-off).
+        sql`exists (select 1 from ${managers} where ${managers.id} = ${managerId} and ${managers.active})`,
+      ),
     )
     .returning({ id: customers.id });
   if (given === undefined) return false;
