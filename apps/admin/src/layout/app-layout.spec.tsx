@@ -31,7 +31,16 @@ describe('the frame of the panel', () => {
     const links = within(menu)
       .getAllByRole('link')
       .map((link) => link.textContent);
-    expect(links).toEqual(['Сегодня', 'Диалоги', 'Клиенты', 'Сделки', 'Заявки', 'Поиск туров']);
+    // «Отели турфирмы» of «AI-ассистент» at the end: the photos of the hotels (stage 10, part 61).
+    expect(links).toEqual([
+      'Сегодня',
+      'Диалоги',
+      'Клиенты',
+      'Сделки',
+      'Заявки',
+      'Поиск туров',
+      'Отели турфирмы',
+    ]);
     expect(within(menu).queryByText('AI-ассистент')).not.toBeInTheDocument();
     expect(within(menu).queryByText('Система')).not.toBeInTheDocument();
   });

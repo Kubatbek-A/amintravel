@@ -6,6 +6,7 @@ import { I18nextProvider } from 'react-i18next';
 import { useState } from 'react';
 import { Navigate, Outlet, Route, Routes } from 'react-router';
 import { RequireRole } from './auth/require-role.js';
+import { MANAGER_OPEN_PATHS } from './layout/nav.js';
 import { RequireSession } from './auth/require-session.js';
 import { AppLayout } from './layout/app-layout.js';
 import { lazySection } from './layout/section-boundary.js';
@@ -129,7 +130,7 @@ export function AppRoutes() {
         <Route
           path="ai"
           element={
-            <RequireRole role="admin">
+            <RequireRole role="admin" open={MANAGER_OPEN_PATHS}>
               <Outlet />
             </RequireRole>
           }
