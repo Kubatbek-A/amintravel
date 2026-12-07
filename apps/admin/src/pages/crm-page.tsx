@@ -17,6 +17,7 @@ import {
   SegmentedControl,
   Tabs,
   Text,
+  useMatches,
 } from '@mantine/core';
 import { IconPlus, IconUserPlus, IconX } from '@tabler/icons-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -102,6 +103,7 @@ export function CrmPage() {
   const counts = useCrmCounts(address);
   const unheld = useUnheldCustomers();
   const [layout, setLayout] = useState<Layout>(storedLayout);
+  const wide = useMatches({ base: false, md: true });
   const [adding, setAdding] = useState(false);
   const [creating, setCreating] = useState(false);
   // While a new list loads, `dataUpdatedAt` is 0.
@@ -204,36 +206,41 @@ export function CrmPage() {
         ? address.stages.reduce((sum, stage) => sum + counts.data.stages[stage], 0)
         : tabCounts?.[address.tab];
 
+  const actions = (
+    <>
+      <SegmentedControl
+        aria-label={t('board.layout')}
+        value={layout}
+        onChange={chooseLayout}
+        data={[
+          { value: 'table', label: t('board.table') },
+          { value: 'board', label: t('board.title') },
+        ]}
+      />
+      <Button
+        variant="default"
+        leftSection={<IconUserPlus size={16} aria-hidden />}
+        onClick={() => setAdding(true)}
+      >
+        {t('crm.add')}
+      </Button>
+      <Button leftSection={<IconPlus size={16} aria-hidden />} onClick={() => setCreating(true)}>
+        {t('newDeal.open')}
+      </Button>
+    </>
+  );
+
   return (
     <Page
       title={t('crm.title')}
-      actions={
-        <>
-          <SegmentedControl
-            aria-label={t('board.layout')}
-            value={layout}
-            onChange={chooseLayout}
-            data={[
-              { value: 'table', label: t('board.table') },
-              { value: 'board', label: t('board.title') },
-            ]}
-          />
-          <Button
-            variant="default"
-            leftSection={<IconUserPlus size={16} aria-hidden />}
-            onClick={() => setAdding(true)}
-          >
-            {t('crm.add')}
-          </Button>
-          <Button
-            leftSection={<IconPlus size={16} aria-hidden />}
-            onClick={() => setCreating(true)}
-          >
-            {t('newDeal.open')}
-          </Button>
-        </>
-      }
+      // On a phone the actions go under the title, on a line of their own.
+      actions={wide ? actions : undefined}
     >
+      {!wide && (
+        <Group gap="xs" wrap="wrap">
+          {actions}
+        </Group>
+      )}
       {(unheld.data?.overdue ?? 0) > 0 && (
         <Alert color="red" role="alert">
           {common('responsible.unheld.overdue', {
