@@ -2,6 +2,7 @@ import {
   ApiErrorSchema,
   ChannelsErrorCode,
   WhatsAppChannelSchema,
+  WhatsAppChannelsSchema,
   WhatsAppQrSchema,
 } from '@amin/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -116,6 +117,7 @@ describe('the «Каналы» routes', () => {
       account: 1,
       name: 'Основной',
       aiEnabled: true,
+      available: true,
       configured: false,
       session: 'none',
       connectedAt: null,
@@ -143,12 +145,37 @@ describe('the «Каналы» routes', () => {
       account: 1,
       name: 'Основной',
       aiEnabled: true,
+      available: true,
       configured: true,
       session: 'WORKING',
       connectedAt: '2026-10-10T08:00:00.000Z',
     });
     expect(res.body).not.toContain(NUMBER);
     expect(waha.requests[0]!.apiKey).toBe(API_KEY);
+  });
+
+  it('keeps the second number closed in this release: no session made, the first as before (stage 10, part 54)', async () => {
+    waha.on('GET /api/sessions/default', { json: { name: 'default', status: 'WORKING' } });
+
+    for (const action of ['start', 'restart', 'logout']) {
+      const res = await call('POST', `/accounts/2/${action}`, admin.cookie);
+      expect(res.statusCode).toBe(409);
+      expect(errorOf(res).code).toBe(ChannelsErrorCode.numberClosed);
+    }
+    const qr = await call('GET', '/accounts/2/qr', admin.cookie);
+    expect(errorOf(qr).code).toBe(ChannelsErrorCode.numberClosed);
+    expect(waha.requests).toEqual([]);
+
+    const list = WhatsAppChannelsSchema.parse(
+      (await call('GET', '/accounts', admin.cookie)).json(),
+    );
+    expect(
+      list.accounts.map(({ account, available, session }) => [account, available, session]),
+    ).toEqual([
+      [1, true, 'WORKING'],
+      [2, false, 'none'],
+    ]);
+    expect(waha.requests.map((request) => request.url)).toEqual(['/api/sessions/default']);
   });
 
   it('shows a session WAHA does not have, and WAHA not answering', async () => {
@@ -281,6 +308,7 @@ describe('the «Каналы» routes', () => {
       account: 1,
       name: 'Основной',
       aiEnabled: true,
+      available: true,
       configured: true,
       session: 'SCAN_QR_CODE',
       connectedAt: null,

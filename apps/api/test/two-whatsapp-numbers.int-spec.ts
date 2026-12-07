@@ -1,8 +1,9 @@
 import type { INestApplicationContext } from '@nestjs/common';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { holdOf } from '../src/channels/channel-watch.js';
+import { secondNumber } from '../src/channels/whatsapp/waha-names.js';
 import { OutgoingMessages } from '../src/channels/outgoing-messages.js';
 import { loadConfig } from '../src/config/config.js';
 import { ContactPolicy } from '../src/conversations/contact-policy.js';
@@ -15,12 +16,11 @@ import {
   channelWatch,
   conversations,
   customerIdentities,
-  customers,
   messages,
   settings,
-  whatsappContacts,
   whatsappSession,
 } from '../src/db/schema.js';
+import { ensureQueuesAt } from '../src/queue/pg-boss.js';
 import { QueueService } from '../src/queue/queue.module.js';
 import { webhookProcessQueue } from '../src/queue/queues.js';
 import { createWorkerApp } from '../src/worker/create-worker-app.js';
@@ -28,6 +28,7 @@ import { createDatabase, dropDatabase } from './support/db-admin.js';
 import { FakeWahaServer } from './support/fake-waha-server.js';
 import { createLogCapture } from './support/log-capture.js';
 import { migrationsUpTo } from './support/migrations.js';
+import { applyNextReleaseKeys } from './support/second-number.js';
 import { messageAny, messageIdOf, sessionStatus } from './support/waha-events.js';
 import { settingsStub } from './support/worker-test-module.js';
 
@@ -40,21 +41,21 @@ const SESSIONS: Record<AccountId, string> = { 1: 'default', 2: 'second' };
  * Two numbers of WhatsApp (stage 10, part 54) in the worker, through one fake WAHA with two
  * sessions: a message to the second number makes the second number's conversation and its reply
  * goes through the second session; one customer on both numbers is one card and two conversations;
- * a session that does not work holds the outgoing messages of its own number only.
+ * a session that does not work holds the outgoing messages of its own number only. As the release
+ * after part 54 runs: a database of its own with the keys of its migration, `secondNumber` open.
  */
 describe('two numbers of WhatsApp in the worker', () => {
   const capture = createLogCapture();
   const waha = new FakeWahaServer();
   let app: INestApplicationContext;
   let db: Db;
-  const sourceIds: string[] = [];
+  let databaseName: string;
 
   /** Stores an event of a number's session as the webhook does, with its job. */
   const deliver = async (envelope: ReturnType<typeof messageAny>, account: AccountId) => {
     const kept: Record<string, unknown> = { ...envelope, session: SESSIONS[account] };
     delete kept['me'];
     delete kept['environment'];
-    sourceIds.push(envelope.id);
     const [event] = await db
       .insert(channelEvents)
       .values({
@@ -86,12 +87,18 @@ describe('two numbers of WhatsApp in the worker', () => {
     );
 
   beforeAll(async () => {
+    secondNumber.open = true;
+    const database = await createDatabase(inject('adminUrl'), 'amin_migrate');
+    databaseName = database.name;
+    await runMigrations(database.url);
+    await ensureQueuesAt(database.url);
+    await applyNextReleaseKeys(database.url);
     const base = await waha.start();
     app = await createWorkerApp(
       loadConfig({
         NODE_ENV: 'test',
         LOG_LEVEL: 'debug',
-        DATABASE_URL: inject('databaseUrl'),
+        DATABASE_URL: database.url,
         WAHA_URL: base,
         WAHA_API_KEY: API_KEY,
       }),
@@ -116,23 +123,10 @@ describe('two numbers of WhatsApp in the worker', () => {
   });
 
   afterAll(async () => {
-    const customerIds = (
-      await db
-        .select({ id: customerIdentities.customerId })
-        .from(customerIdentities)
-        .where(eq(customerIdentities.externalId, PHONE))
-    ).map((row) => row.id);
-    if (customerIds.length > 0) {
-      await db.delete(conversations).where(inArray(conversations.customerId, customerIds));
-      await db.delete(customers).where(inArray(customers.id, customerIds));
-    }
-    await db.delete(channelEvents).where(inArray(channelEvents.sourceId, sourceIds));
-    await db.delete(settings).where(eq(settings.key, 'whatsapp.allowedNumbers'));
-    await db.delete(whatsappContacts).where(eq(whatsappContacts.number, PHONE));
-    await db.delete(whatsappSession).where(inArray(whatsappSession.name, Object.values(SESSIONS)));
-    await db.delete(channelWatch).where(eq(channelWatch.channel, 'whatsapp'));
     await app.close();
     await waha.stop();
+    await dropDatabase(inject('adminUrl'), databaseName);
+    secondNumber.open = false;
   });
 
   it('stores a message to the second number in the second number’s conversation', async () => {
@@ -242,11 +236,13 @@ describe('two numbers of WhatsApp in the worker', () => {
  */
 describe('migration 0100: two numbers of WhatsApp', () => {
   let name: string;
+  let url: string;
   let client: pg.Client;
 
   beforeAll(async () => {
     const database = await createDatabase(inject('adminUrl'), 'amin_migrate');
     name = database.name;
+    url = database.url;
     const before = await migrationsUpTo('0096_sales_no_other_dates');
     try {
       await runMigrations(database.url, { migrationsFolder: before.folder });
@@ -317,7 +313,155 @@ describe('migration 0100: two numbers of WhatsApp', () => {
     ]);
   });
 
-  it('lets one id of a message be in both numbers, once in each, the number taken from the conversation', async () => {
+  it('keeps the keys the release before writes by, and adds the keys with the number beside them', async () => {
+    const { rows } = await client.query<{ name: string }>(
+      `SELECT indexname AS name FROM pg_indexes WHERE schemaname = 'public' AND tablename IN
+        ('channel_events', 'channel_watch', 'conversations', 'messages', 'whatsapp_contacts')`,
+    );
+    expect(rows.map((row) => row.name)).toEqual(
+      expect.arrayContaining([
+        'channel_events_channel_source_id_key',
+        'conversations_customer_id_channel_key',
+        'messages_channel_external_id_key',
+        'whatsapp_contacts_lid_key',
+        'channel_events_channel_account_source_id_key',
+        'conversations_customer_id_channel_account_key',
+        'messages_channel_account_external_id_key',
+        'channel_watch_channel_account_key',
+        'whatsapp_contacts_account_number_key',
+        'whatsapp_contacts_account_lid_key',
+      ]),
+    );
+    const { rows: keys } = await client.query<{ table: string; columns: string[] }>(
+      `SELECT c.conrelid::regclass::text AS table,
+          array_agg(a.attname::text ORDER BY array_position(c.conkey, a.attnum)) AS columns
+        FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+        WHERE c.contype = 'p' AND c.conrelid::regclass::text IN ('channel_watch', 'whatsapp_contacts')
+        GROUP BY 1 ORDER BY 1`,
+    );
+    expect(keys).toEqual([
+      { table: 'channel_watch', columns: ['channel'] },
+      { table: 'whatsapp_contacts', columns: ['number'] },
+    ]);
+  });
+
+  /**
+   * Every ON CONFLICT of the release before (main before part 54) in the tables migration 0100
+   * changed, as its code writes it: channel-event-store.ts and whatsapp-reconcile.ts (events),
+   * conversations-store.ts (a message, a conversation), channel-watch.ts (a restriction, the
+   * watchdog), whatsapp-contacts.ts (a contact). It runs during the deploy, and stays if the new
+   * release is refused.
+   */
+  it('lets the release before write on the new schema, each row the first number’s', async () => {
+    const customer = (await client.query<{ id: string }>(`SELECT id FROM customers LIMIT 1`))
+      .rows[0]!.id;
+    const conversation = (await client.query<{ id: string }>(`SELECT id FROM conversations`))
+      .rows[0]!.id;
+
+    const event = (sourceId: string) =>
+      client.query(
+        `INSERT INTO channel_events (channel, source_id, event, payload)
+          VALUES ('whatsapp', $1, 'message.any', '{}')
+          ON CONFLICT (channel, source_id) DO NOTHING RETURNING id`,
+        [sourceId],
+      );
+    expect((await event('evt_old')).rowCount).toBe(0);
+    expect((await event('evt_new')).rowCount).toBe(1);
+    expect((await event('reconcile:ABC2')).rowCount).toBe(1);
+
+    const message = (externalId: string) =>
+      client.query<{ account: number }>(
+        `INSERT INTO messages (conversation_id, channel, direction, author, type, text,
+          external_id, status, occurred_at, reply_to_id) VALUES ($1, 'whatsapp', 'in', 'customer',
+          'text', 'Ещё', $2, 'received', now(), NULL)
+          ON CONFLICT (channel, external_id) DO NOTHING RETURNING account`,
+        [conversation, externalId],
+      );
+    expect((await message('ABC1')).rowCount).toBe(0);
+    expect((await message('ABC2')).rows).toEqual([{ account: 1 }]);
+
+    const newConversation = (customerId: string) =>
+      client.query(
+        `INSERT INTO conversations (customer_id, channel, mode, preexisting)
+          VALUES ($1, 'whatsapp', 'ai', false)
+          ON CONFLICT (customer_id, channel) DO NOTHING RETURNING id`,
+        [customerId],
+      );
+    expect((await newConversation(customer)).rowCount).toBe(0);
+    const other = (
+      await client.query<{ id: string }>(
+        `INSERT INTO customers (phone) VALUES ('996700111333') RETURNING id`,
+      )
+    ).rows[0]!.id;
+    expect((await newConversation(other)).rowCount).toBe(1);
+
+    await client.query(
+      `INSERT INTO channel_watch (channel, session, session_since, restriction, restricted_until,
+          checked_at)
+        VALUES ('whatsapp', 'WORKING', now(), 'timelock', now() + interval '1 hour', now())
+        ON CONFLICT (channel) DO UPDATE SET restriction = 'timelock',
+          restricted_until = greatest(case when channel_watch.restricted_until > now()
+            then channel_watch.restricted_until end, now() + interval '1 hour')`,
+    );
+    await client.query(
+      `INSERT INTO channel_watch (channel, session, session_since, restriction, restricted_until,
+          restarted_at, restart_reason, restarts_in_row, checked_at)
+        VALUES ('whatsapp', 'STOPPED', now(), NULL, NULL, now(), 'session', 1, now())
+        ON CONFLICT (channel) DO UPDATE SET session = 'STOPPED', session_since = now(),
+          restriction = NULL, restricted_until = NULL, restarted_at = now(),
+          restart_reason = 'session', restarts_in_row = 1, checked_at = now()`,
+    );
+    expect(
+      (await client.query(`SELECT channel, account, session, restart_reason FROM channel_watch`))
+        .rows,
+    ).toEqual([{ channel: 'whatsapp', account: 1, session: 'STOPPED', restart_reason: 'session' }]);
+
+    await client.query(
+      `INSERT INTO whatsapp_contacts (number, lid, preexisting, checked_at)
+        VALUES ('996700111222', '123456789012346', true, now())
+        ON CONFLICT (number) DO UPDATE SET lid = '123456789012346', preexisting = true,
+          checked_at = now()`,
+    );
+    expect(
+      (await client.query(`SELECT account, number, lid, preexisting FROM whatsapp_contacts`)).rows,
+    ).toEqual([{ account: 1, number: '996700111222', lid: '123456789012346', preexisting: true }]);
+  });
+
+  it('lets the new code write by the keys with the number on the same schema', async () => {
+    const conversation = (
+      await client.query<{ id: string }>(`SELECT id FROM conversations LIMIT 1`)
+    ).rows[0]!.id;
+    for (const sql of [
+      `INSERT INTO channel_events (channel, account, source_id, event, payload)
+        VALUES ('whatsapp', 1, 'evt_old', 'message.any', '{}')
+        ON CONFLICT (channel, account, source_id) DO NOTHING`,
+      `INSERT INTO channel_watch (channel, account, session, session_since, checked_at)
+        VALUES ('whatsapp', 1, 'WORKING', now(), now())
+        ON CONFLICT (channel, account) DO UPDATE SET session = 'WORKING'`,
+      `INSERT INTO whatsapp_contacts (account, number, lid, preexisting)
+        VALUES (1, '996700111222', '123456789012346', false)
+        ON CONFLICT (account, number) DO UPDATE SET preexisting = false`,
+      `INSERT INTO conversations (customer_id, channel, account, mode)
+        SELECT customer_id, 'whatsapp', 1, 'ai' FROM conversations LIMIT 1
+        ON CONFLICT (customer_id, channel, account) DO NOTHING`,
+    ]) {
+      await client.query(sql);
+    }
+    const { rowCount } = await client.query(
+      `INSERT INTO messages (conversation_id, channel, account, direction, author, type, text,
+        external_id, status, occurred_at) VALUES ($1, 'whatsapp', 1, 'in', 'customer', 'text',
+        'Привет', 'ABC1', 'received', now())
+        ON CONFLICT (channel, account, external_id) DO NOTHING`,
+      [conversation],
+    );
+    expect(rowCount).toBe(0);
+    expect((await client.query(`SELECT session FROM channel_watch`)).rows).toEqual([
+      { session: 'WORKING' },
+    ]);
+  });
+
+  it('after the migration of the release after: one id of a message in both numbers, once in each', async () => {
+    await applyNextReleaseKeys(url);
     const customer = (await client.query<{ id: string }>(`SELECT id FROM customers LIMIT 1`))
       .rows[0]!.id;
     const second = (
@@ -336,5 +480,9 @@ describe('migration 0100: two numbers of WhatsApp', () => {
       );
     expect((await insert()).rows).toEqual([{ account: 2 }]);
     await expect(insert()).rejects.toThrow(/messages_channel_account_external_id_key/);
+    await client.query(`INSERT INTO channel_watch (channel, account, session, session_since,
+      checked_at) VALUES ('whatsapp', 2, 'WORKING', now(), now())`);
+    await client.query(`INSERT INTO whatsapp_contacts (account, number, lid, preexisting)
+      VALUES (2, '996700111222', '123456789012346', false)`);
   });
 });

@@ -7,6 +7,8 @@
 export const alertsSystem = {
   since: 'Открыта {{date}}',
   sinceWithCode: 'Открыта {{date}} · код {{code}}',
+  /** An alert of the second number of WhatsApp (its code `n2:…`, stage 10, part 54). */
+  secondNumber: 'Второй номер: {{title}}',
   titles: {
     whatsapp_down: 'WhatsApp не работает',
     whatsapp_unpaired: 'Номер WhatsApp отвязан',

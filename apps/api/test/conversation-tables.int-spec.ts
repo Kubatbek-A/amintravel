@@ -163,7 +163,7 @@ describe('the conversation tables', () => {
       ),
     ).toEqual({
       code: PgErrorCode.uniqueViolation,
-      constraint: 'conversations_customer_id_channel_account_key',
+      constraint: 'conversations_customer_id_channel_key',
     });
   });
 
@@ -186,7 +186,7 @@ describe('the conversation tables', () => {
       ),
     ).toEqual({
       code: PgErrorCode.uniqueViolation,
-      constraint: 'messages_channel_account_external_id_key',
+      constraint: 'messages_channel_external_id_key',
     });
   });
 
@@ -320,7 +320,7 @@ describe('the conversation tables', () => {
     expect(row).toMatchObject({ processedAt: null, receivedAt: expect.any(Date) as Date });
     expect(await violation(db.insert(channelEvents).values(event))).toEqual({
       code: PgErrorCode.uniqueViolation,
-      constraint: 'channel_events_channel_account_source_id_key',
+      constraint: 'channel_events_channel_source_id_key',
     });
   });
 

@@ -85,6 +85,7 @@ describe('the erasure of the data of WAHA', () => {
       account: 1,
       name: 'Основной',
       aiEnabled: true,
+      available: true,
       configured: true,
       session: 'none',
       connectedAt: null,

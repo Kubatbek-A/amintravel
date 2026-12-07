@@ -11,6 +11,7 @@ import { addModeNote } from '../conversations/system-notes.js';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
 import {
+  type AccountId,
   aiRuns,
   aiTurns,
   attachments,
@@ -123,6 +124,8 @@ export interface TakenTurn {
   id: string;
   conversationId: string;
   channel: Channel;
+  /** The number of the conversation (stage 10, part 54): its session shows "typing…" and "read". */
+  account: AccountId;
   /** Where the reply may go (ContactPolicy.listedNumbers): whom "typing…" is shown to. */
   numbers: readonly string[];
   /** Times it started over because the customer wrote meanwhile (`pace.maxRestarts`). */
@@ -214,6 +217,7 @@ export class AiTurns {
     const [conversation] = await tx
       .select({
         channel: conversations.channel,
+        account: conversations.account,
         customerId: conversations.customerId,
         mode: conversations.mode,
         status: conversations.status,
@@ -277,6 +281,7 @@ export class AiTurns {
         id: turn!.id,
         conversationId,
         channel: conversation.channel,
+        account: conversation.account,
         numbers: gate.numbers,
         restarts,
         startedAt: now,

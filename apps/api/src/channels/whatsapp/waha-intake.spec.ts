@@ -1,10 +1,11 @@
 import { createHmac } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../../config/config.js';
 import { SettingsService } from '../../settings/settings.service.js';
 import type { Reception } from '../channel-intake.js';
 import { LidDirectory } from './lid-directory.js';
 import { STALE_EVENT_MS, WahaIntake } from './waha-intake.js';
+import { secondNumber } from './waha-names.js';
 import { lidKey } from './whatsapp-contacts.js';
 
 const KEY = 'test-webhook-key-0123456789abcdef0123';
@@ -110,6 +111,10 @@ const droppedAs = (event: string, reason: string): Reception => ({
 });
 
 describe('the WAHA intake', () => {
+  afterEach(() => {
+    secondNumber.open = false;
+  });
+
   it('admits a message of a listed number, keeping the event without the account and the gateway', async () => {
     const { intake } = intakeListing([LISTED]);
 
@@ -285,7 +290,19 @@ describe('the WAHA intake', () => {
     ).toEqual(droppedAs('message.any', 'other-session'));
   });
 
+  it('drops an event of the second number’s session while the second number is closed (stage 10, part 54)', async () => {
+    const { intake } = intakeListing([LISTED]);
+
+    expect(
+      await intake.receive(delivery(event('message.any', incoming(`${LISTED}@c.us`), 'second'))),
+    ).toEqual(droppedAs('message.any', 'other-session'));
+    expect(
+      await intake.receive(delivery(event('message.any', incoming(`${LISTED}@c.us`)))),
+    ).toMatchObject({ outcome: 'admitted', account: 1 });
+  });
+
   it('admits an event of the session of the second number, naming that number (stage 10, part 54)', async () => {
+    secondNumber.open = true;
     const { intake } = intakeListing([LISTED]);
 
     const reception = await intake.receive(
@@ -299,6 +316,7 @@ describe('the WAHA intake', () => {
   });
 
   it('admits a LID by what the session of its own number resolved, not the other one (stage 10, part 54)', async () => {
+    secondNumber.open = true;
     const { intake } = intakeListing([LISTED]);
 
     // LISTED_LID was resolved by the first number's session only.

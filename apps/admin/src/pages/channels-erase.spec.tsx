@@ -8,6 +8,7 @@ const state = (overrides: Partial<WhatsAppChannel> = {}): WhatsAppChannel => ({
   account: 1,
   name: 'Основной',
   aiEnabled: true,
+  available: true,
   configured: true,
   session: 'WORKING',
   connectedAt: '2026-10-10T08:00:00.000Z',

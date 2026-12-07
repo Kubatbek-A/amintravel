@@ -1245,6 +1245,27 @@
         }
       },
       "indexes": {
+        "channel_events_channel_source_id_key": {
+          "name": "channel_events_channel_source_id_key",
+          "columns": [
+            {
+              "expression": "channel",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "channel_events_channel_account_source_id_key": {
           "name": "channel_events_channel_account_source_id_key",
           "columns": [
@@ -1311,7 +1332,7 @@
         "channel": {
           "name": "channel",
           "type": "text",
-          "primaryKey": false,
+          "primaryKey": true,
           "notNull": true
         },
         "account": {
@@ -1377,17 +1398,31 @@
           "notNull": true
         }
       },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "channel_watch_pkey": {
-          "name": "channel_watch_pkey",
+      "indexes": {
+        "channel_watch_channel_account_key": {
+          "name": "channel_watch_channel_account_key",
           "columns": [
-            "channel",
-            "account"
-          ]
+            {
+              "expression": "channel",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "account",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
@@ -1689,6 +1724,27 @@
         }
       },
       "indexes": {
+        "conversations_customer_id_channel_key": {
+          "name": "conversations_customer_id_channel_key",
+          "columns": [
+            {
+              "expression": "customer_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "channel",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "conversations_customer_id_channel_account_key": {
           "name": "conversations_customer_id_channel_account_key",
           "columns": [
@@ -5557,6 +5613,27 @@
         }
       },
       "indexes": {
+        "messages_channel_external_id_key": {
+          "name": "messages_channel_external_id_key",
+          "columns": [
+            {
+              "expression": "channel",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "external_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "messages_channel_account_external_id_key": {
           "name": "messages_channel_account_external_id_key",
           "columns": [
@@ -8327,7 +8404,7 @@
         "number": {
           "name": "number",
           "type": "text",
-          "primaryKey": false,
+          "primaryKey": true,
           "notNull": true
         },
         "lid": {
@@ -8351,6 +8428,42 @@
         }
       },
       "indexes": {
+        "whatsapp_contacts_lid_key": {
+          "name": "whatsapp_contacts_lid_key",
+          "columns": [
+            {
+              "expression": "lid",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "whatsapp_contacts_account_number_key": {
+          "name": "whatsapp_contacts_account_number_key",
+          "columns": [
+            {
+              "expression": "account",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "number",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "whatsapp_contacts_account_lid_key": {
           "name": "whatsapp_contacts_account_lid_key",
           "columns": [
@@ -8374,15 +8487,7 @@
         }
       },
       "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "whatsapp_contacts_pkey": {
-          "name": "whatsapp_contacts_pkey",
-          "columns": [
-            "account",
-            "number"
-          ]
-        }
-      },
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
