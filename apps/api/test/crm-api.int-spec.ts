@@ -26,7 +26,10 @@ describe('the CRM on one page', () => {
       headers: as === null ? {} : { cookie: as.cookie },
     });
 
-  const customer = async (name: string, values: { managerId?: string; archived?: boolean } = {}) => {
+  const customer = async (
+    name: string,
+    values: { managerId?: string; archived?: boolean } = {},
+  ) => {
     const [row] = await db
       .insert(customers)
       .values({
@@ -125,7 +128,11 @@ describe('the CRM on one page', () => {
   it('needs a session and refuses what it cannot read', async () => {
     expect((await get('/crm/rows', null)).statusCode).toBe(401);
     expect((await get('/crm/counts', null)).statusCode).toBe(401);
-    for (const url of ['/crm/rows?tab=x', '/crm/rows?leadStatus=x', '/crm/counts?view=open&tab=y']) {
+    for (const url of [
+      '/crm/rows?tab=x',
+      '/crm/rows?leadStatus=x',
+      '/crm/counts?view=open&tab=y',
+    ]) {
       expect((await get(url)).statusCode, url).toBe(400);
     }
   });

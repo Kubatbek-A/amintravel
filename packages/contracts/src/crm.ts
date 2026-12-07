@@ -110,9 +110,7 @@ export const CrmRowSchema = z.object({
   /** What is to be done now (the queue «Сегодня»); null — nothing. */
   action: CrmActionSchema.nullable(),
   /** Nobody holds the customer, and they wait for a manager. */
-  unheld: z
-    .object({ reason: z.enum(UNHELD_REASONS), since: Iso, overdue: z.boolean() })
-    .nullable(),
+  unheld: z.object({ reason: z.enum(UNHELD_REASONS), since: Iso, overdue: z.boolean() }).nullable(),
   /** The latest contact: the customer's message, else when they were added. */
   lastContactAt: Iso,
 });

@@ -16,9 +16,9 @@ describe('the queries of the CRM page', () => {
   });
 
   it('refuses a cursor of another order', () => {
-    expect(CrmRowsQuerySchema.safeParse({ sort: 'stage', before: `stage_null_${ID}` }).success).toBe(
-      true,
-    );
+    expect(
+      CrmRowsQuerySchema.safeParse({ sort: 'stage', before: `stage_null_${ID}` }).success,
+    ).toBe(true);
     expect(CrmRowsQuerySchema.safeParse({ sort: 'amount', before: `moved_1_${ID}` }).success).toBe(
       false,
     );

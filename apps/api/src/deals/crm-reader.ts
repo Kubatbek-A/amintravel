@@ -182,7 +182,13 @@ function tabOf(tab: CrmTab, managerId: string, queued: readonly string[]): SQL {
 }
 
 /** The customers with their current deal and conversation. */
-function customerRows(db: Db, where: SQL | undefined, order: SQL[], limit: number, cursor: SQL) {
+function customerRows(
+  db: Db,
+  where: SQL | undefined,
+  order: SQL[],
+  limit: number,
+  cursor: SQL<string | null>,
+) {
   return db
     .select({
       id: customers.id,
