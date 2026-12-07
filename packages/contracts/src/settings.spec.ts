@@ -67,6 +67,7 @@ describe('the settings registry', () => {
       'search.supplierStallRetries': 4,
       'search.supplierWarmup': true,
       'search.bookingCalc': true,
+      'search.bookingCalcGds': false,
       'search.supplierConcurrency': 8,
       'search.supplierMaxResponseMebibytes': 32,
       'search.maxRequestsPerSearch': 80,
@@ -212,6 +213,7 @@ describe('the settings registry', () => {
       'search.supplierStallRetries': { kind: 'integer', min: 0, max: 10, unit: 'count' },
       'search.supplierWarmup': { kind: 'switch' },
       'search.bookingCalc': { kind: 'switch' },
+      'search.bookingCalcGds': { kind: 'switch' },
       'search.supplierConcurrency': { kind: 'integer', min: 1, max: 10, unit: 'count' },
       'search.supplierMaxResponseMebibytes': {
         kind: 'integer',

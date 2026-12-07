@@ -5,6 +5,7 @@ import {
   chargesForAi,
   chargesForContext,
   chargesNote,
+  finalForAi,
   finalPriceNote,
   requiredSum,
 } from './list-charges.js';
@@ -206,6 +207,102 @@ describe('the charges as the model reads them (stage 10, part 41)', () => {
     );
     expect(finalPriceNote({ ...base, total: 2_402.3, source: 'sum', reason: 'disabled' })).toBe(
       undefined,
+    );
+  });
+});
+
+describe('the price of a regular flight priced with its flights (stage 10, part 60)', () => {
+  const leg = (number: string, date: string, time: string, from: string, to: string) => ({
+    date,
+    number,
+    airline: null,
+    aircraft: null,
+    departure: { town: null, airport: null, code: from, terminal: null, time },
+    arrival: { town: null, airport: null, code: to, terminal: null, time: '08:55' },
+    arrivalDayShift: 0,
+    seats: 'unknown' as const,
+    baggageKg: 20,
+    handBaggageKg: null,
+  });
+  const final = {
+    total: 1_405.18,
+    currency: 'USD',
+    source: 'calc' as const,
+    listTotal: 1_445.4,
+    flights: {
+      there: [leg('FZ 1690', '2026-12-14', '05:55', 'BSZ', 'DXB')],
+      back: [leg('FZ 1689', '2026-12-20', '22:25', 'DXB', 'BSZ')],
+    },
+    gds: {
+      fare: { baggage: '20 кг', tariff: 'Lite', refund: null },
+      others: { from: 1_509.54, to: 1_509.54 },
+    },
+  };
+  const offer = { currency: 'USD', fxRate: null, raw: {} };
+
+  it('tells the model the new price, why (the flights chosen), the fare and the other flights', () => {
+    expect(finalForAi(offer, final)).toMatchObject({
+      price: '1 405 USD',
+      final_price: 'supplier_draft',
+      flight_fare: { baggage: '20 кг', tariff: 'Lite', refund: null },
+      other_flights: 'есть другие рейсы или тарифы, цена 1 510 USD',
+      price_changed_by_supplier: {
+        list_price: '1 445 USD',
+        reason: 'цена с выбранными рейсами по расчёту туроператора',
+      },
+    });
+    // The same price as the list: no change, the fare still told.
+    expect(finalForAi(offer, { ...final, listTotal: 1_405.18 })).toEqual({
+      final_price: 'supplier_draft',
+      flight_fare: { baggage: '20 кг', tariff: 'Lite', refund: null },
+      other_flights: 'есть другие рейсы или тарифы, цена 1 510 USD',
+    });
+    // Not priced with them: the search, nothing of a fare.
+    expect(
+      finalForAi(offer, {
+        total: 1_445.4,
+        currency: 'USD',
+        source: 'sum',
+        reason: 'gds',
+        listTotal: 1_445.4,
+      }),
+    ).toEqual({ final_price: 'search_and_extras' });
+  });
+
+  it('tells the other flights by one price when from and to are equal, and no fare when the flights were not named (review of part 60)', () => {
+    expect(finalForAi(offer, final)).toMatchObject({
+      other_flights: 'есть другие рейсы или тарифы, цена 1 510 USD',
+    });
+    expect(
+      finalForAi(offer, {
+        ...final,
+        gds: { ...final.gds, others: { from: 1_509.54, to: 1_700 } },
+      }),
+    ).toMatchObject({
+      other_flights: 'есть другие рейсы или тарифы, цена от 1 510 USD до 1 700 USD',
+    });
+    const quiet = finalForAi(offer, final, { flightsNamed: false });
+    expect(quiet).not.toHaveProperty('flight_fare');
+    expect(quiet).not.toHaveProperty('other_flights');
+    expect(quiet).toMatchObject({ price: '1 405 USD' });
+  });
+
+  it('gives the manager the price, the list total and the flights there and back it was priced with', () => {
+    expect(finalPriceNote(final)).toBe(
+      'Расчёт поставщика с рейсами: 1 405 USD, итог списка 1 445 USD; туда FZ 1690 14.12.2026 05:55 BSZ-DXB; обратно FZ 1689 20.12.2026 22:25 DXB-BSZ; тариф Lite, багаж: 20 кг',
+    );
+    expect(
+      finalPriceNote({
+        ...final,
+        flights: {
+          there: final.flights.there,
+          back: null,
+          backOptions: [...final.flights.back, ...final.flights.back],
+        },
+        gds: { fare: { baggage: null, tariff: null, refund: null }, others: null },
+      }),
+    ).toBe(
+      'Расчёт поставщика с рейсами: 1 405 USD, итог списка 1 445 USD; туда FZ 1690 14.12.2026 05:55 BSZ-DXB; обратно один из FZ 1689 20.12.2026 22:25 DXB-BSZ, FZ 1689 20.12.2026 22:25 DXB-BSZ',
     );
   });
 });

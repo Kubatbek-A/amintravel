@@ -234,12 +234,21 @@ export function draftFlightNote(there: boolean, back: boolean): string {
 }
 
 /**
+ * What the model is told of the flights a scheduled flight was priced with (stage 10, part 60):
+ * named with the price; the fare of `flight_fare`; the manager books them.
+ */
+export const DRAFT_PRICED_FLIGHT_NOTE =
+  'Рейсы, по которым туроператор посчитал цену price (регулярный рейс): называя цену, назови и эти рейсы — номер и время; багаж, тариф и возврат — по flight_fare (null — уточнит менеджер); рейс бронирует менеджер, он и подтвердит его окончательно.';
+
+/**
  * The flights of an offer with those of its draft (stage 10, part 51): a way the monitor told
- * nothing of takes the draft's; `note` — draftFlightNote of the ways taken, null — none was.
+ * nothing of takes the draft's; `note` — draftFlightNote of the ways taken (`priced` — the flights
+ * the price was asked with, part 60: DRAFT_PRICED_FLIGHT_NOTE), null — none was.
  */
 export function withDraftFlights(
   own: Flights,
   draft: Flights | undefined,
+  priced = false,
 ): { flights: Flights; note: string | null } {
   const takeThere =
     draft !== undefined &&
@@ -256,7 +265,12 @@ export function withDraftFlights(
       ...(there.thereOptions === undefined ? {} : { thereOptions: there.thereOptions }),
       ...(back.backOptions === undefined ? {} : { backOptions: back.backOptions }),
     },
-    note: takeThere || takeBack ? draftFlightNote(takeThere, takeBack) : null,
+    note:
+      takeThere || takeBack
+        ? priced
+          ? DRAFT_PRICED_FLIGHT_NOTE
+          : draftFlightNote(takeThere, takeBack)
+        : null,
   };
 }
 

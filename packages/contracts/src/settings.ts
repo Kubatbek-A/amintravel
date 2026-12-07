@@ -647,6 +647,13 @@ export const SETTINGS = {
    */
   'search.bookingCalc': switchSetting('search', true),
   /**
+   * The final price of a tour on a scheduled flight (stage 10, part 60 — the owner, 2026-12-07: a
+   * flight of its booking chosen in the draft, `Booking_SetFreight`, then its price): on — asked
+   * as `search.bookingCalc` (which it needs on too); off — the price of the search, as part 51.
+   * Off until the owner compares the prices with «Пересчитать» on the supplier's site.
+   */
+  'search.bookingCalcGds': switchSetting('search', false),
+  /**
    * Requests to one supplier at a time, per process (web and worker each). Stage 10, part 31: 8 —
    * the AI's search asks a request a day of departure (`search.windowDays`); 31 of them at Kompas,
    * 8 at a time, took 9.9 s on 2026-11-25 (2 at a time would take about 32 s).
