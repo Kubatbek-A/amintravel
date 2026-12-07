@@ -5,6 +5,11 @@
  * alike; what is wrong in a text — a message a line in Russian (`Строка 2: …`), shown as it is.
  */
 
+import * as z from 'zod';
+
+/** An address of https (the pages of the suppliers' own search, stage 10, part 58). */
+const HTTPS_URL = z.url({ protocol: /^https$/ });
+
 /** The lines of a text that say something: trimmed, not empty, not a comment (`#`), numbered from 1. */
 export function textLines(text: string): { line: string; at: number }[] {
   return text.split('\n').flatMap((raw, index) => {
@@ -223,7 +228,8 @@ export function parseSupplierPages(text: string): {
       fail('код поставщика — латиницей, как в разделе «Поставщики», например kompas');
       continue;
     }
-    if (!URL.canParse(url) || new URL(url).protocol !== 'https:') {
+    // z.url, not the global URL: the build of the contracts has no DOM and no Node types.
+    if (!HTTPS_URL.safeParse(url).success) {
       fail('адрес страницы должен начинаться с https://');
       continue;
     }
