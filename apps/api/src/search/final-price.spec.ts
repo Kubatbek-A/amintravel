@@ -2,7 +2,13 @@ import { type SettingKey, settingDefinition } from '@amin/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SuppliersService } from '../suppliers/suppliers.service.js';
 import type { SupplierBookingCalc, TravelSupplier } from '../suppliers/travel-supplier.js';
-import { BOOKING_CALC_WAIT_MS, BOOKING_FLIGHTS_WAIT_MS, OfferFinalPrice } from './final-price.js';
+import {
+  BOOKING_CALC_WAIT_MS,
+  BOOKING_FLIGHTS_WAIT_MS,
+  BOOKING_GDS_WAIT_MS,
+  GDS_PRICE_TTL_MS,
+  OfferFinalPrice,
+} from './final-price.js';
 import type { OfferCharges } from './offer-charges.js';
 import type { ChargesOffer } from './offer-contents.js';
 import type { StoredOffer } from './search-store.js';
@@ -41,18 +47,22 @@ function serviceWith(
     signal: AbortSignal | undefined,
     flights: boolean,
   ) => Promise<SupplierBookingCalc>,
-  options: { enabled?: boolean; rooms?: ChargesOffer[] } = {},
+  options: { enabled?: boolean; rooms?: ChargesOffer[]; gds?: boolean } = {},
 ) {
   const asked: [string, string][] = [];
+  // Whether each draft was asked priced with the flights of a scheduled flight (stage 10, part 60).
+  const gdsAsked: boolean[] = [];
+  const infos: Record<string, unknown>[] = [];
   // Whether each draft was asked with the flights of a scheduled flight (stage 10, part 51).
   const flightsAsked: boolean[] = [];
   const adapter = {
     capabilities: new Set(['offerContents', 'bookingCalc']),
     calcOffer: (
-      query: { externalId: string; currencyId: string; flights?: boolean },
+      query: { externalId: string; currencyId: string; flights?: boolean; gdsPrice?: boolean },
       call?: { signal?: AbortSignal },
     ) => {
       asked.push([query.externalId, query.currencyId]);
+      gdsAsked.push(query.gdsPrice === true);
       flightsAsked.push(query.flights === true);
       return calc(query.externalId, call?.signal, query.flights === true);
     },
@@ -64,7 +74,11 @@ function serviceWith(
   const settings = {
     get: (key: SettingKey) =>
       Promise.resolve(
-        key === 'search.bookingCalc' ? (options.enabled ?? true) : settingDefinition(key).default,
+        key === 'search.bookingCalc'
+          ? (options.enabled ?? true)
+          : key === 'search.bookingCalcGds'
+            ? (options.gds ?? false)
+            : settingDefinition(key).default,
       ),
   } as never;
   const store = {
@@ -75,10 +89,10 @@ function serviceWith(
   const service = new OfferFinalPrice(
     suppliers,
     settings,
-    { warn: (fields) => warned.push(fields) },
+    { warn: (fields) => warned.push(fields), info: (fields) => infos.push(fields) },
     store,
   );
-  return { service, asked, warned, flightsAsked };
+  return { service, asked, warned, flightsAsked, gdsAsked, infos };
 }
 const priced = (price: number, currency = 'USD'): SupplierBookingCalc => ({
   status: 'priced',
@@ -360,5 +374,127 @@ describe('the flights of a scheduled flight read off the draft (stage 10, part 5
       flights: { there: [{ number: 'FZ 1690' }] },
     });
     expect(BOOKING_FLIGHTS_WAIT_MS).toBe(14_000);
+  });
+});
+
+/** Dubai of the probe of 07.12.2026 (reference, section 17): priced with FZ 1690 / FZ 1689, 20 kg. */
+const leg = (number: string, date: string, from: string, to: string) => ({
+  date,
+  number,
+  departure: { code: from, time: '05:55' },
+  arrival: { code: to, time: '08:55' },
+  arrivalDayShift: 0,
+  seats: 'unknown' as const,
+  baggageKg: 20,
+});
+const GDS_PRICED: SupplierBookingCalc = {
+  status: 'priced',
+  price: 1_405.18,
+  currency: 'USD',
+  currencyId: '2',
+  gds: {
+    flights: {
+      there: [leg('FZ 1690', '2026-12-14', 'BSZ', 'DXB')],
+      back: [leg('FZ 1689', '2026-12-20', 'DXB', 'BSZ')],
+    },
+    fare: { baggage: '20 кг', tariff: null, refund: null },
+    others: { from: 1_509.54, to: 1_509.54 },
+  },
+};
+const DUBAI = charges(1_445.4, 1_445.4);
+
+describe('the price of a tour on a scheduled flight with its flights (stage 10, part 60)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('asks no flight chosen while its setting is off (the default): the price of the search, as part 51', async () => {
+    const { service, gdsAsked } = serviceWith(() => Promise.resolve(GDS));
+    expect(await service.forOffer(offerOf(1), DUBAI)).toMatchObject({
+      source: 'sum',
+      reason: 'gds',
+    });
+    expect(gdsAsked).toEqual([false]);
+  });
+
+  it('takes the price with the flights, their fare and the other offers, and logs the count of the day without the customer', async () => {
+    const { service, gdsAsked, infos } = serviceWith(() => Promise.resolve(GDS_PRICED), {
+      gds: true,
+    });
+
+    const final = await service.forOffer(offerOf(1), DUBAI);
+
+    expect(final).toMatchObject({
+      total: 1_405.18,
+      source: 'calc',
+      listTotal: 1_445.4,
+      flights: {
+        there: [{ number: 'FZ 1690', baggageKg: 20 }],
+        back: [{ number: 'FZ 1689' }],
+      },
+      gds: {
+        fare: { baggage: '20 кг', tariff: null, refund: null },
+        others: { from: 1_509.54, to: 1_509.54 },
+      },
+    });
+    expect(final).not.toHaveProperty('reason');
+    expect(gdsAsked).toEqual([true]);
+    expect(infos).toEqual([
+      {
+        supplierId: SUPPLIER,
+        outcome: 'priced',
+        durationMs: expect.any(Number) as number,
+        gdsPricesToday: 1,
+      },
+    ]);
+  });
+
+  it('gives the price of the search with the reason when no flight was priced, or nothing came in time', async () => {
+    const none = serviceWith(() => Promise.resolve(GDS), { gds: true });
+    expect(await none.service.forOffer(offerOf(1), DUBAI)).toMatchObject({
+      total: 1_445.4,
+      source: 'sum',
+      reason: 'gds',
+    });
+    expect(none.infos).toMatchObject([{ outcome: 'no_price', gdsPricesToday: 1 }]);
+
+    vi.useFakeTimers();
+    const silent = serviceWith(
+      (_id, signal) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => {
+            reject(signal.reason as Error);
+          });
+        }),
+      { gds: true },
+    );
+    const waiting = silent.service.forOffer(offerOf(2), DUBAI);
+    await vi.advanceTimersByTimeAsync(BOOKING_GDS_WAIT_MS - 1);
+    expect(silent.warned).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await waiting).toMatchObject({ source: 'sum', reason: 'failed' });
+    expect(silent.warned).toMatchObject([{ code: 'timeout' }]);
+  });
+
+  it('keeps the price GDS_PRICE_TTL_MS, asks it once for two questions at once, and anew at the lead (fresh)', async () => {
+    vi.useFakeTimers();
+    const { service, asked } = serviceWith(() => Promise.resolve(GDS_PRICED), { gds: true });
+    await Promise.all([service.forOffer(offerOf(1), DUBAI), service.forOffer(offerOf(1), DUBAI)]);
+    expect(asked).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(GDS_PRICE_TTL_MS - 1);
+    await service.forOffer(offerOf(1), DUBAI);
+    expect(asked).toHaveLength(1);
+    await service.forOffer(offerOf(1), DUBAI, { fresh: true });
+    expect(asked).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(GDS_PRICE_TTL_MS);
+    await service.forOffer(offerOf(1), DUBAI);
+    expect(asked).toHaveLength(3);
+  });
+
+  it('still keeps a tour on a block of seats ten minutes, fresh or not: it is not a scheduled flight', async () => {
+    const { service, asked } = serviceWith(() => Promise.resolve(priced(2_401.87)), { gds: true });
+    await service.forOffer(offerOf(1), LIST);
+    await service.forOffer(offerOf(1), LIST, { fresh: true });
+    expect(asked).toHaveLength(1);
   });
 });
