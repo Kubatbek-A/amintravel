@@ -58,6 +58,8 @@ describe('database module', () => {
       'hotel_matches',
       'instagram_account',
       'instagram_connect_marks',
+      // Stage 10, part 59.
+      'kgs_rates',
       'knowledge_article_versions',
       'knowledge_articles',
       'lead_events',
@@ -68,6 +70,8 @@ describe('database module', () => {
       'media_runs',
       'messages',
       'offers',
+      // Stage 10, part 61.
+      'priority_hotel_photos',
       'priority_hotels',
       'prompts',
       'saved_deal_filters',
@@ -85,6 +89,8 @@ describe('database module', () => {
       'suppliers',
       'system_alerts',
       'tool_calls',
+      // Stage 10, part 54.
+      'whatsapp_accounts',
       'whatsapp_contacts',
       'whatsapp_session',
     ]);

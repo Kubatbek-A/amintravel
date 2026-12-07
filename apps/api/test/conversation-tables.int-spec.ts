@@ -228,7 +228,7 @@ describe('the conversation tables', () => {
     const conversation = await newConversation();
     const [manager] = await db
       .execute<{ id: string }>(
-        sql`INSERT INTO managers (email, name, password_hash, role) VALUES (${`tables-${crypto.randomUUID()}@example.com`}, 'Aiperi', 'scrypt$placeholder', 'manager') RETURNING id`,
+        sql`INSERT INTO managers (username, name, password_hash, role) VALUES (${`tables-${crypto.randomUUID().slice(0, 13)}`}, 'Aiperi', 'scrypt$placeholder', 'manager') RETURNING id`,
       )
       .then((result) => result.rows);
     try {

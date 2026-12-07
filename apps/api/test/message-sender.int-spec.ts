@@ -167,6 +167,7 @@ describe('sending messages (message.send)', () => {
     expect(message.externalId).toMatch(/^3EB0[0-9A-F]{16}$/);
     expect(channel.sent).toEqual([
       {
+        account: 1,
         messageId,
         externalId: message.externalId,
         numbers: [phone],

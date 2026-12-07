@@ -498,6 +498,27 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
     expect(calls(api, `GET /api/offers/${OFFER_ID}/hotel`)).toHaveLength(1);
   });
 
+  it('shows the agency’s own photo first at its address of the panel (stage 10, parts 61 and 58)', async () => {
+    const own = '/api/hotel-photos/0193a7c2-5e1f-7a10-9b3c-1d2e3f4a5b6c';
+    const { dialog, user } = await openFromConversation((api) => {
+      api.on('GET', `/offers/${OFFER_ID}/hotel`, {
+        status: 200,
+        body: { ...HOTEL, photos: [{ url: own, note: 'Номер' }, ...HOTEL.photos] },
+      });
+    });
+
+    await openTab(user, dialog, /^Фото \(3\)/);
+    expect(dialog.getByRole('img', { name: 'Фото 1: Номер' })).toHaveAttribute('src', own);
+    expect(
+      dialog.getByRole('group', { name: 'Red Castle Hotel: фото 1 из 3' }),
+    ).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Фото 2: Главный корпус' }));
+    expect(dialog.getByRole('img', { name: 'Фото 2: Главный корпус' })).toHaveAttribute(
+      'src',
+      'https://img.example/1.jpg',
+    );
+  });
+
   it('shows the links of the hotel for the customer and the rooms of the page, and lets a manager set the link at Booking.com (stage 6, part 5c)', async () => {
     const WITH_PAGE: OfferHotelResponse = {
       ...HOTEL,

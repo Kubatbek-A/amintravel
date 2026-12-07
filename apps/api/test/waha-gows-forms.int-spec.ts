@@ -186,7 +186,7 @@ describe('the events of WAHA in the forms GOWS gives (seen on the live number, 2
     const { number, lid } = await listed();
     const chat = `${number}@c.us`;
     const id = messageIdOf();
-    const ref = { channel: 'whatsapp', externalId: id };
+    const ref = { channel: 'whatsapp', account: 1, externalId: id };
 
     expect(await reader.read(stored(gows(messageAck(chat, id, 3))))).toEqual([
       { kind: 'status', ref, status: 'read' },
@@ -310,7 +310,7 @@ describe('the events of WAHA in the forms GOWS gives (seen on the live number, 2
       { kind: 'from-phone', message: { externalId: id } },
     ]);
     expect(await reader.read(receipt)).toEqual([
-      { kind: 'status', ref: { channel: 'whatsapp', externalId: id }, status: 'read' },
+      { kind: 'status', ref: { channel: 'whatsapp', account: 1, externalId: id }, status: 'read' },
     ]);
   });
 

@@ -157,8 +157,9 @@ describe('the card of a deal', () => {
     const view = await card.card(id);
 
     expect(view!.conversations).toEqual([
-      { id: instagram.id, channel: 'instagram', status: 'closed' },
-      { id: whatsapp.id, channel: 'whatsapp', status: 'open' },
+      // The name of the number of WhatsApp (stage 10, part 54).
+      { id: instagram.id, channel: 'instagram', status: 'closed', numberName: null },
+      { id: whatsapp.id, channel: 'whatsapp', status: 'open', numberName: 'Основной' },
     ]);
   });
 

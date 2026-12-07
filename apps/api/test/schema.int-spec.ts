@@ -228,6 +228,8 @@ describe('schema constraints', () => {
       'instagram_account_pkey',
       'instagram_connect_marks_expires_at_idx',
       'instagram_connect_marks_pkey',
+      // Stage 10, part 59.
+      'kgs_rates_pkey',
       'knowledge_article_versions_article_id_version_key',
       'knowledge_article_versions_pkey',
       'knowledge_articles_keywords_idx',
@@ -268,6 +270,10 @@ describe('schema constraints', () => {
       'messages_reply_to_id_idx',
       'offers_pkey',
       'offers_search_id_rank_key',
+      // Stage 10, part 61.
+      'priority_hotel_photos_hotel_idx',
+      'priority_hotel_photos_pkey',
+      'priority_hotel_photos_storage_key_key',
       'priority_hotels_country_name_key',
       'priority_hotels_pkey',
       'prompts_key_active_key',

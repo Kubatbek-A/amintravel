@@ -19,6 +19,7 @@ import { type AiTurnOptions, type AiTurnReply, AiTurnError } from '../src/ai/ai-
 import { AiTurns } from '../src/ai/ai-turns.js';
 import { type ModelClient, NoKeyModelClient } from '../src/ai/model-client.js';
 import { REPLY_PROMISE_MARK } from '../src/ai/prompt-additions.js';
+import { REPLY_WHEN_MARK } from '../src/ai/work-hours.js';
 import { PromptsStore } from '../src/ai/prompts-store.js';
 import { ScriptedModelClient } from '../src/ai/scripted-model-client.js';
 import { OutgoingMessages } from '../src/channels/outgoing-messages.js';
@@ -46,6 +47,24 @@ import { TestChannel } from './support/test-channel.js';
 import { settingsStub, type TestSettings } from './support/worker-test-module.js';
 
 /** A number of this file: tests of other files never list it. */
+/**
+ * The term of the manager's answer as the code gives it (stage 10, part 55): the text of the hours
+ * of work, or the one for outside them with the next opening in place of REPLY_WHEN_MARK.
+ */
+const promiseOf = (texts: { workHours: string; offHours: string }) =>
+  new RegExp(
+    `^(?:${[texts.workHours, texts.offHours]
+      .map((text) =>
+        text
+          .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+          .replace(
+            REPLY_WHEN_MARK.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+            '(?:сегодня|завтра|в [а-я]+|во [а-я]+) после \\d{1,2}:\\d{2}',
+          ),
+      )
+      .join('|')})$`,
+    'u',
+  );
 const numberOf = () => `9960${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
 const REPLY = 'Подобрал три варианта в Анталье, на какие даты смотрим?';
 /** The pace of these tests: a turn due at once, two restarts, a limit nobody reaches. */
@@ -81,8 +100,8 @@ describe('the job ai.reply', () => {
   const managerId = async () => {
     if (manager !== undefined) return manager;
     const { rows } = await pool.query<{ id: string }>(
-      `INSERT INTO managers (email, name, password_hash, role) VALUES ($1, 'Айпери', 'scrypt$placeholder', 'manager') RETURNING id`,
-      [`ai-replies-${randomUUID()}@example.test`],
+      `INSERT INTO managers (username, name, password_hash, role) VALUES ($1, 'Айпери', 'scrypt$placeholder', 'manager') RETURNING id`,
+      [`ai-replies-${randomUUID().slice(0, 13)}`],
     );
     manager = rows[0]!.id;
     return manager;
@@ -452,8 +471,12 @@ describe('the job ai.reply', () => {
     expect(await aiMessagesOf(conversationId)).toMatchObject([
       { status: 'queued', handoffFinal: true },
     ]);
-    expect([handoffText(template, workHours), handoffText(template, offHours)]).toContain(
-      (await aiMessagesOf(conversationId))[0]!.text,
+    // Stage 10, part 55: outside the hours the next opening in place of {когда}.
+    const [head, tail] = handoffText(template, '\u0000').split('\u0000') as [string, string];
+    const said = (await aiMessagesOf(conversationId))[0]!.text;
+    expect(said.startsWith(head) && said.endsWith(tail)).toBe(true);
+    expect(said.slice(head.length, said.length - tail.length)).toMatch(
+      promiseOf({ workHours, offHours }),
     );
     expect(await conversationOf(conversationId)).toMatchObject({
       mode: 'human',

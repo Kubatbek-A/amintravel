@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { runMigrations } from '../src/db/migrate.js';
+import { MIGRATIONS_FOLDER, runMigrations } from '../src/db/migrate.js';
 import { createDatabase, dropDatabase } from './support/db-admin.js';
 import { migrationsUpTo, reopenMigrationsFrom } from './support/migrations.js';
 
@@ -9,6 +11,13 @@ import { migrationsUpTo, reopenMigrationsFrom } from './support/migrations.js';
  * roubles and tenge go from the stored rates, those of dollars and euros become the first rows of
  * `kgs_rates` (set by hand); run again, nothing changes.
  */
+/** The migrations after 0096 (the build of stage 10 runs the other parts' with them). */
+const AFTER_0096 = (
+  JSON.parse(readFileSync(join(MIGRATIONS_FOLDER, 'meta', '_journal.json'), 'utf8')) as {
+    entries: { tag: string }[];
+  }
+).entries.filter((entry) => entry.tag > '0096_sales_no_other_dates').length;
+
 describe('migrations 0106_kgs_rates_currencies and 0107_kgs_rates', () => {
   let name: string;
   let url: string;
@@ -45,7 +54,7 @@ describe('migrations 0106_kgs_rates_currencies and 0107_kgs_rates', () => {
     ).rows[0]?.value;
 
   it('takes roubles and tenge out of the rates, records the change, and starts the rows by hand', async () => {
-    expect(await runMigrations(url)).toEqual({ applied: 2 });
+    expect(await runMigrations(url)).toEqual({ applied: AFTER_0096 });
 
     expect(await value()).toEqual({ USD: 87.5, EUR: 100 });
     const history = await client.query(

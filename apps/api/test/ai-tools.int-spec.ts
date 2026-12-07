@@ -8,6 +8,7 @@ import { AiTools, SUPPLIERS_FAILED_MESSAGE, type ToolCallResult } from '../src/a
 import { AiModule } from '../src/ai/ai.module.js';
 import { ConversationOffers } from '../src/ai/conversation-offers.js';
 import { PromptsStore } from '../src/ai/prompts-store.js';
+import { REPLY_WHEN_MARK } from '../src/ai/work-hours.js';
 import type { Db } from '../src/db/client.js';
 import { DATABASE, DATABASE_POOL } from '../src/db/database.module.js';
 import {
@@ -55,6 +56,25 @@ const HOTELS: ScriptedPrice[] = [
 ];
 const PROMISE = settingDefinition('business.replyPromise')
   .default as SettingValue<'business.replyPromise'>;
+
+/**
+ * The term of the manager's answer as the code gives it (stage 10, part 55): the text of the hours
+ * of work, or the one for outside them with the next opening in place of REPLY_WHEN_MARK.
+ */
+const promiseOf = (texts: { workHours: string; offHours: string }) =>
+  new RegExp(
+    `^(?:${[texts.workHours, texts.offHours]
+      .map((text) =>
+        text
+          .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+          .replace(
+            REPLY_WHEN_MARK.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+            '(?:сегодня|завтра|в [а-я]+|во [а-я]+) после \\d{1,2}:\\d{2}',
+          ),
+      )
+      .join('|')})$`,
+    'u',
+  );
 /** A number of this file: tests of other files never use it. */
 const numberOf = () => `9969${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
 
@@ -494,7 +514,7 @@ describe('the tools of the AI', () => {
       handoff: { reason: 'lead', leadId: lead!.id },
     });
     expect(result.error).toBeUndefined();
-    expect([PROMISE.workHours, PROMISE.offHours]).toContain(result.output.reply_promise);
+    expect(result.output.reply_promise).toMatch(promiseOf(PROMISE));
     expect(result.output.instructions).toContain('Заявка создана');
     // ai-eval ky-02 (stage 9, part 1): the confirmation in the customer's language.
     expect(result.output.message).toContain('Отвечай на языке клиента');

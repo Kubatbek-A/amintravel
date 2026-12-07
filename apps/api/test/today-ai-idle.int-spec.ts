@@ -498,7 +498,8 @@ describe('GET /today: a customer nobody answers', () => {
       const conversation = await unanswered();
       await world.call('POST', `/conversations/${conversation.id}/takeover`);
 
-      await managerSaid(conversation.id, ago(MINUTE));
+      // After the takeover (stage 10, part 57: a message of before it is no answer to the handover).
+      await managerSaid(conversation.id, new Date());
 
       await expect(read()).resolves.toMatchObject({ total: 0 });
     });

@@ -709,8 +709,8 @@ describe('deal.sweep', () => {
   describe('the assignee and the conversation of a deal (section 5.5)', () => {
     const manager = async () => {
       const { rows } = await db.execute<{ id: string }>(
-        sql`INSERT INTO managers (email, name, password_hash, role)
-            VALUES (${`${crypto.randomUUID()}@example.test`}, 'Менеджер', 'x', 'manager') RETURNING id`,
+        sql`INSERT INTO managers (username, name, password_hash, role)
+            VALUES (${`sweep-${crypto.randomUUID().slice(0, 13)}`}, 'Менеджер', 'x', 'manager') RETURNING id`,
       );
       return rows[0]!.id;
     };
