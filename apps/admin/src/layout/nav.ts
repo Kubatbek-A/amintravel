@@ -53,6 +53,11 @@ export interface NavItem {
    * (stage 10, part 57: «Без ответственного»).
    */
   badge?: 'unread' | 'unheld';
+  /**
+   * Of a group of the administrators, opened to the managers too: they see it at the end of «Работа»
+   * (stage 10, part 61: «Отели турфирмы» — the photos of the hotels).
+   */
+  forManagers?: true;
 }
 
 export interface NavGroup {
@@ -86,7 +91,7 @@ export const NAV: readonly NavGroup[] = [
     items: [
       { to: '/ai/prompts', label: 'aiPrompts', icon: IconSparkles },
       { to: '/ai/knowledge', label: 'aiKnowledge', icon: IconBook2 },
-      { to: '/ai/hotels', label: 'aiHotels', icon: IconBuildingSkyscraper },
+      { to: '/ai/hotels', label: 'aiHotels', icon: IconBuildingSkyscraper, forManagers: true },
       { to: '/ai/test-chat', label: 'aiTestChat', icon: IconMessageChatbot },
       { to: '/ai/eval', label: 'aiEval', icon: IconChecklist },
       { to: '/ai/settings', label: 'aiSettings', icon: IconAdjustmentsHorizontal },
@@ -106,7 +111,22 @@ export const NAV: readonly NavGroup[] = [
   },
 ];
 
-/** The groups a manager of this role sees, in order. */
+/**
+ * The groups a manager of this role sees, in order; a manager's «Работа» ends with the sections of
+ * the other groups opened to the managers (`forManagers`).
+ */
 export function navFor(role: ManagerRole | undefined): readonly NavGroup[] {
-  return NAV.filter((group) => group.role === 'any' || group.role === role);
+  const own = NAV.filter((group) => group.role === 'any' || group.role === role);
+  if (role === 'admin') return own;
+  const opened = NAV.filter((group) => !own.includes(group)).flatMap((group) =>
+    group.items.filter((item) => item.forManagers === true),
+  );
+  return own.map((group) =>
+    group.key === 'work' ? { ...group, items: [...group.items, ...opened] } : group,
+  );
 }
+
+/** The addresses of the administrators' sections a manager may open too (app.tsx). */
+export const MANAGER_OPEN_PATHS: readonly string[] = NAV.flatMap((group) =>
+  group.items.filter((item) => item.forManagers === true).map((item) => item.to),
+);

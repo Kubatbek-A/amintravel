@@ -1,6 +1,6 @@
 import type { BookingLinkStatus, OfferHotelLinks, SearchQuery } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { InjectPinoLogger } from 'nestjs-pino';
 import * as z from 'zod';
 import type { Db } from '../db/client.js';
@@ -12,9 +12,16 @@ import {
   searches,
   supplierCountries,
   supplierDepartures,
+  supplierHotelDetails,
 } from '../db/schema.js';
 import { QueueService } from '../queue/queue.module.js';
-import { hotelJobKey, type HotelLinkJob, hotelLinkQueue } from '../queue/queues.js';
+import {
+  hotelJobKey,
+  type HotelLinkJob,
+  hotelLinkQueue,
+  type HotelPageJob,
+  hotelPageQueue,
+} from '../queue/queues.js';
 import type { HotelRef } from '../search/hotel-details.js';
 import { readOfferRaw } from '../search/offer-details.js';
 import { normalizeName } from '../search/search-plan.js';
@@ -26,6 +33,7 @@ import { BadBookingUrlError, normalizeBookingUrl } from './booking-url.js';
 import { factsFresh, type HotelFacts, readStoredFacts } from './hotel-facts.js';
 import { HOTEL_PAGES_SUPPLIER, HotelMatches, hotelRefKey } from './hotel-matches.js';
 import { KOMPAS_SITE, kompasPageUrlOf } from './kompas-page.js';
+import { HOTEL_PAGE_TTL_MS } from './kompas-pages.js';
 import { kompasPageSlugs, kompasTourUrl } from './tour-link.js';
 
 /*
@@ -49,6 +57,11 @@ export interface HotelRating {
  */
 export const NIGHT_SHOWN_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
+/**
+ * The pages at Kompas of the hotels shown in NIGHT_SHOWN_DAYS and not read, queued at night at most
+ * (stage 10, part 61; task 12, item 2): one page in 2 s (KOMPAS_PAGES_DEFAULTS) — under 10 minutes.
+ */
+export const NIGHT_PAGES_LIMIT = 200;
 
 /** The links of one offer, as the results carry them (`OfferSummary.hotelLink`, `.tourLink`). */
 export interface OfferLinks {
@@ -174,6 +187,44 @@ export class HotelLinks {
       await this.queue.enqueue(hotelLinkQueue, job, { singletonKey: hotelJobKey(job) });
     }
     this.logger.info({ hotels: rows.length }, 'hotel link searches of the night queued');
+    return rows.length;
+  }
+
+  /**
+   * The night's readings of the pages at Kompas (stage 10, part 61; task 12, item 2): a job of
+   * `hotel.page` for each hotel shown or opened in NIGHT_SHOWN_DAYS days whose page is known and not
+   * read in HOTEL_PAGE_TTL_MS, the most shown first; `limit` at most, none while `hotels.kompasPages`
+   * is off. The pace of the requests is KompasPages' own. Returns how many were queued.
+   */
+  async queuePageBackfill(limit: number, now: Date = new Date()): Promise<number> {
+    if (limit <= 0 || !(await this.settings.get('hotels.kompasPages'))) return 0;
+    const since = new Date(now.getTime() - NIGHT_SHOWN_DAYS * DAY_MS);
+    const readSince = new Date(now.getTime() - HOTEL_PAGE_TTL_MS);
+    const rows = await this.db
+      .select({ supplierId: hotelLinks.supplierId, externalId: hotelLinks.externalId })
+      .from(hotelLinks)
+      .leftJoin(
+        supplierHotelDetails,
+        and(
+          eq(supplierHotelDetails.supplierId, hotelLinks.supplierId),
+          eq(supplierHotelDetails.externalId, hotelLinks.externalId),
+          eq(supplierHotelDetails.source, 'page'),
+          gte(supplierHotelDetails.fetchedAt, readSince),
+        ),
+      )
+      .where(
+        and(
+          isNotNull(hotelLinks.pageUrl),
+          gte(hotelLinks.shownAt, since),
+          isNull(supplierHotelDetails.externalId),
+        ),
+      )
+      .orderBy(desc(hotelLinks.shownCount), desc(hotelLinks.shownAt), hotelLinks.externalId)
+      .limit(limit);
+    for (const job of rows) {
+      await this.queue.enqueue(hotelPageQueue, job, { singletonKey: hotelJobKey(job) });
+    }
+    this.logger.info({ hotels: rows.length }, 'hotel page readings of the night queued');
     return rows.length;
   }
 
@@ -488,6 +539,7 @@ export class HotelLinks {
         .set({ shownAt: sql`now()`, shownCount: sql`${hotelLinks.shownCount} + 1` })
         .where(inArray(hotelLinks.id, shown));
     }
+    await this.#queuePages([...rows.values()]);
     if (!(await this.settings.get('hotels.bookingLinks'))) return;
     const pending = [...rows.values()].filter((row) => row.bookingStatus === 'pending');
     for (const row of pending) {
@@ -496,6 +548,39 @@ export class HotelLinks {
     }
     if (pending.length > 0)
       this.logger.info({ hotels: pending.length }, 'hotel link searches queued');
+  }
+
+  /**
+   * The hotels shown with a page at Kompas not read in HOTEL_PAGE_TTL_MS (stage 10, part 61; task
+   * 12, item 2 — the photos for the customer): a job of `hotel.page` each, read in the background
+   * at the pace of every reading of a page; none while `hotels.kompasPages` is off.
+   */
+  async #queuePages(rows: readonly HotelLinkRow[]): Promise<void> {
+    const withPage = rows.filter((row) => row.pageUrl !== null);
+    if (withPage.length === 0 || !(await this.settings.get('hotels.kompasPages'))) return;
+    const read = await this.db
+      .select({
+        supplierId: supplierHotelDetails.supplierId,
+        externalId: supplierHotelDetails.externalId,
+      })
+      .from(supplierHotelDetails)
+      .where(
+        and(
+          inArray(supplierHotelDetails.externalId, [
+            ...new Set(withPage.map((row) => row.externalId)),
+          ]),
+          eq(supplierHotelDetails.source, 'page'),
+          gte(supplierHotelDetails.fetchedAt, new Date(Date.now() - HOTEL_PAGE_TTL_MS)),
+        ),
+      );
+    const fresh = new Set(read.map((row) => `${row.supplierId}:${row.externalId}`));
+    const jobs: HotelPageJob[] = withPage
+      .filter((row) => !fresh.has(`${row.supplierId}:${row.externalId}`))
+      .map((row) => ({ supplierId: row.supplierId, externalId: row.externalId }));
+    for (const job of jobs) {
+      await this.queue.enqueue(hotelPageQueue, job, { singletonKey: hotelJobKey(job) });
+    }
+    if (jobs.length > 0) this.logger.info({ hotels: jobs.length }, 'hotel page readings queued');
   }
 
   /** The searches the offers came from, by id: the names of the city and the country. */

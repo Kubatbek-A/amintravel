@@ -3384,3 +3384,48 @@ export const priorityHotels = pgTable(
   ],
 );
 export type PriorityHotelRow = typeof priorityHotels.$inferSelect;
+
+/**
+ * The agency's own photos of a hotel of its list (stage 10, part 61; task 12, item 3):
+ * `HOTEL_PHOTO_KINDS` and the limits of @amin/contracts (a test checks they agree).
+ */
+export const HOTEL_PHOTO_KINDS = ['hotel', 'room', 'beach', 'territory'] as const;
+export const HOTEL_PHOTO_CAPTION_MAX = 150;
+
+/**
+ * The photos a manager uploaded to a hotel of the agency's list (stage 10, part 61): a JPEG file of
+ * the storage of the files of messages (`hotels/<hotel id>/<photo id>`, the volume `media`), what it
+ * shows, a caption, its place. The bot sends them first, before the photos of the page of the
+ * hotel at Kompas; the card of a tour shows them first too. A row of the list deleted takes its
+ * photos with it (the files are removed by the store).
+ */
+export const priorityHotelPhotos = pgTable(
+  'priority_hotel_photos',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    hotelId: uuid('hotel_id')
+      .notNull()
+      .references(() => priorityHotels.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: HOTEL_PHOTO_KINDS }).notNull(),
+    caption: text('caption'),
+    position: smallint('position').notNull().default(0),
+    storageKey: text('storage_key').notNull(),
+    /** The bytes of the file. */
+    size: integer('size').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('priority_hotel_photos_hotel_idx').on(t.hotelId, t.position),
+    uniqueIndex('priority_hotel_photos_storage_key_key').on(t.storageKey),
+    check(
+      'priority_hotel_photos_kind_check',
+      sql`${t.kind} in ('hotel', 'room', 'beach', 'territory')`,
+    ),
+    check('priority_hotel_photos_caption_check', sql`char_length(${t.caption}) <= 150`),
+    check('priority_hotel_photos_position_check', sql`${t.position} between 0 and 99`),
+    check('priority_hotel_photos_size_check', sql`${t.size} > 0`),
+  ],
+);
+export type PriorityHotelPhotoRow = typeof priorityHotelPhotos.$inferSelect;

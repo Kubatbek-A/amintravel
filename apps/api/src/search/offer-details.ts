@@ -1,5 +1,6 @@
 import {
   EMPTY_HOTEL_LINKS,
+  OFFER_HOTEL_PHOTOS_MAX,
   type OfferDetails,
   type OfferHotelLinks,
   type OfferHotelResponse,
@@ -122,6 +123,24 @@ export function toOfferHotel(
     notes: null,
     links,
   };
+}
+
+/**
+ * The card's hotel with the agency's own photos first (stage 10, part 61; task 12, item 3: own →
+ * the supplier's page → the link at Booking.com), OFFER_HOTEL_PHOTOS_MAX in all, the caption as the
+ * photo's note. A hotel the supplier says nothing of, or whose descriptions are off, is `found` with
+ * the photos alone: the card shows photos of a hotel `found` or not, but nothing of one `off`.
+ */
+export function withOwnPhotos(
+  hotel: OfferHotelResponse,
+  own: readonly { url: string; caption: string | null }[],
+): OfferHotelResponse {
+  if (own.length === 0) return hotel;
+  const photos = [
+    ...own.map(({ url, caption }) => ({ url, note: caption })),
+    ...hotel.photos,
+  ].slice(0, OFFER_HOTEL_PHOTOS_MAX);
+  return { ...hotel, status: hotel.status === 'off' ? 'found' : hotel.status, photos };
 }
 
 /**

@@ -77,9 +77,16 @@ export type OfferHotelStatus = (typeof OFFER_HOTEL_STATUSES)[number];
 /** Photos of a hotel at most, as the supplier's adapter keeps them. */
 export const OFFER_HOTEL_PHOTOS_MAX = 30;
 
-/** A photo of a hotel: a link to the supplier's site, `https://` only, and what it shows. */
+/**
+ * A photo of a hotel: a link to the supplier's site, `https://` only — or the agency's own photo of
+ * the hotel (stage 10, part 61: hotelPhotoPath, served by the panel's own server; they come first)
+ * — and what it shows.
+ */
 export const OfferHotelPhotoSchema = z.object({
-  url: z.url({ protocol: /^https$/ }),
+  url: z.union([
+    z.url({ protocol: /^https$/ }),
+    z.string().regex(/^\/api\/hotel-photos\/[0-9a-f-]{36}$/u),
+  ]),
   note: z.string().nullable(),
 });
 export type OfferHotelPhoto = z.infer<typeof OfferHotelPhotoSchema>;

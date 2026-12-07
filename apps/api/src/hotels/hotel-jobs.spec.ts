@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SettingKey } from '@amin/contracts';
 import { HotelJobs } from './hotel-jobs.js';
+import { NIGHT_PAGES_LIMIT } from './hotel-links.js';
 
 /*
  * The night of the hotels (stage 10, part 49 — the task of 01.12: the searches of the links were 91 %
@@ -30,17 +31,23 @@ describe('the night of the hotels', () => {
           asked.push(limit);
           return Promise.resolve(limit);
         },
+        queuePageBackfill: (limit: number) => {
+          order.push('pages');
+          asked.push(limit);
+          return Promise.resolve(0);
+        },
       } as never,
       { get: (key: SettingKey) => Promise.resolve(values[key]) } as never,
       {} as never,
     );
 
     await jobs.sync();
-    expect(order).toEqual(['sync', 'night']);
-    expect(asked).toEqual([7]);
+    // Then the pages at Kompas of the hotels shown and not read (stage 10, part 61).
+    expect(order).toEqual(['sync', 'night', 'pages']);
+    expect(asked).toEqual([7, NIGHT_PAGES_LIMIT]);
 
     values['hotels.bookingNightly'] = 0;
     await jobs.sync();
-    expect(asked).toEqual([7, 0]);
+    expect(asked).toEqual([7, NIGHT_PAGES_LIMIT, 0, NIGHT_PAGES_LIMIT]);
   });
 });

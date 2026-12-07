@@ -280,14 +280,94 @@ describe('the agency hotels of the «AI» section', () => {
     expect(screen.queryByRole('button', { name: 'Показать ещё' })).not.toBeInTheDocument();
   });
 
-  it('is not there for a manager, and nothing of it is asked for', async () => {
+  it('is read by a manager, who changes only the photos of a hotel; the rest of «AI» stays closed (stage 10, part 61)', async () => {
     const api = signedIn(STAFF);
-    renderApp('/ai/hotels');
+    api.on('GET', '/priority-hotels', {
+      status: 200,
+      body: { hotels: ROWS, total: ROWS.length, nextOffset: null, countries: ['ОАЭ', 'Турция'] },
+    });
+    api.on('GET', `/priority-hotels/${ID}/photos`, { status: 200, body: { photos: [] } });
+    const { user } = await openHotels();
+
+    expect(screen.getByRole('link', { name: 'Отели турфирмы' })).toBeInTheDocument();
+    expect(await screen.findByText('CORENDON PLAYA KEMER')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Добавить отель' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Удалить «CORENDON PLAYA KEMER»' }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByText('CORENDON PLAYA KEMER'));
+    const dialog = await screen.findByRole('dialog', { name: 'Фото: CORENDON PLAYA KEMER' });
+    expect(await within(dialog).findByText('Своих фото пока нет.')).toBeInTheDocument();
+    expect(within(dialog).getByText('0 из 10')).toBeInTheDocument();
+  });
+
+  it('keeps the other pages of «AI» from a manager', async () => {
+    signedIn(STAFF);
+    renderApp('/ai/prompts');
 
     expect(await screen.findByRole('heading', { name: 'Нет доступа' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Отели турфирмы' })).not.toBeInTheDocument();
-    expect(api.calls().some((call) => call.route.startsWith('GET /api/priority-hotels'))).toBe(
-      false,
+  });
+
+  it('shows the photos of a hotel, captions, orders and deletes them (stage 10, part 61)', async () => {
+    const api = hotelsAdmin();
+    const photo = (id: string, position: number, caption: string | null) => ({
+      id,
+      kind: 'hotel',
+      caption,
+      position,
+      size: 200_000,
+      url: `/api/hotel-photos/${id}`,
+      createdAt: AT,
+    });
+    const first = photo(OTHER, 0, 'Фасад');
+    const second = photo(THIRD, 1, null);
+    api.on('GET', `/priority-hotels/${ID}/photos`, {
+      status: 200,
+      body: { photos: [first, second] },
+    });
+    api.on('PUT', `/priority-hotels/${ID}/photos/${THIRD}`, {
+      status: 200,
+      body: { ...second, kind: 'beach', caption: 'Пляж' },
+    });
+    api.on('PUT', `/priority-hotels/${ID}/photos/order`, {
+      status: 200,
+      body: { photos: [second, first] },
+    });
+    api.on('DELETE', `/priority-hotels/${ID}/photos/${OTHER}`, { status: 204 });
+    const { user } = await openHotels();
+
+    await user.click(await screen.findByRole('button', { name: 'Фото «CORENDON PLAYA KEMER»' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Фото: CORENDON PLAYA KEMER' });
+    expect(await within(dialog).findByRole('img', { name: 'Фасад' })).toHaveAttribute(
+      'src',
+      `/api/hotel-photos/${OTHER}`,
+    );
+    expect(within(dialog).getByText('2 из 10')).toBeInTheDocument();
+
+    const card = within(dialog).getByLabelText('Фото 2');
+    await user.selectOptions(within(card).getByRole('combobox', { name: 'Что на фото' }), 'beach');
+    await waitFor(() =>
+      expect(
+        api.calls().find((call) => call.route === `PUT /api/priority-hotels/${ID}/photos/${THIRD}`)
+          ?.body,
+      ).toEqual({ kind: 'beach', caption: null }),
+    );
+
+    await user.click(within(dialog).getByRole('button', { name: 'Фото 2 — раньше' }));
+    await waitFor(() =>
+      expect(
+        api.calls().find((call) => call.route === `PUT /api/priority-hotels/${ID}/photos/order`)
+          ?.body,
+      ).toEqual({ ids: [THIRD, OTHER] }),
+    );
+
+    await user.click(within(dialog).getByRole('button', { name: 'Удалить фото 1' }));
+    await waitFor(() =>
+      expect(
+        api
+          .calls()
+          .filter((call) => call.route === `DELETE /api/priority-hotels/${ID}/photos/${OTHER}`),
+      ).toHaveLength(1),
     );
   });
 });
