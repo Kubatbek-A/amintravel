@@ -109,6 +109,8 @@ describe('the settings registry', () => {
       'hotels.sendPhotos': true,
       'instagram.maxReplyAgeMinutes': 120,
       'business.kgsRates': {},
+      // Stage 10, part 59: the som rates of Kompas by default.
+      'business.kgsRatesFromKompas': true,
       // Stage 9, part 3: the agency works 10:00–18:00 (its rules and its articles say so).
       'business.workHours': { days: [1, 2, 3, 4, 5, 6], from: '10:00', to: '18:00' },
       'business.replyPromise': {
@@ -258,6 +260,7 @@ describe('the settings registry', () => {
         max: 10_000,
         fractionDigits: 4,
       },
+      'business.kgsRatesFromKompas': { kind: 'switch' },
       'business.workHours': { kind: 'workHours' },
       'business.replyPromise': { kind: 'texts', fields: ['workHours', 'offHours'], maxLength: 300 },
       'whatsapp.allowedNumbers': { kind: 'phones', maxItems: 20 },

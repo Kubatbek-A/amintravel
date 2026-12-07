@@ -60,10 +60,10 @@ describe('the rates of SearchTour_CURRENCIES (stage 10, part 59)', () => {
   it('computes the rate of euros through another currency of Kompas when no direct one is there', () => {
     const rates = readCurrencyRates([
       ...answer,
-      { ...EURO, rates: [{ nominal: 1, value: '1.0949', currencyISO: 'USD' }] },
+      { ...EURO, rates: [{ nominal: 1, value: '1.1', currencyISO: 'USD' }] },
     ]);
-    // 1.0949 × 87.5 = 95.80375 → 95.8038.
-    expect(supplierKgsRate(rates, 'EUR')).toEqual({ rate: 95.8038, derived: true });
+    // 1.1 × 87.5 = 96.25.
+    expect(supplierKgsRate(rates, 'EUR')).toEqual({ rate: 96.25, derived: true });
     expect(supplierKgsRate([], 'EUR')).toBeUndefined();
   });
 

@@ -33,10 +33,12 @@ function RateLine({ status, fromKompas }: { status: KgsRateStatus; fromKompas: b
         </Text>{' '}
         {rate}
         {origin !== null && (
-          <Text span c="dimmed" size="sm">
+          <>
             {' · '}
-            {origin}
-          </Text>
+            <Text span c="dimmed" size="sm">
+              {origin}
+            </Text>
+          </>
         )}
       </Text>
       {fromKompas && status.refused !== null && (
