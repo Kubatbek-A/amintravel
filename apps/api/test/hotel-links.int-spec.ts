@@ -16,6 +16,7 @@ import {
   hotelMatches,
   offers,
   searches,
+  supplierHotelDetails,
   supplierHotels,
   suppliers,
 } from '../src/db/schema.js';
@@ -342,6 +343,8 @@ describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
       'hotels.bookingLinks': true,
       'hotels.bookingDailyLimit': 50,
       'ai.dailyBudgetUsd': 100,
+      // The readings of the pages of the hotels shown (stage 10, part 61): a test of their own.
+      'hotels.kompasPages': false,
     };
   });
 
@@ -561,6 +564,71 @@ describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
     settings['hotels.bookingLinks'] = true;
     await db.update(hotelLinks).set({ bookingStatus: 'none' });
     expect(await links().pendingSearches([kompas])).toEqual([]);
+  });
+
+  it('reads in the background the page at Kompas of a hotel shown, not read in 30 days, and at night those of the hotels shown in 30 days (stage 10, part 61)', async () => {
+    settings['hotels.kompasPages'] = true;
+    settings['hotels.bookingLinks'] = false;
+    const { kompas, crystal } = await storeOffers();
+    await links().linksFor([kompas, crystal], { ensure: true });
+    // The pair stands for one hotel: one reading of its page.
+    expect(queued).toEqual([
+      { queue: 'hotel.page', data: job(ids.kompas, '9001'), key: `${ids.kompas}:9001` },
+    ]);
+    // Read 10 days ago: not again; read 31 days ago: again.
+    await db.insert(supplierHotelDetails).values({
+      supplierId: ids.kompas,
+      externalId: '9001',
+      status: 'found',
+      photos: [{ url: 'https://kompastour.com/a.jpg' }],
+      fetchedAt: new Date(Date.now() - 10 * DAY_MS),
+      source: 'page',
+    });
+    queued = [];
+    await links().linksFor([kompas], { ensure: true });
+    expect(queued).toEqual([]);
+    expect(await links().queuePageBackfill(10)).toBe(0);
+    await db
+      .update(supplierHotelDetails)
+      .set({ fetchedAt: new Date(Date.now() - 31 * DAY_MS) })
+      .where(eq(supplierHotelDetails.externalId, '9001'));
+    await links().linksFor([kompas], { ensure: true });
+    expect(queued.map((one) => one.queue)).toEqual(['hotel.page']);
+
+    // The night: the hotels shown in 30 days with a page, the most shown first; not one without a
+    // page, nor one shown 31 days ago.
+    await db.insert(hotelLinks).values([
+      {
+        supplierId: ids.kompas,
+        externalId: '9002',
+        shownAt: new Date(),
+        shownCount: 5,
+        pageUrl: 'https://kompastour.com/kg/rus/country/turkey/antalya/x/',
+        pageSource: 'sitemap',
+      },
+      { supplierId: ids.kompas, externalId: '9003', shownAt: new Date(), shownCount: 9 },
+      {
+        supplierId: ids.kompas,
+        externalId: '9004',
+        shownAt: new Date(Date.now() - 31 * DAY_MS),
+        shownCount: 9,
+        pageUrl: 'https://kompastour.com/kg/rus/country/turkey/antalya/y/',
+        pageSource: 'sitemap',
+      },
+    ]);
+    queued = [];
+    expect(await links().queuePageBackfill(10)).toBe(2);
+    expect(queued.map((one) => [one.queue, one.data])).toEqual([
+      ['hotel.page', job(ids.kompas, '9002')],
+      ['hotel.page', job(ids.kompas, '9001')],
+    ]);
+    expect(await links().queuePageBackfill(1)).toBe(1);
+    settings['hotels.kompasPages'] = false;
+    queued = [];
+    expect(await links().queuePageBackfill(10)).toBe(0);
+    await links().linksFor([kompas], { ensure: true });
+    expect(queued).toEqual([]);
+    await db.delete(supplierHotelDetails).where(eq(supplierHotelDetails.externalId, '9001'));
   });
 
   it('searches nothing past the daily limit of searches, past the daily limit of the AI, or when switched off', async () => {
