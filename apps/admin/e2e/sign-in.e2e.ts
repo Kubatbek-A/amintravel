@@ -97,10 +97,12 @@ test('an administrator opens an account; the manager has no managers section and
     const row = page.getByRole('row', { name: /Менеджер из браузера/ });
     await row.getByRole('button', { name: /^Действия/ }).click();
     await page.getByRole('menuitem', { name: 'Отключить' }).click();
-    await page
-      .getByRole('dialog', { name: 'Отключить учётную запись' })
-      .getByRole('button', { name: 'Отключить' })
-      .click();
+    const switchOff = page.getByRole('dialog', { name: 'Отключить учётную запись' });
+    // Stage 10, part 57: whom the customers of the account go to is chosen first.
+    await switchOff
+      .getByRole('combobox', { name: 'Клиентов передать' })
+      .selectOption({ label: 'Никому — в список «Без ответственного»' });
+    await switchOff.getByRole('button', { name: 'Отключить' }).click();
     await expect(row.getByText('Отключён')).toBeVisible();
     await manager.reload();
     await expect(manager.getByRole('heading', { name: 'Вход в админку' })).toBeVisible();
