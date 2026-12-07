@@ -13,7 +13,7 @@ const context = { conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d13' };
 const OFFER = { id: 'offer-1', searchCountry: 'Турция', resortName: 'Кемер' } as ShownOffer;
 
 /** The tools over one shown offer; the requests of a lead they make, kept. */
-const toolsKeeping = (asked: AiLeadRequest[]) =>
+const toolsKeeping = (asked: AiLeadRequest[], phoneAsks?: { known: boolean; asks: number }) =>
   new AiTools(
     { search: unused },
     { options: unused },
@@ -32,6 +32,7 @@ const toolsKeeping = (asked: AiLeadRequest[]) =>
           priceKgs: null,
         });
       },
+      ...(phoneAsks === undefined ? {} : { phoneAsks: () => Promise.resolve(phoneAsks) }),
     },
     { active: () => Promise.resolve(new Map()) },
   );
@@ -59,14 +60,24 @@ describe('the phone the customer wrote, with the lead (stage 10, part 26)', () =
     await tools.call('create_lead', lead('996555123456'), context);
     await tools.call('create_lead', lead(null), context);
     await tools.call('create_lead', lead('  '), context);
+    // Stage 10, part 55: a number without the code of the country, as long and begun as a Kyrgyz.
+    await tools.call('create_lead', lead('0555 123 456'), context);
+    await tools.call('create_lead', lead('700-12-34-56'), context);
 
-    expect(asked.map((one) => one.phone)).toEqual(['996555123456', '996555123456', null, null]);
+    expect(asked.map((one) => one.phone)).toEqual([
+      '996555123456',
+      '996555123456',
+      null,
+      null,
+      '996555123456',
+      '996700123456',
+    ]);
   });
 
   it('makes the lead without what is no number, and tells the model so (phone_ignored)', async () => {
     const asked: AiLeadRequest[] = [];
 
-    for (const typed of ['0555 123 456', 'не дам', '12345']) {
+    for (const typed of ['0000 123 456', 'не дам', '12345']) {
       const result = await toolsKeeping(asked).call('create_lead', lead(typed), context);
 
       expect([typed, result.error]).toEqual([typed, undefined]);
@@ -95,5 +106,78 @@ describe('the phone the customer wrote, with the lead (stage 10, part 26)', () =
     expect(AI_RULES).toContain(
       'неизвестен - проси, только если так велят правила канала; номер, который клиент написал сам, передай в create_lead (customer_phone)',
     );
+  });
+});
+
+/**
+ * Instagram (stage 10, part 55; the owner, 2026-12-07: «телефон в инстаграм спрашивать всегда»; a
+ * refusal — asked a second time with the reason, then the lead with «Телефон не дал»): create_lead
+ * without a number makes no lead until the phone was asked twice.
+ */
+describe('the phone of a lead of Instagram, asked always (stage 10, part 55)', () => {
+  const instagram = { ...context, channel: 'instagram' as const };
+
+  it('makes no lead without a number never asked, and tells the model to ask it', async () => {
+    const asked: AiLeadRequest[] = [];
+
+    const result = await toolsKeeping(asked, { known: false, asks: 0 }).call(
+      'create_lead',
+      lead(null),
+      instagram,
+    );
+
+    expect(result.error).toBe('phone_missing');
+    expect(String(result.output['message'])).toContain('Попроси номер телефона');
+    expect(asked).toEqual([]);
+  });
+
+  it('asks a second time with the reason after one refusal, a number not a number counted as none', async () => {
+    const asked: AiLeadRequest[] = [];
+
+    for (const typed of [null, 'не дам']) {
+      const result = await toolsKeeping(asked, { known: false, asks: 1 }).call(
+        'create_lead',
+        lead(typed),
+        instagram,
+      );
+      expect(result.error).toBe('phone_missing');
+      expect(String(result.output['message'])).toContain('Попроси его второй раз');
+      expect(String(result.output['message'])).toContain('ответит только здесь, в Instagram');
+    }
+    expect(asked).toEqual([]);
+  });
+
+  it('makes the lead without a number asked twice, «Телефон не дал» for the manager', async () => {
+    const asked: AiLeadRequest[] = [];
+
+    const result = await toolsKeeping(asked, { known: false, asks: 2 }).call(
+      'create_lead',
+      lead(null),
+      instagram,
+    );
+
+    expect(result.output).toMatchObject({ status: 'created' });
+    expect(asked.map((one) => [one.phone, one.phoneRefused])).toEqual([[null, true]]);
+  });
+
+  it('makes the lead with the number given, or known, at once; WhatsApp as before', async () => {
+    const asked: AiLeadRequest[] = [];
+
+    await toolsKeeping(asked, { known: false, asks: 0 }).call(
+      'create_lead',
+      lead('+996 555 123 456'),
+      instagram,
+    );
+    await toolsKeeping(asked, { known: true, asks: 0 }).call('create_lead', lead(null), instagram);
+    await toolsKeeping(asked, { known: false, asks: 0 }).call('create_lead', lead(null), {
+      ...context,
+      channel: 'whatsapp',
+    });
+
+    expect(asked.map((one) => [one.phone, one.phoneRefused])).toEqual([
+      ['996555123456', undefined],
+      [null, undefined],
+      [null, undefined],
+    ]);
   });
 });

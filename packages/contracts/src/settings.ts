@@ -279,9 +279,10 @@ function replyPromiseSetting(group: SettingGroup): SettingDefinition<ReplyPromis
     group,
     schema: z.object({ workHours: ReplyPromiseTextSchema, offHours: ReplyPromiseTextSchema }),
     default: Object.freeze({
-      workHours: 'Менеджер свяжется с вами в течение часа.',
-      offHours:
-        'Сейчас нерабочее время: менеджер свяжется с вами в ближайший рабочий день после 10:00.',
+      // Stage 10, part 55 (the owner, 2026-12-07): 15 minutes; outside the hours the code puts the
+      // next opening in place of {когда} (work-hours.ts, replyPromiseAt).
+      workHours: 'Менеджер свяжется с вами в течение 15 минут.',
+      offHours: 'Сейчас нерабочее время: менеджер свяжется с вами {когда}.',
     }),
     input: { kind: 'texts', fields: [...REPLY_PROMISE_FIELDS], maxLength: REPLY_PROMISE_MAX },
   };

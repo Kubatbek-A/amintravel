@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  INSTAGRAM_LIST_QUESTION,
-  type ListedOffer,
-  offerList,
-  offerListText,
-  PRICE_LINE,
-} from './offer-list.js';
+import { type ListedOffer, offerList, offerListText, PRICE_LINE } from './offer-list.js';
 
 /** An offer of Phuket from Almaty (the dialogue of 25.11), unless changed. */
 const offer = (extra: Partial<ListedOffer> = {}): ListedOffer => ({
@@ -169,7 +163,7 @@ describe('what the tour of each variant includes, in the list (stage 10, part 32
     })!;
     const blocks = same.text.split('\n\n');
     expect(blocks[0]).toBe(['Пхукет из Алматы, 2 взрослых', ...KOMPAS_BLOCK].join('\n'));
-    expect(blocks.slice(-2)).toEqual([PRICE_LINE, INSTAGRAM_LIST_QUESTION]);
+    expect(blocks.at(-1)).toBe(PRICE_LINE);
 
     const differ = offerList({
       ...base,
@@ -179,7 +173,7 @@ describe('what the tour of each variant includes, in the list (stage 10, part 32
     })!;
     expect(differ.text).toContain('✅ входит: перелёт, проживание\n💰 2 242 USD');
     expect(differ.text).not.toContain('В стоимость входит:');
-    expect(differ.text.split('\n\n').slice(-2)).toEqual([PRICE_LINE, INSTAGRAM_LIST_QUESTION]);
+    expect(differ.text.split('\n\n').at(-1)).toBe(PRICE_LINE);
     // No time of the flight of the scheduled one.
     expect(differ.text).toContain('📅 07.01, 6 ночей\n🍽 питание на базе завтрака, номер Deluxe\n');
   });

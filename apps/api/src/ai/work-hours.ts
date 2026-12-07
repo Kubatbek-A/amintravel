@@ -62,10 +62,59 @@ export function workTimeBetween(hours: WorkHours, from: Date, to: Date): number 
 }
 
 /**
+ * The mark in the text for outside the hours of work (`business.replyPromise`, offHours) the code
+ * puts the next opening in place of (stage 10, part 55): «сегодня после 10:00», «завтра после
+ * 10:00», «в понедельник после 10:00».
+ */
+export const REPLY_WHEN_MARK = '{когда}';
+/**
+ * The last minutes of a day of work the promise of the hours of work is not given in (stage 10,
+ * part 55: the owner — «15 минут»; at 17:55 a manager would not keep it): the next opening instead.
+ */
+export const LAST_WORK_MINUTES = 15;
+/** «в понедельник», … by the ISO number of the day. */
+const ON_DAY: Readonly<Record<number, string>> = {
+  1: 'в понедельник',
+  2: 'во вторник',
+  3: 'в среду',
+  4: 'в четверг',
+  5: 'в пятницу',
+  6: 'в субботу',
+  7: 'в воскресенье',
+};
+
+/**
+ * When the managers next begin to work after `now`, in words (stage 10, part 55): today, before
+ * the work begins — «сегодня после 10:00»; the next day of work tomorrow — «завтра после 10:00»;
+ * later — its weekday, «в понедельник после 10:00». The time is `from` of `business.workHours`, the
+ * days Bishkek's. A day of work whose hours are over, or end within LAST_WORK_MINUTES, is passed.
+ */
+export function nextOpeningWords(hours: WorkHours, now: Date): string {
+  const start = minutesOf(hours.from);
+  const local = now.getTime() + BISHKEK_OFFSET_MS;
+  const today = Math.floor(local / DAY_MS);
+  const minute = Math.floor((local - today * DAY_MS) / 60_000);
+  const weekdayOf = (day: number) => ((day + 3) % 7) + 1;
+  const after = `после ${hours.from}`;
+  if (hours.days.includes(weekdayOf(today)) && minute < start) return `сегодня ${after}`;
+  for (let ahead = 1; ahead <= 7; ahead += 1) {
+    const weekday = weekdayOf(today + ahead);
+    if (!hours.days.includes(weekday)) continue;
+    return ahead === 1 ? `завтра ${after}` : `${ON_DAY[weekday]} ${after}`;
+  }
+  // Not reached: the setting has a day of work at least.
+  return after;
+}
+
+/**
  * What the AI tells a customer of the manager's answer once a lead is made (spec, section 7
- * «Заявка»: «срок ответа по часам работы»): the text for the hours of work or the one for outside
- * them (`business.replyPromise`), by Bishkek time now.
+ * «Заявка»: «срок ответа по часам работы»): the text for the hours of work, or the one for outside
+ * them (`business.replyPromise`), by Bishkek time now. Stage 10, part 55: in the last
+ * LAST_WORK_MINUTES of a day of work — the one for outside them; its REPLY_WHEN_MARK is the next
+ * opening (nextOpeningWords), a text without it (saved before) goes as it is.
  */
 export function replyPromiseAt(hours: WorkHours, promise: ReplyPromise, now: Date): string {
-  return isWorkTime(hours, now) ? promise.workHours : promise.offHours;
+  const soon = new Date(now.getTime() + LAST_WORK_MINUTES * 60_000 - 1);
+  if (isWorkTime(hours, now) && isWorkTime(hours, soon)) return promise.workHours;
+  return promise.offHours.replaceAll(REPLY_WHEN_MARK, nextOpeningWords(hours, now));
 }

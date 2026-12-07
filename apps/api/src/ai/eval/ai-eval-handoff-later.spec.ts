@@ -71,7 +71,7 @@ const LISTED: ScriptStep[] = [
   modelText('Подобрала варианты в Турции.\nКакой вам ближе?'),
 ];
 const SMOOTH =
-  'Этот вопрос лучше уточнит наш менеджер 🙏\nОн ответит вам здесь в течение часа.\nЕсли есть ещё вопросы или пожелания, напишите их здесь - менеджер ответит на всё сразу.';
+  'Этот вопрос лучше уточнит наш менеджер 🙏\nОн ответит вам здесь в течение 15 минут.\nЕсли есть ещё вопросы или пожелания, напишите их здесь - менеджер ответит на всё сразу.';
 const handoff = modelCall('handoff_to_human', {
   reason: 'customer_asked',
   summary: 'Просит менеджера',
@@ -194,7 +194,7 @@ describe('the handoff later, the greeting once, the language of the last message
     }
   });
 
-  it('keeps the dialogues within the limit (stage 10, part 37a: 170; part 37b: 171; part 39: 181; part 40: 183; part 41: 188; part 42: 194; part 47: 200; part 51: 201, 203; review: 204; part 52: 208)', () => {
-    expect(EVAL_SCENARIOS.length).toBe(208);
+  it('keeps the dialogues within the limit (stage 10, part 37a: 170; part 37b: 171; part 39: 181; part 40: 183; part 41: 188; part 42: 194; part 47: 200; part 51: 201, 203; review: 204; part 52: 208; part 55: 211)', () => {
+    expect(EVAL_SCENARIOS.length).toBe(211);
   });
 });

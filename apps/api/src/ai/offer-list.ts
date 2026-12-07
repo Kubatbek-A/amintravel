@@ -197,11 +197,6 @@ export const DEFAULT_LIST_TEXTS: ListTexts = listTextsOf({
 export const INSTAGRAM_LIST_PART_MAX_BYTES = INSTAGRAM_TEXT_MAX_BYTES - 50;
 /** The most parts a list of hotels of Instagram goes in: more ran into its limit (code 4). */
 export const INSTAGRAM_LIST_MAX_PARTS = 3;
-/**
- * The question a list of hotels of Instagram ends with, a line of its own (stage 10, part 32b: the
- * draft of the task of 25.11): the model asks no question of the choice of its own (LIST_ASKS).
- */
-export const INSTAGRAM_LIST_QUESTION = 'Какой вариант рассказать подробнее?';
 /** The marks of the lines of a block of a hotel of Instagram (stage 10, part 32b: the draft). */
 const PLACE_MARK = '📍';
 const DATE_MARK = '📅';
@@ -1061,7 +1056,8 @@ function listUnits(text: string): ListUnit[] {
  * time of the flight, nights», «🍽 meal, room», its own airline, the landing, the beach, a family's
  * choice, what it includes, on request, «💰 price», «🔗 link»; no rating since stage 10, part 35a);
  * the last block — the
- * line of the prices and the question alone (INSTAGRAM_LIST_QUESTION). The parts
+ * line of the prices (stage 10, part 55: no question — the list goes first, the reply's text after
+ * it asks). The parts
  * cut between the blocks only; when three parts cannot hold them all, the last places go — the
  * dearest, the list being by price — and `count` says how many are listed. An offer chosen for a
  * family has the line of its choice (choiceLine; stage 9, part 6b): the first hotels keep theirs
@@ -1108,15 +1104,12 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
   // Every hotel of the list on request (stage 10, part 17): one line after the prices.
   const allOnRequest = allHotelsOnRequest(input, offers);
   // The last block (stage 10, part 32b): the prices, all on request, few seats on the flight of
-  // all (stage 10, part 47) — and the question alone after a blank line.
+  // all (stage 10, part 47).
   const tail = [
-    [
-      words.priceLine(texts.priceLine),
-      ...(allOnRequest ? [words.onRequestAll] : []),
-      ...(said.fewAll === undefined ? [] : [words.seatsFew(said.fewAll)]),
-    ].join('\n'),
-    words.question,
-  ].join('\n\n');
+    words.priceLine(texts.priceLine),
+    ...(allOnRequest ? [words.onRequestAll] : []),
+    ...(said.fewAll === undefined ? [] : [words.seatsFew(said.fewAll)]),
+  ].join('\n');
   const blockOf = (offer: ListedOffer, withChoice: boolean): string => {
     const stars = offer.stars === null ? '' : ` ${offer.stars}★`;
     const resort = plain(offer.resortName);
@@ -1383,7 +1376,6 @@ const RU_LIST_WORDS: ListWords = {
   included: (word) => (word === 'перелёт' ? 'авиаперелёт' : word),
   partyShort: (adults, children) => `${adults} взр.${children === 0 ? '' : ` + ${children} реб.`}`,
   room: (room) => `номер ${room}`,
-  question: INSTAGRAM_LIST_QUESTION,
   choice: RU_CHOICE_WORDS,
   chargesIncluded: (parts) => {
     const [one] = parts;

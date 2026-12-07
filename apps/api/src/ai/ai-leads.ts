@@ -27,6 +27,13 @@ import { channelPhoneOf, keepWrittenPhone, type WrittenPhoneOutcome } from './cu
 import { partyWords, plural } from './offer-list.js';
 import { perRoom, type RoomPart, roomsOf, roomsRecheck, sameRoomsOf } from './room-search.js';
 
+/** The line of the note of a lead of Instagram without a phone, asked twice (stage 10, part 55). */
+export const PHONE_REFUSED_NOTE = 'Телефон не дал.';
+/**
+ * A reply of the AI that asks the customer for the phone (stage 10, part 55), as PostgreSQL's `~*`
+ * reads it: «номер телефона», «телефон номериңиз», «ваш WhatsApp», «phone number».
+ */
+export const PHONE_ASKED = 'телефон|whatsapp|ватсап|вотсап|phone';
 /** The longest name a lead keeps (`leads_customer_name_check`). */
 export const LEAD_NAME_MAX = 200;
 
@@ -63,6 +70,11 @@ export interface AiLeadRequest {
    * the extras, and why): a line of the note; the draft's price is the total of the lead.
    */
   finalPrice?: FinalPrice;
+  /**
+   * The customer of Instagram gave no phone, asked twice (stage 10, part 55: the owner): the note
+   * of the lead tells the manager «Телефон не дал».
+   */
+  phoneRefused?: boolean;
 }
 
 /**
@@ -228,6 +240,8 @@ export class AiLeads {
           ? undefined
           : chargesNote(request.charges, tourPrice, offer.currency);
       const lines = [
+        // Stage 10, part 55: asked twice in Instagram, no number.
+        request.phoneRefused === true ? PHONE_REFUSED_NOTE : undefined,
         assumed.length === 0 ? undefined : assumedAgesNote(assumed),
         rooms,
         charged,
@@ -500,5 +514,27 @@ export class AiLeads {
       status: 'received',
       occurredAt: sql`now()`,
     });
+  }
+
+  /**
+   * The phone of the conversation's customer for a lead of Instagram (stage 10, part 55; the owner,
+   * 2026-12-07: «телефон в инстаграм спрашивать всегда»): `known` — the customer, the channel or a
+   * lead of the conversation has a number (as «Сведения хода» say); `asks` — how many replies of
+   * the AI in the conversation asked for it (PHONE_ASKED), gone or going, the lists not counted.
+   */
+  async phoneAsks(conversationId: string): Promise<{ known: boolean; asks: number }> {
+    const result = await this.db.execute<{ known: boolean; asks: number }>(sql`
+      SELECT (cu.phone IS NOT NULL
+          OR EXISTS (SELECT 1 FROM customer_identities ci WHERE ci.customer_id = c.customer_id
+            AND ci.channel = c.channel AND ci.kind = 'phone')
+          OR EXISTS (SELECT 1 FROM leads l WHERE l.conversation_id = c.id AND l.phone IS NOT NULL)) AS known,
+        (SELECT count(*)::int FROM messages m WHERE m.conversation_id = c.id AND m.author = 'ai'
+          AND m.direction = 'out' AND m.type = 'text' AND m.part_of IS NULL
+          AND m.status IN ('queued', 'sent', 'delivered', 'read')
+          AND m.text ~* ${PHONE_ASKED}) AS asks
+      FROM conversations c JOIN customers cu ON cu.id = c.customer_id
+      WHERE c.id = ${conversationId}`);
+    const [row] = result.rows;
+    return { known: row?.known ?? false, asks: row?.asks ?? 0 };
   }
 }

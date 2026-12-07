@@ -40,7 +40,7 @@ export type OutgoingReply =
       handoff?: AiHandoff;
       /** The photos of a hotel to send after the reply (stage 6, part 5c). */
       photos?: ReplyPhotos;
-      /** The list of the offers to send right after the reply, before the photos (part 5g). */
+      /** The list of the offers to send before the reply (part 5g; stage 10, part 55). */
       list?: ReplyList;
     }
   | {
@@ -198,6 +198,19 @@ export class OutgoingMessages {
         if (reply.author === 'manager') {
           await this.#handToManager(tx, reply.conversationId, reply.managerId);
         }
+        // The list goes first, the reply's text after it (stage 10, part 55): its messages are
+        // written before the reply's, then tied to it.
+        const listIds =
+          reply.author !== 'ai' || reply.list === undefined
+            ? []
+            : await this.#queueList(
+                tx,
+                reply.conversationId,
+                conversation.channel,
+                reply.list,
+                reply.handoff !== undefined,
+                options.typingSince,
+              );
         const [message] = await tx
           .insert(messages)
           .values({
@@ -218,22 +231,20 @@ export class OutgoingMessages {
           messageSendQueue,
           {
             messageId: message!.id,
-            ...(options.typingSince === undefined
-              ? {}
-              : { typingSince: options.typingSince.toISOString() }),
+            // After a list: the short pause of a list, no "typing…" (stage 10, part 55).
+            ...(listIds.length > 0
+              ? { listPart: true }
+              : options.typingSince === undefined
+                ? {}
+                : { typingSince: options.typingSince.toISOString() }),
           },
           { tx },
         );
-        if (reply.author === 'ai' && reply.list !== undefined) {
-          await this.#queueList(
-            tx,
-            reply.conversationId,
-            conversation.channel,
-            reply.list,
-            reply.handoff !== undefined,
-            options.typingSince,
-            message!.id,
-          );
+        if (listIds.length > 0) {
+          await tx
+            .update(messages)
+            .set({ partOf: message!.id })
+            .where(inArray(messages.id, listIds));
         }
         if (reply.author === 'ai' && reply.photos !== undefined) {
           await this.#queuePhotos(
@@ -255,12 +266,13 @@ export class OutgoingMessages {
   }
 
   /**
-   * The list of the offers after the AI's reply (stage 6, part 5g): a message of text of the AI of
-   * its own, with its own job of `message.send` — after the reply, before the photos (MessageSender
-   * keeps the order of the messages written). Its job carries the turn's `typingSince` as the
-   * reply's does: the customer saw "typing…" all the turn long, the list goes right after the
-   * reply. With the reply's `handoff_final`, as the photos; its parts are of the reply
-   * (`part_of` = `replyId`, stage 10, part 36): one message of the limit of a contact in an hour.
+   * The list of the offers of the AI's reply (stage 6, part 5g): messages of text of the AI of
+   * their own, each with its own job of `message.send` — written before the reply's text, so they go
+   * first (stage 10, part 55: the owner, «сперва надо отправлять подборку»; MessageSender keeps the
+   * order of the messages written). The first carries the turn's `typingSince`: the customer saw
+   * "typing…" all the turn long; the others, and the reply after them, the short pause of a list.
+   * With the reply's `handoff_final`; the caller ties them to the reply (`part_of`, stage 10, part
+   * 36): one message of the limit of a contact in an hour. Their ids, in order.
    */
   async #queueList(
     tx: Tx,
@@ -269,11 +281,10 @@ export class OutgoingMessages {
     list: ReplyList,
     handoffFinal: boolean,
     typingSince: Date | undefined,
-    replyId: string,
-  ): Promise<void> {
+  ): Promise<string[]> {
     // Instagram's list in parts (stage 9, part 3): a message each, in order — MessageSender keeps
-    // the order and the pace the pause between them; only the first goes right after the reply,
-    // the others after the short pause of a list (`listPart`, stage 10, part 32b).
+    // the order and the pace the pause between them (`listPart`, stage 10, part 32b).
+    const ids: string[] = [];
     for (const [at, text] of (list.parts ?? [list.text]).entries()) {
       const [message] = await tx
         .insert(messages)
@@ -289,9 +300,9 @@ export class OutgoingMessages {
           occurredAt: sql`now()`,
           replyToId: null,
           handoffFinal,
-          partOf: replyId,
         })
         .returning({ id: messages.id });
+      ids.push(message!.id);
       await this.queue.enqueue(
         messageSendQueue,
         {
@@ -305,6 +316,7 @@ export class OutgoingMessages {
         { tx },
       );
     }
+    return ids;
   }
 
   /**

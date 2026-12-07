@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AiContext, AiContextBuilder } from './ai-context.js';
 import type { AiRunLog, ToolCallRecord } from './ai-run-log.js';
-import type { AiTools, ToolCallResult } from './ai-tools.js';
+import type { AiTools, ToolCallResult, ToolContext } from './ai-tools.js';
 import { AiTurn, type AiTurnLogger, NOT_REPEATED, repeatKey } from './ai-turn.js';
 import { modelCall, modelText, ScriptedModelClient } from './scripted-model-client.js';
 
@@ -221,5 +221,55 @@ describe('a tool called again with the same arguments in a pass (stage 10, part 
       'send_hotel_photos',
     ]);
     for (const name of NOT_REPEATED) expect(repeatKey(name, '{}')).toBeUndefined();
+  });
+});
+
+describe('the photos in a pass with a new list (stage 10, part 55: the owner — only when asked)', () => {
+  it('tells send_hotel_photos of the list, and sends no photos asked before the search either', async () => {
+    const model = new ScriptedModelClient([
+      modelCall('send_hotel_photos', { offer: '№1', list: null, room: null }),
+      modelCall('search_tours', { country: 'Турция' }),
+      modelCall('send_hotel_photos', { offer: '№2', list: null, room: null }),
+      modelText('Подобрала варианты.'),
+    ]);
+    const seen: (boolean | undefined)[] = [];
+    const tools = {
+      definitions: [],
+      call: (name: string, _args: string, context: ToolContext) => {
+        if (name === 'send_hotel_photos') {
+          seen.push(context.listInTurn);
+          return Promise.resolve({
+            name,
+            input: {},
+            output: { status: 'queued' },
+            photos: { caption: 'Sunny Bay', urls: ['https://example.test/1.jpg'] },
+          });
+        }
+        return Promise.resolve({
+          name,
+          input: {},
+          output: { status: 'found' },
+          list: { kind: 'hotels', text: 'Список', count: 1 },
+        });
+      },
+    } as unknown as AiTools;
+    const runs = {
+      start: () => Promise.resolve('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d15'),
+      spentSince: () => Promise.resolve(0),
+      addResponse: () => Promise.resolve(),
+      addToolCall: () => Promise.resolve(),
+      replied: () => Promise.resolve(),
+      fail: () => Promise.resolve(),
+    } as unknown as AiRunLog;
+    const context = { build: () => Promise.resolve(CONTEXT) } as unknown as AiContextBuilder;
+    const settings = { get: (key: string) => Promise.resolve(SETTINGS[key]) };
+    const logger: AiTurnLogger = { info: () => undefined, warn: () => undefined };
+    const turn = new AiTurn(model, context, tools, runs, settings as never, logger);
+
+    const reply = await turn.run(CONTEXT.conversationId, { turnId: 'turn' });
+
+    expect(seen).toEqual([false, true]);
+    expect(reply.list?.text).toBe('Список');
+    expect(reply.photos).toBeNull();
   });
 });

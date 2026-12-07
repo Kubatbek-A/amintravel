@@ -14,10 +14,10 @@ const { workHours, offHours } = SETTINGS['business.replyPromise'].default;
 describe('the text of the handoff after the failures (stage 10, part 30)', () => {
   it('puts the term of the answer in place of the mark of the text of 0068', () => {
     expect(handoffText(SERVICE_HANDOFF[1], workHours)).toBe(
-      'Извините, сейчас я не могу ответить.\nВаш вопрос передан менеджеру.\nМенеджер свяжется с вами в течение часа.\nЕсли есть ещё вопросы или пожелания, напишите их здесь - менеджер ответит на всё сразу.',
+      'Извините, сейчас я не могу ответить.\nВаш вопрос передан менеджеру.\nМенеджер свяжется с вами в течение 15 минут.\nЕсли есть ещё вопросы или пожелания, напишите их здесь - менеджер ответит на всё сразу.',
     );
     expect(handoffText(SERVICE_HANDOFF[1], offHours)).toContain(
-      '\nСейчас нерабочее время: менеджер свяжется с вами в ближайший рабочий день после 10:00.\n',
+      '\nСейчас нерабочее время: менеджер свяжется с вами {когда}.\n',
     );
   });
 

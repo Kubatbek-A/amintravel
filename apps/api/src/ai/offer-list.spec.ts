@@ -8,7 +8,6 @@ import {
   customerLink,
   flightClassWords,
   fromCity,
-  INSTAGRAM_LIST_QUESTION,
   type ListedOffer,
   listedChoiceLine,
   mealWords,
@@ -429,7 +428,6 @@ describe('the list of the offers in Instagram, whole (stage 9, part 3)', () => {
         '🔗 https://www.booking.com/hotel/cn/hotel-h2.html',
       ].join('\n'),
       PRICE_LINE,
-      INSTAGRAM_LIST_QUESTION,
     ]);
     expect(list.parts).toEqual([list.text]);
     expect(list.count).toBe(2);
@@ -912,7 +910,7 @@ describe('the city of the arrival and the hotel on request under an offer (stage
     expect(list!.text.match(/✈️ прилёт в Шарджу/gu)).toHaveLength(2);
     expect(list!.text.match(/🏨 отель под запрос - менеджер подтвердит/gu)).toHaveLength(1);
     expect(list!.text).toContain('\n✈️ Air Astana, эконом, чартер\n');
-    expect(list!.text.split('\n\n').slice(-2)).toEqual([PRICE_LINE, INSTAGRAM_LIST_QUESTION]);
+    expect(list!.text.split('\n\n').at(-1)).toBe(PRICE_LINE);
     expect(list!.count).toBe(2);
   });
 

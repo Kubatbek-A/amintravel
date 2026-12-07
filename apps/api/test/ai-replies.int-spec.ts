@@ -191,7 +191,7 @@ describe('the job ai.reply', () => {
       .select()
       .from(messages)
       .where(and(eq(messages.conversationId, conversationId), eq(messages.author, 'ai')))
-      .orderBy(asc(messages.createdAt));
+      .orderBy(asc(messages.createdAt), asc(messages.id));
   const notesOf = async (conversationId: string) =>
     (
       await db
@@ -324,7 +324,7 @@ describe('the job ai.reply', () => {
     expect(calls).toBe(1);
   });
 
-  it('queues the list of the offers of the pass right after its reply, the run pointing to the reply (stage 6, part 5g)', async () => {
+  it('queues the list of the offers of the pass before its reply, the run pointing to the reply (stage 6, part 5g; stage 10, part 55)', async () => {
     const { conversationId } = await customerWho('Турция, двое, 7 ночей в ноябре');
     const LIST = '№1 Sunny Bay Resort 4*\nBB    Standard Room\n700 USD';
     pass = (id, options) =>
@@ -334,12 +334,12 @@ describe('the job ai.reply', () => {
 
     const sent = await aiMessagesOf(conversationId);
     expect(sent.map((message) => [message.type, message.text, message.status])).toEqual([
-      ['text', REPLY, 'queued'],
       ['text', LIST, 'queued'],
+      ['text', REPLY, 'queued'],
     ]);
     expect((await runsOf(conversationId))[0]).toMatchObject({
       status: 'replied',
-      replyMessageId: sent[0]!.id,
+      replyMessageId: sent[1]!.id,
     });
   });
 
