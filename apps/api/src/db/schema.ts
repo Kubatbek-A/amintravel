@@ -813,6 +813,18 @@ export const CHANNELS = ['whatsapp', 'instagram'] as const;
 export type Channel = (typeof CHANNELS)[number];
 
 /**
+ * The numbers of WhatsApp the agency connects (stage 10, part 54; the owner's decision of
+ * 2026-12-07: two, no more): `whatsapp_accounts.id`. The `account` of a conversation, a message, a
+ * channel event and the watch of a channel is one of them for WhatsApp, and 1 for Instagram — it has
+ * one account. Every row written before part 54 is the first number's (the column's default).
+ */
+export const ACCOUNT_IDS = [1, 2] as const;
+export type AccountId = (typeof ACCOUNT_IDS)[number];
+/** The first number: the one connected before part 54, its WAHA session `default`. */
+export const FIRST_ACCOUNT: AccountId = 1;
+const accountColumn = () => smallint('account').$type<AccountId>().notNull().default(1);
+
+/**
  * How a channel names a customer: `phone` — the digits of the international number (the stored
  * form of `PhoneNumberSchema`, @amin/contracts); `lid` — WhatsApp's hidden id of the contact
  * (`…@lid`), without the suffix; `instagram` — the Instagram-scoped id of the person (IGSID), the
@@ -905,6 +917,9 @@ export type MediaRunStatus = (typeof MEDIA_RUN_STATUSES)[number];
 /** A list of allowed values as SQL, for a CHECK: `('a', 'b')`. */
 const sqlList = (values: readonly string[]) =>
   sql.raw(`(${values.map((value) => `'${value}'`).join(', ')})`);
+/** The number of a row of a channel (stage 10, part 54): WhatsApp 1 or 2, Instagram 1. */
+const accountRule = (channel: AnyPgColumn, account: AnyPgColumn) =>
+  sql`${account} in (1, 2) and (${channel} = 'whatsapp' or ${account} = 1)`;
 /** The stored form of a phone number (`PhoneNumberSchema` of @amin/contracts), for a CHECK. */
 const PHONE_NUMBER_SQL = sql.raw(`'^[1-9][0-9]{7,14}$'`);
 
@@ -1152,6 +1167,12 @@ export const conversations = pgTable(
       .notNull()
       .references(() => customers.id),
     channel: text('channel', { enum: CHANNELS }).notNull(),
+    /**
+     * The number of the agency the customer writes to (stage 10, part 54): WhatsApp 1 or 2, 1 for
+     * Instagram. One conversation per customer, channel and number: a customer who writes to both
+     * numbers has one card and two conversations; a reply goes from the number of its conversation.
+     */
+    account: accountColumn(),
     /** Who answers: the AI (stage 4) or a manager. */
     mode: text('mode', { enum: CONVERSATION_MODES }).notNull(),
     status: text('status', { enum: CONVERSATION_STATUSES }).notNull().default('open'),
@@ -1192,7 +1213,11 @@ export const conversations = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    uniqueIndex('conversations_customer_id_channel_key').on(t.customerId, t.channel),
+    uniqueIndex('conversations_customer_id_channel_account_key').on(
+      t.customerId,
+      t.channel,
+      t.account,
+    ),
     // The lists of the «Диалоги» section (part 6), newest first: `last_message_at desc, id desc`
     // — the backward scan of these indexes; `id` breaks ties of the paging. A conversation is
     // stored together with its first message, so the column is set from its first commit on; the
@@ -1217,6 +1242,7 @@ export const conversations = pgTable(
         sql`${t.status} = 'open' and ${t.mode} = 'human' and ${t.lastMessageAt} = ${t.lastCustomerMessageAt}`,
       ),
     check('conversations_channel_check', sql`${t.channel} in ${sqlList(CHANNELS)}`),
+    check('conversations_account_check', accountRule(t.channel, t.account)),
     check('conversations_mode_check', sql`${t.mode} in ${sqlList(CONVERSATION_MODES)}`),
     check('conversations_status_check', sql`${t.status} in ${sqlList(CONVERSATION_STATUSES)}`),
     check('conversations_unread_count_check', sql`${t.unreadCount} >= 0`),
@@ -1258,6 +1284,12 @@ export const messages = pgTable(
       .notNull()
       .references(() => conversations.id, { onDelete: 'cascade' }),
     channel: text('channel', { enum: CHANNELS }).notNull(),
+    /**
+     * The number of its conversation (stage 10, part 54): the trigger of migration 0100 copies it
+     * from the conversation on every insert, whatever the writer gives. The id of a message is
+     * unique within one number: two sessions of WAHA may give the same one.
+     */
+    account: accountColumn(),
     direction: text('direction', { enum: MESSAGE_DIRECTIONS }).notNull(),
     author: text('author', { enum: MESSAGE_AUTHORS }).notNull(),
     /** The manager who wrote it in the panel; empty for one sent from the phone. */
@@ -1338,7 +1370,7 @@ export const messages = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    uniqueIndex('messages_channel_external_id_key').on(t.channel, t.externalId),
+    uniqueIndex('messages_channel_account_external_id_key').on(t.channel, t.account, t.externalId),
     // The replies to a message: what its removal clears (`set null`) without reading the table.
     index('messages_reply_to_id_idx')
       .on(t.replyToId)
@@ -1360,6 +1392,7 @@ export const messages = pgTable(
       .on(t.heldAt)
       .where(sql`${t.heldAt} is not null`),
     check('messages_channel_check', sql`${t.channel} in ${sqlList(CHANNELS)}`),
+    check('messages_account_check', accountRule(t.channel, t.account)),
     check('messages_direction_check', sql`${t.direction} in ${sqlList(MESSAGE_DIRECTIONS)}`),
     check('messages_author_check', sql`${t.author} in ${sqlList(MESSAGE_AUTHORS)}`),
     check('messages_type_check', sql`${t.type} in ${sqlList(MESSAGE_TYPES)}`),
@@ -1507,6 +1540,8 @@ export const channelEvents = pgTable(
       .primaryKey()
       .default(sql`uuidv7()`),
     channel: text('channel', { enum: CHANNELS }).notNull(),
+    /** The number whose session sent it (stage 10, part 54): WhatsApp 1 or 2, 1 for Instagram. */
+    account: accountColumn(),
     /** The channel's id of the event (WAHA: `evt_…`). */
     sourceId: text('source_id').notNull(),
     /** The kind of event (WAHA: `message.any`, `message.ack`, …). */
@@ -1516,10 +1551,15 @@ export const channelEvents = pgTable(
     processedAt: timestamp('processed_at', { withTimezone: true }),
   },
   (t) => [
-    uniqueIndex('channel_events_channel_source_id_key').on(t.channel, t.sourceId),
+    uniqueIndex('channel_events_channel_account_source_id_key').on(
+      t.channel,
+      t.account,
+      t.sourceId,
+    ),
     // The cleanup, oldest first.
     index('channel_events_received_at_idx').on(t.receivedAt),
     check('channel_events_channel_check', sql`${t.channel} in ${sqlList(CHANNELS)}`),
+    check('channel_events_account_check', accountRule(t.channel, t.account)),
   ],
 );
 
@@ -1533,8 +1573,13 @@ export const channelEvents = pgTable(
 export const whatsappContacts = pgTable(
   'whatsapp_contacts',
   {
+    /**
+     * The number of the agency whose session WAHA was asked (stage 10, part 54): the LID and the
+     * history of a contact are each number's own.
+     */
+    account: accountColumn(),
     /** Digits of the international number, as the allow-list has it. */
-    number: text('number').primaryKey(),
+    number: text('number').notNull(),
     /** The digits of the LID (`…@lid` without the suffix); empty until WAHA gives one. */
     lid: text('lid'),
     /** Empty until checked (it needs the moment of connection and a working session). */
@@ -1542,7 +1587,9 @@ export const whatsappContacts = pgTable(
     checkedAt: timestamp('checked_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex('whatsapp_contacts_lid_key').on(t.lid),
+    primaryKey({ name: 'whatsapp_contacts_pkey', columns: [t.account, t.number] }),
+    uniqueIndex('whatsapp_contacts_account_lid_key').on(t.account, t.lid),
+    check('whatsapp_contacts_account_check', sql`${t.account} in (1, 2)`),
     check('whatsapp_contacts_number_check', sql`${t.number} ~ ${PHONE_NUMBER_SQL}`),
     check('whatsapp_contacts_lid_check', sql`${t.lid} ~ '^[0-9]{1,20}$'`),
   ],
@@ -1557,6 +1604,33 @@ export const whatsappSession = pgTable('whatsapp_session', {
   name: text('name').primaryKey(),
   connectedAt: timestamp('connected_at', { withTimezone: true }).notNull(),
 });
+
+/**
+ * The numbers of WhatsApp of the agency (stage 10, part 54): two rows, 1 and 2, written by the
+ * migration. `session` — the name of its session in WAHA (the first keeps `default`, so the linked
+ * number stays linked); `name` — what the managers see («Основной», «Второй»; the administrator
+ * changes it in «Каналы»); `ai_enabled` — the AI answers the conversations of this number;
+ * `added_at` — the administrator first pressed «Подключить» (the second number is watched only from
+ * then; the first always). The number of the phone itself is never stored.
+ */
+export const whatsappAccounts = pgTable(
+  'whatsapp_accounts',
+  {
+    id: smallint('id').$type<AccountId>().primaryKey(),
+    session: text('session').notNull(),
+    name: text('name').notNull(),
+    aiEnabled: boolean('ai_enabled').notNull().default(true),
+    addedAt: timestamp('added_at', { withTimezone: true }),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('whatsapp_accounts_session_key').on(t.session),
+    check('whatsapp_accounts_id_check', sql`${t.id} in (1, 2)`),
+    check('whatsapp_accounts_session_check', sql`${t.session} ~ '^[a-z0-9_-]{1,40}$'`),
+    check('whatsapp_accounts_name_check', sql`char_length(${t.name}) between 1 and 40`),
+  ],
+);
+export type WhatsAppAccountRow = typeof whatsappAccounts.$inferSelect;
 
 /**
  * The Instagram account of Zernio the channel goes through (stage 10, part 29; before,
@@ -1653,7 +1727,9 @@ export type RestartReason = (typeof RESTART_REASONS)[number];
 export const channelWatch = pgTable(
   'channel_watch',
   {
-    channel: text('channel', { enum: CHANNELS }).primaryKey(),
+    channel: text('channel', { enum: CHANNELS }).notNull(),
+    /** The number watched (stage 10, part 54): a row per number of WhatsApp. */
+    account: accountColumn(),
     session: text('session', { enum: CHANNEL_SESSION_STATES }).notNull(),
     /** When the session was first seen in this state. */
     sessionSince: timestamp('session_since', { withTimezone: true }).notNull(),
@@ -1671,7 +1747,9 @@ export const channelWatch = pgTable(
     checkedAt: timestamp('checked_at', { withTimezone: true }).notNull(),
   },
   (t) => [
+    primaryKey({ name: 'channel_watch_pkey', columns: [t.channel, t.account] }),
     check('channel_watch_channel_check', sql`${t.channel} in ${sqlList(CHANNELS)}`),
+    check('channel_watch_account_check', accountRule(t.channel, t.account)),
     check('channel_watch_session_check', sql`${t.session} in ${sqlList(CHANNEL_SESSION_STATES)}`),
     check(
       'channel_watch_restriction_check',
