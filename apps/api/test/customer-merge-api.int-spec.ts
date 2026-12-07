@@ -263,6 +263,9 @@ describe('the merge of two customers', () => {
         { tbl: 'customer_notes', col: 'customer_id' },
         { tbl: 'customer_tags', col: 'customer_id' },
         { tbl: 'deals', col: 'customer_id' },
+        // Stage 10, part 63: «Избранное» follows the customer.
+        { tbl: 'favourite_searches', col: 'customer_id' },
+        { tbl: 'favourite_tours', col: 'customer_id' },
         { tbl: 'leads', col: 'customer_id' },
       ]);
     });

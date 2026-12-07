@@ -32,6 +32,14 @@ export class OfferRecheck {
   async recheck(offerId: string): Promise<RecheckResponse | undefined> {
     const offer = await this.store.findOffer(offerId);
     if (!offer) return undefined;
+    return this.recheckOffer(offer);
+  }
+
+  /**
+   * What the supplier says of a stored offer now — one of a search, or the snapshot of a saved tour
+   * whose search is gone (stage 10, part 63).
+   */
+  async recheckOffer(offer: StoredOffer): Promise<RecheckResponse> {
     const supplier = await this.suppliers.findById(offer.supplierId);
     const adapter = supplier?.enabled === true ? this.suppliers.adapterFor(supplier) : undefined;
     if (!adapter?.capabilities.has('recheck')) {

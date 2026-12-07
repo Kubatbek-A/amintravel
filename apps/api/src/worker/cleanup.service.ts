@@ -14,6 +14,7 @@ import { InjectDb } from '../db/database.module.js';
 import { removeQueuedFiles } from '../files/file-removals.js';
 import { FILE_STORAGE, type FileStorage } from '../files/file-storage.js';
 import { loginAttempts, managers, managerSessions } from '../db/schema.js';
+import { removeOldFavourites } from '../favourites/favourites-store.js';
 import { removeOldSearches } from '../search/search-retention.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { removeOldSupplierErrors } from '../suppliers/supplier-error-retention.js';
@@ -47,6 +48,12 @@ export interface CleanupResult {
   failedFiles: number;
   /** Files of messages left half-written more than a day ago removed. */
   partialFiles: number;
+  /**
+   * Saved tours whose departure passed more than 30 days ago, and the favourites of accounts
+   * switched off (stage 10, part 63).
+   */
+  favouriteTours: number;
+  favouriteSearches: number;
 }
 
 /** A half-written file older than this belongs to no write still under way. */
@@ -120,6 +127,7 @@ export class CleanupService {
     const removedAiTurns = await removeOldAiTurns(this.db, now);
     const removedToolTraces = await removeOldToolTraces(this.db, now);
     const removedTestChatTurns = await removeOldTestChatTurns(this.db, now);
+    const removedFavourites = await removeOldFavourites(this.db, now);
     // Once an hour is enough for files a day old: the tree is not walked every 15 minutes.
     const partialFiles =
       now.getUTCMinutes() < 15
@@ -136,6 +144,7 @@ export class CleanupService {
       toolTraces: removedToolTraces,
       aiTurns: removedAiTurns,
       testChatTurns: removedTestChatTurns,
+      ...removedFavourites,
       expiredAttachments: expired.attachments,
       expiredAvatars: expired.avatars,
       removedFiles: files.removed,

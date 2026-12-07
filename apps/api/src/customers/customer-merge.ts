@@ -24,6 +24,8 @@ import {
   customerTags,
   dealEvents,
   deals,
+  favouriteSearches,
+  favouriteTours,
   leads,
   type NewDeal,
 } from '../db/schema.js';
@@ -268,6 +270,15 @@ export class CustomerMerge {
     counts.deals =
       (await tx.update(deals).set({ customerId: survivorId }).where(eq(deals.customerId, otherId)))
         .rowCount ?? 0;
+    // The favourites of the managers follow the customer (stage 10, part 63).
+    await tx
+      .update(favouriteTours)
+      .set({ customerId: survivorId })
+      .where(eq(favouriteTours.customerId, otherId));
+    await tx
+      .update(favouriteSearches)
+      .set({ customerId: survivorId })
+      .where(eq(favouriteSearches.customerId, otherId));
     counts.notes =
       (
         await tx
