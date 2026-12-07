@@ -77,8 +77,8 @@ export function ManagersPage() {
               </Text>
             )}
           </Text>
-          <Text size="xs" c="dimmed">
-            {manager.email}
+          <Text size="xs" c="dimmed" ff="monospace">
+            {manager.username}
           </Text>
         </>
       ),

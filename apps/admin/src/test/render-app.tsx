@@ -20,7 +20,7 @@ export function renderApp(path = '/') {
 
 export const MANAGER = {
   id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d10',
-  email: 'ana@example.com',
+  username: 'ana',
   name: 'Анна',
   role: 'admin',
   mustChangePassword: false,

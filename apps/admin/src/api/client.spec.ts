@@ -5,7 +5,7 @@ import { apiRequest, ApiRequestError, NETWORK_ERROR, UNEXPECTED_RESPONSE } from 
 
 const MANAGER = {
   id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d10',
-  email: 'ana@example.com',
+  username: 'ana',
   name: 'Ana',
   role: 'admin',
   mustChangePassword: false,
@@ -38,11 +38,11 @@ describe('apiRequest', () => {
     const api = mockFetch();
     api.on('POST', '/auth/login', { status: 200, body: { manager: MANAGER } });
 
-    await apiRequest('/auth/login', { method: 'POST', body: { email: 'a@b.co', password: 'x' } });
+    await apiRequest('/auth/login', { method: 'POST', body: { username: 'ana', password: 'x' } });
 
     const [call] = api.calls();
     expect(call?.route).toBe('POST /api/auth/login');
-    expect(call?.body).toEqual({ email: 'a@b.co', password: 'x' });
+    expect(call?.body).toEqual({ username: 'ana', password: 'x' });
     expect(call?.init.credentials).toBe('same-origin');
     expect(call?.init.headers).toEqual({ 'content-type': 'application/json' });
   });
@@ -58,7 +58,11 @@ describe('apiRequest', () => {
     const api = mockFetch();
     api.on('POST', '/auth/login', {
       status: 401,
-      body: { statusCode: 401, code: 'INVALID_CREDENTIALS', message: 'Invalid email or password' },
+      body: {
+        statusCode: 401,
+        code: 'INVALID_CREDENTIALS',
+        message: 'Invalid username or password',
+      },
     });
 
     const error = await rejection(apiRequest('/auth/login', { method: 'POST', body: {} }));
@@ -66,7 +70,7 @@ describe('apiRequest', () => {
     expect(error).toMatchObject({
       status: 401,
       code: 'INVALID_CREDENTIALS',
-      message: 'Invalid email or password',
+      message: 'Invalid username or password',
     });
   });
 

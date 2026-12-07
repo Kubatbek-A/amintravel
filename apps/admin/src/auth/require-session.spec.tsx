@@ -58,7 +58,7 @@ function LoginButton() {
       type="button"
       onClick={() =>
         login.mutate(
-          { email: MANAGER.email, password: 'correct horse battery' },
+          { username: MANAGER.username, password: 'correct horse battery' },
           { onSuccess: () => void navigate('/settings') },
         )
       }

@@ -5,8 +5,9 @@ import { errorMessage } from '../api/error-message.js';
 
 /** The text for a refused change in the «Менеджеры» section, by the API's code. */
 export function managersErrorMessage(error: unknown, t: TFunction): string {
-  if (isApiRequestError(error, ManagersErrorCode.emailTaken))
-    return t('managers.errors.emailTaken');
+  if (isApiRequestError(error, ManagersErrorCode.usernameTaken)) {
+    return t('managers.errors.usernameTaken');
+  }
   if (isApiRequestError(error, ManagersErrorCode.notFound)) return t('managers.errors.notFound');
   if (isApiRequestError(error, ManagersErrorCode.ownAccess)) return t('managers.errors.ownAccess');
   if (isApiRequestError(error, ManagersErrorCode.ownPassword)) {

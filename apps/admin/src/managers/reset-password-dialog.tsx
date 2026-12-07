@@ -28,7 +28,12 @@ export function ResetPasswordDialog({
       withCloseButton={!locked}
     >
       {issued ? (
-        <IssuedPassword name={manager.name} password={issued} onDone={onClose} />
+        <IssuedPassword
+          name={manager.name}
+          username={manager.username}
+          password={issued}
+          onDone={onClose}
+        />
       ) : (
         <Stack>
           <Text>{t('managers.reset.message', { name: manager.name })}</Text>
