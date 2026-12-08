@@ -1,10 +1,14 @@
 import type { HotelPhotoNight } from '@amin/contracts';
 import { Alert, Badge, Button, Group, Paper, Stack, Table, Text, Tooltip } from '@mantine/core';
-import { IconPlayerPlay } from '@tabler/icons-react';
+import { IconPlayerPlay, IconSearch } from '@tabler/icons-react';
 import { errorMessage } from '../api/error-message.js';
 import { formatDateTime, formatDecimal } from '../format.js';
 import { usePriorityHotelsTranslation } from './priority-hotels-i18n.js';
-import { useHotelPhotoReading, useReadHotelPhotosNow } from './use-hotel-photos.js';
+import {
+  useFindBookingLinks,
+  useHotelPhotoReading,
+  useReadHotelPhotosNow,
+} from './use-hotel-photos.js';
 
 const MIB = 1024 * 1024;
 
@@ -16,13 +20,17 @@ const generalOf = (night: HotelPhotoNight): number =>
  * The reading of the pages of Booking.com (stage 10, part 72; task 12, item 28), administrators
  * only: on or off, its job now (waiting or reading), the hotels read and due, the folder of the
  * photos, the last passes with their verdicts, why they stopped and their numbers; «Прочитать
- * сейчас» puts a reading in the queue at once — one at a time, as the night's.
+ * сейчас» puts a reading in the queue at once — one at a time, as the night's. Part 76: the hotels of
+ * the list by their pages at Booking.com (why there is little to read), «Найти ссылки Booking» — the
+ * searches of the pages of those waiting for one, the reading an hour later.
  */
 export function BookingReading() {
   const { t, common } = usePriorityHotelsTranslation();
   const reading = useHotelPhotoReading();
   const readNow = useReadHotelPhotosNow();
+  const findLinks = useFindBookingLinks();
   const data = reading.data;
+  const found = findLinks.data;
   if (data === undefined) return null;
   return (
     <Paper withBorder p="md" component="section" aria-label={t('reading.title')}>
@@ -45,6 +53,7 @@ export function BookingReading() {
             <Text size="sm">
               {t('reading.hotels', { read: data.hotels.read, waiting: data.hotels.waiting })}
             </Text>
+            {data.links !== null && <Text size="sm">{t('reading.links', data.links)}</Text>}
             <Text size="sm" c="dimmed">
               {t('reading.folder', {
                 used: formatDecimal(data.folder.usedBytes / MIB, 0),
@@ -52,20 +61,51 @@ export function BookingReading() {
               })}
             </Text>
           </Stack>
-          <Tooltip label={t('reading.readNowHint')}>
-            <Button
-              leftSection={<IconPlayerPlay size={16} aria-hidden />}
-              loading={readNow.isPending}
-              disabled={!data.enabled || data.job !== null}
-              onClick={() => readNow.mutate()}
-            >
-              {t('reading.readNow')}
-            </Button>
-          </Tooltip>
+          <Group gap="xs">
+            <Tooltip label={t('reading.findLinksHint')}>
+              <Button
+                variant="default"
+                leftSection={<IconSearch size={16} aria-hidden />}
+                loading={findLinks.isPending}
+                disabled={data.links !== null && data.links.waiting === 0}
+                onClick={() => findLinks.mutate()}
+              >
+                {t('reading.findLinks')}
+              </Button>
+            </Tooltip>
+            <Tooltip label={t('reading.readNowHint')}>
+              <Button
+                leftSection={<IconPlayerPlay size={16} aria-hidden />}
+                loading={readNow.isPending}
+                disabled={!data.enabled || data.job !== null}
+                onClick={() => readNow.mutate()}
+              >
+                {t('reading.readNow')}
+              </Button>
+            </Tooltip>
+          </Group>
         </Group>
         {readNow.data !== undefined && (
           <Alert color={readNow.data.status === 'queued' ? 'green' : 'yellow'} role="status">
             {t(`reading.result.${readNow.data.status}`)}
+          </Alert>
+        )}
+        {found !== undefined && (
+          <Alert
+            color={found.status === 'queued' && found.queued > 0 ? 'green' : 'yellow'}
+            role="status"
+          >
+            {found.status === 'off'
+              ? t('reading.linksResult.off')
+              : found.queued === 0
+                ? t('reading.linksResult.none', found)
+                : t('reading.linksResult.queued', found)}
+            {found.reading !== null && ` ${t(`reading.linksReading.${found.reading}`)}`}
+          </Alert>
+        )}
+        {findLinks.error && (
+          <Alert color="red" role="alert">
+            {errorMessage(findLinks.error, common)}
           </Alert>
         )}
         {readNow.error && (
