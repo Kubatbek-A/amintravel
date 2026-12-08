@@ -224,6 +224,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // Stage 10, part 52: the beach of Booking.com before the agency's line, «линия» only of beachfront, +266.
     // Stage 10, part 55: the list before the reply, the hotel and its number; the term once in the
     // words of reply_promise; no photos with a list, +49.
+    // Stage 10, part 65: no time, beach, includes or cheaper room added to a list unasked; the
+    // question of the child's bed by room_choice.cheaper_without_child_bed, +285 (the final review: the chosen variant has the child's place).
     expect(now).toBeLessThanOrEqual(
       AI_RULES_BEFORE * 1.05 +
         242 +
@@ -248,7 +250,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
         36 +
         162 +
         266 +
-        49,
+        49 +
+        285,
     );
   });
 

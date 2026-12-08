@@ -8,9 +8,10 @@ import type { Direction } from './ai-scope.js';
 
 /*
  * The offers the AI lists to a customer (stage 9, part 3; the audit of the owner's dialogues of
- * 12.10–10.11: «сначала рейтинг ≥ 8» hid cheaper hotels of the same stars and the family rooms a
- * party of four needed, and listed rooms without a window and room only). The code picks, the model
- * does not reorder. Stage 10, part 1: the hotels the agency advises (`priority_hotels`) get places
+ * 12.10–10.11: «сначала рейтинг ≥ 8» hid cheaper hotels of the same stars, and listed rooms without
+ * a window and room only; the place of a family room of a party of four it gave is gone since
+ * stage 10, part 65 — the owner, 2026-12-08: «надо выбирать самый дешевый из подходящих номеров»).
+ * The code picks, the model does not reorder. Stage 10, part 1: the hotels the agency advises (`priority_hotels`) get places
  * of their own, those it advises last go to the end, and a hotel for adults only is left out for a
  * party with a younger child. Stage 9, part 7 (the owner: «код отсеивает, модель выбирает»): the
  * code gives the model more candidates than places with the places the rules keep (pickCandidates),
@@ -58,8 +59,6 @@ export interface PickCandidate {
 export interface PickOptions {
   /** Places in the list (`search.offersForAi`). */
   limit: number;
-  /** Adults and children of the search. */
-  party: number;
   /** The stars of the search; empty — any. */
   starsAsked: readonly number[];
   /** The customer named the meal. */
@@ -73,8 +72,6 @@ export interface PickOptions {
    * (`search.mealNearPercent`: 1.1 of 10 %); none — MEAL_NEAR.
    */
   mealNear?: number;
-  /** A party this large gets a family room (`search.familyPartyFrom`); none — FAMILY_PARTY. */
-  familyFrom?: number;
   /**
    * The list of three levels of price (stage 10, part 19: the customer named no budget and did not
    * ask for cheaper ones) — pickByLevels; none — the places of stage 9, part 3 and stage 10.
@@ -84,15 +81,10 @@ export interface PickOptions {
 
 /** A room without a window (also suitable-variant.ts, stage 9, part 6). */
 export const NO_WINDOW = /no\s*window|without\s*window|без\s*окна/iu;
-/** A room for a party of four or more. */
-export const FAMILY_ROOM =
-  /family|two[\s-]*bed|2[\s-]*bed|three[\s-]*bed|3[\s-]*bed|connect|suite|villa/iu;
 /** Room only: no meal. */
 export const ROOM_ONLY = /^\s*RO\b|room\s*only|без\s*питания/iu;
 /** A meal costs this much more than the cheapest offer at most: room only is put back then. */
 const MEAL_NEAR = (100 + SETTINGS['search.mealNearPercent'].default) / 100;
-/** A party this large gets a family room in its list. */
-export const FAMILY_PARTY = SETTINGS['search.familyPartyFrom'].default;
 /** A list this long keeps the place of a package on a block once the agency's hotels take theirs. */
 const BLOCK_KEPT_FROM = 5;
 
@@ -106,17 +98,11 @@ export type PutBackReason = (typeof PUT_BACK_REASONS)[number];
 
 /**
  * Why a candidate of the AI's list is in it whatever the model chooses (stage 9, part 7): the
- * cheapest hotel, a hotel the agency advises in its places, the family room of a party of four or
- * more, the variant where each child has a bed of its own. Stage 10, part 34b: a charter of a list
- * with fewer charters than places (pickCandidatesChartersFirst).
+ * cheapest hotel, a hotel the agency advises in its places, the variant where each child has a bed
+ * of its own. Stage 10, part 34b: a charter of a list with fewer charters than places
+ * (pickCandidatesChartersFirst). Stage 10, part 65: no family room of a party of four or more.
  */
-export const REQUIRED_REASONS = [
-  'cheapest',
-  'agency_pick',
-  'family_room',
-  'child_bed',
-  'charter',
-] as const;
+export const REQUIRED_REASONS = ['cheapest', 'agency_pick', 'child_bed', 'charter'] as const;
 export type RequiredReason = (typeof REQUIRED_REASONS)[number];
 
 /**
@@ -233,21 +219,20 @@ export function levelCounts(
  *    gives by thirds AMONG the agency's hotels (only to choose them: their `level` is of the whole
  *    search), a level short — the rest in their order; their order — advised first, then the closer
  *    to the beach (stage 10, part 7), then by price;
- * 2. the family room of a party of four or more (stage 9, part 3), in a place left;
- * 3. of each level, budget, middle, upper, as many as the list lacks of levelPlaces(`limit`) by the
+ * 2. of each level, budget, middle, upper, as many as the list lacks of levelPlaces(`limit`) by the
  *    levels of the hotels already in, from the other hotels: of the budget the cheapest, of the
  *    middle and the upper the rated first, then by price; a level the agency's hotels overfill takes
  *    no more, and the places it took go to the levels short in this order;
- * 4. places left — the hotels not put back by price, then those put back.
+ * 3. places left — the hotels not put back by price, then those put back.
  *
  * Each listed hotel goes with its level (`level`; a hotel put back has none); the list by price.
- * Why: the agency's — agency_pick, the family room — family_room, a budget place — cheapest, a
- * middle or upper one — top_rated when rated, block when a package on a block, else more.
+ * Why: the agency's — agency_pick, a budget place — cheapest, a middle or upper one — top_rated
+ * when rated, block when a package on a block, else more. Stage 10, part 65: no place of a family
+ * room (it was step 2).
  */
 function pickByLevels<T extends PickCandidate>(
   first: readonly T[],
   last: readonly T[],
-  family: T | undefined,
   options: PickOptions,
 ): { offer: T; why: PickReason; level?: PriceLevel }[] {
   const agencyShare = Math.min(Math.max(0, options.agencyPlaces ?? 0), options.limit);
@@ -292,9 +277,7 @@ function pickByLevels<T extends PickCandidate>(
     }
     fill(agencyOrder, agencyShare - picked.size, () => 'agency_pick');
   }
-  // 2. The family room of a large party.
-  if (family !== undefined) fill([family], 1, () => 'family_room');
-  // 3. The levels the list lacks, from the other hotels: budget, middle, upper — a level the agency
+  // 2. The levels the list lacks, from the other hotels: budget, middle, upper — a level the agency
   // overfills leaves fewer places, the levels short take them in this order.
   const target = levelPlaces(options.limit);
   const has = (level: PriceLevel): number =>
@@ -309,7 +292,7 @@ function pickByLevels<T extends PickCandidate>(
       level === 'budget' ? 'cheapest' : offer.rated ? 'top_rated' : offer.block ? 'block' : 'more',
     );
   }
-  // 4. The places left.
+  // 3. The places left.
   fill([...first, ...last], options.limit, () => 'more');
   return [...picked.values()].sort((one, other) => one.offer.price - other.offer.price);
 }
@@ -354,13 +337,13 @@ export function putBackOf<T extends PickCandidate>(
  * 2. the cheapest hotels (two of five places and more, else one);
  * 3. the cheapest rated hotels (as many as in step 2);
  * 4. a package on a block of seats;
- * 5. the cheapest family room of a party of four or more;
- * 6. the rest by price.
+ * 5. the rest by price.
  *
- * Of the places step 1 leaves, the family room (5) keeps one from steps 2–4, and the package on a
- * block (4) one from steps 2–3 too when the search has hotels of the agency's list for step 1 and
- * the list has BLOCK_KEPT_FROM places at least. Without hotels of the agency's list the places are
- * those of stage 9, part 3. `offers` — in the order of the search (by price); the order breaks ties.
+ * Of the places step 1 leaves, the package on a block (4) keeps one from steps 2–3 when the search
+ * has hotels of the agency's list for step 1 and the list has BLOCK_KEPT_FROM places at least.
+ * Without hotels of the agency's list the places are those of stage 9, part 3. Stage 10, part 65:
+ * no place of the cheapest family room of a party of four or more (the owner, 2026-12-08).
+ * `offers` — in the order of the search (by price); the order breaks ties.
  */
 export function pickOffers<T extends PickCandidate>(
   offers: readonly T[],
@@ -385,12 +368,8 @@ export function pickOffers<T extends PickCandidate>(
   const first = hotels.filter((offer) => !putBack(offer));
   const last = hotels.filter(putBack);
 
-  const family =
-    options.party >= (options.familyFrom ?? FAMILY_PARTY)
-      ? byPrice.find((offer) => !putBack(offer) && FAMILY_ROOM.test(offer.room))
-      : undefined;
   // A list without a budget (stage 10, part 19): three levels of price.
-  if (options.levels === true) return pickByLevels(first, last, family, options);
+  if (options.levels === true) return pickByLevels(first, last, options);
   const agencyShare = Math.min(Math.max(0, options.agencyPlaces ?? 0), options.limit);
   const advised =
     agencyShare === 0
@@ -416,13 +395,10 @@ export function pickOffers<T extends PickCandidate>(
   };
   // The agency's hotels first (stage 10, part 2), in as many places as the setting gives them.
   take(advised, agencyShare, 'agency_pick', options.limit);
-  // Of the places left, the family room, and the package on a block once the agency's hotels are
-  // in, keep one each.
-  let left = options.limit - picked.size;
-  const familyHeld = family !== undefined && !picked.has(family.hotel) && left > 0;
-  if (familyHeld) left -= 1;
+  // Of the places left, the package on a block once the agency's hotels are in keeps one.
+  const left = options.limit - picked.size;
   const blockHeld = blockKept !== undefined && !picked.has(blockKept.hotel) && left > 0;
-  const before = options.limit - (familyHeld ? 1 : 0) - (blockHeld ? 1 : 0);
+  const before = options.limit - (blockHeld ? 1 : 0);
   const share = options.limit >= 5 ? 2 : 1;
   take(first, share, 'cheapest', before);
   take(
@@ -441,9 +417,6 @@ export function pickOffers<T extends PickCandidate>(
   } else if (blockHeld && !picked.has(blockKept.hotel)) {
     picked.set(blockKept.hotel, { offer: blockKept, why: 'block' });
   }
-  if (family !== undefined && familyHeld && !picked.has(family.hotel)) {
-    picked.set(family.hotel, { offer: family, why: 'family_room' });
-  }
   take(first, Infinity, 'more', options.limit);
   take(last, Infinity, 'more', options.limit);
   return [...picked.values()].sort((one, other) => one.offer.price - other.offer.price);
@@ -456,9 +429,9 @@ export function pickOffers<T extends PickCandidate>(
  * `list`, one offer of a hotel (that of `list` for its hotels), by price.
  * Required — the places the rules keep whatever the model chooses: the cheapest hotel (the first of
  * `list` picked as cheapest; none in a list of the agency's hotels only, stage 10, part 2), the
- * agency's hotels of `list` (their places of stage 10 as they are), the family room of a party of four or more of `list` (whatever `list` has it for), and for a party with a child the
- * cheapest candidate not put back where each child has a bed of its own, unless a required one has
- * it already.
+ * agency's hotels of `list` (their places of stage 10 as they are), and for a party with a child
+ * the cheapest candidate not put back where each child has a bed of its own, unless a required one
+ * has it already. Stage 10, part 65: no family room of a party of four or more is required.
  */
 export function pickCandidates<T extends PickCandidate>(
   offers: readonly T[],
@@ -488,19 +461,7 @@ export function pickCandidates<T extends PickCandidate>(
     );
   if (cheapest !== undefined) required.set(cheapest.offer.id, 'cheapest');
   for (const { offer, why } of list) {
-    if ((why === 'agency_pick' || why === 'family_room') && !required.has(offer.id)) {
-      required.set(offer.id, why);
-    }
-  }
-  // The family room of a party of four or more stays whatever the list has it for (top_rated, block).
-  if (
-    options.party >= (options.familyFrom ?? FAMILY_PARTY) &&
-    !list.some(({ offer }) => required.has(offer.id) && FAMILY_ROOM.test(offer.room))
-  ) {
-    const roomy = list.find(
-      ({ offer }) => FAMILY_ROOM.test(offer.room) && reasonOf(offer) === null,
-    );
-    if (roomy !== undefined) required.set(roomy.offer.id, 'family_room');
+    if (why === 'agency_pick' && !required.has(offer.id)) required.set(offer.id, why);
   }
   const children = (options.childrenAges ?? []).length > 0;
   const bedKept = all.some(({ offer }) => required.has(offer.id) && offer.childBed === 'yes');

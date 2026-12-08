@@ -27,7 +27,7 @@ const offer = (hotel: string, price: number, more: Partial<PickCandidate> = {}):
   block: false,
   ...more,
 });
-const LEVELS: PickOptions = { limit: 5, party: 2, starsAsked: [], mealAsked: false, levels: true };
+const LEVELS: PickOptions = { limit: 5, starsAsked: [], mealAsked: false, levels: true };
 /** The hotel, its level and why, by price. */
 const listOf = (picked: readonly { offer: PickCandidate; why: string; level?: string }[]) =>
   picked.map((one) => [one.offer.hotel, one.level, one.why]);
@@ -201,22 +201,19 @@ describe('the levels of price of a list without a budget (stage 10, part 19)', (
     });
   });
 
-  it('keeps the place of the family room of a party of four, in the level of its hotel', () => {
+  it('keeps no place of a family room of a party of four: the list of the levels as of any party (stage 10, part 65)', () => {
     const hotels = [
       ...'ABCDEF'.split('').map((name, at) => offer(name, 100 + at * 10)),
       { ...offer('E', 160, { room: 'Family Room' }), id: 'id-E-family' },
     ];
+    // A party of four as the options gave it before stage 10, part 65 (`party`): not read now.
+    const four = { ...LEVELS, party: 4 };
 
-    const picked = pickOffers(hotels, { ...LEVELS, party: 4 });
+    const picked = pickOffers(hotels, four);
 
-    expect(listOf(picked)).toEqual([
-      ['A', 'budget', 'cheapest'],
-      ['C', 'middle', 'more'],
-      ['D', 'middle', 'more'],
-      ['F', 'upper', 'more'],
-      ['E', 'upper', 'family_room'],
-    ]);
-    expect(picked.at(-1)!.offer.id).toBe('id-E-family');
+    // The owner, 2026-12-08: «надо выбирать самый дешевый из подходящих номеров».
+    expect(listOf(picked)).toEqual(listOf(pickOffers(hotels, LEVELS)));
+    expect(picked.map((one) => one.offer.id)).not.toContain('id-E-family');
   });
 
   it('gives the model candidates of every level, each with its level, and refuses a choice without a level of the code’s list', () => {

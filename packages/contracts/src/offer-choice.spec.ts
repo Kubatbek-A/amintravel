@@ -13,7 +13,6 @@ const ID = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f01';
 const CHOICE = {
   why: ['child_bed'],
   childBed: 'yes',
-  familyRoom: null,
   minuses: ['room_only', 'night_flight'],
   cheaper: {
     room: 'STANDARD ROOM',
@@ -27,13 +26,12 @@ const CHOICE = {
 };
 
 describe('the variant of a hotel the AI is given for a family (stage 9, part 6)', () => {
-  it('names the reasons, the beds of a child and what does not suit', () => {
-    expect(OFFER_CHOICE_REASONS).toEqual(['child_bed', 'family_room', 'meal']);
+  it('names the reasons, the beds of a child and what does not suit — no family room since stage 10, part 65', () => {
+    expect(OFFER_CHOICE_REASONS).toEqual(['child_bed', 'meal']);
     expect(CHILD_BEDS).toEqual(['yes', 'no', 'unknown']);
     expect(OFFER_CHOICE_MINUSES).toEqual([
       'no_child_bed',
       'child_bed_unknown',
-      'no_family_room',
       'room_only',
       'night_flight',
     ]);

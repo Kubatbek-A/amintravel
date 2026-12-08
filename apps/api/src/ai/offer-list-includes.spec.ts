@@ -68,13 +68,18 @@ describe('what the tour of each variant includes, in the list (stage 10, part 32
     expect(text).not.toMatch(/Во все варианты|✅/u);
   });
 
-  it('writes a line under each variant it is known of when they differ; none under a variant without it', () => {
-    const lines = offerListText({
+  it('writes a line under each variant of a hotel it is known of when they differ; none under a variant without it, none under a hotel (stage 10, part 65)', () => {
+    const input = {
       ...base,
       offers: [offer(), CRYSTAL, { ...offer(), id: 'unknown', index: 3 }],
       includes: { kompas: KOMPAS_WORDS, crystal: ['перелёт', 'проживание'] },
-    }).split('\n');
+    };
+    // The list of the hotels: the manager struck «✅ входит» under a hotel (stage 10, part 65).
+    const hotels = offerListText(input).split('\n');
+    expect(hotels.some((line) => line.startsWith('✅'))).toBe(false);
+    expect(hotels).not.toContain('В стоимость входит:');
 
+    const lines = offerListText({ ...input, kind: 'variants' }).split('\n');
     expect(lines.filter((line) => line.startsWith('✅'))).toEqual([
       '✅ входит: перелёт, групповой трансфер, страховка, экскурсия, проживание',
       '✅ входит: перелёт, проживание',
@@ -171,7 +176,8 @@ describe('what the tour of each variant includes, in the list (stage 10, part 32
       includes: { crystal: ['перелёт', 'проживание'] },
       channel: 'instagram',
     })!;
-    expect(differ.text).toContain('✅ входит: перелёт, проживание\n💰 2 242 USD');
+    // Stage 10, part 65: no «✅ входит» under a hotel.
+    expect(differ.text).not.toContain('✅');
     expect(differ.text).not.toContain('В стоимость входит:');
     expect(differ.text.split('\n\n').at(-1)).toBe(PRICE_LINE);
     // No time of the flight of the scheduled one.

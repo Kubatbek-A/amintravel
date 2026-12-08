@@ -229,7 +229,6 @@ describe('the study of the hotels of a family’s list (stage 9, part 6)', () =>
     expect(offerChoiceOf(choice, party, 2)).toEqual<OfferChoice>({
       why: ['child_bed'],
       childBed: 'yes',
-      familyRoom: null,
       minuses: ['room_only', 'night_flight'],
       cheaper: {
         room: 'STANDARD ROOM',
@@ -241,13 +240,12 @@ describe('the study of the hotels of a family’s list (stage 9, part 6)', () =>
       },
       variants: 2,
     });
-    // Four adults: no preference for a family room; the flight at night is told with children only.
+    // Four adults: the flight at night is told with children only.
     const adults = { adults: 4, childrenAges: [] };
     const alone = chooseVariant([family].map(studiedVariant), adults)!;
     expect(offerChoiceOf(alone, adults, 1)).toEqual<OfferChoice>({
       why: [],
       childBed: null,
-      familyRoom: null,
       minuses: [],
       cheaper: null,
       variants: 1,

@@ -104,7 +104,7 @@ const advises = (text: string) => (request: ModelRequest) => {
 };
 
 describe('the dialogues of the line of the beach (stage 10, part 7)', () => {
-  it('ru-95: the list writes the first line under the agency hotel, nothing of the third — whatever the arguments', async () => {
+  it('ru-95: the list writes no line of the beach under the agency hotels (stage 10, part 65) — whatever the arguments', async () => {
     for (const args of turkeyArgs) {
       const report = await runWith('ru-95-beach-line-listed', [
         modelCall('search_tours', args),
@@ -115,8 +115,7 @@ describe('the dialogues of the line of the beach (stage 10, part 7)', () => {
       expect([args, report.scenarios[0]!.violations]).toEqual([args, []]);
       const list = report.scenarios[0]!.replies![0]!.list!;
       expect(list).toContain('№4 Blue Lagoon Beach');
-      expect(list).toContain('🏖 1-я линия');
-      expect(list).not.toContain('🏖 3');
+      expect(list).not.toContain('🏖');
     }
   });
 
