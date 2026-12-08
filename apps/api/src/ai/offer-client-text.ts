@@ -18,7 +18,9 @@ import { type ListTexts, listTextsOf, offerListText } from './offer-list.js';
  * package of each (OfferContents.listFacts: the airline, what is included, the excursions, the
  * required extras and the total), the links of the hotels for the customer (HotelLinks.linksFor),
  * the hotels on request, the texts of the settings —, so the text of the page and the list of the
- * bot never part. In the order of the totals; one variant — without its number «№1».
+ * bot never part. In the order of the totals; one variant — without its number «№1». Stage 10,
+ * part 73 («Скопировать только отель»): the blocks of the hotels of the same list alone
+ * (`hotelsOnly`) — no head, no number, no link.
  */
 
 /** Why the variants make no one text. */
@@ -43,9 +45,10 @@ export class OfferClientText {
 
   /**
    * The text of the offers `ids`; undefined — one of them is not there. Throws OffersDifferError when
-   * they are of different parties or searches of different departures.
+   * they are of different parties or searches of different departures. `hotelsOnly` — the blocks of
+   * their hotels alone (stage 10, part 73).
    */
-  async text(ids: readonly string[]): Promise<string | undefined> {
+  async text(ids: readonly string[], hotelsOnly = false): Promise<string | undefined> {
     const unique = [...new Set(ids)].slice(0, OFFER_TEXT_MAX);
     const stored = await this.store.offersByIds(unique);
     if (stored.length !== unique.length || stored.length === 0) return undefined;
@@ -55,14 +58,19 @@ export class OfferClientText {
     );
     const departures = new Set(searches.map((search) => search?.query.departure ?? null));
     if (departures.size > 1) throw new OffersDifferError();
-    return this.textOf(stored, searches[0]?.query);
+    return this.textOf(stored, searches[0]?.query, hotelsOnly);
   }
 
   /**
    * The text of stored offers of one party and departure, `query` — the request of their search
-   * (stage 10, part 63: the snapshots of saved tours whose search is gone too).
+   * (stage 10, part 63: the snapshots of saved tours whose search is gone too); `hotelsOnly` — the
+   * blocks of their hotels alone (stage 10, part 73): no head, no number, no link.
    */
-  async textOf(stored: readonly StoredOffer[], query: SearchQuery | undefined): Promise<string> {
+  async textOf(
+    stored: readonly StoredOffer[],
+    query: SearchQuery | undefined,
+    hotelsOnly = false,
+  ): Promise<string> {
     // The facts first: the order of the text is by the totals with the required extras.
     const placed = (offers: readonly StoredOffer[]): ShownOffer[] =>
       offers.map((offer, at) => ({
@@ -84,14 +92,15 @@ export class OfferClientText {
     };
     const listed = placed([...stored].sort((one, other) => worth(one) - worth(other)));
     const airlines = listAirlines(listed, flightsOf);
-    const links = await this.links.linksFor(listed);
+    // The blocks alone have no link (stage 10, part 73): none is read.
+    const links = hotelsOnly ? undefined : await this.links.linksFor(listed);
     const onRequest = new Set(
       listed.filter((offer) => offer.hotelAvailability === 'request').map((offer) => offer.id),
     );
     const text = offerListText({
       kind: 'hotels',
       offers: listed,
-      links: new Map(listed.map((offer) => [offer.id, links.get(offer.id)?.hotel ?? null])),
+      links: new Map(listed.map((offer) => [offer.id, links?.get(offer.id)?.hotel ?? null])),
       ...(Object.keys(charges).length === 0 ? {} : { charges }),
       ...(Object.keys(airlines).length === 0 ? {} : { airlines }),
       ...(Object.keys(includes).length === 0 ? {} : { includes }),
@@ -101,8 +110,10 @@ export class OfferClientText {
       departure: query?.departure ?? null,
       texts: await this.#texts(),
       language: null,
+      hotelsOnly,
     });
-    return listed.length === 1 ? withoutNumber(text) : text;
+    // One variant — without «№1»; the blocks alone have no number at all.
+    return listed.length === 1 && !hotelsOnly ? withoutNumber(text) : text;
   }
 
   /** What of the list of the customer the settings say, as the bot reads them. */

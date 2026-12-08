@@ -45,7 +45,14 @@ import {
 } from './panel-model.js';
 import { extrasLine, priceLines, ratingColor, supplierColor } from './panel-text.js';
 import { PickCheckbox } from './picked.js';
-import { daysText, hotelTitle, mealLine, nightsText, partyLine } from './search-words.js';
+import {
+  daysText,
+  hotelTitle,
+  mealLine,
+  nightsText,
+  partyLine,
+  placementUnder,
+} from './search-words.js';
 import { SupplierLabel } from './supplier-summary.js';
 
 /** The stars of a hotel, as many as it has; none — nothing. */
@@ -195,6 +202,36 @@ interface VariantView {
   favourite: FavouriteTourContext;
 }
 
+/**
+ * The placement of a variant and how its children sleep, under its room (stage 10, part 73 — the
+ * owner, 2026-12-08: «в колонке номер показывать инфо по доп кроватям для детей»): the placement of
+ * the supplier as it came, small and grey, unless the name of the room says it; a short mark of the
+ * beds of the children as the server read it for the bot; not known — the placement alone.
+ */
+function RoomBeds({ offer }: { offer: PanelOffer }) {
+  const { t } = useTranslation();
+  const placement = placementUnder(offer.room, offer.placement);
+  const bed = offer.childBed;
+  return (
+    <>
+      {placement !== null && (
+        <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+          {placement}
+        </Text>
+      )}
+      {bed !== null && (
+        <Text
+          size="xs"
+          fw={500}
+          c={bed.bed === 'shared' ? SEARCH_LOOK.color.warning : SEARCH_LOOK.color.good}
+        >
+          {t(`search.panel.bed.${bed.bed}${bed.children > 1 ? 'Many' : 'One'}`)}
+        </Text>
+      )}
+    </>
+  );
+}
+
 /** A variant as a card-row of a phone (the task, point 5): nothing scrolls to the side. */
 function VariantRow({ view, onOpen }: { view: VariantView; onOpen: (offerId: string) => void }) {
   const { t } = useTranslation();
@@ -207,6 +244,7 @@ function VariantRow({ view, onOpen }: { view: VariantView; onOpen: (offerId: str
             <Text size="sm" fw={600} style={{ overflowWrap: 'anywhere' }}>
               {offer.room}
             </Text>
+            <RoomBeds offer={offer} />
             <Text size="xs" c="dimmed">
               {`${mealLine(offer.meal)} · ${partyLine(offer.adults, offer.childrenAges)}`}
             </Text>
@@ -237,6 +275,12 @@ function VariantRow({ view, onOpen }: { view: VariantView; onOpen: (offerId: str
             <CopyTextButton
               offerIds={[offer.id]}
               label={t('search.copy.row', { name: view.name })}
+              compact
+            />
+            <CopyTextButton
+              offerIds={[offer.id]}
+              label={t('search.copy.hotelRow', { name: view.name })}
+              hotelsOnly
               compact
             />
             <FavouriteHeart offerId={offer.id} context={view.favourite} compact />
@@ -391,6 +435,7 @@ function VariantsTable({
                   <Text size="sm" fw={600} style={{ overflowWrap: 'anywhere' }}>
                     {offer.room}
                   </Text>
+                  <RoomBeds offer={offer} />
                   <Text size="xs" c="dimmed">
                     {mealLine(offer.meal)}
                   </Text>
@@ -420,6 +465,12 @@ function VariantsTable({
                     <CopyTextButton
                       offerIds={[offer.id]}
                       label={t('search.copy.row', { name: view.name })}
+                      compact
+                    />
+                    <CopyTextButton
+                      offerIds={[offer.id]}
+                      label={t('search.copy.hotelRow', { name: view.name })}
+                      hotelsOnly
                       compact
                     />
                     <Stack gap={0} align="flex-end">

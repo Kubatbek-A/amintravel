@@ -192,6 +192,8 @@ const PANEL: SearchPanelResponse = {
       flight: null,
       mealClass: 'room_only',
       charges: null,
+      placement: null,
+      childBed: null,
     },
   ],
   truncated: false,

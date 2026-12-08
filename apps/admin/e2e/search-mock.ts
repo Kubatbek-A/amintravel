@@ -133,6 +133,10 @@ interface OfferSeed {
   there?: 'yes' | 'few' | 'request' | 'no' | 'unknown';
   back?: 'yes' | 'few' | 'request' | 'no' | 'unknown';
   extra?: number;
+  /** The placement of the supplier (stage 10, part 73); none — DBL, or 2ADL+1CHD with a child. */
+  placement?: string;
+  /** How the children sleep, as the server reads the placement (stage 10, part 73). */
+  childBed?: { bed: 'own' | 'shared'; children: number };
 }
 
 const OFFERS: OfferSeed[] = [
@@ -216,6 +220,8 @@ const OFFERS: OfferSeed[] = [
     offset: 2,
     nights: 9,
     childrenAges: [5],
+    placement: '2+1(2-11,99)NO E-BED',
+    childBed: { bed: 'shared', children: 1 },
     flightKind: 'charter',
     program: 'VN: Фукуок из Алматы (BLOCK: Scat)',
     hotelPlaces: 'request',
@@ -290,6 +296,10 @@ const RATE = 87.5;
 const SUPPLIER_NAMES = { kompas: 'Kompas', crystalbay: 'Crystal Bay' } as const;
 
 const hotelOf = (key: string) => HOTELS.find((hotel) => hotel.key === key)!;
+
+/** The placement of an offer: its own, else DBL — 2ADL+1CHD with a child. */
+const placementOf = (seed: OfferSeed): string =>
+  seed.placement ?? ((seed.childrenAges ?? []).length > 0 ? '2ADL+1CHD' : 'DBL');
 
 function summary(seed: OfferSeed) {
   const hotel = hotelOf(seed.hotel);
@@ -409,6 +419,8 @@ const PANEL = {
     flight: null,
     mealClass: MEAL_CLASS[seed.meal] ?? null,
     charges: null,
+    placement: placementOf(seed),
+    childBed: seed.childBed ?? null,
   })),
   truncated: false,
 };
@@ -436,7 +448,7 @@ function details(seed: OfferSeed) {
     hotelCheckOut: kompas ? day(seed.offset + seed.nights) : null,
     tour: seed.program,
     programType: kompas ? 'Special' : 'Стандарт',
-    placement: (seed.childrenAges ?? []).length > 0 ? '2ADL+1CHD' : 'DBL',
+    placement: placementOf(seed),
     specialOffer: kompas ? 'ALA-PQC_129-spisok' : null,
     specialOfferUntil: null,
     earlyBooking: seed.n === 9,
@@ -790,7 +802,9 @@ export async function installSearchMock(page: Page): Promise<void> {
         }
       }
       if (path === '/offers/client-text' && method === 'POST') {
-        return json(route, { text: CLIENT_TEXT });
+        // «Скопировать только отель» (stage 10, part 73): the block of the hotel alone.
+        const body = JSON.parse(route.request().postData() ?? '{}') as { hotelsOnly?: boolean };
+        return json(route, { text: body.hotelsOnly === true ? HOTEL_TEXT : CLIENT_TEXT });
       }
       // Anything else of the layout: empty, as a fresh database answers.
       return json(route, {}, 404);
@@ -811,6 +825,13 @@ const CLIENT_TEXT = [
   '👫 2 взрослых',
   '💰 цены актуальны на момент просчёта',
   '',
+  'Cuu Long Hotel Phu Quoc 3* (Фукуок)',
+  'BB    TWIN BUILDING ROOM - BLOCK / DBL',
+  '1 275,80 USD',
+].join('\n');
+
+/** The block of the hotel alone (stage 10, part 73): CLIENT_TEXT without its head. */
+const HOTEL_TEXT = [
   'Cuu Long Hotel Phu Quoc 3* (Фукуок)',
   'BB    TWIN BUILDING ROOM - BLOCK / DBL',
   '1 275,80 USD',

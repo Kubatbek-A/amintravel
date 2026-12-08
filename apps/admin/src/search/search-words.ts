@@ -96,6 +96,16 @@ export function placementLine(placement: string): string {
   return `${words.join(' + ')} (${code})`;
 }
 
+/**
+ * The placement of the supplier under the name of a room (stage 10, part 73), as it came
+ * (`2+2(4-11,99)one exb`); null — none, or the name of the room has it already (`STANDARD DBL`).
+ */
+export function placementUnder(room: string, placement: string | null): string | null {
+  const shown = placement?.trim() ?? '';
+  if (shown === '') return null;
+  return room.toLowerCase().includes(shown.toLowerCase()) ? null : shown;
+}
+
 /** The kinds of «что входит» of a tour, in the order of the sample of the owner. */
 export const INCLUDED_KINDS = [
   'flight',

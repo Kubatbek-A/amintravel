@@ -5,6 +5,7 @@ import {
   isHttps,
   offerHotelKey,
   panelChargesOf,
+  panelChildBedOf,
   panelHotelsOf,
   panelOfferOf,
   refOfKey,
@@ -200,5 +201,55 @@ describe('the helpers of the page (stage 10, part 45)', () => {
     const cut = shortDescription(long)!;
     expect(cut.length).toBeLessThanOrEqual(SEARCH_PANEL_DESCRIPTION_MAX + 1);
     expect(cut).toMatch(/слово…$/u);
+  });
+});
+
+describe('the placement and the beds of the children of a variant (stage 10, part 73)', () => {
+  const family = (placement: string | undefined, childrenAges: number[]) =>
+    panelOfferOf(
+      offer(1, { childrenAges, raw: placement === undefined ? {} : { placement } }),
+      undefined,
+    );
+
+  it('carries the placement as the supplier sent it', () => {
+    expect(family('2+2(4-11,99)one exb', [5, 8]).placement).toBe('2+2(4-11,99)one exb');
+    expect(family('  DBL ', []).placement).toBe('DBL');
+    expect(family('', []).placement).toBeNull();
+    expect(family(undefined, []).placement).toBeNull();
+  });
+
+  it('tells how the children sleep as the bot reads the placement', () => {
+    expect(family('3+1(2-8,99)no exb', [5, 8]).childBed).toEqual({ bed: 'shared', children: 1 });
+    expect(family('2+2(2-11,99)E-BED(2-11,99)NO E-BED', [5, 8]).childBed).toEqual({
+      bed: 'shared',
+      children: 1,
+    });
+    expect(family('2+2(2-5,99)(6-11,99) No EXB', [7, 9]).childBed).toEqual({
+      bed: 'shared',
+      children: 2,
+    });
+    expect(family('2+1(2-11,99)E-BED', [5]).childBed).toEqual({ bed: 'own', children: 1 });
+    expect(family('2+2(4-11,99)one exb', [5, 8]).childBed).toEqual({ bed: 'own', children: 2 });
+  });
+
+  it('says nothing when the placement does not tell or no child needs a bed', () => {
+    expect(family('2+2(2-11,99)(2-11,99)', [5, 8]).childBed).toBeNull();
+    expect(family(undefined, [5]).childBed).toBeNull();
+    expect(family('DBL', []).childBed).toBeNull();
+    expect(family('2+1(0-1,99)', [1]).childBed).toBeNull();
+  });
+
+  it('reads the age of a bed of its own of the settings', () => {
+    const party = { adults: 2, childrenAges: [5] };
+
+    expect(panelChildBedOf('2+1(2-11,99)NO E-BED', party)).toEqual({ bed: 'shared', children: 1 });
+    expect(panelChildBedOf('2+1(2-11,99)NO E-BED', party, 6)).toBeNull();
+    expect(
+      panelOfferOf(
+        offer(1, { childrenAges: [5], raw: { placement: '2+1(2-11,99)NO E-BED' } }),
+        undefined,
+        6,
+      ).childBed,
+    ).toBeNull();
   });
 });

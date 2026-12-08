@@ -1,6 +1,7 @@
 import {
   mealClassOf,
   type PanelCharges,
+  type PanelChildBed,
   type PanelHotel,
   type PanelOffer,
   SEARCH_PANEL_DESCRIPTION_MAX,
@@ -12,17 +13,21 @@ import {
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray, or } from 'drizzle-orm';
 import * as z from 'zod';
+import { childBedForAi } from '../ai/ai-format.js';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import { hotelMatches, type Search, supplierHotelDetails } from '../db/schema.js';
 import { type HotelRating, HotelLinks, type OfferLinks } from '../hotels/hotel-links.js';
 import { type PriorityHit, PriorityHotels } from '../priority-hotels/priority-hotels.js';
+import { settingOf } from '../settings/setting-value.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { flightKindOf } from './flight-kind.js';
 import { type OfferCharges, storedCharges } from './offer-charges.js';
 import { LIST_EXTRAS_WAIT_MS, OfferContents } from './offer-contents.js';
 import { readOfferRaw } from './offer-details.js';
 import { hotelKeyOf } from './search-results.js';
 import { type StoredOffer, SearchStore, toOfferSummary } from './search-store.js';
+import { childrenWithoutBed, OWN_BED_FROM_AGE } from './suitable-variant.js';
 
 /*
  * The offers of a search as the «Поиск туров» page shows them (stage 10, part 45 — the owner,
@@ -62,10 +67,38 @@ export function panelChargesOf(charges: OfferCharges): PanelCharges {
   };
 }
 
-/** An offer as the page shows it: the short fields, its hotel, flight, meal and known charges. */
-export function panelOfferOf(offer: StoredOffer, links: OfferLinks | undefined): PanelOffer {
+/**
+ * How the children of an offer sleep, for the column «Номер» of the page (stage 10, part 73): the
+ * reading of the bot (childBedForAi, childrenWithoutBed), a child of `ownBedFrom` and older needing a
+ * bed of its own (`search.ownBedFromAge`); null — no child needs one, or the placement does not tell.
+ */
+export function panelChildBedOf(
+  placement: string | null | undefined,
+  party: { adults: number; childrenAges: readonly number[] },
+  ownBedFrom: number = OWN_BED_FROM_AGE,
+): PanelChildBed | null {
+  const bed = childBedForAi(placement, party.adults, party.childrenAges, ownBedFrom);
+  if (bed === 'own') {
+    return { bed, children: party.childrenAges.filter((age) => age >= ownBedFrom).length };
+  }
+  if (bed === 'shared') {
+    return { bed, children: childrenWithoutBed(placement, party.childrenAges, ownBedFrom) };
+  }
+  return null;
+}
+
+/**
+ * An offer as the page shows it: the short fields, its hotel, flight, meal and known charges; its
+ * placement and how its children sleep (stage 10, part 73).
+ */
+export function panelOfferOf(
+  offer: StoredOffer,
+  links: OfferLinks | undefined,
+  ownBedFrom: number = OWN_BED_FROM_AGE,
+): PanelOffer {
   const raw = readOfferRaw(offer.raw);
   const charges = storedCharges(offer.raw);
+  const placement = raw.placement?.trim() ?? '';
   return {
     ...toOfferSummary(offer, links?.hotel ?? null, links?.tour ?? null),
     hotelKey: offerHotelKey(offer),
@@ -74,6 +107,8 @@ export function panelOfferOf(offer: StoredOffer, links: OfferLinks | undefined):
     flight: raw.flight ?? null,
     mealClass: mealClassOf(raw.mealGroup, offer.meal),
     charges: charges === undefined ? null : panelChargesOf(charges),
+    placement: placement === '' ? null : placement,
+    childBed: panelChildBedOf(placement, offer, ownBedFrom),
   };
 }
 
@@ -147,6 +182,7 @@ export class SearchPanel {
     @Inject(HotelLinks) private readonly links: Pick<HotelLinks, 'linksFor' | 'ratingsFor'>,
     @Inject(PriorityHotels) private readonly priority: Pick<PriorityHotels, 'marksFor'>,
     @Inject(OfferContents) private readonly contents: Pick<OfferContents, 'chargesFor'>,
+    @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
   ) {}
 
   /** The search `searchId` as the page shows it; undefined — no such search. */
@@ -161,11 +197,13 @@ export class SearchPanel {
       const key = offerHotelKey(offer);
       if (!cheapest.has(key)) cheapest.set(key, offer);
     }
-    const [links, ratings, info, agency] = await Promise.all([
+    const [links, ratings, info, agency, ownBedFrom] = await Promise.all([
       this.links.linksFor(offers),
       this.links.ratingsFor([...cheapest.values()]),
       this.#info(offers),
       this.#agency(search, offers.length > 0),
+      // The age of a bed of its own, as the bot reads it (stage 10, part 73).
+      settingOf(this.settings, 'search.ownBedFromAge'),
     ]);
     const byKey = new Map<string, HotelRating>();
     for (const [key, offer] of cheapest) {
@@ -179,7 +217,7 @@ export class SearchPanel {
       searchedAt: search.createdAt.toISOString(),
       suppliers: search.supplierResults,
       hotels: panelHotelsOf(offers, { ratings: byKey, info, agency }),
-      offers: offers.map((offer) => panelOfferOf(offer, links.get(offer.id))),
+      offers: offers.map((offer) => panelOfferOf(offer, links.get(offer.id), ownBedFrom)),
       truncated: search.resultCount > offers.length,
     };
   }

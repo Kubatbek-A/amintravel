@@ -54,6 +54,8 @@ const offer = (n: number, fields: Partial<PanelOffer> = {}): PanelOffer => ({
   flight: null,
   mealClass: 'breakfast',
   charges: null,
+  placement: null,
+  childBed: null,
   ...fields,
 });
 
