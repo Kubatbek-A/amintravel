@@ -15,6 +15,7 @@ import {
 } from '../src/db/schema.js';
 import { HotelMatches } from '../src/hotels/hotel-matches.js';
 import {
+  BOOKING_LINKS_PRIORITY,
   BOOKING_LINKS_READ_DELAY_SECONDS,
   BookingLinkHotels,
 } from '../src/priority-hotels/booking-link-hotels.js';
@@ -226,6 +227,12 @@ describe('the search of the pages at Booking.com of the hotels of the list', () 
       `${kompas}:7`,
     ]);
     expect(sent[0]!.data).toEqual({ supplierId: kompas, externalId: '1' });
+    // After the searches of the hotels shown to the customers and opened by the managers.
+    expect(sent[0]!.options).toEqual({
+      singletonKey: `${kompas}:1`,
+      priority: BOOKING_LINKS_PRIORITY,
+    });
+    expect(BOOKING_LINKS_PRIORITY).toBeLessThan(0);
     // The surest of two of the same tier — by the key; its name and the country of the catalog.
     expect(await rowOf(kompas, '1')).toMatchObject({
       name: 'Alphora Marina Resort 5*',

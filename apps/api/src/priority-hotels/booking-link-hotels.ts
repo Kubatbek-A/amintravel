@@ -28,6 +28,13 @@ import { PriorityHotels } from './priority-hotels.js';
  */
 export const BOOKING_LINKS_READ_DELAY_SECONDS = 60 * 60;
 
+/**
+ * The priority of the jobs of the searches of the list in the queue `hotel.link` (pg-boss: the higher
+ * first, 0 by default): the hotels shown to a customer or opened by a manager go before them — a
+ * pass of the list puts hundreds of jobs at once.
+ */
+export const BOOKING_LINKS_PRIORITY = -1;
+
 /** Rows of `hotel_links` written per statement. */
 const INSERT_BATCH = 500;
 
@@ -128,7 +135,10 @@ export class BookingLinkHotels {
       jobs.set(hotelJobKey(job), job);
     }
     for (const [key, job] of jobs) {
-      await this.queue.enqueue(hotelLinkQueue, job, { singletonKey: key });
+      await this.queue.enqueue(hotelLinkQueue, job, {
+        singletonKey: key,
+        priority: BOOKING_LINKS_PRIORITY,
+      });
     }
     this.logger.info({ ...counts, queued: jobs.size }, 'booking link searches of the list queued');
     return { ...counts, queued: jobs.size };
