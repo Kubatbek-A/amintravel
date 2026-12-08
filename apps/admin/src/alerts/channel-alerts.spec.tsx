@@ -103,7 +103,10 @@ describe('the alerts of the channels', () => {
     renderApp('/');
 
     expect(await screen.findAllByText(/Анна/)).not.toHaveLength(0);
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    // Not `queryByRole('alert')`: the page of «/» answers its own unmocked requests with an error
+    // of the role `alert` (two of them on a slow machine - the test failed in CI by the race).
+    expect(screen.queryByRole('button', { name: /Оповещений/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/WhatsApp/)).not.toBeInTheDocument();
   });
 
   it('asks nothing of a manager who must change the password first', async () => {
