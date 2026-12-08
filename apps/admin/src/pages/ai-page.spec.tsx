@@ -209,13 +209,34 @@ describe('the «AI» section', () => {
             outputTokens: 7_200,
             costUsd: 0.0435,
           },
+          // A model's look at a photo of a hotel of Booking.com (stage 10, part 72: its mark).
+          {
+            date: '2026-10-10',
+            model: 'gpt-6-luna',
+            source: 'hotel_photo',
+            runs: 30,
+            inputTokens: 9_000,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 0,
+            outputTokens: 600,
+            costUsd: 0.006,
+          },
         ],
       },
     });
-    // The photos of the hotels shown in 30 days (stage 10, part 61).
+    // The photos of the hotels shown in 30 days (stage 10, part 61; part 72 — by source).
     api.on('GET', '/hotel-photos/coverage', {
       status: 200,
-      body: { days: 30, shown: 120, own: 4, operator: 70, bookingOnly: 30, none: 16 },
+      body: {
+        days: 30,
+        shown: 120,
+        own: 4,
+        ownBooking: 3,
+        ownAgency: 1,
+        operator: 70,
+        bookingOnly: 30,
+        none: 16,
+      },
     });
     renderApp('/ai/usage');
 
@@ -225,13 +246,15 @@ describe('the «AI» section', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Свои фото турфирмы — 4, фото туроператора — 70; без фото, только ссылка на Booking — 30, без фото и ссылки — 16.',
+        'Фото с Booking — 3, свои фото турфирмы — 1, фото туроператора — 70; без фото, только ссылка на Booking — 30, без фото и ссылки — 16.',
       ),
     ).toBeInTheDocument();
     const days = await screen.findByRole('table', { name: 'Расход по дням' });
-    const row = within(days).getByRole('row', { name: /gpt-6-luna/ });
-    expect(within(row).getByText('72 000')).toBeInTheDocument();
-    expect(within(row).getByText('$0,0435')).toBeInTheDocument();
+    const [row, photos] = within(days).getAllByRole('row', { name: /gpt-6-luna/ });
+    expect(within(row!).getByText('72 000')).toBeInTheDocument();
+    expect(within(row!).getByText('$0,0435')).toBeInTheDocument();
+    expect(within(photos!).getByText('разметка фото отелей')).toBeInTheDocument();
+    expect(within(photos!).getByText('$0,006')).toBeInTheDocument();
   });
 
   it('shows the voice messages and the photos of a day apart, in the total', async () => {

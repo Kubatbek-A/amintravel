@@ -1,13 +1,19 @@
+import type { HotelPhotoKind } from '@amin/contracts';
 import { ActionIcon, Box, Group, Image, SimpleGrid, Text, UnstyledButton } from '@mantine/core';
 import { IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
 import { type KeyboardEvent, type TouchEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SEARCH_LOOK } from '../theme.js';
 
-/** A photo of a hotel: a link of the supplier (`https://`) and what it shows. */
+/**
+ * A photo of a hotel: a link of the supplier (`https://`) or a photo kept here, and what it shows;
+ * a kept one with its kind, of the room of the tour or not (stage 10, part 72).
+ */
 export interface GalleryPhoto {
   url: string;
   label: string;
+  kind?: HotelPhotoKind;
+  tourRoom?: boolean;
 }
 
 /** A swipe of at least this many pixels moves to the next photo. */
