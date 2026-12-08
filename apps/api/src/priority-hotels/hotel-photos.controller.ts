@@ -9,6 +9,7 @@ import {
   type HotelPhotoOrder,
   HotelPhotoOrderSchema,
   type HotelPhotoReading,
+  type HotelRoomListResponse,
 } from '@amin/contracts';
 import {
   Body,
@@ -38,6 +39,7 @@ import {
   HotelPhotoMissingError,
   HotelPhotoNoStorageError,
   HotelPhotoOrderError,
+  HotelPhotoRoomError,
   HotelPhotosStore,
 } from './hotel-photos-store.js';
 
@@ -71,6 +73,9 @@ function toHttpError(error: unknown): unknown {
       HotelPhotoErrorCode.badKind,
     );
   }
+  if (error instanceof HotelPhotoRoomError) {
+    return refusal('No such type of room', HttpStatus.BAD_REQUEST, HotelPhotoErrorCode.badRoom);
+  }
   return error;
 }
 
@@ -103,6 +108,17 @@ export class HotelPhotosController {
     return { photos };
   }
 
+  /**
+   * Stage 10, part 72 (task 12, item 25): the types of rooms of the hotel as its page at Booking.com
+   * shows them — what they hold, the area, the beds, the categories — for the card of the hotel.
+   */
+  @Get('priority-hotels/:id/rooms')
+  async rooms(@Param('id', idPipe) id: string): Promise<HotelRoomListResponse> {
+    const rooms = await this.photos.rooms(id);
+    if (rooms === undefined) throw toHttpError(new HotelPhotoMissingError());
+    return { rooms };
+  }
+
   @Put('priority-hotels/:id/photos/order')
   async order(
     @Param('id', idPipe) id: string,
@@ -124,6 +140,7 @@ export class HotelPhotosController {
         kind: body.kind,
         caption: body.caption ?? null,
         ...(body.hidden === undefined ? {} : { hidden: body.hidden }),
+        ...(body.roomId === undefined ? {} : { roomId: body.roomId?.toLowerCase() ?? null }),
       }),
     );
   }

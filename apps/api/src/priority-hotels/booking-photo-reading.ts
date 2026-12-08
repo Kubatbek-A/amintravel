@@ -36,6 +36,7 @@ export class BookingPhotoReading {
     ]);
     return {
       enabled,
+      job: null,
       hotels: { read: read?.count ?? 0, waiting },
       folder: { usedBytes: folder.usedBytes, limitBytes: folder.limitBytes },
       nights: nights.map((night) => ({

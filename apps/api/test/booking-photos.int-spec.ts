@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { SETTINGS, type SettingKey } from '@amin/contracts';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { loadConfig } from '../src/config/config.js';
@@ -13,6 +13,7 @@ import { runMigrations } from '../src/db/migrate.js';
 import {
   aiRuns,
   hotelLinks,
+  type Manager,
   priorityHotelPhotos,
   priorityHotelReads,
   priorityHotelRooms,
@@ -40,6 +41,7 @@ import {
   type HotelPhotoLabeler,
   OpenAiHotelPhotoLabeler,
 } from '../src/priority-hotels/hotel-photo-labeler.js';
+import { HotelPhotosStore } from '../src/priority-hotels/hotel-photos-store.js';
 import { PriorityHotels } from '../src/priority-hotels/priority-hotels.js';
 import type { SettingsService } from '../src/settings/settings.service.js';
 import { createDatabase, dropDatabase } from './support/db-admin.js';
@@ -132,6 +134,8 @@ describe('the photos of the hotels from Booking.com', () => {
     },
   };
   const logger = { info: () => undefined, warn: () => undefined };
+  /** The manager of the changes (stage 10, part 72): the store logs its id only. */
+  const manager = { id: '01923d4e-0000-7000-8000-000000000072' } as Manager;
   const files = async (hotelId: string) =>
     (await readdir(join(mediaDir, 'hotels', hotelId)).catch(() => [])).length;
   const photosOf = (hotelId: string) =>
@@ -343,6 +347,76 @@ describe('the photos of the hotels from Booking.com', () => {
       1,
     );
     expect(kept.find((photo) => photo.id === own!.id)).toMatchObject({ source: 'own' });
+  });
+
+  it('leaves a photo a manager changed as the manager set it when the page is read again: its kind, caption, place and type of room (stage 10, part 72)', async () => {
+    const id = await hotel({ name: 'Edited Probe' });
+    await take(id, dubai);
+    const store = new HotelPhotosStore(
+      db,
+      new LocalFileStorage(mediaDir),
+      new PriorityHotels(db),
+      logger as never,
+    );
+    const rooms = await db
+      .select()
+      .from(priorityHotelRooms)
+      .where(eq(priorityHotelRooms.hotelId, id))
+      .orderBy(asc(priorityHotelRooms.position));
+    const [first, second] = rooms;
+    const before = await photosOf(id);
+    const general = before.filter((photo) => photo.roomId === null);
+    const firstRoom = before
+      .filter((photo) => photo.roomId === first!.id)
+      .sort((one, other) => one.position - other.position);
+    // A general photo is another kind with the manager's caption; another goes to the second type.
+    const [relabelled, moved] = general;
+    await store.change(manager, id, relabelled!.id, { kind: 'bar', caption: 'Лобби-бар' });
+    await store.change(manager, id, moved!.id, {
+      kind: 'room',
+      caption: 'Вид из номера',
+      roomId: second!.id,
+    });
+    // A photo of the first type becomes a general one; the other two of the type change places.
+    const [out, ...rest] = firstRoom;
+    await store.change(manager, id, out!.id, { kind: 'hotel', caption: null, roomId: null });
+    await store.order(manager, id, rest.map((photo) => photo.id).reverse());
+
+    fetched = [];
+    await take(id, dubai);
+    const after = await photosOf(id);
+    const byId = new Map(after.map((photo) => [photo.id, photo]));
+    expect(byId.get(relabelled!.id)).toMatchObject({
+      kind: 'bar',
+      caption: 'Лобби-бар',
+      roomId: null,
+      hidden: false,
+    });
+    expect(byId.get(moved!.id)).toMatchObject({ kind: 'room', roomId: second!.id });
+    expect(byId.get(out!.id)).toMatchObject({ kind: 'hotel', roomId: null });
+    const order = after
+      .filter((photo) => rest.some((one) => one.id === photo.id))
+      .sort((one, other) => one.position - other.position)
+      .map((photo) => photo.id);
+    expect(order).toEqual(rest.map((photo) => photo.id).reverse());
+    // Nothing a manager changed is made anew where it was (Booking gives some photos to two types).
+    for (const photo of [relabelled!, moved!, out!]) {
+      const copies = (rows: typeof before) =>
+        rows.filter((one) => one.bookingPhotoId === photo.bookingPhotoId).length;
+      expect(copies(after)).toBe(copies(before));
+    }
+    // The first type takes the next photo of Booking's order in the place of the one gone out.
+    expect(fetched).toContain(dubai.rooms[0]!.photos[3]!.url);
+    expect(after.filter((photo) => photo.roomId === first!.id)).toHaveLength(3);
+    // The manager's photos take the places of their kind and type: within the limits still.
+    expect(after.filter((photo) => photo.roomId === second!.id)).toHaveLength(3);
+    for (const kind of BOOKING_PHOTO_KINDS) {
+      expect(
+        after.filter((photo) => photo.roomId === null && photo.kind === kind).length,
+      ).toBeLessThanOrEqual(BOOKING_PHOTO_LIMITS[kind]);
+    }
+    expect(after.every((photo) => photo.source === 'booking')).toBe(true);
+    expect(await files(id)).toBe(after.length);
   });
 
   it('keeps no file that is no JPEG, is larger than the limits or did not come; none past the limit of the folder', async () => {

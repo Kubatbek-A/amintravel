@@ -12,9 +12,10 @@ import {
   HotelPhotoListResponseSchema,
   HotelPhotoReadingSchema,
   HotelPhotoSchema,
+  HotelRoomListResponseSchema,
 } from '@amin/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
@@ -331,6 +332,140 @@ describe('the photos of the agency hotels', () => {
     await db.delete(priorityHotelRooms).where(eq(priorityHotelRooms.id, room!.id));
   });
 
+  it('lists the types of rooms with what they hold and their categories; moves a photo to a type and back; refuses a type of another hotel; marks a photo changed (stage 10, part 72)', async () => {
+    const [family, double] = await db
+      .insert(priorityHotelRooms)
+      .values([
+        {
+          hotelId,
+          bookingId: 501,
+          name: 'Семейный номер',
+          fullName: 'Семейный номер (скидка 20%)',
+          typeName: 'Семейный',
+          adults: 2,
+          children: 2,
+          guests: 4,
+          area: 38,
+          beds: [
+            [
+              { kind: 'LARGE_DOUBLE_BED', count: 1 },
+              { kind: 'SOFA_BED', count: 1 },
+            ],
+          ],
+          extraBeds: 1,
+          cots: 1,
+          position: 1,
+          readAt: new Date('2026-12-08T19:10:00Z'),
+        },
+        {
+          hotelId,
+          bookingId: 500,
+          name: 'Двухместный номер',
+          fullName: 'Двухместный номер',
+          adults: 2,
+          position: 0,
+          readAt: new Date('2026-12-08T19:10:00Z'),
+        },
+      ])
+      .returning();
+    const res = await call('GET', `/priority-hotels/${hotelId}/rooms`);
+    expect(res.statusCode).toBe(200);
+    const { rooms } = HotelRoomListResponseSchema.parse(res.json());
+    expect(rooms.map((room) => room.id)).toEqual([double!.id, family!.id]);
+    expect(rooms[1]).toEqual({
+      id: family!.id,
+      name: 'Семейный номер',
+      typeName: 'Семейный',
+      adults: 2,
+      children: 2,
+      guests: 4,
+      area: 38,
+      beds: [
+        [
+          { kind: 'LARGE_DOUBLE_BED', count: 1 },
+          { kind: 'SOFA_BED', count: 1 },
+        ],
+      ],
+      extraBeds: 1,
+      cots: 1,
+      categories: ['single', 'double', 'family', 'extra_bed'],
+      readAt: '2026-12-08T19:10:00.000Z',
+    });
+    expect(rooms[0]!.categories).toEqual(['single', 'double']);
+    expect((await call('GET', `/priority-hotels/${hotelId}/rooms`, { as: null })).statusCode).toBe(
+      401,
+    );
+    expect(
+      (await call('GET', '/priority-hotels/01923d4e-0000-7000-8000-000000000000/rooms')).statusCode,
+    ).toBe(404);
+
+    const [general] = HotelPhotoListResponseSchema.parse(
+      (await call('GET', `/priority-hotels/${hotelId}/photos`)).json(),
+    ).photos.filter((photo) => photo.roomId === null);
+    // A photo of a type shows a room.
+    const notRoom = await call('PUT', `/priority-hotels/${hotelId}/photos/${general!.id}`, {
+      body: { kind: 'pool', caption: null, roomId: family!.id },
+    });
+    expect(codeOf(notRoom)).toBe(HotelPhotoErrorCode.badKind);
+    const [other] = await db
+      .insert(priorityHotels)
+      .values({ country: 'Турция', name: 'Other Photo Palace' })
+      .returning();
+    const [foreign] = await db
+      .insert(priorityHotelRooms)
+      .values({
+        hotelId: other!.id,
+        bookingId: 1,
+        name: 'Чужой',
+        fullName: 'Чужой',
+        readAt: new Date(),
+      })
+      .returning();
+    const refused = await call('PUT', `/priority-hotels/${hotelId}/photos/${general!.id}`, {
+      body: { kind: 'room', caption: null, roomId: foreign!.id },
+    });
+    expect(refused.statusCode).toBe(400);
+    expect(codeOf(refused)).toBe(HotelPhotoErrorCode.badRoom);
+
+    const moved = await call('PUT', `/priority-hotels/${hotelId}/photos/${general!.id}`, {
+      as: admin,
+      body: { kind: 'room', caption: 'Вид из окна', roomId: family!.id },
+    });
+    expect(HotelPhotoSchema.parse(moved.json())).toMatchObject({
+      kind: 'room',
+      roomId: family!.id,
+      caption: 'Вид из окна',
+      position: 0,
+      edited: true,
+    });
+    const [row] = await db
+      .select({ editedAt: priorityHotelPhotos.editedAt })
+      .from(priorityHotelPhotos)
+      .where(eq(priorityHotelPhotos.id, general!.id));
+    expect(row!.editedAt).toBeInstanceOf(Date);
+    // Back among the general ones, the last of them.
+    const back = await call('PUT', `/priority-hotels/${hotelId}/photos/${general!.id}`, {
+      body: { kind: 'hotel', caption: null, roomId: null },
+    });
+    expect(HotelPhotoSchema.parse(back.json())).toMatchObject({ kind: 'hotel', roomId: null });
+    // An order marks every photo of its group changed.
+    const listed = HotelPhotoListResponseSchema.parse(
+      (await call('GET', `/priority-hotels/${hotelId}/photos`)).json(),
+    ).photos.filter((photo) => photo.roomId === null);
+    const ordered = HotelPhotoListResponseSchema.parse(
+      (
+        await call('PUT', `/priority-hotels/${hotelId}/photos/order`, {
+          body: { ids: listed.map((photo) => photo.id).reverse() },
+        })
+      ).json(),
+    ).photos;
+    expect(ordered.every((photo) => photo.edited)).toBe(true);
+    await db.delete(priorityHotels).where(eq(priorityHotels.id, other!.id));
+    await db
+      .delete(priorityHotelRooms)
+      .where(inArray(priorityHotelRooms.id, [family!.id, double!.id]));
+  });
+
   it('counts the hotels shown in 30 days with photos — the agency’s, else the supplier’s — and the rest with a link at Booking.com (administrators)', async () => {
     const [kompas] = await db.select().from(suppliers).where(eq(suppliers.code, 'kompas'));
     const now = new Date();
@@ -388,10 +523,37 @@ describe('the photos of the agency hotels', () => {
       days: 30,
       shown: 4,
       own: 1,
+      ownBooking: 0,
+      ownAgency: 1,
       operator: 1,
       bookingOnly: 1,
       none: 1,
     });
+    // Stage 10, part 72: a hotel with a general photo of Booking.com counts as Booking's.
+    const [first] = await db
+      .select({ id: priorityHotelPhotos.id })
+      .from(priorityHotelPhotos)
+      .where(
+        and(
+          eq(priorityHotelPhotos.hotelId, hotelId),
+          isNull(priorityHotelPhotos.roomId),
+          eq(priorityHotelPhotos.hidden, false),
+        ),
+      )
+      .limit(1);
+    await db
+      .update(priorityHotelPhotos)
+      .set({ source: 'booking' })
+      .where(eq(priorityHotelPhotos.id, first!.id));
+    expect(
+      HotelPhotoCoverageSchema.parse(
+        (await call('GET', '/hotel-photos/coverage', { as: admin })).json(),
+      ),
+    ).toMatchObject({ own: 1, ownBooking: 1, ownAgency: 0 });
+    await db
+      .update(priorityHotelPhotos)
+      .set({ source: 'own' })
+      .where(eq(priorityHotelPhotos.id, first!.id));
     expect((await call('GET', '/hotel-photos/coverage')).statusCode).toBe(403);
   });
 

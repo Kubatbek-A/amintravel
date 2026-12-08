@@ -152,6 +152,8 @@ const isBookingPhotoUrl = (value: string): boolean => {
   }
 };
 const placeOf = (index: number) => Math.min(index, PLACE_MAX);
+/** A photo a manager hid or changed (stage 10, part 72): a read again leaves it as it is. */
+const managerSet = (row: PriorityHotelPhotoRow): boolean => row.hidden || row.editedAt !== null;
 const cut = (text: string | null, max: number): string | null =>
   text === null ? null : [...text].slice(0, max).join('');
 
@@ -164,8 +166,9 @@ const cut = (text: string | null, max: number): string | null =>
  * HOTEL_PHOTO_LONG_SIDE points and HOTEL_PHOTO_MAX_BYTES at most (no library of images on the
  * server), under `hotels/<hotel id>/<random id>`, while the folder has room
  * (`hotels.bookingPhotoFolderMb`). Read again: a photo kept is not fetched again; one of Booking.com
- * no more chosen is deleted with its file, but a hidden one stays hidden and is never made anew; the
- * agency's own photos are not touched. A page that is no page of a hotel touches nothing kept (item
+ * no more chosen is deleted with its file, but one a manager hid or changed (stage 10, part 72:
+ * its kind, caption, place or type of room) stays as the manager left it, is never made anew and
+ * takes a place of its kind or type; the agency's own photos are not touched. A page that is no page of a hotel touches nothing kept (item
  * 10). Nothing is fetched of Booking.com's pages here: the page and `fetchPhoto` are the caller's.
  */
 @Injectable()
@@ -343,15 +346,31 @@ export class BookingPhotosIngest {
       result.removed += keys.length;
     }
 
-    // The photos of each type: the first of Booking's order but the hidden ones.
+    // The photos a manager hid or changed (stage 10, part 72), wherever they are now: each stays
+    // as the manager left it and is never made anew in any group; a copy of it the manager did not
+    // touch (a photo Booking gives two types of rooms) stays where it is.
+    const managers = new Set(
+      (await this.#bookingPhotos(hotelId)).filter(managerSet).map((row) => row.bookingPhotoId),
+    );
+
+    // The photos of each type: the first of Booking's order but the manager's.
     for (const room of rooms) {
       const roomId = roomIds.get(room.id)!;
       const existing = await this.#bookingPhotos(hotelId, roomId);
-      const hidden = new Set(existing.filter((row) => row.hidden).map((row) => row.bookingPhotoId));
+      const present = new Set(
+        existing.filter((row) => !managerSet(row)).map((row) => row.bookingPhotoId),
+      );
       const wanted: Chosen[] = room.photos
         .map((photo, index) => ({ photo, index }))
-        .filter(({ photo }) => !hidden.has(photo.id))
-        .slice(0, HOTEL_ROOM_PHOTOS_MAX)
+        .filter(({ photo }) => !managers.has(photo.id) || present.has(photo.id))
+        // The manager's photos shown in the type take their places (stage 10, part 72).
+        .slice(
+          0,
+          Math.max(
+            0,
+            HOTEL_ROOM_PHOTOS_MAX - existing.filter((row) => managerSet(row) && !row.hidden).length,
+          ),
+        )
         .map(({ photo, index }) => ({
           photo,
           place: placeOf(index),
@@ -360,7 +379,6 @@ export class BookingPhotosIngest {
           sourceCaption: photo.caption,
         }));
       result.removed += await this.#removeUnchosen(storage, existing, wanted);
-      const present = new Set(existing.map((row) => row.bookingPhotoId));
       for (const chosen of wanted) {
         if (present.has(chosen.photo.id)) {
           result.reused += 1;
@@ -373,13 +391,25 @@ export class BookingPhotosIngest {
 
     // The general photos: by Booking's captions, then a model's look while a kind has room.
     const existing = await this.#bookingPhotos(hotelId, null);
-    const hidden = new Set(existing.filter((row) => row.hidden).map((row) => row.bookingPhotoId));
     const kept = new Map(
-      existing.filter((row) => !row.hidden).map((row) => [row.bookingPhotoId, row]),
+      existing.filter((row) => !managerSet(row)).map((row) => [row.bookingPhotoId, row]),
     );
     const places = new Map(page.gallery.map((photo, index) => [photo.id, placeOf(index)]));
-    const picked = pickBookingGallery(page.gallery.filter((photo) => !hidden.has(photo.id)));
+    // The manager's general photos shown take the places of their kinds (stage 10, part 72).
     const taken = new Map<BookingPhotoKind, number>();
+    for (const row of existing) {
+      if (!managerSet(row) || row.hidden || row.kind === 'room') continue;
+      taken.set(row.kind, (taken.get(row.kind) ?? 0) + 1);
+    }
+    const picked = pickBookingGallery(
+      page.gallery.filter((photo) => !managers.has(photo.id) || kept.has(photo.id)),
+      Object.fromEntries(
+        BOOKING_PHOTO_KINDS.map((kind) => [
+          kind,
+          Math.max(0, BOOKING_PHOTO_LIMITS[kind] - (taken.get(kind) ?? 0)),
+        ]),
+      ) as Record<BookingPhotoKind, number>,
+    );
     const hasRoom = (kind: BookingPhotoKind) => (taken.get(kind) ?? 0) < BOOKING_PHOTO_LIMITS[kind];
     const take = (kind: BookingPhotoKind) => taken.set(kind, (taken.get(kind) ?? 0) + 1);
     const chosen: Chosen[] = picked.kept.map(({ photo, kind }) => {
@@ -561,8 +591,11 @@ export class BookingPhotosIngest {
     return row!.id;
   }
 
-  /** The photos of Booking.com of one group of the hotel (`roomId`; null — the general ones). */
-  #bookingPhotos(hotelId: string, roomId: string | null): Promise<PriorityHotelPhotoRow[]> {
+  /**
+   * The photos of Booking.com of one group of the hotel (`roomId`; null — the general ones;
+   * undefined — of every group).
+   */
+  #bookingPhotos(hotelId: string, roomId?: string | null): Promise<PriorityHotelPhotoRow[]> {
     return this.db
       .select()
       .from(priorityHotelPhotos)
@@ -570,14 +603,16 @@ export class BookingPhotosIngest {
         and(
           eq(priorityHotelPhotos.hotelId, hotelId),
           eq(priorityHotelPhotos.source, 'booking'),
-          roomId === null
-            ? isNull(priorityHotelPhotos.roomId)
-            : eq(priorityHotelPhotos.roomId, roomId),
+          roomId === undefined
+            ? undefined
+            : roomId === null
+              ? isNull(priorityHotelPhotos.roomId)
+              : eq(priorityHotelPhotos.roomId, roomId),
         ),
       );
   }
 
-  /** Deletes the photos of `existing` not hidden and not chosen, with their files; how many. */
+  /** Deletes the photos of `existing` not the manager's and not chosen, with their files; how many. */
   async #removeUnchosen(
     storage: FileStorage,
     existing: readonly PriorityHotelPhotoRow[],
@@ -585,7 +620,7 @@ export class BookingPhotosIngest {
   ): Promise<number> {
     const ids = new Set(chosen.map((one) => one.photo.id));
     const gone = existing.filter(
-      (row) => !row.hidden && (row.bookingPhotoId === null || !ids.has(row.bookingPhotoId)),
+      (row) => !managerSet(row) && (row.bookingPhotoId === null || !ids.has(row.bookingPhotoId)),
     );
     if (gone.length === 0) return 0;
     await this.db.delete(priorityHotelPhotos).where(
