@@ -15,14 +15,7 @@ import {
   VisuallyHidden,
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
-import {
-  IconEye,
-  IconEyeOff,
-  IconPhoto,
-  IconPlus,
-  IconSearch,
-  IconTrash,
-} from '@tabler/icons-react';
+import { IconEye, IconEyeOff, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { errorMessage } from '../api/error-message.js';
@@ -31,7 +24,6 @@ import { useCurrentManager } from '../auth/session.js';
 import { formatDecimal } from '../format.js';
 import { type Column, DataTable } from '../ui/data-table.js';
 import { ListState, LoadMore } from '../ui/list-state.js';
-import { HotelPhotosDialog } from './hotel-photos-dialog.js';
 import { PriorityHotelDialog } from './priority-hotel-dialog.js';
 import { beachLineWord, usePriorityHotelsTranslation } from './priority-hotels-i18n.js';
 import {
@@ -48,9 +40,7 @@ const QUERY_DEBOUNCE_MS = 300;
 
 /** The dialog open over the list, if any. */
 type Dialog =
-  | { kind: 'edit'; hotel: PriorityHotel | null }
-  | { kind: 'remove'; hotel: PriorityHotel }
-  | { kind: 'photos'; hotel: PriorityHotel };
+  { kind: 'edit'; hotel: PriorityHotel | null } | { kind: 'remove'; hotel: PriorityHotel };
 
 /** The rows in a row of groups: one group per country and resort, in the order of the list. */
 function groupsOf(
@@ -102,8 +92,8 @@ function RemoveDialog({ hotel, onClose }: { hotel: PriorityHotel; onClose: () =>
  * resort, a table to a group, found by words, country, mark and state — all four in the address
  * (`?q`, `?country`, `?mark`, `?state`); «Показать ещё» by 100; a click on a row edits it; a row is
  * switched on or off and deleted from its own buttons. «Найден у поставщиков» says how many hotels
- * of the suppliers' catalogs match the row. The photos of a hotel (stage 10, part 61) — its own
- * button; a manager reads the list and changes only the photos: a click on a row opens them.
+ * of the suppliers' catalogs match the row. A manager only reads the list (the upload of the
+ * agency's own photos of part 61 is removed: the owner, 2026-12-08, task 12).
  */
 export function PriorityHotelsTab() {
   const { t, common } = usePriorityHotelsTranslation();
@@ -230,20 +220,6 @@ export function PriorityHotelsTab() {
       width: admin ? 120 : 40,
       cell: (hotel) => (
         <Group gap={2} wrap="nowrap" justify="flex-end">
-          {hotel.kind === 'hotel' && (
-            <Tooltip label={t('photosButton')}>
-              <ActionIcon
-                variant="subtle"
-                aria-label={t('photosOf', { name: hotel.name })}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setDialog({ kind: 'photos', hotel });
-                }}
-              >
-                <IconPhoto size={16} aria-hidden />
-              </ActionIcon>
-            </Tooltip>
-          )}
           {admin && (
             <>
               <Tooltip label={hotel.active ? t('switchOff') : t('switchOn')}>
@@ -374,13 +350,7 @@ export function PriorityHotelsTab() {
                 label={t('table', { group: group.name })}
                 busy={hotels.isPlaceholderData}
                 dimmed={(hotel) => !hotel.active}
-                onRowClick={(hotel) =>
-                  admin
-                    ? setDialog({ kind: 'edit', hotel })
-                    : hotel.kind === 'hotel'
-                      ? setDialog({ kind: 'photos', hotel })
-                      : undefined
-                }
+                onRowClick={(hotel) => (admin ? setDialog({ kind: 'edit', hotel }) : undefined)}
               />
             </Stack>
           ))}
@@ -397,7 +367,6 @@ export function PriorityHotelsTab() {
         <PriorityHotelDialog hotel={dialog.hotel} countries={countries} onClose={close} />
       )}
       {dialog?.kind === 'remove' && <RemoveDialog hotel={dialog.hotel} onClose={close} />}
-      {dialog?.kind === 'photos' && <HotelPhotosDialog hotel={dialog.hotel} onClose={close} />}
     </Stack>
   );
 }
