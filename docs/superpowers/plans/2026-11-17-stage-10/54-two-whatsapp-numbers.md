@@ -53,3 +53,7 @@
 2. `select account, count(*) from conversations group by 1` — только 1; `select * from whatsapp_accounts`.
 3. В «Каналах» у «Второй» — «Подключить» недоступна с подписью о следующем обновлении (второй номер подключается только после релиза с миграцией ключей, см. «Переносы» README этапа).
 4. После того релиза: владелец «Подключить» на «Второй» → QR → скан; память контейнера WAHA (`docker stats`), записать в итоги (лимит 1 ГБ не менять).
+
+## Часть 64 (2026-12-08): второй номер открыт
+
+Миграция `0118_whatsapp_number_keys`: старые ключи одного номера сняты, PK `channel_watch (channel, account)` и `whatsapp_contacts (account, number)`. Признак `secondNumber`, `accountOpen`, `NumberClosedError`, код `CHANNEL_NUMBER_CLOSED` и поле `available` убраны; «Подключить» у второго номера работает. Почта менеджеров (`managers.email`, `login_attempts.email`) пока остаётся в схеме — снимается отдельно в два шага.

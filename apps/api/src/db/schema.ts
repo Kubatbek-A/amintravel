@@ -1264,9 +1264,6 @@ export const conversations = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    // The key the release before part 54 writes by (its ON CONFLICT): it goes in the migration of
-    // the release after, and the second number opens then (`secondNumber`, «Переносы» of part 54).
-    uniqueIndex('conversations_customer_id_channel_key').on(t.customerId, t.channel),
     uniqueIndex('conversations_customer_id_channel_account_key').on(
       t.customerId,
       t.channel,
@@ -1424,8 +1421,6 @@ export const messages = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    // The old key stays for the release before part 54, until the migration of the release after.
-    uniqueIndex('messages_channel_external_id_key').on(t.channel, t.externalId),
     uniqueIndex('messages_channel_account_external_id_key').on(t.channel, t.account, t.externalId),
     // The replies to a message: what its removal clears (`set null`) without reading the table.
     index('messages_reply_to_id_idx')
@@ -1607,8 +1602,6 @@ export const channelEvents = pgTable(
     processedAt: timestamp('processed_at', { withTimezone: true }),
   },
   (t) => [
-    // The old key stays for the release before part 54, until the migration of the release after.
-    uniqueIndex('channel_events_channel_source_id_key').on(t.channel, t.sourceId),
     uniqueIndex('channel_events_channel_account_source_id_key').on(
       t.channel,
       t.account,
@@ -1636,11 +1629,8 @@ export const whatsappContacts = pgTable(
      * history of a contact are each number's own.
      */
     account: accountColumn(),
-    /**
-     * Digits of the international number, as the allow-list has it. The primary key alone until the
-     * migration of the release after part 54 makes it `(account, number)` («Переносы» of part 54).
-     */
-    number: text('number').primaryKey(),
+    /** Digits of the international number, as the allow-list has it. */
+    number: text('number').notNull(),
     /** The digits of the LID (`…@lid` without the suffix); empty until WAHA gives one. */
     lid: text('lid'),
     /** Empty until checked (it needs the moment of connection and a working session). */
@@ -1648,9 +1638,8 @@ export const whatsappContacts = pgTable(
     checkedAt: timestamp('checked_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    // The old LID key stays for the release before part 54, until the migration of the release after.
-    uniqueIndex('whatsapp_contacts_lid_key').on(t.lid),
-    uniqueIndex('whatsapp_contacts_account_number_key').on(t.account, t.number),
+    // A contact per number of the agency (migration 0118).
+    primaryKey({ name: 'whatsapp_contacts_pkey', columns: [t.account, t.number] }),
     uniqueIndex('whatsapp_contacts_account_lid_key').on(t.account, t.lid),
     check('whatsapp_contacts_account_check', sql`${t.account} in (1, 2)`),
     check('whatsapp_contacts_number_check', sql`${t.number} ~ ${PHONE_NUMBER_SQL}`),
@@ -1790,11 +1779,7 @@ export type RestartReason = (typeof RESTART_REASONS)[number];
 export const channelWatch = pgTable(
   'channel_watch',
   {
-    /**
-     * The primary key alone until the migration of the release after part 54 makes it
-     * `(channel, account)` («Переносы» of part 54); the new code writes by the key with the number.
-     */
-    channel: text('channel', { enum: CHANNELS }).primaryKey(),
+    channel: text('channel', { enum: CHANNELS }).notNull(),
     /** The number watched (stage 10, part 54): a row per number of WhatsApp. */
     account: accountColumn(),
     session: text('session', { enum: CHANNEL_SESSION_STATES }).notNull(),
@@ -1814,7 +1799,8 @@ export const channelWatch = pgTable(
     checkedAt: timestamp('checked_at', { withTimezone: true }).notNull(),
   },
   (t) => [
-    uniqueIndex('channel_watch_channel_account_key').on(t.channel, t.account),
+    // A row per channel and number (migration 0118).
+    primaryKey({ name: 'channel_watch_pkey', columns: [t.channel, t.account] }),
     check('channel_watch_channel_check', sql`${t.channel} in ${sqlList(CHANNELS)}`),
     check('channel_watch_account_check', accountRule(t.channel, t.account)),
     check('channel_watch_session_check', sql`${t.session} in ${sqlList(CHANNEL_SESSION_STATES)}`),

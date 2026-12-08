@@ -16,7 +16,6 @@ import {
   underAdminAccessLock,
 } from '../../managers/manager-accounts.service.js';
 import { type WahaClient, WahaCallError, sessionClient } from './waha-client.js';
-import { accountOpen } from './waha-names.js';
 import { wahaSessionConfig } from './waha-session-config.js';
 import { WAHA_CLIENT } from './waha.providers.js';
 import { WhatsAppAccounts } from './whatsapp-accounts.js';
@@ -43,17 +42,6 @@ export class NoQrError extends Error {
   override readonly name = 'NoQrError';
   constructor() {
     super('The session is not waiting for a QR code');
-  }
-}
-
-/**
- * The second number may not work in this release (stage 10, part 54, `secondNumber`): its session
- * is never created, nothing of WAHA is called for it.
- */
-export class NumberClosedError extends Error {
-  override readonly name = 'NumberClosedError';
-  constructor() {
-    super('The second number of WhatsApp works from the next release');
   }
 }
 
@@ -106,14 +94,13 @@ export class WhatsAppSessionAdmin {
       account,
       name: row?.name ?? String(account),
       aiEnabled: row?.aiEnabled ?? true,
-      available: accountOpen(account),
     };
     const connectedAt = (await this.contacts.connectedAt(account))?.toISOString() ?? null;
     if (this.#configured() === null) {
       return { ...number, configured: false, session: 'none', connectedAt };
     }
-    // Not asked about before the first «Подключить», nor while it is closed (`secondNumber`).
-    if (!accountOpen(account) || (account !== FIRST_ACCOUNT && row?.addedAt == null)) {
+    // Not asked about before the first «Подключить».
+    if (account !== FIRST_ACCOUNT && row?.addedAt == null) {
       return { ...number, configured: true, session: 'none', connectedAt };
     }
     try {
@@ -148,7 +135,6 @@ export class WhatsAppSessionAdmin {
 
   /** The QR code to scan, while the session waits for one. */
   async qr(account: AccountId = FIRST_ACCOUNT): Promise<WhatsAppQr> {
-    if (!accountOpen(account)) throw new NumberClosedError();
     const client = sessionClient(this.#client(), account);
     const signal = AbortSignal.timeout(SESSION_CALL_TIMEOUT_MS);
     const qr = await this.#call(async () => {
@@ -167,8 +153,6 @@ export class WhatsAppSessionAdmin {
     action: SessionAction,
     account: AccountId = FIRST_ACCOUNT,
   ): Promise<WhatsAppChannel> {
-    // The second number is closed in this release (`secondNumber`): nothing is asked of WAHA.
-    if (!accountOpen(account)) throw new NumberClosedError();
     // The session of this number alone (stage 10, part 54).
     const client = sessionClient(this.#client(), account);
     await this.#checkActor(actor, action);

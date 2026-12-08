@@ -31,7 +31,6 @@ import { ActorNotAdminError } from '../managers/manager-accounts.service.js';
 import { LostMessages } from './whatsapp/lost-messages.js';
 import {
   NoQrError,
-  NumberClosedError,
   type SessionAction,
   WhatsAppNotConfiguredError,
   WhatsAppSessionAdmin,
@@ -49,11 +48,6 @@ function toHttpError(error: unknown): unknown {
   if (error instanceof NoQrError) {
     return new HttpException(error.message, HttpStatus.CONFLICT, {
       errorCode: ChannelsErrorCode.noQr,
-    });
-  }
-  if (error instanceof NumberClosedError) {
-    return new HttpException(error.message, HttpStatus.CONFLICT, {
-      errorCode: ChannelsErrorCode.numberClosed,
     });
   }
   if (error instanceof WhatsAppUnavailableError) {
