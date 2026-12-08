@@ -17,7 +17,7 @@
 
 ## Решения автора
 
-1. **Живой `listCheckIns` с кэшем в памяти, не ночная таблица.** Ночной календарь есть только для Бишкека и Алматы и бывает до трёх дней старым; владелец просил даты «по документации api». Вызов — тот же метод адаптера, что у ночного чтения, через тот же транспорт (одновременность, тайм-аут 60 с, журнал ошибок). Кэш — один, в памяти веб-процесса (`DepartureDates`), ключ «поставщик:город:страна» (id поставщика), срок — новая настройка `search.departureDatesMinutes` (по умолчанию 60, 0–1440, 0 — без кэша); неудачный ответ не хранится; не больше 200 записей, старая уходит первой. Ожидающий запрос хранится как обещание — второй менеджер ждёт тот же ответ, а не спрашивает ещё раз.
+1. **Живой `listCheckIns` с кэшем в памяти, не ночная таблица.** Ночной календарь есть только для Бишкека и Алматы и бывает до трёх дней старым; владелец просил даты «по документации api». Вызов — тот же метод адаптера, что у ночного чтения, через тот же транспорт (одновременность, тайм-аут 60 с, журнал ошибок). Кэш — один, в памяти веб-процесса (`DepartureDates`), ключ «поставщик:город:страна» (id поставщика), срок — новая настройка `search.departureDatesMinutes` (по умолчанию 60, 0–1440, 0 — без кэша); неудачный ответ не хранится; не больше 200 записей, старая уходит первой. Ожидающий запрос хранится как обещание — второй менеджер ждёт тот же ответ, а не спрашивает ещё раз. Одновременно у одного поставщика — не больше `DEPARTURE_DATES_CONCURRENCY` = 2 вызовов календаря (`ConcurrencyLimit` на поставщика): остальные места `search.supplierConcurrency` остаются поиску, когда менеджер быстро перебирает страны.
 2. **Поставщики — как у поиска страницы:** `SearchCatalog.match` по названиям города и страны среди `SuppliersService.searchable()` (все включённые); у кого маршрута нет — не спрашивается; у кого нет `listCheckIns` — не спрашивается и в списке ответа его нет. Фильтров `TOURS`, состава, ночей нет — все туры направления.
 3. **Маршрут** `GET /api/search/departure-dates?departure=…&country=…` в `SearchOptionsController` (те же права, что у поиска). Ответ `{ dates: string[], suppliers: [{ supplier, name, ok }] }`: даты всех ответивших вместе, по порядку, без повторов; ошибка или тайм-аут одного — `ok: false`, ответ не падает; город или страна, которых никто не продаёт, — `{ dates: [], suppliers: [] }`. Сервер не ждёт меньше транспорта: первый ответ может идти до 15 с (у Kompas), страница просит даты заранее. Запрос не отменяется, если менеджер сменил страну, — ответ ляжет в кэш.
 4. **Поле даты — два `DateInput`, не `DatePickerInput`.** Менеджер часто знает дату и печатает её (`18.12.2026`, также `8.1.2027`, `18/12/2026`, `2026-12-18`), а `DatePickerInput` ввода с клавиатуры не даёт; два поля сохраняют подписи, значения, проверку ошибок и всё, что меняет даты (кнопка «Даты шире», «Избранное»). Формат показа `ДД.ММ.ГГГГ`; неполная или несуществующая дата не меняет значение, при уходе из поля — прежняя дата. Значок календаря справа. Русская локаль, неделя с понедельника (`DatesProvider`), сегодня обведено. Прошедшие дни, как и раньше в родном поле, не закрыты.
@@ -153,7 +153,11 @@ import type { SettingsService } from '../settings/settings.service.js';
 import { SupplierError } from '../suppliers/supplier-error.js';
 import type { SearchableSupplier, SupplierState } from '../suppliers/suppliers.service.js';
 import type { TravelSupplier } from '../suppliers/travel-supplier.js';
-import { DepartureDates, mergeDepartureDates } from './departure-dates.js';
+import {
+  DEPARTURE_DATES_CONCURRENCY,
+  DepartureDates,
+  mergeDepartureDates,
+} from './departure-dates.js';
 import type { CatalogMatch, SupplierPlan } from './search-catalog.js';
 
 /*
@@ -368,6 +372,49 @@ describe('DepartureDates', () => {
     await failing.dates.of(...BISHKEK_TURKEY);
     await failing.dates.of(...BISHKEK_TURKEY);
     expect(crystal.listCheckIns).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks at most DEPARTURE_DATES_CONCURRENCY directions of a supplier at a time', async () => {
+    const kompas = supplier('kompas', 'Kompas', 1, []);
+    const answers: (() => void)[] = [];
+    kompas.listCheckIns.mockImplementation(
+      () => new Promise((resolve) => answers.push(() => resolve(['2027-01-10']))),
+    );
+    const { dates, match } = service([plan(kompas.searchable, '1', '6')]);
+    for (const country of ['6', '7', '8']) {
+      match.mockResolvedValueOnce({
+        kind: 'matched',
+        plans: [plan(kompas.searchable, '1', country)],
+        unsold: [],
+      });
+    }
+    const asked = [
+      dates.of('Бишкек', 'Турция'),
+      dates.of('Бишкек', 'Египет'),
+      dates.of('Бишкек', 'ОАЭ'),
+    ];
+    await vi.waitFor(() => expect(kompas.listCheckIns).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(kompas.listCheckIns).toHaveBeenCalledTimes(DEPARTURE_DATES_CONCURRENCY);
+    answers.shift()!();
+    await vi.waitFor(() => expect(kompas.listCheckIns).toHaveBeenCalledTimes(3));
+    answers.forEach((answer) => answer());
+    expect((await Promise.all(asked)).map((one) => one.dates)).toEqual([
+      ['2027-01-10'],
+      ['2027-01-10'],
+      ['2027-01-10'],
+    ]);
+  });
+
+  it('a second request while the first is asked waits for the same answer', async () => {
+    const kompas = supplier('kompas', 'Kompas', 1, ['2027-01-10']);
+    const { dates } = service([plan(kompas.searchable, '1', '6')]);
+    const [one, two] = await Promise.all([
+      dates.of(...BISHKEK_TURKEY),
+      dates.of(...BISHKEK_TURKEY),
+    ]);
+    expect(one).toEqual(two);
+    expect(kompas.listCheckIns).toHaveBeenCalledTimes(1);
   });
 });
 ```
@@ -647,6 +694,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { settingOf } from '../settings/setting-value.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { ConcurrencyLimit } from '../suppliers/concurrency-limit.js';
 import { SupplierError } from '../suppliers/supplier-error.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
 import { SearchCatalog, type SupplierPlan } from './search-catalog.js';
@@ -665,6 +713,12 @@ import { SearchCatalog, type SupplierPlan } from './search-catalog.js';
 
 /** The directions of the suppliers kept at most; the oldest goes first. */
 export const DEPARTURE_DATES_CACHE_ENTRIES = 200;
+
+/**
+ * `SearchTour_CHECKIN` of the calendar at a time per supplier (5–15 s each at Kompas): the other
+ * slots of `search.supplierConcurrency` stay the searches' while a manager runs through countries.
+ */
+export const DEPARTURE_DATES_CONCURRENCY = 2;
 
 /**
  * A request of the city and the country alone, for SearchCatalog.match: it reads the names, the
@@ -693,6 +747,9 @@ export function mergeDepartureDates(lists: readonly (readonly string[])[]): stri
 export class DepartureDates {
   /** The days of a direction of a supplier (`<supplier id>:<city id>:<country id>`), when asked. */
   readonly #cache = new Map<string, { at: number; dates: Promise<string[]> }>();
+
+  /** The calendar's own limit of each supplier (by its id). */
+  readonly #limits = new Map<string, ConcurrencyLimit>();
 
   constructor(
     @Inject(SearchCatalog) private readonly catalog: Pick<SearchCatalog, 'match'>,
@@ -749,8 +806,16 @@ export class DepartureDates {
    * time): a second request meanwhile waits for the same answer; a failed one is not kept.
    */
   #cached(plan: SupplierPlan, minutes: number): Promise<string[]> {
-    const ask = async (): Promise<string[]> =>
-      (await plan.adapter.listCheckIns?.(plan.departureId, plan.countryId)) ?? [];
+    const ask = (): Promise<string[]> => {
+      let limit = this.#limits.get(plan.supplier.id);
+      if (limit === undefined) {
+        limit = new ConcurrencyLimit(DEPARTURE_DATES_CONCURRENCY);
+        this.#limits.set(plan.supplier.id, limit);
+      }
+      return limit.run(
+        async () => (await plan.adapter.listCheckIns?.(plan.departureId, plan.countryId)) ?? [],
+      );
+    };
     if (minutes <= 0) return ask();
     const key = `${plan.supplier.id}:${plan.departureId}:${plan.countryId}`;
     const now = Date.now();
@@ -1886,3 +1951,11 @@ git commit -m "docs: stage 10, part 74 — the days of departure in green in the
   - снимки — `node apps/admin/e2e/shots.ts 74-shots search-calendar --mock --widths=1440,390` (админка `vite --port 5273`, API — мок `search-mock.ts`; Алматы → Вьетнам, открыт календарь «Вылет по»): `x=0` (нет прокрутки вбок), `y=1`. Файлы — `74-shots/search-calendar-1440.png`, `74-shots/search-calendar-390.png`: русский календарь с понедельника, сегодня обведено, дни с вылетами светло-зелёные, выбранный — сплошной зелёный; строка «Зелёным отмечены даты, на которые есть вылеты».
 - Полный `pnpm check` не запускался: интеграционные тесты в этой среде целиком падают на PostgreSQL 16 (часть 65); полный прогон — CI. Живых запросов к поставщикам нет.
 - `apply-step.mjs` в среде нет — применение `apply-plan.mjs` (тот же смысл, что в частях 65, 67 и 73).
+
+## Исправление итоговой проверки
+
+Замечание 1: вызовы `SearchTour_CHECKIN` календаря занимали места `search.supplierConcurrency` (8) того же транспорта, что поиск. Теперь не больше `DEPARTURE_DATES_CONCURRENCY` = 2 одновременных вызова на поставщика (`ConcurrencyLimit`, код выше).
+
+- Тест `asks at most DEPARTURE_DATES_CONCURRENCY directions of a supplier at a time` до правки кода: падает — `expected "vi.fn()" to be called 2 times, but got 3 times`; после: проходит.
+- Замечание 2: тест `a second request while the first is asked waits for the same answer` закрепляет прежнее поведение — проходит сразу.
+- `vitest run src/search/departure-dates.spec.ts` — 11 тестов проходят; `vitest run src/search` — 33 файла, 448 тестов.

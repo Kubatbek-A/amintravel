@@ -5,7 +5,11 @@ import type { SettingsService } from '../settings/settings.service.js';
 import { SupplierError } from '../suppliers/supplier-error.js';
 import type { SearchableSupplier, SupplierState } from '../suppliers/suppliers.service.js';
 import type { TravelSupplier } from '../suppliers/travel-supplier.js';
-import { DepartureDates, mergeDepartureDates } from './departure-dates.js';
+import {
+  DEPARTURE_DATES_CONCURRENCY,
+  DepartureDates,
+  mergeDepartureDates,
+} from './departure-dates.js';
 import type { CatalogMatch, SupplierPlan } from './search-catalog.js';
 
 /*
@@ -220,5 +224,48 @@ describe('DepartureDates', () => {
     await failing.dates.of(...BISHKEK_TURKEY);
     await failing.dates.of(...BISHKEK_TURKEY);
     expect(crystal.listCheckIns).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks at most DEPARTURE_DATES_CONCURRENCY directions of a supplier at a time', async () => {
+    const kompas = supplier('kompas', 'Kompas', 1, []);
+    const answers: (() => void)[] = [];
+    kompas.listCheckIns.mockImplementation(
+      () => new Promise((resolve) => answers.push(() => resolve(['2027-01-10']))),
+    );
+    const { dates, match } = service([plan(kompas.searchable, '1', '6')]);
+    for (const country of ['6', '7', '8']) {
+      match.mockResolvedValueOnce({
+        kind: 'matched',
+        plans: [plan(kompas.searchable, '1', country)],
+        unsold: [],
+      });
+    }
+    const asked = [
+      dates.of('Бишкек', 'Турция'),
+      dates.of('Бишкек', 'Египет'),
+      dates.of('Бишкек', 'ОАЭ'),
+    ];
+    await vi.waitFor(() => expect(kompas.listCheckIns).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(kompas.listCheckIns).toHaveBeenCalledTimes(DEPARTURE_DATES_CONCURRENCY);
+    answers.shift()!();
+    await vi.waitFor(() => expect(kompas.listCheckIns).toHaveBeenCalledTimes(3));
+    answers.forEach((answer) => answer());
+    expect((await Promise.all(asked)).map((one) => one.dates)).toEqual([
+      ['2027-01-10'],
+      ['2027-01-10'],
+      ['2027-01-10'],
+    ]);
+  });
+
+  it('a second request while the first is asked waits for the same answer', async () => {
+    const kompas = supplier('kompas', 'Kompas', 1, ['2027-01-10']);
+    const { dates } = service([plan(kompas.searchable, '1', '6')]);
+    const [one, two] = await Promise.all([
+      dates.of(...BISHKEK_TURKEY),
+      dates.of(...BISHKEK_TURKEY),
+    ]);
+    expect(one).toEqual(two);
+    expect(kompas.listCheckIns).toHaveBeenCalledTimes(1);
   });
 });

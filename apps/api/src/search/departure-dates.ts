@@ -7,6 +7,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import { settingOf } from '../settings/setting-value.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { ConcurrencyLimit } from '../suppliers/concurrency-limit.js';
 import { SupplierError } from '../suppliers/supplier-error.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
 import { SearchCatalog, type SupplierPlan } from './search-catalog.js';
@@ -25,6 +26,12 @@ import { SearchCatalog, type SupplierPlan } from './search-catalog.js';
 
 /** The directions of the suppliers kept at most; the oldest goes first. */
 export const DEPARTURE_DATES_CACHE_ENTRIES = 200;
+
+/**
+ * `SearchTour_CHECKIN` of the calendar at a time per supplier (5–15 s each at Kompas): the other
+ * slots of `search.supplierConcurrency` stay the searches' while a manager runs through countries.
+ */
+export const DEPARTURE_DATES_CONCURRENCY = 2;
 
 /**
  * A request of the city and the country alone, for SearchCatalog.match: it reads the names, the
@@ -53,6 +60,9 @@ export function mergeDepartureDates(lists: readonly (readonly string[])[]): stri
 export class DepartureDates {
   /** The days of a direction of a supplier (`<supplier id>:<city id>:<country id>`), when asked. */
   readonly #cache = new Map<string, { at: number; dates: Promise<string[]> }>();
+
+  /** The calendar's own limit of each supplier (by its id). */
+  readonly #limits = new Map<string, ConcurrencyLimit>();
 
   constructor(
     @Inject(SearchCatalog) private readonly catalog: Pick<SearchCatalog, 'match'>,
@@ -109,8 +119,16 @@ export class DepartureDates {
    * time): a second request meanwhile waits for the same answer; a failed one is not kept.
    */
   #cached(plan: SupplierPlan, minutes: number): Promise<string[]> {
-    const ask = async (): Promise<string[]> =>
-      (await plan.adapter.listCheckIns?.(plan.departureId, plan.countryId)) ?? [];
+    const ask = (): Promise<string[]> => {
+      let limit = this.#limits.get(plan.supplier.id);
+      if (limit === undefined) {
+        limit = new ConcurrencyLimit(DEPARTURE_DATES_CONCURRENCY);
+        this.#limits.set(plan.supplier.id, limit);
+      }
+      return limit.run(
+        async () => (await plan.adapter.listCheckIns?.(plan.departureId, plan.countryId)) ?? [],
+      );
+    };
     if (minutes <= 0) return ask();
     const key = `${plan.supplier.id}:${plan.departureId}:${plan.countryId}`;
     const now = Date.now();
