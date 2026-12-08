@@ -4,6 +4,9 @@ import {
   PANEL_DEPARTURE_DATES_MAX,
   PanelDepartureDatesQuerySchema,
   PanelDepartureDatesResponseSchema,
+  PANEL_DEPARTURE_PRICES_DAYS_MAX,
+  PanelDeparturePricesQuerySchema,
+  PanelDeparturePricesResponseSchema,
   PanelHotelListQuerySchema,
   PanelHotelListResponseSchema,
   SEARCH_PANEL_HOTEL_LIST_MAX,
@@ -109,6 +112,85 @@ describe('the days with departures of the calendar of the form (stage 10, parts 
       PanelDepartureDatesResponseSchema.safeParse({
         ...answer,
         days: Array.from({ length: PANEL_DEPARTURE_DATES_MAX + 1 }, () => answer.days[0]),
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe('the prices of the days of the calendar of the form (stage 10, part 76)', () => {
+  const MONTH = { departure: 'Алматы', country: 'Китай', month: '2026-12' };
+
+  it('takes the month and the conditions of the form — those of a fresh form when not said', () => {
+    expect(PanelDeparturePricesQuerySchema.parse(MONTH)).toEqual({
+      ...MONTH,
+      adults: 2,
+      ages: [],
+      nightsFrom: 7,
+      nightsTo: 10,
+    });
+    expect(
+      PanelDeparturePricesQuerySchema.parse({
+        ...MONTH,
+        adults: '3',
+        ages: '5,12',
+        nightsFrom: '9',
+        nightsTo: '9',
+      }),
+    ).toEqual({ ...MONTH, adults: 3, ages: [5, 12], nightsFrom: 9, nightsTo: 9 });
+    expect(PanelDeparturePricesQuerySchema.parse({ ...MONTH, ages: '' }).ages).toEqual([]);
+  });
+
+  it.each([
+    ['without the month', { month: undefined }],
+    ['of a day for the month', { month: '2026-12-08' }],
+    ['of the 13th month', { month: '2026-13' }],
+    ['with no adult', { adults: '0' }],
+    ['with a child of 18', { ages: '18' }],
+    ['with four children', { ages: '1,2,3,4' }],
+    ['with an age that is no number', { ages: '5,' }],
+    ['with the nights reversed', { nightsFrom: '10', nightsTo: '7' }],
+    ['of 31 nights', { nightsTo: '31' }],
+  ])('refuses a request %s', (_name, change) => {
+    expect(PanelDeparturePricesQuerySchema.safeParse({ ...MONTH, ...change }).success).toBe(false);
+  });
+
+  it('reads the cheapest tour of each day and whether each supplier answered', () => {
+    const answer = {
+      month: '2026-12',
+      days: [
+        {
+          date: '2026-12-10',
+          price: 1250.5,
+          currency: 'USD',
+          priceKgs: 109418.75,
+          nights: 7,
+          supplier: 'kompas',
+        },
+        {
+          date: '2026-12-12',
+          price: 98000,
+          currency: 'KGS',
+          priceKgs: null,
+          nights: 10,
+          supplier: 'crystalbay',
+        },
+      ],
+      suppliers: [
+        { supplier: 'kompas', name: 'Kompas', ok: true },
+        { supplier: 'crystalbay', name: 'Crystal Bay', ok: false },
+      ],
+    };
+    expect(PanelDeparturePricesResponseSchema.parse(answer)).toEqual(answer);
+    expect(
+      PanelDeparturePricesResponseSchema.safeParse({
+        ...answer,
+        days: Array.from({ length: PANEL_DEPARTURE_PRICES_DAYS_MAX + 1 }, () => answer.days[0]),
+      }).success,
+    ).toBe(false);
+    expect(
+      PanelDeparturePricesResponseSchema.safeParse({
+        ...answer,
+        days: [{ ...answer.days[0], price: -1 }],
       }).success,
     ).toBe(false);
   });

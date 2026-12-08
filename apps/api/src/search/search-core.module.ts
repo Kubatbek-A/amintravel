@@ -3,6 +3,7 @@ import { HotelsModule } from '../hotels/hotels.module.js';
 import { PriorityHotels } from '../priority-hotels/priority-hotels.js';
 import { SuppliersModule } from '../suppliers/suppliers.module.js';
 import { DepartureDates } from './departure-dates.js';
+import { DeparturePrices } from './departure-prices.js';
 import { HotelDetails } from './hotel-details.js';
 import { HotelFinder } from './hotel-finder.js';
 import { HotelVariants } from './hotel-variants.js';
@@ -46,6 +47,8 @@ import { SEARCH_DEADLINE, SearchService } from './search.service.js';
     OfferStudy,
     // The days with departures of the calendar of the «Поиск туров» form (stage 10, part 74).
     DepartureDates,
+    // The prices of the days of the calendar (stage 10, part 76).
+    DeparturePrices,
     // The setting `search.deadlineSeconds` at each search (stage 10, part 40).
     { provide: SEARCH_DEADLINE, useValue: null },
   ],
@@ -62,6 +65,7 @@ import { SEARCH_DEADLINE, SearchService } from './search.service.js';
     HotelsModule,
     PriorityHotels,
     DepartureDates,
+    DeparturePrices,
   ],
 })
 export class SearchCoreModule {}

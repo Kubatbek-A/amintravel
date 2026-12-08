@@ -5,7 +5,9 @@ import {
   boundedList,
   OfferSummarySchema,
   SEARCH_MAX_ADULTS,
+  SEARCH_MAX_CHILD_AGE,
   SEARCH_MAX_CHILDREN,
+  SEARCH_MAX_NIGHTS,
   SEARCH_MAX_RESORTS,
   SearchNameSchema,
   SearchQuerySchema,
@@ -324,6 +326,99 @@ export const PanelDepartureDatesResponseSchema = z.object({
   suppliers: z.array(PanelDepartureSupplierSchema).max(SEARCH_PANEL_SUPPLIERS_MAX),
 });
 export type PanelDepartureDatesResponse = z.infer<typeof PanelDepartureDatesResponseSchema>;
+
+/*
+ * The prices of the days of a month for the calendar of the form (stage 10, part 76 — the owner,
+ * 2026-12-08: «Почему здесь все отмечается что есть. А по результатам нету… Как сделано в
+ * tourvisor??», then «Хорошо делай все»): the cheapest tour of each day for the conditions of the
+ * form — the request of prices of the search, by date — as Tourvisor's calendar shows the lowest
+ * price under each number.
+ */
+
+/** The nights the prices are asked for when a request does not say: those of a fresh form. */
+export const DEPARTURE_PRICES_NIGHTS = { from: 7, to: 10 } as const;
+
+/** The days of a month at most. */
+export const PANEL_DEPARTURE_PRICES_DAYS_MAX = 31;
+
+/** A month of the calendar, `YYYY-MM`. */
+export const CalendarMonthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+
+/** The ages of the children of the form in the address, `5,12`; empty or absent — none. */
+const DepartureAgesSchema = z
+  .string()
+  .default('')
+  .transform((text) => (text.trim() === '' ? [] : text.split(',')))
+  .pipe(
+    z
+      .array(
+        z
+          .string()
+          .trim()
+          .regex(/^\d{1,2}$/)
+          .transform(Number)
+          .pipe(z.int().min(0).max(SEARCH_MAX_CHILD_AGE)),
+      )
+      .max(SEARCH_MAX_CHILDREN),
+  );
+
+/**
+ * Query of `GET /api/search/departure-prices`: the city and the country as the form names them, the
+ * month of the calendar, and what the price depends on — the adults, the ages of the children, the
+ * nights «от – до» — within the bounds of the search form; not said — those of a fresh form.
+ */
+export const PanelDeparturePricesQuerySchema = z
+  .object({
+    departure: SearchNameSchema,
+    country: SearchNameSchema,
+    month: CalendarMonthSchema,
+    adults: z.coerce.number().int().min(1).max(SEARCH_MAX_ADULTS).default(DEPARTURE_DATES_ADULTS),
+    ages: DepartureAgesSchema,
+    nightsFrom: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(SEARCH_MAX_NIGHTS)
+      .default(DEPARTURE_PRICES_NIGHTS.from),
+    nightsTo: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(SEARCH_MAX_NIGHTS)
+      .default(DEPARTURE_PRICES_NIGHTS.to),
+  })
+  .refine((query) => query.nightsTo >= query.nightsFrom, {
+    path: ['nightsTo'],
+    message: 'The longest stay is shorter than the shortest',
+  });
+export type PanelDeparturePricesQuery = z.infer<typeof PanelDeparturePricesQuerySchema>;
+
+/**
+ * The cheapest tour of a day: the supplier's price in its currency, as the results of the search
+ * give it, without the required extras (the calendar says «от»); in som by the rates of the
+ * settings (null — no rate); its nights and the code of its supplier.
+ */
+export const PanelDeparturePriceSchema = z.object({
+  date: z.iso.date(),
+  price: z.number().nonnegative(),
+  currency: z.string(),
+  priceKgs: z.number().nonnegative().nullable(),
+  nights: z.int().min(1),
+  supplier: z.string(),
+});
+export type PanelDeparturePrice = z.infer<typeof PanelDeparturePriceSchema>;
+
+/**
+ * Response of `GET /api/search/departure-prices`: the days of the month with a tour at any
+ * supplier, in order, the cheapest of each; the suppliers asked; none — nobody sells the direction
+ * or the month has passed.
+ */
+export const PanelDeparturePricesResponseSchema = z.object({
+  month: CalendarMonthSchema,
+  days: z.array(PanelDeparturePriceSchema).max(PANEL_DEPARTURE_PRICES_DAYS_MAX),
+  suppliers: z.array(PanelDepartureSupplierSchema).max(SEARCH_PANEL_SUPPLIERS_MAX),
+});
+export type PanelDeparturePricesResponse = z.infer<typeof PanelDeparturePricesResponseSchema>;
 
 /*
  * The text of variants for the customer and the page of the supplier's own search (stage 10, part

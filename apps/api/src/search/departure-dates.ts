@@ -55,8 +55,9 @@ export const DEPARTURE_DATES_PARTY: DepartureParty = {
 /**
  * A request of the city and the country alone, for SearchCatalog.match: it reads the names, the
  * resorts, meals and stars of a request — none here; the dates, nights and party it does not read.
+ * The prices of the days (stage 10, part 76) match the suppliers so too.
  */
-function directionQuery(departure: string, country: string): SearchQuery {
+export function directionQuery(departure: string, country: string): SearchQuery {
   return {
     departure,
     country,
