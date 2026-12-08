@@ -623,14 +623,22 @@ export class BookingPhotosIngest {
       (row) => !managerSet(row) && (row.bookingPhotoId === null || !ids.has(row.bookingPhotoId)),
     );
     if (gone.length === 0) return 0;
-    await this.db.delete(priorityHotelPhotos).where(
-      inArray(
-        priorityHotelPhotos.id,
-        gone.map((row) => row.id),
-      ),
-    );
-    for (const row of gone) await storage.remove(row.storageKey);
-    return gone.length;
+    // A manager may have hidden or changed one since it was read (stage 10, part 72): it stays.
+    const deleted = await this.db
+      .delete(priorityHotelPhotos)
+      .where(
+        and(
+          inArray(
+            priorityHotelPhotos.id,
+            gone.map((row) => row.id),
+          ),
+          eq(priorityHotelPhotos.hidden, false),
+          isNull(priorityHotelPhotos.editedAt),
+        ),
+      )
+      .returning({ storageKey: priorityHotelPhotos.storageKey });
+    for (const row of deleted) await storage.remove(row.storageKey);
+    return deleted.length;
   }
 
   /** The record of a read: its outcome, and when the page is read again. */

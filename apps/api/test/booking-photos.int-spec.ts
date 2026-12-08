@@ -12,6 +12,7 @@ import { createDb, createPool, type Db } from '../src/db/client.js';
 import { runMigrations } from '../src/db/migrate.js';
 import {
   aiRuns,
+  bookingPhotoNights,
   hotelLinks,
   type Manager,
   priorityHotelPhotos,
@@ -34,6 +35,7 @@ import {
   BOOKING_PHOTO_LIMITS,
   pickBookingGallery,
 } from '../src/hotels/booking-photo-kinds.js';
+import { BookingPhotoNights } from '../src/priority-hotels/booking-photo-nights.js';
 import { BookingPhotoHotels } from '../src/priority-hotels/booking-photo-hotels.js';
 import { BookingPhotosIngest } from '../src/priority-hotels/booking-photos-ingest.js';
 import {
@@ -127,10 +129,15 @@ describe('the photos of the hotels from Booking.com', () => {
   const settings = {
     get: (key: SettingKey) => Promise.resolve(key in values ? values[key] : SETTINGS[key].default),
   } as unknown as Pick<SettingsService, 'get'>;
+  /** Runs once while the model looks at a photo (stage 10, part 72: a manager's change meanwhile). */
+  let whileLabelling: (() => Promise<void>) | undefined;
   const labeler: HotelPhotoLabeler = {
-    label: () => {
+    label: async () => {
       asked += 1;
-      return Promise.resolve(labels.shift() ?? 'failed');
+      const meanwhile = whileLabelling;
+      whileLabelling = undefined;
+      await meanwhile?.();
+      return labels.shift() ?? 'failed';
     },
   };
   const logger = { info: () => undefined, warn: () => undefined };
@@ -178,6 +185,7 @@ describe('the photos of the hotels from Booking.com', () => {
     values = {};
     labels = [];
     asked = 0;
+    whileLabelling = undefined;
     fetched = [];
     fetchPhoto = (url) => {
       fetched.push(url);
@@ -417,6 +425,59 @@ describe('the photos of the hotels from Booking.com', () => {
     }
     expect(after.every((photo) => photo.source === 'booking')).toBe(true);
     expect(await files(id)).toBe(after.length);
+  });
+
+  it('keeps a photo a manager changes while the page of its hotel is read again (stage 10, part 72)', async () => {
+    const id = await hotel({ name: 'Meanwhile Probe' });
+    await take(id, dubai);
+    const store = new HotelPhotosStore(
+      db,
+      new LocalFileStorage(mediaDir),
+      new PriorityHotels(db),
+      logger as never,
+    );
+    const [target] = (await photosOf(id)).filter((photo) => photo.roomId === null);
+    // Read again: the gallery has one new photo without a caption — the model looks at it, and
+    // meanwhile a manager captions a general photo the read no longer chooses.
+    whileLabelling = async () => {
+      await store.change(manager, id, target!.id, {
+        kind: target!.kind,
+        caption: 'Подпись менеджера',
+      });
+    };
+    await take(id, {
+      ...dubai,
+      gallery: [
+        {
+          id: 990_000_001,
+          url: 'https://cf.bstatic.com/xdata/images/hotel/max1024x768/990000001.jpg?k=meanwhile',
+          caption: null,
+          ofRoom: false,
+        },
+      ],
+    });
+    expect(whileLabelling).toBeUndefined();
+    expect((await photosOf(id)).find((photo) => photo.id === target!.id)).toMatchObject({
+      caption: 'Подпись менеджера',
+    });
+    expect(await files(id)).toBe((await photosOf(id)).length);
+  });
+
+  it('counts a night as read only when a page was opened: good or bad, not idle nor without a browser (stage 10, part 72)', async () => {
+    const nights = new BookingPhotoNights(db);
+    await db.delete(bookingPhotoNights);
+    const at = new Date();
+    const put = (verdict: 'idle' | 'good' | 'bad' | 'no_browser') =>
+      db.insert(bookingPhotoNights).values({ startedAt: at, finishedAt: at, verdict });
+    await put('idle');
+    await put('no_browser');
+    expect(await nights.hadBrowser()).toBe(false);
+    await put('good');
+    expect(await nights.hadBrowser()).toBe(true);
+    await db.delete(bookingPhotoNights);
+    await put('bad');
+    expect(await nights.hadBrowser()).toBe(true);
+    await db.delete(bookingPhotoNights);
   });
 
   it('keeps no file that is no JPEG, is larger than the limits or did not come; none past the limit of the folder', async () => {

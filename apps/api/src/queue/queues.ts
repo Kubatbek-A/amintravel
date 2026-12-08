@@ -559,7 +559,7 @@ export const kgsRatesQueue = defineQueue<Record<string, never>>(KGS_RATES_QUEUE,
  * (01:00 in Bishkek). One waits or runs at a time (`exclusive`, BOOKING_PHOTOS_KEY); no retry — the next
  * night is the retry; it stops itself at 7 hours (BOOKING_NIGHT_LIMIT_MS: the owner, 2026-12-08,
  * «давай сразу все отели» — every hotel due in one night, so it runs through the backup and the
- * catalog syncs), pg-boss takes it back 10 minutes later.
+ * catalog syncs), pg-boss takes it back 10 minutes later. A job not confirmed for a minute (heartbeat) is failed at once.
  */
 export const BOOKING_PHOTOS_QUEUE = 'booking.photos';
 export const BOOKING_PHOTOS_CRON = '0 19 * * *';
@@ -569,6 +569,8 @@ export const bookingPhotosQueue = defineQueue<Record<string, never>>(BOOKING_PHO
   policy: 'exclusive',
   retryLimit: 0,
   expireInSeconds: 7 * 60 * 60 + 10 * 60,
+  // The worker confirms the job every 30 s; one killed hard does not hold the night for 7 hours.
+  heartbeatSeconds: 60,
 });
 
 /**

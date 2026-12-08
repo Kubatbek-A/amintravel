@@ -19,9 +19,9 @@ export type BookingStartOutcome = 'queued' | 'already' | 'skipped';
 /**
  * The first reading of the pages of Booking.com (stage 10, part 72 — the owner, 2026-12-08: «не
  * ночью а когда закончишь эти задачи»): at the start of the worker, while the reading is on and no
- * night had a browser to ask yet, the job `booking.photos` is put in the queue to run
+ * night has opened a page yet, the job `booking.photos` is put in the queue to run
  * BOOKING_START_DELAY_SECONDS later. Never twice: the queue takes one at a time (`exclusive`, the
- * key of the night, the schedule's too), and once a night had a browser none is put again — the
+ * key of the night, the schedule's too), and once a night opened a page none is put again — the
  * nights of the schedule go on as before. Not in the tests (one database, no browser) and not in the
  * worker of the check of a release (it takes no jobs).
  */

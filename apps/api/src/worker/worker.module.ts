@@ -306,7 +306,7 @@ export class WorkerModule {
         },
         BookingPhotoNights,
         BookingNight,
-        // The first reading at the start of the worker while no night had a browser (part 72).
+        // The first reading at the start of the worker while no night has opened a page (part 72).
         BookingPhotoStart,
         {
           // The alerts of the platform (stage 6, part 2): what is watched here, by the configuration.

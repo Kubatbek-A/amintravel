@@ -1,6 +1,6 @@
 import { SETTINGS } from '@amin/contracts';
 import { Injectable } from '@nestjs/common';
-import { desc, eq, lt, ne, sql } from 'drizzle-orm';
+import { desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import {
@@ -69,14 +69,14 @@ export class BookingPhotoNights {
   }
 
   /**
-   * Whether some night had a browser to ask (any verdict but `no_browser`): the first reading has
-   * run (stage 10, part 72).
+   * Whether some night opened a page (the verdict `good` or `bad`; not `idle`, nothing was due, nor
+   * `no_browser`): the first reading has run (stage 10, part 72).
    */
   async hadBrowser(): Promise<boolean> {
     const [night] = await this.db
       .select({ id: bookingPhotoNights.id })
       .from(bookingPhotoNights)
-      .where(ne(bookingPhotoNights.verdict, 'no_browser'))
+      .where(inArray(bookingPhotoNights.verdict, ['good', 'bad']))
       .limit(1);
     return night !== undefined;
   }

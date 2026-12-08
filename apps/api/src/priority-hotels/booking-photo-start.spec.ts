@@ -37,8 +37,8 @@ function started(options: {
 
 /**
  * The first reading of the pages of Booking.com (stage 10, part 72 — the owner: «не ночью а когда
- * закончишь эти задачи»): put in the queue at the start of the worker while no night had a browser
- * to ask; once, by the queue's own rule; never with the reading off, in the tests or in the check of
+ * закончишь эти задачи»): put in the queue at the start of the worker while no night has opened a page;
+ * once, by the queue's own rule; never with the reading off, in the tests or in the check of
  * a release.
  */
 describe('the first reading of Booking.com at the start of the worker', () => {
@@ -62,7 +62,7 @@ describe('the first reading of Booking.com at the start of the worker', () => {
     expect(lines).toEqual([]);
   });
 
-  it('puts nothing once a night had a browser, nor with the reading off', async () => {
+  it('puts nothing once a night opened a page, nor with the reading off', async () => {
     for (const options of [{ readBefore: true }, { enabled: false }]) {
       const { start, sent } = started(options);
       expect(await start.firstPass()).toBe('skipped');

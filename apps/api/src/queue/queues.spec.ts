@@ -5,6 +5,7 @@ import {
   CATALOG_SYNC_ALL_QUEUE,
   CATALOG_SYNC_CRON,
   CATALOG_SYNC_QUEUE,
+  bookingPhotosQueue,
   catalogSyncQueue,
   CHANNEL_JOB_KEY,
   CHANNEL_RECONCILE_QUEUE,
@@ -81,6 +82,16 @@ describe('queue registry', () => {
       expireInSeconds: 3 * 60 * 60,
       heartbeatSeconds: 60,
       retryDelay: 300,
+    });
+  });
+
+  it('runs the night of Booking photos alone, up to seven hours and ten minutes, with a heartbeat and no retry', () => {
+    expect(bookingPhotosQueue.options).toEqual({
+      ...QUEUE_DEFAULTS,
+      policy: 'exclusive',
+      retryLimit: 0,
+      expireInSeconds: 7 * 60 * 60 + 10 * 60,
+      heartbeatSeconds: 60,
     });
   });
 
