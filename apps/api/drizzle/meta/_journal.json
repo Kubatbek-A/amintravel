@@ -778,6 +778,13 @@
       "when": 1796731056385,
       "tag": "0120_booking_photo_nights",
       "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1796735000000,
+      "tag": "0121_sales_hotel_photos",
+      "breakpoints": true
     }
   ]
 }

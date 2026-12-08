@@ -781,6 +781,21 @@ export const SALES_GDS_PRICE = `Цена регулярного рейса (до
 - У варианта с regular нет flight_fare - цена по поиску: окончательную цену с перелётом подтвердит менеджер.`;
 
 /**
+ * The block migration 0121 adds to the end of the active `system.sales` (stage 10, part 71; task
+ * 12, item 26 - the owner: «И должно сразу распределяться, что за фото: номер, пляж, фасад, еда,
+ * развлечения и т.д. И номера должны быть по категориям»): the kinds of the photos and the
+ * categories of the rooms asked by `show`; the photos of a category an example, told as one; no
+ * room of another for the room of the tour; the example of the party offered when the room of the
+ * tour has no photos; none of a kind - one line. Only when the text has not its first line.
+ */
+export const SALES_PHOTOS = `Фото отеля и номеров (дополнение к правилам выше).
+- Фото отправляй, только когда клиент сам просит, и именно то, что он просит: отель, номер этого варианта или вид - пляж, бассейн, территория, ресторан и еда, бар, развлечения, для детей, спа и спорт.
+- «Как разместят с ребёнком», «где доп. кровать», «номер на троих» - фото номера этой категории: на одного, двоих, троих, с детьми, с доп. кроватью, смежные.
+- Фото категории - пример номера такой вместимости в этом отеле, а не обязательно номер тура: так и скажи и назови тип номера.
+- Другой номер за номер тура не выдавай: фото именно этого номера нет - скажи одной строкой; есть example_show - предложи показать пример номера на этот состав.
+- Таких фото нет - скажи одной строкой, другие фото вместо них не отправляй. Прислать фото позже не обещай.`;
+
+/**
  * The block migration 0082 adds to the end of the active `system.sales` (stage 10, part 42; the
  * owner of 01.12.2026: the data before the selection, «нужно отправлять точные фото только по
  * запросу клиента», «room only никогда не добавляем в подборку», «когда есть дети … сразу с ними
