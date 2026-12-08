@@ -10,10 +10,11 @@ import {
   type SearchResults,
   type SearchSupplierStatus,
 } from '@amin/contracts';
+import { focusManager } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatDateTime, formatDay } from '../format.js';
-import { firstMonths, nextMonth, shortPrice } from '../search/departure-days.js';
+import { OPENED_MONTHS_MAX, firstMonths, nextMonth, shortPrice } from '../search/departure-days.js';
 import { bishkekDate, formDayText } from '../search/search-form-values.js';
 import { priceText } from '../search/search-text.js';
 import { daysText } from '../search/search-words.js';
@@ -456,6 +457,137 @@ describe('the «Поиск туров» section', () => {
     // The days of the party with the child asked too (part 75).
     expect(requests(api, 'GET /api/search/departure-dates').at(-1)?.search).toBe(
       `${vietnam}&adults=2&children=1`,
+    );
+  });
+
+  // Each of these is a heavy request to the suppliers: not again by itself on a return to the tab.
+  it('does not ask the days of the calendar again by itself when the tab is focused again', async () => {
+    const api = signedIn();
+    api.on('GET', '/search/departure-dates', {
+      status: 200,
+      body: { dates: [], days: [], suppliers: [{ supplier: 'kompas', name: 'Kompas', ok: true }] },
+    });
+    const { user } = renderApp('/search');
+    await chooseVietnam(user);
+    await waitFor(() =>
+      expect(requests(api, 'GET /api/search/departure-prices').length).toBeGreaterThan(0),
+    );
+    await waitFor(() =>
+      expect(requests(api, 'GET /api/search/departure-dates').length).toBeGreaterThan(0),
+    );
+    await new Promise((done) => setTimeout(done, 600));
+    const before = {
+      dates: requests(api, 'GET /api/search/departure-dates').length,
+      prices: requests(api, 'GET /api/search/departure-prices').length,
+    };
+
+    // 31 minutes on: both are stale (5 and 30 minutes).
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 31 * 60 * 1_000 });
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await new Promise((done) => setTimeout(done, 100));
+    } finally {
+      focusManager.setFocused(undefined);
+      vi.useRealTimers();
+    }
+
+    expect(requests(api, 'GET /api/search/departure-dates')).toHaveLength(before.dates);
+    expect(requests(api, 'GET /api/search/departure-prices')).toHaveLength(before.prices);
+  });
+
+  it('shows the days as not got yet, not with the prices of the other conditions, while the prices of new ones load', async () => {
+    const api = signedIn();
+    const month = bishkekDate(7).slice(0, 7);
+    api.on('GET', '/search/departure-dates', {
+      status: 200,
+      body: {
+        dates: [`${month}-10`],
+        days: [{ date: `${month}-10`, seats: 'seats' }],
+        suppliers: [{ supplier: 'kompas', name: 'Kompas', ok: true }],
+      },
+    });
+    let release: (response: MockResponse) => void = () => undefined;
+    api.on('GET', '/search/departure-prices', (_init, url) => {
+      const body = {
+        month: url.searchParams.get('month'),
+        days:
+          url.searchParams.get('month') === month
+            ? [
+                {
+                  date: `${month}-10`,
+                  price: 1250,
+                  currency: 'USD',
+                  priceKgs: 109_375,
+                  nights: 7,
+                  supplier: 'kompas',
+                },
+              ]
+            : [],
+        suppliers: [{ supplier: 'kompas', name: 'Kompas', ok: true }],
+      };
+      // The new nights: held until the test lets them go.
+      return url.searchParams.get('nightsFrom') === '12'
+        ? new Promise<MockResponse>((resolve) => {
+            release = resolve;
+          })
+        : { status: 200, body };
+    });
+    const { user } = renderApp('/search');
+    await chooseVietnam(user);
+    const to = screen.getByRole('textbox', { name: 'Вылет по' });
+    await user.click(to);
+    const ten = await screen.findByRole('button', { name: /, есть места, туры от / });
+    expect(ten).toHaveAttribute('data-day', 'priced');
+
+    await user.clear(screen.getByRole('textbox', { name: 'Ночей от' }));
+    await user.type(screen.getByRole('textbox', { name: 'Ночей от' }), '12');
+    await user.clear(screen.getByRole('textbox', { name: 'Ночей до' }));
+    await user.type(screen.getByRole('textbox', { name: 'Ночей до' }), '14');
+    await waitFor(() =>
+      expect(
+        requests(api, 'GET /api/search/departure-prices').some((call) =>
+          call.search.includes('nightsFrom=12'),
+        ),
+      ).toBe(true),
+    );
+    await user.click(to);
+    await waitFor(() => expect(document.querySelector('[data-day="pending"]')).not.toBeNull());
+    const pending = document.querySelector('[data-day="pending"]');
+    expect(pending?.textContent).toContain('10');
+    expect(pending?.querySelector('[data-day-price]')).toBeNull();
+    expect(document.querySelectorAll('[data-day-price]')).toHaveLength(0);
+    release({ status: 200, body: { month, days: [], suppliers: [] } });
+  });
+
+  it('asks the months again, once the conditions change, only as many as the last two opened and the first ones', async () => {
+    const api = signedIn();
+    api.on('GET', '/search/departure-dates', {
+      status: 200,
+      body: { dates: [], days: [], suppliers: [{ supplier: 'kompas', name: 'Kompas', ok: true }] },
+    });
+    const { user } = renderApp('/search');
+    await chooseVietnam(user);
+    const to = screen.getByRole('textbox', { name: 'Вылет по' });
+    await user.click(to);
+    for (let step = 0; step < 4; step += 1) {
+      await user.click(await screen.findByRole('button', { name: 'Следующий месяц' }));
+    }
+    const prices = () => requests(api, 'GET /api/search/departure-prices').length;
+    await waitFor(() => expect(prices()).toBeGreaterThanOrEqual(1 + 4));
+    const settled = prices();
+
+    await user.clear(screen.getByRole('textbox', { name: 'Ночей до' }));
+    await user.type(screen.getByRole('textbox', { name: 'Ночей до' }), '9');
+    await waitFor(() => expect(prices()).toBeGreaterThan(settled));
+    await new Promise((done) => setTimeout(done, 300));
+
+    // The first months and the last OPENED_MONTHS_MAX opened: none of the four months turned past.
+    const again = requests(api, 'GET /api/search/departure-prices')
+      .slice(settled)
+      .map((call) => call.search);
+    expect(again.length).toBeLessThanOrEqual(
+      firstMonths(bishkekDate(0)).length + OPENED_MONTHS_MAX,
     );
   });
 

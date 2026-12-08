@@ -142,12 +142,12 @@ function service(
   return { prices, match, warn, info };
 }
 
-const narrow = () =>
+const narrow = (samoCode = 101) =>
   new SupplierError({
     code: 'narrow_range',
     action: 'SearchTour_PRICES',
-    samoCode: 101,
-    detail: 'Уменьшите интервал дат',
+    samoCode,
+    detail: samoCode === 102 ? 'Уменьшите количество ночей' : 'Уменьшите интервал дат',
   });
 
 /** A promise and the functions that settle it. */
@@ -512,6 +512,16 @@ describe('DeparturePrices', () => {
     ]);
     expect(answer.days.map((day) => day.date)).toEqual(['2027-03-01', '2027-03-16']);
     expect(answer.suppliers).toEqual([{ supplier: 'kompas', name: 'Kompas', ok: true }]);
+  });
+
+  it('does not halve a range the supplier refuses as too many nights (error 102): halves would not help', async () => {
+    const kompas = supplier('kompas', 'Kompas', 1, narrow(102));
+    const { prices } = service([plan(kompas.searchable, '1', '6')]);
+
+    const answer = await prices.of(...ALMATY_CHINA, '2027-03', FAMILY);
+
+    expect(kompas.searchOffers).toHaveBeenCalledTimes(1);
+    expect(answer.suppliers).toEqual([expect.objectContaining({ supplier: 'kompas', ok: false })]);
   });
 
   it('says the supplier that failed or timed out, the days of the other kept; a failure of ours is logged', async () => {

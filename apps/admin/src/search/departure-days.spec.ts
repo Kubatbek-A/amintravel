@@ -168,14 +168,15 @@ describe('the prices of a month', () => {
     more: { isError?: boolean; isPlaceholderData?: boolean } = {},
   ) => ({ data, isError: false, isPlaceholderData: false, ...more });
 
-  it('are shown when answered — those of the conditions before too, while the new load — and not got when nobody answered', () => {
+  it('are shown when answered, not those of the conditions before while the new load, and not got when nobody answered', () => {
     expect(monthPricesOf(query(answer([price('2026-12-10', 1250)])))).toEqual({
       state: 'shown',
       days: [price('2026-12-10', 1250)],
     });
+    // The answer of other conditions is no price of these: it loads.
     expect(
-      monthPricesOf(query(answer([price('2026-12-10', 1250)]), { isPlaceholderData: true })).state,
-    ).toBe('shown');
+      monthPricesOf(query(answer([price('2026-12-10', 1250)]), { isPlaceholderData: true })),
+    ).toEqual({ state: 'loading', days: [] });
     expect(monthPricesOf(query(answer([], [false, false])))).toEqual({
       state: 'failed',
       days: [],

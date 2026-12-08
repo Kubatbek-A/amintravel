@@ -26,7 +26,7 @@
 5. **Нагрузка**: свой предел `DEPARTURE_PRICES_CONCURRENCY` = 2 одновременных запроса цен на поставщика (отдельный от предела `CHECKIN`); счётчики и пределы поиска (`search.maxRequestsPerSearch`) не трогаются — это не поиск. Каждый запрос ограничен 30 с (`DEPARTURE_PRICES_MS`, сверх таймаута транспорта); ошибка или таймаут — `ok:false` у поставщика, другие дни ответа остаются. Каждый запрос пишет в журнал `the prices of the days of departure asked` (поставщик, кусок, строк, мс) — по журналу после выкладки видно, сколько запросов ушло и за сколько.
 6. **Какие месяцы**: админка спрашивает текущий месяц по Бишкеку (и следующий, если до конца текущего меньше 10 дней) сразу после выбора города и страны; остальные — когда календарь открыт на них (фокус поля, перелистывание, введённая дата). Месяцы до текущего — не спрашиваются. Новый город или страна — список открытых месяцев начинается заново.
 7. **Виды дня** (админка): `priced` — тур найден (зелёный, как «есть места» части 75; и когда статус мест не пришёл, «места неизвестны» или «мест нет, овербукинг» — тур с `FREIGHT=1` нашёлся); `few` — тур найден, мест мало (жёлтый); `empty` — `CHECKIN` говорит «вылеты есть», тура под условия нет (приглушённый серый, «вылеты есть, туров под условия нет»); `none` — статус «мест нет» и тура нет (красный части 75); `pending` — вылеты есть, цены месяца ещё грузятся или не получены (бледная рамка пунктиром). День без вылетов и без цены — обычный. Все дни выбираются. Под числом дня с ценой — мелко цена «от» (`1 250 $`, `98 тыс. с`: сомы, рубли, тенге — тысячами; прочие валюты — кодом); в `title`/`aria-label` — полностью: «есть места, туры от 1 250 USD, Kompas».
-8. **Условия запроса из формы**: взрослые (как в части 75), возрасты детей — только выбранные (ребёнок без возраста не учитывается, пока возраст не выбран: тогда календарь не переспрашивает на каждый шаг), ночи формы (если поля не дают 1–30 и «от ≤ до» — 7–10). Смена условий — новый запрос через 400 мс тишины; пока он идёт, у месяца остаются цены прежних условий (из кэша react-query), под датами — «цены загружаются…».
+8. **Условия запроса из формы**: взрослые (как в части 75), возрасты детей — только выбранные (ребёнок без возраста не учитывается, пока возраст не выбран: тогда календарь не переспрашивает на каждый шаг), ночи формы (если поля не дают 1–30 и «от ≤ до» — 7–10). Смена условий — новый запрос через 400 мс тишины; пока он идёт, дни месяца — с пунктиром (цены прежних условий не показываются: это цены других ночей), под датами — «цены загружаются…». Месяцы, открытые календарём, держатся последние `OPENED_MONTHS_MAX` = 2 (плюс первые): иначе каждая смена условий шлёт запрос на каждый месяц, где побывали. Календарь не переспрашивает сам при возврате во вкладку (`refetchOnWindowFocus: false`) — каждый запрос тяжёлый.
 9. **Ячейка**: 46 × 46 px (было 36 у Mantine `sm`), число и под ним цена 8 px (межбуквенный −0,2 px: «103 тыс. с» помещается); неделя — 7 × 46 = 322 px, календарь помещается и на 390.
 10. **Строка под датами**: легенда по видам дней открытых месяцев; затем «· цены загружаются…», «· цены не получены» (все открытые месяцы без ответа), «· не ответил: …» (поставщики `CHECKIN` и цен); без дней — «Даты вылетов загружаются…», «…не показывают», «…не получены», как раньше.
 
@@ -319,12 +319,12 @@ function service(
   return { prices, match, warn, info };
 }
 
-const narrow = () =>
+const narrow = (samoCode = 101) =>
   new SupplierError({
     code: 'narrow_range',
     action: 'SearchTour_PRICES',
-    samoCode: 101,
-    detail: 'Уменьшите интервал дат',
+    samoCode,
+    detail: samoCode === 102 ? 'Уменьшите количество ночей' : 'Уменьшите интервал дат',
   });
 
 /** A promise and the functions that settle it. */
@@ -689,6 +689,16 @@ describe('DeparturePrices', () => {
     ]);
     expect(answer.days.map((day) => day.date)).toEqual(['2027-03-01', '2027-03-16']);
     expect(answer.suppliers).toEqual([{ supplier: 'kompas', name: 'Kompas', ok: true }]);
+  });
+
+  it('does not halve a range the supplier refuses as too many nights (error 102): halves would not help', async () => {
+    const kompas = supplier('kompas', 'Kompas', 1, narrow(102));
+    const { prices } = service([plan(kompas.searchable, '1', '6')]);
+
+    const answer = await prices.of(...ALMATY_CHINA, '2027-03', FAMILY);
+
+    expect(kompas.searchOffers).toHaveBeenCalledTimes(1);
+    expect(answer.suppliers).toEqual([expect.objectContaining({ supplier: 'kompas', ok: false })]);
   });
 
   it('says the supplier that failed or timed out, the days of the other kept; a failure of ours is logged', async () => {
@@ -1446,7 +1456,8 @@ export class DeparturePrices {
       return await this.#request(plan, ask, range);
     } catch (error) {
       const halves =
-        error instanceof SupplierError && error.code === 'narrow_range'
+        // 101/105: the dates are too many — halves help; 102: the nights are, and halves do not.
+        error instanceof SupplierError && error.code === 'narrow_range' && error.samoCode !== 102
           ? halvesOf(range)
           : undefined;
       if (halves === undefined) throw error;
@@ -2096,14 +2107,15 @@ describe('the prices of a month', () => {
     more: { isError?: boolean; isPlaceholderData?: boolean } = {},
   ) => ({ data, isError: false, isPlaceholderData: false, ...more });
 
-  it('are shown when answered — those of the conditions before too, while the new load — and not got when nobody answered', () => {
+  it('are shown when answered, not those of the conditions before while the new load, and not got when nobody answered', () => {
     expect(monthPricesOf(query(answer([price('2026-12-10', 1250)])))).toEqual({
       state: 'shown',
       days: [price('2026-12-10', 1250)],
     });
+    // The answer of other conditions is no price of these: it loads.
     expect(
-      monthPricesOf(query(answer([price('2026-12-10', 1250)]), { isPlaceholderData: true })).state,
-    ).toBe('shown');
+      monthPricesOf(query(answer([price('2026-12-10', 1250)]), { isPlaceholderData: true })),
+    ).toEqual({ state: 'loading', days: [] });
     expect(monthPricesOf(query(answer([], [false, false])))).toEqual({
       state: 'failed',
       days: [],
@@ -2297,7 +2309,7 @@ import { bishkekDate, formDayText } from '../search/search-form-values.js';
 Стало:
 
 ```ts
-import { firstMonths, nextMonth, shortPrice } from '../search/departure-days.js';
+import { OPENED_MONTHS_MAX, firstMonths, nextMonth, shortPrice } from '../search/departure-days.js';
 import { bishkekDate, formDayText } from '../search/search-form-values.js';
 import { priceText } from '../search/search-text.js';
 ```
@@ -2610,6 +2622,151 @@ import { priceText } from '../search/search-text.js';
 Было:
 
 ```ts
+  it('says while the days with departures load, when the suppliers show none, and when none answered', async () => {
+```
+
+Стало:
+
+```ts
+  // Each of these is a heavy request to the suppliers: not again by itself on a return to the tab.
+  it('does not ask the days of the calendar again by itself when the tab is focused again', async () => {
+    const api = signedIn();
+    api.on('GET', '/search/departure-dates', {
+      status: 200,
+      body: { dates: [], days: [], suppliers: [{ supplier: 'kompas', name: 'Kompas', ok: true }] },
+    });
+    const { user } = renderApp('/search');
+    await chooseVietnam(user);
+    await waitFor(() =>
+      expect(requests(api, 'GET /api/search/departure-prices').length).toBeGreaterThan(0),
+    );
+    await waitFor(() =>
+      expect(requests(api, 'GET /api/search/departure-dates').length).toBeGreaterThan(0),
+    );
+    await new Promise((done) => setTimeout(done, 600));
+    const before = {
+      dates: requests(api, 'GET /api/search/departure-dates').length,
+      prices: requests(api, 'GET /api/search/departure-prices').length,
+    };
+
+    // 31 minutes on: both are stale (5 and 30 minutes).
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 31 * 60 * 1_000 });
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await new Promise((done) => setTimeout(done, 100));
+    } finally {
+      focusManager.setFocused(undefined);
+      vi.useRealTimers();
+    }
+
+    expect(requests(api, 'GET /api/search/departure-dates')).toHaveLength(before.dates);
+    expect(requests(api, 'GET /api/search/departure-prices')).toHaveLength(before.prices);
+  });
+
+  it('shows the days as not got yet, not with the prices of the other conditions, while the prices of new ones load', async () => {
+    const api = signedIn();
+    const month = bishkekDate(7).slice(0, 7);
+    api.on('GET', '/search/departure-dates', {
+      status: 200,
+      body: {
+        dates: [`${month}-10`],
+        days: [{ date: `${month}-10`, seats: 'seats' }],
+        suppliers: [{ supplier: 'kompas', name: 'Kompas', ok: true }],
+      },
+    });
+    let release: (response: MockResponse) => void = () => undefined;
+    api.on('GET', '/search/departure-prices', (_init, url) => {
+      const body = {
+        month: url.searchParams.get('month'),
+        days:
+          url.searchParams.get('month') === month
+            ? [
+                {
+                  date: `${month}-10`,
+                  price: 1250,
+                  currency: 'USD',
+                  priceKgs: 109_375,
+                  nights: 7,
+                  supplier: 'kompas',
+                },
+              ]
+            : [],
+        suppliers: [{ supplier: 'kompas', name: 'Kompas', ok: true }],
+      };
+      // The new nights: held until the test lets them go.
+      return url.searchParams.get('nightsFrom') === '12'
+        ? new Promise<MockResponse>((resolve) => {
+            release = resolve;
+          })
+        : { status: 200, body };
+    });
+    const { user } = renderApp('/search');
+    await chooseVietnam(user);
+    const to = screen.getByRole('textbox', { name: 'Вылет по' });
+    await user.click(to);
+    const ten = await screen.findByRole('button', { name: /, есть места, туры от / });
+    expect(ten).toHaveAttribute('data-day', 'priced');
+
+    await user.clear(screen.getByRole('textbox', { name: 'Ночей от' }));
+    await user.type(screen.getByRole('textbox', { name: 'Ночей от' }), '12');
+    await user.clear(screen.getByRole('textbox', { name: 'Ночей до' }));
+    await user.type(screen.getByRole('textbox', { name: 'Ночей до' }), '14');
+    await waitFor(() =>
+      expect(
+        requests(api, 'GET /api/search/departure-prices').some((call) =>
+          call.search.includes('nightsFrom=12'),
+        ),
+      ).toBe(true),
+    );
+    await user.click(to);
+    await waitFor(() => expect(document.querySelector('[data-day="pending"]')).not.toBeNull());
+    const pending = document.querySelector('[data-day="pending"]');
+    expect(pending?.textContent).toContain('10');
+    expect(pending?.querySelector('[data-day-price]')).toBeNull();
+    expect(document.querySelectorAll('[data-day-price]')).toHaveLength(0);
+    release({ status: 200, body: { month, days: [], suppliers: [] } });
+  });
+
+  it('asks the months again, once the conditions change, only as many as the last two opened and the first ones', async () => {
+    const api = signedIn();
+    api.on('GET', '/search/departure-dates', {
+      status: 200,
+      body: { dates: [], days: [], suppliers: [{ supplier: 'kompas', name: 'Kompas', ok: true }] },
+    });
+    const { user } = renderApp('/search');
+    await chooseVietnam(user);
+    const to = screen.getByRole('textbox', { name: 'Вылет по' });
+    await user.click(to);
+    for (let step = 0; step < 4; step += 1) {
+      await user.click(await screen.findByRole('button', { name: 'Следующий месяц' }));
+    }
+    const prices = () => requests(api, 'GET /api/search/departure-prices').length;
+    await waitFor(() => expect(prices()).toBeGreaterThanOrEqual(1 + 4));
+    const settled = prices();
+
+    await user.clear(screen.getByRole('textbox', { name: 'Ночей до' }));
+    await user.type(screen.getByRole('textbox', { name: 'Ночей до' }), '9');
+    await waitFor(() => expect(prices()).toBeGreaterThan(settled));
+    await new Promise((done) => setTimeout(done, 300));
+
+    // The first months and the last OPENED_MONTHS_MAX opened: none of the four months turned past.
+    const again = requests(api, 'GET /api/search/departure-prices')
+      .slice(settled)
+      .map((call) => call.search);
+    expect(again.length).toBeLessThanOrEqual(
+      firstMonths(bishkekDate(0)).length + OPENED_MONTHS_MAX,
+    );
+  });
+
+  it('says while the days with departures load, when the suppliers show none, and when none answered', async () => {
+```
+
+#### Правка `apps/admin/src/pages/search-page.spec.tsx`
+
+Было:
+
+```ts
     let answer: (response: MockResponse) => void = () => undefined;
 ```
 
@@ -2661,7 +2818,6 @@ import type {
   DepartureSeats,
   PanelDepartureDay,
   PanelDeparturePrice,
-  PanelDeparturePricesResponse,
 } from '@amin/contracts';
 import { formatDecimal } from '../format.js';
 
@@ -2729,6 +2885,12 @@ export function firstMonths(today: string): string[] {
   const left = daysInMonth(month) - Number(today.slice(8, 10));
   return left < NEXT_MONTH_WITHIN_DAYS ? [month, nextMonth(month)] : [month];
 }
+
+/**
+ * How many of the months the calendar was opened on stay asked (the last ones): each of them is a
+ * request to every supplier whenever the conditions change, so not every month ever turned to.
+ */
+export const OPENED_MONTHS_MAX = 2;
 
 /**
  * The months whose prices are asked: the first ones, then those the calendar was opened on, none
@@ -2810,14 +2972,16 @@ export function dayKindsOf(
 }
 
 /**
- * The prices of a month as its query has them: answered — shown (those of the conditions before
- * too, while new ones load); nobody of the suppliers answered, or the request failed — not got.
+ * The prices of a month as its query has them: answered — shown (a placeholder, the data of other
+ * conditions, is not: it loads); nobody of the suppliers answered, or the request failed — not got.
  */
 export function monthPricesOf(query: MonthPricesQuery): MonthPrices {
   const { data } = query;
-  if (data === undefined) return { state: query.isError ? 'failed' : 'loading', days: [] };
+  if (data === undefined || query.isPlaceholderData) {
+    return { state: query.isError ? 'failed' : 'loading', days: [] };
+  }
   const silent =
-    !query.isPlaceholderData && data.suppliers.length > 0 && !data.suppliers.some((one) => one.ok);
+    data.suppliers.length > 0 && !data.suppliers.some((one) => one.ok);
   return { state: silent ? 'failed' : 'shown', days: data.days };
 }
 
@@ -3416,7 +3580,6 @@ import type {
 import { useDebouncedValue } from '@mantine/hooks';
 import {
   keepPreviousData,
-  type QueryClient,
   useMutation,
   useQueries,
   useQuery,
@@ -3482,6 +3645,25 @@ const DEPARTURE_PRICES_STALE_MS = 5 * 60_000;
 Было:
 
 ```ts
+    gcTime: DEPARTURE_DATES_STALE_MS,
+    retry: false,
+```
+
+Стало:
+
+```ts
+    gcTime: DEPARTURE_DATES_STALE_MS,
+    retry: false,
+    // Not again by itself (focus, reconnect): each is a heavy request to the suppliers.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+```
+
+#### Правка `apps/admin/src/search/use-search.ts`
+
+Было:
+
+```ts
 /**
  * The hotels of the country by three letters of the name at least: the names alike the list of the
 ```
@@ -3505,34 +3687,10 @@ function askOfKey(key: string): DepartureAsk {
 }
 
 /**
- * The latest prices of a month of the direction kept, of whatever conditions: shown while those of
- * new conditions load.
- */
-function latestPricesOf(
-  client: QueryClient,
-  departure: string | null,
-  country: string | null,
-  month: string,
-): PanelDeparturePricesResponse | undefined {
-  let latest: { at: number; data: PanelDeparturePricesResponse } | undefined;
-  const queries = client
-    .getQueryCache()
-    .findAll({ queryKey: ['search', 'departure-prices', departure, country] });
-  for (const query of queries) {
-    const data = query.state.data as PanelDeparturePricesResponse | undefined;
-    if (query.queryKey[5] !== month || data === undefined) continue;
-    if (latest === undefined || query.state.dataUpdatedAt > latest.at) {
-      latest = { at: query.state.dataUpdatedAt, data };
-    }
-  }
-  return latest?.data;
-}
-
-/**
  * The prices of the days of `months` of the city and the country chosen, for the conditions of the
  * form (stage 10, part 76): a request a month; new conditions are asked once they have stood
- * DEPARTURE_PARTY_WAIT_MS, and the prices of a month for the conditions before stay meanwhile
- * (another city or country: not).
+ * DEPARTURE_PARTY_WAIT_MS; until their prices come the days are not got yet (those of the conditions
+ * before would show the price of other nights or party).
  */
 export function useDeparturePrices(
   departure: string | null,
@@ -3540,7 +3698,6 @@ export function useDeparturePrices(
   ask: DepartureAsk,
   months: readonly string[],
 ) {
-  const client = useQueryClient();
   // A text, not the object: a new object at each render would never settle.
   const [settled] = useDebouncedValue(askKey(ask), DEPARTURE_PARTY_WAIT_MS);
   const asked = askOfKey(settled);
@@ -3550,10 +3707,12 @@ export function useDeparturePrices(
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         getDeparturePrices({ departure: departure!, country: country!, month, ...asked }, signal),
       enabled: departure !== null && country !== null,
-      placeholderData: () => latestPricesOf(client, departure, country, month),
       staleTime: DEPARTURE_PRICES_STALE_MS,
       gcTime: DEPARTURE_PRICES_STALE_MS,
       retry: false,
+      // Not again by itself (focus, reconnect): each is a heavy request to the suppliers.
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
     })),
   });
 }
@@ -3648,6 +3807,7 @@ import {
 ```tsx
 import { DepartureDateInput, DepartureDatesNote } from './departure-dates.js';
 import {
+  OPENED_MONTHS_MAX,
   calendarDaysOf,
   dayKindsOf,
   monthPricesOf,
@@ -3709,7 +3869,10 @@ import {
   const onMonth = (month: string) =>
     setOpened((before) => {
       const asked = before.direction === direction ? before.months : [];
-      return asked.includes(month) ? before : { direction, months: [...asked, month] };
+      // The last ones only: each month asked is a request to every supplier at each new condition.
+      return asked.includes(month)
+        ? before
+        : { direction, months: [...asked, month].slice(-OPENED_MONTHS_MAX) };
     });
   const priceQueries = useDeparturePrices(
     values.departure,
@@ -3941,7 +4104,7 @@ git commit -m "feat(admin): stage 10, part 76 — the days of the calendar by th
 - Ветка `claude/determined-mendel-z48lat`, равна `main` `42c8226` перед началом; план `76-calendar-by-prices.md` применён один раз, коммит на задачу. Миграций нет.
 - Владелец 2026-12-08 (снимки: Китай из Алматы, все дни с 8.12 зелёные, поиск 8–10.12 пуст): «Почему здесь все отмечается что есть. А по результатам нету. Как лучше проверять и от чего отталкиваться? Как сделано в tourvisor??»; «Хорошо делай все». Tourvisor (форма tourvisor.ru, Москва → Турция): под каждым числом — минимальная цена тура, дни без цены серые, `getdates.php` по месяцу, без ночей и состава.
 - Сервер: `DeparturePrices.of(город, страна, месяц, { adults, childrenAges, nights })` (`search/departure-prices.ts`) — `searchOffers(…, byDate)` каждого поставщика направления, куски по 31 день (`monthChunks` → один запрос на месяц), 101 — половинами (`halvesOf`), самый дешёвый тур дня по сомам (`cheapestOfDays`, `mergeDayOffers`, `keepsOffer`, `compareOffers`); кэш «поставщик:город:страна:состав:ночи:кусок» на `search.cacheMinutes`, предел `DEPARTURE_PRICES_CONCURRENCY` = 2, 30 с на запрос; журнал `the prices of the days of departure asked`. Маршрут `GET /api/search/departure-prices`; контракт `PanelDeparturePricesQuerySchema`/`…ResponseSchema`.
-- Админка: `departure-days.ts` — виды дней (`priced`, `few`, `empty`, `none`, `pending`), короткая цена `shortPrice`, месяцы `firstMonths`/`monthsToAsk`; `DepartureDateInput` — ячейка 44 px с ценой под числом, `title`/`aria-label` «есть места, туры от 1 250 USD, Kompas», месяц календаря сообщается форме (`onMonth`); `useDeparturePrices` — запрос на месяц, условия через 400 мс, цены прежних условий остаются; легенда — по видам, «· цены загружаются…», «· цены не получены», «· не ответил: …».
+- Админка: `departure-days.ts` — виды дней (`priced`, `few`, `empty`, `none`, `pending`), короткая цена `shortPrice`, месяцы `firstMonths`/`monthsToAsk`; `DepartureDateInput` — ячейка 46 px, цена 8 px с ценой под числом, `title`/`aria-label` «есть места, туры от 1 250 USD, Kompas», месяц календаря сообщается форме (`onMonth`); `useDeparturePrices` — запрос на месяц, условия через 400 мс, пока грузятся цены новых условий — дни с пунктиром; легенда — по видам, «· цены загружаются…», «· цены не получены», «· не ответил: …».
 - Расхождения календаря и поиска (фильтры формы, галочки поставщиков, непродаваемая самая дешёвая строка дня, доплаты) — в плане и в «Переносах».
 - Проверено: см. «Выводы применения» плана; снимки — `76-shots/`.
 
@@ -3960,12 +4123,13 @@ git commit -m "feat(admin): stage 10, part 76 — the days of the calendar by th
 
 ```
 | Часть 75 | Старая вкладка браузера (админка до части 75) получает ответ с `dates` и красит зелёным все дни с вылетами, как в части 74, пока её не перезагрузят | Не мешает |
-| Часть 76 | После выкладки, живые Kompas и Crystal Bay, «Поиск туров», Алматы → Китай, декабрь 2026, 2 взрослых, 7–10 ночей: календарь и поиск согласны — дни 8–10.12 не подсвечены, если поиск на них пуст, и наоборот; подсвеченный день даёт результат поиска с ценой не ниже цены под числом. По журналу (`the prices of the days of departure asked`): сколько запросов уходит поставщику на месяц (ожидается 1, при ошибке 101 — 3), время ответа на месяц (мс) у каждого поставщика; не отказывает ли Kompas/Crystal Bay в 31 дне с ночами 7–10 (101) и доходят ли цены до последних дней месяца (часть 31: окно отелей отдавало только первые дни) | Координатор после выкладки |
+| Часть 76 | После выкладки, живые Kompas и Crystal Bay, «Поиск туров», Алматы → Китай, декабрь 2026, 2 взрослых, 7–10 ночей: календарь и поиск согласны — дни 8–10.12 не подсвечены, если поиск на них пуст, и наоборот; подсвеченный день даёт результат поиска с ценой не ниже цены под числом. По журналу (`the prices of the days of departure asked`): сколько запросов уходит поставщику на месяц (ожидается 1, при ошибке 101 — 3), время ответа на месяц (мс) у каждого поставщика; не отказывает ли Kompas/Crystal Bay в 31 дне с ночами 7–10 (101) и доходят ли цены до последних дней месяца (часть 31: окно отелей отдавало только первые дни); если `ms` в `the prices of the days of departure asked` больше 7000 — запрос повторялся рядом (`hedged`, общий `SamoTransport`, `search.supplierHedgeSeconds`); тогда передавать в `searchOffers` запрет повтора (новое поле `SupplierCallOptions`; у `SearchTour_CHECKIN` повтор снят через `minTimeoutMs`) | Координатор после выкладки |
 | Часть 76 | Фильтры формы не входят в запрос календаря: курорты, отели, питание и «BB и лучше», звёзды, бюджет — календарь может подсветить день, где поиск с этими фильтрами пуст. Курорты, питание, звёзды — параметры каталога (`TOWNS`, `MEALS`, `STARS`), бюджет — проверка самой дешёвой цены дня | Следующая часть календаря, если владелец попросит |
 | Часть 76 | Галочки поставщиков («Ещё параметры») календарь не учитывает (решение владельца части 75 «1. оставить»): цена дня может быть от снятого поставщика — он назван в подсказке дня | Не мешает / на решение владельца |
 | Часть 76 | `byDate` отдаёт одну строку на дату: если самая дешёвая строка дня не продаётся (места в отеле «нет», рейс без мест при `FREIGHT=1`), день без цены, хотя поиск может найти тур дороже — серый день при непустом поиске | Проверить на живых данных; если встречается — второй запрос с группировкой 160 на такие дни |
 | Часть 76 | Цена под числом — без обязательных доплат (поиск показывает их по варианту); переключателей «Только чартер» и «Прямой рейс», как у Tourvisor, нет | Если попросит владелец |
 | Часть 76 | Курс сомов в кэше цен календаря — на момент запроса (до `search.cacheMinutes`) | Не мешает |
+| Часть 76 | Кэш цен календаря — 5 минут (`search.cacheMinutes`), у дат вылета — 60; отдельная настройка срока (15–30 минут) уменьшила бы запросы поставщикам при повторных открытиях страницы | На решение владельца |
 ```
 
 - [ ] **Step 2: Проверки**
@@ -4006,7 +4170,7 @@ git commit -m "docs: stage 10, part 76 — the calendar of the dates by the pric
 - Номер части: перед началом и в конце (`git ls-tree origin/main …/2026-11-17-stage-10`, `origin/main` `42c8226`) последний — 75; 76 свободен.
 - Задача 1 применена один раз: `STEP=1` — `search-panel.spec.ts`: `Tests  11 failed | 14 passed (25)` (`Cannot read properties of undefined (reading 'parse')` — схем `PanelDeparturePrices…` нет); `departure-prices.spec.ts`: `Error: Cannot find module './departure-prices.js'`, `Test Files  1 failed (1)`. `STEP=3` → `search-panel.spec.ts` 25 из 25; `departure-prices.spec.ts`, `departure-dates.spec.ts`, `empty-look.spec.ts` — `Test Files  3 passed (3)`, `Tests  33 passed (33)`; `departure-prices.int-spec.ts` на временном PostgreSQL 16 — `Tests  8 passed (8)`; типы `contracts` и `api` — без ошибок. Исправлено при применении (в коде и в блоках плана): eslint `no-unsafe-assignment` на `{ signal: expect.any(AbortSignal) }` — `as AbortSignal`; prettier перенёс подпись `#offers` и строки двух тестов. «План = дерево»: 8 файлов, 0 расхождений. Коммит `974ed36`.
 - Задача 2 применена один раз: тест согласованности прошёл сразу — `Tests  1 passed (1)` (20 поисков и календарь, 6,4 с). Чтобы убедиться, что тест ловит расхождение, во временной правке календарь спрашивал ночи 1–30 вместо формы: тест упал (`the days of the calendar: expected [ '…-02', '…-04', …(4) ] to deeply equal [ '…-02', '…-09', …(3) ]` — подсвечен день 4-го с туром на 12 ночей); правка откачена. Коммит `b0af388`.
-- Задача 3 применена один раз: `STEP=1` — `Test Files  4 failed (4)`, `Tests  5 failed | 19 passed (24)` (модуля `departure-days.js` нет; `departureNoteOf` отвечает `seats`, а не `kinds`; `departureAskOf is not a function`). `STEP=3` → исправлено при применении: `tsc` — `departure-dates.spec.ts(64,7): error TS2531: Object is possibly 'null'` (`?.kind`); тест страницы искал цену `getByText` — Testing Library сводит неразрывный пробел `1 250 $` к обычному, теперь `querySelector('[data-day-price]').textContent`; prettier — переносы в пяти файлах. Затем `apps/admin/src/search` и `search-page.spec.tsx`: `Test Files  8 passed (8)`, `Tests  112 passed (112)`; `typecheck` — без ошибок. По снимкам (задача 4) ячейка 44 px обрезала «103 тыс. с» — стала 46 px, цена 8 px с межбуквенным −0,2 px (правка вошла в коммит задачи 3, `--amend`; решение 9 плана обновлено). «План = дерево» по всей ветке (рабочая копия от `42c8226`, задачи 1–4): 24 файла, 0 расхождений. Коммит `468a440`.
+- Задача 3 применена один раз: `STEP=1` — `Test Files  4 failed (4)`, `Tests  5 failed | 19 passed (24)` (модуля `departure-days.js` нет; `departureNoteOf` отвечает `seats`, а не `kinds`; `departureAskOf is not a function`). `STEP=3` → исправлено при применении: `tsc` — `departure-dates.spec.ts(64,7): error TS2531: Object is possibly 'null'` (`?.kind`); тест страницы искал цену `getByText` — Testing Library сводит неразрывный пробел `1 250 $` к обычному, теперь `querySelector('[data-day-price]').textContent`; prettier — переносы в пяти файлах. Затем `apps/admin/src/search` и `search-page.spec.tsx`: `Test Files  8 passed (8)`, `Tests  112 passed (112)`; `typecheck` — без ошибок. По снимкам (задача 4) ячейка 46 px, цена 8 px обрезала «103 тыс. с» — стала 46 px, цена 8 px с межбуквенным −0,2 px (правка вошла в коммит задачи 3, `--amend`; решение 9 плана обновлено). «План = дерево» по всей ветке (рабочая копия от `42c8226`, задачи 1–4): 24 файла, 0 расхождений. Коммит `468a440`.
 - Задача 4: документы (`STEP=1`, README — строка 76 в «Частях», «Часть 76» в «Итогах», шесть строк «Переносов»), затем проверки на всей ветке:
   - `pnpm test:unit` — `Test Files  444 passed (444)`, `Tests  4592 passed | 1 skipped (4593)`;
   - `pnpm typecheck` — без ошибок; `pnpm lint` — без замечаний; `pnpm format:check` — «All matched files use Prettier code style!»;
@@ -4017,3 +4181,15 @@ git commit -m "docs: stage 10, part 76 — the calendar of the dates by the pric
 - **Запросов к поставщику**: один на месяц на поставщика (месяц ≤ 31 день = `BY_DATE_MAX_DAYS`), при ошибке 101 — ещё два (половины). При выборе города и страны — текущий месяц (и следующий, когда до конца текущего меньше 10 дней — в 31-дневном месяце с 22-го): 1–2 запроса на поставщика, у Kompas и Crystal Bay вместе 2–4; каждый новый открытый месяц — ещё по одному; смена ночей или возрастов — заново по одному на каждый открытый месяц (через 400 мс тишины), повтор тех же условий в течение `search.cacheMinutes` — без запроса.
 - Полный `pnpm check` не запускался: интеграционные тесты в этой среде целиком падают на PostgreSQL 16 (часть 65); полный прогон — CI. Живых запросов к поставщикам нет; `playwright install` не запускался.
 - `apply-step.mjs` в среде нет — применение `apply-plan.mjs` (тот же смысл, что в частях 65, 73–75; вне репозитория).
+
+## Исправление итоговой проверки
+
+Замены внесены в код ветки и в текст плана (блоки use-search, departure-days, search-form, тесты). План заново не применялся.
+
+- **Возврат во вкладку** (`refetchOnWindowFocus: false`, `refetchOnReconnect: false` у `useDeparturePrices` и `useDepartureDates`): тест страницы «does not ask the days of the calendar again by itself…» (время сдвинуто на 31 минуту, `focusManager` выключен и включён) — падает: `expected [ { …(4) }, { …(4) } ] to have a length of 1 but got 2`; после кода проходит.
+- **Ответ прежних условий не красит дни** (`monthPricesOf`: `data === undefined || isPlaceholderData` → `loading`; `placeholderData`/`latestPricesOf` убраны из `useDeparturePrices`): `departure-days.spec.ts` — падает: `expected { state: 'shown', days: [ { …(6) } ] } to deeply equal { state: 'loading', days: [] }`; страница, смена «Ночей от» на 12 с задержанным ответом — падает: `expected null not to be null` (нет дня `data-day="pending"`); после кода оба проходят. Защита `isPlaceholderData` в `monthPricesOf` оставлена (случай теперь недостижим из хука).
+- **Месяцы** (`OPENED_MONTHS_MAX = 2`, `slice(-OPENED_MONTHS_MAX)`): тест — календарь пролистан на 4 месяца, затем смена ночей; новых запросов не больше `firstMonths + OPENED_MONTHS_MAX` (первые месяцы всегда есть через `monthsToAsk`, показанный месяц — последний добавленный; вернувшись к выпавшему месяцу, менеджер добавляет его снова). Падает: `expected 5 to be less than or equal to 3`; проходит.
+- **Ошибка 102** (`error.samoCode !== 102`): `departure-prices.spec.ts` — падает: `expected "vi.fn()" to be called 1 times, but got 3 times`; проходит (один вызов, `ok: false`).
+- **Документы**: «ячейка 46 px, цена 8 px»; «пока грузятся цены новых условий — дни с пунктиром».
+- **Повтор рядом (hedge)**: в `SupplierCallOptions` нет поля, отключающего повтор (у `SearchTour_CHECKIN` он снят внутренним `minTimeoutMs` адаптера); новое поле в транспорте не добавлялось — запись в «Переносах» (строка части 76) и вопрос владельцу о сроке кэша.
+

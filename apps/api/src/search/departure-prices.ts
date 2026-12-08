@@ -293,7 +293,8 @@ export class DeparturePrices {
       return await this.#request(plan, ask, range);
     } catch (error) {
       const halves =
-        error instanceof SupplierError && error.code === 'narrow_range'
+        // 101/105: the dates are too many — halves help; 102: the nights are, and halves do not.
+        error instanceof SupplierError && error.code === 'narrow_range' && error.samoCode !== 102
           ? halvesOf(range)
           : undefined;
       if (halves === undefined) throw error;

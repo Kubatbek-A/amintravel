@@ -72,6 +72,12 @@ export function firstMonths(today: string): string[] {
 }
 
 /**
+ * How many of the months the calendar was opened on stay asked (the last ones): each of them is a
+ * request to every supplier whenever the conditions change, so not every month ever turned to.
+ */
+export const OPENED_MONTHS_MAX = 2;
+
+/**
  * The months whose prices are asked: the first ones, then those the calendar was opened on, none
  * before this month — each once, in order.
  */
@@ -151,14 +157,14 @@ export function dayKindsOf(
 }
 
 /**
- * The prices of a month as its query has them: answered — shown (those of the conditions before
- * too, while new ones load); nobody of the suppliers answered, or the request failed — not got.
+ * The prices of a month as its query has them: answered — shown (a placeholder, the data of other conditions, is not: it loads); nobody of the suppliers answered, or the request failed — not got.
  */
 export function monthPricesOf(query: MonthPricesQuery): MonthPrices {
   const { data } = query;
-  if (data === undefined) return { state: query.isError ? 'failed' : 'loading', days: [] };
-  const silent =
-    !query.isPlaceholderData && data.suppliers.length > 0 && !data.suppliers.some((one) => one.ok);
+  if (data === undefined || query.isPlaceholderData) {
+    return { state: query.isError ? 'failed' : 'loading', days: [] };
+  }
+  const silent = data.suppliers.length > 0 && !data.suppliers.some((one) => one.ok);
   return { state: silent ? 'failed' : 'shown', days: data.days };
 }
 

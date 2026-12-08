@@ -37,6 +37,7 @@ import { errorMessage } from '../api/error-message.js';
 import { SEARCH_LOOK } from '../theme.js';
 import { DepartureDateInput, DepartureDatesNote } from './departure-dates.js';
 import {
+  OPENED_MONTHS_MAX,
   calendarDaysOf,
   dayKindsOf,
   monthPricesOf,
@@ -167,7 +168,10 @@ export function SearchForm({
   const onMonth = (month: string) =>
     setOpened((before) => {
       const asked = before.direction === direction ? before.months : [];
-      return asked.includes(month) ? before : { direction, months: [...asked, month] };
+      // The last ones only: each month asked is a request to every supplier at each new condition.
+      return asked.includes(month)
+        ? before
+        : { direction, months: [...asked, month].slice(-OPENED_MONTHS_MAX) };
     });
   const priceQueries = useDeparturePrices(
     values.departure,
