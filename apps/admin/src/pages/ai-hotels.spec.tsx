@@ -280,7 +280,7 @@ describe('the agency hotels of the «AI» section', () => {
     expect(screen.queryByRole('button', { name: 'Показать ещё' })).not.toBeInTheDocument();
   });
 
-  it('is read by a manager, who changes nothing; the rest of «AI» stays closed (stage 10, parts 61 and 65)', async () => {
+  it('is read by a manager, who changes nothing; the rest of «AI» stays closed (stage 10, parts 61 and 66)', async () => {
     const api = signedIn(STAFF);
     api.on('GET', '/priority-hotels', {
       status: 200,
