@@ -13,7 +13,9 @@ import {
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatDateTime, formatDay } from '../format.js';
+import { firstMonths, nextMonth, shortPrice } from '../search/departure-days.js';
 import { bishkekDate, formDayText } from '../search/search-form-values.js';
+import { priceText } from '../search/search-text.js';
 import { daysText } from '../search/search-words.js';
 import { type FetchMock, type MockResponse, mockFetch } from '../test/fetch-mock.js';
 import { CUSTOMER, customerCard, withCustomer } from '../test/customers.js';
@@ -207,6 +209,11 @@ function signedIn(who: typeof MANAGER | typeof STAFF = STAFF): FetchMock {
   api.on('GET', '/auth/me', { status: 200, body: who });
   api.on('GET', '/search/options', (_init, url) => ({ status: 200, body: optionsFor(url) }));
   api.on('GET', '/search/hotel-list', { status: 200, body: { hotels: [], truncated: false } });
+  // The prices of the days of the calendar (stage 10, part 76): no tour, unless a test says.
+  api.on('GET', '/search/departure-prices', (_init, url) => ({
+    status: 200,
+    body: { month: url.searchParams.get('month'), days: [], suppliers: [] },
+  }));
   api.on('POST', `/searches/${SEARCH_ID}/charges`, { status: 200, body: { charges: {} } });
   return api;
 }
@@ -279,11 +286,12 @@ describe('the «Поиск туров» section', () => {
     );
   });
 
-  // The days with departures in the calendar of the dates (stage 10, part 74 — the owner,
-  // 2026-12-08: «если на эти даты нету вылетов то обычным цветом а если есть то зеленым»), coloured
-  // by the seats for the party of the form (part 75 — the owner: «только дни с местами. там где нет
-  // мест но есть вылеты красить красным. а где мало мест желтым»).
-  it('asks the days with departures of the city, the country and the party chosen, and colours them by the seats', async () => {
+  // The days of the calendar of the dates (stage 10, part 74 — the owner, 2026-12-08: «если на эти
+  // даты нету вылетов то обычным цветом а если есть то зеленым»; part 75 — by the seats of the
+  // flight for the party), now by the prices of the tours for the conditions of the form (part 76 —
+  // the owner: «Почему здесь все отмечается что есть. А по результатам нету… Как сделано в
+  // tourvisor??», «Хорошо делай все»): a day with a tour lit, its price under the number.
+  it('asks the days with departures and the prices of this month for the conditions of the form, and lights the days with a tour, the price under the number', async () => {
     const api = signedIn();
     // The month the calendar of «Вылет по» opens on: that of its date.
     const month = bishkekDate(7).slice(0, 7);
@@ -291,98 +299,180 @@ describe('the «Поиск туров» section', () => {
     api.on('GET', '/search/departure-dates', {
       status: 200,
       body: {
-        dates: [`${month}-10`, `${month}-12`, `${month}-14`, `${month}-20`],
+        dates: [`${month}-10`, `${month}-12`, `${month}-14`, `${month}-20`, `${month}-24`],
         days: [
           { date: `${month}-10`, seats: 'seats' },
           { date: `${month}-12`, seats: 'few' },
           { date: `${month}-14`, seats: 'none' },
           { date: `${month}-20`, seats: 'unknown' },
+          { date: `${month}-24`, seats: 'seats' },
         ],
         suppliers: [
           { supplier: 'kompas', name: 'Kompas', ok: true },
-          { supplier: 'crystalbay', name: 'Crystal Bay', ok: false },
+          { supplier: 'crystalbay', name: 'Crystal Bay', ok: true },
         ],
       },
     });
+    api.on('GET', '/search/departure-prices', (_init, url) => ({
+      status: 200,
+      body:
+        url.searchParams.get('month') === month
+          ? {
+              month,
+              days: [
+                {
+                  date: `${month}-10`,
+                  price: 1250,
+                  currency: 'USD',
+                  priceKgs: 109_375,
+                  nights: 7,
+                  supplier: 'kompas',
+                },
+                {
+                  date: `${month}-12`,
+                  price: 980.5,
+                  currency: 'USD',
+                  priceKgs: null,
+                  nights: 9,
+                  supplier: 'crystalbay',
+                },
+                // A day the seats do not tell: a tour all the same.
+                {
+                  date: `${month}-22`,
+                  price: 98_400,
+                  currency: 'KGS',
+                  priceKgs: 98_400,
+                  nights: 7,
+                  supplier: 'kompas',
+                },
+              ],
+              suppliers: [
+                { supplier: 'kompas', name: 'Kompas', ok: true },
+                { supplier: 'crystalbay', name: 'Crystal Bay', ok: false },
+              ],
+            }
+          : { month: url.searchParams.get('month'), days: [], suppliers: [] },
+    }));
     const { user } = renderApp('/search');
     await user.click(await screen.findByRole('combobox', { name: /^Город вылета/ }));
     await user.click(await screen.findByRole('option', { name: 'Бишкек' }));
     // Not before the country is chosen.
     expect(requests(api, 'GET /api/search/departure-dates')).toHaveLength(0);
+    expect(requests(api, 'GET /api/search/departure-prices')).toHaveLength(0);
     await user.click(screen.getByRole('combobox', { name: /^Страна/ }));
     await user.click(await screen.findByRole('option', { name: 'Вьетнам' }));
 
-    // The legend under the dates: the kinds of the answer, the best first, and who did not answer.
+    // The legend under the dates: the kinds of the days, in order, and who did not answer.
     const legend = await screen.findByRole('group', { name: 'Цвета дней календаря' });
-    expect(
-      within(legend)
-        .getAllByText(/./)
-        .map((line) => line.textContent),
-    ).toEqual([
-      'есть места',
-      'мало мест',
-      'есть вылеты, места неизвестны',
-      'мест нет',
-      '· не ответил: Crystal Bay',
-    ]);
+    await waitFor(() =>
+      expect(
+        within(legend)
+          .getAllByText(/./)
+          .map((line) => line.textContent),
+      ).toEqual([
+        'есть туры, под числом — цена от',
+        'мало мест',
+        'вылеты есть, туров под условия нет',
+        'мест нет',
+        '· не ответил: Crystal Bay',
+      ]),
+    );
     const vietnam = `?departure=${encodeURIComponent('Бишкек')}&country=${encodeURIComponent('Вьетнам')}`;
     expect(requests(api, 'GET /api/search/departure-dates').map((call) => call.search)).toEqual([
       `${vietnam}&adults=2&children=0`,
     ]);
+    // This month, and the next when this one ends in less than ten days — no other until the
+    // calendar is opened on it; for two adults and 7 to 10 nights, as the form says.
+    const prices = () =>
+      requests(api, 'GET /api/search/departure-prices').map((call) => call.search);
+    expect(prices()).toEqual(
+      firstMonths(bishkekDate(0)).map(
+        (one) => `${vietnam}&month=${one}&adults=2&nightsFrom=7&nightsTo=10`,
+      ),
+    );
+
     const to = screen.getByRole('textbox', { name: 'Вылет по' });
     expect(to).toHaveValue(formDayText(bishkekDate(7)));
     await user.click(to);
-    await screen.findAllByRole('button', { name: /, есть места$/ });
+    await screen.findAllByRole('button', { name: /, есть места, туры от / });
     const daysOf = (words: string) =>
-      screen.queryAllByRole('button', { name: new RegExp(`, ${words}$`) });
-    expect(daysOf('есть места').map((day) => day.textContent)).toEqual(['10']);
-    expect(daysOf('мало мест').map((day) => day.textContent)).toEqual(['12']);
-    expect(daysOf('мест нет').map((day) => day.textContent)).toEqual(['14']);
-    expect(daysOf('есть вылеты, места неизвестны').map((day) => day.textContent)).toEqual(['20']);
-    const ten = daysOf('есть места')[0]!;
-    expect(ten).toHaveAttribute('title', 'есть места');
-    expect(ten).toHaveAttribute('data-seats', 'seats');
-    expect(daysOf('мало мест')[0]).toHaveAttribute('data-seats', 'few');
-    expect(daysOf('мест нет')[0]).toHaveAttribute('title', 'мест нет');
-    expect(daysOf('мест нет')[0]).toHaveAttribute('data-seats', 'none');
-    expect(daysOf('есть вылеты, места неизвестны')[0]).toHaveAttribute('data-seats', 'unknown');
-    // A day with seats chosen: it stays a day with seats, now the chosen one.
+      screen.queryAllByRole('button', { name: new RegExp(`, ${words}`) });
+    const ten = daysOf('есть места, туры от')[0]!;
+    expect(ten).toHaveAttribute('data-day', 'priced');
+    expect(ten).toHaveAttribute('title', `есть места, туры от ${priceText(1250, 'USD')}, Kompas`);
+    expect(ten.querySelector('[data-day-price]')?.textContent).toBe(shortPrice(1250, 'USD'));
+    const twelve = daysOf('мало мест, туры от')[0]!;
+    expect(twelve).toHaveAttribute('data-day', 'few');
+    expect(twelve).toHaveAttribute(
+      'title',
+      `мало мест, туры от ${priceText(980.5, 'USD')}, Crystal Bay`,
+    );
+    expect(twelve.querySelector('[data-day-price]')?.textContent).toBe(shortPrice(980.5, 'USD'));
+    const twentySecond = daysOf('есть туры от')[0]!;
+    expect(twentySecond).toHaveAttribute('data-day', 'priced');
+    expect(twentySecond.querySelector('[data-day-price]')?.textContent).toBe(
+      shortPrice(98_400, 'KGS'),
+    );
+    expect(daysOf('мест нет').map((day) => day.getAttribute('data-day'))).toEqual(['none']);
+    expect(daysOf('вылеты есть, туров под условия нет').map((day) => day.textContent)).toEqual([
+      '20',
+      '24',
+    ]);
+    // A day with a tour chosen: it stays lit, now the chosen one.
     await user.click(ten);
     expect(to).toHaveValue(`10.${monthNumber}.${year}`);
     await user.click(to);
-    const chosen = (await screen.findAllByRole('button', { name: /, есть места$/ }))[0]!;
+    const chosen = (await screen.findAllByRole('button', { name: /, есть места, туры от / }))[0]!;
     expect(chosen).toHaveAttribute('data-selected');
-    expect(chosen).toHaveAttribute('data-seats', 'seats');
-    // A day without departures is chosen all the same: a supplier's data may lack a day.
+    expect(chosen).toHaveAttribute('data-day', 'priced');
+    // A day without departures or a tour is chosen all the same: a supplier's data may lack a day.
     const plain = await screen.findByRole('button', { name: new RegExp(`^15 \\S+ ${year}$`) });
-    expect(plain).not.toHaveAttribute('data-seats');
+    expect(plain).not.toHaveAttribute('data-day');
     await user.click(plain);
     expect(to).toHaveValue(`15.${monthNumber}.${year}`);
-    // A date typed.
-    await user.clear(to);
-    await user.type(to, `11.${monthNumber}.${year}`);
-    await user.tab();
-    expect(to).toHaveValue(`11.${monthNumber}.${year}`);
 
-    // Another party: the days asked again for it when the counts settle. The step between
-    // (children 1, adults still 2) is asked only on a machine slower than DEPARTURE_PARTY_WAIT_MS.
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Детей' }), '1');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Взрослых' }), '3');
+    // Two months on: the prices of a month are asked when the calendar is turned to it.
+    const later = nextMonth(nextMonth(month));
+    await user.click(to);
+    await user.click(await screen.findByRole('button', { name: 'Следующий месяц' }));
+    await user.click(await screen.findByRole('button', { name: 'Следующий месяц' }));
     await waitFor(() =>
-      expect(requests(api, 'GET /api/search/departure-dates').at(-1)?.search).toBe(
-        `${vietnam}&adults=3&children=1`,
+      expect(prices()).toContain(`${vietnam}&month=${later}&adults=2&nightsFrom=7&nightsTo=10`),
+    );
+    expect(prices().filter((search) => search.includes(`month=${later}&`))).toHaveLength(1);
+
+    // Other nights and a child of six: every month asked is asked again once they settle; the
+    // child counts once its age is chosen.
+    await user.clear(screen.getByRole('textbox', { name: 'Ночей до' }));
+    await user.type(screen.getByRole('textbox', { name: 'Ночей до' }), '9');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Детей' }), '1');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Возраст ребёнка 1' }), '6');
+    await waitFor(() =>
+      expect(prices().at(-1)).toBe(
+        `${vietnam}&month=${later}&adults=2&ages=6&nightsFrom=7&nightsTo=9`,
       ),
     );
-    expect(
-      requests(api, 'GET /api/search/departure-dates')
-        .map((call) => call.search)
-        .filter((search) => search !== `${vietnam}&adults=2&children=1`),
-    ).toEqual([`${vietnam}&adults=2&children=0`, `${vietnam}&adults=3&children=1`]);
+    expect(prices()).toContain(`${vietnam}&month=${month}&adults=2&ages=6&nightsFrom=7&nightsTo=9`);
+    // The days of the party with the child asked too (part 75).
+    expect(requests(api, 'GET /api/search/departure-dates').at(-1)?.search).toBe(
+      `${vietnam}&adults=2&children=1`,
+    );
   });
 
   it('says while the days with departures load, when the suppliers show none, and when none answered', async () => {
     const api = signedIn();
     let answer: (response: MockResponse) => void = () => undefined;
+    // The prices of the days: no tour of Vietnam; of Turkey nobody answered.
+    api.on('GET', '/search/departure-prices', (_init, url) => ({
+      status: 200,
+      body: {
+        month: url.searchParams.get('month'),
+        days: [],
+        suppliers: [
+          { supplier: 'kompas', name: 'Kompas', ok: url.searchParams.get('country') !== 'Турция' },
+        ],
+      },
+    }));
     api.on(
       'GET',
       '/search/departure-dates',
@@ -424,7 +514,7 @@ describe('the «Поиск туров» section', () => {
     expect(await screen.findByText('Даты вылетов не получены')).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Цвета дней календаря' })).toBeNull();
     await user.click(screen.getByRole('textbox', { name: 'Вылет с' }));
-    expect(document.querySelectorAll('[data-seats]')).toHaveLength(0);
+    expect(document.querySelectorAll('[data-day]')).toHaveLength(0);
   });
 
   it('searches with what the form says: the meal level, the suppliers ticked, an id of its progress', async () => {

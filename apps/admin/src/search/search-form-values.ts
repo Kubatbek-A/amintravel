@@ -1,9 +1,12 @@
 import {
   type BudgetCurrency,
   DEPARTURE_DATES_ADULTS,
+  DEPARTURE_PRICES_NIGHTS,
   type MealClass,
   SEARCH_MAX_ADULTS,
+  SEARCH_MAX_CHILD_AGE,
   SEARCH_MAX_CHILDREN,
+  SEARCH_MAX_NIGHTS,
   type SearchPanelHotelAsk,
   type SearchPanelRequestInput,
   type SearchQuery,
@@ -112,6 +115,39 @@ export function departurePartyOf(values: Pick<SearchFormValues, 'adults' | 'chil
   return {
     adults: adults >= 1 && adults <= SEARCH_MAX_ADULTS ? adults : DEPARTURE_DATES_ADULTS,
     children: Math.min(values.childrenAges.length, SEARCH_MAX_CHILDREN),
+  };
+}
+
+/** What the prices of the days of the calendar are asked for (stage 10, part 76). */
+export interface DepartureAsk {
+  adults: number;
+  ages: number[];
+  nightsFrom: number;
+  nightsTo: number;
+}
+
+/**
+ * The conditions the calendar of the dates asks the prices of the days for (stage 10, part 76): the
+ * adults as for the seats (departurePartyOf), the ages chosen — a child without one counts once it
+ * is chosen, the calendar is not asked again at each step — and the nights of the form, or 7 to 10
+ * while the fields hold none the search takes.
+ */
+export function departureAskOf(
+  values: Pick<SearchFormValues, 'adults' | 'childrenAges' | 'nightsFrom' | 'nightsTo'>,
+): DepartureAsk {
+  const ages = values.childrenAges
+    .map(integerOf)
+    .filter((age) => age >= 0 && age <= SEARCH_MAX_CHILD_AGE)
+    .slice(0, SEARCH_MAX_CHILDREN);
+  const from = integerOf(values.nightsFrom);
+  const to = integerOf(values.nightsTo);
+  const fits = (nights: number) => nights >= 1 && nights <= SEARCH_MAX_NIGHTS;
+  const nights = fits(from) && fits(to) && from <= to ? { from, to } : DEPARTURE_PRICES_NIGHTS;
+  return {
+    adults: departurePartyOf(values).adults,
+    ages,
+    nightsFrom: nights.from,
+    nightsTo: nights.to,
   };
 }
 

@@ -927,16 +927,25 @@ export const ru = {
       needCountry: 'Для поиска нужна страна',
       checkInFrom: 'Вылет с',
       checkInTo: 'Вылет по',
-      // The calendar of the dates with the days of departure coloured by the seats (stage 10,
-      // parts 74 and 75).
+      // The calendar of the dates: the days by the prices of the tours and the seats of their
+      // flights (stage 10, parts 74–76).
       datePlaceholder: 'дд.мм.гггг',
       departureDay: '{{day}}, {{seats}}',
-      departureSeats: {
-        seats: 'есть места',
+      departureKind: {
+        priced: 'есть туры, под числом — цена от',
         few: 'мало мест',
-        unknown: 'есть вылеты, места неизвестны',
+        empty: 'вылеты есть, туров под условия нет',
         none: 'мест нет',
+        pending: 'вылеты есть, цена ещё не известна',
       },
+      departureDaySeats: 'есть места, туры от {{price}}',
+      departureDayTours: 'есть туры от {{price}}',
+      departureDayFew: 'мало мест, туры от {{price}}',
+      departurePrice: '{{price}}, {{supplier}}',
+      departurePricesLoading: '· цены загружаются…',
+      departurePricesFailed: '· цены не получены',
+      nextMonth: 'Следующий месяц',
+      previousMonth: 'Предыдущий месяц',
       departureLegend: 'Цвета дней календаря',
       departureDatesLoading: 'Даты вылетов загружаются…',
       departureDatesNone: 'Вылетов на ближайшие даты поставщики не показывают',

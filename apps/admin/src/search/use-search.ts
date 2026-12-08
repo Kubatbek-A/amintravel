@@ -1,10 +1,23 @@
-import type { OfferHotelLinks, OfferHotelResponse, SearchPanelRequestInput } from '@amin/contracts';
+import type {
+  OfferHotelLinks,
+  OfferHotelResponse,
+  PanelDeparturePricesResponse,
+  SearchPanelRequestInput,
+} from '@amin/contracts';
 import { useDebouncedValue } from '@mantine/hooks';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  type QueryClient,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import {
   getBudgetCurrencies,
   getClientText,
   getDepartureDates,
+  getDeparturePrices,
   getOfferContents,
   getOfferDetails,
   getOfferHotel,
@@ -21,6 +34,7 @@ import {
   setBookingLink,
 } from '../api/search.js';
 import { useOfferRef, useOfferSource } from './offer-source.js';
+import type { DepartureAsk } from './search-form-values.js';
 
 /** The server keeps the lists a minute; the panel does not ask again sooner. */
 const OPTIONS_STALE_MS = 60_000;
@@ -30,6 +44,11 @@ const HOTEL_LIST_STALE_MS = 10 * 60_000;
 const DEPARTURE_DATES_STALE_MS = 30 * 60_000;
 /** A new party asks the days of departure once its counts have stood this long (stage 10, part 75). */
 const DEPARTURE_PARTY_WAIT_MS = 400;
+/**
+ * The prices of the days are kept five minutes within the page, as the server keeps them (stage
+ * 10, part 76: `search.cacheMinutes`).
+ */
+const DEPARTURE_PRICES_STALE_MS = 5 * 60_000;
 
 /** The lists of the form for the city and the country chosen so far (null: not chosen). */
 export function useSearchOptions(departure: string | null, country: string | null) {
@@ -150,6 +169,75 @@ export function useDepartureDates(
     staleTime: DEPARTURE_DATES_STALE_MS,
     gcTime: DEPARTURE_DATES_STALE_MS,
     retry: false,
+  });
+}
+
+/** The conditions of the prices as one text: the key of their requests, settled before sent. */
+const askKey = (ask: DepartureAsk): string =>
+  [ask.adults, ask.ages.join('.'), ask.nightsFrom, ask.nightsTo].join('|');
+
+/** The conditions of a key (askKey). */
+function askOfKey(key: string): DepartureAsk {
+  const [adults = '', ages = '', from = '', to = ''] = key.split('|');
+  return {
+    adults: Number(adults),
+    ages: ages === '' ? [] : ages.split('.').map(Number),
+    nightsFrom: Number(from),
+    nightsTo: Number(to),
+  };
+}
+
+/**
+ * The latest prices of a month of the direction kept, of whatever conditions: shown while those of
+ * new conditions load.
+ */
+function latestPricesOf(
+  client: QueryClient,
+  departure: string | null,
+  country: string | null,
+  month: string,
+): PanelDeparturePricesResponse | undefined {
+  let latest: { at: number; data: PanelDeparturePricesResponse } | undefined;
+  const queries = client
+    .getQueryCache()
+    .findAll({ queryKey: ['search', 'departure-prices', departure, country] });
+  for (const query of queries) {
+    const data = query.state.data as PanelDeparturePricesResponse | undefined;
+    if (query.queryKey[5] !== month || data === undefined) continue;
+    if (latest === undefined || query.state.dataUpdatedAt > latest.at) {
+      latest = { at: query.state.dataUpdatedAt, data };
+    }
+  }
+  return latest?.data;
+}
+
+/**
+ * The prices of the days of `months` of the city and the country chosen, for the conditions of the
+ * form (stage 10, part 76): a request a month; new conditions are asked once they have stood
+ * DEPARTURE_PARTY_WAIT_MS, and the prices of a month for the conditions before stay meanwhile
+ * (another city or country: not).
+ */
+export function useDeparturePrices(
+  departure: string | null,
+  country: string | null,
+  ask: DepartureAsk,
+  months: readonly string[],
+) {
+  const client = useQueryClient();
+  // A text, not the object: a new object at each render would never settle.
+  const [settled] = useDebouncedValue(askKey(ask), DEPARTURE_PARTY_WAIT_MS);
+  const asked = askOfKey(settled);
+  return useQueries({
+    queries: months.map((month) => ({
+      queryKey: ['search', 'departure-prices', departure, country, settled, month],
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        getDeparturePrices({ departure: departure!, country: country!, month, ...asked }, signal),
+      enabled: departure !== null && country !== null,
+      placeholderData: () => latestPricesOf(client, departure, country, month),
+      staleTime: DEPARTURE_PRICES_STALE_MS,
+      gcTime: DEPARTURE_PRICES_STALE_MS,
+      retry: false,
+    })),
   });
 }
 
