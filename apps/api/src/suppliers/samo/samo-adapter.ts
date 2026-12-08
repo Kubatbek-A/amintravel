@@ -6,6 +6,7 @@ import {
   type SupplierBookingCalc,
   type SupplierCallOptions,
   type SupplierCapability,
+  type SupplierCheckInDay,
   type SupplierContentsQuery,
   type SupplierCountry,
   type SupplierCurrencyRate,
@@ -154,9 +155,11 @@ export function townRegion(town: z.output<typeof TownSchema>): Pick<SupplierReso
 export const TourSchema = z.object({ id: samoId, name: z.string().trim().min(1) });
 
 /**
- * `SearchTour_CHECKIN` (reference, section 2): one digit per day from `start` (`YYYYMMDD`) —
- * `0` no tours, any other a day with tours (Kompas answers `1` for every one of them, whatever the
- * seats). Other fields are not used.
+ * `SearchTour_CHECKIN` (reference, section 2): one digit per day from `start` (`YYYYMMDD`) — `0` no
+ * tours, any other a day with tours, its seats (checkInSeatsOf). Kompas answered `1` for every day
+ * with tours when asked without the party (the probes of 2026-10-08 and 2026-11-04: `TOWNFROMINC`,
+ * `STATEINC`, `TOURS`); with `ADULT` and `CHILD` (stage 10, part 75) it was not asked yet. Other
+ * fields are not used.
  */
 export const CheckInsSchema = z.object({
   start: z.string().regex(/^\d{8}$/),
@@ -169,20 +172,50 @@ export const CheckInsSchema = z.object({
  */
 export const SAMO_CALENDAR_TIMEOUT_MS = 60_000;
 
-/** The days with tours of an answer of `SearchTour_CHECKIN`, as `YYYY-MM-DD`. */
-export function checkInDates(answer: z.output<typeof CheckInsSchema>): string[] {
+/**
+ * The seats of a day of `SearchTour_CHECKIN` (stage 10, part 75; the reference, section 2): 2 seats
+ * on the direct charter for the party, 5 on scheduled flights — `seats`; 3 few, but enough — `few`;
+ * 7 none left, overbooking allowed — `none`; 1 offers, the seats on the direct flight not known —
+ * `unknown`, and so any other the reference does not explain (4 and 6 of its example); 0 — no
+ * offers, not a day of departure (null).
+ */
+export function checkInSeatsOf(digit: string): SupplierCheckInDay['seats'] | null {
+  switch (digit) {
+    case '0':
+      return null;
+    case '2':
+    case '5':
+      return 'seats';
+    case '3':
+      return 'few';
+    case '7':
+      return 'none';
+    default:
+      return 'unknown';
+  }
+}
+
+/** The days with tours of an answer of `SearchTour_CHECKIN`, `YYYY-MM-DD`, with their seats. */
+export function checkInDays(answer: z.output<typeof CheckInsSchema>): SupplierCheckInDay[] {
   const { start, valid } = answer;
   const first = Date.UTC(
     Number(start.slice(0, 4)),
     Number(start.slice(4, 6)) - 1,
     Number(start.slice(6, 8)),
   );
-  const dates: string[] = [];
+  const days: SupplierCheckInDay[] = [];
   for (let day = 0; day < valid.length; day += 1) {
-    if (valid[day] !== '0')
-      dates.push(new Date(first + day * 86_400_000).toISOString().slice(0, 10));
+    const seats = checkInSeatsOf(valid[day]!);
+    if (seats !== null) {
+      days.push({ date: new Date(first + day * 86_400_000).toISOString().slice(0, 10), seats });
+    }
   }
-  return dates;
+  return days;
+}
+
+/** The days with tours of an answer of `SearchTour_CHECKIN`, as `YYYY-MM-DD`. */
+export function checkInDates(answer: z.output<typeof CheckInsSchema>): string[] {
+  return checkInDays(answer).map((day) => day.date);
 }
 
 /** `SearchTour_MEALS`, one row: `id` is a meal GROUP, the search filter `MEALS`. */
@@ -1121,18 +1154,49 @@ export class SamoAdapter implements TravelSupplier {
     tourIds: readonly string[] = [],
     options: SupplierCallOptions = {},
   ): Promise<string[]> {
+    this.#idList('SearchTour_CHECKIN', 'TOURS', tourIds);
+    const days = await this.#checkIns(
+      departureId,
+      countryId,
+      tourIds.length === 0 ? {} : { TOURS: tourIds.join(',') },
+      options,
+    );
+    return days.map((day) => day.date);
+  }
+
+  /** The days of a direction with the seats for the party (stage 10, part 75): `ADULT`, `CHILD`. */
+  async listCheckInSeats(
+    departureId: string,
+    countryId: string,
+    party: { adults: number; children: number },
+    options: SupplierCallOptions = {},
+  ): Promise<SupplierCheckInDay[]> {
+    return this.#checkIns(
+      departureId,
+      countryId,
+      { ADULT: party.adults, CHILD: party.children },
+      options,
+    );
+  }
+
+  /** `SearchTour_CHECKIN` of a direction with `filters` (checkInDays); `no_results` — no day. */
+  async #checkIns(
+    departureId: string,
+    countryId: string,
+    filters: SamoParams,
+    options: SupplierCallOptions,
+  ): Promise<SupplierCheckInDay[]> {
     const action = 'SearchTour_CHECKIN';
-    this.#idList(action, 'TOURS', tourIds);
     const params: SamoParams = {
       ...this.#params(action, { TOWNFROMINC: departureId, STATEINC: countryId }),
-      ...(tourIds.length === 0 ? {} : { TOURS: tourIds.join(',') }),
+      ...filters,
     };
     try {
       const answer = await this.transport.call(action, CheckInsSchema, params, {
         ...options,
         minTimeoutMs: SAMO_CALENDAR_TIMEOUT_MS,
       });
-      return checkInDates(answer);
+      return checkInDays(answer);
     } catch (error) {
       if (error instanceof SupplierError && error.code === 'no_results') return [];
       throw error;

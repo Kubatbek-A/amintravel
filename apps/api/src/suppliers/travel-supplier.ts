@@ -1,4 +1,4 @@
-import type { OfferAvailability, PackageItemKind } from '@amin/contracts';
+import type { DepartureSeats, OfferAvailability, PackageItemKind } from '@amin/contracts';
 
 /**
  * What a supplier adapter can do (spec, section 5). An adapter declares its capabilities; the core
@@ -91,6 +91,13 @@ export interface SupplierTour {
   /** SAMO: the tour id, the filter `TOURS`. */
   externalId: string;
   name: string;
+}
+
+/** A day of departure of a direction and the seats of its flight for a party (stage 10, part 75). */
+export interface SupplierCheckInDay {
+  /** `YYYY-MM-DD`. */
+  date: string;
+  seats: DepartureSeats;
 }
 
 /** A hotel of a country: what is needed to name, place and filter it. */
@@ -555,6 +562,18 @@ export interface TravelSupplier {
     tourIds?: readonly string[],
     options?: SupplierCallOptions,
   ): Promise<string[]>;
+
+  /**
+   * `calendar` too (stage 10, part 75): the days of departure of a direction (from today on, in
+   * order) with the seats of the flight of each for `adults` and `children`; a day without tours is
+   * not among them; none — an empty list.
+   */
+  listCheckInSeats?(
+    departureId: string,
+    countryId: string,
+    party: { adults: number; children: number },
+    options?: SupplierCallOptions,
+  ): Promise<SupplierCheckInDay[]>;
 
   /**
    * `offerContents`, present only on an adapter that declares it (stage 9, part 5): what the package
