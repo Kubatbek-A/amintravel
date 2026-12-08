@@ -5,7 +5,7 @@ import {
   ApiErrorSchema,
   HOTEL_PHOTO_CAPTION_MAX as CONTRACT_CAPTION_MAX,
   HOTEL_PHOTO_KINDS as CONTRACT_KINDS,
-  HOTEL_PHOTOS_MAX,
+  HOTEL_OWN_PHOTOS_MAX,
   HotelPhotoCoverageSchema,
   HotelPhotoErrorCode,
   type HotelPhotoKind,
@@ -23,6 +23,7 @@ import {
   HOTEL_PHOTO_KINDS,
   hotelLinks,
   priorityHotelPhotos,
+  priorityHotelRooms,
   priorityHotels,
   supplierHotelDetails,
   suppliers,
@@ -155,7 +156,14 @@ describe('the photos of the agency hotels', () => {
 
   it('keeps a JPEG in the storage of the files, serves it without a session, lists it to a manager', async () => {
     const photo = await keep({ kind: 'beach', caption: 'Песчаный пляж', bytes: jpeg() });
-    expect(photo).toMatchObject({ kind: 'beach', caption: 'Песчаный пляж', position: 0 });
+    expect(photo).toMatchObject({
+      kind: 'beach',
+      caption: 'Песчаный пляж',
+      position: 0,
+      source: 'own',
+      roomId: null,
+      hidden: false,
+    });
     expect(photo.url).toBe(`/api/hotel-photos/${photo.id}`);
     const second = await keep({ kind: 'room', caption: null, bytes: jpeg(853, 1280) });
     expect(second).toMatchObject({ caption: null, position: 1 });
@@ -225,14 +233,14 @@ describe('the photos of the agency hotels', () => {
       keep({ kind: 'hotel', caption: null, bytes: jpeg(1280, 853, 410 * 1024) }),
     ).rejects.toBeInstanceOf(HotelPhotoFileError);
 
-    for (let at = before.length; at < HOTEL_PHOTOS_MAX; at += 1) {
+    for (let at = before.length; at < HOTEL_OWN_PHOTOS_MAX; at += 1) {
       await keep({ kind: 'territory', caption: null, bytes: jpeg() });
     }
     await expect(keep({ kind: 'territory', caption: null, bytes: jpeg() })).rejects.toBeInstanceOf(
       HotelPhotosFullError,
     );
     // Nothing of the refused ones stays on the disk.
-    expect(await files()).toBe(HOTEL_PHOTOS_MAX);
+    expect(await files()).toBe(HOTEL_OWN_PHOTOS_MAX);
 
     const [chain] = await db
       .insert(priorityHotels)
@@ -244,10 +252,77 @@ describe('the photos of the agency hotels', () => {
 
     const gone = await call('DELETE', `/priority-hotels/${hotelId}/photos/${beach!.id}`);
     expect(gone.statusCode).toBe(204);
-    expect(await files()).toBe(HOTEL_PHOTOS_MAX - 1);
+    expect(await files()).toBe(HOTEL_OWN_PHOTOS_MAX - 1);
     expect(
       (await call('DELETE', `/priority-hotels/${hotelId}/photos/${beach!.id}`)).statusCode,
     ).toBe(404);
+  });
+
+  it('hides a photo and shows it again, keeps a photo of a type of room a room’s, orders the photos of one type apart (stage 10, part 69)', async () => {
+    const [own] = HotelPhotoListResponseSchema.parse(
+      (await call('GET', `/priority-hotels/${hotelId}/photos`)).json(),
+    ).photos;
+    const hidden = await call('PUT', `/priority-hotels/${hotelId}/photos/${own!.id}`, {
+      body: { kind: own!.kind, caption: own!.caption, hidden: true },
+    });
+    expect(HotelPhotoSchema.parse(hidden.json()).hidden).toBe(true);
+    // Without `hidden` it stays as it is; a hidden photo is still served (the panel shows it).
+    const kept = await call('PUT', `/priority-hotels/${hotelId}/photos/${own!.id}`, {
+      body: { kind: own!.kind, caption: 'Снова' },
+    });
+    expect(HotelPhotoSchema.parse(kept.json())).toMatchObject({ hidden: true, caption: 'Снова' });
+    expect((await app.inject({ method: 'GET', url: own!.url })).statusCode).toBe(200);
+    await call('PUT', `/priority-hotels/${hotelId}/photos/${own!.id}`, {
+      body: { kind: own!.kind, caption: own!.caption, hidden: false },
+    });
+
+    const [room] = await db
+      .insert(priorityHotelRooms)
+      .values({
+        hotelId,
+        bookingId: 77,
+        name: 'Семейный',
+        fullName: 'Семейный',
+        readAt: new Date(),
+      })
+      .returning();
+    const photos = await db
+      .insert(priorityHotelPhotos)
+      .values(
+        [0, 1].map((position) => ({
+          hotelId,
+          kind: 'room' as const,
+          roomId: room!.id,
+          source: 'booking' as const,
+          position,
+          storageKey: `hotels/${hotelId}/room-${position}`,
+          size: 10,
+        })),
+      )
+      .returning();
+    const refused = await call('PUT', `/priority-hotels/${hotelId}/photos/${photos[0]!.id}`, {
+      body: { kind: 'pool', caption: null },
+    });
+    expect(refused.statusCode).toBe(400);
+    expect(codeOf(refused)).toBe(HotelPhotoErrorCode.badKind);
+    const ordered = await call('PUT', `/priority-hotels/${hotelId}/photos/order`, {
+      body: { ids: [photos[1]!.id, photos[0]!.id] },
+    });
+    expect(HotelPhotoListResponseSchema.parse(ordered.json()).photos.map((one) => one.id)).toEqual([
+      photos[1]!.id,
+      photos[0]!.id,
+    ]);
+    // A general photo and one of a room are of two groups.
+    const mixed = await call('PUT', `/priority-hotels/${hotelId}/photos/order`, {
+      body: { ids: [photos[0]!.id, photos[1]!.id, own!.id] },
+    });
+    expect(codeOf(mixed)).toBe(HotelPhotoErrorCode.badOrder);
+    // The list: the general photos first, then those of the type of room.
+    const listed = HotelPhotoListResponseSchema.parse(
+      (await call('GET', `/priority-hotels/${hotelId}/photos`)).json(),
+    ).photos;
+    expect(listed.slice(-2).map((one) => one.id)).toEqual([photos[1]!.id, photos[0]!.id]);
+    await db.delete(priorityHotelRooms).where(eq(priorityHotelRooms.id, room!.id));
   });
 
   it('counts the hotels shown in 30 days with photos — the agency’s, else the supplier’s — and the rest with a link at Booking.com (administrators)', async () => {

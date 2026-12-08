@@ -32,6 +32,7 @@ import { FILE_STORAGE, type FileStorage } from '../files/file-storage.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import {
   HotelPhotoChainError,
+  HotelPhotoKindError,
   HotelPhotoMissingError,
   HotelPhotoNoStorageError,
   HotelPhotoOrderError,
@@ -61,6 +62,13 @@ function toHttpError(error: unknown): unknown {
   if (error instanceof HotelPhotoOrderError) {
     return refusal('Every photo once', HttpStatus.BAD_REQUEST, HotelPhotoErrorCode.badOrder);
   }
+  if (error instanceof HotelPhotoKindError) {
+    return refusal(
+      'A photo of a room shows a room',
+      HttpStatus.BAD_REQUEST,
+      HotelPhotoErrorCode.badKind,
+    );
+  }
   return error;
 }
 
@@ -73,8 +81,8 @@ async function refusedAsHttp<T>(work: Promise<T>): Promise<T> {
 }
 
 /**
- * The photos kept of the hotels of «Отели турфирмы» (stage 10, part 61): the managers and the
- * administrators list, caption, order and delete them; how many hotels shown in 30 days have photos
+ * The photos kept of the hotels of «Отели турфирмы» (stage 10, part 61; part 69 — of Booking.com
+ * too): the managers and the administrators list, caption, hide, order and delete them; how many hotels shown in 30 days have photos
  * — the administrators («Расход» of the «AI» section). No one uploads a photo (the owner,
  * 2026-12-08, part 65): there is no route that takes a file.
  */
@@ -112,6 +120,7 @@ export class HotelPhotosController {
       this.photos.change(auth.manager, id, photoId, {
         kind: body.kind,
         caption: body.caption ?? null,
+        ...(body.hidden === undefined ? {} : { hidden: body.hidden }),
       }),
     );
   }
