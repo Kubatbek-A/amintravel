@@ -1364,7 +1364,7 @@ git commit -m "feat: stage 10, part 69 — the text of the hotels alone; the pla
     /** The server's text: the blocks of the hotels alone when they are asked. */
     function texts(api: FetchMock) {
       api.on('POST', '/offers/client-text', (init) => {
-        const body = JSON.parse(String(init.body)) as { hotelsOnly?: boolean };
+        const body = JSON.parse(init.body as string) as { hotelsOnly?: boolean };
         return { status: 200, body: { text: body.hotelsOnly === true ? HOTEL : TEXT } };
       });
     }
@@ -1417,7 +1417,9 @@ git commit -m "feat: stage 10, part 69 — the text of the hotels alone; the pla
           'row',
         )[1]!,
       );
-      expect(row.getByRole('button', { name: /^Скопировать шаблон: Superior/ })).toBeInTheDocument();
+      expect(
+        row.getByRole('button', { name: /^Скопировать шаблон: Superior/ }),
+      ).toBeInTheDocument();
 
       await user.click(row.getByRole('button', { name: /^Скопировать только отель: Superior/ }));
 
@@ -1427,7 +1429,9 @@ git commit -m "feat: stage 10, part 69 — the text of the hotels alone; the pla
         offerIds: [LOTUS_KOMPAS.id],
         hotelsOnly: true,
       });
-      expect(row.getByRole('button', { name: /^Скопировать шаблон: Superior/ })).toBeInTheDocument();
+      expect(
+        row.getByRole('button', { name: /^Скопировать шаблон: Superior/ }),
+      ).toBeInTheDocument();
     });
 
     it('copies the hotels alone of the variants marked «в подборку» (stage 10, part 69)', async () => {
@@ -1464,7 +1468,7 @@ git commit -m "feat: stage 10, part 69 — the text of the hotels alone; the pla
 cd apps/admin && pnpm exec vitest run src/search/search-words.spec.ts src/pages/search-page.spec.tsx
 ```
 
-Вывод (настоящий): _вставляется после применения_.
+Вывод (настоящий): `Test Files  2 failed (2)`, `Tests  5 failed | 52 passed (57)` — все 5 новых: `TypeError: placementUnder is not a function`; `Unable to find an element with the text: 2+2(2-11,99)E-BED(2-11,99)NO E-BED`; `Unable to find an accessible element with the role "button" and name "Скопировать только отель"`, `… name /^Скопировать только отель: Superior/`, `… name "Скопировать только отели"`.
 
 - [ ] **Step 3: Код**
 
@@ -1967,7 +1971,7 @@ pnpm --filter @amin/admin typecheck
 pnpm exec eslint <изменённые файлы> && pnpm exec prettier --check <изменённые файлы>
 ```
 
-Вывод (настоящий): _вставляется после применения_.
+Вывод (настоящий): `Test Files  4 passed (4)`, `Tests  89 passed (89)`; `typecheck` `@amin/admin` — без ошибок. После применения eslint нашёл в тесте `String(init.body)` (`@typescript-eslint/no-base-to-string`) → `init.body as string`, prettier — две строки `expect(row.getByRole(… шаблон …)).toBeInTheDocument()` длиннее 100 знаков → перенесены; исправлено и в коде, и в тексте плана выше (Step 1), затем eslint и prettier по 11 файлам — чисто, те же 4 файла — `89 passed (89)`.
 
 - [ ] **Step 5: Коммит**
 

@@ -1153,6 +1153,13 @@ function PriceBlock({
           )}
           <SupplierButton offer={offer} before={fresh} />
           <CopyTextButton offerIds={[offer.id]} before={fresh} label={t('search.copy.one')} />
+          {/* The block of the hotel alone, without the head (stage 10, part 69). */}
+          <CopyTextButton
+            offerIds={[offer.id]}
+            before={fresh}
+            label={t('search.copy.hotelOne')}
+            hotelsOnly
+          />
           {!saved && <PickCheckbox offerId={offer.id} name={name} />}
           {/* «Избранное» of the task 8 (stage 10, part 63): the heart of the variant. */}
           {!saved && (

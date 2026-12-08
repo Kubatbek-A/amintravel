@@ -210,12 +210,15 @@ export function useBudgetCurrencies() {
   });
 }
 
-/** The text of variants for the customer, asked at each copy: the price may have changed. */
-export function useClientText() {
+/**
+ * The text of variants for the customer, asked at each copy: the price may have changed;
+ * `hotelsOnly` — the blocks of their hotels alone (stage 10, part 69).
+ */
+export function useClientText(hotelsOnly = false) {
   const source = useOfferSource();
   return useMutation({
     mutationFn: (offerIds: readonly string[]) =>
-      getClientText(source.id === null ? offerIds : [source.id], source.base),
+      getClientText(source.id === null ? offerIds : [source.id], source.base, hotelsOnly),
   });
 }
 

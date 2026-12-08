@@ -802,7 +802,9 @@ export async function installSearchMock(page: Page): Promise<void> {
         }
       }
       if (path === '/offers/client-text' && method === 'POST') {
-        return json(route, { text: CLIENT_TEXT });
+        // «Скопировать только отель» (stage 10, part 69): the block of the hotel alone.
+        const body = JSON.parse(route.request().postData() ?? '{}') as { hotelsOnly?: boolean };
+        return json(route, { text: body.hotelsOnly === true ? HOTEL_TEXT : CLIENT_TEXT });
       }
       // Anything else of the layout: empty, as a fresh database answers.
       return json(route, {}, 404);
@@ -823,6 +825,13 @@ const CLIENT_TEXT = [
   '👫 2 взрослых',
   '💰 цены актуальны на момент просчёта',
   '',
+  'Cuu Long Hotel Phu Quoc 3* (Фукуок)',
+  'BB    TWIN BUILDING ROOM - BLOCK / DBL',
+  '1 275,80 USD',
+].join('\n');
+
+/** The block of the hotel alone (stage 10, part 69): CLIENT_TEXT without its head. */
+const HOTEL_TEXT = [
   'Cuu Long Hotel Phu Quoc 3* (Фукуок)',
   'BB    TWIN BUILDING ROOM - BLOCK / DBL',
   '1 275,80 USD',

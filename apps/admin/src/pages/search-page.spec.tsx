@@ -380,6 +380,49 @@ describe('the «Поиск туров» section', () => {
     );
   });
 
+  it('shows the placement of the supplier under the room and how the children sleep (stage 10, part 69)', async () => {
+    const api = signedIn();
+    answers(api, {
+      ...PANEL,
+      offers: [
+        panelOffer(
+          { ...LOTUS_KOMPAS, childrenAges: [5, 8] },
+          {
+            placement: '2+2(2-11,99)E-BED(2-11,99)NO E-BED',
+            childBed: { bed: 'shared', children: 1 },
+          },
+        ),
+        panelOffer(
+          { ...LOTUS_CRYSTAL, room: 'Deluxe DBL', childrenAges: [5, 8] },
+          {
+            flightKind: 'regular',
+            program: 'VN: Phu Quoc GDS',
+            placement: 'DBL',
+            childBed: { bed: 'own', children: 2 },
+          },
+        ),
+        PANEL.offers[2]!,
+      ],
+    });
+    const { user } = renderApp('/search');
+    const card = within(await searchVietnam(user));
+
+    await user.click(card.getByRole('button', { name: 'Показать варианты: Ttc Lotus' }));
+
+    const rows = within(card.getByRole('table', { name: 'Варианты отеля Ttc Lotus' }))
+      .getAllByRole('row')
+      .slice(1);
+    const first = within(rows[0]!);
+    expect(first.getByText('Superior')).toBeInTheDocument();
+    expect(first.getByText('2+2(2-11,99)E-BED(2-11,99)NO E-BED')).toBeInTheDocument();
+    expect(first.getByText('ребёнок без отдельной кровати')).toBeInTheDocument();
+    const second = within(rows[1]!);
+    expect(second.getByText('Deluxe DBL')).toBeInTheDocument();
+    // The name of the room says the placement: not again under it.
+    expect(second.queryByText('DBL')).toBeNull();
+    expect(second.getByText('у детей свои места')).toBeInTheDocument();
+  });
+
   it('sums up the suppliers: the best of each, «туров нет» and «не ответил» with why', async () => {
     const api = signedIn();
     const suppliers = [
@@ -1393,6 +1436,15 @@ describe('the «Поиск туров» section', () => {
       bookable: null,
     };
     const TEXT = 'Фукуок из Бишкека\n\nTtc Lotus 4* (Фукуок)\n1 909 USD';
+    // The block of the hotel alone (stage 10, part 69).
+    const HOTEL = 'Ttc Lotus 4* (Фукуок)\nBB    Superior\n1 909 USD';
+    /** The server's text: the blocks of the hotels alone when they are asked. */
+    function texts(api: FetchMock) {
+      api.on('POST', '/offers/client-text', (init) => {
+        const body = JSON.parse(init.body as string) as { hotelsOnly?: boolean };
+        return { status: 200, body: { text: body.hotelsOnly === true ? HOTEL : TEXT } };
+      });
+    }
     const recheck = {
       offerId: LOTUS_KOMPAS.id,
       status: 'same',
@@ -1499,6 +1551,82 @@ describe('the «Поиск туров» section', () => {
       await user.click(screen.getByRole('button', { name: 'Закрыть' }));
       await user.click(bar.getByRole('button', { name: 'Очистить' }));
       expect(screen.queryByRole('region', { name: /^В подборке/ })).toBeNull();
+    });
+
+    it('copies the hotel alone of the variant by a button of its own beside the template (stage 10, part 69)', async () => {
+      const api = prepared();
+      texts(api);
+      clipboard();
+      const { user } = renderApp('/search');
+      await searchVietnam(user);
+      const dialog = await openWindow(user);
+
+      await user.click(dialog.getByRole('button', { name: 'Скопировать только отель' }));
+
+      expect(await dialog.findByRole('button', { name: 'Скопировано' })).toBeInTheDocument();
+      expect(await copied()).toBe(HOTEL);
+      expect(requests(api, 'POST /api/offers/client-text')[0]?.body).toEqual({
+        offerIds: [LOTUS_KOMPAS.id],
+        hotelsOnly: true,
+      });
+      // The template keeps its own button, its own state and its own text.
+      await user.click(dialog.getByRole('button', { name: 'Скопировать шаблон' }));
+      await waitFor(async () => expect(await copied()).toBe(TEXT));
+      expect(requests(api, 'POST /api/offers/client-text')[1]?.body).toEqual({
+        offerIds: [LOTUS_KOMPAS.id],
+      });
+    });
+
+    it('copies the template or the hotel alone of a row of the variants, each by its own icon (stage 10, part 69)', async () => {
+      const api = prepared();
+      texts(api);
+      clipboard();
+      const { user } = renderApp('/search');
+      const card = within(await searchVietnam(user));
+      await user.click(card.getByRole('button', { name: 'Показать варианты: Ttc Lotus' }));
+      const row = within(
+        within(card.getByRole('table', { name: 'Варианты отеля Ttc Lotus' })).getAllByRole(
+          'row',
+        )[1]!,
+      );
+      expect(
+        row.getByRole('button', { name: /^Скопировать шаблон: Superior/ }),
+      ).toBeInTheDocument();
+
+      await user.click(row.getByRole('button', { name: /^Скопировать только отель: Superior/ }));
+
+      expect(await row.findByRole('button', { name: 'Скопировано' })).toBeInTheDocument();
+      expect(await copied()).toBe(HOTEL);
+      expect(requests(api, 'POST /api/offers/client-text')[0]?.body).toEqual({
+        offerIds: [LOTUS_KOMPAS.id],
+        hotelsOnly: true,
+      });
+      expect(
+        row.getByRole('button', { name: /^Скопировать шаблон: Superior/ }),
+      ).toBeInTheDocument();
+    });
+
+    it('copies the hotels alone of the variants marked «в подборку» (stage 10, part 69)', async () => {
+      const api = prepared();
+      texts(api);
+      clipboard();
+      const { user } = renderApp('/search');
+      const card = within(await searchVietnam(user));
+      await user.click(card.getByRole('button', { name: 'Показать варианты: Ttc Lotus' }));
+      const boxes = card.getAllByRole('checkbox', { name: /^В подборку:/ });
+      await user.click(boxes[1]!);
+      await user.click(boxes[0]!);
+
+      const bar = within(screen.getByRole('region', { name: 'В подборке: 2' }));
+      await user.click(bar.getByRole('button', { name: 'Скопировать только отели' }));
+
+      expect(await bar.findByRole('button', { name: 'Скопировано' })).toBeInTheDocument();
+      expect(await copied()).toBe(HOTEL);
+      expect(requests(api, 'POST /api/offers/client-text')[0]?.body).toEqual({
+        offerIds: [LOTUS_CRYSTAL.id, LOTUS_KOMPAS.id],
+        hotelsOnly: true,
+      });
+      expect(bar.getByRole('button', { name: 'Скопировать подборку' })).toBeInTheDocument();
     });
 
     it('opens the page of the search of the supplier with the variant, and names what to pick there', async () => {

@@ -820,9 +820,15 @@ export function SearchResultsView({
               {t('search.pick.differ')}
             </Text>
           ) : (
-            <Box miw={200}>
-              <CopyTextButton offerIds={picked} label={t('search.copy.many')} />
-            </Box>
+            <>
+              <Box miw={200}>
+                <CopyTextButton offerIds={picked} label={t('search.copy.many')} />
+              </Box>
+              {/* The blocks of the hotels alone, without the head (stage 10, part 69). */}
+              <Box miw={200}>
+                <CopyTextButton offerIds={picked} label={t('search.copy.hotelMany')} hotelsOnly />
+              </Box>
+            </>
           )}
           <Button variant="subtle" onClick={() => setPicked([])}>
             {t('search.pick.clear')}

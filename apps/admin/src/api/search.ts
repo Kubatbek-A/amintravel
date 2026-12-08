@@ -207,11 +207,16 @@ export function recheckOffer(
 export function getClientText(
   offerIds: readonly string[],
   base: OfferBase = 'offers',
+  hotelsOnly = false,
 ): Promise<OfferClientTextResponse> {
   return apiRequest(`/${base}/client-text`, {
     method: 'POST',
-    // A saved tour's text is asked by the ids of the saved tours (stage 10, part 63).
-    body: base === 'offers' ? { offerIds } : { ids: offerIds },
+    // A saved tour's text is asked by the ids of the saved tours (stage 10, part 63); the blocks
+    // of the hotels alone — with `hotelsOnly` (stage 10, part 69).
+    body: {
+      ...(base === 'offers' ? { offerIds } : { ids: offerIds }),
+      ...(hotelsOnly ? { hotelsOnly } : {}),
+    },
     schema: OfferClientTextResponseSchema,
   });
 }
