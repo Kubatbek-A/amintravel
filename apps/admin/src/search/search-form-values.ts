@@ -61,6 +61,42 @@ export function bishkekDate(days: number, now = new Date()): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** An ISO date as the date fields of the form write it: `18.12.2026` (stage 10, part 74). */
+export function formDayText(iso: string): string {
+  const [year, month, day] = iso.split('-');
+  return year === undefined || month === undefined || day === undefined
+    ? iso
+    : `${day}.${month}.${year}`;
+}
+
+/**
+ * A date typed into a date field of the form (stage 10, part 74): `18.12.2026`, `8.1.2027`,
+ * `18/12/2026`, `18-12-2026` or `2026-12-18`, as `YYYY-MM-DD`; null — not yet a whole date, or no
+ * such day of the calendar.
+ */
+export function parseFormDay(text: string): string | null {
+  const typed = text.trim();
+  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(typed);
+  const russian = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/.exec(typed);
+  const parts =
+    iso !== null
+      ? [iso[1], iso[2], iso[3]]
+      : russian !== null
+        ? [russian[3], russian[2], russian[1]]
+        : null;
+  if (parts === null) return null;
+  const [year, month, day] = parts.map(Number) as [number, number, number];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return date.toISOString().slice(0, 10);
+}
+
 /** A fresh form: departures from tomorrow for a week, 7 to 10 nights, two adults. */
 export function initialSearchForm(now = new Date()): SearchFormValues {
   return {

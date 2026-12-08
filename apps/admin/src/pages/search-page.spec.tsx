@@ -13,7 +13,7 @@ import {
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatDateTime, formatDay } from '../format.js';
-import { bishkekDate } from '../search/search-form-values.js';
+import { bishkekDate, formDayText } from '../search/search-form-values.js';
 import { daysText } from '../search/search-words.js';
 import { type FetchMock, type MockResponse, mockFetch } from '../test/fetch-mock.js';
 import { CUSTOMER, customerCard, withCustomer } from '../test/customers.js';
@@ -277,6 +277,103 @@ describe('the «Поиск туров» section', () => {
     expect(requests(api, 'GET /api/search/options').map((call) => call.search)).toContain(
       `?departure=${encodeURIComponent('Бишкек')}&country=${encodeURIComponent('Вьетнам')}`,
     );
+  });
+
+  // The days with departures in the calendar of the dates (stage 10, part 74 — the owner,
+  // 2026-12-08: «если на эти даты нету вылетов то обычным цветом а если есть то зеленым»).
+  it('asks the days with departures of the city and the country chosen, and marks them green in the calendar', async () => {
+    const api = signedIn();
+    // The month the calendar of «Вылет по» opens on: that of its date.
+    const month = bishkekDate(7).slice(0, 7);
+    const [year, monthNumber] = month.split('-');
+    api.on('GET', '/search/departure-dates', {
+      status: 200,
+      body: {
+        dates: [`${month}-10`, `${month}-20`],
+        suppliers: [
+          { supplier: 'kompas', name: 'Kompas', ok: true },
+          { supplier: 'crystalbay', name: 'Crystal Bay', ok: false },
+        ],
+      },
+    });
+    const { user } = renderApp('/search');
+    await user.click(await screen.findByRole('combobox', { name: /^Город вылета/ }));
+    await user.click(await screen.findByRole('option', { name: 'Бишкек' }));
+    // Not before the country is chosen.
+    expect(requests(api, 'GET /api/search/departure-dates')).toHaveLength(0);
+    await user.click(screen.getByRole('combobox', { name: /^Страна/ }));
+    await user.click(await screen.findByRole('option', { name: 'Вьетнам' }));
+
+    expect(
+      await screen.findByText(
+        'Зелёным отмечены даты, на которые есть вылеты · не ответил: Crystal Bay',
+      ),
+    ).toBeInTheDocument();
+    expect(requests(api, 'GET /api/search/departure-dates').map((call) => call.search)).toEqual([
+      `?departure=${encodeURIComponent('Бишкек')}&country=${encodeURIComponent('Вьетнам')}`,
+    ]);
+    const to = screen.getByRole('textbox', { name: 'Вылет по' });
+    expect(to).toHaveValue(formDayText(bishkekDate(7)));
+    await user.click(to);
+    const green = await screen.findAllByRole('button', { name: /, есть вылеты$/ });
+    expect(green.map((day) => day.textContent)).toEqual(['10', '20']);
+    expect(green[0]).toHaveAttribute('title', 'есть вылеты');
+    expect(green[0]).toHaveAttribute('data-departure');
+    // A green day chosen.
+    await user.click(green[1]!);
+    expect(to).toHaveValue(`20.${monthNumber}.${year}`);
+    // A day without departures is chosen all the same: a supplier's data may lack a day.
+    await user.click(to);
+    const plain = await screen.findByRole('button', { name: new RegExp(`^15 \\S+ ${year}$`) });
+    expect(plain).not.toHaveAttribute('data-departure');
+    await user.click(plain);
+    expect(to).toHaveValue(`15.${monthNumber}.${year}`);
+    // A date typed.
+    await user.clear(to);
+    await user.type(to, `11.${monthNumber}.${year}`);
+    await user.tab();
+    expect(to).toHaveValue(`11.${monthNumber}.${year}`);
+  });
+
+  it('says while the days with departures load, when the suppliers show none, and when none answered', async () => {
+    const api = signedIn();
+    let answer: (response: MockResponse) => void = () => undefined;
+    api.on(
+      'GET',
+      '/search/departure-dates',
+      () =>
+        new Promise<MockResponse>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { user } = renderApp('/search');
+    await chooseVietnam(user);
+
+    expect(await screen.findByText('Даты вылетов загружаются…')).toBeInTheDocument();
+    answer({
+      status: 200,
+      body: { dates: [], suppliers: [{ supplier: 'kompas', name: 'Kompas', ok: true }] },
+    });
+    expect(
+      await screen.findByText('Вылетов на ближайшие даты поставщики не показывают'),
+    ).toBeInTheDocument();
+
+    api.on('GET', '/search/departure-dates', {
+      status: 200,
+      body: {
+        dates: [],
+        suppliers: [
+          { supplier: 'kompas', name: 'Kompas', ok: false },
+          { supplier: 'crystalbay', name: 'Crystal Bay', ok: false },
+        ],
+      },
+    });
+    await user.click(screen.getByRole('combobox', { name: /^Страна/ }));
+    await user.click(await screen.findByRole('option', { name: 'Турция' }));
+
+    expect(await screen.findByText('Даты вылетов не получены')).toBeInTheDocument();
+    await user.click(screen.getByRole('textbox', { name: 'Вылет с' }));
+    expect(screen.queryAllByRole('button', { name: /, есть вылеты$/ })).toHaveLength(0);
   });
 
   it('searches with what the form says: the meal level, the suppliers ticked, an id of its progress', async () => {
@@ -684,7 +781,7 @@ describe('the «Поиск туров» section', () => {
     expect(screen.getByRole('textbox', { name: 'Ночей от' })).toHaveValue('5');
     expect(screen.getByRole('textbox', { name: 'Ночей до' })).toHaveValue('12');
     await user.click(screen.getByRole('button', { name: 'Даты шире (±3 дня)' }));
-    expect(screen.getByLabelText('Вылет по')).toHaveValue(bishkekDate(10));
+    expect(screen.getByLabelText('Вылет по')).toHaveValue(formDayText(bishkekDate(10)));
   });
 
   it('tells the page of the results did not load, with a retry', async () => {

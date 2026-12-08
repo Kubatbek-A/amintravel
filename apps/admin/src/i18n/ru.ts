@@ -472,6 +472,10 @@ export const ru = {
           label: 'Срок кеша поиска',
           hint: 'Сколько повтор того же поиска получает готовый результат без запросов к поставщикам. 0 — кеш не используется.',
         },
+        departureDatesMinutes: {
+          label: 'Срок хранения дат вылетов',
+          hint: 'Сколько минут даты вылетов для календаря «Поиска туров» (зелёные дни) берутся повторно без запроса к поставщику — отдельно по каждому поставщику, городу вылета и стране. Запрос идёт 5–15 секунд, а даты меняются редко. 0 — не хранить: каждый раз спрашивать заново.',
+        },
         offersForAi: {
           label: 'Предложений для AI',
           hint: 'Сколько лучших предложений поиска получает AI.',
@@ -923,6 +927,15 @@ export const ru = {
       needCountry: 'Для поиска нужна страна',
       checkInFrom: 'Вылет с',
       checkInTo: 'Вылет по',
+      // The calendar of the dates with the days of departure in green (stage 10, part 74).
+      datePlaceholder: 'дд.мм.гггг',
+      departureDay: '{{day}}, есть вылеты',
+      departureDayTitle: 'есть вылеты',
+      departureDatesLoading: 'Даты вылетов загружаются…',
+      departureDatesShown: 'Зелёным отмечены даты, на которые есть вылеты',
+      departureDatesNone: 'Вылетов на ближайшие даты поставщики не показывают',
+      departureDatesFailed: 'Даты вылетов не получены',
+      departureDatesSilent: '{{text}} · не ответил: {{names}}',
       nightsFrom: 'Ночей от',
       nightsTo: 'Ночей до',
       adults: 'Взрослых',

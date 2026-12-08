@@ -744,6 +744,7 @@ export async function installSearchMock(page: Page): Promise<void> {
           unavailable: null,
         });
       }
+      if (path === '/search/departure-dates') return json(route, departureDates());
       if (path === '/search/budget-currencies')
         return json(route, { currencies: ['KGS', 'USD', 'EUR'] });
       if (path === '/search/hotel-list') {
@@ -810,6 +811,29 @@ export async function installSearchMock(page: Page): Promise<void> {
       return json(route, {}, 404);
     },
   );
+}
+
+/**
+ * The days with departures of the calendar (stage 10, part 74): from today on, three days of each
+ * week for ten weeks — the date «по» of a fresh form (a week on) among them.
+ */
+function departureDates() {
+  const now = new Date();
+  const dates: string[] = [];
+  for (let offset = 1; offset <= 70; offset += 1) {
+    if (![0, 3, 4].includes(offset % 7)) continue;
+    const date = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset),
+    );
+    dates.push(date.toISOString().slice(0, 10));
+  }
+  return {
+    dates,
+    suppliers: [
+      { supplier: 'kompas', name: 'Kompas', ok: true },
+      { supplier: 'crystalbay', name: 'Crystal Bay', ok: true },
+    ],
+  };
 }
 
 const CLIENT_TEXT = [

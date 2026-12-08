@@ -260,6 +260,41 @@ export const PanelHotelListResponseSchema = z.object({
 export type PanelHotelListResponse = z.infer<typeof PanelHotelListResponseSchema>;
 
 /*
+ * The days with departures of a direction for the calendar of the form (stage 10, part 74 — the
+ * owner, 2026-12-08: «когда в поиске туров открываю календарь для выбора дат нужно там уже зеленым
+ * показывать даты вылета есть или нет»): SAMO's `SearchTour_CHECKIN` of every supplier that sells
+ * the country from the city.
+ */
+
+/** The days of one answer at most: SAMO counts some 18 months ahead (SEARCH_MAX_DAYS_AHEAD). */
+export const PANEL_DEPARTURE_DATES_MAX = 1_000;
+
+/** Query of `GET /api/search/departure-dates`: the city and the country as the form names them. */
+export const PanelDepartureDatesQuerySchema = z.object({
+  departure: SearchNameSchema,
+  country: SearchNameSchema,
+});
+export type PanelDepartureDatesQuery = z.infer<typeof PanelDepartureDatesQuerySchema>;
+
+/** A supplier asked for the days: `ok` — it answered, with days or without. */
+export const PanelDepartureSupplierSchema = z.object({
+  supplier: z.string(),
+  name: z.string(),
+  ok: z.boolean(),
+});
+export type PanelDepartureSupplier = z.infer<typeof PanelDepartureSupplierSchema>;
+
+/**
+ * Response of `GET /api/search/departure-dates`: the days with tours at any supplier, in order; the
+ * suppliers asked (one without the days of departure is not); none — nobody sells the direction.
+ */
+export const PanelDepartureDatesResponseSchema = z.object({
+  dates: z.array(z.iso.date()).max(PANEL_DEPARTURE_DATES_MAX),
+  suppliers: z.array(PanelDepartureSupplierSchema).max(SEARCH_PANEL_SUPPLIERS_MAX),
+});
+export type PanelDepartureDatesResponse = z.infer<typeof PanelDepartureDatesResponseSchema>;
+
+/*
  * The text of variants for the customer and the page of the supplier's own search (stage 10, part
  * 58 — the owner, 2026-12-07: «кнопка скопировать шаблон… в таком же стиле», «перейти к
  * поставщику… страницу поиска с уже нашими данными всеми»).

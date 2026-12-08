@@ -3,6 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import {
   getBudgetCurrencies,
   getClientText,
+  getDepartureDates,
   getOfferContents,
   getOfferDetails,
   getOfferHotel,
@@ -24,6 +25,8 @@ import { useOfferRef, useOfferSource } from './offer-source.js';
 const OPTIONS_STALE_MS = 60_000;
 /** The list of hotels of a direction is kept ten minutes within the page (the server — five). */
 const HOTEL_LIST_STALE_MS = 10 * 60_000;
+/** The days with departures are kept half an hour within the page (the server — an hour). */
+const DEPARTURE_DATES_STALE_MS = 30 * 60_000;
 
 /** The lists of the form for the city and the country chosen so far (null: not chosen). */
 export function useSearchOptions(departure: string | null, country: string | null) {
@@ -113,6 +116,23 @@ export function usePanelHotelList(
     enabled: departure !== null && country !== null,
     staleTime: HOTEL_LIST_STALE_MS,
     gcTime: HOTEL_LIST_STALE_MS,
+    retry: false,
+  });
+}
+
+/**
+ * The days with departures of the city and the country chosen (stage 10, part 74), for the
+ * calendar of the dates: asked as soon as both are chosen — before the calendar is opened — and
+ * kept while the form is worked with.
+ */
+export function useDepartureDates(departure: string | null, country: string | null) {
+  return useQuery({
+    queryKey: ['search', 'departure-dates', departure, country],
+    queryFn: ({ signal }) =>
+      getDepartureDates({ departure: departure!, country: country! }, signal),
+    enabled: departure !== null && country !== null,
+    staleTime: DEPARTURE_DATES_STALE_MS,
+    gcTime: DEPARTURE_DATES_STALE_MS,
     retry: false,
   });
 }
