@@ -31,6 +31,20 @@ export const HOTEL_PHOTO_KINDS = [
   'room',
 ] as const;
 export type HotelPhotoKind = (typeof HOTEL_PHOTO_KINDS)[number];
+/**
+ * The categories of a type of room (stage 10, part 71; task 12, items 19–20), counted from what the
+ * page said of it, not from a picture: for one, two, three, with children, with an extra bed,
+ * connecting. A type may be of several or of none.
+ */
+export const HOTEL_ROOM_CATEGORIES = [
+  'single',
+  'double',
+  'triple',
+  'family',
+  'extra_bed',
+  'connecting',
+] as const;
+export type HotelRoomCategory = (typeof HOTEL_ROOM_CATEGORIES)[number];
 /** Where a photo came from: the page of the hotel at Booking.com, a tour operator's, the agency's. */
 export const HOTEL_PHOTO_SOURCES = ['booking', 'operator', 'own'] as const;
 export type HotelPhotoSource = (typeof HOTEL_PHOTO_SOURCES)[number];

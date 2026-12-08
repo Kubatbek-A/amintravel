@@ -20,6 +20,7 @@ import type { EvalScenario } from './eval-scenarios.js';
 import {
   EVAL_HOTEL_INFO,
   EVAL_HOTEL_LINKS,
+  EVAL_KEPT_PHOTOS,
   EvalKnowledge,
   EvalRunLog,
   EvalWorld,
@@ -264,6 +265,8 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
   let scenarioHotels: EvalScenario['hotelInfo'];
   // The facts of its hotels at Booking.com (stage 10, part 52), by the names of the hotels.
   let scenarioFacts: EvalScenario['hotelFacts'];
+  // The photos of Booking.com kept of its hotels (stage 10, part 71).
+  let scenarioPhotos: EvalScenario['hotelPhotos'];
   const hotelLinks: Pick<HotelLinks, 'linkFor' | 'factsFor'> = {
     ...EVAL_HOTEL_LINKS,
     factsFor: (offers) =>
@@ -306,8 +309,11 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     world.hotelFinder,
     // What the offers of the test dialogues are made of (stage 9, part 5).
     world.contents,
-    // The agency's list of hotels of a dialogue (stage 10, part 1).
-    world,
+    // The agency's list of hotels of a dialogue (stage 10, part 1); the photos kept (part 71).
+    {
+      noteFor: (offer) => world.noteFor(offer),
+      keptPhotos: () => Promise.resolve(scenarioPhotos === 'booking' ? EVAL_KEPT_PHOTOS : null),
+    },
     // The final price: the list's total; the flights of a scheduled flight off the draft (part 51).
     world.finalPrice,
   );
@@ -337,6 +343,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     scenarioSettings = scenario.settings ?? {};
     scenarioHotels = scenario.hotelInfo;
     scenarioFacts = scenario.hotelFacts;
+    scenarioPhotos = scenario.hotelPhotos;
     const dialogue = world.dialogue(
       scenario.supply,
       scenario.recheck,

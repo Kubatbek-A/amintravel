@@ -1,24 +1,25 @@
 import {
   HOTEL_PHOTO_KINDS,
-  type HotelPhotoKind,
   hotelPhotoPath,
   type PriorityHotelMark,
   type SearchQuery,
 } from '@amin/contracts';
 import { Injectable, Optional } from '@nestjs/common';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { AppConfig } from '../config/config.js';
 import { InjectConfig } from '../config/config.module.js';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import {
   priorityHotelPhotos,
+  priorityHotelRooms,
   priorityHotels,
   searches,
   supplierCountries,
   supplierHotels,
 } from '../db/schema.js';
 import { looseName } from '../search/search-catalog.js';
+import type { KeptPhotos } from './hotel-photo-pick.js';
 import { agencyNote, markOf, PriorityMatcher, type PriorityRow } from './priority-match.js';
 
 /** What the agency's list says of a hotel of a search. */
@@ -200,43 +201,61 @@ export class PriorityHotels {
   }
 
   /**
-   * The photos kept of the hotel of an offer (stage 10, part 61; task 12, item 3): the row of the
-   * list it matches (as noteFor) — a switched-off row too, the photos are the hotel's —, its general
-   * photos not hidden (part 69: a photo of a type of room names no room of the tour until part 71),
-   * in the order of their kinds (HOTEL_PHOTO_KINDS) and their places, `max` at most. `channel` — the addresses the channels fetch (`https://<DOMAIN>/…`;
-   * none without the domain: the customer would get nothing); else the panel's own (hotelPhotoPath).
+   * The photos kept of the hotel of an offer (stage 10, part 61; part 71 — task 12, items 22–23):
+   * the row of the list it matches (as noteFor) — a switched-off row too, the photos are the
+   * hotel's —, its general photos not hidden in the order of their kinds (HOTEL_PHOTO_KINDS) and
+   * their places, and its types of rooms in Booking's order, each with its photos not hidden;
+   * hidden photos never. `channel` — the addresses the channels fetch (`https://<DOMAIN>/…`; null
+   * without the domain: the customer would get nothing); else the panel's own (hotelPhotoPath).
+   * Null — no row of the list, or nothing for the channels.
    */
-  async ownPhotos(
-    offer: OfferOfList,
-    options: { channel: boolean; max: number },
-  ): Promise<{ url: string; caption: string | null; kind: HotelPhotoKind }[]> {
+  async keptPhotos(offer: OfferOfList, options: { channel: boolean }): Promise<KeptPhotos | null> {
     const domain = this.config?.DOMAIN;
-    if (options.channel && (domain === undefined || domain === 'localhost')) return [];
+    if (options.channel && (domain === undefined || domain === 'localhost')) return null;
     const row = await this.#rowFor(offer, true);
-    if (row === undefined) return [];
-    const photos = await this.db
-      .select({
-        id: priorityHotelPhotos.id,
-        caption: priorityHotelPhotos.caption,
-        kind: priorityHotelPhotos.kind,
-      })
-      .from(priorityHotelPhotos)
-      .where(
-        and(
-          eq(priorityHotelPhotos.hotelId, row.id),
-          eq(priorityHotelPhotos.hidden, false),
-          isNull(priorityHotelPhotos.roomId),
-        ),
-      )
-      .orderBy(kindOrder(), asc(priorityHotelPhotos.position), asc(priorityHotelPhotos.id))
-      .limit(options.max);
-    return photos.map((photo) => ({
-      url: options.channel
-        ? `https://${domain}${hotelPhotoPath(photo.id)}`
-        : hotelPhotoPath(photo.id),
+    if (row === undefined) return null;
+    const [photos, rooms] = await Promise.all([
+      this.db
+        .select({
+          id: priorityHotelPhotos.id,
+          caption: priorityHotelPhotos.caption,
+          kind: priorityHotelPhotos.kind,
+          roomId: priorityHotelPhotos.roomId,
+        })
+        .from(priorityHotelPhotos)
+        .where(and(eq(priorityHotelPhotos.hotelId, row.id), eq(priorityHotelPhotos.hidden, false)))
+        .orderBy(kindOrder(), asc(priorityHotelPhotos.position), asc(priorityHotelPhotos.id)),
+      this.db
+        .select({
+          id: priorityHotelRooms.id,
+          name: priorityHotelRooms.name,
+          typeName: priorityHotelRooms.typeName,
+          description: priorityHotelRooms.description,
+          adults: priorityHotelRooms.adults,
+          children: priorityHotelRooms.children,
+          guests: priorityHotelRooms.guests,
+          beds: priorityHotelRooms.beds,
+          extraBeds: priorityHotelRooms.extraBeds,
+        })
+        .from(priorityHotelRooms)
+        .where(eq(priorityHotelRooms.hotelId, row.id))
+        .orderBy(asc(priorityHotelRooms.position), asc(priorityHotelRooms.id)),
+    ]);
+    const urlOf = (id: string) =>
+      options.channel ? `https://${domain}${hotelPhotoPath(id)}` : hotelPhotoPath(id);
+    const keptOf = (photo: (typeof photos)[number]) => ({
+      url: urlOf(photo.id),
       caption: photo.caption,
-      kind: photo.kind,
-    }));
+    });
+    return {
+      general: photos
+        .filter((photo) => photo.roomId === null)
+        .map((photo) => ({ ...keptOf(photo), kind: photo.kind })),
+      rooms: rooms.map(({ id, ...room }) => ({
+        ...room,
+        photos: photos.filter((photo) => photo.roomId === id).map(keptOf),
+      })),
+    };
   }
 
   /**

@@ -58,6 +58,8 @@ export const EVAL_VIOLATION_CODES = [
   'reply_too_long',
   'hotel_info_missing',
   'room_photos_missing',
+  // Stage 10, part 71: send_hotel_photos not called with the kind or the category asked.
+  'photo_kind_missing',
   'style_lines',
   'markup_in_reply',
   'hotel_search_missing',

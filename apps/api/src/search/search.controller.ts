@@ -2,7 +2,6 @@ import {
   type BookingLinkChange,
   BookingLinkChangeSchema,
   HotelErrorCode,
-  OFFER_HOTEL_PHOTOS_MAX,
   type OfferContentsResponse,
   type OfferDetails,
   type OfferHotelLinks,
@@ -57,6 +56,7 @@ import { SettingsService } from '../settings/settings.service.js';
 import { settingOf } from '../settings/setting-value.js';
 import { HOTEL_DETAILS_CARD_WAIT_MS, HotelDetails } from './hotel-details.js';
 import { HotelFinder } from './hotel-finder.js';
+import { cardPhotos } from '../priority-hotels/hotel-photo-pick.js';
 import { PriorityHotels } from '../priority-hotels/priority-hotels.js';
 import { OFFER_CONTENTS_CARD_WAIT_MS, OfferContents } from './offer-contents.js';
 import { toOfferDetails, toOfferHotel, withOwnPhotos } from './offer-details.js';
@@ -270,8 +270,9 @@ export class SearchController {
    * The description and the photos of the hotel of an offer (stage 5, part 6): from the table, or
    * the page of the hotel at Kompas queued for the worker (stage 6, part 5c), or asked of the
    * supplier when its descriptions are switched on, waiting 12 s at most. With the links of the
-   * hotel (stage 6, part 5c): the search of a missing one at Booking.com is queued. The agency's
-   * own photos of the hotel first, then the supplier's (stage 10, part 61), then the links.
+   * hotel (stage 6, part 5c): the search of a missing one at Booking.com is queued. The photos kept
+   * of the hotel first (stage 10, part 61; part 71: the general ones of Booking.com, then those of
+   * the type of room the room of the tour matches), then the supplier's, then the links.
    */
   @Get('offers/:id/hotel')
   async offerHotel(
@@ -286,9 +287,9 @@ export class SearchController {
         'queue',
       ),
       this.links.linksOf(offer),
-      this.priority.ownPhotos(offer, { channel: false, max: OFFER_HOTEL_PHOTOS_MAX }),
+      this.priority.keptPhotos(offer, { channel: false }),
     ]);
-    return withOwnPhotos(toOfferHotel(info, links), own);
+    return withOwnPhotos(toOfferHotel(info, links), cardPhotos(own, offer.room));
   }
 
   /**

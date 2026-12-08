@@ -1,0 +1,219 @@
+/*
+ * Which photos kept of a hotel (Booking.com, part 69) the bot sends, by what the customer asks
+ * (stage 10, part 71; task 12, items 22–23): the hotel — the facade, the room of the tour, the
+ * beach or the pool; the room of the tour — the photos of the type of room it matches (room-match,
+ * strict: a room of another is never sent for it); a kind — its photos only; a category of rooms
+ * («как разместят с ребёнком», «где доп. кровать», «номер на троих») — the photos of one type of
+ * room of it, the room of the tour when it is of it, else an example named as one. Nothing of what
+ * is asked — none: no photo of another kind goes in its place. Three photos at most. The hidden
+ * photos are never here (PriorityHotels.keptPhotos leaves them out).
+ */
+import type { HotelPhotoKind, HotelRoomCategory } from '@amin/contracts';
+import {
+  categoryOfParty,
+  type RoomFacts,
+  roomCategories,
+  roomFitsParty,
+} from '../hotels/room-categories.js';
+import { bookingRoomMatchName, matchRoom } from '../hotels/room-match.js';
+import { BOOKING_KIND_CAPTIONS } from './booking-photos-ingest.js';
+
+/** The photos sent at most (HOTEL_PHOTOS_TO_SEND of the channels). */
+const PHOTOS_MAX = 3;
+
+/** The general kinds the customer may ask for (`show` of send_hotel_photos). */
+export const PHOTO_SHOW_KINDS = [
+  'beach',
+  'pool',
+  'territory',
+  'food',
+  'bar',
+  'fun',
+  'kids',
+  'spa',
+] as const satisfies readonly HotelPhotoKind[];
+/** The categories of rooms the customer may ask for, as `show` names them. */
+export const PHOTO_SHOW_CATEGORIES = {
+  room_1: 'single',
+  room_2: 'double',
+  room_3: 'triple',
+  room_kids: 'family',
+  room_extra_bed: 'extra_bed',
+  room_connecting: 'connecting',
+} as const satisfies Readonly<Record<string, HotelRoomCategory>>;
+/** What the customer asks to see (`show` of send_hotel_photos). */
+export const PHOTO_SHOWS = [
+  'hotel',
+  'room',
+  ...PHOTO_SHOW_KINDS,
+  ...(Object.keys(PHOTO_SHOW_CATEGORIES) as (keyof typeof PHOTO_SHOW_CATEGORIES)[]),
+] as const;
+export type PhotoShow = (typeof PHOTO_SHOWS)[number];
+
+/** The caption of an example of a category, before the name of its type of room. */
+export const CATEGORY_EXAMPLES: Readonly<Record<HotelRoomCategory, string>> = {
+  single: 'пример номера на одного',
+  double: 'пример номера на двоих',
+  triple: 'пример номера на троих',
+  family: 'пример номера для семьи с детьми',
+  extra_bed: 'пример номера с доп. кроватью',
+  connecting: 'пример смежных номеров',
+};
+
+/** A photo kept, at the address the channel (or the panel) fetches it. */
+export interface KeptPhoto {
+  url: string;
+  caption: string | null;
+}
+/** A type of room of the hotel, with its photos not hidden in their order. */
+export interface KeptRoom extends RoomFacts {
+  photos: KeptPhoto[];
+}
+/** The photos kept of a hotel of the list: the general ones in the order of their kinds, the rooms. */
+export interface KeptPhotos {
+  general: (KeptPhoto & { kind: HotelPhotoKind })[];
+  rooms: KeptRoom[];
+}
+
+/** The tour the photos are asked of: its room (the supplier's words; null — none) and its party. */
+export interface PhotoTour {
+  room: string | null;
+  adults: number;
+  children: number;
+}
+
+/**
+ * `photos` — what to send: `note` the caption after the hotel's name, `room` the type of room shown,
+ * `tourRoom` whether it is the room of the tour, `example` the category it is an example of.
+ * `none` — nothing of what is asked. `no_room` — the room of the tour matches no type of room with
+ * photos; `example` — the category of the party of the tour some type of room with photos is of
+ * (offered instead), null — none.
+ */
+export type PhotoPick =
+  | {
+      status: 'photos';
+      urls: string[];
+      note: string | null;
+      room?: string;
+      tourRoom?: boolean;
+      example?: HotelRoomCategory;
+    }
+  | { status: 'none' }
+  | { status: 'no_room'; example: HotelRoomCategory | null };
+
+/** The category of rooms `show` asks for; null — no category. */
+export function categoryOfShow(show: PhotoShow): HotelRoomCategory | null {
+  return show in PHOTO_SHOW_CATEGORIES
+    ? PHOTO_SHOW_CATEGORIES[show as keyof typeof PHOTO_SHOW_CATEGORIES]
+    : null;
+}
+
+/** The `show` that asks for a category of rooms. */
+export function showOfCategory(category: HotelRoomCategory): PhotoShow {
+  return (Object.keys(PHOTO_SHOW_CATEGORIES) as (keyof typeof PHOTO_SHOW_CATEGORIES)[]).find(
+    (show) => PHOTO_SHOW_CATEGORIES[show] === category,
+  )!;
+}
+
+/** The type of room with photos the room of the tour is (strict); none. */
+export function tourRoomOf(rooms: readonly KeptRoom[], room: string | null): KeptRoom | undefined {
+  const wanted = room?.trim() ?? '';
+  if (wanted === '') return undefined;
+  const found = matchRoom(rooms, wanted, bookingRoomMatchName);
+  return found !== undefined && found.photos.length > 0 ? found : undefined;
+}
+
+/** The most adults of a type of room, for the order of the examples: the smaller first. */
+const sizeOf = (room: KeptRoom): number => room.adults ?? room.guests ?? Number.MAX_SAFE_INTEGER;
+
+/**
+ * The types of rooms with photos of a category, the smaller first (then in Booking's order); of the
+ * family's, those that hold the party of the tour when it has children.
+ */
+function roomsOf(kept: KeptPhotos, category: HotelRoomCategory, tour: PhotoTour): KeptRoom[] {
+  return kept.rooms
+    .map((room, at) => ({ room, at }))
+    .filter(
+      ({ room }) =>
+        room.photos.length > 0 &&
+        roomCategories(room).includes(category) &&
+        (category !== 'family' ||
+          tour.children === 0 ||
+          roomFitsParty(room, tour.adults, tour.children)),
+    )
+    .sort((one, other) => sizeOf(one.room) - sizeOf(other.room) || one.at - other.at)
+    .map(({ room }) => room);
+}
+
+/** The photos kept of a hotel to send for what the customer asks (see the top of the file). */
+export function pickKeptPhotos(kept: KeptPhotos, show: PhotoShow, tour: PhotoTour): PhotoPick {
+  const tourRoom = tourRoomOf(kept.rooms, tour.room);
+  if (show === 'hotel') {
+    const first = (kind: HotelPhotoKind) => kept.general.find((photo) => photo.kind === kind);
+    const chosen = [first('hotel'), tourRoom?.photos[0], first('beach') ?? first('pool')].filter(
+      (photo) => photo !== undefined,
+    );
+    for (const photo of kept.general) {
+      if (chosen.length >= PHOTOS_MAX) break;
+      if (!chosen.includes(photo)) chosen.push(photo);
+    }
+    if (chosen.length === 0) return { status: 'none' };
+    return {
+      status: 'photos',
+      urls: chosen.slice(0, PHOTOS_MAX).map((photo) => photo.url),
+      note: null,
+    };
+  }
+  if (show === 'room') {
+    if (tourRoom !== undefined) {
+      return {
+        status: 'photos',
+        urls: tourRoom.photos.slice(0, PHOTOS_MAX).map((photo) => photo.url),
+        note: tourRoom.name,
+        room: tourRoom.name,
+        tourRoom: true,
+      };
+    }
+    const category = categoryOfParty(tour.adults, tour.children);
+    return {
+      status: 'no_room',
+      example: category !== null && roomsOf(kept, category, tour).length > 0 ? category : null,
+    };
+  }
+  const category = categoryOfShow(show);
+  if (category === null) {
+    const photos = kept.general.filter((photo) => photo.kind === show).slice(0, PHOTOS_MAX);
+    if (photos.length === 0) return { status: 'none' };
+    return {
+      status: 'photos',
+      urls: photos.map((photo) => photo.url),
+      note: BOOKING_KIND_CAPTIONS[show as keyof typeof BOOKING_KIND_CAPTIONS],
+    };
+  }
+  const rooms = roomsOf(kept, category, tour);
+  const room = rooms.find((one) => one === tourRoom) ?? rooms[0];
+  if (room === undefined) return { status: 'none' };
+  const own = room === tourRoom;
+  return {
+    status: 'photos',
+    urls: room.photos.slice(0, PHOTOS_MAX).map((photo) => photo.url),
+    note: own ? room.name : `${CATEGORY_EXAMPLES[category]}: ${room.name}`,
+    room: room.name,
+    tourRoom: own,
+    example: category,
+  };
+}
+
+/**
+ * The photos kept of a hotel for the window of a tour (stage 10, part 71; task 12, item 22): the
+ * general ones in their order, then those of the type of room the room of the tour matches (their
+ * caption — its name); the supplier's go after them (withOwnPhotos).
+ */
+export function cardPhotos(kept: KeptPhotos | null, room: string | null): KeptPhoto[] {
+  if (kept === null) return [];
+  const tourRoom = tourRoomOf(kept.rooms, room);
+  return [
+    ...kept.general.map(({ url, caption }) => ({ url, caption })),
+    ...(tourRoom?.photos ?? []).map(({ url }) => ({ url, caption: tourRoom!.name })),
+  ];
+}

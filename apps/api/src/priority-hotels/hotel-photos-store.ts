@@ -322,7 +322,7 @@ export class HotelPhotosStore {
         ),
       )
       .where(gte(hotelLinks.shownAt, since));
-    // The photos the bot sends (PriorityHotels.ownPhotos): general, not hidden.
+    // The general photos kept, not hidden (PriorityHotels.keptPhotos: the bot sends them).
     const withPhotos = new Set(
       (
         await this.db

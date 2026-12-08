@@ -292,6 +292,7 @@ export const ai = {
       reply_too_long: 'Слишком длинный ответ',
       hotel_info_missing: 'Не взял описание отеля',
       room_photos_missing: 'Не отправил фото номеров',
+      photo_kind_missing: 'Не отправил фото того, что просили',
       style_lines: 'Длинная строка или две фразы в строке',
       markup_in_reply: 'Разметка в ответе',
       hotel_search_missing: 'Не искал туры в названный отель',
