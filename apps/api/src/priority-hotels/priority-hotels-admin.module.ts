@@ -1,6 +1,9 @@
 import { Module } from '@nestjs/common';
 import { fileStorageProvider } from '../files/file-storage.provider.js';
 import { SearchCoreModule } from '../search/search-core.module.js';
+import { BookingPhotoHotels } from './booking-photo-hotels.js';
+import { BookingPhotoNights } from './booking-photo-nights.js';
+import { BookingPhotoReading } from './booking-photo-reading.js';
 import { HotelPhotosStore } from './hotel-photos-store.js';
 import { HotelPhotosController } from './hotel-photos.controller.js';
 import { PriorityHotelsStore } from './priority-hotels-store.js';
@@ -15,6 +18,14 @@ import { PriorityHotelsController } from './priority-hotels.controller.js';
 @Module({
   imports: [SearchCoreModule],
   controllers: [PriorityHotelsController, HotelPhotosController],
-  providers: [PriorityHotelsStore, HotelPhotosStore, fileStorageProvider],
+  providers: [
+    PriorityHotelsStore,
+    HotelPhotosStore,
+    fileStorageProvider,
+    // The numbers of the nights of Booking.com (stage 10, part 70).
+    BookingPhotoHotels,
+    BookingPhotoNights,
+    BookingPhotoReading,
+  ],
 })
 export class PriorityHotelsAdminModule {}

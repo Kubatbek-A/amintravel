@@ -478,6 +478,11 @@ export const AREA_OF: Record<SystemAlertKind, MonitorSlug> = {
   backup_check_stale: 'amin-backup-check',
   public_down: 'amin-public',
   probe: 'amin-heartbeat',
+  // The alerts of the night of the photos of Booking.com (stage 10, part 70) stay in the panel: no
+  // area of the worker is pinged failing for them (the heartbeat only counts the open alerts).
+  booking_reading_off: 'amin-heartbeat',
+  booking_browser_down: 'amin-heartbeat',
+  hotel_photos_folder: 'amin-heartbeat',
 };
 
 /**

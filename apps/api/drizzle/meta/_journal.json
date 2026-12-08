@@ -771,6 +771,13 @@
       "when": 1796726685339,
       "tag": "0119_booking_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1796731056385,
+      "tag": "0120_booking_photo_nights",
+      "breakpoints": true
     }
   ]
 }

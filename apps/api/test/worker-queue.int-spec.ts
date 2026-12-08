@@ -124,6 +124,8 @@ describe('worker role with the queue', () => {
         // Stage 10, part 59.
         'kgs.rates',
         'destination.sync',
+        // Stage 10, part 70.
+        'booking.photos',
         echo.name,
         flaky.name,
         slow.name,
@@ -156,6 +158,17 @@ describe('worker role with the queue', () => {
       cron: '* * * * *',
       timezone: 'UTC',
       options: { singletonKey: 'system' },
+    });
+  });
+
+  it('writes the schedule of the night of Booking.com: 01:00 in Bishkek (stage 10, part 70)', async () => {
+    const [schedule] = await boss.getSchedules('booking.photos');
+
+    expect(schedule).toMatchObject({
+      name: 'booking.photos',
+      cron: '0 19 * * *',
+      timezone: 'UTC',
+      options: { singletonKey: 'booking' },
     });
   });
 

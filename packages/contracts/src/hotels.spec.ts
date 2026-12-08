@@ -44,7 +44,7 @@ describe('the contracts of the hotels', () => {
     expect(SETTINGS['hotels.bookingPhotoCountries'].default).toEqual({
       countries: 'Вьетнам, Таиланд, ОАЭ, Турция, Китай, Малайзия',
     });
-    expect(SETTINGS['hotels.bookingPhotoNightly'].default).toBe(40);
+    expect(SETTINGS['hotels.bookingPhotoNightly'].default).toBe(400);
     expect(SETTINGS['hotels.bookingPhotoFolderMb'].default).toBe(6000);
     expect(SETTINGS['hotels.bookingPhotoAlertPercent'].default).toBe(80);
     expect(HOTEL_PHOTOS_TO_SEND).toBe(3);

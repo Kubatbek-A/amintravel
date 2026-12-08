@@ -38,6 +38,8 @@ describe('database module', () => {
       'ai_tool_traces',
       'ai_turns',
       'attachments',
+      // Stage 10, part 70.
+      'booking_photo_nights',
       'channel_events',
       'channel_watch',
       'conversation_offers',

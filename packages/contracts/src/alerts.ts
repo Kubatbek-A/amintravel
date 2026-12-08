@@ -83,7 +83,15 @@ export type Alert = z.infer<typeof AlertSchema>;
  * - `backup_stale` — no successful backup for 26 hours, or the last one failed, or none is made;
  * - `backup_check_stale` — no successful restore check for 8 days, or the last one failed;
  * - `public_down` — the panel does not answer from outside;
- * - `probe` — the check of the way to the external monitor (`alert-probe`): opened and closed at once.
+ * - `probe` — the check of the way to the external monitor (`alert-probe`): opened and closed at once;
+ * - `booking_reading_off` — the night of the photos of Booking.com switched the reading off after
+ *   three bad nights in a row (stage 10, part 70; the number: the nights); closed by the first night
+ *   after an administrator switched it on again;
+ * - `booking_browser_down` — the browser of the night did not answer two nights in a row (the
+ *   number: the nights); closed by a night it answers;
+ * - `hotel_photos_folder` — the folder of the photos of the hotels is filled to the share of
+ *   `hotels.bookingPhotoAlertPercent` (`filling`) or to its limit (`full`: no new photo is kept); the
+ *   number: the percent taken.
  */
 export const SYSTEM_ALERT_KINDS = [
   'whatsapp_down',
@@ -106,6 +114,9 @@ export const SYSTEM_ALERT_KINDS = [
   'backup_check_stale',
   'public_down',
   'probe',
+  'booking_reading_off',
+  'booking_browser_down',
+  'hotel_photos_folder',
 ] as const;
 export type SystemAlertKind = (typeof SYSTEM_ALERT_KINDS)[number];
 

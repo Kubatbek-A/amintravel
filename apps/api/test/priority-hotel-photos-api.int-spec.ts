@@ -10,6 +10,7 @@ import {
   HotelPhotoErrorCode,
   type HotelPhotoKind,
   HotelPhotoListResponseSchema,
+  HotelPhotoReadingSchema,
   HotelPhotoSchema,
 } from '@amin/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -19,15 +20,20 @@ import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
 import { runMigrations } from '../src/db/migrate.js';
 import {
+  bookingPhotoNights,
   HOTEL_PHOTO_CAPTION_MAX,
   HOTEL_PHOTO_KINDS,
   hotelLinks,
+  priorityHotelReads,
   priorityHotelPhotos,
   priorityHotelRooms,
   priorityHotels,
+  settings,
+  settingsHistory,
   supplierHotelDetails,
   suppliers,
 } from '../src/db/schema.js';
+import { BookingPhotoNights } from '../src/priority-hotels/booking-photo-nights.js';
 import {
   HotelPhotoChainError,
   HotelPhotoFileError,
@@ -387,6 +393,98 @@ describe('the photos of the agency hotels', () => {
       none: 1,
     });
     expect((await call('GET', '/hotel-photos/coverage')).statusCode).toBe(403);
+  });
+
+  it('shows an administrator the reading of Booking.com: on or off, the hotels, the folder, the nights (stage 10, part 70)', async () => {
+    await db.insert(priorityHotelReads).values({
+      hotelId,
+      pageUrl: 'https://www.booking.com/hotel/tr/photo-test-palace.ru.html',
+      outcome: 'ok',
+      attemptedAt: new Date(),
+      readAt: new Date(),
+      nextAt: new Date(Date.now() + 90 * DAY_MS),
+    });
+    const nights = new BookingPhotoNights(db);
+    await db.insert(bookingPhotoNights).values({
+      startedAt: new Date(Date.now() - 400 * DAY_MS),
+      finishedAt: new Date(Date.now() - 400 * DAY_MS),
+      verdict: 'idle',
+    });
+    for (const [days, verdict] of [
+      [2, 'bad'],
+      [1, 'good'],
+    ] as const) {
+      const startedAt = new Date(Date.now() - days * DAY_MS);
+      await nights.record({
+        startedAt,
+        finishedAt: new Date(startedAt.getTime() + 20 * 60_000),
+        verdict,
+        stopped: verdict === 'bad' ? 'check' : null,
+        switchedOff: false,
+        queued: 40,
+        opened: verdict === 'bad' ? 3 : 40,
+        ok: verdict === 'bad' ? 2 : 38,
+        failed: verdict === 'bad' ? 0 : 2,
+        unknown: 0,
+        checks: verdict === 'bad' ? 1 : 0,
+        rooms: 120,
+        roomPhotos: 360,
+        kinds: { hotel: 80, beach: 30 },
+        fetched: 470,
+        asked: 25,
+        usedBytes: 70_000_000,
+        limitBytes: 6000 * 1024 * 1024,
+      });
+    }
+    // A night of more than a year ago goes when the next is written.
+    expect(
+      await db.select().from(bookingPhotoNights).where(eq(bookingPhotoNights.verdict, 'idle')),
+    ).toEqual([]);
+
+    const res = await call('GET', '/hotel-photos/reading', { as: admin });
+    expect(res.statusCode).toBe(200);
+    const reading = HotelPhotoReadingSchema.parse(res.json());
+    expect(reading).toMatchObject({
+      enabled: true,
+      hotels: { read: 1, waiting: 0 },
+      folder: { limitBytes: 6000 * 1024 * 1024 },
+    });
+    expect(reading.folder.usedBytes).toBeGreaterThan(0);
+    expect(reading.nights.map((night) => night.verdict)).toEqual(['good', 'bad']);
+    expect(reading.nights[1]).toMatchObject({
+      stopped: 'check',
+      checks: 1,
+      kinds: { hotel: 80, beach: 30 },
+      roomPhotos: 360,
+      usedBytes: 70_000_000,
+    });
+    expect((await call('GET', '/hotel-photos/reading')).statusCode).toBe(403);
+    expect((await call('GET', '/hotel-photos/reading', { as: null })).statusCode).toBe(401);
+  });
+
+  it('switches the reading off as an administrator would, once, with a line of the history (stage 10, part 70)', async () => {
+    const nights = new BookingPhotoNights(db);
+
+    expect(await nights.switchOff()).toBe(true);
+    expect(await nights.switchOff()).toBe(false);
+    expect(
+      await db
+        .select({ value: settings.value, updatedBy: settings.updatedBy })
+        .from(settings)
+        .where(eq(settings.key, 'hotels.bookingPhotos')),
+    ).toEqual([{ value: false, updatedBy: null }]);
+    expect(
+      await db
+        .select({
+          oldValue: settingsHistory.oldValue,
+          newValue: settingsHistory.newValue,
+          managerId: settingsHistory.managerId,
+        })
+        .from(settingsHistory)
+        .where(eq(settingsHistory.key, 'hotels.bookingPhotos')),
+    ).toEqual([{ oldValue: null, newValue: false, managerId: null }]);
+    const res = await call('GET', '/hotel-photos/reading', { as: admin });
+    expect(HotelPhotoReadingSchema.parse(res.json()).enabled).toBe(false);
   });
 
   it('deletes the files of the photos with the hotel', async () => {
