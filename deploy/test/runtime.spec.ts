@@ -49,7 +49,10 @@ function shellValue(name: string): string {
 describe('the runtime of the stack', () => {
   it('gives every container a limit of memory, within what the server has', () => {
     const limits = Object.fromEntries(
-      ['db', 'migrate', 'web', 'worker', 'waha', 'caddy'].map((name) => [name, memoryOf(name)]),
+      ['db', 'migrate', 'web', 'worker', 'waha', 'browser', 'caddy'].map((name) => [
+        name,
+        memoryOf(name),
+      ]),
     );
 
     expect(limits).toEqual({
@@ -58,11 +61,15 @@ describe('the runtime of the stack', () => {
       web: 512,
       worker: 768,
       waha: 1024,
+      browser: 1024,
       caddy: 128,
     });
     // The services that run all the time: 3.4 GiB of the 3.7 GiB the server's system sees.
     const running = limits['db']! + limits['web']! + limits['worker']! + limits['waha']!;
     expect(running + limits['caddy']!).toBeLessThanOrEqual(3456);
+    // The browser (stage 10, part 70) is one process of Node but at night: Chromium takes its
+    // memory for an hour or so then, when the others use ~0.75 GiB of theirs (2026-10-16: web 69,
+    // worker 88, db 172, waha 408, caddy 11 MiB) — its limit is not counted with theirs.
   });
 
   it('leaves web and worker room outside their heap', () => {
@@ -108,6 +115,40 @@ describe('the runtime of the stack', () => {
     );
   });
 
+  it('runs the browser of the night of Booking.com inside the stack only, without privileges, and never fails a deploy for it', () => {
+    const browser = service('browser');
+
+    // The image of the probe, by its digest; no port published; read-only; no privilege.
+    expect(browser).toMatch(
+      /^ {4}image: mcr\.microsoft\.com\/playwright:v1\.63\.0-noble@sha256:[0-9a-f]{64}$/m,
+    );
+    expect(browser).not.toMatch(/ports:/);
+    expect(browser).not.toMatch(/ipc:/);
+    expect(browser).toMatch(/^ {4}read_only: true$/m);
+    expect(browser).toMatch(/^ {4}cap_drop:\n {6}- ALL$/m);
+    expect(browser).toMatch(/^ {4}security_opt:\n {6}- no-new-privileges:true$/m);
+    expect(browser).toMatch(/^ {4}user: pwuser$/m);
+    // The same version of Playwright as the worker's client; one client at a time.
+    expect(browser).toContain('playwright-core@1.63.0');
+    expect(browser).toContain('run-server --port 3000 --host 0.0.0.0 --max-clients 1');
+    expect(browser).toContain('--ignore-scripts');
+    expect(browser).toMatch(/healthcheck:/);
+    const api = JSON.parse(
+      readFileSync(join(DEPLOY, '..', 'apps', 'api', 'package.json'), 'utf8'),
+    ) as { dependencies: Record<string, string> };
+    expect(api.dependencies['playwright-core']).toBe('1.63.0');
+    expect(service('worker')).toMatch(/^ {6}BOOKING_BROWSER_WS: ws:\/\/browser:3000\/$/m);
+    // Started after Caddy and before WAHA (whose failure ends the script): not started, a warning.
+    const start = deploySh.indexOf(
+      'up -d --no-deps --wait --wait-timeout "$BROWSER_TIMEOUT" browser',
+    );
+    expect(start).toBeGreaterThan(deploySh.indexOf('caddy; then'));
+    expect(start).toBeLessThan(deploySh.indexOf('starting WAHA'));
+    expect(deploySh).toMatch(
+      /if ! bounded "\$\(\(PULL_TIMEOUT \+ BROWSER_TIMEOUT\)\)" "\$NEW_IMAGE" up -d --no-deps --wait --wait-timeout "\$BROWSER_TIMEOUT" browser; then\n {2}log "WARNING: the new release serves, but the browser/,
+    );
+  });
+
   it('bounds every step of a deploy that could hang, and ends what it leaves in the database', () => {
     expect(deploySh).toMatch(/timeout --foreground -k 30 "\$PULL_TIMEOUT" docker pull/);
     expect(deploySh).toMatch(
@@ -125,7 +166,7 @@ describe('the runtime of the stack', () => {
     const ups = deploySh.split('\n').filter((line) => / up -d /.test(line));
     expect(ups.length).toBeGreaterThanOrEqual(5);
     for (const line of ups) expect(line).toMatch(/--wait --wait-timeout /);
-    for (const name of ['PULL', 'DB', 'BACKUP', 'MIGRATE', 'WAHA']) {
+    for (const name of ['PULL', 'DB', 'BACKUP', 'MIGRATE', 'WAHA', 'BROWSER']) {
       expect(
         Number(shellValue(`${name}_TIMEOUT`).replace(/^\$\{\w+:-(\d+)\}$/, '$1')),
       ).toBeGreaterThan(0);

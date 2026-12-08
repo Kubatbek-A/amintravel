@@ -1,6 +1,6 @@
 # Production stack on the server (/opt/amin): Caddy in front, web and worker from the application
 # image, migrations as a one-off step before them, PostgreSQL with its data in a volume, and WAHA
-# (WhatsApp) once its keys are set.
+# (WhatsApp) once its keys are set, and the browser of the night of the photos of Booking.com.
 # Values come from /opt/amin/.env (see deploy/env.example); `deploy.sh` sets APP_IMAGE.
 #
 # Every container has a limit of memory (stage 6, part 3; measured 2026-10-16: web 69, worker 88,
@@ -148,6 +148,9 @@ services:
       DOMAIN: ${DOMAIN:-}
       MONITOR_PING_KEY: ${MONITOR_PING_KEY:-}
       BACKUP_STATUS_FILE: /var/lib/amin/status/backups.json
+      # The browser of the night of the photos of Booking.com (stage 10, part 70): the service
+      # `browser` below, over the internal network.
+      BOOKING_BROWSER_WS: ws://browser:3000/
     volumes:
       - media:/var/lib/amin/media
       # A directory, not the file: a file replaced by rename would stay the old one inside.
@@ -251,6 +254,59 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    logging: *logging
+
+  # The browser of the night of the photos of Booking.com (stage 10, part 70; task 12, item 8): the
+  # image of Playwright 1.63.0 the probe of 2026-12-08 used (by the digest of its index, amd64 and
+  # arm64; ~1 GB to pull, ~2 GB on disk), started by deploy.sh. It runs the server of Playwright
+  # alone, one process of Node; Chromium starts only while the worker is connected (the night, one
+  # client at most) and ends with it. The image has no package of Playwright: the same version is
+  # taken from npm at every start into /tmp (no install scripts; ~14 MB, npm's cache removed) and run
+  # by node itself (/tmp is mounted noexec). No published port: the worker reaches it at
+  # ws://browser:3000/. Chromium runs as Playwright starts it (without a sandbox of its own) as the
+  # image's user `pwuser`, with no privilege of Linux and a read-only root; its home and the profile
+  # of a night are in /tmp. Nothing of a customer passes through it.
+  browser:
+    image: mcr.microsoft.com/playwright:v1.63.0-noble@sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27
+    restart: unless-stopped
+    user: pwuser
+    working_dir: /tmp
+    command:
+      - sh
+      - -c
+      - >-
+        mkdir -p "$$HOME" &&
+        npm install --prefix /tmp/pw --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright-core@1.63.0 &&
+        rm -rf "$$npm_config_cache" &&
+        exec node /tmp/pw/node_modules/playwright-core/cli.js run-server --port 3000 --host 0.0.0.0 --max-clients 1
+    environment:
+      HOME: /tmp/home
+      npm_config_cache: /tmp/npm
+      npm_config_update_notifier: 'false'
+    read_only: true
+    tmpfs:
+      - /tmp
+    # Chromium's shared memory (instead of --ipc=host).
+    shm_size: 256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # One page at a time (the probe: 1 GB was enough).
+    mem_limit: 1g
+    healthcheck:
+      # Alive = the server of Playwright takes a connection.
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('net').connect(3000, '127.0.0.1').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+      start_interval: 5s
+    stop_grace_period: 10s
     logging: *logging
 
   caddy:

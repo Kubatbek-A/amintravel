@@ -36,10 +36,15 @@
 #      up its own and prints them in its log); the PostgreSQL role `waha` (step 4, before the
 #      backup) and the `waha` service (profile `whatsapp`) — started or recreated when its
 #      configuration changed, and waited for until its HTTP server answers (its health check); a
-#      WAHA that does not start does not undo the release (code 4).
+#      WAHA that does not start does not undo the release (code 4);
+#  10. the browser of the night of the photos of Booking.com (the service `browser`, stage 10, part
+#      70): started or recreated when its image or configuration changed — its image pulled the first
+#      time — and waited for until it takes a connection; one that does not start is a line of the
+#      log and nothing more: the release serves (code 0), the night finds no browser and says so.
 #
 # Every step that could hang has a time limit (stage 6, part 3; PULL_TIMEOUT, DB_TIMEOUT,
-# BACKUP_TIMEOUT, MIGRATE_TIMEOUT, CANDIDATE_TIMEOUT, SWITCH_TIMEOUT, WAHA_TIMEOUT): a hung step
+# BACKUP_TIMEOUT, MIGRATE_TIMEOUT, CANDIDATE_TIMEOUT, SWITCH_TIMEOUT, WAHA_TIMEOUT,
+# BROWSER_TIMEOUT): a hung step
 # ends the deploy like any other failure, and with it .deploy.lock and .backup.lock — the next
 # deploy and the nightly backup are not kept waiting for good. A pg_dump or migrations stopped so
 # are ended inside the database too (stop_backends).
@@ -73,6 +78,8 @@ DB_TIMEOUT=${DB_TIMEOUT:-120}
 BACKUP_TIMEOUT=${BACKUP_TIMEOUT:-900}
 MIGRATE_TIMEOUT=${MIGRATE_TIMEOUT:-600}
 WAHA_TIMEOUT=${WAHA_TIMEOUT:-180}
+# The browser's start: its image of ~1 GB may have to be pulled first (PULL_TIMEOUT more for that).
+BROWSER_TIMEOUT=${BROWSER_TIMEOUT:-300}
 # The new web and worker are checked under the memory compose.yaml gives the running ones: its
 # mem_limit and the heap of V8 of its command (a test keeps the two in step).
 WEB_MEMORY=512m
@@ -419,6 +426,15 @@ bash backup.sh install-cron || log "WARNING: the crontab of the backups was not 
 if ! compose "$NEW_IMAGE" up -d --no-deps --wait --wait-timeout 120 caddy; then
   log "the new release serves, but Caddy did not start with the new configuration: see above"
   exit 3
+fi
+
+# The browser of the night of Booking.com (stage 10, part 70), before WAHA (whose failure ends the
+# script with code 4): recreated only when its image or configuration changed. Not started — the
+# release still serves; the night that finds no browser writes it down, and after two such nights
+# the panel shows the alert booking_browser_down.
+log "starting the browser of the night of Booking.com"
+if ! bounded "$((PULL_TIMEOUT + BROWSER_TIMEOUT))" "$NEW_IMAGE" up -d --no-deps --wait --wait-timeout "$BROWSER_TIMEOUT" browser; then
+  log "WARNING: the new release serves, but the browser of the night of Booking.com did not start or did not become healthy within ${BROWSER_TIMEOUT}s: no page of Booking.com is read until it does; see docker compose logs browser"
 fi
 
 if [ "$WHATSAPP" = 1 ]; then
