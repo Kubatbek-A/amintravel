@@ -31,10 +31,11 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import { IconChevronDown, IconSearch } from '@tabler/icons-react';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type FormEvent, type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorMessage } from '../api/error-message.js';
 import { SEARCH_LOOK } from '../theme.js';
+import { DepartureDateInput, DepartureDatesNote } from './departure-dates.js';
 import { HotelListField } from './hotel-list-field.js';
 import {
   type SearchFormErrors,
@@ -43,7 +44,7 @@ import {
   toPanelRequest,
   toSearchQuery,
 } from './search-form-values.js';
-import { useBudgetCurrencies, useSearchOptions } from './use-search.js';
+import { useBudgetCurrencies, useDepartureDates, useSearchOptions } from './use-search.js';
 
 /** The levels of meal of the form: any, then each class and above but «без питания». */
 export const MEAL_LEVELS: readonly MealClass[] = MEAL_CLASSES.filter((one) => one !== 'room_only');
@@ -128,6 +129,13 @@ export function SearchForm({
   const [moreOpen, setMoreOpen] = useState(false);
   const options = useSearchOptions(values.departure, values.country);
   const lists = options.data;
+  // The days with departures of the city and the country chosen (stage 10, part 74): asked as soon
+  // as both are, so they are there when the calendar opens.
+  const departureDates = useDepartureDates(values.departure, values.country);
+  const departures = useMemo(
+    () => new Set(departureDates.data?.dates ?? []),
+    [departureDates.data],
+  );
   // The currencies a budget applies in now (stage 4, part 7); every one until they are known.
   const applicable = useBudgetCurrencies().data?.currencies;
   const currencies: readonly BudgetCurrency[] = applicable ?? BUDGET_CURRENCIES;
@@ -276,21 +284,25 @@ export function SearchForm({
               <Grid gap="sm">
                 <Grid.Col span={{ base: 12, xs: 7 }}>
                   <PairField label={t('search.form.checkIn')} error={errorOf('checkIn')}>
-                    <TextInput
-                      type="date"
-                      aria-label={t('search.form.checkInFrom')}
+                    <DepartureDateInput
+                      label={t('search.form.checkInFrom')}
                       value={values.checkInFrom}
-                      onChange={(event) => set({ checkInFrom: event.currentTarget.value })}
+                      onChange={(checkInFrom) => set({ checkInFrom })}
                       error={errorOf('checkIn') !== undefined}
+                      departures={departures}
                     />
-                    <TextInput
-                      type="date"
-                      aria-label={t('search.form.checkInTo')}
+                    <DepartureDateInput
+                      label={t('search.form.checkInTo')}
                       value={values.checkInTo}
-                      onChange={(event) => set({ checkInTo: event.currentTarget.value })}
+                      onChange={(checkInTo) => set({ checkInTo })}
                       error={errorOf('checkIn') !== undefined}
+                      departures={departures}
                     />
                   </PairField>
+                  <DepartureDatesNote
+                    chosen={values.departure !== null && values.country !== null}
+                    query={departureDates}
+                  />
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, xs: 5 }}>
                   <PairField label={t('search.form.nights')} error={errorOf('nights')}>

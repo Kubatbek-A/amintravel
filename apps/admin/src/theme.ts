@@ -43,6 +43,20 @@ export const SEARCH_LOOK = {
     warning: 'orange.8',
     good: 'teal',
   },
+  /**
+   * A day with departures in the calendar of the dates of the form (stage 10, part 74 — the owner:
+   * «если есть то зеленым»): light green with green figures; filled green when chosen.
+   */
+  departureDay: {
+    free: {
+      background: 'var(--mantine-color-green-light)',
+      color: 'var(--mantine-color-green-light-color)',
+    },
+    chosen: {
+      background: 'var(--mantine-color-green-filled)',
+      color: 'var(--mantine-color-white)',
+    },
+  },
   card: { radius: 'md', padding: { base: 'sm', sm: 'md' } },
   /** The photo of a card of the list: wide on a phone, beside the words from 576 px. */
   cardPhoto: { w: 240, h: 168, phoneH: 180 },

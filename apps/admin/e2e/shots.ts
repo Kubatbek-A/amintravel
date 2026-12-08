@@ -120,6 +120,12 @@ function searchRoutes(): Route[] {
   const results = '[data-shot="results"], [role="toolbar"]';
   return [
     { name: 'search-form', path: '/search', steps: filled },
+    // The calendar of the dates with the days of departure in green (stage 10, part 74).
+    {
+      name: 'search-calendar',
+      path: '/search',
+      steps: [...filled, { wait: 800 }, { label: 'Вылет по' }, { wait: 600 }],
+    },
     { name: 'search-results', path: '/search', steps: [...found, { into: results }] },
     {
       name: 'search-card',

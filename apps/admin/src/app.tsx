@@ -1,4 +1,6 @@
 import '@mantine/core/styles.css';
+// The calendar of the dates of «Поиск туров» (stage 10, part 74).
+import '@mantine/dates/styles.css';
 import { MantineProvider } from '@mantine/core';
 import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { i18n } from 'i18next';

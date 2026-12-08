@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   bishkekDate,
+  formDayText,
   formErrorsOf,
   initialSearchForm,
+  parseFormDay,
   type SearchFormValues,
   toPanelRequest,
   toSearchQuery,
@@ -22,6 +24,29 @@ describe('bishkekDate', () => {
     expect(bishkekDate(0, NOW)).toBe('2026-10-07');
     expect(bishkekDate(1, NOW)).toBe('2026-10-08');
     expect(bishkekDate(30, NOW)).toBe('2026-11-06');
+  });
+});
+
+describe('the dates of the date fields (stage 10, part 74)', () => {
+  it('writes a date as the field shows it', () => {
+    expect(formDayText('2026-12-18')).toBe('18.12.2026');
+    expect(formDayText('2027-01-08')).toBe('08.01.2027');
+  });
+
+  it('reads a date typed into the field: whole dates of the calendar only', () => {
+    expect(parseFormDay('18.12.2026')).toBe('2026-12-18');
+    expect(parseFormDay(' 8.1.2027 ')).toBe('2027-01-08');
+    expect(parseFormDay('18/12/2026')).toBe('2026-12-18');
+    expect(parseFormDay('18-12-2026')).toBe('2026-12-18');
+    expect(parseFormDay('2026-12-18')).toBe('2026-12-18');
+    expect(parseFormDay('29.02.2028')).toBe('2028-02-29');
+    // Typed so far, or not a day of the calendar: the value stays.
+    expect(parseFormDay('18.12.202')).toBeNull();
+    expect(parseFormDay('31.02.2027')).toBeNull();
+    expect(parseFormDay('29.02.2027')).toBeNull();
+    expect(parseFormDay('18.13.2026')).toBeNull();
+    expect(parseFormDay('')).toBeNull();
+    expect(parseFormDay('завтра')).toBeNull();
   });
 });
 

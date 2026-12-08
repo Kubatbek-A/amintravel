@@ -14,6 +14,9 @@ import {
   OfferHotelResponseSchema,
   type PanelChargesResponse,
   PanelChargesResponseSchema,
+  type PanelDepartureDatesQuery,
+  type PanelDepartureDatesResponse,
+  PanelDepartureDatesResponseSchema,
   type PanelHotelListQuery,
   type PanelHotelListResponse,
   PanelHotelListResponseSchema,
@@ -113,6 +116,21 @@ export function getPanelHotelList(
   for (const resort of query.resorts ?? []) params.append('resorts', resort);
   return apiRequest(`/search/hotel-list?${params.toString()}`, {
     schema: PanelHotelListResponseSchema,
+    signal,
+  });
+}
+
+/**
+ * The days with departures of the city and the country for the calendar of the form (stage 10,
+ * part 74): up to some 15 s the first time — the suppliers are asked — then kept by the server.
+ */
+export function getDepartureDates(
+  query: PanelDepartureDatesQuery,
+  signal?: AbortSignal,
+): Promise<PanelDepartureDatesResponse> {
+  const params = new URLSearchParams({ departure: query.departure, country: query.country });
+  return apiRequest(`/search/departure-dates?${params.toString()}`, {
+    schema: PanelDepartureDatesResponseSchema,
     signal,
   });
 }
