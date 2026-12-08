@@ -60,7 +60,8 @@ export const BOOKING_KIND_CAPTIONS: Readonly<Record<BookingPhotoKind, string>> =
 export type FetchPhoto = (url: string) => Promise<Uint8Array>;
 
 /** Why a photo was not kept. */
-export type BookingPhotoSkip = 'fetch' | 'not_jpeg' | 'too_large' | 'folder' | 'not_kept_kind';
+export type BookingPhotoSkip =
+  'fetch' | 'not_jpeg' | 'too_large' | 'folder' | 'not_kept_kind' | 'address';
 
 /** What a read of a page came to: the report of the night (part 70) counts these. */
 export interface BookingPhotosResult {
@@ -114,6 +115,17 @@ interface Chosen {
   bytes?: Uint8Array;
 }
 
+/** Only Booking's own storage of the photos of hotels (readBookingPage takes no other address). */
+const isBookingPhotoUrl = (value: string): boolean => {
+  try {
+    const url = new URL(value);
+    return (
+      url.origin === 'https://cf.bstatic.com' && url.pathname.startsWith('/xdata/images/hotel/')
+    );
+  } catch {
+    return false;
+  }
+};
 const placeOf = (index: number) => Math.min(index, PLACE_MAX);
 const cut = (text: string | null, max: number): string | null =>
   text === null ? null : [...text].slice(0, max).join('');
@@ -191,7 +203,13 @@ export class BookingPhotosIngest {
       if (known !== undefined) return known;
       let got: Uint8Array | BookingPhotoSkip;
       try {
-        const bytes = await fetchPhoto(photo.url);
+        // Only Booking's own storage is ever fetched (readBookingPage takes no other address).
+        if (!isBookingPhotoUrl(photo.url)) {
+          this.logger.warn({ hotelId, photoId: photo.id }, 'booking photo address not fetched');
+          fetchedBytes.set(photo.id, 'address');
+          return 'address';
+        }
+        const bytes = await fetchPhoto(new URL(photo.url).href);
         result.fetched += 1;
         const size = jpegSize(bytes);
         got =
@@ -208,6 +226,8 @@ export class BookingPhotosIngest {
           );
         }
       } catch (error) {
+        // Stopped (the night's time is up): the read ends here, nothing is recorded as read.
+        options.signal?.throwIfAborted();
         got = 'fetch';
         this.logger.warn(
           { hotelId, photoId: photo.id, reason: describeError(error) },
@@ -219,6 +239,7 @@ export class BookingPhotosIngest {
     };
     /** Keeps a chosen photo of the group `roomId`: its file, then its row. */
     const keep = async (chosen: Chosen, roomId: string | null): Promise<boolean> => {
+      options.signal?.throwIfAborted();
       if (used >= limitBytes) {
         result.folderFull = true;
         skip('folder');
@@ -269,20 +290,22 @@ export class BookingPhotosIngest {
       roomIds.set(room.id, await this.#saveRoom(hotelId, room, placeOf(index), now));
     }
     result.rooms = rooms.length;
-    const gone = await this.db
-      .select({ id: priorityHotelRooms.id })
-      .from(priorityHotelRooms)
-      .where(
-        and(
-          eq(priorityHotelRooms.hotelId, hotelId),
-          rooms.length === 0
-            ? undefined
-            : notInArray(
-                priorityHotelRooms.bookingId,
-                rooms.map((room) => room.id),
+    // No type read (the blocks of the rooms changed, item 10): the types kept stay.
+    const gone =
+      rooms.length === 0
+        ? []
+        : await this.db
+            .select({ id: priorityHotelRooms.id })
+            .from(priorityHotelRooms)
+            .where(
+              and(
+                eq(priorityHotelRooms.hotelId, hotelId),
+                notInArray(
+                  priorityHotelRooms.bookingId,
+                  rooms.map((room) => room.id),
+                ),
               ),
-        ),
-      );
+            );
     if (gone.length > 0) {
       const ids = gone.map((room) => room.id);
       const keys = await this.db
@@ -370,6 +393,7 @@ export class BookingPhotosIngest {
       }
       const label = await this.labeler.label(bytes, options.signal);
       if (label === 'unavailable') {
+        options.signal?.throwIfAborted();
         labeler = false;
         continue;
       }
@@ -389,7 +413,10 @@ export class BookingPhotosIngest {
         bytes,
       });
     }
-    result.removed += await this.#removeUnchosen(storage, existing, chosen);
+    // No gallery read (item 10): the general photos kept stay.
+    if (page.gallery.length > 0) {
+      result.removed += await this.#removeUnchosen(storage, existing, chosen);
+    }
     for (const one of chosen) {
       const kind = one.kind as BookingPhotoKind;
       if (kept.has(one.photo.id)) result.reused += 1;
@@ -397,7 +424,9 @@ export class BookingPhotosIngest {
       result.kinds[kind] = (result.kinds[kind] ?? 0) + 1;
     }
 
-    await this.#recordRead(hotelId, pageUrl, 'ok', now);
+    options.signal?.throwIfAborted();
+    // A photo that did not come is fetched at the next try, in BOOKING_RETRY_DAYS days, not 90.
+    await this.#recordRead(hotelId, pageUrl, 'ok', now, (result.skipped.fetch ?? 0) > 0);
     this.logger.info(
       {
         hotelId,
@@ -559,10 +588,11 @@ export class BookingPhotosIngest {
     pageUrl: string,
     outcome: BookingReadOutcome,
     now: Date,
+    soon = false,
   ): Promise<void> {
     const ok = outcome === 'ok';
     const nextAt = new Date(
-      now.getTime() + (ok ? BOOKING_READ_AGAIN_DAYS : BOOKING_RETRY_DAYS) * DAY_MS,
+      now.getTime() + (ok && !soon ? BOOKING_READ_AGAIN_DAYS : BOOKING_RETRY_DAYS) * DAY_MS,
     );
     const values = {
       pageUrl,

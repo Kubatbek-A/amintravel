@@ -374,6 +374,99 @@ describe('the photos of the hotels from Booking.com', () => {
     expect(await files(id)).toBe(2);
   });
 
+  it('tries a photo that did not come again in 7 days, not 90, and fetches only that one next time', async () => {
+    const id = await hotel({ name: 'Retry Probe' });
+    const room = dubai.rooms[0]!;
+    const page = { ...dubai, rooms: [room], gallery: [] };
+    const missing = room.photos[1]!.url;
+    fetchPhoto = (url) => {
+      fetched.push(url);
+      return url === missing
+        ? Promise.reject(new Error('socket hang up'))
+        : Promise.resolve(jpeg());
+    };
+    const result = await take(id, page);
+    expect(result).toMatchObject({ outcome: 'ok', skipped: { fetch: 1 } });
+    const [read] = await db
+      .select()
+      .from(priorityHotelReads)
+      .where(eq(priorityHotelReads.hotelId, id));
+    expect(read).toMatchObject({ outcome: 'ok' });
+    expect(read!.nextAt.getTime() - read!.attemptedAt.getTime()).toBe(7 * DAY_MS);
+    fetchPhoto = (url) => {
+      fetched.push(url);
+      return Promise.resolve(jpeg());
+    };
+    fetched = [];
+    await take(id, page);
+    expect(fetched).toEqual([missing]);
+    expect(await photosOf(id)).toHaveLength(Math.min(3, room.photos.length));
+    const [again] = await db
+      .select()
+      .from(priorityHotelReads)
+      .where(eq(priorityHotelReads.hotelId, id));
+    expect(again!.nextAt.getTime() - again!.attemptedAt.getTime()).toBe(90 * DAY_MS);
+  });
+
+  it('records no read when the night is stopped in the middle of a hotel', async () => {
+    const id = await hotel({ name: 'Abort Probe' });
+    const controller = new AbortController();
+    controller.abort(new Error('the night is over'));
+    fetchPhoto = (url) => {
+      fetched.push(url);
+      return Promise.reject(controller.signal.reason as Error);
+    };
+    await expect(
+      ingest.ingest(
+        id,
+        'https://www.booking.com/hotel/ae/test.ru.html',
+        { ...dubai, rooms: [dubai.rooms[0]!], gallery: [] },
+        (url) => fetchPhoto(url),
+        { signal: controller.signal },
+      ),
+    ).rejects.toThrow('the night is over');
+    expect(
+      await db.select().from(priorityHotelReads).where(eq(priorityHotelReads.hotelId, id)),
+    ).toEqual([]);
+    expect(await photosOf(id)).toEqual([]);
+    expect(await files(id)).toBe(0);
+  });
+
+  it('leaves what is kept when the page gives no types of rooms or no gallery (item 10)', async () => {
+    const id = await hotel({ name: 'Partial Probe' });
+    await take(id, phuQuoc);
+    const before = await photosOf(id);
+    const roomRows = await db
+      .select()
+      .from(priorityHotelRooms)
+      .where(eq(priorityHotelRooms.hotelId, id));
+    expect(before.some((photo) => photo.roomId !== null)).toBe(true);
+    const noRooms = await take(id, { ...phuQuoc, rooms: [] });
+    expect(noRooms).toMatchObject({ outcome: 'ok', roomsGone: 0, removed: 0 });
+    expect(
+      await db.select().from(priorityHotelRooms).where(eq(priorityHotelRooms.hotelId, id)),
+    ).toHaveLength(roomRows.length);
+    expect(await photosOf(id)).toHaveLength(before.length);
+    expect(await files(id)).toBe(before.length);
+    const noGallery = await take(id, { ...phuQuoc, gallery: [] });
+    expect(noGallery).toMatchObject({ outcome: 'ok', removed: 0 });
+    expect(await photosOf(id)).toHaveLength(before.length);
+    expect(await files(id)).toBe(before.length);
+  });
+
+  it('fetches only an address of the photos of Booking.com; any other is skipped for good', async () => {
+    const id = await hotel({ name: 'Address Probe' });
+    const photo = { ...dubai.gallery[0]!, url: 'https://evil.example/x.jpg' };
+    const result = await take(id, { ...dubai, rooms: [], gallery: [photo] });
+    expect(fetched).toEqual([]);
+    expect(result.skipped).toEqual({ address: 1 });
+    const [read] = await db
+      .select()
+      .from(priorityHotelReads)
+      .where(eq(priorityHotelReads.hotelId, id));
+    expect(read!.nextAt.getTime() - read!.attemptedAt.getTime()).toBe(90 * DAY_MS);
+  });
+
   it('stops at the limit of the folder', async () => {
     const id = await hotel({ name: 'Folder Probe' });
     const used = (await ingest.folder()).usedBytes;
