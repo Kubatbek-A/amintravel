@@ -1,4 +1,5 @@
 import type { OfferHotelLinks, OfferHotelResponse, SearchPanelRequestInput } from '@amin/contracts';
+import { useDebouncedValue } from '@mantine/hooks';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getBudgetCurrencies,
@@ -27,6 +28,8 @@ const OPTIONS_STALE_MS = 60_000;
 const HOTEL_LIST_STALE_MS = 10 * 60_000;
 /** The days with departures are kept half an hour within the page (the server — an hour). */
 const DEPARTURE_DATES_STALE_MS = 30 * 60_000;
+/** A new party asks the days of departure once its counts have stood this long (stage 10, part 75). */
+const DEPARTURE_PARTY_WAIT_MS = 400;
 
 /** The lists of the form for the city and the country chosen so far (null: not chosen). */
 export function useSearchOptions(departure: string | null, country: string | null) {
@@ -123,14 +126,27 @@ export function usePanelHotelList(
 /**
  * The days with departures of the city and the country chosen (stage 10, part 74), for the
  * calendar of the dates: asked as soon as both are chosen — before the calendar is opened — and
- * kept while the form is worked with.
+ * kept while the form is worked with. With the seats of each for the party of the form (part 75):
+ * another party is asked once its counts stand DEPARTURE_PARTY_WAIT_MS — not at each step of a
+ * count — and the days of the party before stay meanwhile (another city or country: not).
  */
-export function useDepartureDates(departure: string | null, country: string | null) {
+export function useDepartureDates(
+  departure: string | null,
+  country: string | null,
+  party: { adults: number; children: number },
+) {
+  // A text, not the object: a new object at each render would never settle.
+  const [settled] = useDebouncedValue(`${party.adults}:${party.children}`, DEPARTURE_PARTY_WAIT_MS);
+  const [adults = party.adults, children = party.children] = settled.split(':').map(Number);
   return useQuery({
-    queryKey: ['search', 'departure-dates', departure, country],
+    queryKey: ['search', 'departure-dates', departure, country, adults, children],
     queryFn: ({ signal }) =>
-      getDepartureDates({ departure: departure!, country: country! }, signal),
+      getDepartureDates({ departure: departure!, country: country!, adults, children }, signal),
     enabled: departure !== null && country !== null,
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[2] === departure && previousQuery.queryKey[3] === country
+        ? previous
+        : undefined,
     staleTime: DEPARTURE_DATES_STALE_MS,
     gcTime: DEPARTURE_DATES_STALE_MS,
     retry: false,

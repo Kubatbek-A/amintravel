@@ -1,6 +1,9 @@
 import {
   type BudgetCurrency,
+  DEPARTURE_DATES_ADULTS,
   type MealClass,
+  SEARCH_MAX_ADULTS,
+  SEARCH_MAX_CHILDREN,
   type SearchPanelHotelAsk,
   type SearchPanelRequestInput,
   type SearchQuery,
@@ -95,6 +98,21 @@ export function parseFormDay(text: string): string | null {
     return null;
   }
   return date.toISOString().slice(0, 10);
+}
+
+/**
+ * The party the calendar of the dates asks the seats of the days for (stage 10, part 75): the
+ * adults of the form — two while the field holds no count the search takes — and how many children.
+ */
+export function departurePartyOf(values: Pick<SearchFormValues, 'adults' | 'childrenAges'>): {
+  adults: number;
+  children: number;
+} {
+  const adults = integerOf(values.adults);
+  return {
+    adults: adults >= 1 && adults <= SEARCH_MAX_ADULTS ? adults : DEPARTURE_DATES_ADULTS,
+    children: Math.min(values.childrenAges.length, SEARCH_MAX_CHILDREN),
+  };
 }
 
 /** A fresh form: departures from tomorrow for a week, 7 to 10 nights, two adults. */

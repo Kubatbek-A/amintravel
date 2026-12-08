@@ -44,17 +44,52 @@ export const SEARCH_LOOK = {
     good: 'teal',
   },
   /**
-   * A day with departures in the calendar of the dates of the form (stage 10, part 74 — the owner:
-   * «если есть то зеленым»): light green with green figures; filled green when chosen.
+   * A day with departures in the calendar of the dates of the form, by the seats of its flight
+   * (stage 10, part 74 — the owner: «если есть то зеленым»; part 75: «только дни с местами. там где
+   * нет мест но есть вылеты красить красным. а где мало мест желтым»): seats — green, few — yellow,
+   * none — red, departures with the seats not told — light blue. Filled, not the figures alone (the
+   * figures of a weekend are red too); deeper when chosen.
    */
   departureDay: {
-    free: {
-      background: 'var(--mantine-color-green-light)',
-      color: 'var(--mantine-color-green-light-color)',
+    seats: {
+      free: {
+        background: 'var(--mantine-color-green-light)',
+        color: 'var(--mantine-color-green-light-color)',
+      },
+      chosen: {
+        background: 'var(--mantine-color-green-filled)',
+        color: 'var(--mantine-color-white)',
+      },
     },
-    chosen: {
-      background: 'var(--mantine-color-green-filled)',
-      color: 'var(--mantine-color-white)',
+    few: {
+      free: {
+        background: 'var(--mantine-color-yellow-2)',
+        color: 'var(--mantine-color-yellow-9)',
+      },
+      chosen: {
+        background: 'var(--mantine-color-yellow-5)',
+        color: 'var(--mantine-color-black)',
+      },
+    },
+    none: {
+      free: {
+        background: 'var(--mantine-color-red-light)',
+        color: 'var(--mantine-color-red-light-color)',
+      },
+      chosen: {
+        background: 'var(--mantine-color-red-filled)',
+        color: 'var(--mantine-color-white)',
+      },
+    },
+    unknown: {
+      free: {
+        background: 'var(--mantine-color-blue-light)',
+        color: 'var(--mantine-color-blue-light-color)',
+      },
+      chosen: {
+        background: 'var(--mantine-color-blue-filled)',
+        color: 'var(--mantine-color-white)',
+      },
     },
   },
   card: { radius: 'md', padding: { base: 'sm', sm: 'md' } },
