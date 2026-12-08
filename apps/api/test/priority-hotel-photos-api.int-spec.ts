@@ -8,6 +8,7 @@ import {
   HOTEL_PHOTOS_MAX,
   HotelPhotoCoverageSchema,
   HotelPhotoErrorCode,
+  type HotelPhotoKind,
   HotelPhotoListResponseSchema,
   HotelPhotoSchema,
 } from '@amin/contracts';
@@ -26,6 +27,12 @@ import {
   supplierHotelDetails,
   suppliers,
 } from '../src/db/schema.js';
+import {
+  HotelPhotoChainError,
+  HotelPhotoFileError,
+  HotelPhotosFullError,
+  HotelPhotosStore,
+} from '../src/priority-hotels/hotel-photos-store.js';
 import { signIn, type SignedInManager } from './support/auth.js';
 import { createTestApp } from './support/create-test-app.js';
 import { createDatabase, dropDatabase } from './support/db-admin.js';
@@ -70,9 +77,9 @@ function jpeg(width = 1280, height = 853, padding = 100): Buffer {
 }
 
 /**
- * The agency's own photos of its hotels (stage 10, part 61; task 12, items 3 and 5): a manager
- * uploads, captions, orders and deletes them; the file is served without a session at its random
- * id; the limits; a chain has none; deleting the hotel removes the files; how many hotels shown in
+ * The photos kept of the agency's hotels (stage 10, part 61): no one uploads one (part 65); a
+ * manager captions, orders and deletes them; the file is served without a session at its random
+ * id; the limits of the store; a chain has none; deleting the hotel removes the files; how many hotels shown in
  * 30 days have photos and whose. A database of its own, migrated.
  */
 describe('the photos of the agency hotels', () => {
@@ -120,8 +127,11 @@ describe('the photos of the agency hotels', () => {
       headers: options.as === null ? {} : { cookie: (options.as ?? manager).cookie },
       ...(options.body === undefined ? {} : { payload: options.body }),
     });
-  const upload = (body: object, id = hotelId, as: SignedInManager = manager) =>
-    call('POST', `/priority-hotels/${id}/photos`, { as, body });
+  /** A photo as the store keeps it: no route of the API takes a file (part 65). */
+  const keep = (
+    photo: { kind: HotelPhotoKind; caption: string | null; bytes: Buffer },
+    id = hotelId,
+  ) => app.get(HotelPhotosStore).add(manager.manager, id, photo);
   const files = async () =>
     (await readdir(join(mediaDir, 'hotels', hotelId)).catch(() => [])).length;
   const codeOf = (res: { json: () => unknown }) => ApiErrorSchema.parse(res.json()).code;
@@ -131,22 +141,24 @@ describe('the photos of the agency hotels', () => {
     expect(HOTEL_PHOTO_CAPTION_MAX).toBe(CONTRACT_CAPTION_MAX);
   });
 
-  it('takes a JPEG of a manager or an administrator, keeps it in the storage of the files, serves it without a session', async () => {
-    const first = await upload({
-      kind: 'beach',
-      caption: '  Песчаный   пляж ',
-      data: jpeg().toString('base64'),
-    });
-    expect(first.statusCode).toBe(201);
-    const photo = HotelPhotoSchema.parse(first.json());
+  it('takes no file of anyone: the route of the upload is gone (the owner, 2026-12-08, part 65)', async () => {
+    for (const as of [manager, admin]) {
+      const res = await call('POST', `/priority-hotels/${hotelId}/photos`, {
+        as,
+        body: { kind: 'hotel', data: jpeg().toString('base64') },
+      });
+      expect(res.statusCode).toBe(404);
+    }
+    expect(await files()).toBe(0);
+    expect(await db.select().from(priorityHotelPhotos)).toEqual([]);
+  });
+
+  it('keeps a JPEG in the storage of the files, serves it without a session, lists it to a manager', async () => {
+    const photo = await keep({ kind: 'beach', caption: 'Песчаный пляж', bytes: jpeg() });
     expect(photo).toMatchObject({ kind: 'beach', caption: 'Песчаный пляж', position: 0 });
     expect(photo.url).toBe(`/api/hotel-photos/${photo.id}`);
-    const second = await upload(
-      { kind: 'room', data: jpeg(853, 1280).toString('base64') },
-      hotelId,
-      admin,
-    );
-    expect(HotelPhotoSchema.parse(second.json())).toMatchObject({ caption: null, position: 1 });
+    const second = await keep({ kind: 'room', caption: null, bytes: jpeg(853, 1280) });
+    expect(second).toMatchObject({ caption: null, position: 1 });
     expect(await files()).toBe(2);
 
     const served = await app.inject({ method: 'GET', url: photo.url });
@@ -172,7 +184,7 @@ describe('the photos of the agency hotels', () => {
     );
   });
 
-  it('captions, orders and deletes them; refuses what is no JPEG, too large, past ten, a chain, a wrong order', async () => {
+  it('captions, orders and deletes them; refuses a wrong order; keeps nothing that is no JPEG, too large, past ten, of a chain', async () => {
     const before = HotelPhotoListResponseSchema.parse(
       (await call('GET', `/priority-hotels/${hotelId}/photos`)).json(),
     ).photos;
@@ -198,28 +210,27 @@ describe('the photos of the agency hotels', () => {
     expect(wrong.statusCode).toBe(400);
     expect(codeOf(wrong)).toBe(HotelPhotoErrorCode.badOrder);
 
-    // A PNG, a JPEG larger than 1280 points, one over 400 KB (the contract refuses its base64).
-    const png = await upload({
-      kind: 'hotel',
-      data: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString('base64'),
-    });
-    expect(codeOf(png)).toBe(HotelPhotoErrorCode.badFile);
-    expect(codeOf(await upload({ kind: 'hotel', data: jpeg(2000, 1000).toString('base64') }))).toBe(
-      HotelPhotoErrorCode.badFile,
-    );
-    expect(
-      (await upload({ kind: 'hotel', data: jpeg(1280, 853, 410 * 1024).toString('base64') }))
-        .statusCode,
-    ).toBe(400);
+    // A PNG, a JPEG larger than 1280 points, one over 400 KB.
+    await expect(
+      keep({
+        kind: 'hotel',
+        caption: null,
+        bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      }),
+    ).rejects.toBeInstanceOf(HotelPhotoFileError);
+    await expect(
+      keep({ kind: 'hotel', caption: null, bytes: jpeg(2000, 1000) }),
+    ).rejects.toBeInstanceOf(HotelPhotoFileError);
+    await expect(
+      keep({ kind: 'hotel', caption: null, bytes: jpeg(1280, 853, 410 * 1024) }),
+    ).rejects.toBeInstanceOf(HotelPhotoFileError);
 
     for (let at = before.length; at < HOTEL_PHOTOS_MAX; at += 1) {
-      expect(
-        (await upload({ kind: 'territory', data: jpeg().toString('base64') })).statusCode,
-      ).toBe(201);
+      await keep({ kind: 'territory', caption: null, bytes: jpeg() });
     }
-    const eleventh = await upload({ kind: 'territory', data: jpeg().toString('base64') });
-    expect(eleventh.statusCode).toBe(409);
-    expect(codeOf(eleventh)).toBe(HotelPhotoErrorCode.tooMany);
+    await expect(keep({ kind: 'territory', caption: null, bytes: jpeg() })).rejects.toBeInstanceOf(
+      HotelPhotosFullError,
+    );
     // Nothing of the refused ones stays on the disk.
     expect(await files()).toBe(HOTEL_PHOTOS_MAX);
 
@@ -227,9 +238,9 @@ describe('the photos of the agency hotels', () => {
       .insert(priorityHotels)
       .values({ country: 'Турция', name: 'PHOTO CHAIN', kind: 'chain' })
       .returning();
-    expect(
-      codeOf(await upload({ kind: 'hotel', data: jpeg().toString('base64') }, chain!.id)),
-    ).toBe(HotelPhotoErrorCode.chain);
+    await expect(
+      keep({ kind: 'hotel', caption: null, bytes: jpeg() }, chain!.id),
+    ).rejects.toBeInstanceOf(HotelPhotoChainError);
 
     const gone = await call('DELETE', `/priority-hotels/${hotelId}/photos/${beach!.id}`);
     expect(gone.statusCode).toBe(204);

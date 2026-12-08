@@ -1,11 +1,10 @@
-import type { HotelPhotoChange, HotelPhotoUpload } from '@amin/contracts';
+import type { HotelPhotoChange } from '@amin/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   changeHotelPhoto,
   deleteHotelPhoto,
   listHotelPhotos,
   orderHotelPhotos,
-  uploadHotelPhoto,
 } from '../api/hotel-photos.js';
 
 /** Cache keys of the photos of a hotel of the list (stage 10, part 61). */
@@ -21,14 +20,6 @@ export function useHotelPhotos(hotelId: string) {
 function useRefresh(hotelId: string) {
   const client = useQueryClient();
   return () => void client.invalidateQueries({ queryKey: photosKey(hotelId) });
-}
-
-export function useUploadHotelPhoto(hotelId: string) {
-  const refresh = useRefresh(hotelId);
-  return useMutation({
-    mutationFn: (photo: HotelPhotoUpload) => uploadHotelPhoto(hotelId, photo),
-    onSettled: refresh,
-  });
 }
 
 export function useChangeHotelPhoto(hotelId: string) {

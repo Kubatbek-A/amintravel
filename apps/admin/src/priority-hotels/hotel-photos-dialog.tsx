@@ -1,7 +1,6 @@
 import {
   HOTEL_PHOTO_CAPTION_MAX,
   HOTEL_PHOTO_KINDS,
-  HOTEL_PHOTOS_MAX,
   type HotelPhoto,
   HotelPhotoErrorCode,
   type HotelPhotoKind,
@@ -12,7 +11,6 @@ import {
   Alert,
   Button,
   Card,
-  FileButton,
   Group,
   Image,
   Modal,
@@ -23,33 +21,26 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
-import { IconArrowLeft, IconArrowRight, IconPhotoPlus, IconTrash } from '@tabler/icons-react';
+import { IconArrowLeft, IconArrowRight, IconTrash } from '@tabler/icons-react';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { ListState } from '../ui/list-state.js';
-import { compressPhoto, PHOTO_TYPES, PhotoFileError } from './compress-photo.js';
 import { usePriorityHotelsTranslation } from './priority-hotels-i18n.js';
 import {
   useChangeHotelPhoto,
   useDeleteHotelPhoto,
   useHotelPhotos,
   useOrderHotelPhotos,
-  useUploadHotelPhoto,
 } from './use-hotel-photos.js';
 
-/** A refusal of the API or of the browser, in words. */
+/** A refusal of the API, in words. */
 function photoError(
   error: unknown,
   t: ReturnType<typeof usePriorityHotelsTranslation>['t'],
   common: TFunction,
 ): string {
-  if (error instanceof PhotoFileError) return t(`photos.refused.${error.reason}`);
-  if (isApiRequestError(error, HotelPhotoErrorCode.tooMany)) {
-    return t('photos.refused.tooMany', { max: HOTEL_PHOTOS_MAX });
-  }
-  if (isApiRequestError(error, HotelPhotoErrorCode.badFile)) return t('photos.refused.size');
   if (isApiRequestError(error, HotelPhotoErrorCode.noStorage)) return t('photos.refused.storage');
   if (isApiRequestError(error, HotelPhotoErrorCode.chain)) return t('photos.refused.chain');
   return errorMessage(error, common);
@@ -179,11 +170,11 @@ function PhotoCard({
 }
 
 /**
- * The agency's own photos of a hotel of the list (stage 10, part 61; task 12, item 3), for the
- * managers and the administrators: up to HOTEL_PHOTOS_MAX — the hotel, a room, the beach, the
- * grounds — with a caption, in an order (drag a photo onto another, or the arrows). A file is made a
- * JPEG of 1280 points at most in the browser before it goes. The bot sends the first three when the
- * customer asks for the photos of the hotel, before those of the tour operator.
+ * The photos kept of a hotel of the list (stage 10, part 61), for the managers and the
+ * administrators: what each shows, its caption, the order (drag a photo onto another, or the
+ * arrows), deleting it. No one uploads a photo here (the owner, 2026-12-08, part 65). The bot sends
+ * the first three when the customer asks for the photos of the hotel, before those of the tour
+ * operator.
  */
 export function HotelPhotosDialog({
   hotel,
@@ -194,31 +185,11 @@ export function HotelPhotosDialog({
 }) {
   const { t, common } = usePriorityHotelsTranslation();
   const photos = useHotelPhotos(hotel.id);
-  const upload = useUploadHotelPhoto(hotel.id);
   const order = useOrderHotelPhotos(hotel.id);
-  const [kind, setKind] = useState<HotelPhotoKind>('hotel');
-  const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<unknown>();
   const [dragged, setDragged] = useState<string>();
   const list = photos.data?.photos ?? [];
   const ids = list.map((photo) => photo.id);
-  const room = HOTEL_PHOTOS_MAX - list.length;
 
-  const add = async (files: File[]) => {
-    setRefusal(undefined);
-    setBusy(true);
-    try {
-      for (const file of files.slice(0, room)) {
-        const data = await compressPhoto(file);
-        await upload.mutateAsync({ kind, caption: null, data });
-      }
-      if (files.length > room) setRefusal(new PhotoFileError('count'));
-    } catch (error) {
-      setRefusal(error);
-    } finally {
-      setBusy(false);
-    }
-  };
   const move = (id: string, to: number) => {
     const next = moved(ids, id, to);
     if (next.join() !== ids.join()) order.mutate(next);
@@ -228,41 +199,11 @@ export function HotelPhotosDialog({
     <Modal opened onClose={onClose} title={t('photos.title', { name: hotel.name })} size="xl">
       <Stack>
         <Text size="sm" c="dimmed">
-          {t('photos.intro', { max: HOTEL_PHOTOS_MAX })}
+          {t('photos.intro')}
         </Text>
-        <Group align="flex-end" gap="sm">
-          <NativeSelect
-            label={t('photos.newKind')}
-            value={kind}
-            data={HOTEL_PHOTO_KINDS.map((one) => ({ value: one, label: t(`photos.kinds.${one}`) }))}
-            onChange={(event) =>
-              setKind(HOTEL_PHOTO_KINDS.find((one) => one === event.currentTarget.value) ?? 'hotel')
-            }
-          />
-          <FileButton
-            multiple
-            accept={PHOTO_TYPES.join(',')}
-            onChange={(files) => void add(files)}
-            disabled={room <= 0 || busy}
-          >
-            {(props) => (
-              <Button
-                {...props}
-                leftSection={<IconPhotoPlus size={16} aria-hidden />}
-                loading={busy}
-                disabled={room <= 0}
-              >
-                {t('photos.add')}
-              </Button>
-            )}
-          </FileButton>
-          <Text size="sm" c="dimmed" ml="auto">
-            {t('photos.count', { count: list.length, max: HOTEL_PHOTOS_MAX })}
-          </Text>
-        </Group>
-        {(refusal !== undefined || order.error) && (
+        {order.error && (
           <Alert color="red" role="alert">
-            {photoError(refusal ?? order.error, t, common)}
+            {photoError(order.error, t, common)}
           </Alert>
         )}
         <ListState query={photos} empty={list.length === 0} emptyTitle={t('photos.empty')}>

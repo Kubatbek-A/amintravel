@@ -297,8 +297,14 @@ describe('the agency hotels of the «AI» section', () => {
     ).not.toBeInTheDocument();
     await user.click(screen.getByText('CORENDON PLAYA KEMER'));
     const dialog = await screen.findByRole('dialog', { name: 'Фото: CORENDON PLAYA KEMER' });
-    expect(await within(dialog).findByText('Своих фото пока нет.')).toBeInTheDocument();
-    expect(within(dialog).getByText('0 из 10')).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText('Сохранённых фото у этого отеля нет.'),
+    ).toBeInTheDocument();
+    // The owner, 2026-12-08 (part 65): no one uploads a photo.
+    expect(
+      within(dialog).queryByRole('button', { name: 'Загрузить фото' }),
+    ).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('0 из 10')).not.toBeInTheDocument();
   });
 
   it('keeps the other pages of «AI» from a manager', async () => {
@@ -342,7 +348,6 @@ describe('the agency hotels of the «AI» section', () => {
       'src',
       `/api/hotel-photos/${OTHER}`,
     );
-    expect(within(dialog).getByText('2 из 10')).toBeInTheDocument();
 
     const card = within(dialog).getByLabelText('Фото 2');
     await user.selectOptions(within(card).getByRole('combobox', { name: 'Что на фото' }), 'beach');

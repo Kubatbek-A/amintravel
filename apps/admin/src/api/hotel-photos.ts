@@ -6,14 +6,13 @@ import {
   type HotelPhotoListResponse,
   HotelPhotoListResponseSchema,
   HotelPhotoSchema,
-  type HotelPhotoUpload,
 } from '@amin/contracts';
 import { apiRequest } from './client.js';
 
 /*
- * The agency's own photos of the hotels of «Отели турфирмы» (stage 10, part 61; the API is in the
- * same part): the managers and the administrators; how many hotels shown in 30 days have photos —
- * the administrators.
+ * The photos kept of the hotels of «Отели турфирмы» (stage 10, part 61): the managers and the
+ * administrators caption, order and delete them — no one uploads (part 65); how many hotels shown
+ * in 30 days have photos — the administrators.
  */
 
 const photosPath = (hotelId: string) => `/priority-hotels/${encodeURIComponent(hotelId)}/photos`;
@@ -23,14 +22,6 @@ export function listHotelPhotos(
   signal?: AbortSignal,
 ): Promise<HotelPhotoListResponse> {
   return apiRequest(photosPath(hotelId), { schema: HotelPhotoListResponseSchema, signal });
-}
-
-export function uploadHotelPhoto(hotelId: string, photo: HotelPhotoUpload): Promise<HotelPhoto> {
-  return apiRequest(photosPath(hotelId), {
-    method: 'POST',
-    body: photo,
-    schema: HotelPhotoSchema,
-  });
 }
 
 export function changeHotelPhoto(
