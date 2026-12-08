@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   HotelPhotoChangeSchema,
   HotelPhotoCoverageSchema,
+  HotelPhotoLinksRunSchema,
   HotelPhotoReadingRunSchema,
   HotelPhotoReadingSchema,
   HotelPhotoSchema,
@@ -85,6 +86,25 @@ describe('the contracts of the photos of the hotels in the panel', () => {
     ).toBeNull();
     expect(HotelPhotoReadingRunSchema.parse({ status: 'already' })).toEqual({ status: 'already' });
     expect(HotelPhotoReadingRunSchema.safeParse({ status: 'started' }).success).toBe(false);
+  });
+
+  it('counts the pages of the hotels of the list in a reading, none of a server of before; a search of the links gives its numbers (stage 10, part 76)', () => {
+    const reading = {
+      enabled: true,
+      hotels: { read: 3, waiting: 0 },
+      folder: { usedBytes: 0, limitBytes: 1 },
+      nights: [],
+    };
+    expect(HotelPhotoReadingSchema.parse(reading).links).toBeNull();
+    const links = { total: 377, linked: 3, waiting: 340, searched: 4, unmatched: 30 };
+    expect(HotelPhotoReadingSchema.parse({ ...reading, links }).links).toEqual(links);
+    const run = { status: 'queued', ...links, queued: 340, reading: 'queued' } as const;
+    expect(HotelPhotoLinksRunSchema.parse(run)).toEqual(run);
+    expect(
+      HotelPhotoLinksRunSchema.parse({ ...run, status: 'off', queued: 0, reading: null }).reading,
+    ).toBeNull();
+    expect(HotelPhotoLinksRunSchema.safeParse({ ...run, reading: 'started' }).success).toBe(false);
+    expect(HotelPhotoLinksRunSchema.safeParse({ ...run, queued: -1 }).success).toBe(false);
   });
 
   it('marks a photo of the window of a tour with its kind and the room of the tour; the supplier’s has none', () => {

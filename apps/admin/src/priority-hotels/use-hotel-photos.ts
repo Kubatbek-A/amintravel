@@ -2,6 +2,7 @@ import type { HotelPhotoChange } from '@amin/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   changeHotelPhoto,
+  findBookingLinks,
   hotelPhotoReading,
   listHotelPhotos,
   listHotelRooms,
@@ -65,6 +66,15 @@ export function useReadHotelPhotosNow() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: () => readHotelPhotosNow(),
+    onSettled: () => void client.invalidateQueries({ queryKey: READING_KEY }),
+  });
+}
+
+/** Stage 10, part 76: the searches of the pages at Booking.com of the hotels of the list. */
+export function useFindBookingLinks() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => findBookingLinks(),
     onSettled: () => void client.invalidateQueries({ queryKey: READING_KEY }),
   });
 }

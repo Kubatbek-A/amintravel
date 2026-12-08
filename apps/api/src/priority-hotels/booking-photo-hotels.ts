@@ -34,7 +34,7 @@ export const BOOKING_PHOTOS_KEEP_DAYS = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The link of a hotel at Booking.com as the matching reads it. */
-interface LinkRow {
+export interface LinkRow {
   name: string | null;
   catalogName: string | null;
   latinName: string | null;
@@ -45,8 +45,11 @@ interface LinkRow {
   shownAt: Date | null;
 }
 
-/** The surest row of `matcher` for any of the names of a link; a chain's row is no hotel's. */
-function rowOf<T extends Pick<PriorityRow, 'name' | 'kind' | 'aliases'>>(
+/**
+ * The surest row of `matcher` for any of the names of a link; a chain's row is no hotel's. Stage 10,
+ * part 76: the search of the links of the list (BookingLinkHotels) reads the links the same way.
+ */
+export function rowOf<T extends Pick<PriorityRow, 'name' | 'kind' | 'aliases'>>(
   matcher: PriorityMatcher<T>,
   link: LinkRow,
 ): T | undefined {

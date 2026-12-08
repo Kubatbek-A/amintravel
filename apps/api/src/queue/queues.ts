@@ -492,7 +492,13 @@ export const hotelPageQueue = defineQueue<HotelPageJob>(HOTEL_PAGE_QUEUE, {
 export const HOTEL_LINK_QUEUE = 'hotel.link';
 /** The hotels searched at once: a list has five. */
 export const HOTEL_LINK_CONCURRENCY = 5;
-export type HotelLinkJob = HotelJob;
+/**
+ * `list` (stage 10, part 76): set on the jobs put for the hotels of the list, not for a hotel shown
+ * to a customer — such a search runs only while the day's AI spend is under half of
+ * `ai.dailyBudgetUsd`. Optional: jobs queued before it have none (the budget as before); not part
+ * of `hotelJobKey`.
+ */
+export type HotelLinkJob = HotelJob & { list?: true };
 export const hotelLinkQueue: QueueDefinition<HotelLinkJob> = {
   ...defineQueue<HotelLinkJob>(HOTEL_LINK_QUEUE, {
     policy: 'exclusive',

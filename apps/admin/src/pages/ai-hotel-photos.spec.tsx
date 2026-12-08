@@ -96,6 +96,7 @@ const READING: HotelPhotoReading = {
   enabled: true,
   job: null,
   hotels: { read: 12, waiting: 365 },
+  links: { total: 377, linked: 3, waiting: 340, searched: 4, unmatched: 30 },
   folder: { usedBytes: 52 * 1024 * 1024, limitBytes: 6000 * 1024 * 1024 },
   nights: [
     {
@@ -307,6 +308,69 @@ describe('the photos and the rooms of a hotel of «Отели турфирмы»
     expect(
       await within(block).findByText('Чтение уже идёт или стоит в очереди.'),
     ).toBeInTheDocument();
+  });
+
+  it('shows an administrator why there is little to read and searches the links of the list at a click (stage 10, part 76)', async () => {
+    const api = admin();
+    api.on('GET', '/hotel-photos/reading', { status: 200, body: READING });
+    api.on('POST', '/hotel-photos/reading/links', {
+      status: 200,
+      body: { status: 'queued', ...READING.links, queued: 340, reading: 'queued' },
+    });
+    const { user } = renderApp('/ai/hotels');
+    const block = await screen.findByRole('region', { name: 'Чтение фото с Booking' });
+    expect(
+      within(block).getByText(
+        'Отелей списка в странах чтения: 377 · со ссылкой Booking: 3 · ждут поиска ссылки: 340 · искали, не нашли: 4 · нет в каталоге поставщиков: 30',
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(within(block).getByRole('button', { name: 'Найти ссылки Booking' }));
+    expect(
+      await within(block).findByText(
+        'Поиск ссылок поставлен в очередь, отелей: 340 (ждут поиска: 340; со ссылкой: 3; искали, не нашли: 4; нет в каталоге поставщиков: 30). Чтение страниц поставлено через час.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      api.calls().filter((call) => call.route === 'POST /api/hotel-photos/reading/links'),
+    ).toHaveLength(1);
+  });
+
+  it('says why no link is searched; no button with nothing to search', async () => {
+    const api = admin();
+    api.on('GET', '/hotel-photos/reading', { status: 200, body: READING });
+    api.on('POST', '/hotel-photos/reading/links', {
+      status: 200,
+      body: { status: 'off', ...READING.links, queued: 0, reading: null },
+    });
+    const { user, unmount } = renderApp('/ai/hotels');
+    let block = await screen.findByRole('region', { name: 'Чтение фото с Booking' });
+    await user.click(within(block).getByRole('button', { name: 'Найти ссылки Booking' }));
+    expect(
+      await within(block).findByText(
+        'Поиск ссылок выключен в настройках (Отели → «Искать ссылки на Booking.com») или дневной предел поисков — 0.',
+      ),
+    ).toBeInTheDocument();
+    unmount();
+
+    api.on('GET', '/hotel-photos/reading', {
+      status: 200,
+      body: { ...READING, links: { ...READING.links!, waiting: 0 } },
+    });
+    renderApp('/ai/hotels');
+    block = await screen.findByRole('region', { name: 'Чтение фото с Booking' });
+    expect(within(block).getByRole('button', { name: 'Найти ссылки Booking' })).toBeDisabled();
+  });
+
+  it('shows no numbers of the links from a server of before', async () => {
+    const api = admin();
+    const before: Partial<HotelPhotoReading> = { ...READING };
+    delete before.links;
+    api.on('GET', '/hotel-photos/reading', { status: 200, body: before });
+    renderApp('/ai/hotels');
+    const block = await screen.findByRole('region', { name: 'Чтение фото с Booking' });
+    expect(within(block).queryByText(/Отелей списка в странах чтения/)).toBeNull();
+    expect(within(block).getByRole('button', { name: 'Найти ссылки Booking' })).toBeEnabled();
   });
 
   it('shows no reading to a manager', async () => {

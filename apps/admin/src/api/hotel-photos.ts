@@ -3,6 +3,8 @@ import {
   type HotelPhotoChange,
   type HotelPhotoCoverage,
   HotelPhotoCoverageSchema,
+  type HotelPhotoLinksRun,
+  HotelPhotoLinksRunSchema,
   type HotelPhotoListResponse,
   HotelPhotoListResponseSchema,
   type HotelPhotoReading,
@@ -76,5 +78,13 @@ export function readHotelPhotosNow(): Promise<HotelPhotoReadingRun> {
   return apiRequest('/hotel-photos/reading/run', {
     method: 'POST',
     schema: HotelPhotoReadingRunSchema,
+  });
+}
+
+/** Stage 10, part 76: «Найти ссылки Booking» — the searches of the pages of the hotels of the list. */
+export function findBookingLinks(): Promise<HotelPhotoLinksRun> {
+  return apiRequest('/hotel-photos/reading/links', {
+    method: 'POST',
+    schema: HotelPhotoLinksRunSchema,
   });
 }

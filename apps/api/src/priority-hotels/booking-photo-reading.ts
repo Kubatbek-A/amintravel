@@ -1,5 +1,6 @@
 import {
   HOTEL_PHOTO_READING_NIGHTS,
+  type HotelPhotoLinksRun,
   type HotelPhotoReading,
   type HotelPhotoReadingRun,
 } from '@amin/contracts';
@@ -11,6 +12,7 @@ import { priorityHotelReads } from '../db/schema.js';
 import { QueueService } from '../queue/queue.module.js';
 import { BOOKING_PHOTOS_KEY, bookingPhotosQueue } from '../queue/queues.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { BookingLinkHotels } from './booking-link-hotels.js';
 import { BookingPhotoHotels } from './booking-photo-hotels.js';
 import { BookingPhotoNights } from './booking-photo-nights.js';
 import { hotelPhotoFolder } from './booking-photos-ingest.js';
@@ -20,7 +22,8 @@ import { hotelPhotoFolder } from './booking-photos-ingest.js';
  * reading of the pages of Booking.com is on, its job now (part 72: waiting or running), the hotels
  * read and due, the folder, the last nights with their numbers. Nothing of a customer. And «Прочитать
  * сейчас» (part 72): the job `booking.photos` put in the queue at once — one at a time, as the
- * night's.
+ * night's. Part 76: the pages at Booking.com of the hotels of the list in numbers, and «Найти ссылки
+ * Booking» (BookingLinkHotels.run).
  */
 @Injectable()
 export class BookingPhotoReading {
@@ -30,7 +33,13 @@ export class BookingPhotoReading {
     @Inject(BookingPhotoNights) private readonly nights: Pick<BookingPhotoNights, 'recent'>,
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get' | 'current'>,
     @Inject(QueueService) private readonly queue: Pick<QueueService, 'enqueue' | 'findPending'>,
+    @Inject(BookingLinkHotels) private readonly links: Pick<BookingLinkHotels, 'counts' | 'run'>,
   ) {}
+
+  /** «Найти ссылки Booking»: the searches of the pages of the hotels of the list, then the reading. */
+  findLinks(): Promise<HotelPhotoLinksRun> {
+    return this.links.run();
+  }
 
   /** Puts a reading in the queue now: none while one waits or runs, none with the reading off. */
   async run(): Promise<HotelPhotoReadingRun> {
@@ -44,7 +53,7 @@ export class BookingPhotoReading {
   }
 
   async report(now: Date = new Date()): Promise<HotelPhotoReading> {
-    const [enabled, job, waiting, folder, nights, [read]] = await Promise.all([
+    const [enabled, job, waiting, folder, nights, [read], links] = await Promise.all([
       this.settings.current('hotels.bookingPhotos'),
       this.queue.findPending(bookingPhotosQueue, BOOKING_PHOTOS_KEY),
       this.hotels.waiting(now),
@@ -54,11 +63,13 @@ export class BookingPhotoReading {
         .select({ count: sql<number>`count(*)::int` })
         .from(priorityHotelReads)
         .where(isNotNull(priorityHotelReads.readAt)),
+      this.links.counts(),
     ]);
     return {
       enabled,
       job: job === undefined ? null : job.state === 'active' ? 'running' : 'queued',
       hotels: { read: read?.count ?? 0, waiting },
+      links,
       folder: { usedBytes: folder.usedBytes, limitBytes: folder.limitBytes },
       nights: nights.map((night) => ({
         startedAt: night.startedAt.toISOString(),

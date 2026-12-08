@@ -9,6 +9,7 @@ import {
   HotelPhotoCoverageSchema,
   HotelPhotoErrorCode,
   type HotelPhotoKind,
+  HotelPhotoLinksRunSchema,
   HotelPhotoListResponseSchema,
   HotelPhotoReadingRunSchema,
   HotelPhotoReadingSchema,
@@ -33,7 +34,9 @@ import {
   priorityHotels,
   settings,
   settingsHistory,
+  supplierCountries,
   supplierHotelDetails,
+  supplierHotels,
   suppliers,
 } from '../src/db/schema.js';
 import { BookingPhotoNights } from '../src/priority-hotels/booking-photo-nights.js';
@@ -659,6 +662,72 @@ describe('the photos of the agency hotels', () => {
       ).job,
     ).toBeNull();
     await db.delete(settings).where(eq(settings.key, 'hotels.bookingPhotos'));
+  });
+
+  it('searches the pages at Booking.com of the hotels of the list at an administrator’s word, the reading an hour later; the numbers in the reading (stage 10, part 76)', async () => {
+    const [kompas] = await db.select().from(suppliers).where(eq(suppliers.code, 'kompas'));
+    await db
+      .insert(supplierCountries)
+      .values({ supplierId: kompas!.id, externalId: '6', name: 'Турция', latinName: 'Turkey' });
+    await db.insert(supplierHotels).values({
+      supplierId: kompas!.id,
+      externalId: '76001',
+      countryExternalId: '6',
+      resortExternalId: '50',
+      name: 'Photo Test Palace 5*',
+    });
+    // The links of the coverage above are of other hotels shown: none here.
+    await db.delete(hotelLinks);
+    await db.execute(sql`DELETE FROM pgboss.job WHERE name = 'booking.photos'`);
+    expect((await call('POST', '/hotel-photos/reading/links', { as: manager })).statusCode).toBe(
+      403,
+    );
+    expect((await call('POST', '/hotel-photos/reading/links', { as: null })).statusCode).toBe(401);
+
+    const res = await call('POST', '/hotel-photos/reading/links', { as: admin });
+    expect(res.statusCode).toBe(200);
+    const run = HotelPhotoLinksRunSchema.parse(res.json());
+    // The list of the migrations has hotels of the six countries; the catalog here — one of them.
+    expect(run).toMatchObject({ status: 'queued', linked: 0, searched: 0, reading: 'queued' });
+    expect(run.waiting).toBeGreaterThanOrEqual(1);
+    expect(run.queued).toBe(run.waiting);
+    expect(run.total).toBe(run.linked + run.waiting + run.searched + run.unmatched);
+    expect(run.unmatched).toBeGreaterThan(0);
+    const [row] = await db
+      .select()
+      .from(hotelLinks)
+      .where(and(eq(hotelLinks.supplierId, kompas!.id), eq(hotelLinks.externalId, '76001')));
+    expect(row).toMatchObject({ name: 'Photo Test Palace 5*', country: 'Турция' });
+    expect(row!.bookingStatus).toBe('pending');
+    const jobs = await db.execute<{ name: string; key: string; later: boolean }>(
+      sql`SELECT name, singleton_key AS key, start_after > now() + interval '50 minutes' AS later
+          FROM pgboss.job WHERE name IN ('hotel.link', 'booking.photos') ORDER BY name`,
+    );
+    expect(jobs.rows).toEqual([
+      { name: 'booking.photos', key: 'booking', later: true },
+      { name: 'hotel.link', key: `${kompas!.id}:76001`, later: false },
+    ]);
+
+    const reading = HotelPhotoReadingSchema.parse(
+      (await call('GET', '/hotel-photos/reading', { as: admin })).json(),
+    );
+    expect(reading.links).toEqual({
+      total: run.total,
+      linked: 0,
+      waiting: run.waiting,
+      searched: 0,
+      unmatched: run.unmatched,
+    });
+    // Again: no second job of a hotel, no second reading.
+    const again = HotelPhotoLinksRunSchema.parse(
+      (await call('POST', '/hotel-photos/reading/links', { as: admin })).json(),
+    );
+    expect(again.reading).toBe('already');
+    const count = await db.execute<{ count: number }>(
+      sql`SELECT count(*)::int AS count FROM pgboss.job WHERE name IN ('hotel.link', 'booking.photos')`,
+    );
+    expect(count.rows[0]!.count).toBe(2);
+    await db.execute(sql`DELETE FROM pgboss.job WHERE name IN ('hotel.link', 'booking.photos')`);
   });
 
   it('switches the reading off as an administrator would, once, with a line of the history (stage 10, part 70)', async () => {
