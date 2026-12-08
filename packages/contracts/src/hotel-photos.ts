@@ -234,9 +234,12 @@ export type HotelPhotoReading = z.infer<typeof HotelPhotoReadingSchema>;
 /**
  * Response of `POST /api/hotel-photos/reading/run` (administrators; stage 10, part 72): `queued` —
  * a reading is put in the queue now; `already` — one waits or runs already (the queue takes one at
- * a time), nothing is added.
+ * a time); `off` — the reading is switched off (`hotels.bookingPhotos`). Nothing is added but with
+ * `queued`.
  */
-export const HotelPhotoReadingRunSchema = z.object({ status: z.enum(['queued', 'already']) });
+export const HotelPhotoReadingRunSchema = z.object({
+  status: z.enum(['queued', 'already', 'off']),
+});
 export type HotelPhotoReadingRun = z.infer<typeof HotelPhotoReadingRunSchema>;
 
 /** `code` values of ApiError the routes answer with. The admin panel translates by code. */

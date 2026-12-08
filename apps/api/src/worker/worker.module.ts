@@ -47,6 +47,7 @@ import {
 } from '../priority-hotels/booking-night.js';
 import { BookingPhotoHotels } from '../priority-hotels/booking-photo-hotels.js';
 import { BookingPhotoNights } from '../priority-hotels/booking-photo-nights.js';
+import { BookingPhotoStart } from '../priority-hotels/booking-photo-start.js';
 import { BookingPhotosIngest } from '../priority-hotels/booking-photos-ingest.js';
 import {
   HOTEL_PHOTO_LABELER,
@@ -305,6 +306,8 @@ export class WorkerModule {
         },
         BookingPhotoNights,
         BookingNight,
+        // The first reading at the start of the worker while no night had a browser (part 72).
+        BookingPhotoStart,
         {
           // The alerts of the platform (stage 6, part 2): what is watched here, by the configuration.
           provide: SYSTEM_WATCH_OPTIONS,

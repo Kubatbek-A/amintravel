@@ -10,16 +10,18 @@ import {
   HotelPhotoErrorCode,
   type HotelPhotoKind,
   HotelPhotoListResponseSchema,
+  HotelPhotoReadingRunSchema,
   HotelPhotoReadingSchema,
   HotelPhotoSchema,
   HotelRoomListResponseSchema,
 } from '@amin/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
 import { runMigrations } from '../src/db/migrate.js';
+import { ensureQueuesAt } from '../src/queue/pg-boss.js';
 import {
   bookingPhotoNights,
   HOTEL_PHOTO_CAPTION_MAX,
@@ -103,6 +105,8 @@ describe('the photos of the agency hotels', () => {
     const database = await createDatabase(inject('adminUrl'), 'amin_migrate');
     created.push(database.name);
     await runMigrations(database.url);
+    // «Прочитать сейчас» (part 72) puts a job in the queue of the night.
+    await ensureQueuesAt(database.url);
     mediaDir = await mkdtemp(join(tmpdir(), 'amin-hotel-photos-'));
     app = await createTestApp({
       databaseUrl: database.url,
@@ -622,6 +626,39 @@ describe('the photos of the agency hotels', () => {
     });
     expect((await call('GET', '/hotel-photos/reading')).statusCode).toBe(403);
     expect((await call('GET', '/hotel-photos/reading', { as: null })).statusCode).toBe(401);
+  });
+
+  it('reads now at an administrator’s word: one reading in the queue, shown as waiting; none more while it waits; none with the reading off (stage 10, part 72)', async () => {
+    expect(await new BookingPhotoNights(db).hadBrowser()).toBe(true);
+    expect((await call('POST', '/hotel-photos/reading/run', { as: manager })).statusCode).toBe(403);
+    expect((await call('POST', '/hotel-photos/reading/run', { as: null })).statusCode).toBe(401);
+    const first = await call('POST', '/hotel-photos/reading/run', { as: admin });
+    expect(first.statusCode).toBe(200);
+    expect(HotelPhotoReadingRunSchema.parse(first.json())).toEqual({ status: 'queued' });
+    const reading = HotelPhotoReadingSchema.parse(
+      (await call('GET', '/hotel-photos/reading', { as: admin })).json(),
+    );
+    expect(reading.job).toBe('queued');
+    const again = await call('POST', '/hotel-photos/reading/run', { as: admin });
+    expect(HotelPhotoReadingRunSchema.parse(again.json())).toEqual({ status: 'already' });
+    const jobs = await db.execute<{ count: number }>(
+      sql`SELECT count(*)::int AS count FROM pgboss.job WHERE name = 'booking.photos'`,
+    );
+    expect(jobs.rows[0]!.count).toBe(1);
+
+    await db
+      .insert(settings)
+      .values({ key: 'hotels.bookingPhotos', value: false })
+      .onConflictDoUpdate({ target: settings.key, set: { value: false } });
+    await db.execute(sql`DELETE FROM pgboss.job WHERE name = 'booking.photos'`);
+    const off = await call('POST', '/hotel-photos/reading/run', { as: admin });
+    expect(HotelPhotoReadingRunSchema.parse(off.json())).toEqual({ status: 'off' });
+    expect(
+      HotelPhotoReadingSchema.parse(
+        (await call('GET', '/hotel-photos/reading', { as: admin })).json(),
+      ).job,
+    ).toBeNull();
+    await db.delete(settings).where(eq(settings.key, 'hotels.bookingPhotos'));
   });
 
   it('switches the reading off as an administrator would, once, with a line of the history (stage 10, part 70)', async () => {

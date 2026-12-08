@@ -1,6 +1,6 @@
 import { SETTINGS } from '@amin/contracts';
 import { Injectable } from '@nestjs/common';
-import { desc, eq, lt, sql } from 'drizzle-orm';
+import { desc, eq, lt, ne, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import {
@@ -66,6 +66,19 @@ export class BookingPhotoNights {
       .from(bookingPhotoNights)
       .orderBy(desc(bookingPhotoNights.startedAt), desc(bookingPhotoNights.id))
       .limit(limit);
+  }
+
+  /**
+   * Whether some night had a browser to ask (any verdict but `no_browser`): the first reading has
+   * run (stage 10, part 72).
+   */
+  async hadBrowser(): Promise<boolean> {
+    const [night] = await this.db
+      .select({ id: bookingPhotoNights.id })
+      .from(bookingPhotoNights)
+      .where(ne(bookingPhotoNights.verdict, 'no_browser'))
+      .limit(1);
+    return night !== undefined;
   }
 
   /** Writes a night; the nights older than a year go. */

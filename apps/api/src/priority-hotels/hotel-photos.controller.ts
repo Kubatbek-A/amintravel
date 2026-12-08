@@ -9,6 +9,7 @@ import {
   type HotelPhotoOrder,
   HotelPhotoOrderSchema,
   type HotelPhotoReading,
+  type HotelPhotoReadingRun,
   type HotelRoomListResponse,
 } from '@amin/contracts';
 import {
@@ -22,11 +23,13 @@ import {
   Inject,
   NotFoundException,
   Param,
+  Post,
   Put,
   Res,
   StreamableFile,
 } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import * as z from 'zod';
 import type { AuthContext } from '../auth/auth-context.js';
 import { CurrentAuth, Public, Roles } from '../auth/auth.decorators.js';
@@ -99,6 +102,7 @@ export class HotelPhotosController {
     private readonly photos: HotelPhotosStore,
     @Inject(FILE_STORAGE) private readonly storage: FileStorage | null,
     private readonly reading: BookingPhotoReading,
+    @InjectPinoLogger(HotelPhotosController.name) private readonly logger: PinoLogger,
   ) {}
 
   @Get('priority-hotels/:id/photos')
@@ -170,6 +174,20 @@ export class HotelPhotosController {
   @Roles('admin')
   readingReport(): Promise<HotelPhotoReading> {
     return this.reading.report();
+  }
+
+  /**
+   * Stage 10, part 72: «Прочитать сейчас» — a reading of the pages of Booking.com put in the queue
+   * at once; `already` while one waits or runs (the queue takes one at a time), `off` with the
+   * reading switched off.
+   */
+  @Post('hotel-photos/reading/run')
+  @Roles('admin')
+  @HttpCode(HttpStatus.OK)
+  async readNow(@CurrentAuth() auth: AuthContext): Promise<HotelPhotoReadingRun> {
+    const run = await this.reading.run();
+    this.logger.info({ actorId: auth.manager.id, status: run.status }, 'booking reading asked');
+    return run;
   }
 
   /**
