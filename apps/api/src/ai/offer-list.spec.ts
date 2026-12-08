@@ -1,15 +1,12 @@
-import type { OfferChoice } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import { instagramPlain } from '../channels/instagram/instagram-plain.js';
+import type { OfferCharges } from '../search/offer-charges.js';
 import {
   airlineOf,
-  beachLineText,
-  choiceLine,
   customerLink,
   flightClassWords,
   fromCity,
   type ListedOffer,
-  listedChoiceLine,
   mealWords,
   nightsWords,
   offerList,
@@ -484,14 +481,14 @@ describe('the list of the offers in Instagram, whole (stage 9, part 3)', () => {
   });
 });
 
-describe('the time of the flight there in the list (stage 9, part 3)', () => {
+describe('the time of the flight there in the list (stage 9, part 3; stage 10, part 65)', () => {
   const timed = (extra: Partial<ListedOffer>, times?: string[]) =>
     offer({
       ...extra,
       raw: { ...(offer().raw as object), ...(times ? { departureTimes: times } : {}) },
     });
 
-  it('writes the time of the flight under each hotel of WhatsApp when the data has it', () => {
+  it('writes no time under a hotel of WhatsApp and of Instagram: the manager struck it (08.12.2026)', () => {
     const text = offerListText({
       kind: 'hotels',
       offers: [timed({}, ['01:40']), timed({ id: 't2', index: 2 })],
@@ -499,12 +496,9 @@ describe('the time of the flight there in the list (stage 9, part 3)', () => {
       place: 'Хайнань',
       departure: 'Алматы',
     });
+    expect(text).not.toContain('🕐');
+    expect(text).not.toContain('01:40');
 
-    expect(text.split('\n')).toContain('🕐 вылет 28.12 в 01:40');
-    expect(text.match(/🕐/gu)).toHaveLength(1);
-  });
-
-  it('writes it in the line of the dates of Instagram and of the dates of one hotel', () => {
     const instagram = offerList({
       kind: 'hotels',
       offers: [timed({}, ['01:40'])],
@@ -513,7 +507,21 @@ describe('the time of the flight there in the list (stage 9, part 3)', () => {
       departure: 'Алматы',
       channel: 'instagram',
     })!;
-    expect(instagram.text).toContain('28.12, вылет 01:40, 8 ночей');
+    expect(instagram.text).toContain('📅 28.12, 8 ночей');
+    expect(instagram.text).not.toContain('01:40');
+  });
+
+  it('writes it under a variant of one hotel and in the line of a date of one hotel, as before', () => {
+    const variants = offerListText({
+      kind: 'variants',
+      offers: [timed({}, ['01:40']), timed({ id: 't2', index: 2, room: 'Family Room' })],
+      links: new Map(),
+      place: null,
+      departure: 'Алматы',
+    });
+    expect(variants.split('\n')).toContain('🕐 вылет 28.12 в 01:40');
+    expect(variants.match(/🕐/gu)).toHaveLength(1);
+
     const dates = offerListText({
       kind: 'hotel_dates',
       offers: [timed({}, ['01:40'])],
@@ -525,307 +533,151 @@ describe('the time of the flight there in the list (stage 9, part 3)', () => {
   });
 });
 
-describe('why a variant suits a family, under its room (stage 9, part 6b)', () => {
-  /** The choice of a family's hotel: a bed of the child's own; the cheapest variant — without one. */
-  const BED: OfferChoice = {
-    why: ['child_bed'],
-    childBed: 'yes',
-    familyRoom: null,
-    minuses: [],
-    cheaper: {
-      room: 'Deluxe Twin bed Room',
-      placement: '2+1(0-9,99)NO E-BED',
-      meal: 'BB',
-      price: 4_051.4,
-      currency: 'USD',
-      priceKgs: 354_497,
+describe('the block of a hotel without the lines the manager struck (stage 10, part 65)', () => {
+  /*
+   * The bot's list of 08.12.2026 the agency's manager marked: Хайнань from Алматы, 06.01–13.01.2027,
+   * 2 adults and children of 5 and 8 — «надо убрать те строчки кот. я отметила»: the family's
+   * choice («👪 семейный номер · дешевле в обычном номере - 5 193 USD»), «🏖 1-я линия», «🕐 вылет
+   * 06.01 в 19:10», «✅ входит: перелёт, трансфер, страховка, проживание».
+   */
+  const TOUR = 'HN: Санья из Алматы (BLOCK: Air Astana)';
+  const HARMAN = offer({
+    id: 'harman',
+    hotelName: 'HARMAN HOTEL SANYA',
+    stars: 5,
+    resortName: 'Дадунхай',
+    room: 'Harbor View Family Room',
+    checkIn: '2027-01-06',
+    nights: 7,
+    childrenAges: [5, 8],
+    price: 5_427,
+    raw: {
+      tour: TOUR,
+      placement: '3+1(2-8,99)no exb',
+      checkOut: '2027-01-13',
+      hotelNights: 6,
+      departureTimes: ['19:10'],
     },
-    variants: 9,
+  });
+  const SHERATON = offer({
+    id: 'sheraton',
+    index: 2,
+    hotelName: 'SHERATON SANYA RESORT',
+    stars: 5,
+    resortName: 'Ялонг бэй',
+    room: 'DELUXE SEA VIEW ROOM KING BED',
+    checkIn: '2027-01-06',
+    nights: 7,
+    childrenAges: [5, 8],
+    price: 6_847,
+    raw: {
+      tour: TOUR,
+      placement: '2+2(2-5,99)(6-11,99)exb',
+      checkOut: '2027-01-13',
+      hotelNights: 6,
+      departureTimes: ['19:10'],
+    },
+  });
+  const BUFFET: OfferCharges = {
+    status: 'found',
+    complete: true,
+    tour: 5_427,
+    currency: 'USD',
+    total: 5_517,
+    required: [
+      {
+        name: 'CN: Питание: Buffet dinner (once per stay)',
+        date: '2027-01-07',
+        amount: 90,
+        currency: 'USD',
+        rooms: [90],
+        dinner: false,
+      },
+    ],
+    otherCurrency: [],
+    optional: [],
+    dinner: null,
   };
-  const TWO_CHILDREN = offer({ room: 'Family Room', childrenAges: [4, 9] });
+  const input = {
+    kind: 'hotels' as const,
+    offers: [HARMAN, SHERATON],
+    links: new Map([
+      ['harman', 'https://www.booking.com/hotel/cn/san-ya-ha-man-du-jia-jiu-dian.html'],
+    ]),
+    place: 'хайнань',
+    departure: 'Алматы',
+    // What the tours include differs: before part 65 a line «✅ входит» under each hotel.
+    includes: {
+      harman: ['перелёт', 'трансфер', 'страховка', 'проживание'],
+      sheraton: ['перелёт', 'проживание'],
+    },
+    charges: { harman: BUFFET },
+  };
 
-  it('writes under the room what suits and the cheaper variant with its price, in the currency of the line', () => {
-    const text = offerListText({
-      kind: 'hotels',
-      offers: [offer(), TIANZE],
-      links: LINKS,
-      place: 'хайнань',
-      departure: 'Алматы',
-      choices: { ssaw: BED },
-    });
-
-    // Stage 10, part 32a: the head is three lines shorter.
-    expect(text.split('\n').slice(8, 13)).toEqual([
-      '№1 SSAW Boutique Hotel 4* (Дадунхай)',
-      'BB    Deluxe Twin bed Room / DBL+EXB',
-      '👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку - 4 051 USD',
-      '4 212 USD',
-      'https://www.booking.com/hotel/cn/ssaw-boutique-sanya.html',
-    ]);
-    // A hotel not studied has no such line.
-    expect(text.match(/👪/gu)).toHaveLength(1);
-  });
-
-  it.each<[string, ListedOffer, OfferChoice, string]>([
-    [
-      'two children with a bed each in a family room, the cheapest a standard room without beds',
-      TWO_CHILDREN,
-      { ...BED, why: ['child_bed', 'family_room'], familyRoom: true },
-      '👪 семейный номер, у каждого ребёнка своё спальное место · дешевле без отдельной кровати ребёнку, в обычном номере - 4 051 USD',
-    ],
-    [
-      'a family room whose beds the supplier does not tell: a bed neither promised nor said to be missing',
-      TWO_CHILDREN,
-      {
-        ...BED,
-        why: ['family_room'],
-        childBed: 'unknown',
-        familyRoom: true,
-        minuses: ['child_bed_unknown'],
-      },
-      '👪 семейный номер · дешевле в обычном номере - 4 051 USD',
-    ],
-    [
-      'the cheapest without a bed while the bed of the chosen is not told: no bed named',
-      offer(),
-      { ...BED, childBed: 'unknown', minuses: ['child_bed_unknown'] },
-      '👪 дешевле другой вариант этого отеля - 4 051 USD',
-    ],
-    [
-      'a suite for two children: «люкс», not a family room',
-      offer({ room: 'Deluxe Suite', childrenAges: [4, 9] }),
-      {
-        ...BED,
-        why: ['family_room'],
-        childBed: 'unknown',
-        familyRoom: true,
-        minuses: ['child_bed_unknown'],
-      },
-      '👪 люкс · дешевле в обычном номере - 4 051 USD',
-    ],
-    [
-      'a junior suite is not called «люкс»: only the cheaper variant is written',
-      offer({ room: 'Junior Suite', childrenAges: [4, 9] }),
-      {
-        ...BED,
-        why: ['family_room'],
-        childBed: 'unknown',
-        familyRoom: true,
-        minuses: ['child_bed_unknown'],
-      },
-      '👪 дешевле в обычном номере - 4 051 USD',
-    ],
-    [
-      'a villa with a cheaper variant of the hotel',
-      offer({ room: 'Pool Villa', childrenAges: [4, 9] }),
-      {
-        ...BED,
-        why: ['family_room'],
-        childBed: 'unknown',
-        familyRoom: true,
-        minuses: ['child_bed_unknown'],
-      },
-      '👪 вилла · дешевле в обычном номере - 4 051 USD',
-    ],
-    [
-      'one adult and a child in a room for two: no bed of its own is written, the meal is',
-      offer({ adults: 1, childrenAges: [4], room: 'DELUXE (DOUBLE BED)' }),
-      { ...BED, why: ['meal'], cheaper: { ...BED.cheaper!, meal: 'RO' } },
-      '👪 дешевле без питания - 4 051 USD',
-    ],
-    [
-      'two bedrooms: the name of the room in the line tells it, nothing more is said',
-      offer({ room: 'Two Bedroom Apartment', childrenAges: [4, 9] }),
-      {
-        ...BED,
-        why: ['family_room'],
-        childBed: 'unknown',
-        familyRoom: true,
-        minuses: ['child_bed_unknown'],
-      },
-      '👪 дешевле в обычном номере - 4 051 USD',
-    ],
-    [
-      'a meal the cheapest has not',
-      offer(),
-      {
-        ...BED,
-        why: ['meal'],
-        childBed: 'unknown',
-        minuses: ['child_bed_unknown'],
-        cheaper: { ...BED.cheaper!, meal: 'RO' },
-      },
-      '👪 дешевле без питания - 4 051 USD',
-    ],
-    [
-      'the chosen is the cheapest, and its child has a bed',
-      offer(),
-      { ...BED, why: [], cheaper: null },
-      '👪 у ребёнка своё спальное место',
-    ],
-  ])('%s', (_case, listed, choice, line) => {
-    expect(choiceLine(listed, choice)).toBe(line);
-  });
-
-  it.each<[string, ListedOffer, OfferChoice]>([
-    [
-      'nothing suits and nothing is cheaper',
-      offer(),
-      {
-        ...BED,
-        why: [],
-        childBed: 'no',
-        familyRoom: false,
-        minuses: ['no_child_bed', 'no_family_room'],
-        cheaper: null,
-      },
-    ],
-    [
-      'only the kind of the room, nothing cheaper: the room is named in the line above',
-      TWO_CHILDREN,
-      { ...BED, why: [], childBed: 'unknown', familyRoom: true, minuses: [], cheaper: null },
-    ],
-    [
-      'one adult and a child in a room for two, nothing cheaper: no bed of its own is written',
-      offer({ adults: 1, childrenAges: [4], room: 'DELUXE (DOUBLE BED)' }),
-      { ...BED, why: [], cheaper: null },
-    ],
-    [
-      'only the bed is not told',
-      offer(),
-      { ...BED, why: [], childBed: 'unknown', minuses: ['child_bed_unknown'], cheaper: null },
-    ],
-  ])('writes no line when %s', (_case, listed, choice) => {
-    expect(choiceLine(listed, choice)).toBeNull();
-  });
-
-  it('does not call cheaper a variant that is not', () => {
-    expect(choiceLine(offer(), { ...BED, cheaper: { ...BED.cheaper!, price: 4_212 } })).toBe(
-      '👪 у ребёнка своё спальное место',
+  it('writes the list of WhatsApp of the case without the four lines; the warning of a child without a bed stays', () => {
+    expect(offerListText(input)).toBe(
+      [
+        '06.01.2027-13.01.2027',
+        'Хайнань из Алматы',
+        '✈️ Air Astana, чартер',
+        '🍽️ питание на базе завтрака',
+        '📆 8 дней / 7 ночей (в отеле 6 ночей - перелёт ночной)',
+        '👫 2 взрослых, 2 ребёнка (5 и 8 лет)',
+        PRICE_LINE,
+        '',
+        '№1 Harman Hotel Sanya 5* (Дадунхай)',
+        'BB    Harbor View Family Room / 3+1(2-8,99)no exb',
+        // Stage 10, part 42: the placement leaves a child without a bed of its own — said before
+        // only when no line of the choice was written.
+        '👪 ребёнок без отдельной кровати',
+        '5 517 USD',
+        'в том числе обязательная доплата Buffet dinner (once per stay) 07.01 - 90 USD',
+        'https://www.booking.com/hotel/cn/san-ya-ha-man-du-jia-jiu-dian.html',
+        '',
+        '№2 Sheraton Sanya Resort 5* (Ялонг бэй)',
+        'BB    Deluxe Sea View Room King Bed / 2+2(2-5,99)(6-11,99)exb',
+        '6 847 USD',
+      ].join('\n'),
     );
   });
 
-  /** Eight families' hotels for Instagram, each named with 60 letters of Cyrillic, by price. */
-  const eight = Array.from({ length: 8 }, (_, at) =>
-    offer({
-      id: `f${at + 1}`,
-      index: at + 1,
-      hotelName: `${'Ж'.repeat(57)} ${at + 1}`.slice(0, 60),
-      resortName: 'Санья бэй',
-      price: 4_000 + at * 100,
-    }),
-  );
-  const links = new Map(
-    eight.map((one) => [one.id, `https://www.booking.com/hotel/cn/hotel-${one.id}.html`]),
-  );
-  const chosen: Record<string, OfferChoice> = Object.fromEntries(
-    eight.map((one) => [one.id, { ...BED, cheaper: { ...BED.cheaper!, price: one.price - 150 } }]),
-  );
-  const instagram = (offers: ListedOffer[], choices?: Record<string, OfferChoice>) =>
-    offerList({
-      kind: 'hotels',
-      offers,
-      links,
-      place: 'Хайнань',
-      departure: 'Алматы',
-      channel: 'instagram',
-      ...(choices === undefined ? {} : { choices }),
-    })!;
-
-  it('gives Instagram the line too, after the line of the date and the room', () => {
-    const list = instagram(eight.slice(0, 2), chosen);
+  it('writes the block of Instagram without them too: no time in the line of the date', () => {
+    const list = offerList({ ...input, channel: 'instagram' })!;
 
     expect(list.text.split('\n\n')[1]).toBe(
       [
-        `№1 Ж${'ж'.repeat(56)} 1 4★`,
-        '📍 Санья бэй',
-        '📅 28.12, 8 ночей',
-        '🍽 питание на базе завтрака, номер Deluxe Twin bed Room',
-        '👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку - 3 850 USD',
-        '💰 4 000 USD',
-        '🔗 https://www.booking.com/hotel/cn/hotel-f1.html',
+        '№1 Harman Hotel Sanya 5★',
+        '📍 Дадунхай',
+        '📅 06.01, 7 ночей',
+        '🍽 питание на базе завтрака, номер Harbor View Family Room',
+        '💰 5 517 USD',
+        'в том числе обязательная доплата Buffet dinner (once per stay) 07.01 - 90 USD',
+        '🔗 https://www.booking.com/hotel/cn/san-ya-ha-man-du-jia-jiu-dian.html',
       ].join('\n'),
     );
-    expect(list.count).toBe(2);
+    expect(list.text).not.toMatch(/🏖|🕐|✅|19:10|семейный номер|дешевле/u);
   });
 
-  it('keeps in Instagram every hotel it holds without the lines: the lines go from the last hotels first', () => {
-    const without = instagram(eight);
-    const list = instagram(eight, chosen);
-
-    expect(list.count).toBe(without.count);
-    expect(list.parts!.length).toBeLessThanOrEqual(3);
-    for (const part of list.parts!) {
-      expect(Buffer.byteLength(part, 'utf8')).toBeLessThanOrEqual(950);
-    }
-    const marked = list.text
-      .split('\n\n')
-      .filter((block) => block.startsWith('№'))
-      .map((block) => block.includes('\n👪 '));
-    expect(marked).toHaveLength(list.count);
-    // The first hotels keep their lines, the last lose them: no line after a hotel without one.
-    expect(marked[0]).toBe(true);
-    expect(marked.at(-1)).toBe(false);
-    expect(marked).toEqual([...marked].sort((one, other) => Number(other) - Number(one)));
-    // What the model is told the customer has: the line where the list has it, else null.
-    const told = eight
-      .slice(0, list.count)
-      .map((one) => listedChoiceLine(list, one, chosen[one.id]!));
-    expect(told.map((line) => line !== null)).toEqual(marked);
-    expect(told[0]).toBe(
-      '👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку - 3 850 USD',
-    );
-  });
-});
-
-describe('the line of the beach under a hotel of the agency (stage 10, part 7)', () => {
-  it('writes «🏖 1-я линия» and «🏖 2-я линия» under the room, nothing of the third or not known', () => {
-    expect([1, 2, 3, undefined].map(beachLineText)).toEqual([
-      '🏖 1-я линия',
-      '🏖 2-я линия',
-      null,
-      null,
-    ]);
-    const text = offerListText({
-      kind: 'hotels',
-      offers: [offer(), TIANZE],
-      links: LINKS,
-      place: 'хайнань',
-      departure: 'Алматы',
-      beachLines: { ssaw: 1, tianze: 3 },
+  it('keeps the block «В стоимость входит:» of the head when every hotel includes the same', () => {
+    const same = offerListText({
+      ...input,
+      includes: { harman: ['перелёт', 'проживание'], sheraton: ['перелёт', 'проживание'] },
     });
 
-    // Stage 10, part 32a: the head is three lines shorter.
-    expect(text.split('\n').slice(8, 11)).toEqual([
-      '№1 SSAW Boutique Hotel 4* (Дадунхай)',
-      'BB    Deluxe Twin bed Room / DBL+EXB',
-      '🏖 1-я линия',
-    ]);
-    expect(text.match(/🏖/gu)).toHaveLength(1);
-    // None known: the list of before.
-    const before = {
-      kind: 'hotels' as const,
-      offers: [offer(), TIANZE],
-      links: LINKS,
-      place: 'хайнань',
-      departure: 'Алматы',
-    };
-    expect(offerListText({ ...before, beachLines: {} })).toBe(offerListText(before));
+    expect(same).toContain('\nВ стоимость входит:\n');
+    expect(same).not.toContain('✅ входит');
   });
 
-  it('writes it in the list of Instagram too', () => {
-    const list = offerList({
-      kind: 'hotels',
-      offers: [offer(), TIANZE],
-      links: LINKS,
-      place: 'хайнань',
-      departure: 'Алматы',
-      channel: 'instagram',
-      beachLines: { tianze: 2 },
+  it('writes «✅ входит» under a variant of one hotel when the variants differ in it, as before', () => {
+    const variants = offerListText({
+      ...input,
+      kind: 'variants',
+      offers: [HARMAN, { ...SHERATON, hotelName: HARMAN.hotelName }],
+      includes: { harman: ['перелёт', 'проживание'] },
     });
 
-    expect(list!.text).toContain('🏖 2-я линия');
-    expect(list!.text.match(/🏖/gu)).toHaveLength(1);
+    expect(variants).toContain('✅ входит: перелёт, проживание');
+    expect(variants).toContain('🕐 вылет 06.01 в 19:10');
   });
 });
 
@@ -843,16 +695,14 @@ describe('the city of the arrival and the hotel on request under an offer (stage
   it('writes «✈️ прилёт в …» and «🏨 отель под запрос …» under the room, the transfer of the head kept while a tour lands in its city', () => {
     const text = offerListText({
       ...before,
-      beachLines: { ssaw: 1 },
       arrivals: { ssaw: ARRIVAL },
       onRequest: new Set(['ssaw']),
     });
 
-    // Stage 10, part 32a: the head is three lines shorter.
-    expect(text.split('\n').slice(8, 13)).toEqual([
+    // Stage 10, part 32a: the head is three lines shorter; part 65: no line of the beach.
+    expect(text.split('\n').slice(8, 12)).toEqual([
       '№1 SSAW Boutique Hotel 4* (Дадунхай)',
       'BB    Deluxe Twin bed Room / DBL+EXB',
-      '🏖 1-я линия',
       '✈️ прилёт в Шарджу',
       '🏨 отель под запрос - менеджер подтвердит',
     ]);

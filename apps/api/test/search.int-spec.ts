@@ -1207,7 +1207,6 @@ describe('SearchService', () => {
         [found.offers[0]!.id]: {
           why: ['child_bed'],
           childBed: 'yes',
-          familyRoom: null,
           minuses: [],
           cheaper: {
             room: 'STD ROOM',
@@ -1222,7 +1221,7 @@ describe('SearchService', () => {
       });
     });
 
-    it('keeps the place of a family room for a party of four with one child: the hotel studied gives it as a second candidate', async () => {
+    it('lists the cheapest variant that suits a party of four with one child: no family room as a second candidate (stage 10, part 65)', async () => {
       answer(kompasFake, familyHotels);
       const roomy: Pick<OfferStudy, 'study'> = {
         study: (offers) => {
@@ -1264,7 +1263,9 @@ describe('SearchService', () => {
       ).toEqual([
         ['Kompas Four', 'STD ROOM', 'cheapest'],
         ['Crystal Four', 'STD ROOM', 'more'],
-        ['Kompas Five', 'FAMILY ROOM', 'family_room'],
+        // The owner, 2026-12-08: «надо выбирать самый дешевый из подходящих номеров» — the family
+        // room of 950 is not listed over the room of 900 that suits.
+        ['Kompas Five', 'STD ROOM', 'more'],
       ]);
     });
 

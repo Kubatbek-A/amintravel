@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   childBedOf,
+  childrenWithoutBed,
   chooseVariant,
   needsStudy,
   nightFlight,
@@ -42,7 +43,6 @@ const chosenOf = (name: string) => {
     chosen: [room, placement, meal, price],
     why: choice.why,
     childBed: choice.childBed,
-    familyRoom: choice.familyRoom,
     minuses: choice.minuses,
     cheapest: choice.cheapest.price,
   };
@@ -107,6 +107,16 @@ describe('the bed of a child in a placement of the live answers (stage 9, part 6
     expect(childBedOf(placement, ages)).toBe(bed);
   });
 
+  it.each([
+    ['3+1(2-8,99)no exb', [5, 8], 1],
+    ['2+2(2-11,99)E-BED(2-11,99)NO E-BED', [5, 8], 1],
+    ['2+2(2-5,99)(6-11,99) No EXB', [5, 8], 2],
+    ['2+2(0-1,99)NO E-BED(2-11,99)NO E-BED', [1, 5], 1],
+    ['2+2(2-5,99)(6-11,99)exb', [5, 8], 0],
+  ] as const)('%s with children %j — %i without a bed of their own', (placement, ages, count) => {
+    expect(childrenWithoutBed(placement, ages)).toBe(count);
+  });
+
   it('says no only where a placement of the samples says so, and reads every one of them', () => {
     const read = { yes: 0, no: 0, unknown: 0 };
     for (const one of SAMPLES.cases) {
@@ -128,7 +138,6 @@ describe('the variant of a hotel that suits the party (stage 9, part 6)', () => 
       chosen: ['FAMILY ROOM (KING+SINGLE BED)', 'TRPL', 'RO', 2496.56],
       why: ['child_bed'],
       childBed: 'yes',
-      familyRoom: null,
       minuses: ['room_only'],
       cheapest: 2348.77,
     });
@@ -150,13 +159,15 @@ describe('the variant of a hotel that suits the party (stage 9, part 6)', () => 
     });
   });
 
-  it('gives two children a family room, and tells when no variant has a bed for each', () => {
+  it('gives two children the cheapest that suits, no family room over it, and tells when no variant has a bed for each', () => {
+    // Stage 10, part 65 (the owner, 2026-12-08: «надо выбирать самый дешевый из подходящих
+    // номеров»): the rule «семейный номер от 2 детей» of 2026-11-17 is cancelled — the family room
+    // of 2 964.17 is no longer chosen over the cheaper room that suits.
     expect(chosenOf('crystalbay.almaty-vietnam.2ad-3-9.1')).toEqual({
-      chosen: ['FAMILY ROOM GARDEN VIEW', '4 PAX', 'BB', 2964.17],
-      why: ['child_bed', 'family_room'],
-      childBed: 'yes',
-      familyRoom: true,
-      minuses: [],
+      chosen: ['Superior Garden View', '2+2(2-5,99)(6-11,99) 1 EXB', 'BB', 2735.05],
+      why: ['child_bed'],
+      childBed: 'unknown',
+      minuses: ['child_bed_unknown'],
       cheapest: 2682.3,
     });
     expect(chosenOf('kompas.almaty-thailand.2ad-2-6-11.1')).toMatchObject({
@@ -168,8 +179,7 @@ describe('the variant of a hotel that suits the party (stage 9, part 6)', () => 
       chosen: ['DELUXE (DOUBLE BED)', '2+2(2-11,99)E-BED(2-11,99)ABF', 'BB', 3207.82],
       why: ['meal'],
       childBed: 'no',
-      familyRoom: false,
-      minuses: ['no_child_bed', 'no_family_room'],
+      minuses: ['no_child_bed'],
       cheapest: 3045.78,
     });
   });
@@ -179,29 +189,46 @@ describe('the variant of a hotel that suits the party (stage 9, part 6)', () => 
       chosen: ['STANDARD ROOM', '2+1(0-2,99)', 'BB', 1020.01],
       why: ['meal'],
       childBed: null,
-      familyRoom: null,
       minuses: [],
       cheapest: 989.24,
     });
-    // The owner asked for a family room from two children: four adults get no preference for one.
     expect(chosenOf('crystalbay.almaty-vietnam.4ad.1')).toMatchObject({
       why: [],
       childBed: null,
-      familyRoom: null,
       cheapest: 2918.01,
     });
     expect(chosenOf('crystalbay.almaty-vietnam.4ad.1').chosen[3]).toBe(2918.01);
   });
 
-  it('gives three adults and a child no family room over a cheaper one: a bed of its own only', () => {
-    for (const name of ['kompas.bishkek-egypt.3ad-7.2', 'crystalbay.almaty-vietnam.3ad-7.1']) {
-      expect(chosenOf(name)).toMatchObject({ familyRoom: null });
-      expect(chosenOf(name).why).not.toContain('family_room');
-    }
-    expect(chosenOf('crystalbay.almaty-vietnam.3ad-7.2')).toMatchObject({
+  it('gives three adults and a child a bed of its own only over a cheaper one', () => {
+    expect(chosenOf('crystalbay.almaty-vietnam.3ad-7.2')).toMatchObject({ why: ['child_bed'] });
+  });
+
+  it('chooses the Deluxe of Sheraton over the dearer Suite: no family room over the cheapest that suits (stage 10, part 65)', () => {
+    // The dialogue of 2026-12-08: two adults and children of 5 and 8, the Suite of 7 029 was listed
+    // for «семейный номер»; the owner: «надо выбирать самый дешевый из подходящих номеров».
+    const exb = '2+2(2-5,99)(6-11,99)exb';
+    const choice = chooseVariant(
+      [
+        { room: 'Sea View Suite', meal: 'BB', price: 7_029, placement: exb },
+        { room: 'DELUXE SEA VIEW ROOM KING BED', meal: 'BB', price: 6_847, placement: exb },
+        {
+          room: 'DELUXE SEA VIEW ROOM KING BED',
+          meal: 'BB',
+          price: 6_600,
+          placement: '2+2(2-5,99)(6-11,99) No EXB',
+        },
+      ],
+      { adults: 2, childrenAges: [5, 8] },
+    )!;
+
+    expect(choice.chosen).toMatchObject({ room: 'DELUXE SEA VIEW ROOM KING BED', price: 6_847 });
+    expect(choice).toMatchObject({
       why: ['child_bed'],
-      familyRoom: null,
+      childBed: 'unknown',
+      minuses: ['child_bed_unknown'],
     });
+    expect(choice.cheapest.price).toBe(6_600);
   });
 
   it('at one price, gives the children a place of their own over a placement that does not tell', () => {
@@ -209,7 +236,7 @@ describe('the variant of a hotel that suits the party (stage 9, part 6)', () => 
       chosen: ['STD ROOM WITHOUT AIR CONDITIONER', '4 PAX', 'BB', 1764.64],
       why: ['meal'],
       childBed: 'yes',
-      minuses: ['no_family_room'],
+      minuses: [],
     });
   });
 
@@ -221,7 +248,7 @@ describe('the variant of a hotel that suits the party (stage 9, part 6)', () => 
     for (const one of couples) {
       const variants = one.variants.map(variantOf);
       const choice = chooseVariant(variants, one.party)!;
-      expect(choice).toMatchObject({ why: [], childBed: null, familyRoom: null, minuses: [] });
+      expect(choice).toMatchObject({ why: [], childBed: null, minuses: [] });
       expect(choice.chosen).toBe(choice.cheapest);
       expect(choice.chosen.price).toBe(Math.min(...variants.map((variant) => variant.price)));
     }
@@ -257,8 +284,8 @@ describe('the variant of a hotel that suits the party (stage 9, part 6)', () => 
     expect(changed).toEqual([
       ['crystalbay.almaty-vietnam.2ad-2-6-11.1', 3414.27, 3480.21, 'child_bed'],
       ['crystalbay.almaty-vietnam.2ad-2-6-11.2', 4181.57, 4304.65, 'child_bed'],
-      ['crystalbay.almaty-vietnam.2ad-3-9.1', 2682.3, 2964.17, 'child_bed+family_room'],
-      ['crystalbay.almaty-vietnam.2ad-3-9.3', 2811.96, 2948.51, 'child_bed'],
+      ['crystalbay.almaty-vietnam.2ad-3-9.1', 2682.3, 2735.05, 'child_bed'],
+      ['crystalbay.almaty-vietnam.2ad-3-9.3', 2811.96, 2827.34, 'child_bed'],
       ['crystalbay.almaty-vietnam.2ad-5.1', 2069, 2134.94, 'child_bed'],
       ['crystalbay.almaty-vietnam.2ad-5.2', 2352.51, 2418.44, 'child_bed'],
       ['crystalbay.almaty-vietnam.3ad-7.2', 3262.78, 3368.56, 'child_bed'],

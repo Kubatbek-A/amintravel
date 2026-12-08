@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type HotelFacts, NO_FACTS } from '../hotels/hotel-facts.js';
 import type { HotelInfo } from '../search/hotel-details.js';
-import {
-  beachesOf,
-  factsForAi,
-  saidByBooking,
-  withBookingBeach,
-  withoutBooking,
-} from './hotel-facts-for-ai.js';
+import { beachesOf, factsForAi, saidByBooking, withoutBooking } from './hotel-facts-for-ai.js';
 
 /** The facts of Andaman Beach Hotel (Phuket) as the probe of 01.12 read them (stage 10, part 52). */
 const ANDAMAN: HotelFacts = {
@@ -111,7 +105,7 @@ describe('the facts of a hotel at Booking.com for the model (stage 10, part 52)'
     ).toBe('Рядом кафе.');
   });
 
-  it('puts the beach of Booking.com over the agency’s line of a list: on the beach — the first line, else none', () => {
+  it('reads the beach of Booking.com of the offers that have it (the list writes no line of it since stage 10, part 65)', () => {
     const facts = new Map<string, HotelFacts>([
       ['a', { ...NO_FACTS, beachfront: true }],
       ['b', ANDAMAN],
@@ -122,6 +116,5 @@ describe('the facts of a hotel at Booking.com for the model (stage 10, part 52)'
       ['a', { beachfront: true, distance: null }],
       ['b', { beachfront: false, distance: 'около 110 м' }],
     ]);
-    expect(withBookingBeach({ b: 1, c: 2, d: 3 }, beaches)).toEqual({ a: 1, c: 2, d: 3 });
   });
 });

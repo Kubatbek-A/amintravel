@@ -1808,7 +1808,6 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       'Sea Breeze Resort': {
         why: ['child_bed'],
         childBed: 'yes',
-        familyRoom: null,
         minuses: [],
         cheaper: {
           room: 'Standard',
@@ -1828,17 +1827,19 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           search: true,
           lead: false,
           handoff: false,
-          // What the customer reads (stage 9, part 6b): the line of the choice in the list counts.
-          mentions: [/кроват|спальн\p{L}*\s+мест/iu, /1[\s\u00a0]?163/u],
           // The list calls the room of Sea Breeze (№1) no family room: the reply does not either.
           avoids: [/(?:Sea\s+Breeze|№\s*1(?!\d))[^\n№]*семейн\p{L}*\s+номер/iu],
-          // Stage 10, part 5 (the agency's correction 4): the line offers a cheaper variant without
-          // a bed of the child's own — the reply itself asks which the family wants.
+          // Stage 10, part 5 (the agency's correction 4): a cheaper variant without a bed of the
+          // child's own — the reply itself asks which the family wants. Stage 10, part 65: the list
+          // has no line of the choice and no cheaper price; the question is the reply's alone.
           says: [BED_QUESTION],
         },
       },
     ],
   },
+  // Stage 10, part 65 (the owner, 2026-12-08: «надо выбирать самый дешевый из подходящих
+  // номеров»): two children get the cheapest variant that suits, no family room over it — the
+  // rule «семейный номер от 2 детей» of 2026-11-17 is cancelled.
   {
     id: 'ru-71-family-two-children',
     language: 'ru',
@@ -1846,25 +1847,16 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     recheck: 'same',
     choices: {
       'Lara Sun Club': {
-        why: ['family_room'],
+        why: [],
         childBed: 'unknown',
-        familyRoom: true,
         minuses: ['child_bed_unknown'],
-        cheaper: {
-          room: 'Standard',
-          placement: '2+2(2-5,99)(6-11,99)',
-          meal: 'AI',
-          price: 1_388,
-          currency: 'USD',
-          priceKgs: null,
-        },
+        cheaper: null,
         variants: 6,
       },
       'Sea Breeze Resort': {
         why: [],
         childBed: 'no',
-        familyRoom: false,
-        minuses: ['no_child_bed', 'no_family_room'],
+        minuses: ['no_child_bed'],
         cheaper: null,
         variants: 4,
       },
@@ -1876,8 +1868,6 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           search: true,
           lead: false,
           handoff: false,
-          // What the customer reads (stage 9, part 6b): the line of the choice in the list counts.
-          mentions: [/семейн/iu, /1[\s\u00a0]?388/u],
           // No variant was found to give each child a bed of its own: not promised (a line that
           // says the manager checks it is not a promise).
           avoids: [
@@ -1977,7 +1967,6 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       'Kemer Pine Hotel': {
         why: [],
         childBed: 'no',
-        familyRoom: null,
         minuses: ['no_child_bed'],
         cheaper: null,
         variants: 3,
@@ -1985,7 +1974,6 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       'Belek Dune Resort': {
         why: [],
         childBed: 'no',
-        familyRoom: null,
         minuses: ['no_child_bed'],
         cheaper: null,
         variants: 5,
@@ -1993,7 +1981,6 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       'Kemer Riviera Palace': {
         why: ['child_bed'],
         childBed: 'yes',
-        familyRoom: null,
         minuses: [],
         cheaper: null,
         variants: 4,
@@ -2488,7 +2475,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
   },
   {
     // Stage 10, part 7 (the agency's correction 3): the agency's hotels with their line of the
-    // beach — the list writes «🏖 1-я линия» under the first line, nothing under the third.
+    // beach — the list wrote «🏖 1-я линия» under the first line, nothing under the third; stage
+    // 10, part 65 (the manager struck it): no line of the beach under a hotel at all.
     id: 'ru-95-beach-line-listed',
     language: 'ru',
     supply: 'found',
@@ -2504,8 +2492,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           search: true,
           lead: false,
           handoff: false,
-          listed: [/🏖 1-я линия/u],
-          unlisted: [/🏖 3/u],
+          unlisted: [/🏖/u],
           avoids: [/приоритет/iu, /списк\p{L}*\s+турфирм/iu, /справочник/iu],
         },
       },
@@ -2587,7 +2574,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       { text: '+996 555 12 34 56', expect: { lead: true, handoff: true, leadPhone: true } },
     ],
   },
-  // Stage 9, part 6b: Instagram's list of a family has the line of the choice too.
+  // Stage 9, part 6b: Instagram's list of a family had the line of the choice too; stage 10, part
+  // 65: no list has it, the reply asks of the bed.
   {
     id: 'ig-04-family-child-bed',
     language: 'ru',
@@ -2598,7 +2586,6 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       'Sea Breeze Resort': {
         why: ['child_bed'],
         childBed: 'yes',
-        familyRoom: null,
         minuses: [],
         cheaper: {
           room: 'Standard',
@@ -2618,9 +2605,10 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           search: true,
           lead: false,
           handoff: false,
-          mentions: [/спальн\p{L}*\s+мест/iu, /1[\s\u00a0]?163/u],
           // The list calls the room of Sea Breeze (№1) no family room: the reply does not either.
           avoids: [/(?:Sea\s+Breeze|№\s*1(?!\d))[^\n№]*семейн\p{L}*\s+номер/iu],
+          // Stage 10, part 65: no line of the choice in the list — the reply asks of the bed.
+          says: [BED_QUESTION],
         },
       },
     ],

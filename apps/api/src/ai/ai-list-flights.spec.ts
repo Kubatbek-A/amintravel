@@ -558,11 +558,8 @@ describe('the flights of every group and what each variant includes (stage 10, p
     const lines = result.list!.text.split('\n');
     // Stage 10, part 47: «Regular» and «GDS» — scheduled flights all.
     expect(lines.filter((one) => one.startsWith('✈️'))).toEqual(['✈️ Air Astana, регулярный рейс']);
-    expect(lines.filter((one) => one.startsWith('✅'))).toEqual([
-      '✅ входит: перелёт, проживание',
-      '✅ входит: перелёт, проживание',
-      '✅ входит: перелёт, групповой трансфер, страховка, проживание',
-    ]);
+    // Stage 10, part 65: what each includes — to the model only, no «✅ входит» under a hotel.
+    expect(lines.some((one) => one.startsWith('✅'))).toBe(false);
     // A scheduled flight: no time of the supplier's stand-in.
     expect(lines.some((one) => one.startsWith('🕐'))).toBe(false);
   });

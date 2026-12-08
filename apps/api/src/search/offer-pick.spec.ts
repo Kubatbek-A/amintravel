@@ -25,7 +25,12 @@ const offer = (hotel: string, price: number, extra: Partial<PickCandidate> = {})
     ...extra,
   };
 };
-const OPTIONS = { limit: 5, party: 2, starsAsked: [4, 5], mealAsked: false };
+const OPTIONS = { limit: 5, starsAsked: [4, 5], mealAsked: false };
+/**
+ * A party of four as the options gave it before stage 10, part 65 (`party`): the size of the party
+ * is no longer read — no place of a family room (the owner, 2026-12-08).
+ */
+const FOUR = { party: 4 };
 const hotelsOf = (picked: ReturnType<typeof pickOffers>) => picked.map((one) => one.offer.hotel);
 
 describe('the offers the AI lists (stage 9, part 3)', () => {
@@ -67,20 +72,20 @@ describe('the offers the AI lists (stage 9, part 3)', () => {
     ]);
   });
 
-  it('lists the family room of a party of four', () => {
+  it('lists no family room of a party of four over the cheaper hotels (stage 10, part 65)', () => {
     const offers = [
       ...Array.from({ length: 8 }, (_, at) => offer(`H${at + 1}`, 1_000 + at * 10)),
       offer('Mangrove', 1_300, { room: 'Three Bed Family Room' }),
     ];
+    const four = { ...OPTIONS, ...FOUR };
 
-    const picked = pickOffers(offers, { ...OPTIONS, party: 4 });
+    const picked = pickOffers(offers, four);
 
+    // The owner, 2026-12-08: «надо выбирать самый дешевый из подходящих номеров» — the rule of a
+    // family room of 2026-11-17 is cancelled.
     expect(picked).toHaveLength(5);
-    expect(picked.find((one) => one.why === 'family_room')?.offer.room).toBe(
-      'Three Bed Family Room',
-    );
-    // A party of two gets no family room for it.
-    expect(hotelsOf(pickOffers(offers, OPTIONS))).not.toContain('Mangrove');
+    expect(hotelsOf(picked)).toEqual(['H1', 'H2', 'H3', 'H4', 'H5']);
+    expect(hotelsOf(picked)).not.toContain('Mangrove');
   });
 
   it('puts a room without a window last: not listed when six others are, listed when three are and five places', () => {
@@ -241,7 +246,7 @@ describe('the places of the agency hotels (stage 10, part 1)', () => {
     );
   });
 
-  it('keeps the place of a package on a block, and of a family room, once the agency hotels take theirs', () => {
+  it('keeps the place of a package on a block once the agency hotels take theirs, none of a family room (stage 10, part 65)', () => {
     const offers = [
       offer('C1', 1_000),
       offer('C2', 1_010),
@@ -266,15 +271,16 @@ describe('the places of the agency hotels (stage 10, part 1)', () => {
       ['BL', 'block'],
     ]);
     const family = [...offers, offer('FAM', 1_800, { room: 'Family Room' })];
-    expect(whys(pickOffers(family, { ...EIGHT, party: 4 }))).toEqual([
+    const four = { ...EIGHT, ...FOUR };
+    expect(whys(pickOffers(family, four))).toEqual([
       ['C1', 'cheapest'],
       ['C2', 'cheapest'],
+      ['R1', 'top_rated'],
       ['F1', 'agency_pick'],
       ['F2', 'agency_pick'],
       ['F3', 'agency_pick'],
       ['F4', 'agency_pick'],
       ['BL', 'block'],
-      ['FAM', 'family_room'],
     ]);
   });
 
@@ -344,7 +350,7 @@ describe('the places of the agency hotels (stage 10, part 1)', () => {
     ]);
   });
 
-  it('keeps the places of the family room and of the package on a block among the places they leave, none when they take every place', () => {
+  it('keeps the place of the package on a block among the places they leave, none when they take every place, and none of a family room (stage 10, part 65)', () => {
     const offers = [
       offer('C1', 1_000),
       offer('BL', 1_100, { block: true }),
@@ -353,7 +359,7 @@ describe('the places of the agency hotels (stage 10, part 1)', () => {
       offer('F2', 2_100, { agency: 'first' }),
       offer('F3', 2_200, { agency: 'first' }),
     ];
-    const family = { ...OPTIONS, party: 4, agencyPlaces: 20 };
+    const family = { ...OPTIONS, ...FOUR, agencyPlaces: 20 };
 
     expect(whys(pickOffers(offers, { ...family, limit: 3 }))).toEqual([
       ['F1', 'agency_pick'],
@@ -361,8 +367,8 @@ describe('the places of the agency hotels (stage 10, part 1)', () => {
       ['F3', 'agency_pick'],
     ]);
     expect(whys(pickOffers(offers, family))).toEqual([
+      ['C1', 'cheapest'],
       ['BL', 'block'],
-      ['FAM', 'family_room'],
       ['F1', 'agency_pick'],
       ['F2', 'agency_pick'],
       ['F3', 'agency_pick'],

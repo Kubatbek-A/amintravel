@@ -71,20 +71,6 @@ export function beachesOf(
   return beaches;
 }
 
-/**
- * The lines of the beach a list writes (offer-list: «🏖 1-я линия»), Booking.com's first: on the
- * beach — the first line; not on it — no line (the word is not said of it); none — the agency's.
- */
-export function withBookingBeach(
-  lines: Readonly<Record<string, number>>,
-  beaches: ReadonlyMap<string, BookingBeach>,
-): Record<string, number> {
-  const result: Record<string, number> = {};
-  for (const [id, line] of Object.entries(lines)) if (!beaches.has(id)) result[id] = line;
-  for (const [id, beach] of beaches) if (beach.beachfront) result[id] = 1;
-  return result;
-}
-
 /** A distance in the supplier's Russian: «300 м», «1,5 км», «50 минут». */
 const DISTANCE = /\d+(?:[.,]\d+)?\s*(?:км|метр\p{L}*|мин\p{L}*|м|km|m)(?![\p{L}\p{N}²³])/iu;
 const LINE = /лини[яиюей]/iu;

@@ -568,7 +568,7 @@ describe('the test dialogues of the AI (ai-eval)', () => {
     ]);
   });
 
-  it('counts what the customer reads of a family’s list: the line of the choice and the cheaper price (stage 9, part 6b)', async () => {
+  it('counts the question of the bed in the reply of a family’s list, the list has no line of the choice (stage 9, part 6b; stage 10, part 65)', async () => {
     const family = EVAL_SCENARIOS.filter((found) =>
       ['ru-70-family-child-bed', 'ig-04-family-child-bed'].includes(found.id),
     );
@@ -578,7 +578,9 @@ describe('the test dialogues of the AI (ai-eval)', () => {
         'Подобрала варианты для семьи - список ниже.\nНужна ли ребёнку отдельная кровать или подойдёт вариант без неё - он дешевле?',
       ),
       modelCall('search_tours', { ...SEARCH, children_ages: [5] }),
-      modelText('Подобрала варианты для семьи - список ниже.\nКакой нравится?'),
+      modelText(
+        'Подобрала варианты для семьи - список ниже.\nНужна ли ребёнку отдельная кровать или подойдёт вариант без неё - он дешевле?',
+      ),
     ]);
 
     expect(report.scenarios.map((found) => [found.id, found.violations])).toEqual([
@@ -1129,7 +1131,8 @@ describe('the test dialogues of the AI (ai-eval)', () => {
           asks,
         ]);
         expect([args, bed.scenarios[0]!.violations]).toEqual([args, []]);
-        expect(bed.scenarios[0]!.replies![0]!.list).toContain('👪');
+        // Stage 10, part 65: the list has no line of the choice; the question is the reply's.
+        expect(bed.scenarios[0]!.replies![0]!.list).not.toContain('👪');
         const none = await runWith(only('ru-73-family-not-studied'), [
           modelCall('search_tours', { ...args, children_ages: [6] }),
           plain,
