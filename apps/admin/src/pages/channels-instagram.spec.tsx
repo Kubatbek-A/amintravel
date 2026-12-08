@@ -9,7 +9,6 @@ const WHATSAPP: WhatsAppChannel = {
   account: 1,
   name: 'Основной',
   aiEnabled: true,
-  available: true,
   configured: false,
   session: 'none',
   connectedAt: null,

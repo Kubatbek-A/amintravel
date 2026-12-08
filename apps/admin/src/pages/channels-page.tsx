@@ -273,11 +273,9 @@ function WhatsAppCard({ channel }: { channel: WhatsAppChannel }) {
               </Badge>
             </Group>
             <Text>
-              {!channel.available
-                ? t('channels.whatsapp.secondLater')
-                : channel.account !== 1 && session === 'none'
-                  ? t('channels.whatsapp.secondNotAdded')
-                  : t(`channels.hints.${session}`)}
+              {channel.account !== 1 && session === 'none'
+                ? t('channels.whatsapp.secondNotAdded')
+                : t(`channels.hints.${session}`)}
             </Text>
             {/* The count is of both numbers together: shown once, on the first. */}
             {channel.account === 1 && <LostMessagesNotice />}
@@ -289,12 +287,7 @@ function WhatsAppCard({ channel }: { channel: WhatsAppChannel }) {
             )}
             <Group gap="sm">
               {STARTABLE.includes(session) && (
-                // The second number works from the next release (stage 10, part 54).
-                <Button
-                  loading={action.isPending}
-                  disabled={!channel.available}
-                  onClick={() => action.mutate('start')}
-                >
+                <Button loading={action.isPending} onClick={() => action.mutate('start')}>
                   {t('channels.actions.start')}
                 </Button>
               )}

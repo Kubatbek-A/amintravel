@@ -10,7 +10,6 @@ import {
   whatsappAccounts,
   type WhatsAppAccountRow,
 } from '../../db/schema.js';
-import { accountOpen } from './waha-names.js';
 
 /**
  * The name of the number of WhatsApp of a conversation (stage 10, part 54), as a column of a select
@@ -59,13 +58,13 @@ export class WhatsAppAccounts {
   }
 
   /**
-   * The numbers the watchdog and the jobs of the channel serve: the first, and one added while it
-   * may work (`secondNumber`).
+   * The numbers the watchdog and the jobs of the channel serve: the first, and the second once
+   * added.
    */
   async watched(): Promise<AccountId[]> {
     const rows = await this.list();
     return rows
-      .filter((row) => row.id === FIRST_ACCOUNT || (row.addedAt !== null && accountOpen(row.id)))
+      .filter((row) => row.id === FIRST_ACCOUNT || row.addedAt !== null)
       .map((row) => row.id);
   }
 

@@ -42,12 +42,6 @@ export const WhatsAppChannelSchema = z.object({
   /** «AI отвечает на этом номере». */
   aiEnabled: z.boolean(),
   /**
-   * The number can be connected and worked now. The second one cannot until the next release
-   * (stage 10, part 54: the old keys of the database go with its migration): its «Подключить» is
-   * shown unavailable, and the server refuses it (`numberClosed`).
-   */
-  available: z.boolean(),
-  /**
    * WAHA's address and key and the key of its webhooks are set on the server: without them there
    * is no session to show and no button works.
    */
@@ -190,6 +184,4 @@ export const ChannelsErrorCode = {
   connectExpired: 'CHANNEL_CONNECT_EXPIRED',
   /** 409: the account did not come back connected, or Zernio did not confirm it. */
   connectRefused: 'CHANNEL_CONNECT_REFUSED',
-  /** 409: the second number of WhatsApp does not work before the next release (stage 10, part 54). */
-  numberClosed: 'CHANNEL_NUMBER_CLOSED',
 } as const;

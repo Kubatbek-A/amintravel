@@ -3,7 +3,6 @@ import { and, eq } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { holdOf } from '../src/channels/channel-watch.js';
-import { secondNumber } from '../src/channels/whatsapp/waha-names.js';
 import { OutgoingMessages } from '../src/channels/outgoing-messages.js';
 import { loadConfig } from '../src/config/config.js';
 import { ContactPolicy } from '../src/conversations/contact-policy.js';
@@ -28,7 +27,6 @@ import { createDatabase, dropDatabase } from './support/db-admin.js';
 import { FakeWahaServer } from './support/fake-waha-server.js';
 import { createLogCapture } from './support/log-capture.js';
 import { migrationsUpTo } from './support/migrations.js';
-import { applyNextReleaseKeys } from './support/second-number.js';
 import { messageAny, messageIdOf, sessionStatus } from './support/waha-events.js';
 import { settingsStub } from './support/worker-test-module.js';
 
@@ -41,8 +39,8 @@ const SESSIONS: Record<AccountId, string> = { 1: 'default', 2: 'second' };
  * Two numbers of WhatsApp (stage 10, part 54) in the worker, through one fake WAHA with two
  * sessions: a message to the second number makes the second number's conversation and its reply
  * goes through the second session; one customer on both numbers is one card and two conversations;
- * a session that does not work holds the outgoing messages of its own number only. As the release
- * after part 54 runs: a database of its own with the keys of its migration, `secondNumber` open.
+ * a session that does not work holds the outgoing messages of its own number only. A database of
+ * its own, with every migration (the keys of 0118 too).
  */
 describe('two numbers of WhatsApp in the worker', () => {
   const capture = createLogCapture();
@@ -87,12 +85,10 @@ describe('two numbers of WhatsApp in the worker', () => {
     );
 
   beforeAll(async () => {
-    secondNumber.open = true;
     const database = await createDatabase(inject('adminUrl'), 'amin_migrate');
     databaseName = database.name;
     await runMigrations(database.url);
     await ensureQueuesAt(database.url);
-    await applyNextReleaseKeys(database.url);
     const base = await waha.start();
     app = await createWorkerApp(
       loadConfig({
@@ -126,7 +122,6 @@ describe('two numbers of WhatsApp in the worker', () => {
     await app.close();
     await waha.stop();
     await dropDatabase(inject('adminUrl'), databaseName);
-    secondNumber.open = false;
   });
 
   it('stores a message to the second number in the second number’s conversation', async () => {
@@ -277,7 +272,14 @@ describe('migration 0100: two numbers of WhatsApp', () => {
     await client.query(`INSERT INTO whatsapp_session (name, connected_at)
       VALUES ('default', '2026-10-12T10:00:00Z')`);
 
-    expect((await runMigrations(database.url)).applied).toBeGreaterThan(0);
+    // To the schema of that release: every migration before the keys of 0118.
+    const release = await migrationsUpTo('0117_priority_hotel_photos');
+    try {
+      const done = await runMigrations(database.url, { migrationsFolder: release.folder });
+      expect(done.applied).toBeGreaterThan(0);
+    } finally {
+      await release.remove();
+    }
   });
 
   afterAll(async () => {
@@ -460,8 +462,15 @@ describe('migration 0100: two numbers of WhatsApp', () => {
     ]);
   });
 
-  it('after the migration of the release after: one id of a message in both numbers, once in each', async () => {
-    await applyNextReleaseKeys(url);
+  it('after migration 0118: the old keys gone, one id of a message in both numbers, once in each', async () => {
+    expect(await runMigrations(url)).toEqual({ applied: 1 });
+    const { rows: old } = await client.query(
+      `SELECT indexname FROM pg_indexes WHERE indexname IN ('channel_events_channel_source_id_key',
+        'conversations_customer_id_channel_key', 'messages_channel_external_id_key',
+        'whatsapp_contacts_lid_key', 'channel_watch_channel_account_key',
+        'whatsapp_contacts_account_number_key')`,
+    );
+    expect(old).toEqual([]);
     const customer = (await client.query<{ id: string }>(`SELECT id FROM customers LIMIT 1`))
       .rows[0]!.id;
     const second = (

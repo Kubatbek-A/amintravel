@@ -14,7 +14,6 @@ const state = (overrides: Partial<WhatsAppChannel> = {}): WhatsAppChannel => ({
   account: 1,
   name: 'Основной',
   aiEnabled: true,
-  available: true,
   configured: true,
   session: 'none',
   connectedAt: null,
@@ -60,30 +59,6 @@ describe('the «Каналы» section', () => {
 
     expect(await screen.findByText('Запускается')).toBeInTheDocument();
     expect(posts(api)).toEqual(['POST /api/channels/whatsapp/accounts/1/start']);
-  });
-
-  it('shows «Подключить» of the second number unavailable, saying it comes with the next release (stage 10, part 54)', async () => {
-    const api = mockFetch();
-    api.on('GET', '/auth/me', { status: 200, body: MANAGER });
-    api.on('GET', '/channels/whatsapp/accounts', {
-      status: 200,
-      body: {
-        accounts: [
-          state({ session: 'WORKING', connectedAt: AT }),
-          state({ account: 2, name: 'Второй', available: false }),
-        ],
-      },
-    });
-    renderApp('/channels');
-
-    expect(
-      await screen.findByText(/Второй номер включится следующим обновлением платформы/),
-    ).toBeInTheDocument();
-    const buttons = screen.getAllByRole('button', { name: 'Подключить' });
-    expect(buttons).toHaveLength(1);
-    expect(buttons[0]).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Перезапустить' })).toBeEnabled();
-    expect(posts(api)).toEqual([]);
   });
 
   it('is neither in the menu nor open to a manager without the admin role', async () => {
