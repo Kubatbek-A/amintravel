@@ -2082,4 +2082,14 @@ git commit -m "docs: stage 10, part 69 — «Скопировать только
 
 ## Выводы применения
 
-_вставляются после применения_
+- Задача 1 применена один раз: `STEP=1` (тесты и фикстуры; 13 новых падают — вывод в Step 2), `STEP=3` (код). После применения prettier поправил два места в тестах — исправлены в коде и в тексте плана (Step 4). Проверка «план = дерево»: `HEAD` до задачи + шаги 1 и 3 плана во временной папке совпали с деревом побайтно (14 файлов). Коммит `aa4fa5c`.
+- Задача 2 применена один раз: `STEP=1` (5 новых падают), `STEP=3`. eslint (`no-base-to-string`) и prettier (две длинные строки) — исправлены в коде и в тексте плана (Step 4). «План = дерево» — 11 файлов совпали. Коммит `09bb2df`.
+- Задача 3: документы (`STEP=1`; скрипт применения научен не считать `## ` внутри блока кода концом задачи — в правке README есть строки «## Итоги частей» / «## Переносы»), затем проверки на всей ветке:
+  - `pnpm test:unit` — `Test Files  429 passed (429)`, `Tests  4409 passed | 1 skipped (4410)`;
+  - `pnpm typecheck` — без ошибок; `pnpm lint` — без замечаний; `pnpm format:check` — «All matched files use Prettier code style!»;
+  - `pnpm build` — успешно (admin: «check-no-eval: 66 chunks load without new Function()», api: Done);
+  - интеграционные `search-panel.int-spec.ts`, `favourites-api.int-spec.ts`, `search.int-spec.ts` — на PostgreSQL 16 во временной папке (`/tmp/pg69`, порт 55432, `uuidv7()` в `template1`, как в части 65): `Test Files  3 passed (3)`, `Tests  71 passed (71)`; база остановлена и удалена;
+  - `bash scripts/e2e-smoke.sh` (на той же базе; без `NODE_OPTIONS`/`NODE_EXTRA_CA_CERTS`/`SSL_CERT_FILE`/`NODE_PATH` среды — их не принимает проверка окружения сервера): `migrate: "applied":109`, `e2e exit: 0 4 passed`, `error lines: 0`;
+  - снимки — `node apps/admin/e2e/shots.ts 69-shots search --mock --routes=…` (админка `vite --port 5273`, API — мок `search-mock.ts`): свои маршруты — `search-variants` (варианты TTC Lotus: размещение под номером, «ребёнок без отдельной кровати» у Family Suite, два значка копирования), `search-window` (окно: «Скопировать шаблон» и «Скопировать только отель»), `search-picked` (две отметки «в подборку»: «Скопировать подборку» и «Скопировать только отели»); ширины 1440 и 390 (подборка — 1440); на всех `x=0` (нет прокрутки вбок), `y=1`. Файлы — `69-shots/search-variants-1440.png`, `search-variants-390.png`, `search-window-1440.png`, `search-window-390.png`, `search-picked-1440.png`.
+- Полный `pnpm check` не запускался: интеграционные тесты в этой среде целиком падают на PostgreSQL 16 (`RETURNING old`, нужен 18 — часть 65); полный прогон — CI.
+- `apply-step.mjs` в среде нет — применение `apply-plan.mjs` (тот же смысл, что в частях 65 и 67).
