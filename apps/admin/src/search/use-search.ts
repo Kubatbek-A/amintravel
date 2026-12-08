@@ -1,8 +1,4 @@
-import type {
-  OfferHotelLinks,
-  OfferHotelResponse,
-  SearchPanelRequestInput,
-} from '@amin/contracts';
+import type { OfferHotelLinks, OfferHotelResponse, SearchPanelRequestInput } from '@amin/contracts';
 import { useDebouncedValue } from '@mantine/hooks';
 import {
   keepPreviousData,
