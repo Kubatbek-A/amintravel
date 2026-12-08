@@ -1153,7 +1153,7 @@ function PriceBlock({
           )}
           <SupplierButton offer={offer} before={fresh} />
           <CopyTextButton offerIds={[offer.id]} before={fresh} label={t('search.copy.one')} />
-          {/* The block of the hotel alone, without the head (stage 10, part 69). */}
+          {/* The block of the hotel alone, without the head (stage 10, part 73). */}
           <CopyTextButton
             offerIds={[offer.id]}
             before={fresh}

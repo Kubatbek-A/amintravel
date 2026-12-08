@@ -1097,7 +1097,7 @@ export const ru = {
       colFlight: 'Перелёт',
       colDate: 'Вылет и ночи',
       colRoom: 'Номер, питание, состав',
-      // How the children of a variant sleep, under its room (stage 10, part 69).
+      // How the children of a variant sleep, under its room (stage 10, part 73).
       bed: {
         ownOne: 'у ребёнка своё место',
         ownMany: 'у детей свои места',
@@ -1204,7 +1204,7 @@ export const ru = {
       one: 'Скопировать шаблон',
       row: 'Скопировать шаблон: {{name}}',
       many: 'Скопировать подборку',
-      // The blocks of the hotels alone, without the head of the template (stage 10, part 69).
+      // The blocks of the hotels alone, without the head of the template (stage 10, part 73).
       hotelOne: 'Скопировать только отель',
       hotelRow: 'Скопировать только отель: {{name}}',
       hotelMany: 'Скопировать только отели',

@@ -68,7 +68,7 @@ export function panelChargesOf(charges: OfferCharges): PanelCharges {
 }
 
 /**
- * How the children of an offer sleep, for the column «Номер» of the page (stage 10, part 69): the
+ * How the children of an offer sleep, for the column «Номер» of the page (stage 10, part 73): the
  * reading of the bot (childBedForAi, childrenWithoutBed), a child of `ownBedFrom` and older needing a
  * bed of its own (`search.ownBedFromAge`); null — no child needs one, or the placement does not tell.
  */
@@ -89,7 +89,7 @@ export function panelChildBedOf(
 
 /**
  * An offer as the page shows it: the short fields, its hotel, flight, meal and known charges; its
- * placement and how its children sleep (stage 10, part 69).
+ * placement and how its children sleep (stage 10, part 73).
  */
 export function panelOfferOf(
   offer: StoredOffer,
@@ -202,7 +202,7 @@ export class SearchPanel {
       this.links.ratingsFor([...cheapest.values()]),
       this.#info(offers),
       this.#agency(search, offers.length > 0),
-      // The age of a bed of its own, as the bot reads it (stage 10, part 69).
+      // The age of a bed of its own, as the bot reads it (stage 10, part 73).
       settingOf(this.settings, 'search.ownBedFromAge'),
     ]);
     const byKey = new Map<string, HotelRating>();

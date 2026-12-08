@@ -133,9 +133,9 @@ interface OfferSeed {
   there?: 'yes' | 'few' | 'request' | 'no' | 'unknown';
   back?: 'yes' | 'few' | 'request' | 'no' | 'unknown';
   extra?: number;
-  /** The placement of the supplier (stage 10, part 69); none — DBL, or 2ADL+1CHD with a child. */
+  /** The placement of the supplier (stage 10, part 73); none — DBL, or 2ADL+1CHD with a child. */
   placement?: string;
-  /** How the children sleep, as the server reads the placement (stage 10, part 69). */
+  /** How the children sleep, as the server reads the placement (stage 10, part 73). */
   childBed?: { bed: 'own' | 'shared'; children: number };
 }
 
@@ -802,7 +802,7 @@ export async function installSearchMock(page: Page): Promise<void> {
         }
       }
       if (path === '/offers/client-text' && method === 'POST') {
-        // «Скопировать только отель» (stage 10, part 69): the block of the hotel alone.
+        // «Скопировать только отель» (stage 10, part 73): the block of the hotel alone.
         const body = JSON.parse(route.request().postData() ?? '{}') as { hotelsOnly?: boolean };
         return json(route, { text: body.hotelsOnly === true ? HOTEL_TEXT : CLIENT_TEXT });
       }
@@ -830,7 +830,7 @@ const CLIENT_TEXT = [
   '1 275,80 USD',
 ].join('\n');
 
-/** The block of the hotel alone (stage 10, part 69): CLIENT_TEXT without its head. */
+/** The block of the hotel alone (stage 10, part 73): CLIENT_TEXT without its head. */
 const HOTEL_TEXT = [
   'Cuu Long Hotel Phu Quoc 3* (Фукуок)',
   'BB    TWIN BUILDING ROOM - BLOCK / DBL',

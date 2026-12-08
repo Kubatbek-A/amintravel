@@ -203,7 +203,7 @@ interface VariantView {
 }
 
 /**
- * The placement of a variant and how its children sleep, under its room (stage 10, part 69 — the
+ * The placement of a variant and how its children sleep, under its room (stage 10, part 73 — the
  * owner, 2026-12-08: «в колонке номер показывать инфо по доп кроватям для детей»): the placement of
  * the supplier as it came, small and grey, unless the name of the room says it; a short mark of the
  * beds of the children as the server read it for the bot; not known — the placement alone.

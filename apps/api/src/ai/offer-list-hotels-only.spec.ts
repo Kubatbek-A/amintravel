@@ -9,7 +9,7 @@ import {
 import { ROOMS_RAW_KEY } from './room-search.js';
 
 /*
- * «Скопировать только отель» of the «Поиск туров» page (stage 10, part 69 — the owner, 2026-12-08:
+ * «Скопировать только отель» of the «Поиск туров» page (stage 10, part 73 — the owner, 2026-12-08:
  * «рядом нужна также кнопка для копирования только именно инфо про отель без шаблонного текста
  * сверху», the photo of the manager's message in WhatsApp): the blocks of the hotels of the list of
  * the bot alone — no head, no «№», no link; what the list writes under a hotel by the data of the
@@ -80,7 +80,7 @@ const belowHead = (full: string): string =>
     )
     .join('\n\n');
 
-describe('the blocks of the hotels alone (stage 10, part 69)', () => {
+describe('the blocks of the hotels alone (stage 10, part 73)', () => {
   it('is the three lines of the sample of the owner: the hotel, the meal with the room, the price', () => {
     expect(offerListText(input([WYNDHAM]))).toBe([TITLE, ROOM, '7 696 USD'].join('\n'));
   });

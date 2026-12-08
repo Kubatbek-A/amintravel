@@ -1,4 +1,4 @@
-# Этап 10, часть 69 — «Скопировать только отель»; размещение и кровати детей в колонке «Номер»
+# Этап 10, часть 73 — «Скопировать только отель»; размещение и кровати детей в колонке «Номер»
 
 > Порядок — `docs/superpowers/PROCESS.md`, «Облегчённый порядок»: простая часть (интерфейс админки и текст для копирования; цены и подбор не меняются) — только шаг 1 (автор: план с полным кодом, одно применение, проверки в конце) → слияние координатором.
 
@@ -10,7 +10,7 @@ BB SUPERIOR ROOM / 2+2(4-11,99)one exb
 7 696 USD
 ```
 
-**Откуда код.** Текст написан сразу с полным кодом по `main` `7fca344`; код отдельно не собирался. План применён один раз к рабочей ветке `claude/determined-mendel-z48lat` (равна `main` `7fca344`, задана координатором вместо `stage-10-part-69`). `apply-step.mjs` в среде нет — применено скриптом того же смысла, что в частях 65 и 67 (`apply-plan.mjs <план> <задача> .`, `STEP=<шаг>`; в этой среде его не было — написан заново по описанию части 65): блок «Файл» записывается целиком, правка «Было/Стало» заменяет ровно одно место «Было» (нет или больше одного — ошибка, ничего не пишется). Коммит на задачу; настоящие выводы — в шагах и в конце плана.
+**Откуда код.** Текст написан сразу с полным кодом по `main` `7fca344`; код отдельно не собирался. План применён один раз к рабочей ветке `claude/determined-mendel-z48lat` (равна `main` `7fca344`, задана координатором вместо `stage-10-part-73`). `apply-step.mjs` в среде нет — применено скриптом того же смысла, что в частях 65 и 67 (`apply-plan.mjs <план> <задача> .`, `STEP=<шаг>`; в этой среде его не было — написан заново по описанию части 65): блок «Файл» записывается целиком, правка «Было/Стало» заменяет ровно одно место «Было» (нет или больше одного — ошибка, ничего не пишется). Коммит на задачу; настоящие выводы — в шагах и в конце плана.
 
 ## Что выяснено (код `main` `7fca344`)
 
@@ -36,7 +36,7 @@ BB SUPERIOR ROOM / 2+2(4-11,99)one exb
 1. После задачи — типы (`pnpm --filter @amin/contracts build`, `pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json`, `pnpm --filter @amin/admin typecheck`), eslint и prettier по изменённым файлам, тесты затронутых файлов. В конце (задача 3) — `pnpm test:unit`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm build`. Полный `pnpm check` в этой среде падает на интеграционных тестах (PostgreSQL 16 вместо 18, `RETURNING old`, см. часть 65) — не запускается.
 2. Не трогаются: цены, подбор номера, `childBedOf`/`childBedForAi`/`childrenWithoutBed`, список бота без `hotelsOnly`, миграции.
 
-Инструменты применения: `T=/tmp/claude-0/s/524875595464/scratchpad/tools`, `P=docs/superpowers/plans/2026-11-17-stage-10/69-copy-hotel-only-beds-in-table.md`, рабочая папка — корень ветки; `STEP=<шаг> node $T/apply-plan.mjs $P <задача> .`.
+Инструменты применения: `T=/tmp/claude-0/s/524875595464/scratchpad/tools`, `P=docs/superpowers/plans/2026-11-17-stage-10/73-copy-hotel-only-beds-in-table.md`, рабочая папка — корень ветки; `STEP=<шаг> node $T/apply-plan.mjs $P <задача> .`.
 
 ---
 
@@ -63,7 +63,7 @@ import {
 import { ROOMS_RAW_KEY } from './room-search.js';
 
 /*
- * «Скопировать только отель» of the «Поиск туров» page (stage 10, part 69 — the owner, 2026-12-08:
+ * «Скопировать только отель» of the «Поиск туров» page (stage 10, part 73 — the owner, 2026-12-08:
  * «рядом нужна также кнопка для копирования только именно инфо про отель без шаблонного текста
  * сверху», the photo of the manager's message in WhatsApp): the blocks of the hotels of the list of
  * the bot alone — no head, no «№», no link; what the list writes under a hotel by the data of the
@@ -134,7 +134,7 @@ const belowHead = (full: string): string =>
     )
     .join('\n\n');
 
-describe('the blocks of the hotels alone (stage 10, part 69)', () => {
+describe('the blocks of the hotels alone (stage 10, part 73)', () => {
   it('is the three lines of the sample of the owner: the hotel, the meal with the room, the price', () => {
     expect(offerListText(input([WYNDHAM]))).toBe([TITLE, ROOM, '7 696 USD'].join('\n'));
   });
@@ -279,7 +279,7 @@ describe('the blocks of the hotels alone (stage 10, part 69)', () => {
   });
 });
 
-describe('the blocks of the hotels alone (stage 10, part 69)', () => {
+describe('the blocks of the hotels alone (stage 10, part 73)', () => {
   it('is the block of the hotel of the variant of the list of the bot: no head, no number, no link', async () => {
     const one = stored('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f11');
     const link = 'https://www.booking.com/hotel/vn/cuu-long.html';
@@ -365,7 +365,7 @@ import {
   });
 });
 
-describe('the placement and the beds of the children of a variant (stage 10, part 69)', () => {
+describe('the placement and the beds of the children of a variant (stage 10, part 73)', () => {
   const family = (placement: string | undefined, childrenAges: number[]) =>
     panelOfferOf(
       offer(1, { childrenAges, raw: placement === undefined ? {} : { placement } }),
@@ -497,9 +497,9 @@ const OFFERS: OfferSeed[] = [
 
 ```ts
   extra?: number;
-  /** The placement of the supplier (stage 10, part 69); none — DBL, or 2ADL+1CHD with a child. */
+  /** The placement of the supplier (stage 10, part 73); none — DBL, or 2ADL+1CHD with a child. */
   placement?: string;
-  /** How the children sleep, as the server reads the placement (stage 10, part 69). */
+  /** How the children sleep, as the server reads the placement (stage 10, part 73). */
   childBed?: { bed: 'own' | 'shared'; children: number };
 }
 
@@ -602,7 +602,7 @@ export type PanelCharges = z.infer<typeof PanelChargesSchema>;
 export type PanelCharges = z.infer<typeof PanelChargesSchema>;
 
 /**
- * How the children of an offer sleep (stage 10, part 69 — the owner, 2026-12-08: «в колонке номер
+ * How the children of an offer sleep (stage 10, part 73 — the owner, 2026-12-08: «в колонке номер
  * показывать инфо по доп кроватям для детей»), as the server reads the placement for the bot
  * (childBedForAi): `own` — each child that needs a bed has one of its own (`children` — how many need
  * one); `shared` — `children` of them have none (childrenWithoutBed).
@@ -628,7 +628,7 @@ export type PanelOffer = z.infer<typeof PanelOfferSchema>;
 
 ```ts
   charges: PanelChargesSchema.nullable(),
-  /** The placement as the supplier sent it (`2+2(4-11,99)one exb`); null — none (stage 10, part 69). */
+  /** The placement as the supplier sent it (`2+2(4-11,99)one exb`); null — none (stage 10, part 73). */
   placement: z.string().nullable(),
   /** How the children sleep in it; null — no child needs a bed, or the placement does not tell. */
   childBed: PanelChildBedSchema.nullable(),
@@ -651,7 +651,7 @@ export const OfferClientTextRequestSchema = z.object({
 ```ts
 export const OfferClientTextRequestSchema = z.object({
   offerIds: boundedList(z.uuid(), OFFER_TEXT_MAX).pipe(z.array(z.uuid()).min(1)),
-  /** The blocks of the hotels alone, without the head (stage 10, part 69: «только отель»). */
+  /** The blocks of the hotels alone, without the head (stage 10, part 73: «только отель»). */
   hotelsOnly: z.boolean().optional(),
 });
 ```
@@ -671,7 +671,7 @@ export const FavouriteClientTextRequestSchema = z.strictObject({
 ```ts
 export const FavouriteClientTextRequestSchema = z.strictObject({
   ids: z.array(Id).min(1).max(5),
-  /** The blocks of the hotels alone, without the head (stage 10, part 69: «только отель»). */
+  /** The blocks of the hotels alone, without the head (stage 10, part 73: «только отель»). */
   hotelsOnly: z.boolean().optional(),
 });
 ```
@@ -692,7 +692,7 @@ export const FavouriteClientTextRequestSchema = z.strictObject({
 ```ts
   language?: ListLanguage | null;
   /**
-   * The blocks of the hotels alone (stage 10, part 69 — the owner, 2026-12-08: «кнопка для
+   * The blocks of the hotels alone (stage 10, part 73 — the owner, 2026-12-08: «кнопка для
    * копирования только именно инфо про отель без шаблонного текста сверху»), of a list of hotels:
    * no head, no number «№», no link. What the head says once of every offer (the dates, the
    * airline, what is included, the party, the line of the prices) is not written; what the list
@@ -720,7 +720,7 @@ export const FavouriteClientTextRequestSchema = z.strictObject({
 
 ```ts
   const departure = input.departure?.trim() ? words.departure(input.departure) : null;
-  // The blocks of the hotels alone (stage 10, part 69): the head is made, not returned.
+  // The blocks of the hotels alone (stage 10, part 73): the head is made, not returned.
   const only = input.hotelsOnly === true && input.kind === 'hotels';
   // Rooms alike (stage 10, part 18): the list of one room — not without the head that says it.
   const alike = input.kind === 'hotels' && !only ? alikeRooms(offers) : undefined;
@@ -737,7 +737,7 @@ export const FavouriteClientTextRequestSchema = z.strictObject({
 Стало:
 
 ```ts
-  // Without the head, few seats of every offer are said under each (stage 10, part 69).
+  // Without the head, few seats of every offer are said under each (stage 10, part 73).
   const said = flightsSaid(offers, !only && oneFlightOf(offers, airlines));
 ```
 
@@ -757,12 +757,12 @@ export const FavouriteClientTextRequestSchema = z.strictObject({
 Стало:
 
 ```ts
-  // Without the head, the line under each (stage 10, part 69).
+  // Without the head, the line under each (stage 10, part 73).
   const allOnRequest = !only && allHotelsOnRequest(input, offers);
   if (allOnRequest) lines.push(words.onRequestAll);
   // Few seats on the flight of every offer (stage 10, part 47): one line here, none under them.
   if (said.fewAll !== undefined) lines.push(words.seatsFew(said.fewAll));
-  // Where the blocks of the offers start (stage 10, part 69: the blocks alone are what follows).
+  // Where the blocks of the offers start (stage 10, part 73: the blocks alone are what follows).
   const head = lines.length;
 
   for (const [at, offer] of offers.entries()) {
@@ -782,7 +782,7 @@ export const FavouriteClientTextRequestSchema = z.strictObject({
 Стало:
 
 ```ts
-      // Without the head, no number «№» either (stage 10, part 69: as the manager sends it).
+      // Without the head, no number «№» either (stage 10, part 73: as the manager sends it).
       lines.push(
         only ? hotelTitle(offer, texts) : `${offerLabel(offer.index)} ${hotelTitle(offer, texts)}`,
         ...(parts === undefined ? [room] : parts.map((part) => roomPartLine(part, words, null))),
@@ -806,7 +806,7 @@ export const FavouriteClientTextRequestSchema = z.strictObject({
 Стало:
 
 ```ts
-    // No link in the blocks alone (stage 10, part 69: the manager's message has none).
+    // No link in the blocks alone (stage 10, part 73: the manager's message has none).
     if (input.kind === 'hotels' && !only) {
       const link = customerLink(input.links.get(offer.id));
       if (link !== null) lines.push(link);
@@ -832,7 +832,7 @@ export const FavouriteClientTextRequestSchema = z.strictObject({
 ```ts
  * the hotels on request, the texts of the settings —, so the text of the page and the list of the
  * bot never part. In the order of the totals; one variant — without its number «№1». Stage 10,
- * part 69 («Скопировать только отель»): the blocks of the hotels of the same list alone
+ * part 73 («Скопировать только отель»): the blocks of the hotels of the same list alone
  * (`hotelsOnly`) — no head, no number, no link.
  */
 ```
@@ -855,7 +855,7 @@ export const FavouriteClientTextRequestSchema = z.strictObject({
   /**
    * The text of the offers `ids`; undefined — one of them is not there. Throws OffersDifferError when
    * they are of different parties or searches of different departures. `hotelsOnly` — the blocks of
-   * their hotels alone (stage 10, part 69).
+   * their hotels alone (stage 10, part 73).
    */
   async text(ids: readonly string[], hotelsOnly = false): Promise<string | undefined> {
 ```
@@ -892,7 +892,7 @@ export const FavouriteClientTextRequestSchema = z.strictObject({
   /**
    * The text of stored offers of one party and departure, `query` — the request of their search
    * (stage 10, part 63: the snapshots of saved tours whose search is gone too); `hotelsOnly` — the
-   * blocks of their hotels alone (stage 10, part 69): no head, no number, no link.
+   * blocks of their hotels alone (stage 10, part 73): no head, no number, no link.
    */
   async textOf(
     stored: readonly StoredOffer[],
@@ -912,7 +912,7 @@ export const FavouriteClientTextRequestSchema = z.strictObject({
 Стало:
 
 ```ts
-    // The blocks alone have no link (stage 10, part 69): none is read.
+    // The blocks alone have no link (stage 10, part 73): none is read.
     const links = hotelsOnly ? undefined : await this.links.linksFor(listed);
 ```
 
@@ -963,7 +963,7 @@ export const FavouriteClientTextRequestSchema = z.strictObject({
 
 ```ts
    * (OfferClientText), up to about 4 s while their flights and packages are read; `hotelsOnly` —
-   * the blocks of their hotels alone (stage 10, part 69: «Скопировать только отель»).
+   * the blocks of their hotels alone (stage 10, part 73: «Скопировать только отель»).
    */
 ```
 
@@ -997,7 +997,7 @@ export const FavouriteClientTextRequestSchema = z.strictObject({
 ```ts
   /**
    * «Скопировать шаблон» of saved tours: the text of the bot, of their offers or snapshots;
-   * `hotelsOnly` — the blocks of their hotels alone (stage 10, part 69).
+   * `hotelsOnly` — the blocks of their hotels alone (stage 10, part 73).
    */
 ```
 
@@ -1101,7 +1101,7 @@ export function panelOfferOf(offer: StoredOffer, links: OfferLinks | undefined):
 
 ```ts
 /**
- * How the children of an offer sleep, for the column «Номер» of the page (stage 10, part 69): the
+ * How the children of an offer sleep, for the column «Номер» of the page (stage 10, part 73): the
  * reading of the bot (childBedForAi, childrenWithoutBed), a child of `ownBedFrom` and older needing a
  * bed of its own (`search.ownBedFromAge`); null — no child needs one, or the placement does not tell.
  */
@@ -1122,7 +1122,7 @@ export function panelChildBedOf(
 
 /**
  * An offer as the page shows it: the short fields, its hotel, flight, meal and known charges; its
- * placement and how its children sleep (stage 10, part 69).
+ * placement and how its children sleep (stage 10, part 73).
  */
 export function panelOfferOf(
   offer: StoredOffer,
@@ -1193,7 +1193,7 @@ export function panelOfferOf(
       this.links.ratingsFor([...cheapest.values()]),
       this.#info(offers),
       this.#agency(search, offers.length > 0),
-      // The age of a bed of its own, as the bot reads it (stage 10, part 69).
+      // The age of a bed of its own, as the bot reads it (stage 10, part 73).
       settingOf(this.settings, 'search.ownBedFromAge'),
     ]);
 ```
@@ -1230,8 +1230,8 @@ pnpm exec eslint <изменённые файлы> && pnpm exec prettier --check
 - [ ] **Step 5: Коммит**
 
 ```bash
-git add packages/contracts apps/api apps/admin docs/superpowers/plans/2026-11-17-stage-10/69-copy-hotel-only-beds-in-table.md
-git commit -m "feat: stage 10, part 69 — the text of the hotels alone; the placement and the beds of the children of a variant of the page"
+git add packages/contracts apps/api apps/admin docs/superpowers/plans/2026-11-17-stage-10/73-copy-hotel-only-beds-in-table.md
+git commit -m "feat: stage 10, part 73 — the text of the hotels alone; the placement and the beds of the children of a variant of the page"
 ```
 
 ---
@@ -1279,7 +1279,7 @@ git commit -m "feat: stage 10, part 69 — the text of the hotels alone; the pla
     expect(partyLine(2, [1])).toBe('2 взрослых + ребёнок 1 год');
   });
 
-  it('writes the placement of the supplier under the room as it came, unless the room says it (stage 10, part 69)', () => {
+  it('writes the placement of the supplier under the room as it came, unless the room says it (stage 10, part 73)', () => {
     expect(placementUnder('SUPERIOR ROOM', '2+2(4-11,99)one exb')).toBe('2+2(4-11,99)one exb');
     expect(placementUnder('Deluxe', ' 3+1(2-8,99)no exb ')).toBe('3+1(2-8,99)no exb');
     expect(placementUnder('STANDARD DBL', 'DBL')).toBeNull();
@@ -1301,7 +1301,7 @@ git commit -m "feat: stage 10, part 69 — the text of the hotels alone; the pla
 Стало:
 
 ```ts
-  it('shows the placement of the supplier under the room and how the children sleep (stage 10, part 69)', async () => {
+  it('shows the placement of the supplier under the room and how the children sleep (stage 10, part 73)', async () => {
     const api = signedIn();
     answers(api, {
       ...PANEL,
@@ -1359,7 +1359,7 @@ git commit -m "feat: stage 10, part 69 — the text of the hotels alone; the pla
 
 ```ts
     const TEXT = 'Фукуок из Бишкека\n\nTtc Lotus 4* (Фукуок)\n1 909 USD';
-    // The block of the hotel alone (stage 10, part 69).
+    // The block of the hotel alone (stage 10, part 73).
     const HOTEL = 'Ttc Lotus 4* (Фукуок)\nBB    Superior\n1 909 USD';
     /** The server's text: the blocks of the hotels alone when they are asked. */
     function texts(api: FetchMock) {
@@ -1381,7 +1381,7 @@ git commit -m "feat: stage 10, part 69 — the text of the hotels alone; the pla
 Стало:
 
 ```ts
-    it('copies the hotel alone of the variant by a button of its own beside the template (stage 10, part 69)', async () => {
+    it('copies the hotel alone of the variant by a button of its own beside the template (stage 10, part 73)', async () => {
       const api = prepared();
       texts(api);
       clipboard();
@@ -1405,7 +1405,7 @@ git commit -m "feat: stage 10, part 69 — the text of the hotels alone; the pla
       });
     });
 
-    it('copies the template or the hotel alone of a row of the variants, each by its own icon (stage 10, part 69)', async () => {
+    it('copies the template or the hotel alone of a row of the variants, each by its own icon (stage 10, part 73)', async () => {
       const api = prepared();
       texts(api);
       clipboard();
@@ -1434,7 +1434,7 @@ git commit -m "feat: stage 10, part 69 — the text of the hotels alone; the pla
       ).toBeInTheDocument();
     });
 
-    it('copies the hotels alone of the variants marked «в подборку» (stage 10, part 69)', async () => {
+    it('copies the hotels alone of the variants marked «в подборку» (stage 10, part 73)', async () => {
       const api = prepared();
       texts(api);
       clipboard();
@@ -1498,7 +1498,7 @@ export function getClientText(
   return apiRequest(`/${base}/client-text`, {
     method: 'POST',
     // A saved tour's text is asked by the ids of the saved tours (stage 10, part 63); the blocks
-    // of the hotels alone — with `hotelsOnly` (stage 10, part 69).
+    // of the hotels alone — with `hotelsOnly` (stage 10, part 73).
     body: {
       ...(base === 'offers' ? { offerIds } : { ids: offerIds }),
       ...(hotelsOnly ? { hotelsOnly } : {}),
@@ -1525,7 +1525,7 @@ export function useClientText() {
 ```ts
 /**
  * The text of variants for the customer, asked at each copy: the price may have changed;
- * `hotelsOnly` — the blocks of their hotels alone (stage 10, part 69).
+ * `hotelsOnly` — the blocks of their hotels alone (stage 10, part 73).
  */
 export function useClientText(hotelsOnly = false) {
   const source = useOfferSource();
@@ -1552,7 +1552,7 @@ import { useClientText } from './use-search.js';
 /**
  * «Скопировать шаблон» (the owner, 2026-12-07): the text the bot would send of this variant, from
  * the server (the same code as the list of the bot), into the clipboard; «Скопировано» after.
- * `hotelsOnly` — «Скопировать только отель» (stage 10, part 69 — the owner, 2026-12-08): the blocks
+ * `hotelsOnly` — «Скопировать только отель» (stage 10, part 73 — the owner, 2026-12-08): the blocks
  * of the hotels alone, without the head of the template; an icon of its own, its own state.
  */
 export function CopyTextButton({
@@ -1649,7 +1649,7 @@ export function CopyTextButton({
 
 ```tsx
           <CopyTextButton offerIds={[offer.id]} before={fresh} label={t('search.copy.one')} />
-          {/* The block of the hotel alone, without the head (stage 10, part 69). */}
+          {/* The block of the hotel alone, without the head (stage 10, part 73). */}
           <CopyTextButton
             offerIds={[offer.id]}
             before={fresh}
@@ -1675,7 +1675,7 @@ export function CopyTextButton({
               <Box miw={200}>
                 <CopyTextButton offerIds={picked} label={t('search.copy.many')} />
               </Box>
-              {/* The blocks of the hotels alone, without the head (stage 10, part 69). */}
+              {/* The blocks of the hotels alone, without the head (stage 10, part 73). */}
               <Box miw={200}>
                 <CopyTextButton offerIds={picked} label={t('search.copy.hotelMany')} hotelsOnly />
               </Box>
@@ -1715,7 +1715,7 @@ import {
 
 ```tsx
 /**
- * The placement of a variant and how its children sleep, under its room (stage 10, part 69 — the
+ * The placement of a variant and how its children sleep, under its room (stage 10, part 73 — the
  * owner, 2026-12-08: «в колонке номер показывать инфо по доп кроватям для детей»): the placement of
  * the supplier as it came, small and grey, unless the name of the room says it; a short mark of the
  * beds of the children as the server read it for the bot; not known — the placement alone.
@@ -1863,7 +1863,7 @@ function RoomBeds({ offer }: { offer: PanelOffer }) {
 }
 
 /**
- * The placement of the supplier under the name of a room (stage 10, part 69), as it came
+ * The placement of the supplier under the name of a room (stage 10, part 73), as it came
  * (`2+2(4-11,99)one exb`); null — none, or the name of the room has it already (`STANDARD DBL`).
  */
 export function placementUnder(room: string, placement: string | null): string | null {
@@ -1888,7 +1888,7 @@ export function placementUnder(room: string, placement: string | null): string |
 
 ```ts
       many: 'Скопировать подборку',
-      // The blocks of the hotels alone, without the head of the template (stage 10, part 69).
+      // The blocks of the hotels alone, without the head of the template (stage 10, part 73).
       hotelOne: 'Скопировать только отель',
       hotelRow: 'Скопировать только отель: {{name}}',
       hotelMany: 'Скопировать только отели',
@@ -1907,7 +1907,7 @@ export function placementUnder(room: string, placement: string | null): string |
 
 ```ts
       colRoom: 'Номер, питание, состав',
-      // How the children of a variant sleep, under its room (stage 10, part 69).
+      // How the children of a variant sleep, under its room (stage 10, part 73).
       bed: {
         ownOne: 'у ребёнка своё место',
         ownMany: 'у детей свои места',
@@ -1930,7 +1930,7 @@ export function placementUnder(room: string, placement: string | null): string |
 
 ```ts
       if (path === '/offers/client-text' && method === 'POST') {
-        // «Скопировать только отель» (stage 10, part 69): the block of the hotel alone.
+        // «Скопировать только отель» (stage 10, part 73): the block of the hotel alone.
         const body = JSON.parse(route.request().postData() ?? '{}') as { hotelsOnly?: boolean };
         return json(route, { text: body.hotelsOnly === true ? HOTEL_TEXT : CLIENT_TEXT });
       }
@@ -1953,7 +1953,7 @@ export function placementUnder(room: string, placement: string | null): string |
   '1 275,80 USD',
 ].join('\n');
 
-/** The block of the hotel alone (stage 10, part 69): CLIENT_TEXT without its head. */
+/** The block of the hotel alone (stage 10, part 73): CLIENT_TEXT without its head. */
 const HOTEL_TEXT = [
   'Cuu Long Hotel Phu Quoc 3* (Фукуок)',
   'BB    TWIN BUILDING ROOM - BLOCK / DBL',
@@ -1976,8 +1976,8 @@ pnpm exec eslint <изменённые файлы> && pnpm exec prettier --check
 - [ ] **Step 5: Коммит**
 
 ```bash
-git add apps/admin docs/superpowers/plans/2026-11-17-stage-10/69-copy-hotel-only-beds-in-table.md
-git commit -m "feat(admin): stage 10, part 69 — «Скопировать только отель»; the placement and the beds of the children under the room"
+git add apps/admin docs/superpowers/plans/2026-11-17-stage-10/73-copy-hotel-only-beds-in-table.md
+git commit -m "feat(admin): stage 10, part 73 — «Скопировать только отель»; the placement and the beds of the children under the room"
 ```
 
 ---
@@ -1985,8 +1985,8 @@ git commit -m "feat(admin): stage 10, part 69 — «Скопировать то�
 ### Task 3: Документы, проверки, снимки
 
 **Files:**
-- Modify: `docs/superpowers/plans/2026-11-17-stage-10/README.md` (строка 69 в «Части», «Часть 69» в «Итоги частей», строки части 69 в «Переносы»)
-- Create: `docs/superpowers/plans/2026-11-17-stage-10/69-shots/*.png`
+- Modify: `docs/superpowers/plans/2026-11-17-stage-10/README.md` (строка 73 в «Части», «Часть 73» в «Итоги частей», строки части 73 в «Переносы»)
+- Create: `docs/superpowers/plans/2026-11-17-stage-10/73-shots/*.png`
 
 - [ ] **Step 1: Документы**
 
@@ -2004,7 +2004,7 @@ git commit -m "feat(admin): stage 10, part 69 — «Скопировать то�
 
 ```
 браузер, хранение, бот и админка — следующие части | `claude/gracious-galileo-yp9a9w` |
-| 69 | `69-copy-hotel-only-beds-in-table.md` | Решение владельца 2026-12-08: «рядом нужна также кнопка для копирования только именно инфо про отель без шаблонного текста сверху», «в колонке номер показывать инфо по доп кроватям для детей». Рядом с каждой «Скопировать шаблон» (окно варианта, значок в строке таблицы и карточке телефона) — «Скопировать только отель», у подборки — «Скопировать только отели»: сервер отдаёт блоки отелей того же списка бота без шапки, без «№» и ссылок (`hotelsOnly` в `client-text` поиска и избранного). В колонке «Номер» — размещение поставщика как пришло и при детях пометка «у детей свои места» / «ребёнок (дети) без отдельной кровати» по разбору бота (`PanelOffer.placement`, `childBed`). Цены, подбор и список бота не меняются. Миграций нет | `claude/determined-mendel-z48lat` |
+| 73 | `73-copy-hotel-only-beds-in-table.md` | Решение владельца 2026-12-08: «рядом нужна также кнопка для копирования только именно инфо про отель без шаблонного текста сверху», «в колонке номер показывать инфо по доп кроватям для детей». Рядом с каждой «Скопировать шаблон» (окно варианта, значок в строке таблицы и карточке телефона) — «Скопировать только отель», у подборки — «Скопировать только отели»: сервер отдаёт блоки отелей того же списка бота без шапки, без «№» и ссылок (`hotelsOnly` в `client-text` поиска и избранного). В колонке «Номер» — размещение поставщика как пришло и при детях пометка «у детей свои места» / «ребёнок (дети) без отдельной кровати» по разбору бота (`PanelOffer.placement`, `childBed`). Цены, подбор и список бота не меняются. Миграций нет | `claude/determined-mendel-z48lat` |
 
 ## Итоги частей
 ```
@@ -2024,12 +2024,12 @@ git commit -m "feat(admin): stage 10, part 69 — «Скопировать то�
 ```
 - Проверено: см. «Выводы применения» плана.
 
-### Часть 69 — «Скопировать только отель»; размещение и кровати детей в колонке «Номер»
+### Часть 73 — «Скопировать только отель»; размещение и кровати детей в колонке «Номер»
 
-- Ветка `claude/determined-mendel-z48lat` от `main` `7fca344` (задана координатором), простая часть — только шаг 1; план `69-copy-hotel-only-beds-in-table.md` применён один раз, коммит на задачу. Миграций нет.
+- Ветка `claude/determined-mendel-z48lat` от `main` `7fca344` (задана координатором), простая часть — только шаг 1; план `73-copy-hotel-only-beds-in-table.md` применён один раз, коммит на задачу. Миграций нет.
 - Текст: `offerListText` с `hotelsOnly` (kind `hotels`) — то, что после шапки, без «№» и ссылок; «под запрос» и мало мест у всех — под каждым; «номера одинаковые» — строками номеров с суммой. `OfferClientText.text/textOf(…, hotelsOnly)`, ссылки не читаются; поле `hotelsOnly` в `OfferClientTextRequestSchema` и `FavouriteClientTextRequestSchema`.
 - Страница: `CopyTextButton hotelsOnly` (значок `IconHotelService`, своё состояние) в окне, строке таблицы, карточке телефона и плашке подборки; `RoomBeds` под номером в таблице и на телефоне; `placementUnder`; ответ страницы — `PanelOffer.placement`, `PanelOffer.childBed` (`panelChildBedOf`: `childBedForAi` + `childrenWithoutBed`, `search.ownBedFromAge`).
-- Проверено: см. «Выводы применения» плана; снимки — `69-shots/`.
+- Проверено: см. «Выводы применения» плана; снимки — `73-shots/`.
 
 ## Переносы
 ```
@@ -2046,9 +2046,9 @@ git commit -m "feat(admin): stage 10, part 69 — «Скопировать то�
 
 ```
 | Часть 67 | После выкладки, живой диалог семьи с ребёнком: под отелями нет «👪 … без отдельной кровати»; бот сам не пишет о кровати в ответе со списком; на «а у ребёнка будет кровать?» в отеле без кровати — «без отдельной кровати»; в «вариантах этого отеля» строка «👪» под вариантом есть | Координатор после выкладки |
-| Часть 69 | После выкладки, «Поиск туров» (2 взрослых + дети): у варианта в окне и в строке таблицы две кнопки — «Скопировать шаблон» и «Скопировать только отель»; второй текст — три строки (отель со звёздами и курортом, питание/номер/размещение, цена), с обязательной доплатой — четыре, без шапки, «№» и ссылки; «Скопировать только отели» у подборки — блоки через пустую строку; у сохранённого тура в «Избранном» — то же; в колонке «Номер» — размещение поставщика и пометка о кровати детей | Координатор после выкладки |
-| Часть 69 | Размещение `2+2(4-11,99)one exb` (пример владельца) разбор бота (`childBedOf`) читает «у каждого ребёнка своё место» (одно место ребёнка с `exb`), хотя «one exb» для двух детей может значить одну доп. кровать на двоих — пометка в колонке «у детей свои места» | На решение владельца: менять ли разбор (это и список/подбор бота) |
-| Часть 69 | В окне варианта пометки о кровати детей нет (размещение там уже есть в строке «Номер»; в `OfferDetails` поля нет) | Если попросит владелец |
+| Часть 73 | После выкладки, «Поиск туров» (2 взрослых + дети): у варианта в окне и в строке таблицы две кнопки — «Скопировать шаблон» и «Скопировать только отель»; второй текст — три строки (отель со звёздами и курортом, питание/номер/размещение, цена), с обязательной доплатой — четыре, без шапки, «№» и ссылки; «Скопировать только отели» у подборки — блоки через пустую строку; у сохранённого тура в «Избранном» — то же; в колонке «Номер» — размещение поставщика и пометка о кровати детей | Координатор после выкладки |
+| Часть 73 | Размещение `2+2(4-11,99)one exb` (пример владельца) разбор бота (`childBedOf`) читает «у каждого ребёнка своё место» (одно место ребёнка с `exb`), хотя «one exb» для двух детей может значить одну доп. кровать на двоих — пометка в колонке «у детей свои места» | На решение владельца: менять ли разбор (это и список/подбор бота) |
+| Часть 73 | В окне варианта пометки о кровати детей нет (размещение там уже есть в строке «Номер»; в `OfferDetails` поля нет) | Если попросит владелец |
 ```
 
 - [ ] **Step 2: Проверки**
@@ -2060,7 +2060,7 @@ pnpm lint
 pnpm format:check
 pnpm build
 bash scripts/e2e-smoke.sh   # если поднимается база
-SHOTS_DIR=docs/superpowers/plans/2026-11-17-stage-10 node apps/admin/e2e/shots.ts 69-shots search --mock --routes=<маршруты> --widths=1440,390
+SHOTS_DIR=docs/superpowers/plans/2026-11-17-stage-10 node apps/admin/e2e/shots.ts 73-shots search --mock --routes=<маршруты> --widths=1440,390
 ```
 
 Выводы — в «Выводах применения».
@@ -2069,7 +2069,7 @@ SHOTS_DIR=docs/superpowers/plans/2026-11-17-stage-10 node apps/admin/e2e/shots.t
 
 ```bash
 git add docs
-git commit -m "docs: stage 10, part 69 — «Скопировать только отель»; the placement and the beds of the children under the room"
+git commit -m "docs: stage 10, part 73 — «Скопировать только отель»; the placement and the beds of the children under the room"
 ```
 
 ## Переносы
@@ -2090,6 +2090,8 @@ git commit -m "docs: stage 10, part 69 — «Скопировать только
   - `pnpm build` — успешно (admin: «check-no-eval: 66 chunks load without new Function()», api: Done);
   - интеграционные `search-panel.int-spec.ts`, `favourites-api.int-spec.ts`, `search.int-spec.ts` — на PostgreSQL 16 во временной папке (`/tmp/pg69`, порт 55432, `uuidv7()` в `template1`, как в части 65): `Test Files  3 passed (3)`, `Tests  71 passed (71)`; база остановлена и удалена;
   - `bash scripts/e2e-smoke.sh` (на той же базе; без `NODE_OPTIONS`/`NODE_EXTRA_CA_CERTS`/`SSL_CERT_FILE`/`NODE_PATH` среды — их не принимает проверка окружения сервера): `migrate: "applied":109`, `e2e exit: 0 4 passed`, `error lines: 0`;
-  - снимки — `node apps/admin/e2e/shots.ts 69-shots search --mock --routes=…` (админка `vite --port 5273`, API — мок `search-mock.ts`): свои маршруты — `search-variants` (варианты TTC Lotus: размещение под номером, «ребёнок без отдельной кровати» у Family Suite, два значка копирования), `search-window` (окно: «Скопировать шаблон» и «Скопировать только отель»), `search-picked` (две отметки «в подборку»: «Скопировать подборку» и «Скопировать только отели»); ширины 1440 и 390 (подборка — 1440); на всех `x=0` (нет прокрутки вбок), `y=1`. Файлы — `69-shots/search-variants-1440.png`, `search-variants-390.png`, `search-window-1440.png`, `search-window-390.png`, `search-picked-1440.png`.
+  - снимки — `node apps/admin/e2e/shots.ts 73-shots search --mock --routes=…` (админка `vite --port 5273`, API — мок `search-mock.ts`): свои маршруты — `search-variants` (варианты TTC Lotus: размещение под номером, «ребёнок без отдельной кровати» у Family Suite, два значка копирования), `search-window` (окно: «Скопировать шаблон» и «Скопировать только отель»), `search-picked` (две отметки «в подборку»: «Скопировать подборку» и «Скопировать только отели»); ширины 1440 и 390 (подборка — 1440); на всех `x=0` (нет прокрутки вбок), `y=1`. Файлы — `73-shots/search-variants-1440.png`, `search-variants-390.png`, `search-window-1440.png`, `search-window-390.png`, `search-picked-1440.png`.
 - Полный `pnpm check` не запускался: интеграционные тесты в этой среде целиком падают на PostgreSQL 16 (`RETURNING old`, нужен 18 — часть 65); полный прогон — CI.
 - `apply-step.mjs` в среде нет — применение `apply-plan.mjs` (тот же смысл, что в частях 65 и 67).
+
+> Часть писалась под номером 69 и перенумерована координатором в 73 перед слиянием: номера 69–72 заняты параллельной сессией (сообщение владельца 2026-12-08).

@@ -11,7 +11,7 @@ import { useClientText } from './use-search.js';
 /**
  * «Скопировать шаблон» (the owner, 2026-12-07): the text the bot would send of this variant, from
  * the server (the same code as the list of the bot), into the clipboard; «Скопировано» after.
- * `hotelsOnly` — «Скопировать только отель» (stage 10, part 69 — the owner, 2026-12-08): the blocks
+ * `hotelsOnly` — «Скопировать только отель» (stage 10, part 73 — the owner, 2026-12-08): the blocks
  * of the hotels alone, without the head of the template; an icon of its own, its own state.
  */
 export function CopyTextButton({

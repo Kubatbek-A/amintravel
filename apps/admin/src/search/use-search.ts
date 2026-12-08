@@ -212,7 +212,7 @@ export function useBudgetCurrencies() {
 
 /**
  * The text of variants for the customer, asked at each copy: the price may have changed;
- * `hotelsOnly` — the blocks of their hotels alone (stage 10, part 69).
+ * `hotelsOnly` — the blocks of their hotels alone (stage 10, part 73).
  */
 export function useClientText(hotelsOnly = false) {
   const source = useOfferSource();

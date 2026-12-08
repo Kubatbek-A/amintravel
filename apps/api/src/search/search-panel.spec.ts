@@ -204,7 +204,7 @@ describe('the helpers of the page (stage 10, part 45)', () => {
   });
 });
 
-describe('the placement and the beds of the children of a variant (stage 10, part 69)', () => {
+describe('the placement and the beds of the children of a variant (stage 10, part 73)', () => {
   const family = (placement: string | undefined, childrenAges: number[]) =>
     panelOfferOf(
       offer(1, { childrenAges, raw: placement === undefined ? {} : { placement } }),

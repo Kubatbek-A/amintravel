@@ -97,7 +97,7 @@ export function placementLine(placement: string): string {
 }
 
 /**
- * The placement of the supplier under the name of a room (stage 10, part 69), as it came
+ * The placement of the supplier under the name of a room (stage 10, part 73), as it came
  * (`2+2(4-11,99)one exb`); null — none, or the name of the room has it already (`STANDARD DBL`).
  */
 export function placementUnder(room: string, placement: string | null): string | null {

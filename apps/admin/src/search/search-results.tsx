@@ -824,7 +824,7 @@ export function SearchResultsView({
               <Box miw={200}>
                 <CopyTextButton offerIds={picked} label={t('search.copy.many')} />
               </Box>
-              {/* The blocks of the hotels alone, without the head (stage 10, part 69). */}
+              {/* The blocks of the hotels alone, without the head (stage 10, part 73). */}
               <Box miw={200}>
                 <CopyTextButton offerIds={picked} label={t('search.copy.hotelMany')} hotelsOnly />
               </Box>

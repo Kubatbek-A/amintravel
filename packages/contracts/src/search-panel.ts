@@ -100,7 +100,7 @@ export const PanelChargesSchema = z.object({
 export type PanelCharges = z.infer<typeof PanelChargesSchema>;
 
 /**
- * How the children of an offer sleep (stage 10, part 69 — the owner, 2026-12-08: «в колонке номер
+ * How the children of an offer sleep (stage 10, part 73 — the owner, 2026-12-08: «в колонке номер
  * показывать инфо по доп кроватям для детей»), as the server reads the placement for the bot
  * (childBedForAi): `own` — each child that needs a bed has one of its own (`children` — how many need
  * one); `shared` — `children` of them have none (childrenWithoutBed).
@@ -123,7 +123,7 @@ export const PanelOfferSchema = OfferSummarySchema.extend({
   flight: z.string().nullable(),
   mealClass: z.enum(MEAL_CLASSES).nullable(),
   charges: PanelChargesSchema.nullable(),
-  /** The placement as the supplier sent it (`2+2(4-11,99)one exb`); null — none (stage 10, part 69). */
+  /** The placement as the supplier sent it (`2+2(4-11,99)one exb`); null — none (stage 10, part 73). */
   placement: z.string().nullable(),
   /** How the children sleep in it; null — no child needs a bed, or the placement does not tell. */
   childBed: PanelChildBedSchema.nullable(),
@@ -271,7 +271,7 @@ export const OFFER_TEXT_MAX = 5;
 /** Body of `POST /api/offers/client-text`: the variants, in any order (the text orders them by price). */
 export const OfferClientTextRequestSchema = z.object({
   offerIds: boundedList(z.uuid(), OFFER_TEXT_MAX).pipe(z.array(z.uuid()).min(1)),
-  /** The blocks of the hotels alone, without the head (stage 10, part 69: «только отель»). */
+  /** The blocks of the hotels alone, without the head (stage 10, part 73: «только отель»). */
   hotelsOnly: z.boolean().optional(),
 });
 export type OfferClientTextRequest = z.infer<typeof OfferClientTextRequestSchema>;

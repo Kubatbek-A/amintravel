@@ -182,7 +182,7 @@ describe('the text of variants for the customer (stage 10, part 58)', () => {
   });
 });
 
-describe('the blocks of the hotels alone (stage 10, part 69)', () => {
+describe('the blocks of the hotels alone (stage 10, part 73)', () => {
   it('is the block of the hotel of the variant of the list of the bot: no head, no number, no link', async () => {
     const one = stored('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f11');
     const link = 'https://www.booking.com/hotel/vn/cuu-long.html';

@@ -120,7 +120,7 @@ describe('the words of the search page (stage 10, part 58)', () => {
     expect(partyLine(2, [1])).toBe('2 взрослых + ребёнок 1 год');
   });
 
-  it('writes the placement of the supplier under the room as it came, unless the room says it (stage 10, part 69)', () => {
+  it('writes the placement of the supplier under the room as it came, unless the room says it (stage 10, part 73)', () => {
     expect(placementUnder('SUPERIOR ROOM', '2+2(4-11,99)one exb')).toBe('2+2(4-11,99)one exb');
     expect(placementUnder('Deluxe', ' 3+1(2-8,99)no exb ')).toBe('3+1(2-8,99)no exb');
     expect(placementUnder('STANDARD DBL', 'DBL')).toBeNull();

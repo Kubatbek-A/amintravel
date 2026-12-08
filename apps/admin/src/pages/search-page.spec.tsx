@@ -380,7 +380,7 @@ describe('the «Поиск туров» section', () => {
     );
   });
 
-  it('shows the placement of the supplier under the room and how the children sleep (stage 10, part 69)', async () => {
+  it('shows the placement of the supplier under the room and how the children sleep (stage 10, part 73)', async () => {
     const api = signedIn();
     answers(api, {
       ...PANEL,
@@ -1436,7 +1436,7 @@ describe('the «Поиск туров» section', () => {
       bookable: null,
     };
     const TEXT = 'Фукуок из Бишкека\n\nTtc Lotus 4* (Фукуок)\n1 909 USD';
-    // The block of the hotel alone (stage 10, part 69).
+    // The block of the hotel alone (stage 10, part 73).
     const HOTEL = 'Ttc Lotus 4* (Фукуок)\nBB    Superior\n1 909 USD';
     /** The server's text: the blocks of the hotels alone when they are asked. */
     function texts(api: FetchMock) {
@@ -1553,7 +1553,7 @@ describe('the «Поиск туров» section', () => {
       expect(screen.queryByRole('region', { name: /^В подборке/ })).toBeNull();
     });
 
-    it('copies the hotel alone of the variant by a button of its own beside the template (stage 10, part 69)', async () => {
+    it('copies the hotel alone of the variant by a button of its own beside the template (stage 10, part 73)', async () => {
       const api = prepared();
       texts(api);
       clipboard();
@@ -1577,7 +1577,7 @@ describe('the «Поиск туров» section', () => {
       });
     });
 
-    it('copies the template or the hotel alone of a row of the variants, each by its own icon (stage 10, part 69)', async () => {
+    it('copies the template or the hotel alone of a row of the variants, each by its own icon (stage 10, part 73)', async () => {
       const api = prepared();
       texts(api);
       clipboard();
@@ -1606,7 +1606,7 @@ describe('the «Поиск туров» section', () => {
       ).toBeInTheDocument();
     });
 
-    it('copies the hotels alone of the variants marked «в подборку» (stage 10, part 69)', async () => {
+    it('copies the hotels alone of the variants marked «в подборку» (stage 10, part 73)', async () => {
       const api = prepared();
       texts(api);
       clipboard();

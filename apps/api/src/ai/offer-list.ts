@@ -143,7 +143,7 @@ export interface OfferListInput {
    */
   language?: ListLanguage | null;
   /**
-   * The blocks of the hotels alone (stage 10, part 69 — the owner, 2026-12-08: «кнопка для
+   * The blocks of the hotels alone (stage 10, part 73 — the owner, 2026-12-08: «кнопка для
    * копирования только именно инфо про отель без шаблонного текста сверху»), of a list of hotels:
    * no head, no number «№», no link. What the head says once of every offer (the dates, the
    * airline, what is included, the party, the line of the prices) is not written; what the list
@@ -724,7 +724,7 @@ export function offerListText(input: OfferListInput): string {
         .map((meal) => supplierCase(plain(meal, 40))),
     ).size === 1;
   const departure = input.departure?.trim() ? words.departure(input.departure) : null;
-  // The blocks of the hotels alone (stage 10, part 69): the head is made, not returned.
+  // The blocks of the hotels alone (stage 10, part 73): the head is made, not returned.
   const only = input.hotelsOnly === true && input.kind === 'hotels';
   // Rooms alike (stage 10, part 18): the list of one room — not without the head that says it.
   const alike = input.kind === 'hotels' && !only ? alikeRooms(offers) : undefined;
@@ -765,7 +765,7 @@ export function offerListText(input: OfferListInput): string {
     input.includes,
   );
   // The kind of the flights, their seats and the excursions of the offers (stage 10, part 47).
-  // Without the head, few seats of every offer are said under each (stage 10, part 69).
+  // Without the head, few seats of every offer are said under each (stage 10, part 73).
   const said = flightsSaid(offers, !only && oneFlightOf(offers, airlines));
   const excursions = excursionsSaid(input, offers, allInclude, words);
   // The airline (and the class) of every offer (stage 10, part 32a): what is included is the
@@ -787,12 +787,12 @@ export function offerListText(input: OfferListInput): string {
     words.priceLine(texts.priceLine),
   );
   // Every hotel of the list on request (stage 10, part 17): one line here, none under the offers.
-  // Without the head, the line under each (stage 10, part 69).
+  // Without the head, the line under each (stage 10, part 73).
   const allOnRequest = !only && allHotelsOnRequest(input, offers);
   if (allOnRequest) lines.push(words.onRequestAll);
   // Few seats on the flight of every offer (stage 10, part 47): one line here, none under them.
   if (said.fewAll !== undefined) lines.push(words.seatsFew(said.fewAll));
-  // Where the blocks of the offers start (stage 10, part 69: the blocks alone are what follows).
+  // Where the blocks of the offers start (stage 10, part 73: the blocks alone are what follows).
   const head = lines.length;
 
   for (const [at, offer] of offers.entries()) {
@@ -813,7 +813,7 @@ export function offerListText(input: OfferListInput): string {
       // a child under a hotel — no «👪 ребёнок без отдельной кровати» (part 42), none in the lines
       // of the rooms of a variant of several rooms; the model has child_bed. Stage 10, part 65: no
       // line of a family's choice («👪 семейный номер · дешевле …») and of the beach.
-      // Without the head, no number «№» either (stage 10, part 69: as the manager sends it).
+      // Without the head, no number «№» either (stage 10, part 73: as the manager sends it).
       lines.push(
         only ? hotelTitle(offer, texts) : `${offerLabel(offer.index)} ${hotelTitle(offer, texts)}`,
         ...(parts === undefined ? [room] : parts.map((part) => roomPartLine(part, words, null))),
@@ -861,7 +861,7 @@ export function offerListText(input: OfferListInput): string {
         : roomsTotal(parts.length, { price: total, currency: offer.currency }, words),
       ...chargeLines(charges, words, alike?.count ?? 1),
     );
-    // No link in the blocks alone (stage 10, part 69: the manager's message has none).
+    // No link in the blocks alone (stage 10, part 73: the manager's message has none).
     if (input.kind === 'hotels' && !only) {
       const link = customerLink(input.links.get(offer.id));
       if (link !== null) lines.push(link);

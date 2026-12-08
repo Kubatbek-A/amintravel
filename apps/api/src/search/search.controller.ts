@@ -331,7 +331,7 @@ export class SearchController {
   /**
    * The text of variants for the customer (stage 10, part 58): the very list of the bot of them
    * (OfferClientText), up to about 4 s while their flights and packages are read; `hotelsOnly` —
-   * the blocks of their hotels alone (stage 10, part 69: «Скопировать только отель»).
+   * the blocks of their hotels alone (stage 10, part 73: «Скопировать только отель»).
    */
   @Post('offers/client-text')
   @HttpCode(HttpStatus.OK)

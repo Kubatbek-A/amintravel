@@ -142,7 +142,7 @@ export class FavouritesController {
 
   /**
    * «Скопировать шаблон» of saved tours: the text of the bot, of their offers or snapshots;
-   * `hotelsOnly` — the blocks of their hotels alone (stage 10, part 69).
+   * `hotelsOnly` — the blocks of their hotels alone (stage 10, part 73).
    */
   @Post('tours/client-text')
   @HttpCode(HttpStatus.OK)

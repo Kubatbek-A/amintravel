@@ -19,7 +19,7 @@ import { type ListTexts, listTextsOf, offerListText } from './offer-list.js';
  * required extras and the total), the links of the hotels for the customer (HotelLinks.linksFor),
  * the hotels on request, the texts of the settings —, so the text of the page and the list of the
  * bot never part. In the order of the totals; one variant — without its number «№1». Stage 10,
- * part 69 («Скопировать только отель»): the blocks of the hotels of the same list alone
+ * part 73 («Скопировать только отель»): the blocks of the hotels of the same list alone
  * (`hotelsOnly`) — no head, no number, no link.
  */
 
@@ -46,7 +46,7 @@ export class OfferClientText {
   /**
    * The text of the offers `ids`; undefined — one of them is not there. Throws OffersDifferError when
    * they are of different parties or searches of different departures. `hotelsOnly` — the blocks of
-   * their hotels alone (stage 10, part 69).
+   * their hotels alone (stage 10, part 73).
    */
   async text(ids: readonly string[], hotelsOnly = false): Promise<string | undefined> {
     const unique = [...new Set(ids)].slice(0, OFFER_TEXT_MAX);
@@ -64,7 +64,7 @@ export class OfferClientText {
   /**
    * The text of stored offers of one party and departure, `query` — the request of their search
    * (stage 10, part 63: the snapshots of saved tours whose search is gone too); `hotelsOnly` — the
-   * blocks of their hotels alone (stage 10, part 69): no head, no number, no link.
+   * blocks of their hotels alone (stage 10, part 73): no head, no number, no link.
    */
   async textOf(
     stored: readonly StoredOffer[],
@@ -92,7 +92,7 @@ export class OfferClientText {
     };
     const listed = placed([...stored].sort((one, other) => worth(one) - worth(other)));
     const airlines = listAirlines(listed, flightsOf);
-    // The blocks alone have no link (stage 10, part 69): none is read.
+    // The blocks alone have no link (stage 10, part 73): none is read.
     const links = hotelsOnly ? undefined : await this.links.linksFor(listed);
     const onRequest = new Set(
       listed.filter((offer) => offer.hotelAvailability === 'request').map((offer) => offer.id),
