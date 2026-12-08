@@ -171,4 +171,57 @@ describe('which type of room of a page of Booking.com in Russian the room of a t
     ).toBe('Улучшенный номер');
     expect(bookingRoomMatchName({ name: 'Вилла', typeName: null })).toBe('Вилла');
   });
+
+  it('gives no room for one or three for the supplier’s DBL, of Booking.com or of Kompas (the final review of part 71)', () => {
+    const ru = (names: string[], wanted: string) =>
+      matchRoom(
+        names.map((name) => ({ name, typeName: null })),
+        wanted,
+        bookingRoomMatchName,
+      )?.name;
+    const en = (names: string[], wanted: string) =>
+      matchRoom(
+        names.map((name) => ({ name })),
+        wanted,
+      )?.name;
+    expect(
+      ru(
+        ['Стандартный одноместный номер', 'Стандартный двухместный номер с 1 кроватью'],
+        'STANDARD ROOM / DBL',
+      ),
+    ).toBeUndefined();
+    expect(ru(['Одноместный номер', 'Трехместный номер с видом на море'], 'TRPL ROOM')).toBe(
+      'Трехместный номер с видом на море',
+    );
+    expect(ru(['Стандартный одноместный номер', 'Стандартный номер'], 'STANDARD ROOM / DBL')).toBe(
+      'Стандартный номер',
+    );
+    expect(en(['Single Room', 'Double Room'], 'DBL ROOM')).toBeUndefined();
+    expect(
+      en(['Standard Single Room', 'Standard Double Room'], 'STANDARD ROOM DBL'),
+    ).toBeUndefined();
+    expect(en(['Standard Single Room', 'Standard Double Room'], 'Standard Double Room')).toBe(
+      'Standard Double Room',
+    );
+  });
+
+  it('reads a parking and a horizon as themselves, not as a park or a mountain (the final review of part 71)', () => {
+    expect(
+      matchRoom(
+        [{ name: 'Номер с видом на горизонт', typeName: null }],
+        'ROOM MOUNTAIN VIEW',
+        bookingRoomMatchName,
+      ),
+    ).toBeUndefined();
+    expect(
+      matchRoom([{ name: 'Номер с парковкой', typeName: null }], 'ROOM PARK', bookingRoomMatchName),
+    ).toBeUndefined();
+    expect(
+      matchRoom(
+        [{ name: 'Номер с видом на город', typeName: null }],
+        'ROOM CITY VIEW',
+        bookingRoomMatchName,
+      )?.name,
+    ).toBe('Номер с видом на город');
+  });
 });

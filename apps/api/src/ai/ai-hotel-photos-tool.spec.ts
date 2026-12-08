@@ -459,4 +459,11 @@ describe('the photos of Booking.com by what the customer asks (stage 10, part 71
     expect(result.output).toMatchObject({ status: 'links', photos: [at('beach-1')] });
     expect(result.photos).toBeUndefined();
   });
+
+  it('tells an example of a category as one in the links too while the sending is off (the final review of part 71)', async () => {
+    const triple = await send(toolsWith(FOUND, false, KEPT), '№1', null, 'room_3');
+    expect(triple.photos).toBeUndefined();
+    expect(triple.output).toMatchObject({ status: 'links', example: true, room: 'Семейный номер' });
+    expect(String(triple.output['message'])).toContain('пример номера такой вместимости');
+  });
 });
