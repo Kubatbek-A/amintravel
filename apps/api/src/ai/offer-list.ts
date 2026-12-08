@@ -427,7 +427,7 @@ function sharedWords(
 /**
  * «👪 ребёнок без отдельной кровати» under a variant of a list of one hotel (stage 10, part 42:
  * sharedWords); null — nothing to say. Not under a hotel of a list of hotels since stage 10, part
- * 66 (the owner, 2026-12-08: «убери строку про кровать»): among the variants of one hotel the line
+ * 67 (the owner, 2026-12-08: «убери строку про кровать»): among the variants of one hotel the line
  * tells them apart.
  */
 function bedLine(
@@ -443,7 +443,7 @@ function bedLine(
 /**
  * «🛏 2 взрослых: Standard Room, BB — 1 000 USD»: a room of a variant of several rooms; with how
  * the children of the room sleep when the placement tells (stage 10, part 42) — in a list of the
- * dates of one hotel. `ownBedFrom` null — a list of hotels: no word of a bed (stage 10, part 66).
+ * dates of one hotel. `ownBedFrom` null — a list of hotels: no word of a bed (stage 10, part 67).
  */
 function roomPartLine(part: RoomPart, words: ListWords, ownBedFrom: number | null): string {
   const stay = [
@@ -793,7 +793,7 @@ export function offerListText(input: OfferListInput): string {
       // Few seats on its flights and few rooms in its hotel (stage 10, part 47).
       lines.push(...placesLines(offer, said, words));
     } else {
-      // Stage 10, part 66 (the owner, 2026-12-08: «убери строку про кровать»): no word of a bed of
+      // Stage 10, part 67 (the owner, 2026-12-08: «убери строку про кровать»): no word of a bed of
       // a child under a hotel — no «👪 ребёнок без отдельной кровати» (part 42), none in the lines
       // of the rooms of a variant of several rooms; the model has child_bed. Stage 10, part 65: no
       // line of a family's choice («👪 семейный номер · дешевле …») and of the beach.
@@ -1196,7 +1196,7 @@ const allHotelsOnRequest = (
 
 /**
  * The mark of the line of how the children sleep under an offer (stage 9, part 6b; part 42) — under
- * a variant of one hotel only since stage 10, part 66.
+ * a variant of one hotel only since stage 10, part 67.
  */
 const CHOICE_MARK = '👪';
 

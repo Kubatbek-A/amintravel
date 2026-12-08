@@ -7,7 +7,7 @@ import { ROOMS_RAW_KEY } from './room-search.js';
  * How a child sleeps, by the placement of the supplier (stage 10, part 42 — the dialogue of
  * 01.12.2026: «у ребёнка доп кровать есть?» told «уточнит менеджер» three times of
  * `2Adult+1chd(6-11.99)sharing`): the field of the model and the words of the list. Stage 10, part
- * 66 (the owner, 2026-12-08: «убери строку про кровать»): no word of a bed under a hotel of a list
+ * 67 (the owner, 2026-12-08: «убери строку про кровать»): no word of a bed under a hotel of a list
  * of hotels, WhatsApp and Instagram alike; the lists of one hotel (its variants, its dates) keep
  * them — there they tell the variants apart.
  */
@@ -86,7 +86,7 @@ describe('how a child sleeps (stage 10, part 42)', () => {
     expect(childBedForAi('2+1(2-5,99) No EXB', 2, [4], 5)).toBeNull();
   });
 
-  it('writes no word of a bed under a hotel of a list of hotels where the child shares — WhatsApp and Instagram (stage 10, part 66)', () => {
+  it('writes no word of a bed under a hotel of a list of hotels where the child shares — WhatsApp and Instagram (stage 10, part 67)', () => {
     const input = {
       kind: 'hotels' as const,
       offers: [offer()],
@@ -103,7 +103,7 @@ describe('how a child sleeps (stage 10, part 42)', () => {
     expect(offerList({ ...input, channel: 'instagram' })!.text).not.toMatch(BED_WORDS);
   });
 
-  it('writes no word of a bed in the rooms of a variant of several rooms of a list of hotels (stage 10, part 66)', () => {
+  it('writes no word of a bed in the rooms of a variant of several rooms of a list of hotels (stage 10, part 67)', () => {
     const input = {
       kind: 'hotels' as const,
       offers: [ROOMS],

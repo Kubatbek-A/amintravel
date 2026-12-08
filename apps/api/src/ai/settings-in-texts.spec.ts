@@ -77,7 +77,7 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 55: the list before the reply, the hotel and its number, the term once in the words of reply_promise, no photos with a list;
       // part 65: no time, beach, includes or cheaper room told unasked with a list, the bed question by room_choice;
       // no family room among the required candidates;
-      // part 66: a child without a bed told when asked, advised on request and with a lead, not unasked with a list.
+      // part 67: a child without a bed told when asked, advised on request and with a lead, not unasked with a list.
     ).toBe('d5b1b298782cd64b3de7bf60793eb28dae858227ebdc50dc99205193e9c78059');
   });
 
@@ -164,7 +164,7 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
     expect(mealWords('HB', TEXTS.meals)).toBe('питание HB');
   });
 
-  it('counts the beds of the children from the age of the setting (under a variant of one hotel since stage 10, part 66)', () => {
+  it('counts the beds of the children from the age of the setting (under a variant of one hotel since stage 10, part 67)', () => {
     const family = offer({
       adults: 2,
       childrenAges: [1],

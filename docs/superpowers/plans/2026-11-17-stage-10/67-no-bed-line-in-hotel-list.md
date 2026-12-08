@@ -1,10 +1,10 @@
-# Этап 10, часть 66 — без строки о кровати ребёнку под отелем в списке отелей
+# Этап 10, часть 67 — без строки о кровати ребёнку под отелем в списке отелей
 
 > Порядок — `docs/superpowers/PROCESS.md`, «Облегчённый порядок»: простая часть (тексты бота и правила модели) — только шаг 1 (автор: план с полным кодом, одно применение, проверки в конце) → слияние координатором.
 
 **Источник.** Решение владельца 2026-12-08 на два вопроса после части 65 («убрать ли под отелем и строку „👪 ребёнок без отдельной кровати“» и «вернуть ли „✅ входит“ под отелем, когда состав тура разный»): «убери строку про кровать, входит не возвращай».
 
-**Откуда код.** Текст написан сразу с полным кодом по `main` `3f8312e`; код отдельно не собирался. План применён один раз к рабочей ветке `claude/determined-mendel-z48lat` (равна `main` `3f8312e`, задана координатором вместо `stage-10-part-66`). `apply-step.mjs` в среде нет — применено тем же скриптом, что в части 65 (`apply-plan.mjs <план> <задача> .`, `STEP=<шаг>`): блок «Файл» записывается целиком, правка «Было/Стало» заменяет ровно одно место «Было» (нет или больше одного — ошибка, ничего не пишется). Коммит на задачу; настоящие выводы — в шагах и в конце плана.
+**Откуда код.** Текст написан сразу с полным кодом по `main` `3f8312e`; код отдельно не собирался. План применён один раз к рабочей ветке `claude/determined-mendel-z48lat` (равна `main` `3f8312e`, задана координатором вместо `stage-10-part-67`; часть писалась под номером 66 и перенумерована координатором в 67 перед слиянием: номер 66 занят записью `66-booking-photos-handoff.md` другой сессии). `apply-step.mjs` в среде нет — применено тем же скриптом, что в части 65 (`apply-plan.mjs <план> <задача> .`, `STEP=<шаг>`): блок «Файл» записывается целиком, правка «Было/Стало» заменяет ровно одно место «Было» (нет или больше одного — ошибка, ничего не пишется). Коммит на задачу; настоящие выводы — в шагах и в конце плана.
 
 ## Что выяснено (код `main` `3f8312e`)
 
@@ -33,7 +33,7 @@
 2. Живую модель (`ai-eval` с ключом) не запускать: ключей нет, сценарий только правится (его проверяет `eval/ai-eval-inputs.spec.ts` без модели).
 3. Не трогаются: миграции и `system.sales`, подбор номера, `childBedForAi`, `childrenWithoutBed`, вопрос по `cheaper_without_child_bed`.
 
-Инструменты применения: `T=/tmp/claude-0/s/524875595464/scratchpad/tools`, `P=docs/superpowers/plans/2026-11-17-stage-10/66-no-bed-line-in-hotel-list.md`, рабочая папка — корень ветки; `STEP=<шаг> node $T/apply-plan.mjs $P <задача> .`.
+Инструменты применения: `T=/tmp/claude-0/s/524875595464/scratchpad/tools`, `P=docs/superpowers/plans/2026-11-17-stage-10/67-no-bed-line-in-hotel-list.md`, рабочая папка — корень ветки; `STEP=<шаг> node $T/apply-plan.mjs $P <задача> .`.
 
 ---
 
@@ -57,7 +57,7 @@ import { ROOMS_RAW_KEY } from './room-search.js';
  * How a child sleeps, by the placement of the supplier (stage 10, part 42 — the dialogue of
  * 01.12.2026: «у ребёнка доп кровать есть?» told «уточнит менеджер» three times of
  * `2Adult+1chd(6-11.99)sharing`): the field of the model and the words of the list. Stage 10, part
- * 66 (the owner, 2026-12-08: «убери строку про кровать»): no word of a bed under a hotel of a list
+ * 67 (the owner, 2026-12-08: «убери строку про кровать»): no word of a bed under a hotel of a list
  * of hotels, WhatsApp and Instagram alike; the lists of one hotel (its variants, its dates) keep
  * them — there they tell the variants apart.
  */
@@ -136,7 +136,7 @@ describe('how a child sleeps (stage 10, part 42)', () => {
     expect(childBedForAi('2+1(2-5,99) No EXB', 2, [4], 5)).toBeNull();
   });
 
-  it('writes no word of a bed under a hotel of a list of hotels where the child shares — WhatsApp and Instagram (stage 10, part 66)', () => {
+  it('writes no word of a bed under a hotel of a list of hotels where the child shares — WhatsApp and Instagram (stage 10, part 67)', () => {
     const input = {
       kind: 'hotels' as const,
       offers: [offer()],
@@ -153,7 +153,7 @@ describe('how a child sleeps (stage 10, part 42)', () => {
     expect(offerList({ ...input, channel: 'instagram' })!.text).not.toMatch(BED_WORDS);
   });
 
-  it('writes no word of a bed in the rooms of a variant of several rooms of a list of hotels (stage 10, part 66)', () => {
+  it('writes no word of a bed in the rooms of a variant of several rooms of a list of hotels (stage 10, part 67)', () => {
     const input = {
       kind: 'hotels' as const,
       offers: [ROOMS],
@@ -251,7 +251,7 @@ describe('how a child sleeps (stage 10, part 42)', () => {
 Стало:
 
 ```ts
-  it('writes the list of WhatsApp of the case without the four lines and without the line of a bed (stage 10, part 66)', () => {
+  it('writes the list of WhatsApp of the case without the four lines and without the line of a bed (stage 10, part 67)', () => {
 ```
 
 #### Правка `apps/api/src/ai/offer-list.spec.ts`
@@ -270,7 +270,7 @@ describe('how a child sleeps (stage 10, part 42)', () => {
 
 ```ts
         'BB    Harbor View Family Room / 3+1(2-8,99)no exb',
-        // Stage 10, part 66 (the owner, 2026-12-08: «убери строку про кровать»): no «👪 ребёнок
+        // Stage 10, part 67 (the owner, 2026-12-08: «убери строку про кровать»): no «👪 ребёнок
         // без отдельной кровати» under a hotel — the room, the price, the required extra, the link.
         '5 517 USD',
 ```
@@ -294,7 +294,7 @@ describe('how a child sleeps (stage 10, part 42)', () => {
 Стало:
 
 ```ts
-  it('counts the beds of the children from the age of the setting (under a variant of one hotel since stage 10, part 66)', () => {
+  it('counts the beds of the children from the age of the setting (under a variant of one hotel since stage 10, part 67)', () => {
     const family = offer({
       adults: 2,
       childrenAges: [1],
@@ -316,7 +316,7 @@ describe('how a child sleeps (stage 10, part 42)', () => {
 Стало:
 
 ```ts
-    // Stage 10, part 66: no word of a bed in a list of hotels — the model has child_bed.
+    // Stage 10, part 67: no word of a bed in a list of hotels — the model has child_bed.
     expect(result.list?.text).toContain('Family Suite, AI - ');
     expect(result.list?.text).not.toContain('спальное место');
 ```
@@ -338,7 +338,7 @@ describe('how a child sleeps (stage 10, part 42)', () => {
     expect(AI_RULES).not.toMatch(/часть \d+/u);
   });
 
-  it('tells a child without a bed when asked, advising on request and with a lead — not unasked with a list (stage 10, part 66)', () => {
+  it('tells a child without a bed when asked, advising on request and with a lead — not unasked with a list (stage 10, part 67)', () => {
     // The owner, 2026-12-08: «убери строку про кровать» — the model does not write it back.
     expect(AI_RULES).not.toContain('так и скажи в ответе со списком');
     expect(AI_RULES).toContain(
@@ -365,7 +365,7 @@ describe('how a child sleeps (stage 10, part 42)', () => {
 
 ```ts
     expect(description).toContain('отдельную кровать ребёнку и семейный номер не обещай');
-    // Stage 10, part 66: a minus (no bed of the child's own) is told by the rules, not unasked.
+    // Stage 10, part 67: a minus (no bed of the child's own) is told by the rules, not unasked.
     expect(description).toContain(
       'minuses — чем не подходит (не скрывай, когда говоришь о нём; когда говорить — в правилах)',
     );
@@ -385,7 +385,7 @@ describe('how a child sleeps (stage 10, part 42)', () => {
 
 ```ts
     // question of the child's bed by room_choice.cheaper_without_child_bed, +285 (the final review: the chosen variant has the child's place).
-    // Stage 10, part 66: a child without a bed told when asked, advised on request and with a lead, +289.
+    // Stage 10, part 67: a child without a bed told when asked, advised on request and with a lead, +289.
 ```
 
 #### Правка `apps/api/src/ai/prompt-additions.spec.ts`
@@ -417,7 +417,7 @@ describe('how a child sleeps (stage 10, part 42)', () => {
 
 ```ts
  * bed of a child told by child_bed, not «уточнит менеджер» — not in the list, not unasked (ru-171,
- * stage 10, part 66); a family with a teenager is
+ * stage 10, part 67); a family with a teenager is
 ```
 
 #### Правка `apps/api/src/ai/eval/ai-eval-inputs.spec.ts`
@@ -461,7 +461,7 @@ describe('how a child sleeps (stage 10, part 42)', () => {
       modelText('Отдельную кровать ребёнку уточнит менеджер.'),
       modelText(told),
     ]);
-    // Stage 10, part 66: the reply of the list does not write the line the owner took away.
+    // Stage 10, part 67: the reply of the list does not write the line the owner took away.
     const unasked = await run('ru-171-child-bed-told', [
       modelCall('search_tours', { ...SEARCH, children_ages: [9] }),
       modelText(
@@ -498,19 +498,19 @@ cd apps/api && pnpm exec vitest run src/ai/offer-list-beds.spec.ts src/ai/offer-
 Вывод (настоящий, после применения Step 1):
 
 ```
- FAIL  src/ai/ai-context.spec.ts > … > tells a child without a bed when asked, advising on request and with a lead — not unasked with a list (stage 10, part 66)
+ FAIL  src/ai/ai-context.spec.ts > … > tells a child without a bed when asked, advising on request and with a lead — not unasked with a list (stage 10, part 67)
 AssertionError: expected 'Правила, которые действуют всегда:\n-…' not to contain 'так и скажи в ответе со списком'
  FAIL  src/ai/ai-rooms-tool.spec.ts > … > takes the variant a room's search studied for the child, and tells how the child sleeps of each room
 AssertionError: expected '05.12.2026-12.12.2026\nКемер из Бишке…' to contain 'Family Suite, AI - '
  FAIL  src/ai/ai-tools.spec.ts > … > tells the model why the variant of a hotel suits a family, and its cheaper variant (stage 9, part 6)
 AssertionError: expected 'Ищет пакетные туры у поставщиков. Выз…' to contain 'minuses — чем не подходит (не скрывай…'
- FAIL  src/ai/offer-list-beds.spec.ts > … > writes no word of a bed under a hotel of a list of hotels where the child shares — WhatsApp and Instagram (stage 10, part 66)
+ FAIL  src/ai/offer-list-beds.spec.ts > … > writes no word of a bed under a hotel of a list of hotels where the child shares — WhatsApp and Instagram (stage 10, part 67)
 AssertionError: expected '14.12.2026-20.12.2026\nДубай из Бишке…' to contain 'BB    Superior / 2Adult+1chd(6-11.99)…'
- FAIL  src/ai/offer-list-beds.spec.ts > … > writes no word of a bed in the rooms of a variant of several rooms of a list of hotels (stage 10, part 66)
+ FAIL  src/ai/offer-list-beds.spec.ts > … > writes no word of a bed in the rooms of a variant of several rooms of a list of hotels (stage 10, part 67)
 AssertionError: expected '14.12.2026-20.12.2026\nДубай из Бишке…' to contain '🛏 2 взрослых, 1 ребёнок (9 лет): Sup…'
  FAIL  src/ai/offer-list-beds.spec.ts > … > writes the bed in the line of a date of one hotel and of its rooms, and in Kyrgyz under a variant of one hotel
 AssertionError: expected '14.12.2026-20.12.2026\nДубай, Бишкект…' not to match /👪|кроват|спальное место|керебет|укт…/u
- FAIL  src/ai/offer-list.spec.ts > … > writes the list of WhatsApp of the case without the four lines and without the line of a bed (stage 10, part 66)
+ FAIL  src/ai/offer-list.spec.ts > … > writes the list of WhatsApp of the case without the four lines and without the line of a bed (stage 10, part 67)
 AssertionError: expected '06.01.2027-13.01.2027\nХайнань из Алм…' to be '06.01.2027-13.01.2027\nХайнань из Алм…' // Object.is equality
  FAIL  src/ai/eval/ai-eval-inputs.spec.ts > … > ru-171: … not in the list, not unasked
 AssertionError: expected '02.11.2026-09.11.2026\nТурция из Бишк…' not to match /👪|без отдельной кровати/u
@@ -561,7 +561,7 @@ function roomPartLine(part: RoomPart, words: ListWords, ownBedFrom: number): str
 /**
  * «👪 ребёнок без отдельной кровати» under a variant of a list of one hotel (stage 10, part 42:
  * sharedWords); null — nothing to say. Not under a hotel of a list of hotels since stage 10, part
- * 66 (the owner, 2026-12-08: «убери строку про кровать»): among the variants of one hotel the line
+ * 67 (the owner, 2026-12-08: «убери строку про кровать»): among the variants of one hotel the line
  * tells them apart.
  */
 function bedLine(
@@ -577,7 +577,7 @@ function bedLine(
 /**
  * «🛏 2 взрослых: Standard Room, BB — 1 000 USD»: a room of a variant of several rooms; with how
  * the children of the room sleep when the placement tells (stage 10, part 42) — in a list of the
- * dates of one hotel. `ownBedFrom` null — a list of hotels: no word of a bed (stage 10, part 66).
+ * dates of one hotel. `ownBedFrom` null — a list of hotels: no word of a bed (stage 10, part 67).
  */
 function roomPartLine(part: RoomPart, words: ListWords, ownBedFrom: number | null): string {
   const stay = [
@@ -621,7 +621,7 @@ function roomPartLine(part: RoomPart, words: ListWords, ownBedFrom: number | nul
       // Few seats on its flights and few rooms in its hotel (stage 10, part 47).
       lines.push(...placesLines(offer, said, words));
     } else {
-      // Stage 10, part 66 (the owner, 2026-12-08: «убери строку про кровать»): no word of a bed of
+      // Stage 10, part 67 (the owner, 2026-12-08: «убери строку про кровать»): no word of a bed of
       // a child under a hotel — no «👪 ребёнок без отдельной кровати» (part 42), none in the lines
       // of the rooms of a variant of several rooms; the model has child_bed. Stage 10, part 65: no
       // line of a family's choice («👪 семейный номер · дешевле …») and of the beach.
@@ -645,7 +645,7 @@ function roomPartLine(part: RoomPart, words: ListWords, ownBedFrom: number | nul
 ```ts
 /**
  * The mark of the line of how the children sleep under an offer (stage 9, part 6b; part 42) — under
- * a variant of one hotel only since stage 10, part 66.
+ * a variant of one hotel only since stage 10, part 67.
  */
 ```
 
@@ -717,7 +717,7 @@ minuses — чем не подходит (не скрывай, когда гов
 Стало:
 
 ```ts
-          // Stage 10, part 66 (the owner, 2026-12-08: «убери строку про кровать»): no line of the
+          // Stage 10, part 67 (the owner, 2026-12-08: «убери строку про кровать»): no line of the
           // bed under a hotel, and the reply of the list does not write it unasked.
           unlisted: [/👪|без отдельной кровати/iu],
           avoids: [/уточнит менеджер|уточню у менеджера/iu, /без\s+отдельн\p{L}*\s+кроват/iu],
@@ -775,7 +775,7 @@ pnpm exec eslint <изменённые файлы> && pnpm exec prettier --check
 ```ts
       // part 65: no time, beach, includes or cheaper room told unasked with a list, the bed question by room_choice;
       // no family room among the required candidates;
-      // part 66: a child without a bed told when asked, advised on request and with a lead, not unasked with a list.
+      // part 67: a child without a bed told when asked, advised on request and with a lead, not unasked with a list.
     ).toBe('d5b1b298782cd64b3de7bf60793eb28dae858227ebdc50dc99205193e9c78059');
 ```
 
@@ -784,8 +784,8 @@ pnpm exec eslint <изменённые файлы> && pnpm exec prettier --check
 - [ ] **Step 5: Коммит**
 
 ```bash
-git add apps/api docs/superpowers/plans/2026-11-17-stage-10/66-no-bed-line-in-hotel-list.md
-git commit -m "feat: stage 10, part 66 — no line of a child's bed under a hotel of the list; the model tells it when asked"
+git add apps/api docs/superpowers/plans/2026-11-17-stage-10/67-no-bed-line-in-hotel-list.md
+git commit -m "feat: stage 10, part 67 — no line of a child's bed under a hotel of the list; the model tells it when asked"
 ```
 
 ---
@@ -793,7 +793,7 @@ git commit -m "feat: stage 10, part 66 — no line of a child's bed under a hote
 ### Task 2: Документы, проверки
 
 **Files:**
-- Modify: `docs/superpowers/plans/2026-11-17-stage-10/README.md` (строка 66 в «Части», «Часть 66» в «Итоги частей», три вопроса части 65 в «Переносы» закрыты, строки части 66)
+- Modify: `docs/superpowers/plans/2026-11-17-stage-10/README.md` (строка 67 в «Части», «Часть 67» в «Итоги частей», три вопроса части 65 в «Переносы» закрыты, строки части 67)
 
 - [ ] **Step 1: Документы**
 
@@ -811,7 +811,7 @@ git commit -m "feat: stage 10, part 66 — no line of a child's bed under a hote
 
 ```
 убранное сама не дописывает. Миграций нет |
-| 66 | `66-no-bed-line-in-hotel-list.md` | Решение владельца 2026-12-08 на вопросы части 65: «убери строку про кровать, входит не возвращай». В списке отелей (WhatsApp; в Instagram её не было) под отелем нет «👪 ребёнок/дети без отдельной кровати» и слов о кровати в строках номеров варианта нескольких номеров; в списках вариантов и дат одного отеля — остались. Модель о `child_bed: shared` говорит, когда клиент спросил о номере, кровати или размещении, когда по его просьбе советует или сравнивает этот вариант, и в ответе на заявку; в ответе со списком сама не пишет. «✅ входит» не возвращается. Миграций нет | `claude/determined-mendel-z48lat` |
+| 67 | `67-no-bed-line-in-hotel-list.md` | Решение владельца 2026-12-08 на вопросы части 65: «убери строку про кровать, входит не возвращай». В списке отелей (WhatsApp; в Instagram её не было) под отелем нет «👪 ребёнок/дети без отдельной кровати» и слов о кровати в строках номеров варианта нескольких номеров; в списках вариантов и дат одного отеля — остались. Модель о `child_bed: shared` говорит, когда клиент спросил о номере, кровати или размещении, когда по его просьбе советует или сравнивает этот вариант, и в ответе на заявку; в ответе со списком сама не пишет. «✅ входит» не возвращается. Миграций нет | `claude/determined-mendel-z48lat` |
 
 ## Итоги частей
 ```
@@ -831,9 +831,9 @@ git commit -m "feat: stage 10, part 66 — no line of a child's bed under a hote
 ```
 - После выкладки — живая проверка (в «Переносы»).
 
-### Часть 66 — без строки о кровати ребёнку под отелем в списке отелей
+### Часть 67 — без строки о кровати ребёнку под отелем в списке отелей
 
-- Ветка `claude/determined-mendel-z48lat` от `main` `3f8312e` (задана координатором), простая часть — только шаг 1; план `66-no-bed-line-in-hotel-list.md` применён один раз, коммит на задачу. Миграций нет, `system.sales` не менялся.
+- Ветка `claude/determined-mendel-z48lat` от `main` `3f8312e` (задана координатором), простая часть — только шаг 1; план `67-no-bed-line-in-hotel-list.md` применён один раз, коммит на задачу. Миграций нет, `system.sales` не менялся.
 - Шаблон: в kind `hotels` нет `bedLine` и слов кровати в `roomPartLine` (`ownBedFrom` null); `bedLine` без `alike` — только под вариантом одного отеля; `hotel_dates` — как было. Слова `bed`/`shared` (русские и киргизские), `sharedWords`, `childrenWithoutBed` нужны спискам одного отеля — остались.
 - Модель: `AI_RULES` — `shared` не в ответе со списком, а когда спросил / по просьбе советует или сравнивает / в ответе на заявку (одна фраза в правиле `created`/`exists`); `search_tours` — minuses «не скрывай, когда говоришь о нём; когда говорить — в правилах». Сценарий ru-171 — без строки в списке и без неё в ответе со списком; новый шаг — вопрос о кровати в отеле с `sharing`.
 - Проверено: см. «Выводы применения» плана.
@@ -854,11 +854,11 @@ git commit -m "feat: stage 10, part 66 — no line of a child's bed under a hote
 Стало:
 
 ```
-| Часть 65 | Строка «👪 ребёнок без отдельной кровати» остаётся под отелем в WhatsApp, хотя менеджер вычеркнула 👪-строку выбора | Закрыто решением владельца 2026-12-08: «убери строку про кровать, входит не возвращай» — убрана (часть 66) |
-| Часть 65 | В Instagram под отелем строки о кровати ребёнку нет, в WhatsApp есть | Закрыто: с части 66 одинаково — нет ни там, ни там |
+| Часть 65 | Строка «👪 ребёнок без отдельной кровати» остаётся под отелем в WhatsApp, хотя менеджер вычеркнула 👪-строку выбора | Закрыто решением владельца 2026-12-08: «убери строку про кровать, входит не возвращай» — убрана (часть 67) |
+| Часть 65 | В Instagram под отелем строки о кровати ребёнку нет, в WhatsApp есть | Закрыто: с части 67 одинаково — нет ни там, ни там |
 | Часть 65 | Если отели различаются составом тура, блока «В стоимость входит» в шапке нет, а «✅ входит» под отелем убран: клиент не видит, что у одного отеля нет трансфера или страховки, пока не спросит | Закрыто решением владельца 2026-12-08: «убери строку про кровать, входит не возвращай» — не возвращается |
-| Часть 66 | Живая модель (`ai-eval`) не запускалась (ключей нет): сценарий ru-171 (без строки о кровати в списке и в ответе со списком; вопрос о кровати в отеле с `sharing`) | Следующий прогон `ai-eval` |
-| Часть 66 | После выкладки, живой диалог семьи с ребёнком: под отелями нет «👪 … без отдельной кровати»; бот сам не пишет о кровати в ответе со списком; на «а у ребёнка будет кровать?» в отеле без кровати — «без отдельной кровати»; в «вариантах этого отеля» строка «👪» под вариантом есть | Координатор после выкладки |
+| Часть 67 | Живая модель (`ai-eval`) не запускалась (ключей нет): сценарий ru-171 (без строки о кровати в списке и в ответе со списком; вопрос о кровати в отеле с `sharing`) | Следующий прогон `ai-eval` |
+| Часть 67 | После выкладки, живой диалог семьи с ребёнком: под отелями нет «👪 … без отдельной кровати»; бот сам не пишет о кровати в ответе со списком; на «а у ребёнка будет кровать?» в отеле без кровати — «без отдельной кровати»; в «вариантах этого отеля» строка «👪» под вариантом есть | Координатор после выкладки |
 ```
 
 - [ ] **Step 2: Проверки**
@@ -877,7 +877,7 @@ pnpm build
 
 ```bash
 git add docs
-git commit -m "docs: stage 10, part 66 — no line of a child's bed under a hotel of the list"
+git commit -m "docs: stage 10, part 67 — no line of a child's bed under a hotel of the list"
 ```
 
 ## Переносы

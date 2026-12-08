@@ -540,7 +540,7 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
     expect(AI_RULES).not.toMatch(/часть \d+/u);
   });
 
-  it('tells a child without a bed when asked, advising on request and with a lead — not unasked with a list (stage 10, part 66)', () => {
+  it('tells a child without a bed when asked, advising on request and with a lead — not unasked with a list (stage 10, part 67)', () => {
     // The owner, 2026-12-08: «убери строку про кровать» — the model does not write it back.
     expect(AI_RULES).not.toContain('так и скажи в ответе со списком');
     expect(AI_RULES).toContain(

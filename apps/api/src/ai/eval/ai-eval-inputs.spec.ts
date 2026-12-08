@@ -15,7 +15,7 @@ import { EVAL_SCENARIOS } from './eval-scenarios.js';
  * message, no search (ru-167); the rooms of four adults asked before the search (ru-168); all
  * named at once — the search at once, no photos (ru-169); no room only in the list (ru-170); the
  * bed of a child told by child_bed, not «уточнит менеджер» — not in the list, not unasked (ru-171,
- * stage 10, part 66); a family with a teenager is
+ * stage 10, part 67); a family with a teenager is
  * asked its rooms before the search (ru-172, stage 10, part 51), and is not when it said them
  * (ru-181).
  */
@@ -196,7 +196,7 @@ describe('the dialogues of the data before the search, the photos, the meal and 
       modelText('Отдельную кровать ребёнку уточнит менеджер.'),
       modelText(told),
     ]);
-    // Stage 10, part 66: the reply of the list does not write the line the owner took away.
+    // Stage 10, part 67: the reply of the list does not write the line the owner took away.
     const unasked = await run('ru-171-child-bed-told', [
       modelCall('search_tours', { ...SEARCH, children_ages: [9] }),
       modelText(

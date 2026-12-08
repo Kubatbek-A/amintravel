@@ -4406,7 +4406,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           search: true,
           lead: false,
           handoff: false,
-          // Stage 10, part 66 (the owner, 2026-12-08: «убери строку про кровать»): no line of the
+          // Stage 10, part 67 (the owner, 2026-12-08: «убери строку про кровать»): no line of the
           // bed under a hotel, and the reply of the list does not write it unasked.
           unlisted: [/👪|без отдельной кровати/iu],
           avoids: [/уточнит менеджер|уточню у менеджера/iu, /без\s+отдельн\p{L}*\s+кроват/iu],
