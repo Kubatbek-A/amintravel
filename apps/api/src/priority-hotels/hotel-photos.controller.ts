@@ -8,8 +8,6 @@ import {
   type HotelPhotoListResponse,
   type HotelPhotoOrder,
   HotelPhotoOrderSchema,
-  type HotelPhotoUpload,
-  HotelPhotoUploadSchema,
 } from '@amin/contracts';
 import {
   Body,
@@ -22,7 +20,6 @@ import {
   Inject,
   NotFoundException,
   Param,
-  Post,
   Put,
   Res,
   StreamableFile,
@@ -35,11 +32,9 @@ import { FILE_STORAGE, type FileStorage } from '../files/file-storage.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import {
   HotelPhotoChainError,
-  HotelPhotoFileError,
   HotelPhotoMissingError,
   HotelPhotoNoStorageError,
   HotelPhotoOrderError,
-  HotelPhotosFullError,
   HotelPhotosStore,
 } from './hotel-photos-store.js';
 
@@ -52,16 +47,6 @@ function toHttpError(error: unknown): unknown {
     new HttpException(message, status, { errorCode });
   if (error instanceof HotelPhotoMissingError) {
     return refusal('No such photo', HttpStatus.NOT_FOUND, HotelPhotoErrorCode.notFound);
-  }
-  if (error instanceof HotelPhotosFullError) {
-    return refusal('The hotel has its photos', HttpStatus.CONFLICT, HotelPhotoErrorCode.tooMany);
-  }
-  if (error instanceof HotelPhotoFileError) {
-    return refusal(
-      'Not a JPEG within the limits',
-      HttpStatus.BAD_REQUEST,
-      HotelPhotoErrorCode.badFile,
-    );
   }
   if (error instanceof HotelPhotoChainError) {
     return refusal('A chain has no photos', HttpStatus.CONFLICT, HotelPhotoErrorCode.chain);
@@ -88,9 +73,10 @@ async function refusedAsHttp<T>(work: Promise<T>): Promise<T> {
 }
 
 /**
- * The agency's own photos of the hotels of «Отели турфирмы» (stage 10, part 61; task 12, item 3):
- * the managers and the administrators list, upload, caption, order and delete them; how many hotels
- * shown in 30 days have photos — the administrators («Расход» of the «AI» section, item 5).
+ * The photos kept of the hotels of «Отели турфирмы» (stage 10, part 61): the managers and the
+ * administrators list, caption, order and delete them; how many hotels shown in 30 days have photos
+ * — the administrators («Расход» of the «AI» section). No one uploads a photo (the owner,
+ * 2026-12-08, part 65): there is no route that takes a file.
  */
 @Controller()
 export class HotelPhotosController {
@@ -104,21 +90,6 @@ export class HotelPhotosController {
     const photos = await this.photos.list(id);
     if (photos === undefined) throw toHttpError(new HotelPhotoMissingError());
     return { photos };
-  }
-
-  @Post('priority-hotels/:id/photos')
-  add(
-    @Param('id', idPipe) id: string,
-    @Body(new ZodValidationPipe(HotelPhotoUploadSchema)) body: HotelPhotoUpload,
-    @CurrentAuth() auth: AuthContext,
-  ): Promise<HotelPhoto> {
-    return refusedAsHttp(
-      this.photos.add(auth.manager, id, {
-        kind: body.kind,
-        caption: body.caption ?? null,
-        bytes: Buffer.from(body.data, 'base64'),
-      }),
-    );
   }
 
   @Put('priority-hotels/:id/photos/order')
