@@ -707,8 +707,8 @@ export const SETTINGS = {
    * The model chooses the AI's list (stage 9, part 7 — the owner: «код отсеивает, модель
    * выбирает»): the code gives it the hotels of a shortlist of `search.studyHotels` places (a
    * family's studied) with what is known of each, keeps the places of the rules — the cheapest
-   * hotel, the agency's hotels, the family room of a party of four or more, the variant where each
-   * child has a bed of its own — and the model fills the rest by what the customer said; a choice
+   * hotel, the agency's hotels, the variant where each child has a bed of its own (no family room
+   * since stage 10, part 65) — and the model fills the rest by what the customer said; a choice
    * that breaks them is not taken. One request to the model more a search. Off — the code's list,
    * as before: on or off at once, without a deploy.
    */
@@ -742,8 +742,6 @@ export const SETTINGS = {
   'search.minReviews': integerSetting('search', { min: 0, max: 1000, unit: 'count' }, 20),
   /** Room only goes to the end while a meal costs at most this much more than the cheapest. */
   'search.mealNearPercent': integerSetting('search', { min: 0, max: 100, unit: 'percent' }, 10),
-  /** A party this large (adults and children) gets the place of a family room in its list. */
-  'search.familyPartyFrom': integerSetting('search', { min: 2, max: 10, unit: 'count' }, 4),
   /** The directions «куда смотрим?» names at most; more — no question (stage 10, part 4). */
   'search.directionsShown': integerSetting('search', { min: 2, max: 20, unit: 'count' }, 8),
   /** The price back before the New Year is told when it is this much cheaper than the list. */

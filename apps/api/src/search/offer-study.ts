@@ -141,7 +141,6 @@ export function offerChoiceOf(
   return {
     why: [...choice.why],
     childBed: choice.childBed,
-    familyRoom: choice.familyRoom,
     minuses,
     cheaper:
       cheapest === choice.chosen

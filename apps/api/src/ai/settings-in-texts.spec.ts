@@ -75,8 +75,9 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // family with a teenager asked, one room of a small family (task 4);
       // part 52: the beach of Booking.com (beachfront, beach_distance) before the agency's line; the owner, 2026-12-02: no offer of other dates in the answer with the list;
       // part 55: the list before the reply, the hotel and its number, the term once in the words of reply_promise, no photos with a list;
-      // part 65: no time, beach, includes or cheaper room told unasked with a list, the bed question by room_choice.
-    ).toBe('aff2547c5fbb8b0adff35032fb9fc409c4a9b9d7c153f56e1ee871795ac1f574');
+      // part 65: no time, beach, includes or cheaper room told unasked with a list, the bed question by room_choice;
+      // no family room among the required candidates.
+    ).toBe('2a49d7b0fd59b22f830475a4b04fdf63df971e2916be7ddef31bde45c8106041');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {

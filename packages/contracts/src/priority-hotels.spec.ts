@@ -81,14 +81,7 @@ describe('the contracts of the agency hotels', () => {
   });
 
   it('gives the AI the reason agency_pick and the agency note of an offer', () => {
-    expect(OFFER_PICK_REASONS).toEqual([
-      'cheapest',
-      'agency_pick',
-      'top_rated',
-      'block',
-      'family_room',
-      'more',
-    ]);
+    expect(OFFER_PICK_REASONS).toEqual(['cheapest', 'agency_pick', 'top_rated', 'block', 'more']);
     const id = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f01';
     const results = {
       kind: 'results',

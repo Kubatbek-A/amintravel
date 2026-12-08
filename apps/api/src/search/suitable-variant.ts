@@ -4,7 +4,7 @@ import {
   type OfferChoiceReason,
   SETTINGS,
 } from '@amin/contracts';
-import { FAMILY_ROOM, NO_WINDOW, ROOM_ONLY } from './offer-pick.js';
+import { NO_WINDOW, ROOM_ONLY } from './offer-pick.js';
 
 /*
  * The variant of a hotel that suits the party (stage 9, part 6; the owner, 2026-11-17: «на шаге 2
@@ -119,8 +119,6 @@ export interface VariantChoice<T extends Variant> {
   why: OfferChoiceReason[];
   /** Whether each child has a bed of its own in the chosen; null — no child needs one. */
   childBed: ChildBed | null;
-  /** The chosen is a family room; null — the party needs none. */
-  familyRoom: boolean | null;
   /** What of the chosen does not suit the party (its flight is the caller's to tell). */
   minuses: OfferChoiceMinus[];
   /** The cheapest variant with a window: the cheaper choice when it is not the chosen. */
@@ -133,21 +131,15 @@ export function needsStudy(party: VariantParty): boolean {
 }
 
 /**
- * A family room is what the party needs: two children and more (the owner, 2026-11-17: «семейный
- * номер от 2 детей»). Three adults with a child and four adults get no preference for one: a bed of
- * its own for each is the rule for them (the question 4 to the owner).
- */
-const needsFamilyRoom = (party: VariantParty): boolean => party.childrenAges.length >= 2;
-
-/**
- * The variant of a hotel that suits `party` best (the owner's rules of 2026-11-17, in his order): of
- * the variants with a window, cheapest first, keep — when any of them does — those where each child
- * of 2 and older has a bed of its own (not `no`: `unknown` is not paid more for); for two children
- * and more, the family rooms (`FAMILY_ROOM`: family, two bedrooms,
- * connecting, suite, villa); with any child, a meal (not room only). The cheapest of what is left.
- * A party without children gets the cheapest with a window, as before; none — no variants.
- * At one price a variant with a bed of its own for each child comes first, then one that does not
- * tell, then one without.
+ * The variant of a hotel that suits `party` best — the cheapest of those that suit (the owner,
+ * 2026-12-08: «надо выбирать самый дешевый из подходящих номеров»): of the variants with a window,
+ * cheapest first, keep — when any of them does — those where each child of 2 and older has a bed of
+ * its own (not `no`: `unknown` is not paid more for); with any child, a meal (not room only). The
+ * cheapest of what is left. The rule «семейный номер от 2 детей» of 2026-11-17 (a family room,
+ * suite or villa kept for two children and more) is cancelled by the owner on 2026-12-08 (stage 10,
+ * part 65): a family room the customer asks for — get_hotel_variants. A party without children gets
+ * the cheapest with a window, as before; none — no variants. At one price a variant with a bed of
+ * its own for each child comes first, then one that does not tell, then one without.
  */
 export function chooseVariant<T extends Variant>(
   variants: readonly T[],
@@ -177,28 +169,21 @@ export function chooseVariant<T extends Variant>(
     if (fitting.length > 0) left = fitting;
   };
   const children = party.childrenAges.length > 0;
-  const familyNeeded = needsFamilyRoom(party);
   if (bedNeeded) keep((variant) => bedOf(variant) !== 'no');
-  if (familyNeeded) keep((variant) => FAMILY_ROOM.test(variant.room));
   if (children) keep((variant) => !ROOM_ONLY.test(variant.meal));
   const chosen = left[0]!;
   // What the cheapest lacks that the chosen has: the AI tells the cheaper by it (CHEAPER_LACKS).
   const why: OfferChoiceReason[] = [];
   if (chosen !== cheapest) {
     if (bedNeeded && bedOf(cheapest) === 'no' && bedOf(chosen) !== 'no') why.push('child_bed');
-    if (familyNeeded && !FAMILY_ROOM.test(cheapest.room) && FAMILY_ROOM.test(chosen.room)) {
-      why.push('family_room');
-    }
     if (children && ROOM_ONLY.test(cheapest.meal) && !ROOM_ONLY.test(chosen.meal)) why.push('meal');
   }
   const childBed = bedNeeded ? bedOf(chosen) : null;
-  const familyRoom = familyNeeded ? FAMILY_ROOM.test(chosen.room) : null;
   const minuses: OfferChoiceMinus[] = [];
   if (childBed === 'no') minuses.push('no_child_bed');
   if (childBed === 'unknown') minuses.push('child_bed_unknown');
-  if (familyRoom === false) minuses.push('no_family_room');
   if (children && ROOM_ONLY.test(chosen.meal)) minuses.push('room_only');
-  return { chosen, why, childBed, familyRoom, minuses, cheapest };
+  return { chosen, why, childBed, minuses, cheapest };
 }
 
 /** The flight there is in the deep of the night: every time of it (`listTime`) before 05:00. */

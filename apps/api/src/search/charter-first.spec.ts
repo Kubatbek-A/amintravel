@@ -23,7 +23,7 @@ const offer = (
   block: false,
   ...extra,
 });
-const OPTIONS = { limit: 3, party: 2, starsAsked: [4, 5], mealAsked: false, agencyPlaces: 20 };
+const OPTIONS = { limit: 3, starsAsked: [4, 5], mealAsked: false, agencyPlaces: 20 };
 /** The dialogue of 26.11: the agency's hotels on a scheduled flight, cheaper than the charters. */
 const OFFERS = [
   offer('agency', 500, { regular: true, agency: 'first' }),
@@ -104,7 +104,7 @@ describe('the charters first in the AI’s list (stage 10, part 34b)', () => {
   });
 
   it('never requires more candidates than the places: no second bed of a child, the required cut to the places (final review)', () => {
-    const family = { ...OPTIONS, limit: 3, party: 3, childrenAges: [5] };
+    const family = { ...OPTIONS, limit: 3, childrenAges: [5] };
     const requiredOf = (offers: readonly PickCandidate[]) =>
       pickCandidatesChartersFirst(offers, family, 6)
         .candidates.filter((one) => one.required !== null)

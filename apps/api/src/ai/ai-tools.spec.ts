@@ -827,8 +827,12 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     const description = toolsFinding(resultsOf([])).definitions.find(
       (definition) => definition.name === 'search_tours',
     )!.description;
+    // Stage 10, part 65 (the owner, 2026-12-08): no place of a family room in the list.
     expect(description).toContain(
-      'Список уже собран кодом: самые дешёвые, отели, которые советует турфирма, пакет с местами на блоке, семейный номер для больших составов. Не пересортировывай',
+      'Список уже собран кодом: самые дешёвые, отели, которые советует турфирма, пакет с местами на блоке. Не пересортировывай',
+    );
+    expect(description).not.toMatch(
+      /family_room|семейный номер для больших|номер для большой семьи/u,
     );
     expect(description).toContain('why —');
     expect(description).not.toContain('сначала отели с оценкой гостей');
@@ -1003,7 +1007,6 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
         [family.id]: {
           why: ['child_bed'],
           childBed: 'yes',
-          familyRoom: null,
           minuses: ['room_only', 'night_flight'],
           cheaper: {
             room: 'STANDARD ROOM',
@@ -1040,6 +1043,9 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
       (definition) => definition.name === 'search_tours',
     )!.description;
     expect(description).toContain('room_choice — ');
+    expect(description).toContain(
+      'suits — чем он подходит (у каждого ребёнка своё спальное место, питание)',
+    );
     expect(description).not.toContain('list_line');
     expect(description).toContain('cheaper_without_child_bed: true — в cheaper ребёнок без');
     // Stage 10, part 5: how to speak of the line and when to ask of the bed — in the rules.
@@ -1070,7 +1076,6 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
         [pair.id]: {
           why: [],
           childBed: 'yes',
-          familyRoom: null,
           minuses: [],
           cheaper: null,
           variants: 10,
@@ -1122,7 +1127,6 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
         {
           why: ['child_bed'],
           childBed: 'yes',
-          familyRoom: null,
           minuses: [],
           cheaper: {
             room: 'STANDARD ROOM',

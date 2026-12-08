@@ -127,8 +127,6 @@ import {
   cheaperBesides,
   cheapestAllowed,
   listableDirection,
-  FAMILY_PARTY,
-  FAMILY_ROOM,
   type PickCandidate,
   pickCandidatesChartersFirst,
   pickChartersFirst,
@@ -2332,11 +2330,10 @@ export class SearchService {
       this.settings.get('search.studyHotels'),
     ]);
     // The numbers of the choice of the list and the names of the places (stage 10, part 11).
-    const [score, minReviews, mealNear, familyFrom, beforeNewYear] = await Promise.all([
+    const [score, minReviews, mealNear, beforeNewYear] = await Promise.all([
       settingOf(this.settings, 'search.preferredScore'),
       settingOf(this.settings, 'search.minReviews'),
       settingOf(this.settings, 'search.mealNearPercent'),
-      settingOf(this.settings, 'search.familyPartyFrom'),
       settingOf(this.settings, 'search.beforeNewYearPercent'),
     ]);
     const beforeShare = (100 - beforeNewYear) / 100;
@@ -2400,13 +2397,11 @@ export class SearchService {
     });
     const options: PickOptions = {
       limit,
-      party: search.query.adults + search.query.childrenAges.length,
       starsAsked: search.query.stars,
       mealAsked: search.query.meals.length > 0,
       agencyPlaces,
       childrenAges: search.query.childrenAges,
       mealNear: (100 + mealNear) / 100,
-      familyFrom,
       // Three levels of price (stage 10, part 19): no budget named, not «дешевле».
       levels: asked.levels === true && search.query.budget === undefined && asked.cheaper !== true,
     };
@@ -2665,33 +2660,15 @@ export class SearchService {
       if (choice === undefined) return own;
       const told = offerChoiceOf(choice, party, variants.length);
       // Whether each child has a bed of its own: a place the model's choice keeps (stage 9, part 7).
-      const listed: AiCandidate[] = [
+      // Stage 10, part 65: no family room of the hotel as a second candidate for a party of four
+      // and more — the cheapest variant that suits only (the owner, 2026-12-08).
+      return [
         {
           ...candidateOf(choice.chosen.stored, offer.rated),
           choice: told,
           childBed: told.childBed,
         },
       ];
-      // A party of four and more keeps the place of a family room (pickOffers, stage 9, part 3):
-      // the hotel's family room that suits it is a candidate too; pickOffers lists one per hotel.
-      if (
-        shortlist.party >= (shortlist.familyFrom ?? FAMILY_PARTY) &&
-        !FAMILY_ROOM.test(choice.chosen.room)
-      ) {
-        const family = chooseVariant(
-          variants.filter((variant) => FAMILY_ROOM.test(variant.room)),
-          party,
-        );
-        if (family !== undefined) {
-          const roomy = { ...offerChoiceOf(family, party, variants.length), cheaper: null };
-          listed.push({
-            ...candidateOf(family.chosen.stored, offer.rated),
-            choice: roomy,
-            childBed: roomy.childBed,
-          });
-        }
-      }
-      return listed;
     });
   }
 

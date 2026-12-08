@@ -149,7 +149,6 @@ describe('the world of the test dialogues', () => {
     const choice = {
       why: ['child_bed' as const],
       childBed: 'yes' as const,
-      familyRoom: null,
       minuses: [],
       cheaper: {
         room: 'Standard',

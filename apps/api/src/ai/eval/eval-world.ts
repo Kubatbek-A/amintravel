@@ -1659,7 +1659,6 @@ export class EvalWorld {
     }));
     const pickOptions = {
       limit,
-      party: query.adults + query.childrenAges.length,
       starsAsked: query.stars,
       mealAsked: query.meals.length > 0,
       // «Показать дешевле» (stage 10, part 4): no places of the agency's hotels.

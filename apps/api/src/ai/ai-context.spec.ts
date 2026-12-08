@@ -167,6 +167,9 @@ describe('the context of a turn, assembled', () => {
     // the list again when a hotel has no photos (part 6b, ru-70).
     expect(AI_RULES).toContain('Если search_tours ответил status choose');
     expect(AI_RULES).toContain('Все required бери обязательно');
+    // Stage 10, part 65 (the owner, 2026-12-08): no place of a family room is required.
+    expect(AI_RULES).toContain('(самый дешёвый, отели турфирмы, вариант для семьи)');
+    expect(AI_RULES).not.toContain('номер для большой семьи');
     expect(AI_RULES).toContain('по одной короткой причине');
     expect(AI_RULES).toContain('Кандидатов, не вошедших в список, клиенту не называй');
     expect(AI_RULES).toContain('не повторяй её и ради неё get_offer_details не вызывай');
