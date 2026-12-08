@@ -197,7 +197,7 @@ export class SystemReadings {
           restrictedUntil: channelWatch.restrictedUntil,
           // The watchdog forgets the session the moment the number is unlinked (forgetBefore):
           // the stored messages of WhatsApp say a number was linked here (by the index
-          // messages_channel_external_id_key).
+          // messages_channel_account_external_id_key).
           connected: sql<boolean>`exists (select 1 from ${whatsappSession} where ${whatsappSession.name} = ${sessionOf(account)})
             or exists (select 1 from ${messages} where ${messages.channel} = 'whatsapp' and ${messages.account} = ${account})`,
         })

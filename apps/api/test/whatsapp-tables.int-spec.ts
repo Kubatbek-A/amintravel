@@ -75,7 +75,7 @@ describe('the WhatsApp tables', () => {
     });
     expect(await violation(contact(numberOf(), lid))).toEqual({
       code: PgErrorCode.uniqueViolation,
-      constraint: 'whatsapp_contacts_lid_key',
+      constraint: 'whatsapp_contacts_account_lid_key',
     });
   });
 
