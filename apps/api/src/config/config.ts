@@ -229,6 +229,18 @@ export const EnvSchema = z
       z.string().refine((value) => isAbsolute(value), { error: 'must be an absolute path' }),
     ),
     /**
+     * The server of Playwright the night of the photos of Booking.com connects to (stage 10, part
+     * 70: the service `browser` of compose.yaml, `ws://browser:3000/`), the worker's alone. Unset
+     * (locally, in tests): the night writes one line and reads nothing.
+     */
+    BOOKING_BROWSER_WS: unsetWhenEmpty(
+      z
+        .url({ protocol: /^wss?$/, error: 'must be the address of a browser: ws://host:port/' })
+        .refine((value) => !/[?#@]/.test(value), {
+          error: 'must be the address of a browser: ws://host:port/',
+        }),
+    ),
+    /**
      * The secret of the Meta app («Настройки → Основное» → «Секрет приложения»): Meta signs every
      * webhook of Instagram with it (`X-Hub-Signature-256`, HMAC-SHA256 of the body; stage 7, the
      * quick test, docs/discovery/10-instagram-unified-login.md, section 4). Instagram is connected
