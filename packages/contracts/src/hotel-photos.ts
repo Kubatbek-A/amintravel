@@ -242,6 +242,8 @@ export const HotelPhotoReadingSchema = z.object({
    */
   job: z.enum(['queued', 'running']).nullable().default(null),
   hotels: z.object({ read: z.int().min(0), waiting: z.int().min(0) }),
+  /** The pages at Booking.com of the hotels of the list (stage 10, part 76); null — not said. */
+  links: HotelPhotoLinksSchema.nullable().default(null),
   folder: z.object({ usedBytes: z.int().min(0), limitBytes: z.int().min(0) }),
   nights: z.array(HotelPhotoNightSchema).max(HOTEL_PHOTO_READING_NIGHTS),
 });

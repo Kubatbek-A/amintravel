@@ -88,8 +88,16 @@ describe('the contracts of the photos of the hotels in the panel', () => {
     expect(HotelPhotoReadingRunSchema.safeParse({ status: 'started' }).success).toBe(false);
   });
 
-  it('gives the numbers of a search of the links of the hotels of the list (stage 10, part 76)', () => {
+  it('counts the pages of the hotels of the list in a reading, none of a server of before; a search of the links gives its numbers (stage 10, part 76)', () => {
+    const reading = {
+      enabled: true,
+      hotels: { read: 3, waiting: 0 },
+      folder: { usedBytes: 0, limitBytes: 1 },
+      nights: [],
+    };
+    expect(HotelPhotoReadingSchema.parse(reading).links).toBeNull();
     const links = { total: 377, linked: 3, waiting: 340, searched: 4, unmatched: 30 };
+    expect(HotelPhotoReadingSchema.parse({ ...reading, links }).links).toEqual(links);
     const run = { status: 'queued', ...links, queued: 340, reading: 'queued' } as const;
     expect(HotelPhotoLinksRunSchema.parse(run)).toEqual(run);
     expect(

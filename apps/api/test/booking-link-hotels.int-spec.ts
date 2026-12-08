@@ -44,9 +44,12 @@ describe('the search of the pages at Booking.com of the hotels of the list', () 
   let reading: BookingPhotoHotels;
   const ids: Record<string, string> = {};
 
-  const settings = {
-    get: (key: SettingKey) => Promise.resolve(key in values ? values[key] : SETTINGS[key].default),
-  } as unknown as Pick<SettingsService, 'get'>;
+  const valueOf = (key: SettingKey) =>
+    Promise.resolve(key in values ? values[key] : SETTINGS[key].default);
+  const settings = { get: valueOf, current: valueOf } as unknown as Pick<
+    SettingsService,
+    'get' | 'current'
+  >;
   const queue = {
     enqueue: (definition: { name: string }, data: object, options: Record<string, unknown>) => {
       const key = `${definition.name}|${String(options.singletonKey)}`;

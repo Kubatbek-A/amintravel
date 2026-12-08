@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { fileStorageProvider } from '../files/file-storage.provider.js';
 import { SearchCoreModule } from '../search/search-core.module.js';
+import { BookingLinkHotels } from './booking-link-hotels.js';
 import { BookingPhotoHotels } from './booking-photo-hotels.js';
 import { BookingPhotoNights } from './booking-photo-nights.js';
 import { BookingPhotoReading } from './booking-photo-reading.js';
@@ -26,6 +27,8 @@ import { PriorityHotelsController } from './priority-hotels.controller.js';
     BookingPhotoHotels,
     BookingPhotoNights,
     BookingPhotoReading,
+    // The searches of the pages at Booking.com of the hotels of the list (stage 10, part 76).
+    BookingLinkHotels,
   ],
 })
 export class PriorityHotelsAdminModule {}

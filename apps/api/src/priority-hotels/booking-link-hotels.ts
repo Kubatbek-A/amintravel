@@ -101,7 +101,7 @@ export class BookingLinkHotels {
     @Inject(PriorityHotels) private readonly priority: Pick<PriorityHotels, 'rowsOf' | 'namesOf'>,
     @Inject(HotelMatches) private readonly matches: Pick<HotelMatches, 'canonicalMany'>,
     @Inject(QueueService) private readonly queue: Pick<QueueService, 'enqueue'>,
-    @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
+    @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get' | 'current'>,
     @InjectPinoLogger(BookingLinkHotels.name) private readonly logger: BookingLinkHotelsLogger,
   ) {}
 
@@ -141,16 +141,17 @@ export class BookingLinkHotels {
    * `already` when one waits or runs). `off` — `hotels.bookingLinks` off or the daily limit 0.
    */
   async run(): Promise<HotelPhotoLinksRun> {
+    // The switches as stored now: an administrator's change counts at once (BookingPhotoReading).
     const [on, limit] = await Promise.all([
-      this.settings.get('hotels.bookingLinks'),
-      this.settings.get('hotels.bookingDailyLimit'),
+      this.settings.current('hotels.bookingLinks'),
+      this.settings.current('hotels.bookingDailyLimit'),
     ]);
     if (!on || limit <= 0) {
       return { status: 'off', ...(await this.counts()), queued: 0, reading: null };
     }
     const done = await this.queueSearches(limit);
     if (done.queued === 0) return { status: 'queued', ...done, reading: null };
-    if (!(await this.settings.get('hotels.bookingPhotos'))) {
+    if (!(await this.settings.current('hotels.bookingPhotos'))) {
       return { status: 'queued', ...done, reading: 'off' };
     }
     const id = await this.queue.enqueue(
