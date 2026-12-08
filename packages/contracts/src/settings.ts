@@ -833,10 +833,11 @@ export const SETTINGS = {
   /** The worker looks for the page of a hotel at Booking.com (a web search of OpenAI, once a hotel). */
   'hotels.bookingLinks': switchSetting('hotels', true),
   /**
-   * Hotels searched for a page with reviews a day, at most (about $0.01 a search over the tokens,
-   * two searches at most a hotel); the night's searches (`hotels.bookingNightly`) count too.
+   * Hotels searched for a page with reviews a day, at most ($0.01 a web search over the tokens); the
+   * night's searches (`hotels.bookingNightly`) and those of the hotels of the agency's list (stage
+   * 10, part 76) count too. 400 since part 76 (the owner, 2026-12-08: «Да, подними до 400»).
    */
-  'hotels.bookingDailyLimit': integerSetting('hotels', { min: 0, max: 1000, unit: 'count' }, 100),
+  'hotels.bookingDailyLimit': integerSetting('hotels', { min: 0, max: 1000, unit: 'count' }, 400),
   /**
    * The hotels searched at night (stage 10, part 49; the owner, 2026-12-01: only the hotels really
    * shown): those shown to a customer or opened by a manager in the last 30 days and not searched
