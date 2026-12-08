@@ -118,7 +118,7 @@ describe('the settings registry', () => {
       'hotels.bookingPhotoCountries': {
         countries: 'Вьетнам, Таиланд, ОАЭ, Турция, Китай, Малайзия',
       },
-      'hotels.bookingPhotoNightly': 40,
+      'hotels.bookingPhotoNightly': 400,
       'hotels.bookingPhotoFolderMb': 6000,
       'hotels.bookingPhotoAlertPercent': 80,
       'instagram.maxReplyAgeMinutes': 120,
@@ -270,7 +270,7 @@ describe('the settings registry', () => {
       'hotels.sendPhotos': { kind: 'switch' },
       'hotels.bookingPhotos': { kind: 'switch' },
       'hotels.bookingPhotoCountries': { kind: 'texts', fields: ['countries'], maxLength: 300 },
-      'hotels.bookingPhotoNightly': { kind: 'integer', min: 0, max: 200, unit: 'count' },
+      'hotels.bookingPhotoNightly': { kind: 'integer', min: 0, max: 1000, unit: 'count' },
       'hotels.bookingPhotoFolderMb': { kind: 'integer', min: 100, max: 50000, unit: 'mebibytes' },
       'hotels.bookingPhotoAlertPercent': { kind: 'integer', min: 10, max: 100, unit: 'percent' },
       'instagram.maxReplyAgeMinutes': { kind: 'integer', min: 5, max: 1440, unit: 'minutes' },

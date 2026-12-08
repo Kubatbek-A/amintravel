@@ -30,7 +30,7 @@ import {
 /** At least this long between two hotels (task 12, item 8). */
 export const BOOKING_NIGHT_PAUSE_MS = 30_000;
 /** A night reads this long at most: the hotel it is in is left unrecorded. */
-export const BOOKING_NIGHT_LIMIT_MS = 90 * 60_000;
+export const BOOKING_NIGHT_LIMIT_MS = 7 * 60 * 60_000;
 /** Bad nights in a row that switch the reading off (item 9). */
 export const BOOKING_BAD_NIGHTS_OFF = 3;
 /** Nights in a row without a browser that raise the alert. */
