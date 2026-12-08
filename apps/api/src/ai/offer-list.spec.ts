@@ -629,7 +629,7 @@ describe('the block of a hotel without the lines the manager struck (stage 10, p
         'BB    Harbor View Family Room / 3+1(2-8,99)no exb',
         // Stage 10, part 42: the placement leaves a child without a bed of its own — said before
         // only when no line of the choice was written.
-        '👪 дети без отдельной кровати',
+        '👪 ребёнок без отдельной кровати',
         '5 517 USD',
         'в том числе обязательная доплата Buffet dinner (once per stay) 07.01 - 90 USD',
         'https://www.booking.com/hotel/cn/san-ya-ha-man-du-jia-jiu-dian.html',

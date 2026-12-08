@@ -94,6 +94,33 @@ export function childBedOf(
   return 'unknown';
 }
 
+/**
+ * How many children of `childrenAges` that need a bed have none of their own in `placement` (stage
+ * 10, part 65, the final review: `3+1(2-8,99)no exb` of children 5 and 8 — one on the third place
+ * of an adult, one without a bed): 0 — each has one, or the placement does not tell.
+ */
+export function childrenWithoutBed(
+  placement: string | null | undefined,
+  childrenAges: readonly number[],
+  ownBedFrom = OWN_BED_FROM_AGE,
+): number {
+  if (childBedOf(placement, childrenAges, ownBedFrom) !== 'no') return 0;
+  const text = placement?.trim() ?? '';
+  const needing = childrenAges.filter((age) => age >= ownBedFrom).length;
+  const infants = childrenAges.length - needing;
+  const children = [...text.matchAll(CHILD_PLACE)];
+  // The room without an extra bed, or sharing: each child on a place of a child; Kompas — the
+  // places marked without a bed.
+  const without =
+    children.length === 0
+      ? needing
+      : ROOM_WITHOUT_EXTRA_BED.test(text) || SHARING.test(text)
+        ? children.length
+        : children.filter((child) => PLACE_WITHOUT_BED.test(child[3] ?? '')).length;
+  // An infant takes a place without a bed first.
+  return Math.min(needing, Math.max(1, without - infants));
+}
+
 /** The party of a search: how many adults, and the ages of the children. */
 export interface VariantParty {
   adults: number;

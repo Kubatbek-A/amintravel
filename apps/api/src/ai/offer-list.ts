@@ -4,6 +4,7 @@ import type { Channel } from '../db/schema.js';
 import { customerPlaceName } from '../search/ai-scope.js';
 import { type FlightKind, isRegularOffer, offerFlightKind } from '../search/flight-kind.js';
 import { readOfferRaw } from '../search/offer-details.js';
+import { childrenWithoutBed } from '../search/suitable-variant.js';
 import { addDays } from '../search/search-plan.js';
 import {
   childBedForAi,
@@ -401,8 +402,9 @@ function bedWords(
 ): string | null {
   const bed = childBedForAi(placement, party.adults, party.childrenAges, ownBedFrom);
   if (bed === null || bed === 'unknown') return null;
-  const each = party.childrenAges.filter((age) => age >= ownBedFrom).length > 1;
-  return bed === 'own' ? words.bed(each) : words.shared(each);
+  if (bed === 'own')
+    return words.bed(party.childrenAges.filter((age) => age >= ownBedFrom).length > 1);
+  return words.shared(childrenWithoutBed(placement, party.childrenAges, ownBedFrom) > 1);
 }
 
 /**
@@ -419,7 +421,7 @@ function sharedWords(
   if (childBedForAi(placement, party.adults, party.childrenAges, ownBedFrom) !== 'shared') {
     return null;
   }
-  return words.shared(party.childrenAges.filter((age) => age >= ownBedFrom).length > 1);
+  return words.shared(childrenWithoutBed(placement, party.childrenAges, ownBedFrom) > 1);
 }
 
 /**

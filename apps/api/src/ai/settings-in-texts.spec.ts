@@ -77,7 +77,7 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 55: the list before the reply, the hotel and its number, the term once in the words of reply_promise, no photos with a list;
       // part 65: no time, beach, includes or cheaper room told unasked with a list, the bed question by room_choice;
       // no family room among the required candidates.
-    ).toBe('2a49d7b0fd59b22f830475a4b04fdf63df971e2916be7ddef31bde45c8106041');
+    ).toBe('76ad438d0d7218ccd43af7d888aaad3f1a2d116402093589e2cf6967e734cbce');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {

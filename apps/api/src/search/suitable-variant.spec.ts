@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   childBedOf,
+  childrenWithoutBed,
   chooseVariant,
   needsStudy,
   nightFlight,
@@ -104,6 +105,16 @@ describe('the bed of a child in a placement of the live answers (stage 9, part 6
     ['2AD+1CHD(6-11.99)', [9], 'unknown'],
   ] as const)('%s with children %j — %s', (placement, ages, bed) => {
     expect(childBedOf(placement, ages)).toBe(bed);
+  });
+
+  it.each([
+    ['3+1(2-8,99)no exb', [5, 8], 1],
+    ['2+2(2-11,99)E-BED(2-11,99)NO E-BED', [5, 8], 1],
+    ['2+2(2-5,99)(6-11,99) No EXB', [5, 8], 2],
+    ['2+2(0-1,99)NO E-BED(2-11,99)NO E-BED', [1, 5], 1],
+    ['2+2(2-5,99)(6-11,99)exb', [5, 8], 0],
+  ] as const)('%s with children %j — %i without a bed of their own', (placement, ages, count) => {
+    expect(childrenWithoutBed(placement, ages)).toBe(count);
   });
 
   it('says no only where a placement of the samples says so, and reads every one of them', () => {

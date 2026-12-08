@@ -536,6 +536,10 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
     expect(AI_RULES).toContain('автоматический помощник');
   });
 
+  it('keeps no number of a part of the plan in the rules of the model (stage 10, part 65, the final review)', () => {
+    expect(AI_RULES).not.toMatch(/часть \d+/u);
+  });
+
   it('asks the family of the bed and the party of the rooms after the list, advises with a reason from the data and keeps to the hotels shown (stage 10, part 5)', () => {
     // The agency's correction 4: one question, in the reply of the list, when the line offers it.
     expect(AI_RULES).toContain('нужна ли ребёнку отдельная кровать или подойдёт вариант без неё');

@@ -29,7 +29,7 @@
 
 1. **Подбор** (`chooseVariant`): предпочтение семейного номера убрано целиком — из подходящих (окно, кровать ребёнку, питание при детях) берётся самый дешёвый; причины выбора — `child_bed` и `meal`, минусы — `no_child_bed`, `child_bed_unknown`, `room_only`, `night_flight`. Место семейного номера в списке для компании от 4 человек (`pickOffers`, `pickCandidates`, второй кандидат отеля в `#studied`) и настройка `search.familyPartyFrom` убраны; параметр отбора `party` (он читался только этим правилом) — тоже. `FAMILY_ROOM` больше нигде не нужен — удалён.
 2. **Шаблон** (kind `hotels`, WhatsApp и Instagram): под отелем нет строки выбора, линии пляжа, времени вылета (в Instagram — время убрано и из строки даты) и «✅ входит». `choiceLine`, `listedChoiceLine`, `beachLineText`, входы списка `choices` и `beachLines`, `withBookingBeach`, слова `beach` и части слов выбора (`rooms`, `lacks`, `other`, `cheaper`) удалены. Шапка — как есть, в том числе блок «В стоимость входит:», когда у всех одинаково (на решение владельца — в «Переносы»).
-3. **«👪 ребёнок без отдельной кровати»** (`bedLine`) теперь пишется под отелем всегда, когда размещение говорит «без кровати», — раньше её скрывала строка выбора. В примере Harman (`3+1(2-8,99)no exb`, дети 5 и 8) это «👪 дети без отдельной кровати»: предупреждение части 42 оставлено, как велит задание; что текст говорит «дети» про одного ребёнка без места — в «Переносы».
+3. **«👪 ребёнок без отдельной кровати»** (`bedLine`) теперь пишется под отелем всегда, когда размещение говорит «без кровати», — раньше её скрывала строка выбора. В примере Harman (`3+1(2-8,99)no exb`, дети 5 и 8) это «👪 ребёнок без отдельной кровати» (число детей без места — `childrenWithoutBed`, итоговая проверка): предупреждение части 42 оставлено, как велит задание.
 4. **Списки одного отеля:** «🕐» и «✅ входит» под вариантом в «вариантах одного отеля» и время и «✅» в «датах одного отеля» остаются: там они отличают варианты друг от друга, а менеджер вычеркнула их только под отелем списка отелей.
 5. **Модель.** `room_choice` без `list_line`; вместо строки — `cheaper_without_child_bed: true`, когда у более дешёвого варианта отеля ребёнок без отдельной кровати (`why` содержит `child_bed` и `cheaper` есть): по нему последней строкой ответа со списком — вопрос «нужна ли ребёнку отдельная кровать или подойдёт вариант без неё (он дешевле)». Более дешёвый вариант номера, время вылета, линия пляжа, что входит — в ответе со списком сами не дописываются: только когда клиент спросил или это причина совета, связанная с его словами (`AI_RULES`). Данные для ответов клиенту не убираются.
 6. **Переписанный со ссылками список Instagram** отправляется всегда (терять больше нечего): проверка «потерял строку выбора» убрана.
@@ -610,7 +610,7 @@ describe('the block of a hotel without the lines the manager struck (stage 10, p
         'BB    Harbor View Family Room / 3+1(2-8,99)no exb',
         // Stage 10, part 42: the placement leaves a child without a bed of its own — said before
         // only when no line of the choice was written.
-        '👪 дети без отдельной кровати',
+        '👪 ребёнок без отдельной кровати',
         '5 517 USD',
         'в том числе обязательная доплата Buffet dinner (once per stay) 07.01 - 90 USD',
         'https://www.booking.com/hotel/cn/san-ya-ha-man-du-jia-jiu-dian.html',
@@ -1001,7 +1001,7 @@ const BED: OfferChoice = {
     )!.description;
     expect(description).toContain('room_choice — ');
     expect(description).not.toContain('list_line');
-    expect(description).toContain('cheaper_without_child_bed: true — в cheaper ребёнок без');
+    expect(description).toContain('cheaper_without_child_bed: true — у выбранного варианта ребёнку своё место, а в cheaper ребёнок без');
 ```
 
 #### Правка `apps/api/src/ai/ai-tools.spec.ts`
@@ -1984,7 +1984,7 @@ function choiceForAi(
     suits,
     minuses: choice.minuses.map((minus) => CHOICE_MINUSES[minus]),
     cheaper: told,
-    ...(told !== null && choice.why.includes('child_bed')
+    ...(told !== null && choice.why.includes('child_bed') && choice.childBed === 'yes'
       ? { cheaper_without_child_bed: true as const }
       : {}),
   };
@@ -2173,7 +2173,7 @@ list_line — строка под этим вариантом в списке к
 Стало:
 
 ```ts
-cheaper_without_child_bed: true — в cheaper ребёнок без отдельной кровати. В списке клиента ничего из room_choice нет: как говорить о них
+cheaper_without_child_bed: true — у выбранного варианта ребёнку своё место, а в cheaper ребёнок без отдельной кровати. В списке клиента ничего из room_choice нет: как говорить о них
 ```
 
 #### Правка `apps/api/src/ai/ai-context.ts`
@@ -2187,7 +2187,7 @@ cheaper_without_child_bed: true — в cheaper ребёнок без отдел�
 Стало:
 
 ```ts
-- Совет к подборке: один-два варианта, у каждого — причина из полей именно этого варианта (agency_advice, why, room_choice, meal, stars, departure_time, block_package, flight_kind, beachfront, beach_distance, beach_line, hotel_places, flight_seats; у кандидатов — и instant_confirmation), связанная с тем, что сказал клиент: дети и их возраст, бюджет, даты, пожелания. Например, клиент с детьми просит поспокойнее, а в agency_advice «семейный, спокойный» — «этот отель турфирма советует для спокойного отдыха с детьми». Пожеланий нет — назови сильные стороны самого отеля из этих полей; по возрасту не решай за клиента, какой отдых ему нужен. «Самый дешёвый» — единственной причиной, только если клиент просил дешевле или других причин в полях нет. Пляж, тишину, анимацию, детский клуб называй, только если они есть в agency_advice, beachfront, beach_distance, beach_line или в ответах get_offer_details и get_hotel_info. Просят ближе к морю или первую линию — советуй варианты с beachfront: true, у вариантов без beachfront — с beach_line 1; таких нет — так и скажи и назови ближайшие по beach_distance, а его нет — предложи уточнить у менеджера; «на первой линии» — только при beachfront: true или beach_line 1, при beachfront: false называй beach_distance и слово «линия» не говори; расстояний до моря не придумывай. Время вылета, линию пляжа, что входит в тур и более дешёвый вариант номера в списке клиента не пишутся (часть 65): в ответе со списком сам их не дописывай — называй, когда клиент спросил или когда это причина совета, связанная с его словами.
+- Совет к подборке: один-два варианта, у каждого — причина из полей именно этого варианта (agency_advice, why, room_choice, meal, stars, departure_time, block_package, flight_kind, beachfront, beach_distance, beach_line, hotel_places, flight_seats; у кандидатов — и instant_confirmation), связанная с тем, что сказал клиент: дети и их возраст, бюджет, даты, пожелания. Например, клиент с детьми просит поспокойнее, а в agency_advice «семейный, спокойный» — «этот отель турфирма советует для спокойного отдыха с детьми». Пожеланий нет — назови сильные стороны самого отеля из этих полей; по возрасту не решай за клиента, какой отдых ему нужен. «Самый дешёвый» — единственной причиной, только если клиент просил дешевле или других причин в полях нет. Пляж, тишину, анимацию, детский клуб называй, только если они есть в agency_advice, beachfront, beach_distance, beach_line или в ответах get_offer_details и get_hotel_info. Просят ближе к морю или первую линию — советуй варианты с beachfront: true, у вариантов без beachfront — с beach_line 1; таких нет — так и скажи и назови ближайшие по beach_distance, а его нет — предложи уточнить у менеджера; «на первой линии» — только при beachfront: true или beach_line 1, при beachfront: false называй beach_distance и слово «линия» не говори; расстояний до моря не придумывай. Время вылета, линию пляжа, что входит в тур и более дешёвый вариант номера в списке клиента не пишутся: в ответе со списком сам их не дописывай — называй, когда клиент спросил или когда это причина совета, связанная с его словами.
 ```
 
 #### Правка `apps/api/src/ai/ai-context.ts`
@@ -2201,7 +2201,7 @@ cheaper_without_child_bed: true — в cheaper ребёнок без отдел�
 Стало:
 
 ```ts
-- У семьи с детьми room_choice говорит, чем вариант подходит (suits), чем не подходит (minuses), и более дешёвый вариант этого отеля с ценой и тем, чем он хуже (cheaper); в списке клиента этого нет. Более дешёвый вариант сам не называй и не предлагай: называй его по cheaper, когда клиент спрашивает о номере, кровати ребёнку, цене или просит дешевле. Спросит клиент о номере, кровати ребёнку или более дешёвом варианте — объясни по room_choice (suits, minuses, cheaper). Отдельную кровать ребёнку, семейный номер и питание обещай, только если так сказано в ответе инструмента. child_bed варианта или номера в rooms — как спит ребёнок по размещению поставщика: own — у каждого ребёнка своё место, shared — ребёнок без отдельной кровати (так и скажи в ответе со списком), unknown — размещение не говорит. На вопрос о допкровати отвечай по child_bed сразу; «уточнит менеджер» — только при unknown или без поля; что место есть, говори только при own. Если у варианта списка есть room_choice.cheaper_without_child_bed (более дешёвый вариант этого отеля — ребёнок без отдельной кровати), последней строкой ответа со списком спроси одним вопросом, нужна ли ребёнку отдельная кровать или подойдёт вариант без неё (он дешевле); такого поля нет или клиент уже ответил в этом диалоге — не спрашивай.
+- У семьи с детьми room_choice говорит, чем вариант подходит (suits), чем не подходит (minuses), и более дешёвый вариант этого отеля с ценой и тем, чем он хуже (cheaper); в списке клиента этого нет. Более дешёвый вариант сам не называй и не предлагай: называй его по cheaper, когда клиент спрашивает о номере, кровати ребёнку, цене или просит дешевле. Спросит клиент о номере, кровати ребёнку или более дешёвом варианте — объясни по room_choice (suits, minuses, cheaper). Отдельную кровать ребёнку, семейный номер и питание обещай, только если так сказано в ответе инструмента. child_bed варианта или номера в rooms — как спит ребёнок по размещению поставщика: own — у каждого ребёнка своё место, shared — ребёнок без отдельной кровати (так и скажи в ответе со списком), unknown — размещение не говорит. На вопрос о допкровати отвечай по child_bed сразу; «уточнит менеджер» — только при unknown или без поля; что место есть, говори только при own. Если у варианта списка есть room_choice.cheaper_without_child_bed (у выбранного варианта у ребёнка своё место, а в более дешёвом варианте этого отеля — ребёнок без отдельной кровати), последней строкой ответа со списком спроси одним вопросом, нужна ли ребёнку отдельная кровать или подойдёт вариант без неё (он дешевле); такого поля нет или клиент уже ответил в этом диалоге — не спрашивай.
 ```
 
 Применение: `STEP=3 node $T/apply-plan.mjs $P 1 .`
@@ -2229,7 +2229,7 @@ src/ai/settings-in-texts.spec.ts(10,3): error TS2305: Module '"./offer-list.js"'
       Tests  13 failed | 2984 passed (2997)
 ```
 
-Падали старые ожидания других спецификаций, которые описывали убранные строки: `offer-list-kyrgyz`, `offer-list-instagram` ×2, `offer-list-includes` ×2, `settings-in-texts` ×2 (`choiceLine` и хеш `AI_RULES`), `ai-list-flights`, `ai-model-picks`, `prompt-additions` (длина правил +271 — ровно новые знаки `ai-context.ts`), `eval/ai-eval-beach`, `eval/ai-eval` ×2 (сценарии ru-70, ig-04, ru-95 ждали строку выбора, цену «дешевле» и «🏖 1-я линия» в списке). Ожидания поправлены так (новое поведение то же, что в Step 1; в `settings-in-texts` проверка настройки `search.ownBedFromAge` переехала с `choiceLine` на строку «👪 ребёнок без отдельной кровати» списка; в интеграционном `ai-tools.int-spec.ts` — `cheaper_without_child_bed` вместо `list_line`; в подсказке админки об отелях турфирмы — что линии пляжа в списке нет):
+Падали старые ожидания других спецификаций, которые описывали убранные строки: `offer-list-kyrgyz`, `offer-list-instagram` ×2, `offer-list-includes` ×2, `settings-in-texts` ×2 (`choiceLine` и хеш `AI_RULES`), `ai-list-flights`, `ai-model-picks`, `prompt-additions` (длина правил +285 — ровно новые знаки `ai-context.ts`), `eval/ai-eval-beach`, `eval/ai-eval` ×2 (сценарии ru-70, ig-04, ru-95 ждали строку выбора, цену «дешевле» и «🏖 1-я линия» в списке). Ожидания поправлены так (новое поведение то же, что в Step 1; в `settings-in-texts` проверка настройки `search.ownBedFromAge` переехала с `choiceLine` на строку «👪 ребёнок без отдельной кровати» списка; в интеграционном `ai-tools.int-spec.ts` — `cheaper_without_child_bed` вместо `list_line`; в подсказке админки об отелях турфирмы — что линии пляжа в списке нет):
 
 #### Правка `apps/api/src/ai/offer-list-kyrgyz.spec.ts`
 
@@ -2684,7 +2684,7 @@ describe('the line of the beach of the candidates (stage 10, part 7)', () => {
     // Stage 10, part 55: the list before the reply, the hotel and its number; the term once in the
     // words of reply_promise; no photos with a list, +49.
     // Stage 10, part 65: no time, beach, includes or cheaper room added to a list unasked; the
-    // question of the child's bed by room_choice.cheaper_without_child_bed, +271.
+    // question of the child's bed by room_choice.cheaper_without_child_bed, +285 (the final review: the chosen variant has the child's place).
     expect(now).toBeLessThanOrEqual(
       AI_RULES_BEFORE * 1.05 +
         242 +
@@ -2711,7 +2711,7 @@ describe('the line of the beach of the candidates (stage 10, part 7)', () => {
         162 +
         266 +
         49 +
-        271,
+        285,
     );
   });
 
@@ -4318,7 +4318,7 @@ describe('the variant of a hotel the AI is given for a family (stage 9, part 6)'
     )!.description;
     expect(description).toContain('room_choice — ');
     expect(description).not.toContain('list_line');
-    expect(description).toContain('cheaper_without_child_bed: true — в cheaper ребёнок без');
+    expect(description).toContain('cheaper_without_child_bed: true — у выбранного варианта ребёнку своё место, а в cheaper ребёнок без');
     // Stage 10, part 5: how to speak of the line and when to ask of the bed — in the rules.
 ```
 
@@ -4332,7 +4332,7 @@ describe('the variant of a hotel the AI is given for a family (stage 9, part 6)'
       'suits — чем он подходит (у каждого ребёнка своё спальное место, питание)',
     );
     expect(description).not.toContain('list_line');
-    expect(description).toContain('cheaper_without_child_bed: true — в cheaper ребёнок без');
+    expect(description).toContain('cheaper_without_child_bed: true — у выбранного варианта ребёнку своё место, а в cheaper ребёнок без');
     // Stage 10, part 5: how to speak of the line and when to ask of the bed — in the rules.
 ```
 
@@ -6262,7 +6262,7 @@ pnpm exec vitest run --project 'api (unit)' --project contracts
       // part 55: the list before the reply, the hotel and its number, the term once in the words of reply_promise, no photos with a list;
       // part 65: no time, beach, includes or cheaper room told unasked with a list, the bed question by room_choice;
       // no family room among the required candidates.
-    ).toBe('2a49d7b0fd59b22f830475a4b04fdf63df971e2916be7ddef31bde45c8106041');
+    ).toBe('76ad438d0d7218ccd43af7d888aaad3f1a2d116402093589e2cf6967e734cbce');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {
@@ -6458,7 +6458,7 @@ git commit -m "feat(search): the cheapest variant that suits a family, no place 
 ```
 открывается снимком | Координатор после выкладки |
 | Часть 65 | Блок «В стоимость входит:» в шапке списка (когда у всех отелей одинаково) оставлен: менеджер вычеркнула только «✅ входит» под отелем | Решение владельца: убирать ли и блок шапки |
-| Часть 65 | Под отелем теперь видна «👪 дети без отдельной кровати» (раньше её скрывала строка выбора); у Harman `3+1(2-8,99)no exb` при детях 5 и 8 лет без места один ребёнок, а слово — «дети» (так считает `childBedForAi` части 42) | Владельцу к сведению; поправить слова, если скажет |
+| Часть 65 | Под отелем «👪 …без отдельной кровати» писалось «дети» при одном ребёнке без места (Harman `3+1(2-8,99)no exb`, дети 5 и 8) | Исправлено итоговой проверкой (`childrenWithoutBed`) |
 | Часть 65 | Строка `settings` с ключом `search.familyPartyFrom`, если её сохраняли на сервере, остаётся в таблице и не читается (`SettingsService` пропускает неизвестные ключи) | Можно удалить вручную; не мешает |
 | Часть 65 | Живая модель (`ai-eval`) не запускалась (ключей нет): сценарии ru-70, ru-71, ig-04, ru-95 поправлены под новые список и выбор | Следующий прогон `ai-eval` |
 | Часть 65 | После выкладки, живой диалог: Хайнань из Алматы 06.01–13.01, 2 взрослых + 5 и 8 лет — у Sheraton Sanya вариант «DELUXE SEA VIEW ROOM KING BED» (≈ 6 847), а не «Sea View Suite»; у Shanhaitian — не дороже самого дешёвого подходящего; под отелями нет 👪-строки выбора, 🏖, 🕐 и ✅; шапка — как была; ответ спрашивает о кровати ребёнку, только если у более дешёвого варианта ребёнок без кровати; бот сам не пишет время вылета, линию пляжа и что входит; на «а семейный номер есть?» — `get_hotel_variants` | Координатор после выкладки |
@@ -6492,7 +6492,8 @@ git commit -m "docs: stage 10, part 65 — the cheapest room that suits, the lis
 | Что | Куда |
 | --- | --- |
 | Блок «В стоимость входит:» в шапке (когда у всех отелей одинаково) оставлен — менеджер вычеркнула только «✅ входит» под отелем | Решение владельца |
-| «👪 дети без отдельной кровати» под Harman (`3+1(2-8,99)no exb`, дети 5 и 8) — без места один ребёнок, слово «дети» | Владельцу к сведению |
+| «👪 дети без отдельной кровати» под Harman — исправлено итоговой проверкой (`childrenWithoutBed`: «ребёнок без отдельной кровати») | Закрыто |
+| Строка «👪 ребёнок без отдельной кровати» остаётся под отелем в WhatsApp, хотя менеджер вычеркнула 👪-строку выбора; в Instagram такой строки под отелем нет; при разном составе тура нет блока «В стоимость входит» и «✅ входит» под отелем | Решение владельца (см. README этапа) |
 | Строка `settings` `search.familyPartyFrom` на сервере, если сохранялась, не читается | Можно удалить вручную |
 | Живой `ai-eval` (ru-70, ru-71, ig-04, ru-95) не запускался — ключей нет | Следующий прогон |
 | Интеграционные тесты целиком — только на PostgreSQL 18 (CI) | CI после push |
@@ -6511,3 +6512,49 @@ git commit -m "docs: stage 10, part 65 — the cheapest room that suits, the lis
 - Задача 3 — документы; `pnpm check`/`pnpm build` — выше.
 - `apply-step.mjs` в среде нет — применение `apply-plan.mjs` (тот же смысл); правки, которые плану пришлось бы печатать строкой в 17 000 знаков (описание `search_tours`), записаны фрагментами одной строки — каждый «Было» единственный.
 - PostgreSQL 16 для тестов поднят во временной папке (`/tmp/pg65`), остановлен после прогона.
+
+## Исправление итоговой проверки
+
+Замечания итоговой проверки (opus), исправлено одним коммитом `fix: review of part 65 …` в рабочей ветке (тест → падает → код → проходит).
+
+1. **`cheaper_without_child_bed` только когда у выбранного варианта своё место.** Раньше флаг ставился при любом `why` с `child_bed`, и при `childBed: 'unknown'` модель спрашивала о кровати, подразумевая, что в выбранном она есть. Тест в `ai-tools.spec.ts` (`childBed: 'unknown'`, `minuses: ['child_bed_unknown']` — ключа нет; `why: ['meal']` — ключа нет) падал на первом: `expected … not to have property "cheaper_without_child_bed"`. Код (`ai-tools.ts`):
+
+```ts
+    ...(told !== null && choice.why.includes('child_bed') && choice.childBed === 'yes'
+      ? { cheaper_without_child_bed: true as const }
+      : {}),
+```
+
+   Слова согласованы: в описании `search_tours` — «cheaper_without_child_bed: true — у выбранного варианта ребёнку своё место, а в cheaper ребёнок без отдельной кровати»; в правиле `ai-context.ts` — «(у выбранного варианта у ребёнка своё место, а в более дешёвом варианте этого отеля — ребёнок без отдельной кровати)».
+
+2. **Число детей в «👪 … без отдельной кровати».** Тесты `childrenWithoutBed` (`suitable-variant.spec.ts`: `3+1(2-8,99)no exb` [5,8] → 1; `2+2(2-11,99)E-BED(2-11,99)NO E-BED` [5,8] → 1; `2+2(2-5,99)(6-11,99) No EXB` [5,8] → 2; `2+2(0-1,99)NO E-BED(2-11,99)NO E-BED` [1,5] → 1; `2+2(2-5,99)(6-11,99)exb` [5,8] → 0) падали: `childrenWithoutBed is not a function`; в `offer-list.spec.ts` ожидание Harman — «👪 ребёнок без отдельной кровати». Код в `apps/api/src/search/suitable-variant.ts` после `childBedOf`:
+
+```ts
+export function childrenWithoutBed(
+  placement: string | null | undefined,
+  childrenAges: readonly number[],
+  ownBedFrom = OWN_BED_FROM_AGE,
+): number {
+  if (childBedOf(placement, childrenAges, ownBedFrom) !== 'no') return 0;
+  const text = placement?.trim() ?? '';
+  const needing = childrenAges.filter((age) => age >= ownBedFrom).length;
+  const infants = childrenAges.length - needing;
+  const children = [...text.matchAll(CHILD_PLACE)];
+  const without =
+    children.length === 0
+      ? needing
+      : ROOM_WITHOUT_EXTRA_BED.test(text) || SHARING.test(text)
+        ? children.length
+        : children.filter((child) => PLACE_WITHOUT_BED.test(child[3] ?? '')).length;
+  // An infant takes a place without a bed first.
+  return Math.min(needing, Math.max(1, without - infants));
+}
+```
+
+   В `offer-list.ts`: `sharedWords` и ветка «shared» в `bedWords` — `words.shared(childrenWithoutBed(placement, party.childrenAges, ownBedFrom) > 1)` (ветка «own» считает по детям от `ownBedFrom`, как раньше). Поле `child_bed` для модели слов «дети/каждый» про это число не говорит (правило: «own — у каждого ребёнка своё место» — про «свои» места, не трогалось).
+
+3. **Внутренняя ссылка в правилах модели.** Тест `expect(AI_RULES).not.toMatch(/часть \d+/u)` в `ai-context.spec.ts` падал; из правила убрано «(часть 65)». Хеш `AI_RULES` в `settings-in-texts.spec.ts` → `76ad438d0d7218ccd43af7d888aaad3f1a2d116402093589e2cf6967e734cbce`; запас длины в `prompt-additions.spec.ts` +271 → +285.
+
+4. Тест «`why: ['meal']`, `cheaper` есть → ключа нет» — в том же тесте, прошёл сразу.
+
+Проверка: vitest `apps/api/src/ai` и `apps/api/src/search` — 152 файла, 1463 теста; `packages/contracts` — 470; typecheck `@amin/api`, `@amin/contracts`, `@amin/admin` и eslint — чисто.

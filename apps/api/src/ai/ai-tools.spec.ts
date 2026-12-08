@@ -992,6 +992,56 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     );
   });
 
+  it('does not tell of the child bed of the cheaper variant when the chosen one does not say it has one, or when the cheaper lacks only the meal (stage 10, part 65, the final review)', async () => {
+    const family = {
+      ...OFFER,
+      room: 'FAMILY ROOM (KING+SINGLE BED)',
+      price: 2_496.56,
+      childrenAges: [5],
+    };
+    const cheaper = {
+      room: 'STANDARD ROOM',
+      placement: '2+1(0-9,99)NO E-BED',
+      meal: 'RO',
+      price: 2_348.77,
+      currency: 'USD',
+      priceKgs: null,
+    };
+    const unknown = await toolsFinding({
+      ...resultsOf([family]),
+      choices: {
+        [family.id]: {
+          why: ['child_bed'],
+          childBed: 'unknown',
+          minuses: ['child_bed_unknown'],
+          cheaper,
+          variants: 10,
+        },
+      },
+    }).call('search_tours', search, context);
+    const unknownChoice = (unknown.output['offers'] as Record<string, unknown>[])[0]![
+      'room_choice'
+    ] as Record<string, unknown>;
+    expect(unknownChoice).not.toHaveProperty('cheaper_without_child_bed');
+    expect(unknownChoice['cheaper']).not.toBeNull();
+    const meal = await toolsFinding({
+      ...resultsOf([family]),
+      choices: {
+        [family.id]: {
+          why: ['meal'],
+          childBed: 'yes',
+          minuses: [],
+          cheaper,
+          variants: 10,
+        },
+      },
+    }).call('search_tours', search, context);
+    const mealChoice = (meal.output['offers'] as Record<string, unknown>[])[0]![
+      'room_choice'
+    ] as Record<string, unknown>;
+    expect(mealChoice).not.toHaveProperty('cheaper_without_child_bed');
+  });
+
   it('tells the model why the variant of a hotel suits a family, and its cheaper variant (stage 9, part 6)', async () => {
     const family = {
       ...OFFER,
@@ -1047,7 +1097,9 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
       'suits — чем он подходит (у каждого ребёнка своё спальное место, питание)',
     );
     expect(description).not.toContain('list_line');
-    expect(description).toContain('cheaper_without_child_bed: true — в cheaper ребёнок без');
+    expect(description).toContain(
+      'cheaper_without_child_bed: true — у выбранного варианта ребёнку своё место, а в cheaper ребёнок без',
+    );
     // Stage 10, part 5: how to speak of the line and when to ask of the bed — in the rules.
     expect(description).toContain('когда спросить о кровати ребёнку — в правилах');
     expect(description).not.toContain('есть cheaper — коротко назови');
