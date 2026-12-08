@@ -1826,7 +1826,8 @@ export const channelWatch = pgTable(
 
 /**
  * The kinds of the alerts of the platform (stage 6, part 2): what `system.watch` checks once a
- * minute, and `probe` — the check of the way to the external monitor (`alert-probe`). The same list
+ * minute, `probe` — the check of the way to the external monitor (`alert-probe`), and those the
+ * night of the photos of Booking.com opens and closes (stage 10, part 70). The same list
  * as SYSTEM_ALERT_KINDS of @amin/contracts (a test checks that they agree).
  */
 export const SYSTEM_ALERT_KINDS = [
@@ -1850,6 +1851,9 @@ export const SYSTEM_ALERT_KINDS = [
   'backup_check_stale',
   'public_down',
   'probe',
+  'booking_reading_off',
+  'booking_browser_down',
+  'hotel_photos_folder',
 ] as const;
 export type SystemAlertKind = (typeof SYSTEM_ALERT_KINDS)[number];
 /** `open` — in force; `resolved` — over, kept as the history of the alerts. */
@@ -3615,3 +3619,64 @@ export const priorityHotelReads = pgTable(
     ),
   ],
 );
+
+/** What a night of the photos of Booking.com came to (stage 10, part 70; task 12, item 9). */
+export const BOOKING_NIGHT_VERDICTS = ['good', 'bad', 'idle', 'no_browser'] as const;
+export type BookingNightVerdict = (typeof BOOKING_NIGHT_VERDICTS)[number];
+/** Why a night stopped before its last hotel: a check «не робот», its time, the browser gone. */
+export const BOOKING_NIGHT_STOPS = ['check', 'time', 'browser'] as const;
+export type BookingNightStop = (typeof BOOKING_NIGHT_STOPS)[number];
+
+/**
+ * The nights of the photos of Booking.com (stage 10, part 70; task 12, items 9, 17 and 28): a row
+ * per run of the job `booking.photos` that had a browser to ask — its verdict (`good`; `bad` — a
+ * check «не робот», or more than half of the pages opened gave nothing; `idle` — nothing to read;
+ * `no_browser` — the browser did not answer), why it stopped early, whether it switched the reading
+ * off (the third bad night in a row; the bad nights are counted from the row after it), and its
+ * numbers for the report: hotels due, opened, read well, not opened, not read, checks, types of
+ * rooms, photos by kind, files fetched, photos shown to the model, the folder. Numbers only.
+ */
+export const bookingPhotoNights = pgTable(
+  'booking_photo_nights',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }).notNull(),
+    verdict: text('verdict', { enum: BOOKING_NIGHT_VERDICTS }).notNull(),
+    stopped: text('stopped', { enum: BOOKING_NIGHT_STOPS }),
+    switchedOff: boolean('switched_off').notNull().default(false),
+    queued: integer('queued').notNull().default(0),
+    opened: integer('opened').notNull().default(0),
+    ok: integer('ok').notNull().default(0),
+    failed: integer('failed').notNull().default(0),
+    unknown: integer('unknown').notNull().default(0),
+    checks: integer('checks').notNull().default(0),
+    rooms: integer('rooms').notNull().default(0),
+    roomPhotos: integer('room_photos').notNull().default(0),
+    /** The general photos kept by kind (BookingPhotoKind → count). */
+    kinds: jsonb('kinds').$type<Record<string, number>>().notNull().default({}),
+    fetched: integer('fetched').notNull().default(0),
+    asked: integer('asked').notNull().default(0),
+    usedBytes: bigint('used_bytes', { mode: 'number' }).notNull().default(0),
+    limitBytes: bigint('limit_bytes', { mode: 'number' }).notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('booking_photo_nights_started_at_idx').on(t.startedAt),
+    check(
+      'booking_photo_nights_verdict_check',
+      sql`${t.verdict} in ${sqlList(BOOKING_NIGHT_VERDICTS)}`,
+    ),
+    check(
+      'booking_photo_nights_stopped_check',
+      sql`${t.stopped} in ${sqlList(BOOKING_NIGHT_STOPS)}`,
+    ),
+    check(
+      'booking_photo_nights_counts_check',
+      sql`${t.queued} >= 0 and ${t.opened} >= 0 and ${t.ok} >= 0 and ${t.failed} >= 0 and ${t.unknown} >= 0 and ${t.checks} >= 0 and ${t.rooms} >= 0 and ${t.roomPhotos} >= 0 and ${t.fetched} >= 0 and ${t.asked} >= 0 and ${t.usedBytes} >= 0 and ${t.limitBytes} >= 0`,
+    ),
+  ],
+);
+export type BookingPhotoNightRow = typeof bookingPhotoNights.$inferSelect;

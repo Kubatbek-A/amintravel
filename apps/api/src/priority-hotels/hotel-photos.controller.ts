@@ -8,6 +8,7 @@ import {
   type HotelPhotoListResponse,
   type HotelPhotoOrder,
   HotelPhotoOrderSchema,
+  type HotelPhotoReading,
 } from '@amin/contracts';
 import {
   Body,
@@ -30,6 +31,7 @@ import type { AuthContext } from '../auth/auth-context.js';
 import { CurrentAuth, Public, Roles } from '../auth/auth.decorators.js';
 import { FILE_STORAGE, type FileStorage } from '../files/file-storage.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
+import { BookingPhotoReading } from './booking-photo-reading.js';
 import {
   HotelPhotoChainError,
   HotelPhotoKindError,
@@ -91,6 +93,7 @@ export class HotelPhotosController {
   constructor(
     private readonly photos: HotelPhotosStore,
     @Inject(FILE_STORAGE) private readonly storage: FileStorage | null,
+    private readonly reading: BookingPhotoReading,
   ) {}
 
   @Get('priority-hotels/:id/photos')
@@ -140,6 +143,16 @@ export class HotelPhotosController {
   @Roles('admin')
   coverage(): Promise<HotelPhotoCoverage> {
     return this.photos.coverage();
+  }
+
+  /**
+   * Stage 10, part 70 (task 12, item 28): the reading of the pages of Booking.com — on or off, the
+   * hotels read and due, the folder, the last nights with their numbers. Declared before `:id`.
+   */
+  @Get('hotel-photos/reading')
+  @Roles('admin')
+  readingReport(): Promise<HotelPhotoReading> {
+    return this.reading.report();
   }
 
   /**

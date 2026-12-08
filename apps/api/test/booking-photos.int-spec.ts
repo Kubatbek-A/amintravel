@@ -578,8 +578,12 @@ describe('the photos of the hotels from Booking.com', () => {
         'hotels.bookingPhotoNightly': 1,
       };
       expect(await hotels.due(now)).toHaveLength(1);
+      // Part 70: how many are due, whatever the limit of a night and the switch.
+      const waiting = await hotels.waiting(now);
+      expect(waiting).toBeGreaterThanOrEqual(4);
       values = { 'hotels.bookingPhotos': false };
       expect(await hotels.due(now)).toEqual([]);
+      expect(await hotels.waiting(now)).toBe(waiting);
       values = { 'hotels.bookingPhotoCountries': { countries: 'Таиланд' } };
       expect((await hotels.due(now)).filter((one) => one.name.startsWith('Qwarzite'))).toEqual([]);
     });

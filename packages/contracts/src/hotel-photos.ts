@@ -122,6 +122,54 @@ export const HotelPhotoCoverageSchema = z.object({
 });
 export type HotelPhotoCoverage = z.infer<typeof HotelPhotoCoverageSchema>;
 
+/** The nights of the reading shown, at most (`GET /api/hotel-photos/reading`). */
+export const HOTEL_PHOTO_READING_NIGHTS = 14;
+
+/**
+ * One night of the photos of Booking.com (stage 10, part 70; task 12, items 9 and 28): `good`;
+ * `bad` — a check «не робот», or more than half of the pages opened gave nothing; `idle` — nothing
+ * to read; `no_browser` — the browser did not answer. `stopped`: why it ended before its last hotel —
+ * the check, its time (90 minutes), the browser gone. `switchedOff`: it switched the reading off
+ * (the third bad night in a row). Numbers only: hotels due, opened, read well, not opened, not read,
+ * checks; types of rooms, photos of the rooms, general photos by kind, files fetched, photos shown
+ * to the model; the folder after the night.
+ */
+export const HotelPhotoNightSchema = z.object({
+  startedAt: z.iso.datetime({ offset: true }),
+  finishedAt: z.iso.datetime({ offset: true }),
+  verdict: z.enum(['good', 'bad', 'idle', 'no_browser']),
+  stopped: z.enum(['check', 'time', 'browser']).nullable(),
+  switchedOff: z.boolean(),
+  queued: z.int().min(0),
+  opened: z.int().min(0),
+  ok: z.int().min(0),
+  failed: z.int().min(0),
+  unknown: z.int().min(0),
+  checks: z.int().min(0),
+  rooms: z.int().min(0),
+  roomPhotos: z.int().min(0),
+  kinds: z.partialRecord(z.enum(HOTEL_PHOTO_KINDS), z.int().min(0)),
+  fetched: z.int().min(0),
+  asked: z.int().min(0),
+  usedBytes: z.int().min(0),
+});
+export type HotelPhotoNight = z.infer<typeof HotelPhotoNightSchema>;
+
+/**
+ * Response of `GET /api/hotel-photos/reading` (administrators; stage 10, part 70 — the numbers of
+ * task 12, item 28; the panel shows them in part 72): whether the reading is on; the hotels whose
+ * page was read well at least once, and those due now (never read, or due again; the night takes
+ * `hotels.bookingPhotoNightly` of them); the folder of the photos and its limit; the last nights,
+ * the newest first.
+ */
+export const HotelPhotoReadingSchema = z.object({
+  enabled: z.boolean(),
+  hotels: z.object({ read: z.int().min(0), waiting: z.int().min(0) }),
+  folder: z.object({ usedBytes: z.int().min(0), limitBytes: z.int().min(0) }),
+  nights: z.array(HotelPhotoNightSchema).max(HOTEL_PHOTO_READING_NIGHTS),
+});
+export type HotelPhotoReading = z.infer<typeof HotelPhotoReadingSchema>;
+
 /** `code` values of ApiError the routes answer with. The admin panel translates by code. */
 export const HotelPhotoErrorCode = {
   /** 404: no such photo of the hotel. */

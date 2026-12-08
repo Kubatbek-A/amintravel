@@ -79,12 +79,25 @@ export class BookingPhotoHotels {
    * the list), then those read longest ago; none while `hotels.bookingPhotos` is off.
    */
   async due(now: Date = new Date()): Promise<BookingPhotoHotel[]> {
-    const [on, limit, countries] = await Promise.all([
+    const [on, limit] = await Promise.all([
       this.settings.get('hotels.bookingPhotos'),
       this.settings.get('hotels.bookingPhotoNightly'),
-      this.settings.get('hotels.bookingPhotoCountries'),
     ]);
     if (!on || limit <= 0) return [];
+    return (await this.#due(now)).slice(0, limit);
+  }
+
+  /**
+   * How many hotels are due now, the reading on or off and whatever the limit of a night (stage
+   * 10, part 70: `GET /api/hotel-photos/reading`).
+   */
+  async waiting(now: Date = new Date()): Promise<number> {
+    return (await this.#due(now)).length;
+  }
+
+  /** Every hotel due now, in the order the nights take them. */
+  async #due(now: Date): Promise<BookingPhotoHotel[]> {
+    const countries = await this.settings.get('hotels.bookingPhotoCountries');
     const pages = await this.#pages(namesByCommas(countries.countries));
     if (pages.length === 0) return [];
     const reads = new Map(
@@ -115,7 +128,7 @@ export class BookingPhotoHotels {
       (one, other) =>
         (one.attemptedAt?.getTime() ?? -Infinity) - (other.attemptedAt?.getTime() ?? -Infinity),
     );
-    return due.slice(0, limit);
+    return due;
   }
 
   /**

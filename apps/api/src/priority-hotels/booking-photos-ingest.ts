@@ -96,6 +96,31 @@ export interface HotelPhotoFolder {
   alert: boolean;
 }
 
+/** The bytes of every photo of the hotels kept (the sum of `size`). */
+async function usedPhotoBytes(db: Db): Promise<number> {
+  const [row] = await db
+    .select({ used: sql<string>`coalesce(sum(${priorityHotelPhotos.size}), 0)` })
+    .from(priorityHotelPhotos);
+  return Number(row?.used ?? 0);
+}
+
+/**
+ * How full the folder of the photos of the hotels is (item 17): the night watches it, and
+ * `GET /api/hotel-photos/reading` shows it (stage 10, part 70).
+ */
+export async function hotelPhotoFolder(
+  db: Db,
+  settings: Pick<SettingsService, 'get'>,
+): Promise<HotelPhotoFolder> {
+  const [limitMb, percent, usedBytes] = await Promise.all([
+    settings.get('hotels.bookingPhotoFolderMb'),
+    settings.get('hotels.bookingPhotoAlertPercent'),
+    usedPhotoBytes(db),
+  ]);
+  const limitBytes = limitMb * MIB;
+  return { usedBytes, limitBytes, alert: usedBytes * 100 >= limitBytes * percent };
+}
+
 /** Where the reader writes its lines (ids, codes and numbers only). PinoLogger fits it. */
 export interface IngestLogger {
   info(fields: Record<string, unknown>, message: string): void;
@@ -460,14 +485,8 @@ export class BookingPhotosIngest {
   }
 
   /** How full the folder of the photos of the hotels is (item 17). */
-  async folder(): Promise<HotelPhotoFolder> {
-    const [limitMb, percent, usedBytes] = await Promise.all([
-      this.settings.get('hotels.bookingPhotoFolderMb'),
-      this.settings.get('hotels.bookingPhotoAlertPercent'),
-      this.#usedBytes(),
-    ]);
-    const limitBytes = limitMb * MIB;
-    return { usedBytes, limitBytes, alert: usedBytes * 100 >= limitBytes * percent };
+  folder(): Promise<HotelPhotoFolder> {
+    return hotelPhotoFolder(this.db, this.settings);
   }
 
   /**
@@ -503,11 +522,8 @@ export class BookingPhotosIngest {
   }
 
   /** The bytes of every photo kept (the sum of `size`). */
-  async #usedBytes(): Promise<number> {
-    const [row] = await this.db
-      .select({ used: sql<string>`coalesce(sum(${priorityHotelPhotos.size}), 0)` })
-      .from(priorityHotelPhotos);
-    return Number(row?.used ?? 0);
+  #usedBytes(): Promise<number> {
+    return usedPhotoBytes(this.db);
   }
 
   /** The row of a type of room, made or brought up to the page; its id. */

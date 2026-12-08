@@ -53,6 +53,24 @@ describe('the variables of the alerts', () => {
     );
   });
 
+  it('takes the address of the browser of the night of Booking.com; unset or empty — none (stage 10, part 70)', () => {
+    expect(
+      loadConfig({ DATABASE_URL, BOOKING_BROWSER_WS: 'ws://browser:3000/' }).BOOKING_BROWSER_WS,
+    ).toBe('ws://browser:3000/');
+    expect(loadConfig({ DATABASE_URL, BOOKING_BROWSER_WS: '' }).BOOKING_BROWSER_WS).toBeUndefined();
+    expect(loadConfig({ DATABASE_URL }).BOOKING_BROWSER_WS).toBeUndefined();
+    for (const value of [
+      'http://browser:3000/',
+      'browser:3000',
+      'ws://user:pw@browser:3000/',
+      'ws://browser:3000/?token=1',
+    ]) {
+      expect(() => loadConfig({ DATABASE_URL, BOOKING_BROWSER_WS: value })).toThrow(
+        /BOOKING_BROWSER_WS/,
+      );
+    }
+  });
+
   it('watches the panel from outside by its domain, never the local stack', () => {
     const options = (env: Record<string, string>) =>
       systemWatchOptions(loadConfig({ DATABASE_URL, ...env }));

@@ -554,6 +554,24 @@ export const kgsRatesQueue = defineQueue<Record<string, never>>(KGS_RATES_QUEUE,
 });
 
 /**
+ * `booking.photos` (stage 10, part 70; task 12, items 8 and 9): the night of the photos of the
+ * hotels of «Отели турфирмы» from their pages at Booking.com (BookingNight) — once a day, 19:00 UTC
+ * (01:00 in Bishkek): before the backup of 21:00 UTC and the catalog syncs of 22:00, when nothing
+ * heavy runs. One waits or runs at a time (`exclusive`, BOOKING_PHOTOS_KEY); no retry — the next
+ * night is the retry; it stops itself at 90 minutes (BOOKING_NIGHT_LIMIT_MS), pg-boss takes it back
+ * at 100.
+ */
+export const BOOKING_PHOTOS_QUEUE = 'booking.photos';
+export const BOOKING_PHOTOS_CRON = '0 19 * * *';
+/** The `singletonKey` of every job of the queue. */
+export const BOOKING_PHOTOS_KEY = 'booking';
+export const bookingPhotosQueue = defineQueue<Record<string, never>>(BOOKING_PHOTOS_QUEUE, {
+  policy: 'exclusive',
+  retryLimit: 0,
+  expireInSeconds: 100 * 60,
+});
+
+/**
  * Every queue the application uses, created by the migration step (`dist/migrate.js`) so that
  * neither role depends on the other having started first. A new queue is added here and nowhere
  * else; the next deployment creates it.
@@ -587,6 +605,7 @@ export const APP_QUEUES: readonly QueueDefinition[] = [
   hotelLinkQueue,
   destinationSyncQueue,
   kgsRatesQueue,
+  bookingPhotosQueue,
 ];
 
 export interface ScheduleDefinition {
@@ -614,6 +633,7 @@ export const APP_SCHEDULES: readonly ScheduleDefinition[] = [
   { queue: HOTEL_SYNC_QUEUE, cron: HOTEL_SYNC_CRON, key: HOTEL_SYNC_KEY },
   { queue: DESTINATION_SYNC_QUEUE, cron: DESTINATION_SYNC_CRON, key: DESTINATION_SYNC_KEY },
   { queue: KGS_RATES_QUEUE, cron: KGS_RATES_CRON, key: KGS_RATES_KEY },
+  { queue: BOOKING_PHOTOS_QUEUE, cron: BOOKING_PHOTOS_CRON, key: BOOKING_PHOTOS_KEY },
 ];
 
 export function queueByName(name: string): QueueDefinition | undefined {

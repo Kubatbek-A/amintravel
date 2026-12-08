@@ -34,7 +34,19 @@ import { DestinationsModule } from '../destinations/destinations.module.js';
 import { loggerModule } from '../logging/logger.js';
 import { OpenAiSpeechToText } from '../media/openai-speech-to-text.js';
 import { PhotoDescriber } from '../media/photo-describer.js';
+import {
+  BOOKING_BROWSER_CONNECT,
+  type BookingBrowserConnect,
+  playwrightBookingBrowser,
+} from '../priority-hotels/booking-browser.js';
+import {
+  BOOKING_NIGHT_OPTIONS,
+  BookingNight,
+  type BookingNightOptions,
+  DEFAULT_BOOKING_NIGHT_OPTIONS,
+} from '../priority-hotels/booking-night.js';
 import { BookingPhotoHotels } from '../priority-hotels/booking-photo-hotels.js';
+import { BookingPhotoNights } from '../priority-hotels/booking-photo-nights.js';
 import { BookingPhotosIngest } from '../priority-hotels/booking-photos-ingest.js';
 import {
   HOTEL_PHOTO_LABELER,
@@ -49,6 +61,7 @@ import {
   aiEvalRunQueue,
   aiReplyQueue,
   aiTestTurnQueue,
+  bookingPhotosQueue,
   catalogSyncAllQueue,
   catalogSyncQueue,
   channelReconcileQueue,
@@ -112,6 +125,12 @@ export interface WorkerModuleOptions {
    * its cleanup. The test of the job itself has a database of its own and turns it on.
    */
   dealSweep?: boolean;
+  /**
+   * The browser of the night of Booking.com instead of the one at BOOKING_BROWSER_WS, and its pause
+   * and time: tests' own.
+   */
+  bookingBrowser?: BookingBrowserConnect | null;
+  bookingNight?: Partial<BookingNightOptions>;
 }
 
 /** The services behind the channels' jobs and the AI's. */
@@ -148,6 +167,7 @@ function appJobHandlers(
   sweep: DealSweep,
   sweepEnabled: boolean,
   kgsRates: KgsRateUpdater,
+  bookingNight: BookingNight,
 ): JobHandler[] {
   return [
     jobHandler(cleanupQueue, async () => {
@@ -208,6 +228,8 @@ function appJobHandlers(
     jobHandler(destinationSyncQueue, (job) => destinations.sync(job.signal)),
     // The som rates of Kompas (stage 10, part 59); the outcome is the job's output.
     jobHandler(kgsRatesQueue, (job) => kgsRates.daily(new Date(), job.signal)),
+    // The night of the photos of Booking.com (stage 10, part 70); its numbers are the job's output.
+    jobHandler(bookingPhotosQueue, (job) => bookingNight.run(job.signal)),
   ];
 }
 
@@ -265,6 +287,24 @@ export class WorkerModule {
         { provide: HOTEL_PHOTO_LABELER, useExisting: OpenAiHotelPhotoLabeler },
         BookingPhotoHotels,
         BookingPhotosIngest,
+        // The night that reads the pages (stage 10, part 70): the browser at BOOKING_BROWSER_WS (none:
+        // the night reads nothing), the nights and their numbers.
+        {
+          provide: BOOKING_BROWSER_CONNECT,
+          inject: [APP_CONFIG],
+          useFactory: (config: AppConfig): BookingBrowserConnect | null =>
+            options.bookingBrowser !== undefined
+              ? options.bookingBrowser
+              : config.BOOKING_BROWSER_WS === undefined
+                ? null
+                : playwrightBookingBrowser(config.BOOKING_BROWSER_WS),
+        },
+        {
+          provide: BOOKING_NIGHT_OPTIONS,
+          useValue: { ...DEFAULT_BOOKING_NIGHT_OPTIONS, ...options.bookingNight },
+        },
+        BookingPhotoNights,
+        BookingNight,
         {
           // The alerts of the platform (stage 6, part 2): what is watched here, by the configuration.
           provide: SYSTEM_WATCH_OPTIONS,
@@ -304,6 +344,7 @@ export class WorkerModule {
             DestinationCalendar,
             DealSweep,
             KgsRateUpdater,
+            BookingNight,
           ],
           useFactory: (
             cleanup: CleanupService,
@@ -325,6 +366,7 @@ export class WorkerModule {
             destinations: DestinationCalendar,
             sweep: DealSweep,
             kgsRates: KgsRateUpdater,
+            bookingNight: BookingNight,
           ): JobHandler[] => [
             ...appJobHandlers(
               cleanup,
@@ -349,6 +391,7 @@ export class WorkerModule {
               sweep,
               options.dealSweep ?? config.NODE_ENV !== 'test',
               kgsRates,
+              bookingNight,
             ),
             ...(options.extraJobHandlers ?? []),
           ],
