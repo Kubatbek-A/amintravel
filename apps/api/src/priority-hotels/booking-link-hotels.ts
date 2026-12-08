@@ -135,10 +135,14 @@ export class BookingLinkHotels {
       jobs.set(hotelJobKey(job), job);
     }
     for (const [key, job] of jobs) {
-      await this.queue.enqueue(hotelLinkQueue, job, {
-        singletonKey: key,
-        priority: BOOKING_LINKS_PRIORITY,
-      });
+      await this.queue.enqueue(
+        hotelLinkQueue,
+        { ...job, list: true },
+        {
+          singletonKey: key,
+          priority: BOOKING_LINKS_PRIORITY,
+        },
+      );
     }
     this.logger.info({ ...counts, queued: jobs.size }, 'booking link searches of the list queued');
     return { ...counts, queued: jobs.size };

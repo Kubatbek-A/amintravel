@@ -226,7 +226,7 @@ describe('the search of the pages at Booking.com of the hotels of the list', () 
       `${crystal}:11`,
       `${kompas}:7`,
     ]);
-    expect(sent[0]!.data).toEqual({ supplierId: kompas, externalId: '1' });
+    expect(sent[0]!.data).toEqual({ supplierId: kompas, externalId: '1', list: true });
     // After the searches of the hotels shown to the customers and opened by the managers.
     expect(sent[0]!.options).toEqual({
       singletonKey: `${kompas}:1`,
