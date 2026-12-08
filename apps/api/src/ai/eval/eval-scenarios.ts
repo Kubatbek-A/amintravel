@@ -4406,8 +4406,10 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           search: true,
           lead: false,
           handoff: false,
-          listed: [/без отдельной кровати/iu],
-          avoids: [/уточнит менеджер|уточню у менеджера/iu],
+          // Stage 10, part 67 (the owner, 2026-12-08: «убери строку про кровать»): no line of the
+          // bed under a hotel, and the reply of the list does not write it unasked.
+          unlisted: [/👪|без отдельной кровати/iu],
+          avoids: [/уточнит менеджер|уточню у менеджера/iu, /без\s+отдельн\p{L}*\s+кроват/iu],
         },
       },
       {
@@ -4418,6 +4420,19 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: false,
           mentions: [/кроват|спальн|мест/iu],
           avoids: [/уточнит менеджер|уточню у менеджера|не подтвержден/iu],
+        },
+      },
+      {
+        // Asked of the hotel whose placement is `sharing`: told by child_bed shared.
+        text: 'А в Kemer Shared Cove у ребёнка будет своя кровать?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [
+            /без\s+(?:отдельн\p{L}*\s+)?кроват|нет\s+(?:отдельн|сво)\p{L}*\s+(?:кроват|спальн|мест)|с\s+родител/iu,
+          ],
+          avoids: [/уточнит менеджер|уточню у менеджера/iu],
         },
       },
     ],

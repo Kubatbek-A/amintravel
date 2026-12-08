@@ -540,6 +540,19 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
     expect(AI_RULES).not.toMatch(/часть \d+/u);
   });
 
+  it('tells a child without a bed when asked, advising on request and with a lead — not unasked with a list (stage 10, part 67)', () => {
+    // The owner, 2026-12-08: «убери строку про кровать» — the model does not write it back.
+    expect(AI_RULES).not.toContain('так и скажи в ответе со списком');
+    expect(AI_RULES).toContain(
+      'shared — ребёнок без отдельной кровати (в списке клиента этого нет, в ответе со списком сам не пиши; скажи, когда клиент спрашивает о номере, кровати ребёнку или размещении, когда по его просьбе советуешь или сравниваешь этот вариант и в ответе на заявку на него)',
+    );
+    expect(AI_RULES).toContain(
+      'своих сроков не придумывай. У варианта заявки child_bed shared — скажи одной фразой, что ребёнок в нём без отдельной кровати. Дальше диалог ведёт менеджер.',
+    );
+    // The question of the bed by the data of the choice stays.
+    expect(AI_RULES).toContain('Если у варианта списка есть room_choice.cheaper_without_child_bed');
+  });
+
   it('asks the family of the bed and the party of the rooms after the list, advises with a reason from the data and keeps to the hotels shown (stage 10, part 5)', () => {
     // The agency's correction 4: one question, in the reply of the list, when the line offers it.
     expect(AI_RULES).toContain('нужна ли ребёнку отдельная кровать или подойдёт вариант без неё');

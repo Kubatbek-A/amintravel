@@ -1104,6 +1104,11 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     expect(description).toContain('когда спросить о кровати ребёнку — в правилах');
     expect(description).not.toContain('есть cheaper — коротко назови');
     expect(description).toContain('отдельную кровать ребёнку и семейный номер не обещай');
+    // Stage 10, part 67: a minus (no bed of the child's own) is told by the rules, not unasked.
+    expect(description).toContain(
+      'minuses — чем не подходит (не скрывай, когда говоришь о нём; когда говорить — в правилах)',
+    );
+    expect(description).not.toContain('скажи об этом честно');
     expect(description).toContain('что писать — в message');
     const hotelTours = toolsFinding(resultsOf([])).definitions.find(
       (definition) => definition.name === 'find_hotel_tours',
