@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   bishkekDate,
+  departurePartyOf,
   formDayText,
   formErrorsOf,
   initialSearchForm,
@@ -47,6 +48,25 @@ describe('the dates of the date fields (stage 10, part 74)', () => {
     expect(parseFormDay('18.13.2026')).toBeNull();
     expect(parseFormDay('')).toBeNull();
     expect(parseFormDay('завтра')).toBeNull();
+  });
+});
+
+describe('the party of the calendar of the dates (stage 10, part 75)', () => {
+  it('is the adults and how many children of the form; two adults while the field holds no count the search takes', () => {
+    expect(departurePartyOf({ adults: '3', childrenAges: ['5', ''] })).toEqual({
+      adults: 3,
+      children: 2,
+    });
+    expect(departurePartyOf({ adults: '2', childrenAges: [] })).toEqual({ adults: 2, children: 0 });
+    expect(departurePartyOf({ adults: '', childrenAges: ['7'] })).toEqual({
+      adults: 2,
+      children: 1,
+    });
+    expect(departurePartyOf({ adults: '0', childrenAges: [] })).toEqual({ adults: 2, children: 0 });
+    expect(departurePartyOf({ adults: '12', childrenAges: [] })).toEqual({
+      adults: 2,
+      children: 0,
+    });
   });
 });
 

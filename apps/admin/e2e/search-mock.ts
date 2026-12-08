@@ -814,21 +814,25 @@ export async function installSearchMock(page: Page): Promise<void> {
 }
 
 /**
- * The days with departures of the calendar (stage 10, part 74): from today on, three days of each
- * week for ten weeks — the date «по» of a fresh form (a week on) among them.
+ * The days with departures of the calendar (stage 10, part 74): from today on, four days of each
+ * week for ten weeks — the date «по» of a fresh form (a week on) among them; each of the four kinds
+ * of seats every week (part 75): seats, not told, few, none.
  */
 function departureDates() {
   const now = new Date();
-  const dates: string[] = [];
+  const kinds: Record<number, string> = { 0: 'seats', 2: 'unknown', 3: 'few', 4: 'none' };
+  const days: { date: string; seats: string }[] = [];
   for (let offset = 1; offset <= 70; offset += 1) {
-    if (![0, 3, 4].includes(offset % 7)) continue;
+    const seats = kinds[offset % 7];
+    if (seats === undefined) continue;
     const date = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset),
     );
-    dates.push(date.toISOString().slice(0, 10));
+    days.push({ date: date.toISOString().slice(0, 10), seats });
   }
   return {
-    dates,
+    dates: days.map((day) => day.date),
+    days,
     suppliers: [
       { supplier: 'kompas', name: 'Kompas', ok: true },
       { supplier: 'crystalbay', name: 'Crystal Bay', ok: true },

@@ -4581,12 +4581,14 @@ export class AiTools {
     extra: Record<string, unknown> = {},
   ): Promise<ToolOutcome> {
     if (!(await this.settings.get('hotels.sendPhotos'))) {
+      // The example of a category is told as one in the links too (the final review of part 71).
+      const about = Object.fromEntries(Object.entries(extra).filter(([key]) => key !== 'message'));
       return {
         output: {
           status: 'links',
           photos: [...urls],
-          message:
-            'Отправка фото выключена: можно дать клиенту одну-две ссылки из photos простым адресом.',
+          ...about,
+          message: `Отправка фото выключена: можно дать клиенту одну-две ссылки из photos простым адресом.${about['example'] === true ? ' Это пример номера такой вместимости в этом отеле (room), не обязательно номер этого тура: так и скажи.' : ''}`,
         },
       };
     }

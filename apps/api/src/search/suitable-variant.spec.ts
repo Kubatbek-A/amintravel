@@ -84,6 +84,21 @@ describe('the bed of a child in a placement of the live answers (stage 9, part 6
     ['2+1(2-5,99) 1 EXB', [5], 'yes'],
     ['3+1(6-11,99) 1 EXB', [3, 9], 'yes'],
     ['2+3(2-5,99)(6-11,99)(6-11,99) 1 EXB', [2, 6, 11], 'unknown'],
+    // Stage 10, part 75 (the owner, 2026-12-08: «3. найди в интернете что означает»; EXB — an
+    // extra bed): the extra beds of the room in words, and counted against as many children as
+    // `N+M` names — `2+2(4-11,99)one exb` (Wyndham Grand Phu Quoc, the message of a manager): one
+    // extra bed for two children, their ages written once; how the second sleeps it does not tell.
+    ['2+2(4-11,99)one exb', [5, 8], 'unknown'],
+    ['2+2(4-11,99)ONE EXB', [5, 8], 'unknown'],
+    ['2+2(4-11,99)two exb', [5, 8], 'yes'],
+    ['2+1(4-11,99)one exb', [5], 'yes'],
+    ['2+1(2-11,99) one extra bed', [5], 'yes'],
+    ['2+2(2-11,99) 2 EXB', [5, 8], 'yes'],
+    ['2+2(2-11,99) 1 EXB', [5, 8], 'unknown'],
+    ['2+2(2-11,99) No EXB', [5, 8], 'no'],
+    ['2+2(2-11,99) No EXB', [1, 5], 'no'],
+    // Kompas marks each place: one place written for two children still does not tell.
+    ['2+2(0-11,99)', [3, 9], 'unknown'],
     // No mark: the placement does not tell.
     ['2+1(2-5,99)', [5], 'unknown'],
     ['2+2(2-5,99)(6-11,99)', [3, 9], 'unknown'],
@@ -113,6 +128,10 @@ describe('the bed of a child in a placement of the live answers (stage 9, part 6
     ['2+2(2-5,99)(6-11,99) No EXB', [5, 8], 2],
     ['2+2(0-1,99)NO E-BED(2-11,99)NO E-BED', [1, 5], 1],
     ['2+2(2-5,99)(6-11,99)exb', [5, 8], 0],
+    // Stage 10, part 75: both children on places of children, the room without an extra bed.
+    ['2+2(2-11,99) No EXB', [5, 8], 2],
+    ['2+2(2-11,99) No EXB', [1, 5], 1],
+    ['2+2(4-11,99)one exb', [5, 8], 0],
   ] as const)('%s with children %j — %i without a bed of their own', (placement, ages, count) => {
     expect(childrenWithoutBed(placement, ages)).toBe(count);
   });

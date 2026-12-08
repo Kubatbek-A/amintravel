@@ -119,8 +119,10 @@ function searchRoutes(): Route[] {
   /** The results at the top of the window: the form above them is shot of its own. */
   const results = '[data-shot="results"], [role="toolbar"]';
   return [
-    { name: 'search-form', path: '/search', steps: filled },
-    // The calendar of the dates with the days of departure in green (stage 10, part 74).
+    // With the legend of the colours of the days under the dates (stage 10, part 75).
+    { name: 'search-form', path: '/search', steps: [...filled, { wait: 800 }] },
+    // The calendar of the dates with the days of departure coloured by the seats (stage 10, parts
+    // 74 and 75).
     {
       name: 'search-calendar',
       path: '/search',

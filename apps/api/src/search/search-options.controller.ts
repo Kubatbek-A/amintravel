@@ -50,15 +50,19 @@ export class SearchOptionsController {
   }
 
   /**
-   * `?departure=…&country=…`: the days with departures of the direction for the calendar of the
-   * form (stage 10, part 74), of every supplier that sells it — up to some 15 s the first time,
-   * then kept `search.departureDatesMinutes`.
+   * `?departure=…&country=…&adults=…&children=…`: the days with departures of the direction for
+   * the calendar of the form (stage 10, part 74) with the seats of each for the party (part 75),
+   * of every supplier that sells it — up to some 15 s the first time, then kept
+   * `search.departureDatesMinutes`.
    */
   @Get('departure-dates')
   departureDates(
     @Query(new ZodValidationPipe(PanelDepartureDatesQuerySchema)) query: PanelDepartureDatesQuery,
   ): Promise<PanelDepartureDatesResponse> {
-    return this.dates.of(query.departure, query.country);
+    return this.dates.of(query.departure, query.country, {
+      adults: query.adults,
+      children: query.children,
+    });
   }
 
   /**
