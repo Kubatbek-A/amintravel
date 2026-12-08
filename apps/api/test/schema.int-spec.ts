@@ -169,6 +169,9 @@ describe('schema constraints', () => {
       'attachments_message_id_position_key',
       'attachments_pkey',
       'attachments_stored_created_at_idx',
+      // Stage 10, part 70.
+      'booking_photo_nights_pkey',
+      'booking_photo_nights_started_at_idx',
       'channel_events_channel_account_source_id_key',
       'channel_events_message_chat_idx',
       'channel_events_pkey',
