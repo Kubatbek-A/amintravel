@@ -11,6 +11,7 @@ import { loadConfig } from '../src/config/config.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
 import { runMigrations } from '../src/db/migrate.js';
 import {
+  aiRuns,
   hotelLinks,
   priorityHotelPhotos,
   priorityHotelReads,
@@ -18,6 +19,9 @@ import {
   priorityHotels,
   suppliers,
 } from '../src/db/schema.js';
+import { AiRunLog } from '../src/ai/ai-run-log.js';
+import { ModelError, NoKeyModelClient } from '../src/ai/model-client.js';
+import { modelText, ScriptedModelClient } from '../src/ai/scripted-model-client.js';
 import { LocalFileStorage } from '../src/files/local-file-storage.js';
 import {
   type BookingHotelPage,
@@ -31,9 +35,10 @@ import {
 } from '../src/hotels/booking-photo-kinds.js';
 import { BookingPhotoHotels } from '../src/priority-hotels/booking-photo-hotels.js';
 import { BookingPhotosIngest } from '../src/priority-hotels/booking-photos-ingest.js';
-import type {
-  HotelPhotoLabel,
-  HotelPhotoLabeler,
+import {
+  type HotelPhotoLabel,
+  type HotelPhotoLabeler,
+  OpenAiHotelPhotoLabeler,
 } from '../src/priority-hotels/hotel-photo-labeler.js';
 import { PriorityHotels } from '../src/priority-hotels/priority-hotels.js';
 import type { SettingsService } from '../src/settings/settings.service.js';
@@ -531,5 +536,37 @@ describe('the photos of the hotels from Booking.com', () => {
       expect((await photosOf(kept)).length).toBeGreaterThan(0);
       expect(await hotels.stale(now)).toEqual([]);
     });
+  });
+
+  it('asks the model of the descriptions of a photo: a pass of its own in the daily limit of the AI; none without a key or past the limit', async () => {
+    const model = new ScriptedModelClient([
+      modelText('{"kind":"beach","caption":"Песчаный пляж у отеля"}'),
+      new ModelError('quota_exceeded'),
+    ]);
+    const look = new OpenAiHotelPhotoLabeler(db, model, new AiRunLog(db), settings, logger);
+    expect(await look.label(jpeg())).toEqual({ kind: 'beach', caption: 'Песчаный пляж у отеля' });
+    expect(await look.label(jpeg())).toBe('unavailable');
+    const runs = await db
+      .select({ source: aiRuns.source, status: aiRuns.status, cost: aiRuns.costUsd })
+      .from(aiRuns)
+      .where(eq(aiRuns.source, 'hotel_photo'))
+      .orderBy(aiRuns.id);
+    expect(runs).toEqual([
+      { source: 'hotel_photo', status: 'replied', cost: expect.any(Number) as number },
+      { source: 'hotel_photo', status: 'failed', cost: 0 },
+    ]);
+    expect(runs[0]!.cost).toBeGreaterThan(0);
+    values = { 'ai.dailyBudgetUsd': 0 };
+    expect(await look.label(jpeg())).toBe('unavailable');
+    const keyless = new OpenAiHotelPhotoLabeler(
+      db,
+      new NoKeyModelClient(),
+      new AiRunLog(db),
+      settings,
+      logger,
+    );
+    values = {};
+    expect(await keyless.label(jpeg())).toBe('unavailable');
+    expect(model.remaining).toBe(0);
   });
 });
