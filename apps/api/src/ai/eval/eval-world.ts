@@ -35,6 +35,7 @@ import {
 import { searchWords } from '../../knowledge/knowledge-text.js';
 import type { Channel, Message } from '../../db/schema.js';
 import type { FinalPrice, OfferFinalPrice } from '../../search/final-price.js';
+import type { KeptPhotos, KeptRoom } from '../../priority-hotels/hotel-photo-pick.js';
 import type { HotelDetails, HotelInfo } from '../../search/hotel-details.js';
 import type { HotelCandidate, HotelFinder } from '../../search/hotel-finder.js';
 import type { HotelVariantsOptions, HotelVariantsResult } from '../../search/hotel-variants.js';
@@ -2480,6 +2481,57 @@ ${'Описание территории и услуг отеля. '.repeat(50)}
     },
   ],
   notes: null,
+};
+
+/**
+ * The photos of Booking.com kept of the hotels of a test dialogue (stage 10, part 71;
+ * PriorityHotels's `keptPhotos`), one set for all its hotels: the hotel, the beach, a pool and a
+ * restaurant (nothing for children), and five types of rooms named in Russian as the pages are -
+ * the standard, the superior and the deluxe of the tours match, the garden view does not.
+ */
+const evalPhoto = (name: string) => ({
+  url: `https://amin.example/api/hotel-photos/eval-${name}`,
+  caption: null,
+});
+const evalRoom = (
+  key: string,
+  name: string,
+  facts: Pick<KeptRoom, 'adults' | 'children' | 'guests'> & Partial<KeptRoom>,
+): KeptRoom => ({
+  name,
+  typeName: null,
+  description: null,
+  beds: [],
+  extraBeds: 0,
+  photos: [1, 2, 3].map((n) => evalPhoto(`${key}-${n}`)),
+  ...facts,
+});
+export const EVAL_KEPT_PHOTOS: KeptPhotos = {
+  general: [
+    { ...evalPhoto('hotel-1'), kind: 'hotel' },
+    { ...evalPhoto('hotel-2'), kind: 'hotel' },
+    { ...evalPhoto('beach-1'), kind: 'beach' },
+    { ...evalPhoto('pool-1'), kind: 'pool' },
+    { ...evalPhoto('food-1'), kind: 'food' },
+  ],
+  rooms: [
+    evalRoom('standard', 'Стандартный номер', { adults: 2, children: 1, guests: 3 }),
+    evalRoom('superior', 'Улучшенный номер', { adults: 2, children: 1, guests: 3 }),
+    evalRoom('deluxe', 'Номер Делюкс', { adults: 2, children: 0, guests: 2 }),
+    evalRoom('family', 'Семейный номер', {
+      typeName: 'Семейный',
+      adults: 4,
+      children: 2,
+      guests: 4,
+      beds: [
+        [
+          { kind: 'LARGE_DOUBLE_BED', count: 1 },
+          { kind: 'SOFA_BED', count: 1 },
+        ],
+      ],
+    }),
+    evalRoom('suite', 'Люкс', { adults: 3, children: 1, guests: 4 }),
+  ],
 };
 
 /** The descriptions of the hotels of the test dialogues (HotelDetails's `forOffer`): one for all. */

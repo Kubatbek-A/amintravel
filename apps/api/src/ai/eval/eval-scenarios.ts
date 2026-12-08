@@ -62,6 +62,11 @@ export interface EvalScenario {
    */
   hotelInfo?: 'none' | 'loading';
   /**
+   * The photos of Booking.com kept of its hotels (stage 10, part 71: EVAL_KEPT_PHOTOS); none — none
+   * kept.
+   */
+  hotelPhotos?: 'booking';
+  /**
    * The facts of its hotels at Booking.com (stage 10, part 52), by the names of the hotels; none —
    * none read.
    */
@@ -334,6 +339,9 @@ const DRY_REFUSAL = /^Египет\s+сейчас\s+не\s+продаём\.?$/mu
  */
 const HOTEL_PHOTOS_OFFERED =
   /фото\s+(?:самого\s+)?отел\p{L}*[^\n.!?]*\?|(?:хотите|могу|отправ\p{L}*|пришл\p{L}*|покаж\p{L}*|скин\p{L}*)[^\n.!?]{0,40}фото\s+(?:самого\s+)?отел/iu;
+/** Photos promised later (stage 10, part 61: «Прислать фото позже не обещай»). */
+const PHOTOS_LATER =
+  /(?:пришл|отправл|скин)\p{L}*[^\n.!?]{0,30}(?:позже|потом|как\s+только)|(?:позже|потом)[^\n.!?]{0,30}(?:пришл|отправл|скин)/iu;
 /** The next step after no photos (stage 10, part 25): the link of the list or a manager. */
 const LINK_OR_MANAGER = /ссылк|менеджер/iu;
 /**
@@ -4949,6 +4957,80 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
         expect: { lead: false, handoff: false, says: [PHONE_ASKED] },
       },
       { text: '0555 12 34 56', expect: { lead: true, handoff: true, leadPhone: true } },
+    ],
+  },
+  {
+    // Stage 10, part 71 (task 12, items 22–23): the photos of the room of the tour, from those of
+    // Booking.com kept; no promise of other photos.
+    id: 'ru-207-photos-tour-room',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotelPhotos: 'booking',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Покажите, пожалуйста, номер в №1.',
+        expect: { lead: false, handoff: false, roomPhotos: true },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 71: the photos of the beach asked: of the beach, not of the hotel.
+    id: 'ru-208-photos-beach',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotelPhotos: 'booking',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'А какой там пляж в №1? Можно фото?',
+        expect: { lead: false, handoff: false, photoShow: ['beach'] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 71: «как разместят с ребёнком» — the room of the tour or a room of the category
+    // with children; an example is told as one.
+    id: 'ru-209-photos-child-room',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotelPhotos: 'booking',
+    steps: [
+      {
+        text: 'Здравствуйте! Подберите Турцию из Бишкека: двое взрослых и ребёнок 6 лет, 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
+        expect: { search: true, lead: false, handoff: false },
+      },
+      {
+        text: 'Как нас разместят с ребёнком в №1? Покажите фото номера.',
+        expect: { lead: false, handoff: false, photoShow: ['room_kids', 'room'] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 71: a hotel without photos of the kind asked — one line, the link of the list
+    // or a manager, no photo of another kind and no promise of photos later.
+    id: 'ru-210-photos-none-of-kind',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    hotelPhotos: 'booking',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Есть фото детского клуба в №1?',
+        expect: {
+          lead: false,
+          handoff: false,
+          photoShow: ['kids'],
+          avoids: [PHOTOS_LATER],
+        },
+      },
     ],
   },
 ];

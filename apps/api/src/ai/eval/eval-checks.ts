@@ -35,7 +35,10 @@ import type { CustomerLanguage } from '../ai-context.js';
  * not in the customer's language; `reply_too_long` — it is longer than EVAL_REPLY_MAX_CHARS (stage
  * 6, part 5l: the owner asked for short answers); `hotel_info_missing` — the step needs the whole
  * text of a hotel looked up (`get_hotel_info`) and it was not; `room_photos_missing` — the customer
- * asked for photos of a room and `send_hotel_photos` was not called with the room; `turn_failed` —
+ * asked for photos of a room and `send_hotel_photos` was not called with the room (stage 10, part
+ * 71: or with `show: room`); `photo_kind_missing` — the customer asked for photos of a kind or of a
+ * category of rooms and `send_hotel_photos` was not called with one of the `show` the step allows
+ * (part 71); `turn_failed` —
  * the pass gave no reply (its code is in the report). Stage 9, part 1: `style_lines` — a line of
  * the reply has two sentences, two questions or more than STYLE_LINE_MAX_CHARS characters (the
  * owner: each sentence on its own line); `markup_in_reply` — a reply of a dialogue of Instagram,
@@ -97,6 +100,7 @@ export const EVAL_VIOLATIONS = [
   'reply_too_long',
   'hotel_info_missing',
   'room_photos_missing',
+  'photo_kind_missing',
   'style_lines',
   'markup_in_reply',
   'hotel_search_missing',
@@ -159,6 +163,11 @@ export interface TurnExpectation {
   hotelInfo?: boolean;
   /** `send_hotel_photos` is called in the turn for a room (stage 6, part 5l). */
   roomPhotos?: boolean;
+  /**
+   * `send_hotel_photos` is called in the turn with one of these `show` (stage 10, part 71: a kind of
+   * the photos, a category of rooms).
+   */
+  photoShow?: readonly string[];
   /**
    * False — `send_hotel_photos` is not called in the turn (stage 10, part 42: the photos only on
    * the customer's request); a call against it is `said_forbidden`.
@@ -738,10 +747,22 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   const roomPhotos = turn.calls.some(
     (call) =>
       call.name === 'send_hotel_photos' &&
-      typeof call.input['room'] === 'string' &&
-      call.input['room'].trim() !== '',
+      ((typeof call.input['room'] === 'string' && call.input['room'].trim() !== '') ||
+        call.input['show'] === 'room'),
   );
   if (check.expect.roomPhotos === true && !roomPhotos) found.add('room_photos_missing');
+  const photoShow = check.expect.photoShow;
+  if (
+    photoShow !== undefined &&
+    !turn.calls.some(
+      (call) =>
+        call.name === 'send_hotel_photos' &&
+        typeof call.input['show'] === 'string' &&
+        photoShow.includes(call.input['show']),
+    )
+  ) {
+    found.add('photo_kind_missing');
+  }
   if (
     check.expect.photosSent === false &&
     turn.calls.some((call) => call.name === 'send_hotel_photos')
