@@ -383,7 +383,9 @@ describe('search_tours of rooms with the flight asked, and without a meal (stage
     });
     expect((offers[0]!['rooms'] as Record<string, unknown>[])[1]).not.toHaveProperty('child_bed');
     expect(offers[0]).not.toHaveProperty('child_bed');
-    expect(result.list?.text).toContain('Family Suite, AI, у ребёнка своё спальное место - ');
+    // Stage 10, part 66: no word of a bed in a list of hotels — the model has child_bed.
+    expect(result.list?.text).toContain('Family Suite, AI - ');
+    expect(result.list?.text).not.toContain('спальное место');
   });
 
   it('tells nothing but the offers without a meal of the rooms, no list', async () => {

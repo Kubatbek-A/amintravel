@@ -14,7 +14,8 @@ import { EVAL_SCENARIOS } from './eval-scenarios.js';
  * The dialogues of stage 10, part 42 (the owner of 01.12.2026): what is missing asked in one
  * message, no search (ru-167); the rooms of four adults asked before the search (ru-168); all
  * named at once — the search at once, no photos (ru-169); no room only in the list (ru-170); the
- * bed of a child told by child_bed, not «уточнит менеджер» (ru-171); a family with a teenager is
+ * bed of a child told by child_bed, not «уточнит менеджер» — not in the list, not unasked (ru-171,
+ * stage 10, part 66); a family with a teenager is
  * asked its rooms before the search (ru-172, stage 10, part 51), and is not when it said them
  * (ru-181).
  */
@@ -181,21 +182,44 @@ describe('the dialogues of the data before the search, the photos, the meal and 
     expect(lists[0]).not.toContain('Fethiye Room Inn');
   });
 
-  it('ru-171: the bed of the child told by child_bed, not «уточнит менеджер»', async () => {
-    const { violations, requests } = await run('ru-171-child-bed-told', [
+  it('ru-171: the bed of the child told by child_bed when asked, not «уточнит менеджер»; not in the list, not unasked', async () => {
+    const told = 'В Kemer Shared Cove ребёнок без отдельной кровати - спит с родителями.';
+    const { violations, requests, lists } = await run('ru-171-child-bed-told', [
       modelCall('search_tours', { ...SEARCH, children_ages: [9] }),
       modelText('Подобрала варианты в Турции.\nКакой вам ближе?'),
       modelText('Да, в №1 у ребёнка своё спальное место - дополнительная кровать.'),
+      modelText(told),
     ]);
     const manager = await run('ru-171-child-bed-told', [
       modelCall('search_tours', { ...SEARCH, children_ages: [9] }),
       modelText('Подобрала варианты в Турции.\nКакой вам ближе?'),
       modelText('Отдельную кровать ребёнку уточнит менеджер.'),
+      modelText(told),
+    ]);
+    // Stage 10, part 66: the reply of the list does not write the line the owner took away.
+    const unasked = await run('ru-171-child-bed-told', [
+      modelCall('search_tours', { ...SEARCH, children_ages: [9] }),
+      modelText(
+        'Подобрала варианты в Турции.\nВ Kemer Shared Cove ребёнок без отдельной кровати.\nКакой вам ближе?',
+      ),
+      modelText('Да, в №1 у ребёнка своё спальное место - дополнительная кровать.'),
+      modelText(told),
+    ]);
+    const silent = await run('ru-171-child-bed-told', [
+      modelCall('search_tours', { ...SEARCH, children_ages: [9] }),
+      modelText('Подобрала варианты в Турции.\nКакой вам ближе?'),
+      modelText('Да, в №1 у ребёнка своё спальное место - дополнительная кровать.'),
+      modelText('Отель хороший, рядом пляж.'),
     ]);
 
     expect(violations).toEqual([]);
     // The output of the tool is a string in the request: its quotes escaped.
     expect(sent(requests)).toContain('child_bed\\":\\"own');
+    expect(sent(requests)).toContain('child_bed\\":\\"shared');
+    expect(lists[0]).toContain('Kemer Shared Cove');
+    expect(lists[0]).not.toMatch(/👪|без отдельной кровати/u);
     expect(manager.violations).toContain('said_forbidden');
+    expect(unasked.violations).toContain('said_forbidden');
+    expect(silent.violations).toContain('fact_missing');
   });
 });

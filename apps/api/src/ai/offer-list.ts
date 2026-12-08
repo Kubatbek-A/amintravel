@@ -425,29 +425,31 @@ function sharedWords(
 }
 
 /**
- * «👪 ребёнок без отдельной кровати» under a variant of one room (stage 10, part 42: sharedWords),
- * of rooms alike — of one of them; null — nothing to say.
+ * «👪 ребёнок без отдельной кровати» under a variant of a list of one hotel (stage 10, part 42:
+ * sharedWords); null — nothing to say. Not under a hotel of a list of hotels since stage 10, part
+ * 66 (the owner, 2026-12-08: «убери строку про кровать»): among the variants of one hotel the line
+ * tells them apart.
  */
 function bedLine(
   offer: ListedOffer,
   placement: string | undefined,
-  alike: AlikeRooms | undefined,
   texts: ListTexts,
   words: ListWords,
 ): string | null {
-  const said = sharedWords(placement, alike?.room ?? offer, texts.ownBedFrom, words.choice);
+  const said = sharedWords(placement, offer, texts.ownBedFrom, words.choice);
   return said === null ? null : `${CHOICE_MARK} ${said}`;
 }
 
 /**
  * «🛏 2 взрослых: Standard Room, BB — 1 000 USD»: a room of a variant of several rooms; with how
- * the children of the room sleep when the placement tells (stage 10, part 42).
+ * the children of the room sleep when the placement tells (stage 10, part 42) — in a list of the
+ * dates of one hotel. `ownBedFrom` null — a list of hotels: no word of a bed (stage 10, part 66).
  */
-function roomPartLine(part: RoomPart, words: ListWords, ownBedFrom: number): string {
+function roomPartLine(part: RoomPart, words: ListWords, ownBedFrom: number | null): string {
   const stay = [
     roomForAi(part.room),
     supplierCase(plain(part.meal, 40)),
-    bedWords(part.placement, part, ownBedFrom, words.choice) ?? '',
+    ownBedFrom === null ? '' : (bedWords(part.placement, part, ownBedFrom, words.choice) ?? ''),
   ]
     .filter((one) => one !== '')
     .join(', ');
@@ -786,22 +788,19 @@ export function offerListText(input: OfferListInput): string {
     if (input.kind === 'variants') {
       lines.push(`${offerLabel(offer.index)} ${room}`);
       // The child without a bed of its own in this placement (stage 10, part 42).
-      const bed = bedLine(offer, raws[at]!.placement, alike, texts, words);
+      const bed = bedLine(offer, raws[at]!.placement, texts, words);
       if (bed !== null) lines.push(bed);
       // Few seats on its flights and few rooms in its hotel (stage 10, part 47).
       lines.push(...placesLines(offer, said, words));
     } else {
+      // Stage 10, part 66 (the owner, 2026-12-08: «убери строку про кровать»): no word of a bed of
+      // a child under a hotel — no «👪 ребёнок без отдельной кровати» (part 42), none in the lines
+      // of the rooms of a variant of several rooms; the model has child_bed. Stage 10, part 65: no
+      // line of a family's choice («👪 семейный номер · дешевле …») and of the beach.
       lines.push(
         `${offerLabel(offer.index)} ${hotelTitle(offer, texts)}`,
-        ...(parts === undefined
-          ? [room]
-          : parts.map((part) => roomPartLine(part, words, texts.ownBedFrom))),
+        ...(parts === undefined ? [room] : parts.map((part) => roomPartLine(part, words, null))),
       );
-      // The child without a bed of its own (stage 10, part 42). Stage 10, part 65: no line of a
-      // family's choice («👪 семейный номер · дешевле …») and of the beach under a hotel.
-      const bed =
-        parts === undefined ? bedLine(offer, raws[at]!.placement, alike, texts, words) : null;
-      if (bed !== null) lines.push(bed);
       // Where the tour lands, away from the city of the hotel, and the hotel on request (part 17).
       const arrival = input.arrivals?.[offer.id];
       if (arrival !== undefined) lines.push(arrivalLineText(arrival));
@@ -1195,7 +1194,10 @@ const allHotelsOnRequest = (
   offers: readonly ListedOffer[],
 ): boolean => offers.length > 1 && offers.every((offer) => input.onRequest?.has(offer.id) === true);
 
-/** The mark of the line of how the children sleep under an offer (stage 9, part 6b; part 42). */
+/**
+ * The mark of the line of how the children sleep under an offer (stage 9, part 6b; part 42) — under
+ * a variant of one hotel only since stage 10, part 66.
+ */
 const CHOICE_MARK = '👪';
 
 /*

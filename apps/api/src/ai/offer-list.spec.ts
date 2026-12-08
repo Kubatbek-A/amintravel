@@ -614,7 +614,7 @@ describe('the block of a hotel without the lines the manager struck (stage 10, p
     charges: { harman: BUFFET },
   };
 
-  it('writes the list of WhatsApp of the case without the four lines; the warning of a child without a bed stays', () => {
+  it('writes the list of WhatsApp of the case without the four lines and without the line of a bed (stage 10, part 66)', () => {
     expect(offerListText(input)).toBe(
       [
         '06.01.2027-13.01.2027',
@@ -627,9 +627,8 @@ describe('the block of a hotel without the lines the manager struck (stage 10, p
         '',
         '№1 Harman Hotel Sanya 5* (Дадунхай)',
         'BB    Harbor View Family Room / 3+1(2-8,99)no exb',
-        // Stage 10, part 42: the placement leaves a child without a bed of its own — said before
-        // only when no line of the choice was written.
-        '👪 ребёнок без отдельной кровати',
+        // Stage 10, part 66 (the owner, 2026-12-08: «убери строку про кровать»): no «👪 ребёнок
+        // без отдельной кровати» under a hotel — the room, the price, the required extra, the link.
         '5 517 USD',
         'в том числе обязательная доплата Buffet dinner (once per stay) 07.01 - 90 USD',
         'https://www.booking.com/hotel/cn/san-ya-ha-man-du-jia-jiu-dian.html',
