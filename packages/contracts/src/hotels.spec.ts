@@ -39,6 +39,14 @@ describe('the contracts of the hotels', () => {
     // Stage 10, part 49: the night's own number, as many as the night took before (half of 100).
     expect(SETTINGS['hotels.bookingNightly'].default).toBe(50);
     expect(SETTINGS['hotels.sendPhotos'].default).toBe(true);
+    // Stage 10, part 69 (task 12, the owner, 2026-12-08): on, the six countries, 40 a night, 6 GB.
+    expect(SETTINGS['hotels.bookingPhotos'].default).toBe(true);
+    expect(SETTINGS['hotels.bookingPhotoCountries'].default).toEqual({
+      countries: 'Вьетнам, Таиланд, ОАЭ, Турция, Китай, Малайзия',
+    });
+    expect(SETTINGS['hotels.bookingPhotoNightly'].default).toBe(40);
+    expect(SETTINGS['hotels.bookingPhotoFolderMb'].default).toBe(6000);
+    expect(SETTINGS['hotels.bookingPhotoAlertPercent'].default).toBe(80);
     expect(HOTEL_PHOTOS_TO_SEND).toBe(3);
     expect(ATTACHMENT_STATUSES).toContain('linked');
   });

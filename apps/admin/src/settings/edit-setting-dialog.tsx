@@ -574,6 +574,8 @@ function textFieldLabel(settingKey: SettingKey, field: string, t: TFunction): st
       return t('settings.edit.defaultMeals.rules');
     case 'search.noDirectionCountries:countries':
       return t('settings.edit.noDirectionCountries.countries');
+    case 'hotels.bookingPhotoCountries:countries':
+      return t('settings.edit.bookingPhotoCountries.countries');
     case 'search.countrySuppliers:main':
       return t('settings.edit.countrySuppliers.main');
     case 'search.countrySuppliers:countries':

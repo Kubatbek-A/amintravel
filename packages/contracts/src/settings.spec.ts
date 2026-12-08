@@ -111,6 +111,14 @@ describe('the settings registry', () => {
       'hotels.bookingDailyLimit': 100,
       'hotels.bookingNightly': 50,
       'hotels.sendPhotos': true,
+      // Stage 10, part 69: the photos of Booking.com, the owner's six countries.
+      'hotels.bookingPhotos': true,
+      'hotels.bookingPhotoCountries': {
+        countries: 'Вьетнам, Таиланд, ОАЭ, Турция, Китай, Малайзия',
+      },
+      'hotels.bookingPhotoNightly': 40,
+      'hotels.bookingPhotoFolderMb': 6000,
+      'hotels.bookingPhotoAlertPercent': 80,
       'instagram.maxReplyAgeMinutes': 120,
       'business.kgsRates': {},
       // Stage 10, part 59: the som rates of Kompas by default.
@@ -257,6 +265,11 @@ describe('the settings registry', () => {
       'hotels.bookingDailyLimit': { kind: 'integer', min: 0, max: 1000, unit: 'count' },
       'hotels.bookingNightly': { kind: 'integer', min: 0, max: 1000, unit: 'count' },
       'hotels.sendPhotos': { kind: 'switch' },
+      'hotels.bookingPhotos': { kind: 'switch' },
+      'hotels.bookingPhotoCountries': { kind: 'texts', fields: ['countries'], maxLength: 300 },
+      'hotels.bookingPhotoNightly': { kind: 'integer', min: 0, max: 200, unit: 'count' },
+      'hotels.bookingPhotoFolderMb': { kind: 'integer', min: 100, max: 50000, unit: 'mebibytes' },
+      'hotels.bookingPhotoAlertPercent': { kind: 'integer', min: 10, max: 100, unit: 'percent' },
       'instagram.maxReplyAgeMinutes': { kind: 'integer', min: 5, max: 1440, unit: 'minutes' },
       'business.kgsRates': {
         kind: 'rates',
