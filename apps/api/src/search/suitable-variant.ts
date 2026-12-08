@@ -24,7 +24,7 @@ import { NO_WINDOW, ROOM_ONLY } from './offer-pick.js';
  * «найди в интернете что означает» — EXB is an extra bed, nothing more is written of it): the
  * extra beds of the room may be written in words (`one exb`), and they are counted against as many
  * children as `N+M` names when the ages are written fewer times — one extra bed for two children
- * does not tell how the second sleeps.
+ * does not tell how the second sleeps; an infant takes no extra bed (the owner, 2026-12-08).
  */
 
 /**
@@ -106,13 +106,16 @@ export function childBedOf(
   const children = [...text.matchAll(CHILD_PLACE)];
   if (children.length === 0 && SHARING.test(text)) return 'no';
   if (children.length === 0) return 'yes';
-  // The extra beds of the whole room are counted against every child on a place of a child.
+  // The extra beds of the whole room are counted against every child on a place of a child, but an
+  // infant takes none (the owner, 2026-12-08: it sleeps in a cot).
   const childPlaces = childPlacesOf(text, children.length);
   if (ROOM_WITHOUT_EXTRA_BED.test(text) || SHARING.test(text)) {
     return childPlaces > infants ? 'no' : 'unknown';
   }
   const extraBeds = ROOM_EXTRA_BEDS.exec(text) ?? CHILD_EXTRA_BEDS.exec(text);
-  if (extraBeds !== null) return extraBedsOf(extraBeds) >= childPlaces ? 'yes' : 'unknown';
+  if (extraBeds !== null) {
+    return extraBedsOf(extraBeds) >= childPlaces - infants ? 'yes' : 'unknown';
+  }
   const marks = children.map((child) => child[3] ?? '');
   const without = marks.filter((mark) => PLACE_WITHOUT_BED.test(mark)).length;
   // A place without a bed may be an infant's: only more of them than infants say no.
