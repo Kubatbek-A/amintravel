@@ -68,7 +68,7 @@ import { CopyTextButton } from './copy-button.js';
 import { HotelMarks, Stars } from './hotel-card.js';
 import { OfferLeadButton } from './offer-lead.js';
 import { AvailabilityBadge, ratingWord } from './offer-marks.js';
-import { PhotoGallery } from './photo-gallery.js';
+import { TourPhotos } from './tour-photos.js';
 import { PickCheckbox } from './picked.js';
 import { useOfferSource } from './offer-source.js';
 import { priceText, recheckText } from './search-text.js';
@@ -1298,6 +1298,9 @@ export function OfferCard({ offer, context = {} }: { offer: OfferDetails; contex
             photo.note === null
               ? t('search.card.hotelInfo.photo', { number: index + 1 })
               : t('search.card.hotelInfo.photoNote', { number: index + 1, note: photo.note }),
+          // The kind of a photo kept, of the room of the tour or not (stage 10, part 72).
+          ...(photo.kind === undefined ? {} : { kind: photo.kind }),
+          ...(photo.tourRoom === true ? { tourRoom: true } : {}),
         }))
       : (context.hotel?.photos ?? []).map((url, index) => ({
           url,
@@ -1478,7 +1481,7 @@ export function OfferCard({ offer, context = {} }: { offer: OfferDetails; contex
         />
       </Tabs.Panel>
       <Tabs.Panel value="photos" pt="md">
-        <PhotoGallery name={hotelTitle(offer.hotel)} photos={photos} />
+        <TourPhotos name={hotelTitle(offer.hotel)} photos={photos} tourRoom={info?.tourRoom} />
       </Tabs.Panel>
     </Tabs>
   );

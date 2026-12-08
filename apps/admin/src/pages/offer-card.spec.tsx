@@ -529,6 +529,57 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
     );
   });
 
+  it('shows the photos of Booking.com by kind and the room of the tour apart, with what its type holds (stage 10, part 72)', async () => {
+    const kept = (n: number) => `/api/hotel-photos/0193a7c2-5e1f-7a10-9b3c-1d2e3f4a5b6${n}`;
+    const { dialog, user } = await openFromConversation((api) => {
+      api.on('GET', `/offers/${OFFER_ID}/hotel`, {
+        status: 200,
+        body: {
+          ...HOTEL,
+          photos: [
+            { url: kept(1), note: 'Отель', kind: 'hotel' },
+            { url: kept(2), note: 'Пляж', kind: 'beach' },
+            { url: kept(3), note: 'Пляж', kind: 'beach' },
+            { url: kept(4), note: 'Двухместный номер Делюкс', kind: 'room', tourRoom: true },
+            ...HOTEL.photos,
+          ],
+          tourRoom: {
+            name: 'Двухместный номер Делюкс',
+            adults: 2,
+            children: 1,
+            guests: 3,
+            categories: ['single', 'double', 'family'],
+          },
+        } satisfies OfferHotelResponse,
+      });
+    });
+
+    await openTab(user, dialog, /^Фото \(6\)/);
+    const groups = dialog.getByRole('radiogroup', { name: 'Какие фото показать' });
+    for (const name of ['Все (6)', 'Номер тура (1)', 'Отель (1)', 'Пляж (2)', 'Туроператор (2)']) {
+      expect(within(groups).getByRole('radio', { name })).toBeInTheDocument();
+    }
+    expect(dialog.getByText('Номер тура на Booking: Двухместный номер Делюкс')).toBeInTheDocument();
+    expect(dialog.getByText('взрослых: 2 · детей: 1 · всего гостей: 3')).toBeInTheDocument();
+    expect(dialog.getByText('с детьми')).toBeInTheDocument();
+
+    await user.click(within(groups).getByRole('radio', { name: 'Пляж (2)' }));
+    expect(
+      dialog.getByRole('group', { name: 'Red Castle Hotel: фото 1 из 2' }),
+    ).toBeInTheDocument();
+    expect(dialog.getByRole('img', { name: 'Фото 2: Пляж' })).toHaveAttribute('src', kept(2));
+    await user.click(within(groups).getByRole('radio', { name: 'Номер тура (1)' }));
+    expect(dialog.getByRole('img', { name: 'Фото 4: Двухместный номер Делюкс' })).toHaveAttribute(
+      'src',
+      kept(4),
+    );
+    await user.click(within(groups).getByRole('radio', { name: 'Туроператор (2)' }));
+    expect(dialog.getByRole('img', { name: 'Фото 5: Главный корпус' })).toHaveAttribute(
+      'src',
+      'https://img.example/1.jpg',
+    );
+  });
+
   it('shows the links of the hotel for the customer and the rooms of the page, and lets a manager set the link at Booking.com (stage 6, part 5c)', async () => {
     const WITH_PAGE: OfferHotelResponse = {
       ...HOTEL,

@@ -289,7 +289,8 @@ export class SearchController {
       this.links.linksOf(offer),
       this.priority.keptPhotos(offer, { channel: false }),
     ]);
-    return withOwnPhotos(toOfferHotel(info, links), cardPhotos(own, offer.room));
+    const kept = cardPhotos(own, offer.room);
+    return withOwnPhotos(toOfferHotel(info, links), kept.photos, kept.tourRoom);
   }
 
   /**

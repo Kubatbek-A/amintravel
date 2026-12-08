@@ -143,6 +143,7 @@ describe('the description of the hotel of an offer', () => {
             bookingId: position + 1,
             name,
             fullName: name,
+            adults: 2,
             position,
             readAt: new Date(),
           })),
@@ -178,14 +179,24 @@ describe('the description of the hotel of an offer', () => {
       const response = await get(`/offers/${id}/hotel`);
 
       expect(response.statusCode).toBe(200);
-      expect(OfferHotelResponseSchema.parse(response.json()).photos).toEqual([
-        { url: path(4), note: 'Отель' },
-        { url: path(3), note: 'Пляж' },
+      const card = OfferHotelResponseSchema.parse(response.json());
+      // Part 72: each kept photo with its kind, those of the room of the tour marked; the type of
+      // room of the tour apart, with what it holds and its categories.
+      expect(card.photos).toEqual([
+        { url: path(4), note: 'Отель', kind: 'hotel' },
+        { url: path(3), note: 'Пляж', kind: 'beach' },
         // The room of the tour («STD») is the standard one; the family room is no room of it.
-        { url: path(1), note: 'Стандартный номер с 1 кроватью' },
+        { url: path(1), note: 'Стандартный номер с 1 кроватью', kind: 'room', tourRoom: true },
         { url: 'https://samo.example/photos/16531/1.jpg', note: 'Главный корпус' },
         { url: 'https://samo.example/photos/16531/3.jpg', note: null },
       ]);
+      expect(card.tourRoom).toEqual({
+        name: 'Стандартный номер с 1 кроватью',
+        adults: 2,
+        children: null,
+        guests: null,
+        categories: ['single', 'double'],
+      });
     } finally {
       await db.delete(priorityHotels).where(eq(priorityHotels.id, hotel!.id));
     }

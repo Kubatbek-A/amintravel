@@ -77,6 +77,11 @@ export const HotelPhotoSchema = z.object({
   roomId: z.uuid().nullable(),
   /** Hidden by a manager: never sent, never shown to the bot. */
   hidden: z.boolean(),
+  /**
+   * Changed by a manager (stage 10, part 72): what it shows, its caption, its place, its type of
+   * room or hidden — a read of the page again leaves it as the manager set it.
+   */
+  edited: z.boolean().default(false),
   /** The bytes of the file. */
   size: z.int().min(1),
   /** hotelPhotoPath. */
@@ -101,12 +106,15 @@ const Caption = z
 
 /**
  * Body of `PUT /api/priority-hotels/:id/photos/:photoId`: what it shows, its caption, and — when
- * given — hidden or not. A photo of a type of room stays a room's.
+ * given — hidden or not, and the type of room it is of (stage 10, part 72: an id of
+ * `GET /api/priority-hotels/:id/rooms`; null — a general photo). A photo of a type of room shows a
+ * room (`kind: 'room'`).
  */
 export const HotelPhotoChangeSchema = z.strictObject({
   kind: z.enum(HOTEL_PHOTO_KINDS),
   caption: Caption,
   hidden: z.boolean().optional(),
+  roomId: z.uuid().nullable().optional(),
 });
 export type HotelPhotoChange = z.input<typeof HotelPhotoChangeSchema>;
 
@@ -119,17 +127,51 @@ export const HotelPhotoOrderSchema = z.strictObject({
 });
 export type HotelPhotoOrder = z.infer<typeof HotelPhotoOrderSchema>;
 
+/** The beds of a type of room as Booking names them (`SINGLE_BED`, `SOFA_BED`, …) and how many. */
+export const HotelRoomBedSchema = z.object({ kind: z.string(), count: z.int().min(1) });
+export type HotelRoomBed = z.infer<typeof HotelRoomBedSchema>;
+
 /**
- * Response of `GET /api/hotel-photos/coverage` (task 12, item 5): the hotels shown to the customers
- * or opened by the managers in `days` days, and how many of them have photos — those kept here
- * (`own`: of Booking.com or the agency's, general and not hidden), else the page at Kompas
- * (`operator`); of the rest, those with a link at Booking.com (`bookingOnly`) and those with
- * nothing (`none`).
+ * A type of room of a hotel of the list as its page at Booking.com shows it (stage 10, part 72;
+ * task 12, items 11, 19, 25): its name, what it holds at most (adults, children, guests in all;
+ * null — the page does not say), its area in square metres, the ways its beds are set, the extra
+ * beds and cots, and its categories (counted from these, never from a picture).
+ */
+export const HotelRoomSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  /** Booking's general type («Двухместный с 1 кроватью»). */
+  typeName: z.string().nullable(),
+  adults: z.int().min(0).nullable(),
+  children: z.int().min(0).nullable(),
+  guests: z.int().min(0).nullable(),
+  area: z.number().positive().nullable(),
+  beds: z.array(z.array(HotelRoomBedSchema)),
+  extraBeds: z.int().min(0).nullable(),
+  cots: z.int().min(0).nullable(),
+  categories: z.array(z.enum(HOTEL_ROOM_CATEGORIES)),
+  /** When the page that said it was read. */
+  readAt: Iso,
+});
+export type HotelRoom = z.infer<typeof HotelRoomSchema>;
+
+/** Response of `GET /api/priority-hotels/:id/rooms`: the types of rooms in Booking's order. */
+export const HotelRoomListResponseSchema = z.object({ rooms: z.array(HotelRoomSchema) });
+export type HotelRoomListResponse = z.infer<typeof HotelRoomListResponseSchema>;
+
+/**
+ * Response of `GET /api/hotel-photos/coverage` (task 12, items 5 and 29): the hotels shown to the
+ * customers or opened by the managers in `days` days, and how many of them have photos — those kept
+ * here (`own`: general and not hidden; of them `ownBooking` with photos of Booking.com, `ownAgency`
+ * with the agency's own only — stage 10, part 72), else the page at Kompas (`operator`); of the
+ * rest, those with a link at Booking.com (`bookingOnly`) and those with nothing (`none`).
  */
 export const HotelPhotoCoverageSchema = z.object({
   days: z.int().min(1),
   shown: z.int().min(0),
   own: z.int().min(0),
+  ownBooking: z.int().min(0).default(0),
+  ownAgency: z.int().min(0).default(0),
   operator: z.int().min(0),
   bookingOnly: z.int().min(0),
   none: z.int().min(0),
@@ -178,11 +220,27 @@ export type HotelPhotoNight = z.infer<typeof HotelPhotoNightSchema>;
  */
 export const HotelPhotoReadingSchema = z.object({
   enabled: z.boolean(),
+  /**
+   * The job of the reading now (stage 10, part 72): `queued` — waiting for the worker, `running` —
+   * reading; null — none.
+   */
+  job: z.enum(['queued', 'running']).nullable().default(null),
   hotels: z.object({ read: z.int().min(0), waiting: z.int().min(0) }),
   folder: z.object({ usedBytes: z.int().min(0), limitBytes: z.int().min(0) }),
   nights: z.array(HotelPhotoNightSchema).max(HOTEL_PHOTO_READING_NIGHTS),
 });
 export type HotelPhotoReading = z.infer<typeof HotelPhotoReadingSchema>;
+
+/**
+ * Response of `POST /api/hotel-photos/reading/run` (administrators; stage 10, part 72): `queued` —
+ * a reading is put in the queue now; `already` — one waits or runs already (the queue takes one at
+ * a time); `off` — the reading is switched off (`hotels.bookingPhotos`). Nothing is added but with
+ * `queued`.
+ */
+export const HotelPhotoReadingRunSchema = z.object({
+  status: z.enum(['queued', 'already', 'off']),
+});
+export type HotelPhotoReadingRun = z.infer<typeof HotelPhotoReadingRunSchema>;
 
 /** `code` values of ApiError the routes answer with. The admin panel translates by code. */
 export const HotelPhotoErrorCode = {
@@ -196,4 +254,6 @@ export const HotelPhotoErrorCode = {
   badOrder: 'HOTEL_PHOTO_BAD_ORDER',
   /** 400: a photo of a type of room shows a room. */
   badKind: 'HOTEL_PHOTO_BAD_KIND',
+  /** 400: the hotel has no such type of room (stage 10, part 72). */
+  badRoom: 'HOTEL_PHOTO_BAD_ROOM',
 } as const;

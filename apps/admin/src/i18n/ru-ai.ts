@@ -208,6 +208,8 @@ export const ai = {
     hotelLinks: 'ссылки отелей',
     // A read of the facts of a hotel at Booking.com (stage 10, part 52).
     hotelFacts: 'справки отелей',
+    // A model's look at a photo of a hotel kept from Booking.com (stage 10, parts 69 and 72).
+    hotelPhotos: 'разметка фото отелей',
   },
   // The test chat (stage 6, part 5b).
   eval: {

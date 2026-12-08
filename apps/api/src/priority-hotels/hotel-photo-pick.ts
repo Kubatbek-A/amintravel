@@ -8,7 +8,7 @@
  * is asked — none: no photo of another kind goes in its place. Three photos at most. The hidden
  * photos are never here (PriorityHotels.keptPhotos leaves them out).
  */
-import type { HotelPhotoKind, HotelRoomCategory } from '@amin/contracts';
+import type { HotelPhotoKind, HotelRoomCategory, OfferTourRoom } from '@amin/contracts';
 import {
   categoryOfParty,
   type RoomFacts,
@@ -204,16 +204,44 @@ export function pickKeptPhotos(kept: KeptPhotos, show: PhotoShow, tour: PhotoTou
   };
 }
 
+/** A photo kept of a hotel in the window of a tour: its kind; of the room of the tour or not. */
+export interface CardPhoto extends KeptPhoto {
+  kind: HotelPhotoKind;
+  tourRoom?: true;
+}
+
 /**
  * The photos kept of a hotel for the window of a tour (stage 10, part 71; task 12, item 22): the
  * general ones in their order, then those of the type of room the room of the tour matches (their
- * caption — its name); the supplier's go after them (withOwnPhotos).
+ * caption — its name); the supplier's go after them (withOwnPhotos). Part 72: each with its kind,
+ * those of the room of the tour marked, and the type of room of the tour apart — what it holds and
+ * its categories; null — none matched.
  */
-export function cardPhotos(kept: KeptPhotos | null, room: string | null): KeptPhoto[] {
-  if (kept === null) return [];
+export function cardPhotos(
+  kept: KeptPhotos | null,
+  room: string | null,
+): { photos: CardPhoto[]; tourRoom: OfferTourRoom | null } {
+  if (kept === null) return { photos: [], tourRoom: null };
   const tourRoom = tourRoomOf(kept.rooms, room);
-  return [
-    ...kept.general.map(({ url, caption }) => ({ url, caption })),
-    ...(tourRoom?.photos ?? []).map(({ url }) => ({ url, caption: tourRoom!.name })),
-  ];
+  return {
+    photos: [
+      ...kept.general.map(({ url, caption, kind }) => ({ url, caption, kind })),
+      ...(tourRoom?.photos ?? []).map(({ url }) => ({
+        url,
+        caption: tourRoom!.name,
+        kind: 'room' as const,
+        tourRoom: true as const,
+      })),
+    ],
+    tourRoom:
+      tourRoom === undefined
+        ? null
+        : {
+            name: tourRoom.name,
+            adults: tourRoom.adults,
+            children: tourRoom.children,
+            guests: tourRoom.guests,
+            categories: roomCategories(tourRoom),
+          },
+  };
 }

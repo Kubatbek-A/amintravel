@@ -9,6 +9,8 @@ import {
   type HotelPhotoOrder,
   HotelPhotoOrderSchema,
   type HotelPhotoReading,
+  type HotelPhotoReadingRun,
+  type HotelRoomListResponse,
 } from '@amin/contracts';
 import {
   Body,
@@ -21,11 +23,13 @@ import {
   Inject,
   NotFoundException,
   Param,
+  Post,
   Put,
   Res,
   StreamableFile,
 } from '@nestjs/common';
 import type { FastifyReply } from 'fastify';
+import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import * as z from 'zod';
 import type { AuthContext } from '../auth/auth-context.js';
 import { CurrentAuth, Public, Roles } from '../auth/auth.decorators.js';
@@ -38,6 +42,7 @@ import {
   HotelPhotoMissingError,
   HotelPhotoNoStorageError,
   HotelPhotoOrderError,
+  HotelPhotoRoomError,
   HotelPhotosStore,
 } from './hotel-photos-store.js';
 
@@ -71,6 +76,9 @@ function toHttpError(error: unknown): unknown {
       HotelPhotoErrorCode.badKind,
     );
   }
+  if (error instanceof HotelPhotoRoomError) {
+    return refusal('No such type of room', HttpStatus.BAD_REQUEST, HotelPhotoErrorCode.badRoom);
+  }
   return error;
 }
 
@@ -94,6 +102,7 @@ export class HotelPhotosController {
     private readonly photos: HotelPhotosStore,
     @Inject(FILE_STORAGE) private readonly storage: FileStorage | null,
     private readonly reading: BookingPhotoReading,
+    @InjectPinoLogger(HotelPhotosController.name) private readonly logger: PinoLogger,
   ) {}
 
   @Get('priority-hotels/:id/photos')
@@ -101,6 +110,17 @@ export class HotelPhotosController {
     const photos = await this.photos.list(id);
     if (photos === undefined) throw toHttpError(new HotelPhotoMissingError());
     return { photos };
+  }
+
+  /**
+   * Stage 10, part 72 (task 12, item 25): the types of rooms of the hotel as its page at Booking.com
+   * shows them — what they hold, the area, the beds, the categories — for the card of the hotel.
+   */
+  @Get('priority-hotels/:id/rooms')
+  async rooms(@Param('id', idPipe) id: string): Promise<HotelRoomListResponse> {
+    const rooms = await this.photos.rooms(id);
+    if (rooms === undefined) throw toHttpError(new HotelPhotoMissingError());
+    return { rooms };
   }
 
   @Put('priority-hotels/:id/photos/order')
@@ -124,6 +144,7 @@ export class HotelPhotosController {
         kind: body.kind,
         caption: body.caption ?? null,
         ...(body.hidden === undefined ? {} : { hidden: body.hidden }),
+        ...(body.roomId === undefined ? {} : { roomId: body.roomId?.toLowerCase() ?? null }),
       }),
     );
   }
@@ -153,6 +174,20 @@ export class HotelPhotosController {
   @Roles('admin')
   readingReport(): Promise<HotelPhotoReading> {
     return this.reading.report();
+  }
+
+  /**
+   * Stage 10, part 72: «Прочитать сейчас» — a reading of the pages of Booking.com put in the queue
+   * at once; `already` while one waits or runs (the queue takes one at a time), `off` with the
+   * reading switched off.
+   */
+  @Post('hotel-photos/reading/run')
+  @Roles('admin')
+  @HttpCode(HttpStatus.OK)
+  async readNow(@CurrentAuth() auth: AuthContext): Promise<HotelPhotoReadingRun> {
+    const run = await this.reading.run();
+    this.logger.info({ actorId: auth.manager.id, status: run.status }, 'booking reading asked');
+    return run;
   }
 
   /**

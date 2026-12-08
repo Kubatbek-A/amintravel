@@ -3564,6 +3564,11 @@ export const priorityHotelPhotos = pgTable(
     sourceCaption: text('source_caption'),
     /** When it was fetched. */
     fetchedAt: timestamp('fetched_at', { withTimezone: true }),
+    /**
+     * When a manager last changed it (stage 10, part 72): what it shows, its caption, its place, its
+     * type of room, hidden or not; null — as read. A read of the page again leaves it as it is.
+     */
+    editedAt: timestamp('edited_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [

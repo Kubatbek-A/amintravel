@@ -8,6 +8,7 @@ import {
   type HotelPhotoCoverage,
   type HotelPhotoKind,
   hotelPhotoPath,
+  type HotelRoom,
 } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, eq, gte, isNull, sql } from 'drizzle-orm';
@@ -26,6 +27,7 @@ import {
 } from '../db/schema.js';
 import { FILE_STORAGE, type FileStorage } from '../files/file-storage.js';
 import { NIGHT_SHOWN_DAYS } from '../hotels/hotel-links.js';
+import { roomCategories } from '../hotels/room-categories.js';
 import { looseName } from '../search/search-catalog.js';
 import { jpegSize } from './jpeg-size.js';
 import { PriorityMatcher, type PriorityRow } from './priority-match.js';
@@ -59,6 +61,13 @@ export class HotelPhotoOrderError extends Error {
 export class HotelPhotoKindError extends Error {
   override readonly name = 'HotelPhotoKindError';
 }
+/** The hotel has no such type of room (stage 10, part 72). */
+export class HotelPhotoRoomError extends Error {
+  override readonly name = 'HotelPhotoRoomError';
+}
+
+/** The highest place of a photo in its group (the check of migration 0119). */
+const PLACE_MAX = 999;
 
 /** The key of a photo's file: `hotels/<hotel id>/<random id>` — nothing of the hotel's name. */
 const keyOf = (hotelId: string): string => `hotels/${hotelId}/${randomUUID()}`;
@@ -72,6 +81,7 @@ function photoOf(row: PriorityHotelPhotoRow): HotelPhoto {
     source: row.source,
     roomId: row.roomId,
     hidden: row.hidden,
+    edited: row.editedAt !== null,
     size: row.size,
     url: hotelPhotoPath(row.id),
     createdAt: row.createdAt.toISOString(),
@@ -119,6 +129,37 @@ export class HotelPhotosStore {
         asc(priorityHotelPhotos.id),
       );
     return rows.map((row) => photoOf(row.photo));
+  }
+
+  /**
+   * The types of rooms of the hotel in Booking's order, with what they hold and their categories
+   * (stage 10, part 72; roomCategories); undefined — no such row of the list.
+   */
+  async rooms(hotelId: string): Promise<HotelRoom[] | undefined> {
+    const [hotel] = await this.db
+      .select({ id: priorityHotels.id })
+      .from(priorityHotels)
+      .where(eq(priorityHotels.id, hotelId));
+    if (hotel === undefined) return undefined;
+    const rows = await this.db
+      .select()
+      .from(priorityHotelRooms)
+      .where(eq(priorityHotelRooms.hotelId, hotelId))
+      .orderBy(asc(priorityHotelRooms.position), asc(priorityHotelRooms.id));
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      typeName: row.typeName,
+      adults: row.adults,
+      children: row.children,
+      guests: row.guests,
+      area: row.area,
+      beds: row.beds,
+      extraBeds: row.extraBeds,
+      cots: row.cots,
+      categories: roomCategories(row),
+      readAt: row.readAt.toISOString(),
+    }));
   }
 
   /**
@@ -179,38 +220,68 @@ export class HotelPhotosStore {
   }
 
   /**
-   * What the photo shows, its caption and — given — hidden or not (a hidden photo is never sent; a
-   * read of the page again keeps it hidden). A photo of a type of room stays a room's
-   * (HotelPhotoKindError).
+   * What the photo shows, its caption and — given — hidden or not (a hidden photo is never sent)
+   * and the type of room it is of (stage 10, part 72: null — a general photo; it goes last in its
+   * new group). A photo of a type of room shows a room (HotelPhotoKindError); the type is the
+   * hotel's (HotelPhotoRoomError). The photo is marked changed (`edited_at`): a read of the page
+   * again leaves it as it is.
    */
   async change(
     actor: Manager,
     hotelId: string,
     photoId: string,
-    change: { kind: HotelPhotoKind; caption: string | null; hidden?: boolean },
+    change: {
+      kind: HotelPhotoKind;
+      caption: string | null;
+      hidden?: boolean;
+      roomId?: string | null;
+    },
   ): Promise<HotelPhoto> {
-    const where = and(
-      eq(priorityHotelPhotos.id, photoId),
-      eq(priorityHotelPhotos.hotelId, hotelId),
-    );
-    const [kept] = await this.db
-      .select({ roomId: priorityHotelPhotos.roomId })
-      .from(priorityHotelPhotos)
-      .where(where);
-    if (kept === undefined) throw new HotelPhotoMissingError();
-    if (kept.roomId !== null && change.kind !== 'room') throw new HotelPhotoKindError();
-    const [row] = await this.db
-      .update(priorityHotelPhotos)
-      .set({
-        kind: change.kind,
-        caption: change.caption,
-        ...(change.hidden === undefined ? {} : { hidden: change.hidden }),
-      })
-      .where(where)
-      .returning();
-    if (row === undefined) throw new HotelPhotoMissingError();
+    const row = await this.db.transaction(async (tx) => {
+      const where = and(
+        eq(priorityHotelPhotos.id, photoId),
+        eq(priorityHotelPhotos.hotelId, hotelId),
+      );
+      const [kept] = await tx
+        .select({ roomId: priorityHotelPhotos.roomId })
+        .from(priorityHotelPhotos)
+        .where(where)
+        .for('update');
+      if (kept === undefined) throw new HotelPhotoMissingError();
+      const roomId = change.roomId === undefined ? kept.roomId : change.roomId;
+      if (roomId !== null && change.kind !== 'room') throw new HotelPhotoKindError();
+      let position: number | undefined;
+      if (roomId !== kept.roomId) {
+        if (roomId !== null) {
+          const [room] = await tx
+            .select({ id: priorityHotelRooms.id })
+            .from(priorityHotelRooms)
+            .where(and(eq(priorityHotelRooms.id, roomId), eq(priorityHotelRooms.hotelId, hotelId)));
+          if (room === undefined) throw new HotelPhotoRoomError();
+        }
+        const group = await this.#rows(tx, hotelId, roomId);
+        position = Math.min(
+          PLACE_MAX,
+          group.length === 0 ? 0 : Math.max(...group.map((one) => one.position)) + 1,
+        );
+      }
+      const [changed] = await tx
+        .update(priorityHotelPhotos)
+        .set({
+          kind: change.kind,
+          caption: change.caption,
+          roomId,
+          ...(position === undefined ? {} : { position }),
+          ...(change.hidden === undefined ? {} : { hidden: change.hidden }),
+          editedAt: new Date(),
+        })
+        .where(where)
+        .returning();
+      if (changed === undefined) throw new HotelPhotoMissingError();
+      return changed;
+    });
     this.logger.info(
-      { actorId: actor.id, hotelId, photoId, hidden: row.hidden },
+      { actorId: actor.id, hotelId, photoId, hidden: row.hidden, roomId: row.roomId },
       'agency hotel photo edited',
     );
     return photoOf(row);
@@ -239,10 +310,12 @@ export class HotelPhotosStore {
       ) {
         throw new HotelPhotoOrderError();
       }
+      // Stage 10, part 72: the order is the manager's — a read of the page again keeps it.
+      const editedAt = new Date();
       for (const [position, id] of given.entries()) {
         await tx
           .update(priorityHotelPhotos)
-          .set({ position })
+          .set({ position, editedAt })
           .where(eq(priorityHotelPhotos.id, id));
       }
       return this.#rows(tx, hotelId, first.roomId);
@@ -291,9 +364,10 @@ export class HotelPhotosStore {
 
   /**
    * How many hotels shown to the customers or opened by the managers in NIGHT_SHOWN_DAYS days
-   * (`hotel_links.shown_at`) have photos, and whose (task 12, item 5): the agency's own — the hotel
+   * (`hotel_links.shown_at`) have photos, and whose (task 12, items 5 and 29): kept here — the hotel
    * matches a row of the list with photos within its country (PriorityMatcher, the name or the Latin
-   * name of the catalog) —, else the supplier's (a description `found` with photos, the page at
+   * name of the catalog): of Booking.com when a general one is, else the agency's own —, else the
+   * supplier's (a description `found` with photos, the page at
    * Kompas or the API); of the rest, those with a link at Booking.com.
    */
   async coverage(now: Date = new Date()): Promise<HotelPhotoCoverage> {
@@ -322,27 +396,30 @@ export class HotelPhotosStore {
         ),
       )
       .where(gte(hotelLinks.shownAt, since));
-    // The general photos kept, not hidden (PriorityHotels.keptPhotos: the bot sends them).
-    const withPhotos = new Set(
-      (
-        await this.db
-          .selectDistinct({ hotelId: priorityHotelPhotos.hotelId })
-          .from(priorityHotelPhotos)
-          .where(and(eq(priorityHotelPhotos.hidden, false), isNull(priorityHotelPhotos.roomId)))
-      ).map((row) => row.hotelId),
-    );
+    // The general photos kept, not hidden (PriorityHotels.keptPhotos: the bot sends them): of
+    // Booking.com, or the agency's own only (stage 10, part 72).
+    const withPhotos = new Map<string, 'booking' | 'own'>();
+    for (const row of await this.db
+      .selectDistinct({ hotelId: priorityHotelPhotos.hotelId, source: priorityHotelPhotos.source })
+      .from(priorityHotelPhotos)
+      .where(and(eq(priorityHotelPhotos.hidden, false), isNull(priorityHotelPhotos.roomId)))) {
+      if (row.source === 'booking') withPhotos.set(row.hotelId, 'booking');
+      else if (!withPhotos.has(row.hotelId)) withPhotos.set(row.hotelId, 'own');
+    }
     // The matchers of the countries of the hotels shown, of the rows with photos only.
     const matchers = new Map<string, PriorityMatcher<PriorityRow> | null>();
     const result = {
       days: NIGHT_SHOWN_DAYS,
       shown: shown.length,
       own: 0,
+      ownBooking: 0,
+      ownAgency: 0,
       operator: 0,
       bookingOnly: 0,
       none: 0,
     };
     for (const hotel of shown) {
-      let own = false;
+      let own: 'booking' | 'own' | undefined;
       if (withPhotos.size > 0 && hotel.country !== null) {
         const country = looseName(hotel.country);
         if (!matchers.has(country)) {
@@ -352,14 +429,19 @@ export class HotelPhotosStore {
           matchers.set(country, rows.length === 0 ? null : new PriorityMatcher(rows));
         }
         const matcher = matchers.get(country);
-        own =
-          matcher != null &&
-          [hotel.name, hotel.latinName].some(
-            (name) => name !== null && matcher.find(name) !== undefined,
-          );
+        if (matcher != null) {
+          const sources = [hotel.name, hotel.latinName].flatMap((name) => {
+            const found = name === null ? undefined : matcher.find(name);
+            return found === undefined ? [] : [withPhotos.get(found.row.id)!];
+          });
+          own = sources.includes('booking') ? 'booking' : sources[0];
+        }
       }
-      if (own) result.own += 1;
-      else if (hotel.operator) result.operator += 1;
+      if (own !== undefined) {
+        result.own += 1;
+        if (own === 'booking') result.ownBooking += 1;
+        else result.ownAgency += 1;
+      } else if (hotel.operator) result.operator += 1;
       else if (hotel.booking !== null) result.bookingOnly += 1;
       else result.none += 1;
     }

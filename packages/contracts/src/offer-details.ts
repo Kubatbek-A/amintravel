@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { HOTEL_PHOTO_KINDS, HOTEL_ROOM_CATEGORIES } from './hotel-photos.js';
 import {
   HOTEL_DETAILS_SOURCES,
   OFFER_HOTEL_ROOMS_MAX,
@@ -88,8 +89,28 @@ export const OfferHotelPhotoSchema = z.object({
     z.string().regex(/^\/api\/hotel-photos\/[0-9a-f-]{36}$/u),
   ]),
   note: z.string().nullable(),
+  /**
+   * What a photo kept of the hotel shows (stage 10, part 72); absent — the supplier's photo, of no
+   * kind.
+   */
+  kind: z.enum(HOTEL_PHOTO_KINDS).optional(),
+  /** A photo of the type of room at Booking.com the room of the tour matches (stage 10, part 72). */
+  tourRoom: z.boolean().optional(),
 });
 export type OfferHotelPhoto = z.infer<typeof OfferHotelPhotoSchema>;
+
+/**
+ * The type of room at Booking.com the room of a tour matches (stage 10, part 72): its name, what it
+ * holds at most (null — the page does not say) and its categories.
+ */
+export const OfferTourRoomSchema = z.object({
+  name: z.string(),
+  adults: z.int().min(0).nullable(),
+  children: z.int().min(0).nullable(),
+  guests: z.int().min(0).nullable(),
+  categories: z.array(z.enum(HOTEL_ROOM_CATEGORIES)),
+});
+export type OfferTourRoom = z.infer<typeof OfferTourRoomSchema>;
 
 /** Features of a hotel at most, as the supplier's adapter keeps them (stage 5, part 6b). */
 export const OFFER_HOTEL_AMENITIES_MAX = 60;
@@ -133,6 +154,11 @@ export const OfferHotelResponseSchema = z.object({
   notes: z.string().nullable(),
   /** The links of the hotel, whatever the status of the description. */
   links: OfferHotelLinksSchema,
+  /**
+   * The type of room at Booking.com the room of the tour matches, with photos (stage 10, part 72;
+   * room-match, strict); absent or null — none matched.
+   */
+  tourRoom: OfferTourRoomSchema.nullable().optional(),
 });
 export type OfferHotelResponse = z.infer<typeof OfferHotelResponseSchema>;
 

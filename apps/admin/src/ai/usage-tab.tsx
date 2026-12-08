@@ -221,6 +221,11 @@ export function UsageTab({ days: period }: { days?: number } = {}) {
                           {t('ai.usage.hotelFacts')}
                         </Badge>
                       )}
+                      {day.source === 'hotel_photo' && (
+                        <Badge ml="xs" size="xs" variant="light" color="teal">
+                          {t('ai.usage.hotelPhotos')}
+                        </Badge>
+                      )}
                     </Table.Td>
                     <Table.Td>{formatDecimal(day.runs, 0)}</Table.Td>
                     <Table.Td>{formatDecimal(day.inputTokens, 0)}</Table.Td>
