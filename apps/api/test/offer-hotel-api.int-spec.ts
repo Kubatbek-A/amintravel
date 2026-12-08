@@ -5,7 +5,14 @@ import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
-import { offers, supplierHotelDetails, suppliers } from '../src/db/schema.js';
+import {
+  offers,
+  priorityHotelPhotos,
+  priorityHotelRooms,
+  priorityHotels,
+  supplierHotelDetails,
+  suppliers,
+} from '../src/db/schema.js';
 import { signIn, type SignedInManager } from './support/auth.js';
 import { createTestApp } from './support/create-test-app.js';
 import { FakeSamoServer } from './support/fake-samo-server.js';
@@ -118,6 +125,70 @@ describe('the description of the hotel of an offer', () => {
     expect(Date.parse(body.fetchedAt!)).toBeGreaterThan(Date.now() - 60_000);
     expect(second.json()).toEqual(first.json());
     expect(details().map((one) => one.params['HOTELINC'])).toEqual(['16531']);
+  });
+
+  it('gives the general photos of Booking.com first, then those of the room of the tour, then the supplier’s; none hidden (stage 10, part 71)', async () => {
+    await switchDetails(true);
+    const id = await offer();
+    const [hotel] = await db
+      .insert(priorityHotels)
+      .values({ country: 'Турция', name: `Hotel 1 ${runId}`, aliases: ['Hotel 1'] })
+      .returning();
+    try {
+      const [standard, family] = await db
+        .insert(priorityHotelRooms)
+        .values(
+          ['Стандартный номер с 1 кроватью', 'Семейный номер'].map((name, position) => ({
+            hotelId: hotel!.id,
+            bookingId: position + 1,
+            name,
+            fullName: name,
+            position,
+            readAt: new Date(),
+          })),
+        )
+        .returning();
+      const made = await db
+        .insert(priorityHotelPhotos)
+        .values(
+          (
+            [
+              ['room', family!.id, false],
+              ['room', standard!.id, false],
+              ['beach', null, true],
+              ['beach', null, false],
+              ['hotel', null, false],
+              ['room', standard!.id, true],
+            ] as const
+          ).map(([kind, roomId, hidden], at) => ({
+            hotelId: hotel!.id,
+            kind,
+            roomId,
+            hidden,
+            position: at,
+            source: 'booking' as const,
+            caption: roomId === null ? (kind === 'hotel' ? 'Отель' : 'Пляж') : null,
+            storageKey: `hotels/${hotel!.id}/card-${at}`,
+            size: 10,
+          })),
+        )
+        .returning();
+      const path = (at: number) => `/api/hotel-photos/${made[at]!.id}`;
+
+      const response = await get(`/offers/${id}/hotel`);
+
+      expect(response.statusCode).toBe(200);
+      expect(OfferHotelResponseSchema.parse(response.json()).photos).toEqual([
+        { url: path(4), note: 'Отель' },
+        { url: path(3), note: 'Пляж' },
+        // The room of the tour («STD») is the standard one; the family room is no room of it.
+        { url: path(1), note: 'Стандартный номер с 1 кроватью' },
+        { url: 'https://samo.example/photos/16531/1.jpg', note: 'Главный корпус' },
+        { url: 'https://samo.example/photos/16531/3.jpg', note: null },
+      ]);
+    } finally {
+      await db.delete(priorityHotels).where(eq(priorityHotels.id, hotel!.id));
+    }
   });
 
   it('says the supplier has nothing, or did not answer, and never sends on a link with the token', async () => {

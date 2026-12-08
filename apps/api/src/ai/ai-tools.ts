@@ -62,6 +62,12 @@ import { HotelLinkSearch, NO_LINK_SEARCH } from '../hotels/hotel-link-search.js'
 import { HotelLinks, NO_HOTEL_LINKS } from '../hotels/hotel-links.js';
 import { type BookingBeach, type HotelFacts } from '../hotels/hotel-facts.js';
 import { matchRoom } from '../hotels/room-match.js';
+import {
+  PHOTO_SHOWS,
+  type PhotoShow,
+  pickKeptPhotos,
+  showOfCategory,
+} from '../priority-hotels/hotel-photo-pick.js';
 import { KnowledgeSearch, knowledgeAnswer, NO_KNOWLEDGE } from '../knowledge/knowledge-search.js';
 import { NO_PRIORITY_HOTELS, PriorityHotels } from '../priority-hotels/priority-hotels.js';
 import {
@@ -1028,7 +1034,15 @@ const HotelPhotosInput = z.object({
     .max(100)
     .nullable()
     .describe(
-      'Тип номера, фото которого просит клиент, — поле room варианта или название из hotel_rooms, как написано; null — фото отеля',
+      'Тип номера, фото которого просит клиент, — поле room варианта или название из hotel_rooms, как написано; null — фото отеля или номер этого варианта (show: room)',
+    ),
+  // Stage 10, part 71 (task 12, item 23): what the customer asks to see; null — as before (the
+  // hotel, or the room named).
+  show: z
+    .enum(PHOTO_SHOWS)
+    .nullable()
+    .describe(
+      'Что показать: hotel — отель (фасад, номер варианта, пляж или бассейн); room — номер этого варианта (или названный в room); beach, pool, territory, food (ресторан и еда), bar, fun (развлечения, анимация), kids (для детей), spa (спа и спорт) — фото этого вида; room_1, room_2, room_3 — номер на одного, двоих, троих; room_kids — как разместят с детьми; room_extra_bed — номер с доп. кроватью; room_connecting — смежные номера. null — hotel, а с room — room',
     ),
 });
 
@@ -1181,7 +1195,16 @@ const PHOTOS_WITH_LIST =
   'Фото не отправлены: в этом ходе клиенту уходит новая подборка, фото с ней не отправляются. Об этих фото в ответе не пиши; отправишь их, когда клиент попросит после подборки.';
 /** What the model is told when the photos of a room are not there (stage 6, part 5l). */
 const NO_ROOM_PHOTOS =
-  'Фото именно этого номера нет: другие фото вместо них не отправляй. hotel_photos: есть ли фото самого отеля (send_hotel_photos без room), false - их тоже нет. rooms_with_photos - номера этого отеля, у которых фото есть: если клиенту подойдёт, вызови снова с точным названием.';
+  'Фото именно этого номера нет: другие фото вместо них не отправляй. hotel_photos: есть ли фото самого отеля (send_hotel_photos без room), false - их тоже нет. rooms_with_photos - номера этого отеля, у которых фото есть: если клиенту подойдёт, вызови снова с точным названием. example_show - есть фото примера номера на состав этого варианта в этом отеле: можно предложить его (send_hotel_photos с этим show), сказав, что это пример, а не номер тура.';
+/**
+ * What the model is told when the hotel has no photo of the kind or the category asked (stage 10,
+ * part 71; task 12, item 23: one line, no photo of another kind in its place).
+ */
+const NO_PHOTOS_OF_KIND =
+  'Таких фото этого отеля нет: другие фото вместо них не отправляй. Прислать фото позже не обещай. Ссылка на отель, если она есть, уже стоит в списке клиента под этим вариантом; get_offer_details ради неё не нужен.';
+/** What the model is told of an example of a category sent (stage 10, part 71; task 12, item 23). */
+const PHOTOS_EXAMPLE =
+  'Фото уйдут клиенту отдельными сообщениями сразу после твоего ответа. Это пример номера такой вместимости в этом отеле (room), не обязательно номер этого тура: так и скажи. Ссылки на фото не пиши.';
 /**
  * What the model is told when the hotel has no photo of the agency's nor of the page at Kompas
  * (stage 10, part 61; task 12, item 4 — the owner: one line, the link of the hotel as now, no
@@ -2400,7 +2423,7 @@ export class AiTools {
       Partial<Pick<OfferContents, 'listFlights' | 'listFacts' | 'chargesFor'>> = NO_OFFER_CONTENTS,
     @Inject(PriorityHotels)
     private readonly priority: Pick<PriorityHotels, 'noteFor'> &
-      Partial<Pick<PriorityHotels, 'ownPhotos'>> = NO_PRIORITY_HOTELS,
+      Partial<Pick<PriorityHotels, 'keptPhotos'>> = NO_PRIORITY_HOTELS,
     // The final price by the draft of a claim (stage 10, part 41); none — the list's total.
     @Inject(OfferFinalPrice)
     private readonly finalPrice: Pick<OfferFinalPrice, 'forOffer'> = NO_FINAL_PRICE,
@@ -4434,17 +4457,22 @@ export class AiTools {
   }
 
   /**
-   * The photos of the hotel of an offer to the customer (stage 6, part 5c): the addresses of the
-   * photos of the page at Kompas, at most HOTEL_PHOTOS_TO_SEND, sent as messages of images after
-   * the reply (ToolOutcome.photos → AiTurnReply → OutgoingMessages). While `hotels.sendPhotos` is
-   * off — the links as data, for the model to give one or two as text.
+   * The photos of the hotel of an offer to the customer (stage 6, part 5c): at most
+   * HOTEL_PHOTOS_TO_SEND, sent as messages of images after the reply (ToolOutcome.photos →
+   * AiTurnReply → OutgoingMessages). While `hotels.sendPhotos` is off — the links as data, for the
+   * model to give one or two as text. Stage 10, part 71 (task 12, items 22–24): what the customer
+   * asks to see (`show`), from the photos kept of the hotel (Booking.com; pickKeptPhotos: the room
+   * of the tour by the strict match, a kind, an example of a category), then the page at Kompas
+   * (the hotel, the room), then the link; a kind or a category kept nowhere — none, nothing else in
+   * its place. The files go to the channel from our server.
    */
   #sendHotelPhotos() {
     return tool({
       name: 'send_hotel_photos',
       description:
-        'Отправляет клиенту до 3 фото по номеру предложения (№3; подборка — list) отдельными сообщениями сразу после твоего ответа. room — тип номера, если клиент просит фото номера (поле room варианта или название из hotel_rooms, как написано); null — фото отеля. Вызывай, только когда клиент сам просит фото отеля или номера; со списком или с советом без его просьбы — не вызывай; один отель за ход. with_list — в этом ходе клиенту уходит новая подборка: фото с ней не уходят, отправишь их, когда клиент попросит после подборки. queued — фото уйдут сами: скажи, что отправляешь фото, ссылки на них не пиши; links — отправка фото выключена, можно дать одну-две ссылки из photos простым адресом; none — фото нет ни отеля, ни номера: ссылку на отель (она уже в списке клиента) не повторяй и ради неё get_offer_details не вызывай; no_room_photos — фото именно этого номера нет: другие фото не шли; hotel_photos — есть ли фото самого отеля, rooms_with_photos — номера с фото; что предложить вместо — в правилах продаж.',
+        'Отправляет клиенту до 3 фото по номеру предложения (№3; подборка — list) отдельными сообщениями сразу после твоего ответа. show — что показать (виды и категории номеров — в описании поля); room — тип номера, если клиент просит фото другого номера (поле room варианта или название из hotel_rooms, как написано); null у обоих — фото отеля. Вызывай, только когда клиент сам просит фото; со списком или с советом без его просьбы — не вызывай; один отель за ход. with_list — в этом ходе клиенту уходит новая подборка: фото с ней не уходят, отправишь их, когда клиент попросит после подборки. queued — фото уйдут сами: скажи, что отправляешь фото, ссылки на них не пиши; example: true — это пример номера такой вместимости в этом отеле (room), а не обязательно номер тура: так и скажи; links — отправка фото выключена, можно дать одну-две ссылки из photos простым адресом; none — фото нет ни отеля, ни номера, или нет фото того вида, что просили (show): ссылку на отель (она уже в списке клиента) не повторяй и ради неё get_offer_details не вызывай, другие фото вместо них не шли; no_room_photos — фото именно этого номера нет: другие фото не шли; hotel_photos — есть ли фото самого отеля, rooms_with_photos — номера с фото, example_show — есть пример номера на состав тура; что предложить вместо — в правилах продаж.',
       schema: HotelPhotosInput,
+      lateFields: ['show'],
       run: async (input, context) => {
         // Not with a new list (stage 10, part 55; the owner: only when the customer asks).
         if (context.listInTurn === true) {
@@ -4456,17 +4484,35 @@ export class AiTools {
             message: 'Этому клиенту не показывали предложение с таким номером',
           });
         }
-        const wanted = input.room?.trim() || null;
-        // The agency's own photos of the hotel first (stage 10, part 61; task 12, item 3), then the
-        // page at Kompas, then the link at Booking.com. A room asked about is the page's: the own
-        // photos name no type of room.
-        const own =
-          wanted === null
-            ? ((await this.priority.ownPhotos?.(offer, {
-                channel: true,
-                max: HOTEL_PHOTOS_TO_SEND,
-              })) ?? [])
-            : [];
+        const named = input.room?.trim() || null;
+        const show: PhotoShow = input.show ?? (named === null ? 'hotel' : 'room');
+        // The room asked of: the one named, else the room of the tour.
+        const tourRoom = offer.room.trim() || null;
+        const wanted = show === 'room' ? (named ?? tourRoom) : null;
+        // The photos kept of the hotel first (stage 10, part 61: the agency's; part 71: Booking.com).
+        const kept = (await this.priority.keptPhotos?.(offer, { channel: true })) ?? null;
+        const pick =
+          kept === null
+            ? null
+            : pickKeptPhotos(kept, show, {
+                room: show === 'room' ? wanted : tourRoom,
+                adults: offer.adults,
+                children: offer.childrenAges.length,
+              });
+        if (pick?.status === 'photos') {
+          const example = pick.example !== undefined && pick.tourRoom === false;
+          return this.#photosOut(offer, pick.urls, pick.note ?? undefined, {
+            ...(pick.room === undefined ? {} : { room: plain(pick.room, 60) }),
+            ...(pick.example === undefined ? {} : { example, tour_room: pick.tourRoom === true }),
+            ...(example ? { message: PHOTOS_EXAMPLE } : {}),
+          });
+        }
+        // A kind or a category: only the photos kept name them (the page's do not).
+        if (show !== 'hotel' && show !== 'room') {
+          return { output: { status: 'none', show, message: NO_PHOTOS_OF_KIND } };
+        }
+        const exampleShow =
+          pick?.status === 'no_room' && pick.example !== null ? showOfCategory(pick.example) : null;
         // The kept row may have no photos of rooms: a room asked about waits as long as get_hotel_info.
         const hotel = await this.hotels.forOffer(
           { supplierId: offer.supplierId, hotelExternalId: offer.hotelExternalId },
@@ -4474,69 +4520,90 @@ export class AiTools {
           'read',
         );
         // A room asked about gets the photos of that room or none (part 5l, the owner's words).
-        const room =
-          hotel.status === 'found' && wanted !== null ? matchRoom(hotel.rooms, wanted) : undefined;
-        if (hotel.status === 'found' && wanted !== null && (room?.photos ?? []).length === 0) {
+        if (show === 'room') {
+          const room =
+            hotel.status === 'found' && wanted !== null
+              ? matchRoom(hotel.rooms, wanted)
+              : undefined;
+          const photos = (room?.photos ?? []).slice(0, HOTEL_PHOTOS_TO_SEND);
+          if (room !== undefined && photos.length > 0) {
+            return this.#photosOut(offer, photos, room.name);
+          }
+          const keptAny =
+            kept !== null &&
+            (kept.general.length > 0 || kept.rooms.some((one) => one.photos.length > 0));
+          if (hotel.status === 'found' || keptAny) {
+            return {
+              output: {
+                status: 'no_room_photos',
+                room: plain(wanted ?? '', 60),
+                hotel_photos:
+                  (kept?.general.length ?? 0) > 0 ||
+                  (hotel.status === 'found' && hotel.photos.length > 0),
+                rooms_with_photos:
+                  hotel.status === 'found'
+                    ? hotel.rooms
+                        .filter((one) => (one.photos ?? []).length > 0)
+                        .map((one) => plain(one.name, 60))
+                        .slice(0, 10)
+                    : [],
+                ...(exampleShow === null ? {} : { example_show: exampleShow }),
+                message: NO_ROOM_PHOTOS,
+              },
+            };
+          }
+          // A room asked of a hotel nothing is known of (stage 10, part 25): none of either.
           return {
-            output: {
-              status: 'no_room_photos',
-              room: plain(wanted, 60),
-              hotel_photos: hotel.photos.length > 0,
-              rooms_with_photos: hotel.rooms
-                .filter((one) => (one.photos ?? []).length > 0)
-                .map((one) => plain(one.name, 60))
-                .slice(0, 10),
-              message: NO_ROOM_PHOTOS,
-            },
+            output: { status: 'none', room: plain(wanted ?? '', 60), message: NO_PHOTOS_OF_ROOM },
           };
         }
         const urls =
-          own.length > 0
-            ? own.map((photo) => photo.url)
-            : hotel.status === 'found'
-              ? (room?.photos ?? hotel.photos.map((photo) => photo.url)).slice(
-                  0,
-                  HOTEL_PHOTOS_TO_SEND,
-                )
-              : [];
-        if (urls.length === 0) {
-          // A room asked of a hotel nothing is known of (stage 10, part 25): none of either.
-          if (wanted !== null) {
-            return {
-              output: { status: 'none', room: plain(wanted, 60), message: NO_PHOTOS_OF_ROOM },
-            };
-          }
-          // No photo of ours nor of the page (stage 10, part 61; task 12, item 4): one line, the link
-          // of the hotel is in the customer's list already; no promise of photos.
-          return { output: { status: 'none', message: NO_HOTEL_PHOTOS } };
-        }
-        if (!(await this.settings.get('hotels.sendPhotos'))) {
-          return {
-            output: {
-              status: 'links',
-              photos: urls,
-              message:
-                'Отправка фото выключена: можно дать клиенту одну-две ссылки из photos простым адресом.',
-            },
-          };
-        }
-        // The caption of the agency's first photo after the hotel's name (stage 10, part 61).
-        const note = own.length > 0 ? (own[0]!.caption ?? undefined) : room?.name;
-        const caption = plain(
-          `${hotelNameForAi(offer.hotelName)}${offer.stars === null ? '' : ` ${offer.stars}*`}${note === undefined ? '' : ` - ${note}`}`,
-          120,
-        );
-        return {
-          output: {
-            status: 'queued',
-            photos: urls.length,
-            message:
-              'Фото уйдут клиенту отдельными сообщениями сразу после твоего ответа. Скажи, что отправляешь фото; ссылки на фото не пиши.',
-          },
-          photos: { caption, urls },
-        };
+          hotel.status === 'found'
+            ? hotel.photos.map((photo) => photo.url).slice(0, HOTEL_PHOTOS_TO_SEND)
+            : [];
+        // No photo of ours nor of the page (stage 10, part 61; task 12, item 4): one line, the link
+        // of the hotel is in the customer's list already; no promise of photos.
+        if (urls.length === 0) return { output: { status: 'none', message: NO_HOTEL_PHOTOS } };
+        return this.#photosOut(offer, urls);
       },
     });
+  }
+
+  /**
+   * The photos to send after the reply, with the hotel (and `note`) as the caption of the first;
+   * while `hotels.sendPhotos` is off — the links as data. `extra` — more of the output of `queued`
+   * (its own `message` instead of the plain one).
+   */
+  async #photosOut(
+    offer: ShownOffer,
+    urls: readonly string[],
+    note?: string,
+    extra: Record<string, unknown> = {},
+  ): Promise<ToolOutcome> {
+    if (!(await this.settings.get('hotels.sendPhotos'))) {
+      return {
+        output: {
+          status: 'links',
+          photos: [...urls],
+          message:
+            'Отправка фото выключена: можно дать клиенту одну-две ссылки из photos простым адресом.',
+        },
+      };
+    }
+    const caption = plain(
+      `${hotelNameForAi(offer.hotelName)}${offer.stars === null ? '' : ` ${offer.stars}*`}${note === undefined ? '' : ` - ${note}`}`,
+      120,
+    );
+    return {
+      output: {
+        status: 'queued',
+        photos: urls.length,
+        message:
+          'Фото уйдут клиенту отдельными сообщениями сразу после твоего ответа. Скажи, что отправляешь фото; ссылки на фото не пиши.',
+        ...extra,
+      },
+      photos: { caption, urls: [...urls] },
+    };
   }
 
   /**
