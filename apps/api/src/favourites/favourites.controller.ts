@@ -140,7 +140,10 @@ export class FavouritesController {
     return { removed: await this.store.removePassedTours(auth.manager.id) };
   }
 
-  /** «Скопировать шаблон» of saved tours: the text of the bot, of their offers or snapshots. */
+  /**
+   * «Скопировать шаблон» of saved tours: the text of the bot, of their offers or snapshots;
+   * `hotelsOnly` — the blocks of their hotels alone (stage 10, part 69).
+   */
   @Post('tours/client-text')
   @HttpCode(HttpStatus.OK)
   async tourClientText(
@@ -156,7 +159,12 @@ export class FavouritesController {
         errorCode: SearchErrorCode.offersDiffer,
       });
     }
-    return { text: await this.clientText.textOf(offers, queries[0] ?? undefined) };
+    const text = await this.clientText.textOf(
+      offers,
+      queries[0] ?? undefined,
+      body.hotelsOnly === true,
+    );
+    return { text };
   }
 
   @Get('tours/:id')

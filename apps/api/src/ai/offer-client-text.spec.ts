@@ -181,3 +181,38 @@ describe('the text of variants for the customer (stage 10, part 58)', () => {
     );
   });
 });
+
+describe('the blocks of the hotels alone (stage 10, part 69)', () => {
+  it('is the block of the hotel of the variant of the list of the bot: no head, no number, no link', async () => {
+    const one = stored('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f11');
+    const link = 'https://www.booking.com/hotel/vn/cuu-long.html';
+    const text = (await service([one], undefined, new Map([[one.id, link]])).text([one.id], true))!;
+
+    expect(text).toBe(botList([one], { hotelsOnly: true }));
+    expect(text.split('\n')).toHaveLength(3);
+    expect(text.startsWith('Cuu Long Hotel Phu Quoc 3* (Фукуок)\n')).toBe(true);
+    expect(text).not.toMatch(/№|booking\.com|Алматы|💰/u);
+  });
+
+  it('writes the blocks of several variants by their totals, a blank line between', async () => {
+    const dear = stored('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f12', {
+      hotelName: 'TTC Lotus',
+      price: 1909,
+      priceKgs: 167_037.5,
+    });
+    const cheap = stored('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f13');
+    const text = (await service([dear, cheap]).text([dear.id, cheap.id], true))!;
+
+    expect(text).toBe(botList([cheap, dear], { hotelsOnly: true }));
+    expect(text.split('\n\n')).toHaveLength(2);
+    expect(text.indexOf('TTC Lotus')).toBeGreaterThan(text.indexOf('Cuu Long'));
+  });
+
+  it('writes the blocks of saved tours whose search is gone', async () => {
+    const one = stored('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f14');
+
+    await expect(service([]).textOf([one], undefined, true)).resolves.toBe(
+      botList([one], { hotelsOnly: true, place: null, departure: null }),
+    );
+  });
+});

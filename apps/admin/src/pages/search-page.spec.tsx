@@ -71,6 +71,8 @@ const panelOffer = (base: OfferSummary, fields: Partial<PanelOffer> = {}): Panel
   flight: null,
   mealClass: 'breakfast',
   charges: null,
+  placement: null,
+  childBed: null,
   ...fields,
 });
 

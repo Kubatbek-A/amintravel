@@ -133,6 +133,10 @@ interface OfferSeed {
   there?: 'yes' | 'few' | 'request' | 'no' | 'unknown';
   back?: 'yes' | 'few' | 'request' | 'no' | 'unknown';
   extra?: number;
+  /** The placement of the supplier (stage 10, part 69); none — DBL, or 2ADL+1CHD with a child. */
+  placement?: string;
+  /** How the children sleep, as the server reads the placement (stage 10, part 69). */
+  childBed?: { bed: 'own' | 'shared'; children: number };
 }
 
 const OFFERS: OfferSeed[] = [
@@ -216,6 +220,8 @@ const OFFERS: OfferSeed[] = [
     offset: 2,
     nights: 9,
     childrenAges: [5],
+    placement: '2+1(2-11,99)NO E-BED',
+    childBed: { bed: 'shared', children: 1 },
     flightKind: 'charter',
     program: 'VN: Фукуок из Алматы (BLOCK: Scat)',
     hotelPlaces: 'request',
@@ -290,6 +296,10 @@ const RATE = 87.5;
 const SUPPLIER_NAMES = { kompas: 'Kompas', crystalbay: 'Crystal Bay' } as const;
 
 const hotelOf = (key: string) => HOTELS.find((hotel) => hotel.key === key)!;
+
+/** The placement of an offer: its own, else DBL — 2ADL+1CHD with a child. */
+const placementOf = (seed: OfferSeed): string =>
+  seed.placement ?? ((seed.childrenAges ?? []).length > 0 ? '2ADL+1CHD' : 'DBL');
 
 function summary(seed: OfferSeed) {
   const hotel = hotelOf(seed.hotel);
@@ -409,6 +419,8 @@ const PANEL = {
     flight: null,
     mealClass: MEAL_CLASS[seed.meal] ?? null,
     charges: null,
+    placement: placementOf(seed),
+    childBed: seed.childBed ?? null,
   })),
   truncated: false,
 };
@@ -436,7 +448,7 @@ function details(seed: OfferSeed) {
     hotelCheckOut: kompas ? day(seed.offset + seed.nights) : null,
     tour: seed.program,
     programType: kompas ? 'Special' : 'Стандарт',
-    placement: (seed.childrenAges ?? []).length > 0 ? '2ADL+1CHD' : 'DBL',
+    placement: placementOf(seed),
     specialOffer: kompas ? 'ALA-PQC_129-spisok' : null,
     specialOfferUntil: null,
     earlyBooking: seed.n === 9,

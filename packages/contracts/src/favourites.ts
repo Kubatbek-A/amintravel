@@ -111,6 +111,8 @@ export type FavouritesQuery = z.infer<typeof FavouritesQuerySchema>;
 /** Body of `POST /api/favourites/tours/client-text`: «Скопировать шаблон» of saved tours. */
 export const FavouriteClientTextRequestSchema = z.strictObject({
   ids: z.array(Id).min(1).max(5),
+  /** The blocks of the hotels alone, without the head (stage 10, part 69: «только отель»). */
+  hotelsOnly: z.boolean().optional(),
 });
 export type FavouriteClientTextRequest = z.infer<typeof FavouriteClientTextRequestSchema>;
 

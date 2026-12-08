@@ -142,6 +142,16 @@ export interface OfferListInput {
    * list in Kyrgyz (KY_LIST_WORDS); none or another — in Russian, as before.
    */
   language?: ListLanguage | null;
+  /**
+   * The blocks of the hotels alone (stage 10, part 69 — the owner, 2026-12-08: «кнопка для
+   * копирования только именно инфо про отель без шаблонного текста сверху»), of a list of hotels:
+   * no head, no number «№», no link. What the head says once of every offer (the dates, the
+   * airline, what is included, the party, the line of the prices) is not written; what the list
+   * writes under an offer — as it does; the hotel on request and few seats on the flight — under
+   * each, though all have them; rooms alike — the rooms of each variant and their sum. A blank line
+   * between the blocks.
+   */
+  hotelsOnly?: boolean;
 }
 
 /** What of the list the settings say (stage 10, part 11). */
@@ -714,8 +724,10 @@ export function offerListText(input: OfferListInput): string {
         .map((meal) => supplierCase(plain(meal, 40))),
     ).size === 1;
   const departure = input.departure?.trim() ? words.departure(input.departure) : null;
-  // Rooms alike (stage 10, part 18): the list of one room.
-  const alike = input.kind === 'hotels' ? alikeRooms(offers) : undefined;
+  // The blocks of the hotels alone (stage 10, part 69): the head is made, not returned.
+  const only = input.hotelsOnly === true && input.kind === 'hotels';
+  // Rooms alike (stage 10, part 18): the list of one room — not without the head that says it.
+  const alike = input.kind === 'hotels' && !only ? alikeRooms(offers) : undefined;
 
   const lines: string[] = [];
   if (oneStay) {
@@ -753,7 +765,8 @@ export function offerListText(input: OfferListInput): string {
     input.includes,
   );
   // The kind of the flights, their seats and the excursions of the offers (stage 10, part 47).
-  const said = flightsSaid(offers, oneFlightOf(offers, airlines));
+  // Without the head, few seats of every offer are said under each (stage 10, part 69).
+  const said = flightsSaid(offers, !only && oneFlightOf(offers, airlines));
   const excursions = excursionsSaid(input, offers, allInclude, words);
   // The airline (and the class) of every offer (stage 10, part 32a): what is included is the
   // supplier's package of each offer, in the head or under its offers — never a setting's text.
@@ -774,10 +787,13 @@ export function offerListText(input: OfferListInput): string {
     words.priceLine(texts.priceLine),
   );
   // Every hotel of the list on request (stage 10, part 17): one line here, none under the offers.
-  const allOnRequest = allHotelsOnRequest(input, offers);
+  // Without the head, the line under each (stage 10, part 69).
+  const allOnRequest = !only && allHotelsOnRequest(input, offers);
   if (allOnRequest) lines.push(words.onRequestAll);
   // Few seats on the flight of every offer (stage 10, part 47): one line here, none under them.
   if (said.fewAll !== undefined) lines.push(words.seatsFew(said.fewAll));
+  // Where the blocks of the offers start (stage 10, part 69: the blocks alone are what follows).
+  const head = lines.length;
 
   for (const [at, offer] of offers.entries()) {
     const room = roomLine(offer, raws[at]!.placement);
@@ -797,8 +813,9 @@ export function offerListText(input: OfferListInput): string {
       // a child under a hotel — no «👪 ребёнок без отдельной кровати» (part 42), none in the lines
       // of the rooms of a variant of several rooms; the model has child_bed. Stage 10, part 65: no
       // line of a family's choice («👪 семейный номер · дешевле …») and of the beach.
+      // Without the head, no number «№» either (stage 10, part 69: as the manager sends it).
       lines.push(
-        `${offerLabel(offer.index)} ${hotelTitle(offer, texts)}`,
+        only ? hotelTitle(offer, texts) : `${offerLabel(offer.index)} ${hotelTitle(offer, texts)}`,
         ...(parts === undefined ? [room] : parts.map((part) => roomPartLine(part, words, null))),
       );
       // Where the tour lands, away from the city of the hotel, and the hotel on request (part 17).
@@ -844,12 +861,14 @@ export function offerListText(input: OfferListInput): string {
         : roomsTotal(parts.length, { price: total, currency: offer.currency }, words),
       ...chargeLines(charges, words, alike?.count ?? 1),
     );
-    if (input.kind === 'hotels') {
+    // No link in the blocks alone (stage 10, part 69: the manager's message has none).
+    if (input.kind === 'hotels' && !only) {
       const link = customerLink(input.links.get(offer.id));
       if (link !== null) lines.push(link);
     }
   }
-  return lines.join('\n');
+  // The blocks alone: after the head and the blank line before the first of them.
+  return (only ? lines.slice(head + 1) : lines).join('\n');
 }
 
 /** `2026-01-12` → `12.01`: a date of a list of one hotel, its year in the head. */
