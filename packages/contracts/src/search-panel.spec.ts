@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEPARTURE_SEATS,
   PANEL_DEPARTURE_DATES_MAX,
   PanelDepartureDatesQuerySchema,
   PanelDepartureDatesResponseSchema,
@@ -45,31 +46,69 @@ describe('PanelHotelListQuerySchema', () => {
   });
 });
 
-describe('the days with departures of the calendar of the form (stage 10, part 74)', () => {
-  it('takes the city and the country, both', () => {
+describe('the days with departures of the calendar of the form (stage 10, parts 74 and 75)', () => {
+  it('takes the city and the country, both, and the party — two adults by default', () => {
     expect(
       PanelDepartureDatesQuerySchema.parse({ departure: ' Бишкек', country: 'Вьетнам' }),
-    ).toEqual({ departure: 'Бишкек', country: 'Вьетнам' });
+    ).toEqual({ departure: 'Бишкек', country: 'Вьетнам', adults: 2, children: 0 });
+    expect(
+      PanelDepartureDatesQuerySchema.parse({
+        departure: 'Бишкек',
+        country: 'Вьетнам',
+        adults: '3',
+        children: '2',
+      }),
+    ).toEqual({ departure: 'Бишкек', country: 'Вьетнам', adults: 3, children: 2 });
     expect(PanelDepartureDatesQuerySchema.safeParse({ departure: 'Бишкек' }).success).toBe(false);
     expect(PanelDepartureDatesQuerySchema.safeParse({ country: 'Вьетнам' }).success).toBe(false);
   });
 
-  it('reads the days as dates and whether each supplier answered', () => {
+  it.each([
+    ['no adult', { adults: '0' }],
+    ['ten adults', { adults: '10' }],
+    ['four children', { children: '4' }],
+    ['a fraction', { adults: '1.5' }],
+    ['not a number', { children: 'два' }],
+  ])('refuses a party of %s, as the search form does', (_name, party) => {
+    expect(
+      PanelDepartureDatesQuerySchema.safeParse({
+        departure: 'Бишкек',
+        country: 'Вьетнам',
+        ...party,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('reads the seats of each day, every day with departures, and whether each supplier answered', () => {
     const answer = {
-      dates: ['2027-01-10', '2027-01-12'],
+      dates: ['2027-01-10', '2027-01-11', '2027-01-12', '2027-01-13'],
+      days: [
+        { date: '2027-01-10', seats: 'seats' },
+        { date: '2027-01-11', seats: 'few' },
+        { date: '2027-01-12', seats: 'unknown' },
+        { date: '2027-01-13', seats: 'none' },
+      ],
       suppliers: [
         { supplier: 'kompas', name: 'Kompas', ok: true },
         { supplier: 'crystalbay', name: 'Crystal Bay', ok: false },
       ],
     };
     expect(PanelDepartureDatesResponseSchema.parse(answer)).toEqual(answer);
+    // The best first: the order a day of several suppliers is told by.
+    expect(DEPARTURE_SEATS).toEqual(['seats', 'few', 'unknown', 'none']);
+    expect(
+      PanelDepartureDatesResponseSchema.safeParse({
+        ...answer,
+        days: [{ date: '2027-01-10', seats: 'overbooking' }],
+      }).success,
+    ).toBe(false);
     expect(
       PanelDepartureDatesResponseSchema.safeParse({ ...answer, dates: ['10.01.2027'] }).success,
     ).toBe(false);
     expect(
       PanelDepartureDatesResponseSchema.safeParse({
         ...answer,
-        dates: Array.from({ length: PANEL_DEPARTURE_DATES_MAX + 1 }, () => '2027-01-10'),
+        days: Array.from({ length: PANEL_DEPARTURE_DATES_MAX + 1 }, () => answer.days[0]),
       }).success,
     ).toBe(false);
   });

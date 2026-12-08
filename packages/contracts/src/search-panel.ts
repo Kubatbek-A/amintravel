@@ -4,6 +4,8 @@ import { PRIORITY_HOTEL_MARKS } from './priority-hotels.js';
 import {
   boundedList,
   OfferSummarySchema,
+  SEARCH_MAX_ADULTS,
+  SEARCH_MAX_CHILDREN,
   SEARCH_MAX_RESORTS,
   SearchNameSchema,
   SearchQuerySchema,
@@ -269,12 +271,38 @@ export type PanelHotelListResponse = z.infer<typeof PanelHotelListResponseSchema
 /** The days of one answer at most: SAMO counts some 18 months ahead (SEARCH_MAX_DAYS_AHEAD). */
 export const PANEL_DEPARTURE_DATES_MAX = 1_000;
 
-/** Query of `GET /api/search/departure-dates`: the city and the country as the form names them. */
+/**
+ * The seats of a day of departure (stage 10, part 75 — the owner, 2026-12-08: «только дни с
+ * местами. там где нет мест но есть вылеты красить красным. а где мало мест желтым»), the best
+ * first: `seats` — seats on the flight for the party (SAMO's `valid` 2 on the charter, 5 on a
+ * scheduled flight), `few` — few (3), `unknown` — departures, the seats not told (1; 4 and 6 the
+ * reference does not explain), `none` — none left, overbooking allowed (7).
+ */
+export const DEPARTURE_SEATS = ['seats', 'few', 'unknown', 'none'] as const;
+export const DepartureSeatsSchema = z.enum(DEPARTURE_SEATS);
+export type DepartureSeats = z.infer<typeof DepartureSeatsSchema>;
+
+/** The adults the days are asked for when a request does not say (an older page): as a fresh form. */
+export const DEPARTURE_DATES_ADULTS = 2;
+
+/**
+ * Query of `GET /api/search/departure-dates`: the city and the country as the form names them, and
+ * the party the seats are for (part 75) — the bounds of the search form; none — two adults.
+ */
 export const PanelDepartureDatesQuerySchema = z.object({
   departure: SearchNameSchema,
   country: SearchNameSchema,
+  adults: z.coerce.number().int().min(1).max(SEARCH_MAX_ADULTS).default(DEPARTURE_DATES_ADULTS),
+  children: z.coerce.number().int().min(0).max(SEARCH_MAX_CHILDREN).default(0),
 });
 export type PanelDepartureDatesQuery = z.infer<typeof PanelDepartureDatesQuerySchema>;
+
+/** A day with departures and the seats of its flight (part 75). */
+export const PanelDepartureDaySchema = z.object({
+  date: z.iso.date(),
+  seats: DepartureSeatsSchema,
+});
+export type PanelDepartureDay = z.infer<typeof PanelDepartureDaySchema>;
 
 /** A supplier asked for the days: `ok` — it answered, with days or without. */
 export const PanelDepartureSupplierSchema = z.object({
@@ -285,11 +313,14 @@ export const PanelDepartureSupplierSchema = z.object({
 export type PanelDepartureSupplier = z.infer<typeof PanelDepartureSupplierSchema>;
 
 /**
- * Response of `GET /api/search/departure-dates`: the days with tours at any supplier, in order; the
- * suppliers asked (one without the days of departure is not); none — nobody sells the direction.
+ * Response of `GET /api/search/departure-dates`: the days with tours at any supplier, in order —
+ * `days` with the best seats of each (part 75), `dates` the same days alone (part 74: a page loaded
+ * before part 75 reads them); the suppliers asked (one without the days of departure is not); none
+ * — nobody sells the direction.
  */
 export const PanelDepartureDatesResponseSchema = z.object({
   dates: z.array(z.iso.date()).max(PANEL_DEPARTURE_DATES_MAX),
+  days: z.array(PanelDepartureDaySchema).max(PANEL_DEPARTURE_DATES_MAX),
   suppliers: z.array(PanelDepartureSupplierSchema).max(SEARCH_PANEL_SUPPLIERS_MAX),
 });
 export type PanelDepartureDatesResponse = z.infer<typeof PanelDepartureDatesResponseSchema>;

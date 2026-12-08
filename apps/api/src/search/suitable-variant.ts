@@ -20,7 +20,11 @@ import { NO_WINDOW, ROOM_ONLY } from './offer-pick.js';
  * (5-15.99)` — an extra bed of the child before its place. The `childNoBed` flag of a
  * price is not read: the live answers set it for a bunk bed and an extra bed too (`BUNK-BED`,
  * `4+1(2-11,99)E-BED`), and for `ABF` at one hotel of two. What a placement does not tell is
- * `unknown`, never a guess.
+ * `unknown`, never a guess. Stage 10, part 75 (the owner, 2026-12-08, of `2+2(4-11,99)one exb`:
+ * «найди в интернете что означает» — EXB is an extra bed, nothing more is written of it): the
+ * extra beds of the room may be written in words (`one exb`), and they are counted against as many
+ * children as `N+M` names when the ages are written fewer times — one extra bed for two children
+ * does not tell how the second sleeps.
  */
 
 /**
@@ -47,8 +51,13 @@ const SHARING = /\bshar(?:e|ed|ing)\b/iu;
 const CHILD_EXTRA_BEDS = /(\d+)\s*chd\s*exb\b/iu;
 /** Crystal Bay: no extra bed in the room (`No EXB`). */
 const ROOM_WITHOUT_EXTRA_BED = /\bno\s*exb\b/iu;
-/** Crystal Bay: the extra beds of the room (`1 EXB`). */
-const ROOM_EXTRA_BEDS = /(\d+)\s*exb\b/iu;
+/**
+ * Crystal Bay: the extra beds of the room (`1 EXB`); also in words (stage 10, part 75: `one exb`,
+ * `one extra bed`).
+ */
+const ROOM_EXTRA_BEDS = /(?:(\d+)|\b(one|two|three|four))\s*(?:exb|extra\s*beds?)\b/iu;
+/** The numbers of extra beds written in words. */
+const BED_NUMBERS: Readonly<Record<string, number>> = { one: 1, two: 2, three: 3, four: 4 };
 /**
  * Kompas: a place of a child without a bed of its own — `NO E-BED`, and `ABF` (a breakfast, no bed:
  * in all 19 rooms of the samples that have both, `ABF` is cheaper than `E-BED` of the same room,
@@ -61,6 +70,22 @@ const PLACE_WITHOUT_BED = /no\s*e-?bed|\babf\b/iu;
  * chat of 2026-12-02 — «отдельная кровать не указана», though the placement named it).
  */
 const PLACE_WITH_BED = /e-?bed|exb|extra\s*bed|bunk|sofa/iu;
+
+/** The extra beds of a match of ROOM_EXTRA_BEDS or CHILD_EXTRA_BEDS: a number, or one in words. */
+function extraBedsOf(match: RegExpExecArray): number {
+  const word = match[2]?.toLowerCase();
+  return word === undefined ? Number(match[1]) : (BED_NUMBERS[word] ?? 0);
+}
+
+/**
+ * The children on places of children of a placement (stage 10, part 75): a place of each age
+ * written (`written`), or as many as `N+M` at its start names when more — `2+2(4-11,99)one exb`:
+ * two children, their ages written once for both.
+ */
+function childPlacesOf(text: string, written: number): number {
+  const places = PLACES.exec(text);
+  return Math.max(written, places === null ? 0 : Number(places[2]));
+}
 
 /**
  * Whether each child of `childrenAges` that needs one has a bed of its own in `placement`: `yes`,
@@ -81,11 +106,13 @@ export function childBedOf(
   const children = [...text.matchAll(CHILD_PLACE)];
   if (children.length === 0 && SHARING.test(text)) return 'no';
   if (children.length === 0) return 'yes';
+  // The extra beds of the whole room are counted against every child on a place of a child.
+  const childPlaces = childPlacesOf(text, children.length);
   if (ROOM_WITHOUT_EXTRA_BED.test(text) || SHARING.test(text)) {
-    return children.length > infants ? 'no' : 'unknown';
+    return childPlaces > infants ? 'no' : 'unknown';
   }
   const extraBeds = ROOM_EXTRA_BEDS.exec(text) ?? CHILD_EXTRA_BEDS.exec(text);
-  if (extraBeds !== null) return Number(extraBeds[1]) >= children.length ? 'yes' : 'unknown';
+  if (extraBeds !== null) return extraBedsOf(extraBeds) >= childPlaces ? 'yes' : 'unknown';
   const marks = children.map((child) => child[3] ?? '');
   const without = marks.filter((mark) => PLACE_WITHOUT_BED.test(mark)).length;
   // A place without a bed may be an infant's: only more of them than infants say no.
@@ -115,7 +142,7 @@ export function childrenWithoutBed(
     children.length === 0
       ? needing
       : ROOM_WITHOUT_EXTRA_BED.test(text) || SHARING.test(text)
-        ? children.length
+        ? childPlacesOf(text, children.length)
         : children.filter((child) => PLACE_WITHOUT_BED.test(child[3] ?? '')).length;
   // An infant takes a place without a bed first.
   return Math.min(needing, Math.max(1, without - infants));

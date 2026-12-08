@@ -38,6 +38,7 @@ import { SEARCH_LOOK } from '../theme.js';
 import { DepartureDateInput, DepartureDatesNote } from './departure-dates.js';
 import { HotelListField } from './hotel-list-field.js';
 import {
+  departurePartyOf,
   type SearchFormErrors,
   type SearchFormField,
   type SearchFormValues,
@@ -131,9 +132,14 @@ export function SearchForm({
   const lists = options.data;
   // The days with departures of the city and the country chosen (stage 10, part 74): asked as soon
   // as both are, so they are there when the calendar opens.
-  const departureDates = useDepartureDates(values.departure, values.country);
-  const departures = useMemo(
-    () => new Set(departureDates.data?.dates ?? []),
+  // The seats of each day are those for the party of the form (stage 10, part 75).
+  const departureDates = useDepartureDates(
+    values.departure,
+    values.country,
+    departurePartyOf(values),
+  );
+  const departureDays = useMemo(
+    () => new Map((departureDates.data?.days ?? []).map((day) => [day.date, day.seats] as const)),
     [departureDates.data],
   );
   // The currencies a budget applies in now (stage 4, part 7); every one until they are known.
@@ -289,14 +295,14 @@ export function SearchForm({
                       value={values.checkInFrom}
                       onChange={(checkInFrom) => set({ checkInFrom })}
                       error={errorOf('checkIn') !== undefined}
-                      departures={departures}
+                      days={departureDays}
                     />
                     <DepartureDateInput
                       label={t('search.form.checkInTo')}
                       value={values.checkInTo}
                       onChange={(checkInTo) => set({ checkInTo })}
                       error={errorOf('checkIn') !== undefined}
-                      departures={departures}
+                      days={departureDays}
                     />
                   </PairField>
                   <DepartureDatesNote
