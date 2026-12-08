@@ -139,6 +139,19 @@ export function normalizeBookingUrl(
   };
 }
 
+/**
+ * The Russian page of the hotel of a link (stage 10, part 69; task 12 — the owner, 2026-12-08:
+ * «надо на русском»): `…/hotel/<country>/<name>.ru.html`, no query; undefined for an address that
+ * is no page of a hotel at Booking.com. The language is asked by the address only, never by the
+ * browser's headers (the probe of 2026-12-08: the server in Germany got the German page otherwise).
+ */
+export function bookingRussianPage(input: string): string | undefined {
+  const page = normalizeBookingUrl(input);
+  return page === undefined
+    ? undefined
+    : `${BOOKING_HOTEL_URL_PREFIX}${page.countryCode}/${page.slug}.ru.html`;
+}
+
 /** The hotel a link is checked against: its names in the catalog, the name of its country. */
 export interface BookingHotel {
   name: string;

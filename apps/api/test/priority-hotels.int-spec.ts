@@ -5,6 +5,7 @@ import { loadConfig } from '../src/config/config.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
 import {
   priorityHotelPhotos,
+  priorityHotelRooms,
   priorityHotels,
   searches,
   supplierCountries,
@@ -260,6 +261,60 @@ describe('the agency hotels of a search', () => {
     } finally {
       await db.update(priorityHotels).set({ active: true }).where(eq(priorityHotels.id, lago!.id));
       await db.delete(priorityHotelPhotos).where(eq(priorityHotelPhotos.hotelId, lago!.id));
+    }
+  });
+
+  it('gives the bot only the general photos not hidden, in the order of their kinds; none of a type of room (stage 10, part 69)', async () => {
+    const search = searchIds[0]!;
+    const [lago] = await db
+      .select({ id: priorityHotels.id })
+      .from(priorityHotels)
+      .where(eq(priorityHotels.name, 'LAGO HOTEL'));
+    const [room] = await db
+      .insert(priorityHotelRooms)
+      .values({
+        hotelId: lago!.id,
+        bookingId: 1,
+        name: 'Делюкс',
+        fullName: 'Делюкс',
+        readAt: new Date(),
+      })
+      .returning();
+    const made = await db
+      .insert(priorityHotelPhotos)
+      .values(
+        (
+          [
+            ['pool', null, false, 0],
+            ['room', room!.id, false, 0],
+            ['beach', null, true, 0],
+            ['beach', null, false, 5],
+            ['hotel', null, false, 7],
+            ['spa', null, false, 1],
+          ] as const
+        ).map(([kind, roomId, hidden, position], at) => ({
+          hotelId: lago!.id,
+          kind,
+          roomId,
+          hidden,
+          position,
+          source: 'booking' as const,
+          caption: kind,
+          storageKey: `hotels/${lago!.id}/order-${at}`,
+          size: 10,
+        })),
+      )
+      .returning();
+    try {
+      const offer = { searchId: search, hotelName: 'Lago Hotel 5*' };
+      const photos = await service.ownPhotos(offer, { channel: false, max: 10 });
+      expect(photos.map((photo) => photo.kind)).toEqual(['hotel', 'beach', 'pool', 'spa']);
+      const beach = made.find((photo) => photo.kind === 'beach' && !photo.hidden);
+      expect(photos[1]!.url).toBe(`/api/hotel-photos/${beach!.id}`);
+      expect(await service.ownPhotos(offer, { channel: false, max: 3 })).toHaveLength(3);
+    } finally {
+      await db.delete(priorityHotelPhotos).where(eq(priorityHotelPhotos.hotelId, lago!.id));
+      await db.delete(priorityHotelRooms).where(eq(priorityHotelRooms.hotelId, lago!.id));
     }
   });
 

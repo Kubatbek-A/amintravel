@@ -2020,11 +2020,17 @@ export const aiTurns = pgTable(
 /**
  * Where a pass came from: a conversation of a customer (`chat`), the test chat of the «AI»
  * section (`test_chat`, stage 6, part 5b), the search of the link of a hotel at Booking.com
- * (`hotel_link`, stage 6, part 5c) or the read of the facts of a hotel there (`hotel_facts`, stage
- * 10, part 52) — all but the first without a conversation. `AI_RUN_SOURCES` of @amin/contracts has
- * the same list (a test checks).
+ * (`hotel_link`, stage 6, part 5c), the read of the facts of a hotel there (`hotel_facts`, stage
+ * 10, part 52) or a model's look at a photo of a hotel (`hotel_photo`, part 69) — all but the first
+ * without a conversation. `AI_RUN_SOURCES` of @amin/contracts has the same list (a test checks).
  */
-export const AI_RUN_SOURCES = ['chat', 'test_chat', 'hotel_link', 'hotel_facts'] as const;
+export const AI_RUN_SOURCES = [
+  'chat',
+  'test_chat',
+  'hotel_link',
+  'hotel_facts',
+  'hotel_photo',
+] as const;
 export type AiRunSource = (typeof AI_RUN_SOURCES)[number];
 
 /**
@@ -3433,18 +3439,97 @@ export const priorityHotels = pgTable(
 export type PriorityHotelRow = typeof priorityHotels.$inferSelect;
 
 /**
- * The agency's own photos of a hotel of its list (stage 10, part 61; task 12, item 3):
- * `HOTEL_PHOTO_KINDS` and the limits of @amin/contracts (a test checks they agree).
+ * The photos of a hotel of the agency's list (stage 10, part 61; part 69 — task 12, items 13–16):
+ * `HOTEL_PHOTO_KINDS`, `HOTEL_PHOTO_SOURCES` and the limits of @amin/contracts (a test checks they
+ * agree).
  */
-export const HOTEL_PHOTO_KINDS = ['hotel', 'room', 'beach', 'territory'] as const;
+export const HOTEL_PHOTO_KINDS = [
+  'hotel',
+  'beach',
+  'pool',
+  'territory',
+  'food',
+  'bar',
+  'fun',
+  'kids',
+  'spa',
+  'room',
+] as const;
+export const HOTEL_PHOTO_SOURCES = ['booking', 'operator', 'own'] as const;
 export const HOTEL_PHOTO_CAPTION_MAX = 150;
+/** What a read of the page of a hotel at Booking.com came to (task 12, items 9 and 10). */
+export const BOOKING_READ_OUTCOMES = ['ok', 'failed', 'check', 'unknown'] as const;
+export type BookingReadOutcome = (typeof BOOKING_READ_OUTCOMES)[number];
+
+/** A way the beds of a type of room are set (`BookingPageBed` of the reader of the page). */
+export type HotelRoomBeds = { kind: string; count: number }[][];
 
 /**
- * The photos a manager uploaded to a hotel of the agency's list (stage 10, part 61): a JPEG file of
- * the storage of the files of messages (`hotels/<hotel id>/<photo id>`, the volume `media`), what it
- * shows, a caption, its place. The bot sends them first, before the photos of the page of the
- * hotel at Kompas; the card of a tour shows them first too. A row of the list deleted takes its
- * photos with it (the files are removed by the store).
+ * The types of rooms of a hotel of the agency's list as its page at Booking.com shows them (stage
+ * 10, part 69; task 12, item 11 — the owner: «брать то, что там и так есть — типы номеров»): every
+ * type the page has, by Booking's id of the room; a type gone from the page is deleted with its
+ * photos (their files are removed by the store). Nothing of a customer.
+ */
+export const priorityHotelRooms = pgTable(
+  'priority_hotel_rooms',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    hotelId: uuid('hotel_id')
+      .notNull()
+      .references(() => priorityHotels.id, { onDelete: 'cascade' }),
+    /** Booking's id of the room of this hotel. */
+    bookingId: bigint('booking_id', { mode: 'number' }).notNull(),
+    /** The name without the advertising tail in brackets, and as the page has it. */
+    name: text('name').notNull(),
+    fullName: text('full_name').notNull(),
+    /** Booking's general type («Двухместный с 1 кроватью», «Семейный»). */
+    typeName: text('type_name'),
+    description: text('description'),
+    /** The most adults, children and guests in all; null — the page does not say. */
+    adults: smallint('adults'),
+    children: smallint('children'),
+    guests: smallint('guests'),
+    /** Square metres. */
+    area: doublePrecision('area'),
+    /** The ways the beds are set, each a list of beds; empty — the page does not say. */
+    beds: jsonb('beds')
+      .$type<HotelRoomBeds>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    extraBeds: smallint('extra_beds'),
+    cots: smallint('cots'),
+    /** Its place in Booking's order: 0 — the first. */
+    position: smallint('position').notNull().default(0),
+    /** When the page that said it was read. */
+    readAt: timestamp('read_at', { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('priority_hotel_rooms_hotel_id_booking_id_key').on(t.hotelId, t.bookingId),
+    check(
+      'priority_hotel_rooms_texts_check',
+      sql`char_length(${t.name}) between 1 and 300 and char_length(${t.fullName}) between 1 and 500 and char_length(${t.typeName}) <= 200 and char_length(${t.description}) <= 5000`,
+    ),
+    check(
+      'priority_hotel_rooms_counts_check',
+      sql`${t.adults} >= 0 and ${t.children} >= 0 and ${t.guests} >= 0 and ${t.extraBeds} >= 0 and ${t.cots} >= 0 and ${t.area} > 0`,
+    ),
+    check('priority_hotel_rooms_position_check', sql`${t.position} between 0 and 999`),
+  ],
+);
+export type PriorityHotelRoomRow = typeof priorityHotelRooms.$inferSelect;
+
+/**
+ * The photos of a hotel of the agency's list (stage 10, part 61; part 69): a JPEG file of the
+ * storage of the files of messages (`hotels/<hotel id>/<random id>`, the volume `media`), what it
+ * shows, a caption, its place in its group — the general photos of the hotel, or those of its type
+ * of room —, where it came from (`booking` — the page of the hotel at Booking.com read at night;
+ * `own` — the agency's, part 61), hidden by a manager or not. Booking's id of the photo, its address
+ * and its caption are kept as the source only: never sent to a customer. The bot sends the general
+ * ones first, before the photos of the page of the hotel at Kompas; the card of a tour shows them
+ * first too. A row of the list deleted takes its photos with it (the files are removed by the store).
  */
 export const priorityHotelPhotos = pgTable(
   'priority_hotel_photos',
@@ -3461,18 +3546,72 @@ export const priorityHotelPhotos = pgTable(
     storageKey: text('storage_key').notNull(),
     /** The bytes of the file. */
     size: integer('size').notNull(),
+    /** Where it came from; `own` — the rows of before part 69. */
+    source: text('source', { enum: HOTEL_PHOTO_SOURCES }).notNull().default('own'),
+    /** The type of room it is of; null — a general photo of the hotel. */
+    roomId: uuid('room_id').references(() => priorityHotelRooms.id, { onDelete: 'cascade' }),
+    /** Hidden by a manager: never sent; a read of the page again neither deletes nor makes it anew. */
+    hidden: boolean('hidden').notNull().default(false),
+    /** Booking's id of the photo: a read again does not fetch it again. */
+    bookingPhotoId: bigint('booking_photo_id', { mode: 'number' }),
+    /** The address it was fetched from, as the source only. */
+    sourceUrl: text('source_url'),
+    /** What the source said of it: Booking's caption, or the model's of a photo without one. */
+    sourceCaption: text('source_caption'),
+    /** When it was fetched. */
+    fetchedAt: timestamp('fetched_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [
     index('priority_hotel_photos_hotel_idx').on(t.hotelId, t.position),
+    index('priority_hotel_photos_room_idx').on(t.roomId),
     uniqueIndex('priority_hotel_photos_storage_key_key').on(t.storageKey),
+    check('priority_hotel_photos_kind_check', sql`${t.kind} in ${sqlList(HOTEL_PHOTO_KINDS)}`),
     check(
-      'priority_hotel_photos_kind_check',
-      sql`${t.kind} in ('hotel', 'room', 'beach', 'territory')`,
+      'priority_hotel_photos_source_check',
+      sql`${t.source} in ${sqlList(HOTEL_PHOTO_SOURCES)}`,
     ),
+    check('priority_hotel_photos_room_check', sql`${t.roomId} is null or ${t.kind} = 'room'`),
     check('priority_hotel_photos_caption_check', sql`char_length(${t.caption}) <= 150`),
-    check('priority_hotel_photos_position_check', sql`${t.position} between 0 and 99`),
+    check(
+      'priority_hotel_photos_source_texts_check',
+      sql`char_length(${t.sourceUrl}) <= 1000 and char_length(${t.sourceCaption}) <= 300`,
+    ),
+    check('priority_hotel_photos_position_check', sql`${t.position} between 0 and 999`),
     check('priority_hotel_photos_size_check', sql`${t.size} > 0`),
   ],
 );
 export type PriorityHotelPhotoRow = typeof priorityHotelPhotos.$inferSelect;
+
+/**
+ * The reads of the page of a hotel of the agency's list at Booking.com (stage 10, part 69; task
+ * 12, item 9): one row a hotel — the page, what the last attempt came to, when it was, when the
+ * page was last read well, and when it is read again (90 days after a read, 7 after a failure).
+ */
+export const priorityHotelReads = pgTable(
+  'priority_hotel_reads',
+  {
+    hotelId: uuid('hotel_id')
+      .primaryKey()
+      .references(() => priorityHotels.id, { onDelete: 'cascade' }),
+    /** The Russian page read (`https://www.booking.com/hotel/<cc>/<slug>.ru.html`). */
+    pageUrl: text('page_url').notNull(),
+    outcome: text('outcome', { enum: BOOKING_READ_OUTCOMES }).notNull(),
+    attemptedAt: timestamp('attempted_at', { withTimezone: true }).notNull(),
+    /** When the page was last read well; null — never. */
+    readAt: timestamp('read_at', { withTimezone: true }),
+    nextAt: timestamp('next_at', { withTimezone: true }).notNull(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('priority_hotel_reads_next_at_idx').on(t.nextAt),
+    check(
+      'priority_hotel_reads_outcome_check',
+      sql`${t.outcome} in ${sqlList(BOOKING_READ_OUTCOMES)}`,
+    ),
+    check(
+      'priority_hotel_reads_page_url_check',
+      sql`${t.pageUrl} like 'https://www.booking.com/hotel/%' and char_length(${t.pageUrl}) <= 500`,
+    ),
+  ],
+);

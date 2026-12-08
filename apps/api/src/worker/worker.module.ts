@@ -34,6 +34,12 @@ import { DestinationsModule } from '../destinations/destinations.module.js';
 import { loggerModule } from '../logging/logger.js';
 import { OpenAiSpeechToText } from '../media/openai-speech-to-text.js';
 import { PhotoDescriber } from '../media/photo-describer.js';
+import { BookingPhotoHotels } from '../priority-hotels/booking-photo-hotels.js';
+import { BookingPhotosIngest } from '../priority-hotels/booking-photos-ingest.js';
+import {
+  HOTEL_PHOTO_LABELER,
+  OpenAiHotelPhotoLabeler,
+} from '../priority-hotels/hotel-photo-labeler.js';
 import { NoKeySpeechToText, SPEECH_TO_TEXT, type SpeechToText } from '../media/speech-to-text.js';
 import { VoiceTranscriber } from '../media/voice-transcriber.js';
 import { QUEUE_POLL_SECONDS } from '../queue/pg-boss.js';
@@ -253,6 +259,12 @@ export class WorkerModule {
         VoiceTranscriber,
         // The description of photos (stage 5, part 5): the worker's model, with the key of OpenAI.
         PhotoDescriber,
+        // The photos of the hotels of the list from Booking.com (stage 10, part 69): what the night
+        // of part 70 reads and takes in; the model looks at a photo without a caption.
+        OpenAiHotelPhotoLabeler,
+        { provide: HOTEL_PHOTO_LABELER, useExisting: OpenAiHotelPhotoLabeler },
+        BookingPhotoHotels,
+        BookingPhotosIngest,
         {
           // The alerts of the platform (stage 6, part 2): what is watched here, by the configuration.
           provide: SYSTEM_WATCH_OPTIONS,

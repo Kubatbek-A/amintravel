@@ -1,11 +1,12 @@
 import {
+  HOTEL_PHOTO_KINDS,
   type HotelPhotoKind,
   hotelPhotoPath,
   type PriorityHotelMark,
   type SearchQuery,
 } from '@amin/contracts';
 import { Injectable, Optional } from '@nestjs/common';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { AppConfig } from '../config/config.js';
 import { InjectConfig } from '../config/config.module.js';
 import type { Db } from '../db/client.js';
@@ -52,6 +53,13 @@ export interface AgencyPlan {
   /** The supplier's ids of the resorts asked; empty — every resort. */
   resortIds: readonly string[];
 }
+
+/** The place of the kind of a photo in HOTEL_PHOTO_KINDS: the order the general photos go in. */
+export const kindOrder = () =>
+  sql`array_position(array[${sql.join(
+    HOTEL_PHOTO_KINDS.map((kind) => sql`${kind}`),
+    sql`, `,
+  )}]::text[], ${priorityHotelPhotos.kind})`;
 
 /** Two texts in code-unit order: the same on every machine, whatever its locale. */
 const compareText = (one: string, other: string): number =>
@@ -123,13 +131,19 @@ export class PriorityHotels {
     @Optional() @InjectConfig() private readonly config?: Pick<AppConfig, 'DOMAIN'>,
   ) {}
 
+  /** The names a country goes by in the catalogs (countryNames), loosely. */
+  async namesOf(country: string): Promise<Set<string>> {
+    const catalog = await this.db
+      .select({ name: supplierCountries.name, latinName: supplierCountries.latinName })
+      .from(supplierCountries)
+      .where(sql`${supplierCountries.active}`);
+    return countryNames(country, catalog);
+  }
+
   /** The switched-on rows of a country (`all` — every row), by its names in the catalogs. */
   async rowsOf(country: string, all = false): Promise<PriorityRow[]> {
-    const [catalog, rows] = await Promise.all([
-      this.db
-        .select({ name: supplierCountries.name, latinName: supplierCountries.latinName })
-        .from(supplierCountries)
-        .where(sql`${supplierCountries.active}`),
+    const [names, rows] = await Promise.all([
+      this.namesOf(country),
       this.db
         .select(ROW)
         .from(priorityHotels)
@@ -141,7 +155,6 @@ export class PriorityHotels {
           asc(priorityHotels.id),
         ),
     ]);
-    const names = countryNames(country, catalog);
     return rows.filter((row) => names.has(looseName(row.country)));
   }
 
@@ -187,9 +200,10 @@ export class PriorityHotels {
   }
 
   /**
-   * The agency's own photos of the hotel of an offer (stage 10, part 61; task 12, item 3), in their
-   * order: the row of the list it matches (as noteFor) — a switched-off row too, the photos are the
-   * hotel's —, `max` at most. `channel` — the addresses the channels fetch (`https://<DOMAIN>/…`;
+   * The photos kept of the hotel of an offer (stage 10, part 61; task 12, item 3): the row of the
+   * list it matches (as noteFor) — a switched-off row too, the photos are the hotel's —, its general
+   * photos not hidden (part 69: a photo of a type of room names no room of the tour until part 71),
+   * in the order of their kinds (HOTEL_PHOTO_KINDS) and their places, `max` at most. `channel` — the addresses the channels fetch (`https://<DOMAIN>/…`;
    * none without the domain: the customer would get nothing); else the panel's own (hotelPhotoPath).
    */
   async ownPhotos(
@@ -207,8 +221,14 @@ export class PriorityHotels {
         kind: priorityHotelPhotos.kind,
       })
       .from(priorityHotelPhotos)
-      .where(eq(priorityHotelPhotos.hotelId, row.id))
-      .orderBy(asc(priorityHotelPhotos.position), asc(priorityHotelPhotos.id))
+      .where(
+        and(
+          eq(priorityHotelPhotos.hotelId, row.id),
+          eq(priorityHotelPhotos.hidden, false),
+          isNull(priorityHotelPhotos.roomId),
+        ),
+      )
+      .orderBy(kindOrder(), asc(priorityHotelPhotos.position), asc(priorityHotelPhotos.id))
       .limit(options.max);
     return photos.map((photo) => ({
       url: options.channel

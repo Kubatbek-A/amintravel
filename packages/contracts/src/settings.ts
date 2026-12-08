@@ -462,6 +462,33 @@ function noDirectionCountriesSetting(group: SettingGroup): SettingDefinition<NoD
 }
 
 /**
+ * The countries whose hotels of «Отели турфирмы» get their photos from their pages at Booking.com
+ * (stage 10, part 69; task 12, item 7 — the owner, 2026-12-08: whole countries, every resort): one
+ * field, `countries`, the names by commas (namesByCommas), as the list writes them.
+ */
+export const BOOKING_PHOTO_COUNTRY_FIELDS = ['countries'] as const;
+export type BookingPhotoCountries = Readonly<
+  Record<(typeof BOOKING_PHOTO_COUNTRY_FIELDS)[number], string>
+>;
+/** The longest text of the countries. */
+export const BOOKING_PHOTO_COUNTRIES_MAX = 300;
+
+function bookingPhotoCountriesSetting(
+  group: SettingGroup,
+): SettingDefinition<BookingPhotoCountries> {
+  return {
+    group,
+    schema: z.object({ countries: z.string().trim().max(BOOKING_PHOTO_COUNTRIES_MAX) }),
+    default: Object.freeze({ countries: 'Вьетнам, Таиланд, ОАЭ, Турция, Китай, Малайзия' }),
+    input: {
+      kind: 'texts',
+      fields: [...BOOKING_PHOTO_COUNTRY_FIELDS],
+      maxLength: BOOKING_PHOTO_COUNTRIES_MAX,
+    },
+  };
+}
+
+/**
  * The main supplier of the AI's search of each country (stage 10, part 31 — the agency, 2026-11-25:
  * «Тайланд компас», «Кристал только по Вьетнаму больше»): `main` — of every country (a supplier's
  * name or code; empty — every supplier switched on, as before), `countries` — the exceptions, a line
@@ -808,6 +835,27 @@ export const SETTINGS = {
   'hotels.bookingNightly': integerSetting('hotels', { min: 0, max: 1000, unit: 'count' }, 50),
   /** The AI sends the customer photos of a hotel (up to three, from its page at Kompas), in any channel. */
   'hotels.sendPhotos': switchSetting('hotels', true),
+  /*
+   * The photos of the hotels of «Отели турфирмы» from their pages at Booking.com (stage 10, part 69;
+   * task 12 — the owner, 2026-12-08): read at night, a hotel at a time, in the countries of
+   * `hotels.bookingPhotoCountries`; on from the release.
+   */
+  'hotels.bookingPhotos': switchSetting('hotels', true),
+  'hotels.bookingPhotoCountries': bookingPhotoCountriesSetting('hotels'),
+  /** The hotels whose page is read a night, at most (item 8). */
+  'hotels.bookingPhotoNightly': integerSetting('hotels', { min: 0, max: 200, unit: 'count' }, 40),
+  /** The folder of the photos of the hotels, at most: past it no new file is kept (item 17). */
+  'hotels.bookingPhotoFolderMb': integerSetting(
+    'hotels',
+    { min: 100, max: 50_000, unit: 'mebibytes' },
+    6000,
+  ),
+  /** The share of the folder taken that raises an alert (item 17). */
+  'hotels.bookingPhotoAlertPercent': integerSetting(
+    'hotels',
+    { min: 10, max: 100, unit: 'percent' },
+    80,
+  ),
   /** Som per unit of a supplier's currency, for the som price shown next to it. */
   'business.kgsRates': kgsRatesSetting('business'),
   /**

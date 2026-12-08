@@ -2,15 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import {
   HOTEL_PHOTO_LONG_SIDE,
+  HOTEL_OWN_PHOTOS_MAX,
   HOTEL_PHOTO_MAX_BYTES,
-  HOTEL_PHOTOS_MAX,
   type HotelPhoto,
   type HotelPhotoCoverage,
   type HotelPhotoKind,
   hotelPhotoPath,
 } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, gte, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, isNull, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
@@ -19,6 +19,7 @@ import {
   type Manager,
   priorityHotelPhotos,
   type PriorityHotelPhotoRow,
+  priorityHotelRooms,
   priorityHotels,
   supplierHotelDetails,
   supplierHotels,
@@ -28,13 +29,13 @@ import { NIGHT_SHOWN_DAYS } from '../hotels/hotel-links.js';
 import { looseName } from '../search/search-catalog.js';
 import { jpegSize } from './jpeg-size.js';
 import { PriorityMatcher, type PriorityRow } from './priority-match.js';
-import { PriorityHotels } from './priority-hotels.js';
+import { kindOrder, PriorityHotels } from './priority-hotels.js';
 
 /** No row of the list with this id, or no such photo of it. */
 export class HotelPhotoMissingError extends Error {
   override readonly name = 'HotelPhotoMissingError';
 }
-/** The hotel has HOTEL_PHOTOS_MAX photos already. */
+/** The hotel has HOTEL_OWN_PHOTOS_MAX photos of the agency's own already. */
 export class HotelPhotosFullError extends Error {
   override readonly name = 'HotelPhotosFullError';
 }
@@ -50,9 +51,13 @@ export class HotelPhotoChainError extends Error {
 export class HotelPhotoNoStorageError extends Error {
   override readonly name = 'HotelPhotoNoStorageError';
 }
-/** The order does not name every photo of the hotel once. */
+/** The order does not name every photo of one group of the hotel once. */
 export class HotelPhotoOrderError extends Error {
   override readonly name = 'HotelPhotoOrderError';
+}
+/** A photo of a type of room shows a room. */
+export class HotelPhotoKindError extends Error {
+  override readonly name = 'HotelPhotoKindError';
 }
 
 /** The key of a photo's file: `hotels/<hotel id>/<random id>` — nothing of the hotel's name. */
@@ -64,6 +69,9 @@ function photoOf(row: PriorityHotelPhotoRow): HotelPhoto {
     kind: row.kind,
     caption: row.caption,
     position: row.position,
+    source: row.source,
+    roomId: row.roomId,
+    hidden: row.hidden,
     size: row.size,
     url: hotelPhotoPath(row.id),
     createdAt: row.createdAt.toISOString(),
@@ -71,11 +79,13 @@ function photoOf(row: PriorityHotelPhotoRow): HotelPhoto {
 }
 
 /**
- * The agency's own photos of the hotels of its list (stage 10, part 61; task 12, item 3), for the
- * managers and the administrators: up to HOTEL_PHOTOS_MAX a hotel (not a chain), each a JPEG of
- * HOTEL_PHOTO_MAX_BYTES and HOTEL_PHOTO_LONG_SIDE points at most (the panel compresses it before it
- * goes) in the storage of the files of messages; what it shows, a caption, its place. A change is
- * logged by the ids, never a caption. And how many hotels shown in 30 days have photos (item 5).
+ * The photos kept of the hotels of the agency's list (stage 10, part 61; part 69 — task 12, items
+ * 13–16, 25), for the managers and the administrators: those of the pages of the hotels at
+ * Booking.com (BookingPhotosIngest keeps them) and the agency's own — up to HOTEL_OWN_PHOTOS_MAX a
+ * hotel (not a chain) —, each a JPEG of HOTEL_PHOTO_MAX_BYTES and HOTEL_PHOTO_LONG_SIDE points at
+ * most in the storage of the files of messages; what it shows, a caption, its place in its group
+ * (the general photos, or those of a type of room), hidden or not. A change is logged by the ids,
+ * never a caption. And how many hotels shown in 30 days have photos (item 5).
  */
 @Injectable()
 export class HotelPhotosStore {
@@ -86,19 +96,35 @@ export class HotelPhotosStore {
     @InjectPinoLogger(HotelPhotosStore.name) private readonly logger: PinoLogger,
   ) {}
 
-  /** The photos of the hotel in their order; undefined — no such row of the list. */
+  /**
+   * The photos of the hotel: the general ones in the order of their kinds and places, then those of
+   * each type of room in Booking's order of the types; undefined — no such row of the list.
+   */
   async list(hotelId: string): Promise<HotelPhoto[] | undefined> {
     const [hotel] = await this.db
       .select({ id: priorityHotels.id })
       .from(priorityHotels)
       .where(eq(priorityHotels.id, hotelId));
     if (hotel === undefined) return undefined;
-    return (await this.#rows(this.db, hotelId)).map(photoOf);
+    const rows = await this.db
+      .select({ photo: priorityHotelPhotos })
+      .from(priorityHotelPhotos)
+      .leftJoin(priorityHotelRooms, eq(priorityHotelRooms.id, priorityHotelPhotos.roomId))
+      .where(eq(priorityHotelPhotos.hotelId, hotelId))
+      .orderBy(
+        sql`${priorityHotelRooms.position} nulls first`,
+        asc(priorityHotelPhotos.roomId),
+        kindOrder(),
+        asc(priorityHotelPhotos.position),
+        asc(priorityHotelPhotos.id),
+      );
+    return rows.map((row) => photoOf(row.photo));
   }
 
   /**
-   * Keeps the JPEG of `bytes` as the hotel's last photo. No route of the API calls it since part 65
-   * (the owner, 2026-12-08: the managers do not upload photos); it stays for the reader of task 12.
+   * Keeps the JPEG of `bytes` as the hotel's last general photo of the agency's own (`own`). No
+   * route of the API calls it since part 65 (the owner, 2026-12-08: the managers do not upload
+   * photos); the photos of Booking.com are BookingPhotosIngest's.
    */
   async add(
     actor: Manager,
@@ -123,8 +149,10 @@ export class HotelPhotosStore {
     try {
       const row = await this.db.transaction(async (tx) => {
         await this.#hotel(tx, hotelId, true);
-        const rows = await this.#rows(tx, hotelId);
-        if (rows.length >= HOTEL_PHOTOS_MAX) throw new HotelPhotosFullError();
+        const rows = await this.#rows(tx, hotelId, null);
+        if (rows.filter((one) => one.source === 'own').length >= HOTEL_OWN_PHOTOS_MAX) {
+          throw new HotelPhotosFullError();
+        }
         const [made] = await tx
           .insert(priorityHotelPhotos)
           .values({
@@ -134,6 +162,7 @@ export class HotelPhotosStore {
             position: rows.length === 0 ? 0 : Math.max(...rows.map((one) => one.position)) + 1,
             storageKey,
             size: photo.bytes.length,
+            source: 'own',
           })
           .returning();
         return made!;
@@ -149,29 +178,60 @@ export class HotelPhotosStore {
     }
   }
 
-  /** What the photo shows and its caption. */
+  /**
+   * What the photo shows, its caption and — given — hidden or not (a hidden photo is never sent; a
+   * read of the page again keeps it hidden). A photo of a type of room stays a room's
+   * (HotelPhotoKindError).
+   */
   async change(
     actor: Manager,
     hotelId: string,
     photoId: string,
-    change: { kind: HotelPhotoKind; caption: string | null },
+    change: { kind: HotelPhotoKind; caption: string | null; hidden?: boolean },
   ): Promise<HotelPhoto> {
+    const where = and(
+      eq(priorityHotelPhotos.id, photoId),
+      eq(priorityHotelPhotos.hotelId, hotelId),
+    );
+    const [kept] = await this.db
+      .select({ roomId: priorityHotelPhotos.roomId })
+      .from(priorityHotelPhotos)
+      .where(where);
+    if (kept === undefined) throw new HotelPhotoMissingError();
+    if (kept.roomId !== null && change.kind !== 'room') throw new HotelPhotoKindError();
     const [row] = await this.db
       .update(priorityHotelPhotos)
-      .set({ kind: change.kind, caption: change.caption })
-      .where(and(eq(priorityHotelPhotos.id, photoId), eq(priorityHotelPhotos.hotelId, hotelId)))
+      .set({
+        kind: change.kind,
+        caption: change.caption,
+        ...(change.hidden === undefined ? {} : { hidden: change.hidden }),
+      })
+      .where(where)
       .returning();
     if (row === undefined) throw new HotelPhotoMissingError();
-    this.logger.info({ actorId: actor.id, hotelId, photoId }, 'agency hotel photo edited');
+    this.logger.info(
+      { actorId: actor.id, hotelId, photoId, hidden: row.hidden },
+      'agency hotel photo edited',
+    );
     return photoOf(row);
   }
 
-  /** The photos of the hotel in the order of `ids`: every one of them, once. */
+  /**
+   * The photos of one group of the hotel — its general photos, or those of one type of room — in
+   * the order of `ids`: every one of the group, once.
+   */
   async order(actor: Manager, hotelId: string, ids: readonly string[]): Promise<HotelPhoto[]> {
     const rows = await this.db.transaction(async (tx) => {
       await this.#hotel(tx, hotelId, true);
-      const rows = await this.#rows(tx, hotelId);
       const given = ids.map((id) => id.toLowerCase());
+      const [first] = await tx
+        .select({ roomId: priorityHotelPhotos.roomId })
+        .from(priorityHotelPhotos)
+        .where(
+          and(eq(priorityHotelPhotos.hotelId, hotelId), eq(priorityHotelPhotos.id, given[0] ?? '')),
+        );
+      if (first === undefined) throw new HotelPhotoOrderError();
+      const rows = await this.#rows(tx, hotelId, first.roomId);
       if (
         new Set(given).size !== given.length ||
         given.length !== rows.length ||
@@ -185,7 +245,7 @@ export class HotelPhotosStore {
           .set({ position })
           .where(eq(priorityHotelPhotos.id, id));
       }
-      return this.#rows(tx, hotelId);
+      return this.#rows(tx, hotelId, first.roomId);
     });
     this.logger.info({ actorId: actor.id, hotelId }, 'agency hotel photos ordered');
     return rows.map(photoOf);
@@ -216,7 +276,10 @@ export class HotelPhotosStore {
     for (const key of keys) await this.storage?.remove(key);
   }
 
-  /** The file of a photo: its storage key; undefined — no such photo, or no storage. */
+  /**
+   * The file of a photo: its storage key; undefined — no such photo, or no storage. A hidden photo
+   * is served too (part 69): its address is never given to a channel, and the panel shows it.
+   */
   async fileOf(photoId: string): Promise<string | undefined> {
     if (this.storage === null) return undefined;
     const [row] = await this.db
@@ -259,11 +322,13 @@ export class HotelPhotosStore {
         ),
       )
       .where(gte(hotelLinks.shownAt, since));
+    // The photos the bot sends (PriorityHotels.ownPhotos): general, not hidden.
     const withPhotos = new Set(
       (
         await this.db
           .selectDistinct({ hotelId: priorityHotelPhotos.hotelId })
           .from(priorityHotelPhotos)
+          .where(and(eq(priorityHotelPhotos.hidden, false), isNull(priorityHotelPhotos.roomId)))
       ).map((row) => row.hotelId),
     );
     // The matchers of the countries of the hotels shown, of the rows with photos only.
@@ -301,13 +366,24 @@ export class HotelPhotosStore {
     return result;
   }
 
-  /** The photos of the hotel in their order. */
-  #rows(db: Pick<Db, 'select'>, hotelId: string): Promise<PriorityHotelPhotoRow[]> {
+  /** The photos of one group of the hotel (`roomId`; null — the general ones) in their order. */
+  #rows(
+    db: Pick<Db, 'select'>,
+    hotelId: string,
+    roomId: string | null,
+  ): Promise<PriorityHotelPhotoRow[]> {
     return db
       .select()
       .from(priorityHotelPhotos)
-      .where(eq(priorityHotelPhotos.hotelId, hotelId))
-      .orderBy(asc(priorityHotelPhotos.position), asc(priorityHotelPhotos.id));
+      .where(
+        and(
+          eq(priorityHotelPhotos.hotelId, hotelId),
+          roomId === null
+            ? isNull(priorityHotelPhotos.roomId)
+            : eq(priorityHotelPhotos.roomId, roomId),
+        ),
+      )
+      .orderBy(kindOrder(), asc(priorityHotelPhotos.position), asc(priorityHotelPhotos.id));
   }
 
   /** The row of the list, a hotel's (HotelPhotoMissingError, HotelPhotoChainError); `lock` — for update. */

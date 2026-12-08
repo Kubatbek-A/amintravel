@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { checkBookingUrl, countryCodeOf, normalizeBookingUrl } from './booking-url.js';
+import {
+  bookingRussianPage,
+  checkBookingUrl,
+  countryCodeOf,
+  normalizeBookingUrl,
+} from './booking-url.js';
 
 describe('the link of a hotel at Booking.com (stage 6, part 5c)', () => {
   it('normalizes a page of a hotel: no language, no query, the host www.booking.com', () => {
@@ -80,5 +85,27 @@ describe('the link of a hotel at Booking.com (stage 6, part 5c)', () => {
       ok: false,
       reason: 'not_booking',
     });
+  });
+
+  it('gives the Russian page of a hotel, or none for another address (stage 10, part 69)', () => {
+    for (const input of [
+      'https://www.booking.com/hotel/ae/stella-di-mare-dubai-marina.html',
+      'https://www.booking.com/hotel/ae/stella-di-mare-dubai-marina.de.html?aid=1#map',
+      'https://www.booking.com/hotel/ae/stella-di-mare-dubai-marina.en-gb.html',
+      'https://booking.com/hotel/ae/stella-di-mare-dubai-marina.ru.html',
+    ]) {
+      expect(bookingRussianPage(input)).toBe(
+        'https://www.booking.com/hotel/ae/stella-di-mare-dubai-marina.ru.html',
+      );
+    }
+    for (const bad of [
+      'http://www.booking.com/hotel/ae/stella.html',
+      'https://www.booking.com/searchresults.html?ss=stella',
+      'https://www.booking.com/hotel/ae/stella/reviews.html',
+      'https://evil.example/hotel/ae/stella.html',
+      'https://www.trip.com/hotels/dubai-hotel-detail-1/stella/',
+    ]) {
+      expect(bookingRussianPage(bad)).toBeUndefined();
+    }
   });
 });

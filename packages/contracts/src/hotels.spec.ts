@@ -23,7 +23,14 @@ describe('the contracts of the hotels', () => {
     // The pricing page of OpenAI, 2026-10-27: «Web search (all models) $10.00 / 1k calls».
     expect(WEB_SEARCH_CALL_USD).toBe(0.01);
     // Stage 10, part 52: the facts of a hotel at Booking.com, a pass of their own.
-    expect(AI_RUN_SOURCES).toEqual(['chat', 'test_chat', 'hotel_link', 'hotel_facts']);
+    // Part 69: a model's look at a photo of a hotel kept from Booking.com.
+    expect(AI_RUN_SOURCES).toEqual([
+      'chat',
+      'test_chat',
+      'hotel_link',
+      'hotel_facts',
+      'hotel_photo',
+    ]);
     expect(SETTING_GROUPS).toContain('hotels');
     expect(SETTINGS['hotels.kompasPages'].default).toBe(true);
     expect(SETTINGS['hotels.bookingLinks'].default).toBe(true);
@@ -32,6 +39,14 @@ describe('the contracts of the hotels', () => {
     // Stage 10, part 49: the night's own number, as many as the night took before (half of 100).
     expect(SETTINGS['hotels.bookingNightly'].default).toBe(50);
     expect(SETTINGS['hotels.sendPhotos'].default).toBe(true);
+    // Stage 10, part 69 (task 12, the owner, 2026-12-08): on, the six countries, 40 a night, 6 GB.
+    expect(SETTINGS['hotels.bookingPhotos'].default).toBe(true);
+    expect(SETTINGS['hotels.bookingPhotoCountries'].default).toEqual({
+      countries: 'Вьетнам, Таиланд, ОАЭ, Турция, Китай, Малайзия',
+    });
+    expect(SETTINGS['hotels.bookingPhotoNightly'].default).toBe(40);
+    expect(SETTINGS['hotels.bookingPhotoFolderMb'].default).toBe(6000);
+    expect(SETTINGS['hotels.bookingPhotoAlertPercent'].default).toBe(80);
     expect(HOTEL_PHOTOS_TO_SEND).toBe(3);
     expect(ATTACHMENT_STATUSES).toContain('linked');
   });

@@ -34,10 +34,17 @@ export type UsageQuery = z.infer<typeof UsageQuerySchema>;
  * Where a pass came from: a conversation of a customer (`chat`), the test chat of the «AI»
  * section (`test_chat`, stage 6, part 5b: no conversation), or the search of the link of a hotel
  * at Booking.com (`hotel_link`, stage 6, part 5c: no conversation either), or the read of the facts
- * of a hotel there (`hotel_facts`, stage 10, part 52: none either). The API's table has the same
+ * of a hotel there (`hotel_facts`, stage 10, part 52: none either), or a model's look at a photo
+ * of a hotel kept from Booking.com (`hotel_photo`, part 69: none). The API's table has the same
  * list (a test checks the two agree).
  */
-export const AI_RUN_SOURCES = ['chat', 'test_chat', 'hotel_link', 'hotel_facts'] as const;
+export const AI_RUN_SOURCES = [
+  'chat',
+  'test_chat',
+  'hotel_link',
+  'hotel_facts',
+  'hotel_photo',
+] as const;
 export type AiRunSource = (typeof AI_RUN_SOURCES)[number];
 
 /** The passes of one model from one source on one day, and what they cost. */
