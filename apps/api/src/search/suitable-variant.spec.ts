@@ -97,6 +97,10 @@ describe('the bed of a child in a placement of the live answers (stage 9, part 6
     ['2+2(2-11,99) 1 EXB', [5, 8], 'unknown'],
     ['2+2(2-11,99) No EXB', [5, 8], 'no'],
     ['2+2(2-11,99) No EXB', [1, 5], 'no'],
+    // The owner, 2026-12-08: an infant takes no extra bed of the room — one extra bed is enough for
+    // the child of 5 beside an infant in a cot.
+    ['2+2(0-11,99) 1 EXB', [1, 5], 'yes'],
+    ['2+2(0-11,99)one exb', [1, 5], 'yes'],
     // Kompas marks each place: one place written for two children still does not tell.
     ['2+2(0-11,99)', [3, 9], 'unknown'],
     // No mark: the placement does not tell.

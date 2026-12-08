@@ -2638,6 +2638,10 @@ git commit -m "feat(admin): stage 10, part 75 — the days of the calendar colou
     ['2+2(2-11,99) 1 EXB', [5, 8], 'unknown'],
     ['2+2(2-11,99) No EXB', [5, 8], 'no'],
     ['2+2(2-11,99) No EXB', [1, 5], 'no'],
+    // The owner, 2026-12-08: an infant takes no extra bed of the room — one extra bed is enough for
+    // the child of 5 beside an infant in a cot.
+    ['2+2(0-11,99) 1 EXB', [1, 5], 'yes'],
+    ['2+2(0-11,99)one exb', [1, 5], 'yes'],
     // Kompas marks each place: one place written for two children still does not tell.
     ['2+2(0-11,99)', [3, 9], 'unknown'],
 ```
@@ -2802,13 +2806,16 @@ function childPlacesOf(text: string, written: number): number {
 
 ```ts
   if (children.length === 0) return 'yes';
-  // The extra beds of the whole room are counted against every child on a place of a child.
+  // The extra beds of the whole room are counted against every child on a place of a child, but an
+  // infant takes none (the owner, 2026-12-08: it sleeps in a cot).
   const childPlaces = childPlacesOf(text, children.length);
   if (ROOM_WITHOUT_EXTRA_BED.test(text) || SHARING.test(text)) {
     return childPlaces > infants ? 'no' : 'unknown';
   }
   const extraBeds = ROOM_EXTRA_BEDS.exec(text) ?? CHILD_EXTRA_BEDS.exec(text);
-  if (extraBeds !== null) return extraBedsOf(extraBeds) >= childPlaces ? 'yes' : 'unknown';
+  if (extraBeds !== null) {
+    return extraBedsOf(extraBeds) >= childPlaces - infants ? 'yes' : 'unknown';
+  }
 ```
 
 #### Правка `apps/api/src/search/suitable-variant.ts`
@@ -2979,3 +2986,4 @@ git commit -m "docs: stage 10, part 75 — the days of the calendar by the seats
 - **Тест смены состава** (`search-page.spec.tsx`): два `selectOptions` подряд на медленной машине дольше `DEPARTURE_PARTY_WAIT_MS` (400 мс) пускали промежуточный запрос `adults=2&children=1`, и `toEqual` из двух строк падал. Теперь тест ждёт последний запрос `adults=3&children=1`, а промежуточный отбрасывает фильтром; код приложения не менялся. Файл прогнан три раза: `Tests  52 passed (52)` каждый раз.
 - **Цифры жёлтого дня** (`theme.ts`, `SEARCH_LOOK.departureDay`, вид `few`, свободный день): `yellow-9` на `yellow-2` давал контраст около 2.5:1; `dark-7` — больше 12:1. Выбранный жёлтый день задан отдельно (`yellow-5` с чёрными цифрами) и читается. Теста на это значение нет. Снимки `search-calendar-1440.png`, `-390.png` пересняты (`x=0 y=1`); `search-form-*` перегнаны, на них жёлтых дней нет.
 - **README этапа**: в строку проверки части 75 на живом Kompas дописан случай ошибки `SearchTour_CHECKIN` с составом; добавлены две строки «на решение владельца» — нагрузка при переборе состава и `1 EXB` с младенцем.
+- **Замечание 5 — решение владельца 2026-12-08: «Правильнее второй вариант»** (`2+2(0-11,99) 1 EXB` с ребёнком до 2 лет и ребёнком постарше: у ребёнка своё место, младенец в детской кроватке доп. кровать не занимает). `childBedOf`: `extraBedsOf(extraBeds) >= childPlaces - infants`, где `infants` — дети младше `ownBedFrom`. Тест первым: `2+2(0-11,99) 1 EXB` и `2+2(0-11,99)one exb` с детьми 1 и 5 — `Tests  2 failed | 74 passed (76)`; после правки `Tests  74 passed (74)`. Закрепляющие строки (`2+2(2-11,99) 1 EXB` и `2+2(4-11,99)one exb` с детьми 5 и 8 — `unknown`, `No EXB` с детьми 1 и 5 — `no`, `2+1(4-11,99)one exb` — `yes`) уже были в таблице и проходят до и после. Он же подтвердил («да верно»), что `one exb` — одна доп. кровать на номер.
