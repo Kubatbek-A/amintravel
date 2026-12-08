@@ -463,8 +463,8 @@ describe('migration 0100: two numbers of WhatsApp', () => {
   });
 
   it('after migration 0118: the old keys gone, one id of a message in both numbers, once in each', async () => {
-    // 0118 and the migrations after it (0119, stage 10 part 69).
-    expect(await runMigrations(url)).toEqual({ applied: 2 });
+    // 0118 and the migrations after it (0119, stage 10 part 69; 0120, part 70).
+    expect(await runMigrations(url)).toEqual({ applied: 3 });
     const { rows: old } = await client.query(
       `SELECT indexname FROM pg_indexes WHERE indexname IN ('channel_events_channel_source_id_key',
         'conversations_customer_id_channel_key', 'messages_channel_external_id_key',

@@ -556,10 +556,10 @@ export const kgsRatesQueue = defineQueue<Record<string, never>>(KGS_RATES_QUEUE,
 /**
  * `booking.photos` (stage 10, part 70; task 12, items 8 and 9): the night of the photos of the
  * hotels of «Отели турфирмы» from their pages at Booking.com (BookingNight) — once a day, 19:00 UTC
- * (01:00 in Bishkek): before the backup of 21:00 UTC and the catalog syncs of 22:00, when nothing
- * heavy runs. One waits or runs at a time (`exclusive`, BOOKING_PHOTOS_KEY); no retry — the next
- * night is the retry; it stops itself at 90 minutes (BOOKING_NIGHT_LIMIT_MS), pg-boss takes it back
- * at 100.
+ * (01:00 in Bishkek). One waits or runs at a time (`exclusive`, BOOKING_PHOTOS_KEY); no retry — the next
+ * night is the retry; it stops itself at 7 hours (BOOKING_NIGHT_LIMIT_MS: the owner, 2026-12-08,
+ * «давай сразу все отели» — every hotel due in one night, so it runs through the backup and the
+ * catalog syncs), pg-boss takes it back 10 minutes later.
  */
 export const BOOKING_PHOTOS_QUEUE = 'booking.photos';
 export const BOOKING_PHOTOS_CRON = '0 19 * * *';
@@ -568,7 +568,7 @@ export const BOOKING_PHOTOS_KEY = 'booking';
 export const bookingPhotosQueue = defineQueue<Record<string, never>>(BOOKING_PHOTOS_QUEUE, {
   policy: 'exclusive',
   retryLimit: 0,
-  expireInSeconds: 100 * 60,
+  expireInSeconds: 7 * 60 * 60 + 10 * 60,
 });
 
 /**

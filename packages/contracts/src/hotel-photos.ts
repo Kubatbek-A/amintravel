@@ -129,7 +129,7 @@ export const HOTEL_PHOTO_READING_NIGHTS = 14;
  * One night of the photos of Booking.com (stage 10, part 70; task 12, items 9 and 28): `good`;
  * `bad` — a check «не робот», or more than half of the pages opened gave nothing; `idle` — nothing
  * to read; `no_browser` — the browser did not answer. `stopped`: why it ended before its last hotel —
- * the check, its time (90 minutes), the browser gone. `switchedOff`: it switched the reading off
+ * the check, its time (7 hours), the browser gone. `switchedOff`: it switched the reading off
  * (the third bad night in a row). Numbers only: hotels due, opened, read well, not opened, not read,
  * checks; types of rooms, photos of the rooms, general photos by kind, files fetched, photos shown
  * to the model; the folder after the night.

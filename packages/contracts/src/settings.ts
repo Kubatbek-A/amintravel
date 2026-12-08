@@ -853,7 +853,7 @@ export const SETTINGS = {
   'hotels.bookingPhotos': switchSetting('hotels', true),
   'hotels.bookingPhotoCountries': bookingPhotoCountriesSetting('hotels'),
   /** The hotels whose page is read a night, at most (item 8). */
-  'hotels.bookingPhotoNightly': integerSetting('hotels', { min: 0, max: 200, unit: 'count' }, 40),
+  'hotels.bookingPhotoNightly': integerSetting('hotels', { min: 0, max: 1000, unit: 'count' }, 400),
   /** The folder of the photos of the hotels, at most: past it no new file is kept (item 17). */
   'hotels.bookingPhotoFolderMb': integerSetting(
     'hotels',
