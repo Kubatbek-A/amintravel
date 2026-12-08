@@ -21,7 +21,12 @@ const offer = (hotel: string, price: number, more: Partial<PickCandidate> = {}):
   ...more,
 });
 
-const OPTIONS: PickOptions = { limit: 4, party: 2, starsAsked: [], mealAsked: false };
+const OPTIONS: PickOptions = { limit: 4, starsAsked: [], mealAsked: false };
+/**
+ * A party of four as the options gave it before stage 10, part 65 (`party`): the size of the party
+ * is no longer read — no place of a family room (the owner, 2026-12-08).
+ */
+const FOUR = { party: 4 };
 
 /** Twelve hotels, by price: A 100, B 110, … L 210. */
 const HOTELS = 'ABCDEFGHIJKL'.split('').map((name, at) => offer(name, 100 + at * 10));
@@ -46,14 +51,14 @@ describe('the candidates of the AI’s list the model chooses from (stage 9, par
     expect(hotelsOf(pickCandidates(HOTELS, OPTIONS, 2).candidates)).toEqual(['A', 'B', 'C', 'D']);
   });
 
-  it('keeps the family room of a party of four required when the list has it as top rated or a block', () => {
+  it('requires no family room of a party of four, whatever the list has it for (stage 10, part 65)', () => {
     for (const more of [{ rated: true }, { block: true }]) {
       const offers = [...HOTELS, offer('Roomy', 400, { room: 'Family Room', ...more })];
 
-      const { list, candidates } = pickCandidates(offers, { ...OPTIONS, limit: 5, party: 4 }, 8);
+      const { candidates } = pickCandidates(offers, { ...OPTIONS, limit: 5, ...FOUR }, 8);
 
-      expect(list.find((one) => one.offer.hotel === 'Roomy')?.why).not.toBe('family_room');
-      expect(requiredOf(candidates)).toEqual({ A: 'cheapest', Roomy: 'family_room' });
+      // The owner, 2026-12-08: «надо выбирать самый дешевый из подходящих номеров».
+      expect(requiredOf(candidates)).toEqual({ A: 'cheapest' });
     }
   });
 
@@ -65,7 +70,7 @@ describe('the candidates of the AI’s list the model chooses from (stage 9, par
     expect(requiredOf(candidates)).toEqual({ A: 'cheapest' });
   });
 
-  it('keeps the agency’s hotels of the code’s list and the family room of a party of four required', () => {
+  it('keeps the agency’s hotels of the code’s list required, and no family room of a party of four (stage 10, part 65)', () => {
     const offers = [
       ...HOTELS,
       offer('Agency', 300, { agency: 'first' }),
@@ -74,16 +79,12 @@ describe('the candidates of the AI’s list the model chooses from (stage 9, par
 
     const { list, candidates } = pickCandidates(
       offers,
-      { ...OPTIONS, limit: 5, party: 4, agencyPlaces: 2 },
+      { ...OPTIONS, limit: 5, ...FOUR, agencyPlaces: 2 },
       8,
     );
 
-    expect(hotelsOf(list)).toEqual(['A', 'B', 'C', 'Agency', 'Roomy']);
-    expect(requiredOf(candidates)).toEqual({
-      A: 'cheapest',
-      Agency: 'agency_pick',
-      Roomy: 'family_room',
-    });
+    expect(hotelsOf(list)).toEqual(['A', 'B', 'C', 'D', 'Agency']);
+    expect(requiredOf(candidates)).toEqual({ A: 'cheapest', Agency: 'agency_pick' });
     expect(candidates).toHaveLength(8);
   });
 
@@ -121,7 +122,7 @@ describe('the candidates of the AI’s list the model chooses from (stage 9, par
       ...one,
       childBed: one.hotel === 'E' || one.hotel === 'G' ? ('yes' as const) : ('no' as const),
     }));
-    const family = { ...OPTIONS, party: 3, childrenAges: [5] };
+    const family = { ...OPTIONS, childrenAges: [5] };
 
     expect(requiredOf(pickCandidates(offers, family, 8).candidates)).toEqual({
       A: 'cheapest',

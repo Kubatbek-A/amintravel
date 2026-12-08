@@ -280,14 +280,13 @@ describe('the agency hotels of the «AI» section', () => {
     expect(screen.queryByRole('button', { name: 'Показать ещё' })).not.toBeInTheDocument();
   });
 
-  it('is read by a manager, who changes only the photos of a hotel; the rest of «AI» stays closed (stage 10, part 61)', async () => {
+  it('is read by a manager, who changes nothing; the rest of «AI» stays closed (stage 10, parts 61 and 66)', async () => {
     const api = signedIn(STAFF);
     api.on('GET', '/priority-hotels', {
       status: 200,
       body: { hotels: ROWS, total: ROWS.length, nextOffset: null, countries: ['ОАЭ', 'Турция'] },
     });
-    api.on('GET', `/priority-hotels/${ID}/photos`, { status: 200, body: { photos: [] } });
-    const { user } = await openHotels();
+    await openHotels();
 
     expect(screen.getByRole('link', { name: 'Отели турфирмы' })).toBeInTheDocument();
     expect(await screen.findByText('CORENDON PLAYA KEMER')).toBeInTheDocument();
@@ -295,16 +294,6 @@ describe('the agency hotels of the «AI» section', () => {
     expect(
       screen.queryByRole('button', { name: 'Удалить «CORENDON PLAYA KEMER»' }),
     ).not.toBeInTheDocument();
-    await user.click(screen.getByText('CORENDON PLAYA KEMER'));
-    const dialog = await screen.findByRole('dialog', { name: 'Фото: CORENDON PLAYA KEMER' });
-    expect(
-      await within(dialog).findByText('Сохранённых фото у этого отеля нет.'),
-    ).toBeInTheDocument();
-    // The owner, 2026-12-08 (part 65): no one uploads a photo.
-    expect(
-      within(dialog).queryByRole('button', { name: 'Загрузить фото' }),
-    ).not.toBeInTheDocument();
-    expect(within(dialog).queryByText('0 из 10')).not.toBeInTheDocument();
   });
 
   it('keeps the other pages of «AI» from a manager', async () => {
@@ -312,67 +301,5 @@ describe('the agency hotels of the «AI» section', () => {
     renderApp('/ai/prompts');
 
     expect(await screen.findByRole('heading', { name: 'Нет доступа' })).toBeInTheDocument();
-  });
-
-  it('shows the photos of a hotel, captions, orders and deletes them (stage 10, part 61)', async () => {
-    const api = hotelsAdmin();
-    const photo = (id: string, position: number, caption: string | null) => ({
-      id,
-      kind: 'hotel',
-      caption,
-      position,
-      size: 200_000,
-      url: `/api/hotel-photos/${id}`,
-      createdAt: AT,
-    });
-    const first = photo(OTHER, 0, 'Фасад');
-    const second = photo(THIRD, 1, null);
-    api.on('GET', `/priority-hotels/${ID}/photos`, {
-      status: 200,
-      body: { photos: [first, second] },
-    });
-    api.on('PUT', `/priority-hotels/${ID}/photos/${THIRD}`, {
-      status: 200,
-      body: { ...second, kind: 'beach', caption: 'Пляж' },
-    });
-    api.on('PUT', `/priority-hotels/${ID}/photos/order`, {
-      status: 200,
-      body: { photos: [second, first] },
-    });
-    api.on('DELETE', `/priority-hotels/${ID}/photos/${OTHER}`, { status: 204 });
-    const { user } = await openHotels();
-
-    await user.click(await screen.findByRole('button', { name: 'Фото «CORENDON PLAYA KEMER»' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Фото: CORENDON PLAYA KEMER' });
-    expect(await within(dialog).findByRole('img', { name: 'Фасад' })).toHaveAttribute(
-      'src',
-      `/api/hotel-photos/${OTHER}`,
-    );
-
-    const card = within(dialog).getByLabelText('Фото 2');
-    await user.selectOptions(within(card).getByRole('combobox', { name: 'Что на фото' }), 'beach');
-    await waitFor(() =>
-      expect(
-        api.calls().find((call) => call.route === `PUT /api/priority-hotels/${ID}/photos/${THIRD}`)
-          ?.body,
-      ).toEqual({ kind: 'beach', caption: null }),
-    );
-
-    await user.click(within(dialog).getByRole('button', { name: 'Фото 2 — раньше' }));
-    await waitFor(() =>
-      expect(
-        api.calls().find((call) => call.route === `PUT /api/priority-hotels/${ID}/photos/order`)
-          ?.body,
-      ).toEqual({ ids: [THIRD, OTHER] }),
-    );
-
-    await user.click(within(dialog).getByRole('button', { name: 'Удалить фото 1' }));
-    await waitFor(() =>
-      expect(
-        api
-          .calls()
-          .filter((call) => call.route === `DELETE /api/priority-hotels/${ID}/photos/${OTHER}`),
-      ).toHaveLength(1),
-    );
   });
 });

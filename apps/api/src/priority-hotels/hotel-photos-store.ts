@@ -96,10 +96,7 @@ export class HotelPhotosStore {
     return (await this.#rows(this.db, hotelId)).map(photoOf);
   }
 
-  /**
-   * Keeps the JPEG of `bytes` as the hotel's last photo. No route of the API calls it since part 65
-   * (the owner, 2026-12-08: the managers do not upload photos); it stays for the reader of task 12.
-   */
+  /** Keeps the JPEG of `bytes` as the hotel's last photo. */
   async add(
     actor: Manager,
     hotelId: string,

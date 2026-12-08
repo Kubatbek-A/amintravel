@@ -78,7 +78,7 @@ describe('the list of the hotels of Instagram in blocks (stage 10, part 32b)', (
         [
           '№1 Ramada Phuket Deevana 4★',
           '📍 Пхукет',
-          '📅 26.01, вылет 00:30, 7 ночей',
+          '📅 26.01, 7 ночей',
           '🍽 питание на базе завтрака, номер Deluxe',
           '💰 2 242 USD',
           '🔗 https://www.booking.com/hotel/th/ramada-phuket-deevana.html',
@@ -86,7 +86,7 @@ describe('the list of the hotels of Instagram in blocks (stage 10, part 32b)', (
         [
           '№2 Patong Palm Hotel 5★',
           '📍 Пхукет',
-          '📅 26.01, вылет 00:30, 7 ночей',
+          '📅 26.01, 7 ночей',
           '🍽 питание на базе завтрака, номер Superior',
           '💰 2 461 USD',
           '🔗 https://www.booking.com/hotel/th/patong-palm.html',
@@ -98,7 +98,7 @@ describe('the list of the hotels of Instagram in blocks (stage 10, part 32b)', (
     expect(list.count).toBe(2);
   });
 
-  it('writes what a hotel includes, its being on request and its own airline in its block', () => {
+  it('writes its being on request and its own airline in its block, not what it includes (stage 10, part 65)', () => {
     const list = offerList({
       ...base,
       offers: [offer({ raw: { ...(offer().raw as object), flightClass: undefined } }), CRYSTAL],
@@ -118,7 +118,6 @@ describe('the list of the hotels of Instagram in blocks (stage 10, part 32b)', (
         '🍽 питание на базе завтрака, номер Deluxe',
         // Stage 10, part 47: the scheduled one of a list of both kinds.
         '✈️ регулярный рейс',
-        '✅ входит: перелёт, проживание',
         ON_REQUEST_LINE,
         '💰 2 390 USD',
       ].join('\n'),

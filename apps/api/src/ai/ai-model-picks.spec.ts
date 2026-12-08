@@ -179,7 +179,7 @@ const hotelsOf = (output: Record<string, unknown>) =>
   (output['offers'] as Record<string, unknown>[]).map((offer) => [offer['offer'], offer['hotel']]);
 
 describe('the line of the beach of the candidates (stage 10, part 7)', () => {
-  it('gives it to the model by the candidates it is known of, and in the list it chose', async () => {
+  it('gives it to the model by the candidates it is known of, not in the list it chose (stage 10, part 65)', async () => {
     const shown = new Shown();
     const context: ToolContext = { conversationId: CONVERSATION };
     const tools = toolsWith({ ...RESULTS, beachLines: { [id(3)]: 1, [id(5)]: 3 } }, shown);
@@ -212,8 +212,7 @@ describe('the line of the beach of the candidates (stage 10, part 7)', () => {
       ['Hotel 3', 1],
       ['Hotel 5', 3],
     ]);
-    expect(chosen.list!.text).toContain('🏖 1-я линия');
-    expect(chosen.list!.text).not.toContain('🏖 3');
+    expect(chosen.list!.text).not.toContain('🏖');
   });
 });
 

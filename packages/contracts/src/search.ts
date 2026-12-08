@@ -236,25 +236,26 @@ export type SearchSupplierStatus = z.infer<typeof SearchSupplierStatusSchema>;
 
 /**
  * Why the AI's list has an offer (stage 9, part 3): among the cheapest, a hotel the agency advises
- * (stage 10, part 1: `priority_hotels`), the best rated by guests, a package on a block of seats, a
- * family room of a party of four or more, or the rest by price.
+ * (stage 10, part 1: `priority_hotels`), the best rated by guests, a package on a block of seats, or
+ * the rest by price. Stage 10, part 65: no place of a family room of a party of four or more (the
+ * owner, 2026-12-08: «надо выбирать самый дешевый из подходящих номеров»).
  */
 export const OFFER_PICK_REASONS = [
   'cheapest',
   'agency_pick',
   'top_rated',
   'block',
-  'family_room',
   'more',
 ] as const;
 export type OfferPickReason = (typeof OFFER_PICK_REASONS)[number];
 
 /**
  * Why the variant of a hotel the AI's list gives a family is not the cheapest of the hotel (stage
- * 9, part 6): the cheapest left a child without a bed of its own, was not a family room for two
- * children, or had no meal for a party with children.
+ * 9, part 6): the cheapest left a child without a bed of its own, or had no meal for a party with
+ * children. Stage 10, part 65: no family room for two children — the rule «семейный номер от 2
+ * детей» of 2026-11-17 cancelled by the owner on 2026-12-08.
  */
-export const OFFER_CHOICE_REASONS = ['child_bed', 'family_room', 'meal'] as const;
+export const OFFER_CHOICE_REASONS = ['child_bed', 'meal'] as const;
 export type OfferChoiceReason = (typeof OFFER_CHOICE_REASONS)[number];
 
 /** Whether each child has a bed of its own in a placement: yes, no, or the placement does not tell. */
@@ -263,13 +264,12 @@ export type ChildBed = (typeof CHILD_BEDS)[number];
 
 /**
  * What of the variant listed for a family does not suit it (stage 9, part 6): no variant of the
- * hotel gives each child a bed of its own; the placement does not tell; no family room; room only;
- * the flight there in the deep of the night.
+ * hotel gives each child a bed of its own; the placement does not tell; room only; the flight there
+ * in the deep of the night (no family room since stage 10, part 65).
  */
 export const OFFER_CHOICE_MINUSES = [
   'no_child_bed',
   'child_bed_unknown',
-  'no_family_room',
   'room_only',
   'night_flight',
 ] as const;
@@ -277,15 +277,13 @@ export type OfferChoiceMinus = (typeof OFFER_CHOICE_MINUSES)[number];
 
 /**
  * The variant of a hotel the AI's list gives a family, chosen among every variant of the hotel
- * (stage 9, part 6): why it is not the cheapest, the beds of the children, a family room, what does
- * not suit, and the cheapest variant of the hotel when it is not this one.
+ * (stage 9, part 6): why it is not the cheapest, the beds of the children, what does not suit, and
+ * the cheapest variant of the hotel when it is not this one. Built for each search, never stored.
  */
 export const OfferChoiceSchema = z.object({
   why: z.array(z.enum(OFFER_CHOICE_REASONS)),
   /** Null — no child of the party needs a bed of its own (none, or all under 2). */
   childBed: z.enum(CHILD_BEDS).nullable(),
-  /** Null — the party needs no family room (fewer than two children). */
-  familyRoom: z.boolean().nullable(),
   minuses: z.array(z.enum(OFFER_CHOICE_MINUSES)),
   /** The cheapest variant of the hotel, in its supplier's words; null — it is this one. */
   cheaper: z

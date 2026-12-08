@@ -1,4 +1,3 @@
-import type { OfferChoice } from '@amin/contracts';
 import type { FlightKind } from '../search/flight-kind.js';
 import { plain, supplierCase } from './ai-format.js';
 
@@ -16,23 +15,16 @@ import { plain, supplierCase } from './ai-format.js';
 /** The language of a list: Kyrgyz when the turn's is (ToolContext.language), else Russian. */
 export type ListLanguage = 'ru' | 'ky';
 
-/** What a room chosen for a family is, by its supplier's name (offer-list: familyRoomKind). */
-export type FamilyRoom = 'family' | 'villa' | 'suite' | 'connecting';
-
-/** The words of the line under an offer chosen for a family (offer-list: choiceLine). */
+/**
+ * How the children of a room sleep (stage 10, part 42: offer-list — bedWords, sharedWords). Stage
+ * 10, part 65: the words of the line of a family's choice (the kind of the room, what the cheaper
+ * variant lacks) are gone with the line.
+ */
 export interface ChoiceWords {
-  /** The kind of the room: «семейный номер». */
-  rooms: Readonly<Record<FamilyRoom, string>>;
   /** «у ребёнка своё спальное место»; `each` — of more than one child. */
   bed(each: boolean): string;
   /** «ребёнок без отдельной кровати» (stage 10, part 42); `each` — of more than one child. */
   shared(each: boolean): string;
-  /** What the cheapest variant of the hotel lacks, by the reason: «без питания». */
-  lacks: Readonly<Record<OfferChoice['why'][number], string>>;
-  /** The cheapest variant lacks nothing told: «другой вариант этого отеля». */
-  other: string;
-  /** «дешевле без питания - 4 051 USD». */
-  cheaper(what: string, price: string): string;
 }
 
 /** The flights of an offer with few seats (stage 10, part 47): there, back or both. */
@@ -91,9 +83,7 @@ export interface ListWords {
   onRequest: string;
   /** The line of a list whose hotels are all on request. */
   onRequestAll: string;
-  /** «🏖 1-я линия»; null — the third and farther, or not known. */
-  beach(line: number | undefined): string | null;
-  /** «вылет 12.01 в 01:40». */
+  /** «вылет 12.01 в 01:40» — under a variant of one hotel (stage 10, part 65). */
   flightAt(day: string, time: string): string;
   /** «вылет 01:40». */
   flightTime(time: string): string;
@@ -107,7 +97,7 @@ export interface ListWords {
   partyShort(adults: number, children: number): string;
   /** The room of a block of Instagram: «номер Deluxe». */
   room(room: string): string;
-  /** The words of the line of a family's choice. */
+  /** How the children of a room sleep (stage 10, part 42). */
   choice: ChoiceWords;
   /** «в том числе обязательный новогодний ужин 31.12 - 350 EUR» under a price (stage 10, part 41). */
   chargesIncluded(parts: readonly ChargeWords[]): string;
@@ -215,23 +205,10 @@ const kyIncludes = (words: readonly string[]): string =>
 /** The line of the prices of a Kyrgyz list (the setting `ai.listPriceLine` is Russian). */
 export const KY_PRICE_LINE = '💰 баалар эсептелген учурга карата актуалдуу';
 
-/** The words of the line of a family's choice in Kyrgyz. */
+/** How the children of a room sleep in Kyrgyz (stage 10, part 42). */
 const KY_CHOICE_WORDS: ChoiceWords = {
-  rooms: {
-    family: 'үй-бүлөлүк номер',
-    villa: 'вилла',
-    suite: 'люкс',
-    connecting: 'бири-бирине кошулган номерлер',
-  },
   bed: (each) => (each ? 'ар бир балага өзүнчө уктоочу орун' : 'балага өзүнчө уктоочу орун'),
   shared: (each) => (each ? 'балдарга өзүнчө керебет жок' : 'балага өзүнчө керебет жок'),
-  lacks: {
-    child_bed: 'балага өзүнчө керебетсиз',
-    family_room: 'жөнөкөй номерде',
-    meal: 'тамаксыз',
-  },
-  other: 'ушул отелдин башка варианты',
-  cheaper: (what, price) => `арзаныраак: ${what} - ${price}`,
 };
 
 /** The words of a list in Kyrgyz (stage 10, part 37b). */
@@ -253,7 +230,6 @@ export const KY_LIST_WORDS: ListWords = {
   priceLine: () => KY_PRICE_LINE,
   onRequest: '🏨 отель запрос боюнча - менеджер тактап берет',
   onRequestAll: '🏨 отелдер запрос боюнча - орун барын менеджер тактап берет',
-  beach: (line) => (line === 1 || line === 2 ? `🏖 ${line}-линия` : null),
   flightAt: (day, time) => `учуу ${day}, саат ${time}`,
   flightTime: (time) => `учуу ${time}`,
   includes: (words) => `✅ баасына кирет: ${kyIncludes(words)}`,

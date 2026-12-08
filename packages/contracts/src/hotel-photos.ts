@@ -1,12 +1,12 @@
 import * as z from 'zod';
 
 /*
- * The photos kept of the hotels of «Отели турфирмы» (stage 10, part 61): up to HOTEL_PHOTOS_MAX of
- * a hotel — the hotel, a room, the beach, the grounds — with a caption and in an order, each a JPEG
- * of HOTEL_PHOTO_MAX_BYTES and HOTEL_PHOTO_LONG_SIDE points at most, kept with the files of
- * messages. The managers do not upload photos (the owner, 2026-12-08, part 65): the API has no
- * route that takes a file; a manager captions, orders and deletes the photos that are kept. The bot
- * sends them first, then the photos of the
+ * The agency's own photos of its hotels (stage 10, part 61; task 12, item 3 — the owner,
+ * 2026-12-07: Booking.com gives no photos to the server): a manager or an administrator uploads up
+ * to HOTEL_PHOTOS_MAX photos to a hotel of «Отели турфирмы» — the hotel, a room, the beach, the
+ * grounds — with a caption and in an order. The panel makes each a JPEG of HOTEL_PHOTO_LONG_SIDE
+ * points on its longer side at most before it goes; the API takes a JPEG of HOTEL_PHOTO_MAX_BYTES at
+ * most and keeps it with the files of messages. The bot sends them first, then the photos of the
  * page of the hotel at Kompas, then the link of the hotel at Booking.com; the card of a tour shows
  * them first too. The kinds and the limits are the API's table's own (a test checks they agree).
  */
@@ -16,10 +16,14 @@ export type HotelPhotoKind = (typeof HOTEL_PHOTO_KINDS)[number];
 /** Photos of a hotel at most. */
 export const HOTEL_PHOTOS_MAX = 10;
 export const HOTEL_PHOTO_CAPTION_MAX = 150;
-/** The longer side of a kept photo, in points, at most. */
+/** The longer side of a photo as the panel sends it, in points. */
 export const HOTEL_PHOTO_LONG_SIDE = 1280;
-/** The largest JPEG kept. */
+/** What the panel aims a photo at: it lowers the quality until the JPEG is this small. */
+export const HOTEL_PHOTO_TARGET_BYTES = 300 * 1024;
+/** The largest JPEG the API takes. */
 export const HOTEL_PHOTO_MAX_BYTES = 400 * 1024;
+/** The largest file the panel compresses (a photo of a phone). */
+export const HOTEL_PHOTO_SOURCE_MAX_BYTES = 25 * 1024 * 1024;
 
 /** Where a photo is served (`GET /api/hotel-photos/:id`): for the panel, and — with the domain — the channels. */
 export const hotelPhotoPath = (id: string): string => `/api/hotel-photos/${id}`;
@@ -55,6 +59,20 @@ const Caption = z
     return line === '' ? null : line;
   });
 
+/**
+ * Body of `POST /api/priority-hotels/:id/photos`: the JPEG as base64 (HOTEL_PHOTO_MAX_BYTES at
+ * most), what it shows, a caption. It goes last.
+ */
+export const HotelPhotoUploadSchema = z.strictObject({
+  kind: z.enum(HOTEL_PHOTO_KINDS),
+  caption: Caption,
+  data: z
+    .string()
+    .max(Math.ceil(HOTEL_PHOTO_MAX_BYTES / 3) * 4)
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/u),
+});
+export type HotelPhotoUpload = z.input<typeof HotelPhotoUploadSchema>;
+
 /** Body of `PUT /api/priority-hotels/:id/photos/:photoId`: what it shows and its caption. */
 export const HotelPhotoChangeSchema = z.strictObject({
   kind: z.enum(HOTEL_PHOTO_KINDS),
@@ -88,6 +106,10 @@ export type HotelPhotoCoverage = z.infer<typeof HotelPhotoCoverageSchema>;
 export const HotelPhotoErrorCode = {
   /** 404: no such photo of the hotel. */
   notFound: 'HOTEL_PHOTO_NOT_FOUND',
+  /** 409: the hotel has HOTEL_PHOTOS_MAX photos already. */
+  tooMany: 'HOTEL_PHOTOS_TOO_MANY',
+  /** 400: not a JPEG, or larger than HOTEL_PHOTO_MAX_BYTES or HOTEL_PHOTO_LONG_SIDE. */
+  badFile: 'HOTEL_PHOTO_BAD_FILE',
   /** 409: a chain has no photos: a hotel's row only. */
   chain: 'HOTEL_PHOTO_CHAIN',
   /** 503: the server keeps no files (no MEDIA_DIR). */

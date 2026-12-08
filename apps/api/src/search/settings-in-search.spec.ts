@@ -1,4 +1,4 @@
-import { parseDirectionNames } from '@amin/contracts';
+import { parseDirectionNames, SETTINGS } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   aiScope,
@@ -58,7 +58,7 @@ describe('the choice of the list by the settings (stage 10, part 11)', () => {
     expect(putBackOf(offers, { ...asked, mealNear: 1.2 })(offers[0]!)).toBe('room_only');
   });
 
-  it('keeps the place of a family room from `search.familyPartyFrom` people', () => {
+  it('keeps no place of a family room: no setting `search.familyPartyFrom` (stage 10, part 65)', () => {
     const offers = [
       candidate('a', 100),
       candidate('b', 110),
@@ -66,11 +66,14 @@ describe('the choice of the list by the settings (stage 10, part 11)', () => {
       candidate('d', 130),
       candidate('e', 140, { room: 'Family Room' }),
     ];
-    const options = { limit: 3, party: 3, starsAsked: [], mealAsked: false };
-    const whys = (more: object) =>
-      pickOffers(offers, { ...options, ...more }).map((one) => [one.offer.hotel, one.why]);
-    expect(whys({})).not.toContainEqual(['e', 'family_room']);
-    expect(whys({ familyFrom: 3 })).toContainEqual(['e', 'family_room']);
+    // The options of a party of three with the setting at 3, as they were before: not read now.
+    const before = { limit: 3, party: 3, familyFrom: 3, starsAsked: [], mealAsked: false };
+    expect(pickOffers(offers, before).map((one) => [one.offer.hotel, one.why])).toEqual([
+      ['a', 'cheapest'],
+      ['b', 'more'],
+      ['c', 'more'],
+    ]);
+    expect(Object.keys(SETTINGS)).not.toContain('search.familyPartyFrom');
   });
 
   it('gives a bed of its own from `search.ownBedFromAge`, and the night ends at `search.nightFlightUntil`', () => {
