@@ -1,9 +1,11 @@
 import {
   EMPTY_HOTEL_LINKS,
+  type HotelPhotoKind,
   OFFER_HOTEL_PHOTOS_MAX,
   type OfferDetails,
   type OfferHotelLinks,
   type OfferHotelResponse,
+  type OfferTourRoom,
 } from '@amin/contracts';
 import * as z from 'zod';
 import type { HotelInfo } from './hotel-details.js';
@@ -128,19 +130,37 @@ export function toOfferHotel(
 /**
  * The card's hotel with the agency's own photos first (stage 10, part 61; task 12, item 3: own →
  * the supplier's page → the link at Booking.com), OFFER_HOTEL_PHOTOS_MAX in all, the caption as the
- * photo's note. A hotel the supplier says nothing of, or whose descriptions are off, is `found` with
- * the photos alone: the card shows photos of a hotel `found` or not, but nothing of one `off`.
+ * photo's note — part 72: with its kind and, of the room of the tour, marked so; and the type of
+ * room of the tour apart. A hotel the supplier says nothing of, or whose descriptions are off, is
+ * `found` with the photos alone: the card shows photos of a hotel `found` or not, but nothing of one
+ * `off`.
  */
 export function withOwnPhotos(
   hotel: OfferHotelResponse,
-  own: readonly { url: string; caption: string | null }[],
+  own: readonly {
+    url: string;
+    caption: string | null;
+    kind?: HotelPhotoKind;
+    tourRoom?: true;
+  }[],
+  tourRoom: OfferTourRoom | null = null,
 ): OfferHotelResponse {
   if (own.length === 0) return hotel;
   const photos = [
-    ...own.map(({ url, caption }) => ({ url, note: caption })),
+    ...own.map(({ url, caption, kind, tourRoom: ofTour }) => ({
+      url,
+      note: caption,
+      ...(kind === undefined ? {} : { kind }),
+      ...(ofTour === true ? { tourRoom: true } : {}),
+    })),
     ...hotel.photos,
   ].slice(0, OFFER_HOTEL_PHOTOS_MAX);
-  return { ...hotel, status: hotel.status === 'off' ? 'found' : hotel.status, photos };
+  return {
+    ...hotel,
+    status: hotel.status === 'off' ? 'found' : hotel.status,
+    photos,
+    ...(tourRoom === null ? {} : { tourRoom }),
+  };
 }
 
 /**
