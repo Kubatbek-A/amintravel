@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { HotelsModule } from '../hotels/hotels.module.js';
 import { PriorityHotels } from '../priority-hotels/priority-hotels.js';
 import { SuppliersModule } from '../suppliers/suppliers.module.js';
+import { DepartureDates } from './departure-dates.js';
 import { HotelDetails } from './hotel-details.js';
 import { HotelFinder } from './hotel-finder.js';
 import { HotelVariants } from './hotel-variants.js';
@@ -43,6 +44,8 @@ import { SEARCH_DEADLINE, SearchService } from './search.service.js';
     OfferFinalPrice,
     PriorityHotels,
     OfferStudy,
+    // The days with departures of the calendar of the «Поиск туров» form (stage 10, part 74).
+    DepartureDates,
     // The setting `search.deadlineSeconds` at each search (stage 10, part 40).
     { provide: SEARCH_DEADLINE, useValue: null },
   ],
@@ -58,6 +61,7 @@ import { SEARCH_DEADLINE, SearchService } from './search.service.js';
     OfferFinalPrice,
     HotelsModule,
     PriorityHotels,
+    DepartureDates,
   ],
 })
 export class SearchCoreModule {}

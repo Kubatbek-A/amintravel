@@ -708,6 +708,16 @@ export const SETTINGS = {
   'search.windowDays': integerSetting('search', { min: 1, max: 31, unit: 'days' }, 1),
   /** How long the result of a search is reused for the same request; 0 — not at all. */
   'search.cacheMinutes': integerSetting('search', { min: 0, max: 60, unit: 'minutes' }, 5),
+  /**
+   * How long the days with departures of a direction of a supplier are kept for the calendar of
+   * the «Поиск туров» form (stage 10, part 74): SAMO's `SearchTour_CHECKIN` takes 5–15 s at Kompas,
+   * and the days change rarely; 0 — asked each time.
+   */
+  'search.departureDatesMinutes': integerSetting(
+    'search',
+    { min: 0, max: 1440, unit: 'minutes' },
+    60,
+  ),
   /** How many of the best offers of a search the AI gets. */
   'search.offersForAi': integerSetting('search', { min: 1, max: 20, unit: 'count' }, 8),
   /**

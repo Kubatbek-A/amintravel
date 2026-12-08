@@ -73,6 +73,8 @@ describe('the settings registry', () => {
       'search.maxRequestsPerSearch': 80,
       'search.windowDays': 1,
       'search.cacheMinutes': 5,
+      // Stage 10, part 74: the days with departures of the calendar of the form, an hour.
+      'search.departureDatesMinutes': 60,
       'search.offersForAi': 8,
       'search.priorityPlaces': 20,
       'search.studyHotels': 12,
@@ -235,6 +237,7 @@ describe('the settings registry', () => {
       'search.maxRequestsPerSearch': { kind: 'integer', min: 1, max: 150, unit: 'count' },
       'search.windowDays': { kind: 'integer', min: 1, max: 31, unit: 'days' },
       'search.cacheMinutes': { kind: 'integer', min: 0, max: 60, unit: 'minutes' },
+      'search.departureDatesMinutes': { kind: 'integer', min: 0, max: 1440, unit: 'minutes' },
       'search.offersForAi': { kind: 'integer', min: 1, max: 20, unit: 'count' },
       'search.priorityPlaces': { kind: 'integer', min: 0, max: 20, unit: 'count' },
       'search.studyHotels': { kind: 'integer', min: 0, max: 20, unit: 'count' },

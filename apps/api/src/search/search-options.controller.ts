@@ -1,5 +1,8 @@
 import {
   type BudgetCurrenciesResponse,
+  type PanelDepartureDatesQuery,
+  PanelDepartureDatesQuerySchema,
+  type PanelDepartureDatesResponse,
   type PanelHotelListQuery,
   PanelHotelListQuerySchema,
   type PanelHotelListResponse,
@@ -11,6 +14,7 @@ import { Controller, Get, Query } from '@nestjs/common';
 import { Roles } from '../auth/auth.decorators.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { DepartureDates } from './departure-dates.js';
 import { SearchHotelList } from './search-hotel-list.js';
 import { SearchOptionsService } from './search-options.js';
 import { budgetCurrenciesOf } from './search-results.js';
@@ -23,6 +27,7 @@ export class SearchOptionsController {
     private readonly options: SearchOptionsService,
     private readonly settings: SettingsService,
     private readonly hotels: SearchHotelList,
+    private readonly dates: DepartureDates,
   ) {}
 
   /** `?departure=…&country=…`: the lists for the city and the country chosen so far. */
@@ -42,6 +47,18 @@ export class SearchOptionsController {
     @Query(new ZodValidationPipe(PanelHotelListQuerySchema)) query: PanelHotelListQuery,
   ): Promise<PanelHotelListResponse> {
     return this.hotels.list(query);
+  }
+
+  /**
+   * `?departure=…&country=…`: the days with departures of the direction for the calendar of the
+   * form (stage 10, part 74), of every supplier that sells it — up to some 15 s the first time,
+   * then kept `search.departureDatesMinutes`.
+   */
+  @Get('departure-dates')
+  departureDates(
+    @Query(new ZodValidationPipe(PanelDepartureDatesQuerySchema)) query: PanelDepartureDatesQuery,
+  ): Promise<PanelDepartureDatesResponse> {
+    return this.dates.of(query.departure, query.country);
   }
 
   /**

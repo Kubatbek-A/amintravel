@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+  PANEL_DEPARTURE_DATES_MAX,
+  PanelDepartureDatesQuerySchema,
+  PanelDepartureDatesResponseSchema,
   PanelHotelListQuerySchema,
   PanelHotelListResponseSchema,
   SEARCH_PANEL_HOTEL_LIST_MAX,
@@ -39,6 +42,36 @@ describe('PanelHotelListQuerySchema', () => {
     ],
   ])('refuses %s', (_name, query) => {
     expect(PanelHotelListQuerySchema.safeParse(query).success).toBe(false);
+  });
+});
+
+describe('the days with departures of the calendar of the form (stage 10, part 74)', () => {
+  it('takes the city and the country, both', () => {
+    expect(
+      PanelDepartureDatesQuerySchema.parse({ departure: ' Бишкек', country: 'Вьетнам' }),
+    ).toEqual({ departure: 'Бишкек', country: 'Вьетнам' });
+    expect(PanelDepartureDatesQuerySchema.safeParse({ departure: 'Бишкек' }).success).toBe(false);
+    expect(PanelDepartureDatesQuerySchema.safeParse({ country: 'Вьетнам' }).success).toBe(false);
+  });
+
+  it('reads the days as dates and whether each supplier answered', () => {
+    const answer = {
+      dates: ['2027-01-10', '2027-01-12'],
+      suppliers: [
+        { supplier: 'kompas', name: 'Kompas', ok: true },
+        { supplier: 'crystalbay', name: 'Crystal Bay', ok: false },
+      ],
+    };
+    expect(PanelDepartureDatesResponseSchema.parse(answer)).toEqual(answer);
+    expect(
+      PanelDepartureDatesResponseSchema.safeParse({ ...answer, dates: ['10.01.2027'] }).success,
+    ).toBe(false);
+    expect(
+      PanelDepartureDatesResponseSchema.safeParse({
+        ...answer,
+        dates: Array.from({ length: PANEL_DEPARTURE_DATES_MAX + 1 }, () => '2027-01-10'),
+      }).success,
+    ).toBe(false);
   });
 });
 
