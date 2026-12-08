@@ -133,6 +133,11 @@ describe('the runtime of the stack', () => {
     expect(browser).toContain('run-server --port 3000 --host 0.0.0.0 --max-clients 1');
     expect(browser).toContain('--ignore-scripts');
     expect(browser).toMatch(/healthcheck:/);
+    // Its own network: not the database, web or WAHA; only the worker is on it as well.
+    expect(browser).toMatch(/^ {4}networks:\n {6}- browser$/m);
+    expect(service('worker')).toMatch(/^ {4}networks:\n {6}- default\n {6}- browser$/m);
+    expect(compose).toMatch(/^networks:\n {2}default:\n {2}browser:$/m);
+    expect(browser).toMatch(/^ {6}- \/tmp:size=384m$/m);
     const api = JSON.parse(
       readFileSync(join(DEPLOY, '..', 'apps', 'api', 'package.json'), 'utf8'),
     ) as { dependencies: Record<string, string> };

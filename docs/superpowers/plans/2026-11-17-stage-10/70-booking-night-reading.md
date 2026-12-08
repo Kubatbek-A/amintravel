@@ -23,6 +23,11 @@
 - **Chromium без своей песочницы** (как его запускает Playwright по умолчанию) — потому и `cap_drop: ALL` + `no-new-privileges` возможны. С Docker не проверено (Docker здесь нет).
 - **Ошибка приёма (наша — база, файлы)** считается «не открылась» для доли ночи, но в чтение отеля не пишется: следующая ночь возьмёт его снова.
 - **Оповещение о выключении закрывает следующая ночь**, а не сама правка настройки: правку настроек не трогали.
+- **Отличие от п. 8 задания**: служба `browser` работает постоянно (один процесс node), Chromium запускается только на время ночного задания.
+- **Блокировка Booking** (403, 405 — CAPTCHA AWS WAF, 429) в статусе первого или последнего ответа страницы (`status`, `lastStatus` браузера) читается как проверка «не робот»: ночь останавливается (решение владельца: «вышла проверка или блокировка — чтение останавливается»).
+- **Сеть**: `browser` в своей сети `browser` (наружу — Booking, внутрь — только worker; не база, web, WAHA); worker — в `default` и `browser`. `deploy.sh` кандидата использует `${PROJECT}_default` — не затронут. `/tmp` браузера — `size=384m`.
+- **Откат на релиз до части 70**: старая панель не разбирает оповещения новых видов и теряет всю полосу оповещений. Перед откатом закрыть их: `docker compose exec -T db psql -U amin -d amin -c "UPDATE system_alerts SET status = 'resolved', resolved_at = now() WHERE status = 'open' AND kind IN ('booking_reading_off','booking_browser_down','hotel_photos_folder')"`.
+- **После выкладки на сервере проверить**: `docker compose ps browser`, `docker compose logs browser`.
 - **Кандидат worker в `deploy.sh`** переменную `BOOKING_BROWSER_WS` не получает: он заданий не берёт.
 
 ## Проверка
@@ -35,3 +40,15 @@
 - **Не проверено**: служба в Docker (нет Docker) — запуск под `pwuser` с `cap_drop: ALL`, `read_only`, `shm_size`; правка `deploy.sh` не запускалась (только `bash -n` и тесты текста); `docker compose config` — разобран без ошибок; настоящие страницы Booking и фото cf.bstatic.com не открывались.
 
 Числа полного прогона — в «Итогах частей» `README.md` этапа.
+
+## Итоговая проверка
+
+Исправлено (тест падает → код → проходит, где менялось поведение):
+
+1. Блокировка Booking (403/405/429) в `status` или новом `lastStatus` (последний ответ самой страницы, `PlaywrightBookingBrowser.open`) читается как `check` и останавливает ночь; тест: отель 2 отвечает 403 «Request blocked» → открыты отели 1 и 2, `verdict: 'bad'`, `stopped: 'check'`, `checks: 1`. Поддельные браузеры в тестах отдают `lastStatus`.
+2. Служба `browser` в своей сети `browser`, worker — в `default` и `browser`, объявлены в `networks:`; tmpfs браузера `/tmp:size=384m`; тест в `deploy/test/runtime.spec.ts`; `docker compose config` разбирается.
+4. Ошибка записи неоткрывшейся страницы (`failed`) логируется (`booking page not recorded`) и не роняет ночь; тест.
+5. Тест «goes on after a hotel that did not open…» проверяет три паузы между четырьмя отелями.
+6. Выключение `hotels.bookingPhotos` администратором посреди ночи останавливает чтение (строка `booking night stopped: the reading was switched off`), ночь завершается штатно (уборка, оповещения, запись), не считается плохой; тест.
+7. Счёт плохих ночей заканчивается и при уже выключенном чтении (`switchOff()` вызывается, `switchedOff = true`).
+8. Комментарий контракта: `no_browser`; в решения добавлены отличие от п. 8, откат и проверка после выкладки.

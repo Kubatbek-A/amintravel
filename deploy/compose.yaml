@@ -151,6 +151,9 @@ services:
       # The browser of the night of the photos of Booking.com (stage 10, part 70): the service
       # `browser` below, over the internal network.
       BOOKING_BROWSER_WS: ws://browser:3000/
+    networks:
+      - default
+      - browser
     volumes:
       - media:/var/lib/amin/media
       # A directory, not the file: a file replaced by rename would stay the old one inside.
@@ -285,7 +288,7 @@ services:
       npm_config_update_notifier: 'false'
     read_only: true
     tmpfs:
-      - /tmp
+      - /tmp:size=384m
     # Chromium's shared memory (instead of --ipc=host).
     shm_size: 256m
     cap_drop:
@@ -307,6 +310,9 @@ services:
       start_period: 120s
       start_interval: 5s
     stop_grace_period: 10s
+    # Its own network: Booking.com outside, the worker inside; not the database, web or WAHA.
+    networks:
+      - browser
     logging: *logging
 
   caddy:
@@ -341,3 +347,7 @@ volumes:
   media:
   caddy-data:
   caddy-config:
+
+networks:
+  default:
+  browser:

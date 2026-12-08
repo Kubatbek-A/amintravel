@@ -61,7 +61,7 @@ const result = (outcome: BookingPhotosResult['outcome'], rooms = 0): BookingPhot
 
 /** Everything around the night, faked: the browser, the hotels due, the intake, the store, the alerts. */
 function setUp(options: {
-  pages: Record<string, string | Error>;
+  pages: Record<string, string | Error | { html: string; status: number; lastStatus: number }>;
   due?: BookingPhotoHotel[];
   on?: boolean;
   connect?: 'none' | 'fails';
@@ -70,6 +70,9 @@ function setUp(options: {
   limitMs?: number;
   sleep?: BookingNightOptions['sleep'];
   ingestFails?: string[];
+  failedFails?: string[];
+  /** The reading is switched off by an administrator after this many openings. */
+  switchOffAfterOpens?: number;
 }) {
   const opened: string[] = [];
   const slept: number[] = [];
@@ -88,7 +91,9 @@ function setUp(options: {
         opened.push(url);
         const page = options.pages[url];
         if (page instanceof Error) throw page;
-        return { html: page ?? EMPTY, finalUrl: url, status: 200 };
+        if (options.switchOffAfterOpens === opened.length) state.on = false;
+        if (typeof page === 'object') return { ...page, finalUrl: url };
+        return { html: page ?? EMPTY, finalUrl: url, status: 200, lastStatus: 200 };
       }),
     close: () =>
       at(() => {
@@ -120,6 +125,7 @@ function setUp(options: {
         }),
       failed: (hotelId, _url, outcome) =>
         at(() => {
+          if (options.failedFails?.includes(hotelId)) throw new Error('database gone');
           failed.push({ hotelId, outcome });
         }),
       sweep: () =>
@@ -182,8 +188,9 @@ function setUp(options: {
 /** Answers `work` as an async fake would, a throw a rejection. */
 const at = <T>(work: () => T): Promise<T> => Promise.resolve().then(work);
 
-const pagesOf = (...htmls: (string | Error)[]) =>
-  Object.fromEntries(htmls.map((html, index) => [hotel(index + 1).pageUrl, html]));
+const pagesOf = (
+  ...htmls: (string | Error | { html: string; status: number; lastStatus: number })[]
+) => Object.fromEntries(htmls.map((html, index) => [hotel(index + 1).pageUrl, html]));
 
 /**
  * The night of the photos of Booking.com (stage 10, part 70; task 12, items 8, 9, 17): a browser
@@ -301,6 +308,42 @@ describe('the night of the photos of Booking.com', () => {
     expect(await half.night.run()).toMatchObject({ verdict: 'good', unknown: 1, ok: 1 });
   });
 
+  it('stops at an answer of Booking that blocks (403), as at a check', async () => {
+    const blocked = { html: '<html>Request blocked</html>', status: 403, lastStatus: 403 };
+    const run = setUp({ pages: pagesOf(DUBAI, blocked, BELEK, PHU_QUOC) });
+
+    const outcome = await run.night.run();
+
+    expect(run.opened).toEqual([hotel(1).pageUrl, hotel(2).pageUrl]);
+    expect(run.taken.map((one) => one.state)).toEqual(['hotel', 'check']);
+    expect(outcome).toMatchObject({ verdict: 'bad', stopped: 'check', checks: 1 });
+  });
+
+  it('does not lose the night when a page that did not open cannot be recorded', async () => {
+    const run = setUp({
+      pages: pagesOf(new Error('page.goto: Timeout'), DUBAI),
+      failedFails: ['hotel-1'],
+    });
+
+    const outcome = await run.night.run();
+
+    expect(run.opened).toHaveLength(2);
+    expect(run.lines).toContain('booking page not recorded');
+    expect(outcome).toMatchObject({ outcome: 'done', opened: 2, ok: 1, failed: 1 });
+    expect(run.recorded).toHaveLength(1);
+  });
+
+  it('stops the night, not bad, when an administrator switches the reading off meanwhile', async () => {
+    const run = setUp({ pages: pagesOf(DUBAI, BELEK, PHU_QUOC), switchOffAfterOpens: 1 });
+
+    const outcome = await run.night.run();
+
+    expect(run.opened).toEqual([hotel(1).pageUrl]);
+    expect(outcome).toMatchObject({ outcome: 'done', verdict: 'good', opened: 1 });
+    expect(run.recorded).toHaveLength(1);
+    expect(run.state.swept).toBe(1);
+  });
+
   it('goes on after a hotel that did not open, or failed to be taken in', async () => {
     const run = setUp({
       pages: pagesOf(new Error('page.goto: Timeout 60000ms exceeded'), DUBAI, BELEK, PHU_QUOC),
@@ -310,6 +353,12 @@ describe('the night of the photos of Booking.com', () => {
     const outcome = await run.night.run();
 
     expect(run.opened).toHaveLength(4);
+    // Three pauses between the four hotels, the failed ones included.
+    expect(run.slept).toEqual([
+      BOOKING_NIGHT_PAUSE_MS,
+      BOOKING_NIGHT_PAUSE_MS,
+      BOOKING_NIGHT_PAUSE_MS,
+    ]);
     expect(run.failed).toEqual([{ hotelId: 'hotel-1', outcome: 'failed' }]);
     expect(run.taken.map((one) => one.hotelId)).toEqual(['hotel-3', 'hotel-4']);
     expect(outcome).toMatchObject({ verdict: 'good', opened: 4, ok: 2, failed: 2 });

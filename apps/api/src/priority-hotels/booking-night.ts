@@ -35,6 +35,8 @@ export const BOOKING_NIGHT_LIMIT_MS = 90 * 60_000;
 export const BOOKING_BAD_NIGHTS_OFF = 3;
 /** Nights in a row without a browser that raise the alert. */
 export const BOOKING_BROWSER_DOWN_NIGHTS = 2;
+/** Answers of Booking that block (403; 405 — the CAPTCHA of AWS WAF; 429): the night stops as at a check. */
+const BOOKING_BLOCK_STATUSES = new Set([403, 405, 429]);
 
 /** What the night is given besides its services: its pause, its time, the fetch of a photo. */
 export interface BookingNightOptions {
@@ -216,6 +218,13 @@ export class BookingNight {
           return;
         }
       }
+      if (index > 0 && !(await this.settings.current('hotels.bookingPhotos'))) {
+        this.logger.info(
+          { opened: night.opened },
+          'booking night stopped: the reading was switched off',
+        );
+        return;
+      }
       if (signal.aborted) {
         night.stopped = 'time';
         return;
@@ -223,7 +232,10 @@ export class BookingNight {
       let page: BookingPage;
       try {
         const opened = await browser.open(hotel.pageUrl, signal);
-        page = readBookingPage(opened.html);
+        const blocked = [opened.status, opened.lastStatus].some(
+          (status) => status !== null && BOOKING_BLOCK_STATUSES.has(status),
+        );
+        page = blocked ? { state: 'check' } : readBookingPage(opened.html);
       } catch (error) {
         if (signal.aborted) {
           night.stopped = 'time';
@@ -240,7 +252,14 @@ export class BookingNight {
           { hotelId: hotel.hotelId, hotel: hotel.name, err: describeError(error) },
           'booking page did not open',
         );
-        await this.ingest.failed(hotel.hotelId, hotel.pageUrl, 'failed', this.options.now());
+        try {
+          await this.ingest.failed(hotel.hotelId, hotel.pageUrl, 'failed', this.options.now());
+        } catch (recordError) {
+          this.logger.error(
+            { hotelId: hotel.hotelId, err: describeError(recordError) },
+            'booking page not recorded',
+          );
+        }
         continue;
       }
       let result: BookingPhotosResult;
@@ -321,7 +340,9 @@ export class BookingNight {
 
     const before = await this.nights.recent(30);
     if (night.verdict === 'bad' && badNightsInRow(before) + 1 >= BOOKING_BAD_NIGHTS_OFF) {
-      night.switchedOff = await this.nights.switchOff();
+      // Off already (an administrator switched it off meanwhile): the count ends here all the same.
+      await this.nights.switchOff();
+      night.switchedOff = true;
       this.settings.invalidate();
       if (night.switchedOff) {
         await this.alerts.open(

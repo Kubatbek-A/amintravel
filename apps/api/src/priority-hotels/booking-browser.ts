@@ -8,6 +8,8 @@ export interface OpenedBookingPage {
   finalUrl: string;
   /** The status of the first answer (202: the page of Booking that checks the browser); null — none. */
   status: number | null;
+  /** The status of the last answer of the page itself (after the check went on by itself); null — none. */
+  lastStatus: number | null;
 }
 
 /**
@@ -148,6 +150,12 @@ export class PlaywrightBookingBrowser implements BookingBrowser {
     if (!this.browser.isConnected()) throw new BookingBrowserGoneError();
     signal.throwIfAborted();
     const page = await this.context.newPage();
+    let lastStatus: number | null = null;
+    page.on('response', (response) => {
+      if (response.request().isNavigationRequest() && response.frame() === page.mainFrame()) {
+        lastStatus = response.status();
+      }
+    });
     // Stopped (the night's time is up): the page is closed, which ends what it waits for.
     const onAbort = () => void page.close().catch(() => undefined);
     signal.addEventListener('abort', onAbort, { once: true });
@@ -170,9 +178,9 @@ export class PlaywrightBookingBrowser implements BookingBrowser {
       const finalUrl = page.url();
       if (!this.options.allowFinalUrl(finalUrl)) {
         // Sent somewhere else: nothing of that page is read.
-        return { html: '', finalUrl, status };
+        return { html: '', finalUrl, status, lastStatus };
       }
-      return { html, finalUrl, status };
+      return { html, finalUrl, status, lastStatus };
     } catch (error) {
       signal.throwIfAborted();
       if (!this.browser.isConnected()) throw new BookingBrowserGoneError();
