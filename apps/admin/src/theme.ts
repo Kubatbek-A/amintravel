@@ -64,7 +64,7 @@ export const SEARCH_LOOK = {
     few: {
       free: {
         background: 'var(--mantine-color-yellow-2)',
-        color: 'var(--mantine-color-yellow-9)',
+        color: 'var(--mantine-color-dark-7)',
       },
       chosen: {
         background: 'var(--mantine-color-yellow-5)',

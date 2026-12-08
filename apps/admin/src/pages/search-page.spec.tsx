@@ -364,15 +364,20 @@ describe('the «Поиск туров» section', () => {
     await user.tab();
     expect(to).toHaveValue(`11.${monthNumber}.${year}`);
 
-    // Another party: the days asked again for it, once, when the counts settle.
+    // Another party: the days asked again for it when the counts settle. The step between
+    // (children 1, adults still 2) is asked only on a machine slower than DEPARTURE_PARTY_WAIT_MS.
     await user.selectOptions(screen.getByRole('combobox', { name: 'Детей' }), '1');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Взрослых' }), '3');
     await waitFor(() =>
-      expect(requests(api, 'GET /api/search/departure-dates').map((call) => call.search)).toEqual([
-        `${vietnam}&adults=2&children=0`,
+      expect(requests(api, 'GET /api/search/departure-dates').at(-1)?.search).toBe(
         `${vietnam}&adults=3&children=1`,
-      ]),
+      ),
     );
+    expect(
+      requests(api, 'GET /api/search/departure-dates')
+        .map((call) => call.search)
+        .filter((search) => search !== `${vietnam}&adults=2&children=1`),
+    ).toEqual([`${vietnam}&adults=2&children=0`, `${vietnam}&adults=3&children=1`]);
   });
 
   it('says while the days with departures load, when the suppliers show none, and when none answered', async () => {

@@ -24,7 +24,7 @@
 2. **Цифры → вид дня** (`checkInSeatsOf`): 2, 5 — `seats`; 3 — `few`; 7 — `none`; 0 — дня нет; 1, 4, 6 и любая другая — `unknown`. Виды по порядку лучшего — `DEPARTURE_SEATS = ['seats', 'few', 'unknown', 'none']` (контракт); на день у нескольких поставщиков — лучший (`mergeDepartureDays`).
 3. **Ответ маршрута** `{ dates, days: [{ date, seats }], suppliers }`: `dates` оставлен — все дни с вылетами, как в части 74: старая вкладка браузера с прежней админкой проверяет ответ своей схемой (`dates`, `suppliers`; лишнее поле `days` zod отбрасывает) и продолжает красить зелёным все дни с вылетами, пока её не перезагрузят. Запрос: `adults` (1–9, по умолчанию 2), `children` (0–3, по умолчанию 0) — границы `SEARCH_MAX_ADULTS`/`SEARCH_MAX_CHILDREN` формы поиска; без них (старая вкладка) — 2 взрослых.
 4. **Кэш** — ключ «поставщик:город:страна:взрослых:детей», срок и всё остальное как в части 74 (200 записей, неудачный не хранится, общий ожидающий запрос, `DEPARTURE_DATES_CONCURRENCY` = 2). Галочки поставщиков не учитываются (решение владельца 1).
-5. **Цвета дней — заливка, не только цифры**: `seats` — светло-зелёная (`green-light`), выбранный — сплошной зелёный; `few` — светло-жёлтая (`yellow-2`, цифры `yellow-9`), выбранный — `yellow-5`; `none` — светло-красная (`red-light`), выбранный — сплошной красный; `unknown` — светло-синяя (`blue-light`), выбранный — сплошной синий. Выходные Mantine — красные цифры без заливки, поэтому с «мест нет» не путаются. `aria-label` «18 декабря 2026, мало мест», `title` — слова вида, `data-seats`. Все дни выбираются.
+5. **Цвета дней — заливка, не только цифры**: `seats` — светло-зелёная (`green-light`), выбранный — сплошной зелёный; `few` — светло-жёлтая (`yellow-2`, цифры `dark-7`), выбранный — `yellow-5`; `none` — светло-красная (`red-light`), выбранный — сплошной красный; `unknown` — светло-синяя (`blue-light`), выбранный — сплошной синий. Выходные Mantine — красные цифры без заливки, поэтому с «мест нет» не путаются. `aria-label` «18 декабря 2026, мало мест», `title` — слова вида, `data-seats`. Все дни выбираются.
 6. **Строка под датами:** при ответе с днями — легенда из видов, что есть в ответе (квадратик заливки + слово: «есть места», «мало мест», «есть вылеты, места неизвестны», «мест нет»; группа «Цвета дней календаря»), затем «· не ответил: …»; «загружаются…», «не показывают», «не получены» — как были.
 7. **Состав в запросе админки:** взрослые формы (если в поле не число 1–9 — 2) и число детей. Смена состава отправляет новый запрос через 400 мс тишины (`useDebouncedValue` строки «взрослых:детей» — без цикла перерисовок от нового объекта); пока новый состав грузится, остаются цвета прежнего состава того же направления (`placeholderData`), строка — «загружаются…». Смена города или страны — как в части 74, прежняя подсветка не показывается.
 8. **`one exb`.** В `childBedOf` и `childrenWithoutBed`: число доп. кроватей номера словом (`one`–`four`, перед `exb` или `extra bed`) читается как цифра; число детей на детских местах в ветках «доп. кровати номера» (`No EXB`, `N EXB`, `sharing`, `N CHD EXB`) — `N+M` в начале размещения, когда оно больше числа групп. Ветка пометок мест Kompas — как была. Тогда `2+2(4-11,99)one exb` для детей 5 и 8 → `unknown` (одна кровать на двоих; бот — «уточнит менеджер», в таблице админки пометки нет), `… two exb` → `yes`, `2+1(4-11,99)one exb` → `yes`; `2+2(2-11,99) No EXB` для детей 5 и 8 — без своего места оба (было — один).
@@ -1874,15 +1874,20 @@ describe('the line under the dates of the form', () => {
     await user.tab();
     expect(to).toHaveValue(`11.${monthNumber}.${year}`);
 
-    // Another party: the days asked again for it, once, when the counts settle.
+    // Another party: the days asked again for it when the counts settle. The step between
+    // (children 1, adults still 2) is asked only on a machine slower than DEPARTURE_PARTY_WAIT_MS.
     await user.selectOptions(screen.getByRole('combobox', { name: 'Детей' }), '1');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Взрослых' }), '3');
     await waitFor(() =>
-      expect(requests(api, 'GET /api/search/departure-dates').map((call) => call.search)).toEqual([
-        `${vietnam}&adults=2&children=0`,
+      expect(requests(api, 'GET /api/search/departure-dates').at(-1)?.search).toBe(
         `${vietnam}&adults=3&children=1`,
-      ]),
+      ),
     );
+    expect(
+      requests(api, 'GET /api/search/departure-dates')
+        .map((call) => call.search)
+        .filter((search) => search !== `${vietnam}&adults=2&children=1`),
+    ).toEqual([`${vietnam}&adults=2&children=0`, `${vietnam}&adults=3&children=1`]);
   });
 
   it('says while the days with departures load, when the suppliers show none, and when none answered', async () => {
@@ -1988,7 +1993,7 @@ pnpm exec vitest run --project admin apps/admin/src/search/departure-dates.spec.
     few: {
       free: {
         background: 'var(--mantine-color-yellow-2)',
-        color: 'var(--mantine-color-yellow-9)',
+        color: 'var(--mantine-color-dark-7)',
       },
       chosen: {
         background: 'var(--mantine-color-yellow-5)',
@@ -2968,3 +2973,9 @@ git commit -m "docs: stage 10, part 75 — the days of the calendar by the seats
   - снимки (админка `vite --port 5273`, API — мок `search-mock.ts`, Алматы → Вьетнам): `search-calendar` и `search-form`, 1440 и 390 — везде `x=0 y=1`. `75-shots/search-calendar-1440.png`, `-390.png`: открыт календарь «Вылет по», русская неделя с понедельника; дни с местами — светло-зелёные (выбранный 15-е — сплошной зелёный), «мало мест» — жёлтые, «мест нет» — светло-красные заливкой (12, 19, 26), «места неизвестны» — светло-синие; выходные без вылетов — красные цифры без заливки (13, 20, 27) — с «мест нет» не путаются. `75-shots/search-form-1440.png` — легенда под датами: «есть места», «мало мест», «есть вылеты, места неизвестны», «мест нет» (в узкой колонке «Когда» на 1440 переносится на вторую строку); на 390 легенда ниже первого экрана (`search-form-390.png`) и закрыта календарём (`search-calendar-390.png`).
 - Полный `pnpm check` не запускался: интеграционные тесты в этой среде целиком падают на PostgreSQL 16 (часть 65); полный прогон — CI. Живых запросов к поставщикам нет; `playwright install` не запускался.
 - `apply-step.mjs` в среде нет — применение `apply-plan.mjs` (тот же смысл, что в частях 65, 73, 74; вне репозитория).
+
+## Исправление итоговой проверки
+
+- **Тест смены состава** (`search-page.spec.tsx`): два `selectOptions` подряд на медленной машине дольше `DEPARTURE_PARTY_WAIT_MS` (400 мс) пускали промежуточный запрос `adults=2&children=1`, и `toEqual` из двух строк падал. Теперь тест ждёт последний запрос `adults=3&children=1`, а промежуточный отбрасывает фильтром; код приложения не менялся. Файл прогнан три раза: `Tests  52 passed (52)` каждый раз.
+- **Цифры жёлтого дня** (`theme.ts`, `SEARCH_LOOK.departureDay`, вид `few`, свободный день): `yellow-9` на `yellow-2` давал контраст около 2.5:1; `dark-7` — больше 12:1. Выбранный жёлтый день задан отдельно (`yellow-5` с чёрными цифрами) и читается. Теста на это значение нет. Снимки `search-calendar-1440.png`, `-390.png` пересняты (`x=0 y=1`); `search-form-*` перегнаны, на них жёлтых дней нет.
+- **README этапа**: в строку проверки части 75 на живом Kompas дописан случай ошибки `SearchTour_CHECKIN` с составом; добавлены две строки «на решение владельца» — нагрузка при переборе состава и `1 EXB` с младенцем.
