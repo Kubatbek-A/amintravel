@@ -278,7 +278,12 @@ describe('schema constraints', () => {
       // Stage 10, part 61.
       'priority_hotel_photos_hotel_idx',
       'priority_hotel_photos_pkey',
+      'priority_hotel_photos_room_idx',
       'priority_hotel_photos_storage_key_key',
+      'priority_hotel_reads_next_at_idx',
+      'priority_hotel_reads_pkey',
+      'priority_hotel_rooms_hotel_id_booking_id_key',
+      'priority_hotel_rooms_pkey',
       'priority_hotels_country_name_key',
       'priority_hotels_pkey',
       'prompts_key_active_key',

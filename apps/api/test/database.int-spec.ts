@@ -74,6 +74,8 @@ describe('database module', () => {
       'offers',
       // Stage 10, part 61.
       'priority_hotel_photos',
+      'priority_hotel_reads',
+      'priority_hotel_rooms',
       'priority_hotels',
       'prompts',
       'saved_deal_filters',
