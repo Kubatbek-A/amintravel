@@ -122,13 +122,19 @@ export function getPanelHotelList(
 
 /**
  * The days with departures of the city and the country for the calendar of the form (stage 10,
- * part 74): up to some 15 s the first time — the suppliers are asked — then kept by the server.
+ * part 74), with the seats of each for the party (part 75): up to some 15 s the first time — the
+ * suppliers are asked — then kept by the server.
  */
 export function getDepartureDates(
   query: PanelDepartureDatesQuery,
   signal?: AbortSignal,
 ): Promise<PanelDepartureDatesResponse> {
-  const params = new URLSearchParams({ departure: query.departure, country: query.country });
+  const params = new URLSearchParams({
+    departure: query.departure,
+    country: query.country,
+    adults: String(query.adults),
+    children: String(query.children),
+  });
   return apiRequest(`/search/departure-dates?${params.toString()}`, {
     schema: PanelDepartureDatesResponseSchema,
     signal,
