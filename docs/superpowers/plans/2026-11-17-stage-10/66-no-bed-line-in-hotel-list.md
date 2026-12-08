@@ -889,3 +889,11 @@ git commit -m "docs: stage 10, part 66 — no line of a child's bed under a hote
 | Интеграционные тесты целиком — только на PostgreSQL 18 (CI) | CI после push |
 
 ## Выводы применения
+
+- Задача 1 применена один раз: `STEP=1` (тесты, 8 падают — вывод в Step 2), `STEP=3` (код; падал только хеш `AI_RULES`), `STEP=4` (настоящий хеш). Проверка «план = дерево»: файлы `HEAD` + шаги 1, 3, 4 плана во временной папке совпали с деревом побайтно (12 файлов). Коммит `580e20e`.
+- Задача 2: документы (`STEP=1`), затем проверки на всей ветке:
+  - `pnpm test:unit` — `Test Files  428 passed (428)`, `Tests  4384 passed | 1 skipped (4385)`;
+  - `pnpm typecheck` — три пакета без ошибок; `pnpm lint` — без замечаний; `pnpm format:check` — «All matched files use Prettier code style!»;
+  - `pnpm build` — успешно (admin: «check-no-eval: 68 chunks load without new Function()», api: Done).
+- Полный `pnpm check` не запускался: интеграционные тесты в этой среде падают на PostgreSQL 16 (`RETURNING old`, нужен 18 — часть 65). `search.int-spec.ts` и `ai-tools.int-spec.ts` часть не задевает (в `ai-tools.int-spec.ts` о списке только `not.toContain('👪')` у варианта с кроватью — остаётся верным) — не запускались; полный прогон — CI.
+- `apply-step.mjs` в среде нет — применение `apply-plan.mjs` (тот же смысл, что в части 65).
