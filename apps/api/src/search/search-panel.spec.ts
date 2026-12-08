@@ -229,11 +229,19 @@ describe('the placement and the beds of the children of a variant (stage 10, par
       children: 2,
     });
     expect(family('2+1(2-11,99)E-BED', [5]).childBed).toEqual({ bed: 'own', children: 1 });
-    expect(family('2+2(4-11,99)one exb', [5, 8]).childBed).toEqual({ bed: 'own', children: 2 });
+    // Stage 10, part 75: two extra beds of the room for two children; none — both share.
+    expect(family('2+2(4-11,99)two exb', [5, 8]).childBed).toEqual({ bed: 'own', children: 2 });
+    expect(family('2+2(2-11,99) No EXB', [5, 8]).childBed).toEqual({
+      bed: 'shared',
+      children: 2,
+    });
   });
 
   it('says nothing when the placement does not tell or no child needs a bed', () => {
     expect(family('2+2(2-11,99)(2-11,99)', [5, 8]).childBed).toBeNull();
+    // Stage 10, part 75: the sample of the owner — one extra bed of the room for two children; how
+    // the second sleeps the placement does not tell (part 73 read it «у детей свои места»).
+    expect(family('2+2(4-11,99)one exb', [5, 8]).childBed).toBeNull();
     expect(family(undefined, [5]).childBed).toBeNull();
     expect(family('DBL', []).childBed).toBeNull();
     expect(family('2+1(0-1,99)', [1]).childBed).toBeNull();
