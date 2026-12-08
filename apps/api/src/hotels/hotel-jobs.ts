@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
+import { BookingLinkHotels } from '../priority-hotels/booking-link-hotels.js';
 import type { HotelLinkJob, HotelPageJob } from '../queue/queues.js';
 import { HOTEL_DETAILS_JOB_WAIT_MS, HotelDetails } from '../search/hotel-details.js';
 import { SettingsService } from '../settings/settings.service.js';
@@ -14,8 +15,10 @@ import { HotelSync, type HotelSyncResult } from './hotel-sync.js';
  * `hotel.link` — the search of the page of one hotel at Booking.com (HotelLinkSearch); its
  * outcome is the job's output too. `hotel.sync` — once a day: the pages from the site map and
  * the matching of the hotels (HotelSync), then the searches of links of the night (part 5h; stage
- * 10, part 49: `hotels.bookingNightly` of the hotels shown in 30 days) and the readings of the
- * pages at Kompas of the hotels shown and not read (part 61); its counts are the output.
+ * 10, part 49: `hotels.bookingNightly` of the hotels shown in 30 days), those of the hotels of
+ * «Отели турфирмы» waiting for their page, shown or not, while the reading of their photos is on
+ * (part 76: BookingLinkHotels, `hotels.bookingDailyLimit` of them), and the readings of the pages at
+ * Kompas of the hotels shown and not read (part 61); its counts are the output.
  */
 @Injectable()
 export class HotelJobs {
@@ -24,6 +27,8 @@ export class HotelJobs {
     private readonly links: HotelLinkSearch,
     private readonly hotelSync: HotelSync,
     private readonly hotelLinks: HotelLinks,
+    @Inject(BookingLinkHotels)
+    private readonly listLinks: Pick<BookingLinkHotels, 'queueSearches'>,
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get'>,
     @InjectPinoLogger(HotelJobs.name) private readonly logger: PinoLogger,
   ) {}
@@ -32,6 +37,15 @@ export class HotelJobs {
   async sync(signal?: AbortSignal): Promise<HotelSyncResult> {
     const result = await this.hotelSync.run(signal);
     await this.hotelLinks.queueBackfill(await this.settings.get('hotels.bookingNightly'));
+    // The hotels of the agency's list without a page at Booking.com (stage 10, part 76): a search
+    // stopped by the daily limit is put again every night until it is done.
+    if (await this.settings.get('hotels.bookingPhotos')) {
+      try {
+        await this.listLinks.queueSearches(await this.settings.get('hotels.bookingDailyLimit'));
+      } catch (error) {
+        this.logger.warn({ err: error }, 'booking link searches of the list not queued');
+      }
+    }
     // The pages at Kompas of the hotels shown in 30 days, not read yet (stage 10, part 61).
     await this.hotelLinks.queuePageBackfill(NIGHT_PAGES_LIMIT);
     return result;

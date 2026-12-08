@@ -45,6 +45,7 @@ import {
   type BookingNightOptions,
   DEFAULT_BOOKING_NIGHT_OPTIONS,
 } from '../priority-hotels/booking-night.js';
+import { BookingLinkHotels } from '../priority-hotels/booking-link-hotels.js';
 import { BookingPhotoHotels } from '../priority-hotels/booking-photo-hotels.js';
 import { BookingPhotoNights } from '../priority-hotels/booking-photo-nights.js';
 import { BookingPhotoStart } from '../priority-hotels/booking-photo-start.js';
@@ -288,6 +289,9 @@ export class WorkerModule {
         { provide: HOTEL_PHOTO_LABELER, useExisting: OpenAiHotelPhotoLabeler },
         BookingPhotoHotels,
         BookingPhotosIngest,
+        // The searches of the pages at Booking.com of the hotels of the list (stage 10, part 76): at
+        // night (HotelJobs.sync) and at the start of the worker (BookingPhotoStart).
+        BookingLinkHotels,
         // The night that reads the pages (stage 10, part 70): the browser at BOOKING_BROWSER_WS (none:
         // the night reads nothing), the nights and their numbers.
         {

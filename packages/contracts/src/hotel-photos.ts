@@ -212,6 +212,22 @@ export const HotelPhotoNightSchema = z.object({
 export type HotelPhotoNight = z.infer<typeof HotelPhotoNightSchema>;
 
 /**
+ * The hotels of «Отели турфирмы» of the countries read and their pages at Booking.com (stage 10,
+ * part 76): the switched-on hotels (not chains); with a page the reading goes by; waiting for the
+ * search of their page (a row `pending`, or a hotel of the catalogs that matches them by name and has
+ * no row yet); searched and nothing found (never again by the code); no hotel of the catalogs matches
+ * them by name (nothing to search by: a manager may set a link).
+ */
+export const HotelPhotoLinksSchema = z.object({
+  total: z.int().min(0),
+  linked: z.int().min(0),
+  waiting: z.int().min(0),
+  searched: z.int().min(0),
+  unmatched: z.int().min(0),
+});
+export type HotelPhotoLinks = z.infer<typeof HotelPhotoLinksSchema>;
+
+/**
  * Response of `GET /api/hotel-photos/reading` (administrators; stage 10, part 70 — the numbers of
  * task 12, item 28; the panel shows them in part 72): whether the reading is on; the hotels whose
  * page was read well at least once, and those due now (never read, or due again; the night takes
@@ -241,6 +257,22 @@ export const HotelPhotoReadingRunSchema = z.object({
   status: z.enum(['queued', 'already', 'off']),
 });
 export type HotelPhotoReadingRun = z.infer<typeof HotelPhotoReadingRunSchema>;
+
+/**
+ * Response of `POST /api/hotel-photos/reading/links` (administrators; stage 10, part 76 — «Найти
+ * ссылки Booking»): `queued` — the searches of the pages of the hotels of the list waiting for one
+ * put in the queue (`queued` of them now: `hotels.bookingDailyLimit` at most, the rest the next
+ * passes), `off` — `hotels.bookingLinks` off or the daily limit 0, nothing put; the numbers of the
+ * hotels as `links` of the reading; `reading` — the reading of the pages put in the queue an hour
+ * later (`queued`), one waits or runs already (`already`), the reading off (`off`), none needed
+ * (null: no search put).
+ */
+export const HotelPhotoLinksRunSchema = HotelPhotoLinksSchema.extend({
+  status: z.enum(['queued', 'off']),
+  queued: z.int().min(0),
+  reading: z.enum(['queued', 'already', 'off']).nullable(),
+});
+export type HotelPhotoLinksRun = z.infer<typeof HotelPhotoLinksRunSchema>;
 
 /** `code` values of ApiError the routes answer with. The admin panel translates by code. */
 export const HotelPhotoErrorCode = {

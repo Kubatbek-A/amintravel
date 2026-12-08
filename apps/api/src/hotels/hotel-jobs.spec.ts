@@ -15,7 +15,10 @@ describe('the night of the hotels', () => {
     const values: Partial<Record<SettingKey, unknown>> = {
       'hotels.bookingNightly': 7,
       'hotels.bookingDailyLimit': 100,
+      'hotels.bookingPhotos': true,
     };
+    let failing = false;
+    const lines: string[] = [];
     const jobs = new HotelJobs(
       {} as never,
       {} as never,
@@ -37,17 +40,41 @@ describe('the night of the hotels', () => {
           return Promise.resolve(0);
         },
       } as never,
+      {
+        queueSearches: (limit: number) => {
+          order.push('list');
+          asked.push(limit);
+          if (failing) return Promise.reject(new Error('no catalog'));
+          return Promise.resolve({ queued: limit });
+        },
+      } as never,
       { get: (key: SettingKey) => Promise.resolve(values[key]) } as never,
-      {} as never,
+      { warn: (_fields: object, line: string) => lines.push(line) } as never,
     );
 
     await jobs.sync();
-    // Then the pages at Kompas of the hotels shown and not read (stage 10, part 61).
-    expect(order).toEqual(['sync', 'night', 'pages']);
-    expect(asked).toEqual([7, NIGHT_PAGES_LIMIT]);
+    // Then the hotels of the agency's list waiting for their page at Booking.com, shown or not
+    // (stage 10, part 76), the daily limit of them; then the pages at Kompas of the hotels shown and
+    // not read (stage 10, part 61).
+    expect(order).toEqual(['sync', 'night', 'list', 'pages']);
+    expect(asked).toEqual([7, 100, NIGHT_PAGES_LIMIT]);
 
     values['hotels.bookingNightly'] = 0;
     await jobs.sync();
-    expect(asked).toEqual([7, NIGHT_PAGES_LIMIT, 0, NIGHT_PAGES_LIMIT]);
+    expect(asked).toEqual([7, 100, NIGHT_PAGES_LIMIT, 0, 100, NIGHT_PAGES_LIMIT]);
+
+    // The reading of the photos off: the hotels of the list wait for it.
+    values['hotels.bookingPhotos'] = false;
+    order.length = 0;
+    await jobs.sync();
+    expect(order).toEqual(['sync', 'night', 'pages']);
+
+    // A failure of the list is a line: the pages at Kompas are read all the same.
+    values['hotels.bookingPhotos'] = true;
+    failing = true;
+    order.length = 0;
+    await jobs.sync();
+    expect(order).toEqual(['sync', 'night', 'list', 'pages']);
+    expect(lines).toEqual(['booking link searches of the list not queued']);
   });
 });
