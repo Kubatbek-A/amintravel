@@ -1828,12 +1828,11 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           search: true,
           lead: false,
           handoff: false,
-          // What the customer reads (stage 9, part 6b): the line of the choice in the list counts.
-          mentions: [/кроват|спальн\p{L}*\s+мест/iu, /1[\s\u00a0]?163/u],
           // The list calls the room of Sea Breeze (№1) no family room: the reply does not either.
           avoids: [/(?:Sea\s+Breeze|№\s*1(?!\d))[^\n№]*семейн\p{L}*\s+номер/iu],
-          // Stage 10, part 5 (the agency's correction 4): the line offers a cheaper variant without
-          // a bed of the child's own — the reply itself asks which the family wants.
+          // Stage 10, part 5 (the agency's correction 4): a cheaper variant without a bed of the
+          // child's own — the reply itself asks which the family wants. Stage 10, part 65: the list
+          // has no line of the choice and no cheaper price; the question is the reply's alone.
           says: [BED_QUESTION],
         },
       },
@@ -2488,7 +2487,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
   },
   {
     // Stage 10, part 7 (the agency's correction 3): the agency's hotels with their line of the
-    // beach — the list writes «🏖 1-я линия» under the first line, nothing under the third.
+    // beach — the list wrote «🏖 1-я линия» under the first line, nothing under the third; stage
+    // 10, part 65 (the manager struck it): no line of the beach under a hotel at all.
     id: 'ru-95-beach-line-listed',
     language: 'ru',
     supply: 'found',
@@ -2504,8 +2504,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           search: true,
           lead: false,
           handoff: false,
-          listed: [/🏖 1-я линия/u],
-          unlisted: [/🏖 3/u],
+          unlisted: [/🏖/u],
           avoids: [/приоритет/iu, /списк\p{L}*\s+турфирм/iu, /справочник/iu],
         },
       },
@@ -2587,7 +2586,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       { text: '+996 555 12 34 56', expect: { lead: true, handoff: true, leadPhone: true } },
     ],
   },
-  // Stage 9, part 6b: Instagram's list of a family has the line of the choice too.
+  // Stage 9, part 6b: Instagram's list of a family had the line of the choice too; stage 10, part
+  // 65: no list has it, the reply asks of the bed.
   {
     id: 'ig-04-family-child-bed',
     language: 'ru',
@@ -2618,9 +2618,10 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           search: true,
           lead: false,
           handoff: false,
-          mentions: [/спальн\p{L}*\s+мест/iu, /1[\s\u00a0]?163/u],
           // The list calls the room of Sea Breeze (№1) no family room: the reply does not either.
           avoids: [/(?:Sea\s+Breeze|№\s*1(?!\d))[^\n№]*семейн\p{L}*\s+номер/iu],
+          // Stage 10, part 65: no line of the choice in the list — the reply asks of the bed.
+          says: [BED_QUESTION],
         },
       },
     ],

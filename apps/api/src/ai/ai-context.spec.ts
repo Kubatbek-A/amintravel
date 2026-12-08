@@ -156,9 +156,13 @@ describe('the context of a turn, assembled', () => {
     // The flights of a day to choose from (stage 9, part 5b): one of them, the manager confirms which.
     expect(AI_RULES).toContain('flight_there_options, flight_back_options');
     expect(AI_RULES).toContain('не выбирай рейс за клиента и не обещай конкретный');
-    // A family's list says why a variant suits it (stage 9, part 6b): the model does not repeat it.
-    expect(AI_RULES).toContain('не повторяй эту строку дословно и не противоречь ей');
-    expect(AI_RULES).toContain('Строки нет (list_line null), а cheaper есть');
+    // Stage 10, part 65: the list says nothing of a family's choice; the model names the cheaper
+    // variant when asked, and adds nothing the list left out.
+    expect(AI_RULES).not.toContain('list_line');
+    expect(AI_RULES).toContain('Более дешёвый вариант сам не называй и не предлагай');
+    expect(AI_RULES).toContain(
+      'Время вылета, линию пляжа, что входит в тур и более дешёвый вариант номера в списке клиента не пишутся',
+    );
     // The model chooses the list from the candidates and says why (stage 9, part 7); no link of
     // the list again when a hotel has no photos (part 6b, ru-70).
     expect(AI_RULES).toContain('Если search_tours ответил status choose');
@@ -532,6 +536,8 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
   it('asks the family of the bed and the party of the rooms after the list, advises with a reason from the data and keeps to the hotels shown (stage 10, part 5)', () => {
     // The agency's correction 4: one question, in the reply of the list, when the line offers it.
     expect(AI_RULES).toContain('нужна ли ребёнку отдельная кровать или подойдёт вариант без неё');
+    // Stage 10, part 65: by the data of the choice, not by a line of the list.
+    expect(AI_RULES).toContain('Если у варианта списка есть room_choice.cheaper_without_child_bed');
     // Correction 5; stage 10, part 42 (the owner of 01.12.2026): a company is asked its rooms
     // before the first search; more than five rooms go to a manager. Part 51: three of 12 and over
     // (a family with a teenager) too; one or two adults with children under 12 — one room.

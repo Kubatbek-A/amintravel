@@ -1,17 +1,10 @@
-import {
-  type DirectionName,
-  type OfferChoice,
-  parseDirectionNames,
-  parseMealWords,
-  SETTINGS,
-} from '@amin/contracts';
+import { type DirectionName, parseDirectionNames, parseMealWords, SETTINGS } from '@amin/contracts';
 import type { ReplyList } from '../conversations/reply-list.js';
 import type { Channel } from '../db/schema.js';
 import { customerPlaceName } from '../search/ai-scope.js';
 import { type FlightKind, isRegularOffer, offerFlightKind } from '../search/flight-kind.js';
 import { readOfferRaw } from '../search/offer-details.js';
 import { addDays } from '../search/search-plan.js';
-import { OWN_BED_FROM_AGE } from '../search/suitable-variant.js';
 import {
   childBedForAi,
   formatMoney,
@@ -37,7 +30,6 @@ import {
 import {
   chargeText,
   type ChoiceWords,
-  type FamilyRoom,
   KY_LIST_WORDS,
   type ListLanguage,
   type ListWords,
@@ -103,17 +95,12 @@ export interface OfferListInput {
    * (instagramList); none — WhatsApp's.
    */
   channel?: Channel;
-  /**
-   * The variant of each hotel chosen for a family (stage 9, part 6b), by the id of the offer, as
-   * `SearchResults.choices`: the list says under its room why it suits and the cheaper variant
-   * of the hotel (choiceLine); none — no line.
+  /*
+   * Stage 10, part 65 (the manager's marks of 08.12.2026: «надо убрать те строчки кот. я
+   * отметила»): no line of a family's choice and of the beach under a hotel — the inputs
+   * `choices` (stage 9, part 6b) and `beachLines` (stage 10, part 7) are gone; the model reads
+   * them in the answer of its tool.
    */
-  choices?: Readonly<Record<string, OfferChoice>>;
-  /**
-   * The line of the beach of the hotel of each offer (stage 10, part 7: the agency's list), by the
-   * id of the offer: «🏖 1-я линия» or «🏖 2-я линия» under its room (beachLineText); none — none.
-   */
-  beachLines?: Readonly<Record<string, number>>;
   /**
    * Where the tour of each offer lands, away from the city of its hotel (stage 10, part 17:
    * arrival.ts), by the id of the offer: «прилёт в Шарджу», a line under its room
@@ -808,20 +795,11 @@ export function offerListText(input: OfferListInput): string {
           ? [room]
           : parts.map((part) => roomPartLine(part, words, texts.ownBedFrom))),
       );
-      // Why the variant suits a family, and the cheaper one of the hotel (stage 9, part 6b).
-      const choice = input.choices?.[offer.id];
-      const told =
-        choice === undefined ? null : choiceLine(offer, choice, texts.ownBedFrom, words.choice);
-      if (told !== null) lines.push(told);
-      // The child without a bed of its own, when no line of the choice says it (stage 10, part 42).
+      // The child without a bed of its own (stage 10, part 42). Stage 10, part 65: no line of a
+      // family's choice («👪 семейный номер · дешевле …») and of the beach under a hotel.
       const bed =
-        told === null && parts === undefined
-          ? bedLine(offer, raws[at]!.placement, alike, texts, words)
-          : null;
+        parts === undefined ? bedLine(offer, raws[at]!.placement, alike, texts, words) : null;
       if (bed !== null) lines.push(bed);
-      // The first or the second line of the beach (stage 10, part 7).
-      const beach = words.beach(input.beachLines?.[offer.id]);
-      if (beach !== null) lines.push(beach);
       // Where the tour lands, away from the city of the hotel, and the hotel on request (part 17).
       const arrival = input.arrivals?.[offer.id];
       if (arrival !== undefined) lines.push(arrivalLineText(arrival));
@@ -833,17 +811,26 @@ export function offerListText(input: OfferListInput): string {
       const stay = stays[at]!;
       lines.push(`📅 ${datesOf(stay)}, ${words.tourNights(stay.nights, stay.hotelNights)}`);
     }
-    // The time of the flight there, when the data of the tour has it (stage 9, part 3).
+    // The time of the flight there, when the data of the tour has it (stage 9, part 3) — under a
+    // variant of one hotel only since stage 10, part 65 (the manager struck it under a hotel).
     // Not of a scheduled flight (stage 10, part 32a): the supplier's flight is a stand-in.
-    const time = isRegularOffer(offer.raw) ? undefined : raws[at]!.departureTimes?.[0];
+    const time =
+      input.kind !== 'variants' || isRegularOffer(offer.raw)
+        ? undefined
+        : raws[at]!.departureTimes?.[0];
     if (time !== undefined) lines.push(`🕐 ${words.flightAt(shortDayOf(offer.checkIn), time)}`);
     // The airline of each tour when they differ (part 5i — the owner: «сразу указывал перелёты»).
     const ownAirline = airline === undefined ? airlines[at] : undefined;
     // «регулярный рейс» of a scheduled one in a list of both kinds (stage 10, part 47).
     const flightOf = ownFlight(ownAirline, said, at, words);
     if (flightOf !== '') lines.push(`✈️ ${flightOf}`);
-    // What its tour includes, when the offers differ in it (stage 10, part 32a).
-    const own = allInclude === undefined ? input.includes?.[offer.id] : undefined;
+    // What its tour includes, when the offers differ in it (stage 10, part 32a) — under a variant
+    // of one hotel only since stage 10, part 65: under a hotel the manager struck it; the block of
+    // the head, when every offer includes the same, stays.
+    const own =
+      allInclude === undefined && input.kind === 'variants'
+        ? input.includes?.[offer.id]
+        : undefined;
     if (own !== undefined) lines.push(words.includes(own));
     // Its excursion by name, when the head does not name it (stage 10, part 47).
     lines.push(...excursionLines(excursions, at, words));
@@ -1052,16 +1039,14 @@ function listUnits(text: string): ListUnit[] {
  * characters went in six parts, and the channel's limit stopped it at the third): the head — where
  * to, from where, the party, the airline of all and what all include (stage 10, part 33); each
  * hotel a block, a fact a line with its mark
- * (stage 10, part 32b: the draft of the task of 25.11 — «№1 Name 4★», «📍 resort», «📅 date, the
- * time of the flight, nights», «🍽 meal, room», its own airline, the landing, the beach, a family's
- * choice, what it includes, on request, «💰 price», «🔗 link»; no rating since stage 10, part 35a);
- * the last block — the
+ * (stage 10, part 32b: the draft of the task of 25.11 — «№1 Name 4★», «📍 resort», «📅 date,
+ * nights», «🍽 meal, room», its own airline, the landing, on request, «💰 price», «🔗 link»; no
+ * rating since stage 10, part 35a; no time of the flight, beach, family's choice or «✅» since
+ * stage 10, part 65 — the manager's marks of 08.12.2026); the last block — the
  * line of the prices (stage 10, part 55: no question — the list goes first, the reply's text after
  * it asks). The parts
  * cut between the blocks only; when three parts cannot hold them all, the last places go — the
- * dearest, the list being by price — and `count` says how many are listed. An offer chosen for a
- * family has the line of its choice (choiceLine; stage 9, part 6b): the first hotels keep theirs
- * while three parts hold every hotel they hold without the lines.
+ * dearest, the list being by price — and `count` says how many are listed.
  */
 function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]): ReplyList {
   const first = offers[0]!;
@@ -1110,15 +1095,11 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
     ...(allOnRequest ? [words.onRequestAll] : []),
     ...(said.fewAll === undefined ? [] : [words.seatsFew(said.fewAll)]),
   ].join('\n');
-  const blockOf = (offer: ListedOffer, withChoice: boolean): string => {
+  const blockOf = (offer: ListedOffer): string => {
     const stars = offer.stars === null ? '' : ` ${offer.stars}★`;
     const resort = plain(offer.resortName);
     const room = roomForAi(offer.room);
     const link = customerLink(input.links.get(offer.id));
-    const choice = withChoice ? input.choices?.[offer.id] : undefined;
-    const told =
-      choice === undefined ? null : choiceLine(offer, choice, texts.ownBedFrom, words.choice);
-    const beach = words.beach(input.beachLines?.[offer.id]);
     const arrival = input.arrivals?.[offer.id];
     // The airline of each hotel when they differ (stage 10, part 24: the agency's task 8).
     const ownAirline = airline === undefined ? airlines.get(offer.id) : undefined;
@@ -1141,27 +1122,19 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
       ...(oneMeal ? [words.meal(offer.meal, texts.meals)] : []),
       ...(room === '' || parts !== undefined ? [] : [words.room(room)]),
     ];
-    // What its tour includes, when the hotels differ in it (stage 10, part 32a).
-    const included = allInclude === undefined ? input.includes?.[offer.id] : undefined;
     // The price with the required extras (stage 10, part 41).
     const charges = input.charges?.[offer.id];
     const total = chargedTotal(offer, charges);
     return [
       `${offerLabel(offer.index)} ${hotelNameForAi(offer.hotelName)}${stars}`,
       ...(resort === '' ? [] : [`${PLACE_MARK} ${resortWords(resort, texts)}`]),
-      `${DATE_MARK} ${[
-        shortDayOf(offer.checkIn),
-        ...timeWords(offer, words),
-        words.nights(offer.nights),
-      ].join(', ')}`,
+      // Stage 10, part 65: the date and the nights, no time of the flight.
+      `${DATE_MARK} ${[shortDayOf(offer.checkIn), words.nights(offer.nights)].join(', ')}`,
       ...(stay.length === 0 ? [] : [`${MEAL_MARK} ${stay.join(', ')}`]),
       ...(parts === undefined ? [] : parts.map(partLine)),
       ...(flightOf === '' ? [] : [`✈️ ${flightOf}`]),
-      // Where the tour lands (stage 10, part 17), the beach, a family's choice (stage 9, part 6b).
+      // Where the tour lands (stage 10, part 17).
       ...(arrival === undefined ? [] : [arrivalLineText(arrival)]),
-      ...(beach === null ? [] : [beach]),
-      ...(told === null ? [] : [told]),
-      ...(included === undefined ? [] : [words.includes(included)]),
       // Its excursion by name, when the head does not name it (stage 10, part 47).
       ...excursionLines(excursions, at, words),
       // The hotel on request (stage 10, part 17).
@@ -1174,23 +1147,14 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
       ...(link === null ? [] : [`${LINK_MARK} ${link}`]),
     ].join('\n');
   };
-  const listed = fitHotels(
-    head,
-    offers.map((offer) => blockOf(offer, false)),
-    tail,
-  );
-  if (input.choices === undefined) return { kind: input.kind, ...listed };
-  // The lines of a family's choice where three parts hold them (stage 9, part 6b): the first hotels
-  // keep theirs, the last lose them first, and no hotel listed without them goes for them.
-  for (let kept = offers.length; kept >= 1; kept -= 1) {
-    const fitted = fitHotels(
+  return {
+    kind: input.kind,
+    ...fitHotels(
       head,
-      offers.map((offer, at) => blockOf(offer, at < kept)),
+      offers.map((offer) => blockOf(offer)),
       tail,
-    );
-    if (fitted.count >= listed.count) return { kind: input.kind, ...fitted };
-  }
-  return { kind: input.kind, ...listed };
+    ),
+  };
 }
 
 /**
@@ -1213,18 +1177,6 @@ function fitHotels(
   throw new Error('unreachable');
 }
 
-/** The mark of the line of the beach under an offer (stage 10, part 7). */
-const BEACH_MARK = '🏖';
-
-/**
- * The line under an offer of a hotel of the first or the second line of the beach (stage 10, part
- * 7: the agency's list; the code writes it, not the model): «🏖 1-я линия»; null — the third and
- * farther, or not known.
- */
-export function beachLineText(line: number | undefined): string | null {
-  return line === 1 || line === 2 ? `${BEACH_MARK} ${line}-я линия` : null;
-}
-
 /** The mark of the line of the city a tour lands in, away from its hotel (stage 10, part 17). */
 const ARRIVAL_MARK = '✈️';
 /** The line under an offer whose hotel is on request (stage 10, part 17): the code writes it. */
@@ -1241,39 +1193,20 @@ const allHotelsOnRequest = (
   offers: readonly ListedOffer[],
 ): boolean => offers.length > 1 && offers.every((offer) => input.onRequest?.has(offer.id) === true);
 
-/** The mark of the line under an offer chosen for a family (stage 9, part 6b). */
+/** The mark of the line of how the children sleep under an offer (stage 9, part 6b; part 42). */
 const CHOICE_MARK = '👪';
-/** What the cheapest variant of the hotel lacks, as the customer reads it after «дешевле». */
-const CHEAPER_WORDS: Record<OfferChoice['why'][number], string> = {
-  child_bed: 'без отдельной кровати ребёнку',
-  family_room: 'в обычном номере',
-  meal: 'без питания',
-};
 
-/**
- * What a room chosen for a family is, by its supplier's name (stage 9, part 6b): «семейный номер»
- * only of a room named so (the final review of part 6), a villa, a suite (not a junior one),
- * connecting rooms; null — a room of two or three bedrooms or beds, a junior suite: its name in the
- * line tells.
+/*
+ * Stage 10, part 65 (the manager's marks of 08.12.2026): the line of a family's choice under a
+ * hotel («👪 семейный номер · дешевле в обычном номере - …», choiceLine of stage 9, part 6b) and
+ * the line the model was told of it (listedChoiceLine) are gone; the model reads the choice in
+ * `room_choice` of its tool.
  */
-function familyRoomKind(room: string): FamilyRoom | null {
-  if (/family|семейн/iu.test(room)) return 'family';
-  if (/villa|вилла/iu.test(room)) return 'villa';
-  // A junior suite is a half-suite: «люкс» would promise more than the supplier writes.
-  if (/junior|полулюкс/iu.test(room)) return null;
-  if (/suite|люкс/iu.test(room)) return 'suite';
-  if (/connect/iu.test(room)) return 'connecting';
-  return null;
-}
 
-/** The words of the line of a family's choice in Russian: the line of before stage 10, part 37b. */
+/** How the children sleep in Russian (stage 10, part 42): the words of before part 37b. */
 const RU_CHOICE_WORDS: ChoiceWords = {
-  rooms: { family: 'семейный номер', villa: 'вилла', suite: 'люкс', connecting: 'смежные номера' },
   bed: (each) => `у ${each ? 'каждого ребёнка' : 'ребёнка'} своё спальное место`,
   shared: (each) => (each ? 'дети без отдельной кровати' : 'ребёнок без отдельной кровати'),
-  lacks: CHEAPER_WORDS,
-  other: 'другой вариант этого отеля',
-  cheaper: (what, price) => `дешевле ${what} - ${price}`,
 };
 
 /**
@@ -1283,63 +1216,6 @@ const RU_CHOICE_WORDS: ChoiceWords = {
  */
 export const twoInRoom = (party: Pick<ListedOffer, 'adults' | 'childrenAges'>): boolean =>
   party.adults + party.childrenAges.length <= 2;
-
-/**
- * The line under the room of an offer chosen for a family (stage 9, part 6b: told to the model by
- * a rule in part 6, it was said about every other time): «👪 у ребёнка своё спальное место ·
- * дешевле без отдельной кровати ребёнку — 1 163 USD». What suits — a bed of each child's own when
- * the supplier writes one (not for one adult and a child: the two places of a room for two;
- * `unknown` is neither promised nor said to be missing: the model tells the manager checks it), a
- * family room by its name; then the cheapest variant of the hotel, with its price as the line's
- * and what it lacks (a bed only when the chosen has one), when it is cheaper in the same currency.
- * Nothing is written when only the kind of the room would be: the room is named in the line
- * above. What does not suit (`minuses`) is the model's to tell when asked. Null — nothing to say.
- */
-export function choiceLine(
-  offer: Pick<ListedOffer, 'room' | 'price' | 'currency' | 'adults' | 'childrenAges'>,
-  choice: OfferChoice,
-  ownBedFrom = OWN_BED_FROM_AGE,
-  words: ChoiceWords = RU_CHOICE_WORDS,
-): string | null {
-  const suits: string[] = [];
-  const kind = choice.familyRoom === true ? familyRoomKind(offer.room) : null;
-  const room = kind === null ? null : words.rooms[kind];
-  if (room !== null) suits.push(room);
-  if (choice.childBed === 'yes' && !twoInRoom(offer)) {
-    const beds = offer.childrenAges.filter((age) => age >= ownBedFrom).length;
-    suits.push(words.bed(beds > 1));
-  }
-  const said = suits.length === 0 ? [] : [suits.join(', ')];
-  const cheaper = choice.cheaper;
-  if (cheaper !== null && cheaper.currency === offer.currency && cheaper.price < offer.price) {
-    const lacks = choice.why
-      .filter((reason) => reason !== 'child_bed' || choice.childBed === 'yes')
-      .map((reason) => words.lacks[reason]);
-    const what = lacks.length === 0 ? words.other : lacks.join(', ');
-    said.push(words.cheaper(what, formatMoney(cheaper.price, cheaper.currency)));
-  }
-  // The kind of the room alone, with nothing cheaper, repeats the room named in the line above.
-  const onlyRoom = room !== null && suits.length === 1 && said.length === 1;
-  return said.length === 0 || onlyRoom ? null : `${CHOICE_MARK} ${said.join(' · ')}`;
-}
-
-/**
- * The line of `choice` under `offer` when the list the customer got has it (stage 9, part 6b):
- * Instagram's may leave it out. Null — not there, or nothing to say.
- */
-export function listedChoiceLine(
-  list: Pick<ReplyList, 'text'>,
-  offer: Pick<ListedOffer, 'index' | 'room' | 'price' | 'currency' | 'adults' | 'childrenAges'>,
-  choice: OfferChoice,
-  texts: ListTexts = DEFAULT_LIST_TEXTS,
-  language?: ListLanguage | null,
-): string | null {
-  const line = choiceLine(offer, choice, texts.ownBedFrom, listWordsOf(language).choice);
-  if (line === null) return null;
-  const label = `${offerLabel(offer.index)} `;
-  const block = list.text.split('\n\n').find((one) => one.startsWith(label));
-  return block?.split('\n').includes(line) === true ? line : null;
-}
 
 /** The New Year dinner of the line of the required extras (stage 10, part 41). */
 const RU_DINNER = 'новогодний ужин';
@@ -1368,7 +1244,6 @@ const RU_LIST_WORDS: ListWords = {
   priceLine: (setting) => setting,
   onRequest: ON_REQUEST_LINE,
   onRequestAll: ON_REQUEST_ALL_LINE,
-  beach: beachLineText,
   flightAt: (day, time) => `вылет ${day} в ${time}`,
   flightTime: (time) => `вылет ${time}`,
   includes: includesLine,

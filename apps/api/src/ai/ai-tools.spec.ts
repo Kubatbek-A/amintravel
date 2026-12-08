@@ -876,7 +876,7 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     );
   });
 
-  it('gives the line of the beach of the agency hotels where it is known, and the list writes it; none known — as before (stage 10, part 7)', async () => {
+  it('gives the line of the beach of the agency hotels where it is known, the list writes none (stage 10, parts 7 and 65); none known — as before', async () => {
     const cheap = { ...OFFER };
     const advised = { ...OFFER, id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f02', price: 1_900 };
     const found = {
@@ -893,7 +893,8 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
 
     const offers = lined.output['offers'] as Record<string, unknown>[];
     expect(offers.map((offer) => offer['beach_line'])).toEqual([undefined, 1]);
-    expect(lined.list!.text).toContain('🏖 1-я линия');
+    // Stage 10, part 65: the model gets the line, the customer's list writes none.
+    expect(lined.list!.text).not.toContain('🏖');
     expect(JSON.stringify(plain.output)).not.toContain('beach_line');
     expect(plain.list!.text).not.toContain('🏖');
     const description = toolsFinding(resultsOf([])).definitions.find(
@@ -946,8 +947,8 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
       [true, undefined, undefined],
       [false, 'около 110 м', undefined],
     ]);
-    expect(result.list!.text.match(/🏖/gu)).toHaveLength(1);
-    expect(result.list!.text).toContain('🏖 1-я линия');
+    // Stage 10, part 65: no line of the beach in the customer's list.
+    expect(result.list!.text).not.toContain('🏖');
     await vi.waitFor(() =>
       expect(ahead).toEqual([
         [{ supplierId: 'kompas', externalId: front.id }, { ahead: true }],
@@ -1027,20 +1028,20 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
         ],
         cheaper:
           'Standard Room / 2+1(0-9,99)No E-Bed, RO — 2 349 USD: ребёнок без отдельной кровати',
-        list_line:
-          '👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку - 2 349 USD',
+        // Stage 10, part 65: no line of the list — whether to ask of the bed, by the cheaper.
+        cheaper_without_child_bed: true,
       },
       null,
     ]);
-    // The customer's list has the line under the room of №1, before its price (stage 9, part 6b).
-    expect(result.list!.text).toContain(
-      '\n👪 у ребёнка своё спальное место · дешевле без отдельной кровати ребёнку - 2 349 USD\n2 497 USD\n',
-    );
+    // The customer's list says nothing of the choice (stage 10, part 65).
+    expect(result.list!.text).not.toContain('👪');
+    expect(result.list!.text).not.toContain('дешевле');
     const description = toolsFinding(resultsOf([])).definitions.find(
       (definition) => definition.name === 'search_tours',
     )!.description;
     expect(description).toContain('room_choice — ');
-    expect(description).toContain('list_line — ');
+    expect(description).not.toContain('list_line');
+    expect(description).toContain('cheaper_without_child_bed: true — в cheaper ребёнок без');
     // Stage 10, part 5: how to speak of the line and when to ask of the bed — in the rules.
     expect(description).toContain('когда спросить о кровати ребёнку — в правилах');
     expect(description).not.toContain('есть cheaper — коротко назови');
@@ -1137,12 +1138,7 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
     );
     return { many, results: { ...resultsOf(many), choices } as SearchResults };
   };
-  const linesOf = (output: Record<string, unknown>) =>
-    (output['offers'] as { room_choice: { list_line: string | null } }[]).map(
-      (offer) => offer.room_choice.list_line,
-    );
-
-  it('keeps the first list of Instagram when the one written again with the links lacks a line the model was told (stage 9, part 6b)', async () => {
+  it('sends the list of Instagram written again with the links: no line of a family’s choice to lose (stage 10, part 65)', async () => {
     const { results } = familyHotels();
     const links = {
       linkFor: unused,
@@ -1167,28 +1163,13 @@ describe('the list of the offers the customer gets after search_tours (stage 6, 
       channel: 'instagram',
     });
 
-    // The model was told the lines the list has; the list written again would lose one: it is not sent.
-    expect(linesOf(result.output).some((line) => line !== null)).toBe(true);
+    const offers = result.output['offers'] as { room_choice: Record<string, unknown> }[];
+    expect(offers.every((offer) => !('list_line' in offer.room_choice))).toBe(true);
+    expect(result.list!.text).not.toContain('👪');
     await result.list!.refresh!.done;
-    expect(await result.list!.refresh!.list()).toBeNull();
-  });
-
-  it("tells the model of a list not sent again the lines it has, as it went: Instagram's lacks some (stage 9, part 6b)", async () => {
-    const { many, results } = familyHotels();
-    const first = await toolsFinding(results).call('search_tours', search, {
-      ...context,
-      channel: 'instagram',
-    });
-    const before = many.map((offer, at) => ({ ...shownOf(offer, at), id: offer.id }));
-
-    const same = await toolsFinding(results, { before }).call('search_tours', search, {
-      ...context,
-      channel: 'instagram',
-    });
-
-    expect(same.output).toMatchObject({ list_unchanged: true });
-    expect(linesOf(first.output).includes(null)).toBe(true);
-    expect(linesOf(same.output)).toEqual(linesOf(first.output));
+    const again = await result.list!.refresh!.list();
+    expect(again).not.toBeNull();
+    expect(again!.text).toContain('https://www.booking.com/hotel/cn/');
   });
 
   it('gives no list when nothing was found: the earlier list is not sent again', async () => {

@@ -1,19 +1,12 @@
 import { createHash } from 'node:crypto';
-import { type OfferChoice, type SettingKey, settingDefinition } from '@amin/contracts';
+import { type SettingKey, settingDefinition } from '@amin/contracts';
 import type { FunctionTool } from 'openai/resources/responses/responses';
 import { describe, expect, it } from 'vitest';
 import { valueOr } from '../settings/setting-value.js';
 import { AI_RULES, aiRules, DEFAULT_RULE_VALUES, ruleValues } from './ai-context.js';
 import { definitionsWith, starsFrom, starsWords } from './ai-tools.js';
 import { lostDaysForAi, type OfferFlightsOf } from './flight-days.js';
-import {
-  choiceLine,
-  type ListedOffer,
-  listTextsOf,
-  mealWords,
-  offerList,
-  PRICE_LINE,
-} from './offer-list.js';
+import { type ListedOffer, listTextsOf, mealWords, offerList, PRICE_LINE } from './offer-list.js';
 
 /** The settings of a test: these values, the rest their defaults. */
 const settingsOf = (values: Partial<Record<SettingKey, unknown>>) => ({
@@ -81,8 +74,9 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 51: the aircraft, the length and the change of a flight (task 3); the rooms of a
       // family with a teenager asked, one room of a small family (task 4);
       // part 52: the beach of Booking.com (beachfront, beach_distance) before the agency's line; the owner, 2026-12-02: no offer of other dates in the answer with the list;
-      // part 55: the list before the reply, the hotel and its number, the term once in the words of reply_promise, no photos with a list.
-    ).toBe('87ebe5fdbaa15a1b7dc982a25c79f4a3426fe300df758229b5617609923d387e');
+      // part 55: the list before the reply, the hotel and its number, the term once in the words of reply_promise, no photos with a list;
+      // part 65: no time, beach, includes or cheaper room told unasked with a list, the bed question by room_choice.
+    ).toBe('aff2547c5fbb8b0adff35032fb9fc409c4a9b9d7c153f56e1ee871795ac1f574');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {
@@ -169,18 +163,22 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
   });
 
   it('counts the beds of the children from the age of the setting', () => {
-    const family = offer({ adults: 2, childrenAges: [1, 5], price: 1_200 });
-    const choice: OfferChoice = {
-      why: [],
-      childBed: 'yes',
-      familyRoom: null,
-      minuses: [],
-      cheaper: null,
-      variants: 3,
+    const family = offer({
+      adults: 2,
+      childrenAges: [1],
+      price: 1_200,
+      raw: { checkOut: '2026-12-27', placement: '2+1(0-1,99)no exb' },
+    });
+    const input = {
+      kind: 'hotels' as const,
+      offers: [family],
+      links: new Map<string, string | null>(),
+      place: 'Турция',
+      departure: 'Бишкек',
     };
-    expect(choiceLine(family, choice)).toBe('👪 у ребёнка своё спальное место');
-    expect(choiceLine(family, choice, TEXTS.ownBedFrom)).toBe(
-      '👪 у каждого ребёнка своё спальное место',
+    expect(offerList(input)?.text).not.toContain('👪');
+    expect(offerList({ ...input, texts: TEXTS })?.text).toContain(
+      '👪 ребёнок без отдельной кровати',
     );
   });
 

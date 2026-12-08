@@ -1,14 +1,6 @@
-import type { OfferChoice } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import { KY_PRICE_LINE } from './list-words.js';
-import {
-  choiceLine,
-  type ListedOffer,
-  listedChoiceLine,
-  listWordsOf,
-  offerList,
-  offerListText,
-} from './offer-list.js';
+import { type ListedOffer, offerList, offerListText } from './offer-list.js';
 import { ROOMS_RAW_KEY } from './room-search.js';
 
 /*
@@ -53,21 +45,6 @@ const LINKS = new Map([
   ['ssaw', 'https://www.booking.com/hotel/cn/ssaw-boutique-sanya.html?aid=304142&label=share'],
   ['tianze', 'https://kompastour.com/kg/rus/country/china/hainan/tianze_beach_resort/#photos'],
 ]);
-const BED: OfferChoice = {
-  why: ['child_bed'],
-  childBed: 'yes',
-  familyRoom: null,
-  minuses: [],
-  cheaper: {
-    room: 'Deluxe Twin bed Room',
-    placement: '2+1(0-9,99)NO E-BED',
-    meal: 'BB',
-    price: 4_051.4,
-    currency: 'USD',
-    priceKgs: 354_497,
-  },
-  variants: 9,
-};
 /** The Russian words a Kyrgyz list must not have. */
 const RUSSIAN_WORDS =
   /взросл|ребён|детей|ноч|дней|питани|вылет|входит|цены|Всего|Номеров|под запрос/u;
@@ -274,15 +251,14 @@ describe('the list in Kyrgyz (stage 10, part 37b)', () => {
     expect(instagram.count).toBe(2);
   });
 
-  it('writes the lines under an offer in Kyrgyz: the choice, the beach, on request, the time, the landing, what it includes', () => {
+  it('writes the lines under an offer in Kyrgyz: on request, the landing; under a variant of one hotel — the time and what it includes', () => {
+    const timed = offer({ raw: { ...(offer().raw as object), departureTimes: ['01:40'] } });
     const list = offerList({
       kind: 'hotels',
-      offers: [offer({ raw: { ...(offer().raw as object), departureTimes: ['01:40'] } }), TIANZE],
+      offers: [timed, TIANZE],
       links: new Map(),
       place: 'хайнань',
       departure: 'Алматы',
-      choices: { ssaw: BED },
-      beachLines: { ssaw: 1, tianze: 2 },
       onRequest: new Set(['ssaw']),
       arrivals: { tianze: 'конуу: Шарджа' },
       includes: {
@@ -292,15 +268,12 @@ describe('the list in Kyrgyz (stage 10, part 37b)', () => {
     })!;
 
     const blocks = list.text.split('\n\n');
+    // Stage 10, part 65: no line of the choice, the beach, the time or «✅» under a hotel.
     expect(blocks[1]).toBe(
       [
         '№1 SSAW Boutique Hotel 4* (Дадунхай)',
         'BB    Deluxe Twin bed Room / DBL+EXB',
-        '👪 балага өзүнчө уктоочу орун · арзаныраак: балага өзүнчө керебетсиз - 4 051 USD',
-        '🏖 1-линия',
         '🏨 отель запрос боюнча - менеджер тактап берет',
-        '🕐 учуу 28.12, саат 01:40',
-        '✅ баасына кирет: авиабилет, жеке трансфер, камсыздандыруу, экскурсия, отелде жашоо',
         '4 212 USD',
       ].join('\n'),
     );
@@ -308,17 +281,26 @@ describe('the list in Kyrgyz (stage 10, part 37b)', () => {
       [
         '№2 Tianze Beach Resort 4* (Санья бэй)',
         'BB    Pool View Garden Room / DBL+EXB',
-        '🏖 2-линия',
         '✈️ конуу: Шарджа',
         '4 209 USD',
       ].join('\n'),
     );
     expect(list.text).not.toMatch(RUSSIAN_WORDS);
-    // The line of the choice is found in the Kyrgyz list in Kyrgyz, not in Russian.
-    const line = '👪 балага өзүнчө уктоочу орун · арзаныраак: балага өзүнчө керебетсиз - 4 051 USD';
-    expect(listedChoiceLine(list, offer(), BED, undefined, 'ky')).toBe(line);
-    expect(listedChoiceLine(list, offer(), BED)).toBeNull();
-
+    const variants = offerListText({
+      kind: 'variants',
+      offers: [timed, offer({ id: 'v2', index: 2, room: 'Family Room' })],
+      links: new Map(),
+      place: null,
+      departure: 'Алматы',
+      includes: {
+        ssaw: ['перелёт', 'индивидуальный трансфер', 'страховка', 'экскурсия', 'проживание'],
+      },
+      language: 'ky',
+    });
+    expect(variants).toContain('🕐 учуу 28.12, саат 01:40');
+    expect(variants).toContain(
+      '✅ баасына кирет: авиабилет, жеке трансфер, камсыздандыруу, экскурсия, отелде жашоо',
+    );
     const all = offerListText({
       kind: 'hotels',
       offers: [offer(), TIANZE],
@@ -335,40 +317,6 @@ describe('the list in Kyrgyz (stage 10, part 37b)', () => {
     // Stage 10, part 39: the block «Баасына кирет:», a point a line.
     expect(all).toContain('\nБаасына кирет:\n✈️ авиабилет');
     expect(all).not.toContain('Бардык варианттардын');
-  });
-
-  it('writes the line of a family’s choice in Kyrgyz: the room, a bed of each child, the cheaper variant', () => {
-    const ky = (listed: ListedOffer, choice: OfferChoice) =>
-      choiceLine(listed, choice, undefined, listWordsOf('ky').choice);
-
-    expect(
-      ky(offer({ room: 'Family Room', childrenAges: [4, 9] }), {
-        ...BED,
-        why: ['child_bed', 'family_room'],
-        familyRoom: true,
-      }),
-    ).toBe(
-      '👪 үй-бүлөлүк номер, ар бир балага өзүнчө уктоочу орун · арзаныраак: балага өзүнчө керебетсиз, жөнөкөй номерде - 4 051 USD',
-    );
-    expect(
-      ky(offer({ room: 'Pool Villa', childrenAges: [4, 9] }), {
-        ...BED,
-        why: ['family_room'],
-        childBed: 'unknown',
-        familyRoom: true,
-      }),
-    ).toBe('👪 вилла · арзаныраак: жөнөкөй номерде - 4 051 USD');
-    expect(
-      ky(offer(), {
-        ...BED,
-        why: ['meal'],
-        childBed: 'unknown',
-        cheaper: { ...BED.cheaper!, meal: 'RO' },
-      }),
-    ).toBe('👪 арзаныраак: тамаксыз - 4 051 USD');
-    expect(ky(offer(), { ...BED, childBed: 'unknown' })).toBe(
-      '👪 арзаныраак: ушул отелдин башка варианты - 4 051 USD',
-    );
   });
 
   it('writes the rooms of a variant of several rooms and a list of rooms alike in Kyrgyz', () => {
@@ -500,7 +448,7 @@ describe('the list in Kyrgyz (stage 10, part 37b)', () => {
         [
           '№1 Ramada Phuket Deevana 4★',
           '📍 Пхукет',
-          '📅 26.01, учуу 00:30, 7 түн',
+          '📅 26.01, 7 түн',
           '🍽 эртең мененки тамак, номер Deluxe',
           '💰 2 242 USD',
           '🔗 https://www.booking.com/hotel/th/ramada-phuket-deevana.html',
@@ -508,7 +456,7 @@ describe('the list in Kyrgyz (stage 10, part 37b)', () => {
         [
           '№2 Patong Palm Hotel 4★',
           '📍 Пхукет',
-          '📅 26.01, учуу 00:30, 7 түн',
+          '📅 26.01, 7 түн',
           '🍽 тамак: Soft All, номер Deluxe',
           '💰 2 461 USD',
         ].join('\n'),
