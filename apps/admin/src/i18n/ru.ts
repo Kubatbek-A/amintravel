@@ -936,6 +936,7 @@ export const ru = {
         few: 'мало мест',
         empty: 'вылеты есть, туров под условия нет',
         none: 'мест нет',
+        unchecked: 'вылеты есть, цена не проверена',
         pending: 'вылеты есть, цена ещё не известна',
       },
       departureDaySeats: 'есть места, туры от {{price}}',
@@ -944,6 +945,11 @@ export const ru = {
       departurePrice: '{{price}}, {{supplier}}',
       departurePricesLoading: '· цены загружаются…',
       departurePricesFailed: '· цены не получены',
+      // What each supplier read of a month, to an administrator (stage 10, part 78).
+      departureCountsTitle: 'Цены дней у поставщиков:',
+      departureCounts:
+        '{{month}}, {{name}}: строк {{rows}}, не продаются {{dropped}}, доборов {{topUps}}, найдено добором {{toppedUp}}, не проверено {{unchecked}}',
+      departureCountsSilent: '{{month}}, {{name}}: не ответил',
       nextMonth: 'Следующий месяц',
       previousMonth: 'Предыдущий месяц',
       departureLegend: 'Цвета дней календаря',

@@ -1,15 +1,24 @@
-import type { PanelDeparturePrice, PanelDeparturePricesResponse } from '@amin/contracts';
+import type {
+  OfferSummary,
+  PanelDeparturePrice,
+  PanelDeparturePricesResponse,
+  SearchPanelRequestInput,
+} from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import { formatDecimal } from '../format.js';
 import {
   calendarDaysOf,
+  cheaperPrice,
   dayKindsOf,
   firstMonths,
   type MonthPrices,
   monthPricesOf,
   monthsToAsk,
   nextMonth,
+  priceCountsOf,
   pricesNoteOf,
+  searchedDaysOf,
+  searchedPricesFor,
   shortPrice,
 } from './departure-days.js';
 
@@ -142,6 +151,62 @@ describe('the kinds of the days', () => {
     ]);
   });
 
+  // Stage 10, part 78 — the owner, 2026-12-09: every day of December grey, the search found a tour
+  // of 23.12. Grey only when every supplier of the month answered and the day was checked.
+  it('shows a day whose price a supplier did not check, or of a month a supplier did not answer, as not checked — never grey', () => {
+    const days = calendarDaysOf(
+      [
+        { date: '2026-12-10', seats: 'seats' },
+        { date: '2026-12-11', seats: 'unknown' },
+        { date: '2026-12-12', seats: 'none' },
+        { date: '2027-01-10', seats: 'seats' },
+      ],
+      new Map<string, MonthPrices>([
+        ['2026-12', { state: 'shown', days: [], unchecked: ['2026-12-11', '2026-12-12'] }],
+        ['2027-01', { state: 'shown', days: [], partial: true }],
+      ]),
+    );
+
+    expect(Object.fromEntries([...days].map(([date, day]) => [date, day.kind]))).toEqual({
+      '2026-12-10': 'empty',
+      '2026-12-11': 'unchecked',
+      // No seats: red all the same.
+      '2026-12-12': 'none',
+      '2027-01-10': 'unchecked',
+    });
+    expect(dayKindsOf(days, ['2026-12', '2027-01'])).toEqual(['empty', 'none', 'unchecked']);
+  });
+
+  it('lights the days the last search found a tour on, at the cheaper of the two prices; a day of the calendar the search lacks keeps its price', () => {
+    const days = calendarDaysOf(
+      [
+        { date: '2026-12-23', seats: 'seats' },
+        { date: '2026-12-24', seats: 'few' },
+        { date: '2026-12-25', seats: 'seats' },
+      ],
+      new Map([
+        [
+          '2026-12',
+          shown([price('2026-12-24', 1300), { ...price('2026-12-25', 1000), priceKgs: 87_500 }]),
+        ],
+      ]),
+      [
+        { ...price('2026-12-23', 2483.72), priceKgs: 217_325.5 },
+        price('2026-12-24', 1200),
+        { ...price('2026-12-26', 900), supplier: 'crystalbay' },
+      ],
+    );
+
+    expect(
+      Object.fromEntries([...days].map(([date, day]) => [date, [day.kind, day.price?.price]])),
+    ).toEqual({
+      '2026-12-23': ['priced', 2483.72],
+      '2026-12-24': ['few', 1200],
+      '2026-12-25': ['priced', 1000],
+      '2026-12-26': ['priced', 900],
+    });
+  });
+
   it('names in the legend the kinds of the days of the months asked, in order', () => {
     const days = calendarDaysOf(
       [
@@ -187,6 +252,35 @@ describe('the prices of a month', () => {
     expect(monthPricesOf(query(undefined, { isError: true })).state).toBe('failed');
   });
 
+  it('tell the days not checked, and a month a supplier of which did not answer (part 78)', () => {
+    expect(
+      monthPricesOf(query({ ...answer([], [true, false]), unchecked: ['2026-12-11'] })),
+    ).toEqual({ state: 'shown', days: [], partial: true, unchecked: ['2026-12-11'] });
+    expect(monthPricesOf(query(answer([], [false, false]))).partial).toBeUndefined();
+  });
+
+  it('tell an administrator what each supplier read, month by month (part 78)', () => {
+    const read = { rows: 23, dropped: 23, topUps: 6, toppedUp: 1, unchecked: 17 };
+    const december = {
+      ...answer([], [true, false]),
+      suppliers: [
+        { supplier: 'kompas', name: 'Kompas', ok: true, counts: read },
+        { supplier: 'crystalbay', name: 'Crystal Bay', ok: false },
+      ],
+    };
+
+    expect(
+      priceCountsOf([
+        query(december),
+        query(undefined),
+        query(december, { isPlaceholderData: true }),
+      ]),
+    ).toEqual([
+      { month: '2026-12', name: 'Kompas', ok: true, counts: read },
+      { month: '2026-12', name: 'Crystal Bay', ok: false },
+    ]);
+  });
+
   it('tell the line under the dates whether they load, were not got, and who did not answer', () => {
     expect(
       pricesNoteOf([query(answer([], [true, false])), query(answer([], [false, true]))]),
@@ -200,5 +294,110 @@ describe('the prices of a month', () => {
     expect(pricesNoteOf([query(undefined, { isError: true }), query(answer([], [false]))])).toEqual(
       { loading: false, failed: true, silent: ['Kompas'] },
     );
+  });
+});
+
+// Stage 10, part 78: «поиск нашёл тур на день D → день D подсвечен».
+describe('the days of the last search in the calendar', () => {
+  const found = (checkIn: string, amount: number, more: Partial<OfferSummary> = {}) =>
+    ({
+      checkIn,
+      price: amount,
+      currency: 'USD',
+      priceKgs: amount * 87.5,
+      nights: 8,
+      supplier: 'kompas',
+      ...more,
+    }) as OfferSummary;
+  const ASKED: SearchPanelRequestInput = {
+    departure: 'Алматы',
+    country: 'Китай',
+    checkIn: { from: '2026-12-09', to: '2026-12-31' },
+    nights: { from: 7, to: 10 },
+    adults: 2,
+    childrenAges: [],
+    resorts: [],
+    meals: [],
+    stars: [],
+    suppliers: ['kompas', 'crystalbay'],
+  };
+  const NOW = {
+    departure: 'Алматы',
+    country: 'Китай',
+    adults: 2,
+    ages: [],
+    nightsFrom: 7,
+    nightsTo: 10,
+  };
+
+  it('are the cheapest of each day of its offers, in order', () => {
+    const searched = searchedDaysOf(ASKED, [
+      found('2026-12-23', 2483.72),
+      found('2026-12-23', 2600, { supplier: 'crystalbay' }),
+      found('2026-12-11', 1500, { priceKgs: null, currency: 'EUR' }),
+    ]);
+
+    expect(searched?.days).toEqual([
+      {
+        date: '2026-12-11',
+        price: 1500,
+        currency: 'EUR',
+        priceKgs: null,
+        nights: 8,
+        supplier: 'kompas',
+      },
+      {
+        date: '2026-12-23',
+        price: 2483.72,
+        currency: 'USD',
+        priceKgs: 2483.72 * 87.5,
+        nights: 8,
+        supplier: 'kompas',
+      },
+    ]);
+    expect(searchedPricesFor(searched, NOW)).toEqual(searched?.days);
+  });
+
+  it.each<[string, Partial<SearchPanelRequestInput>]>([
+    ['resorts', { resorts: ['Чунцин'] }],
+    ['hotels', { hotels: [{ key: 'k:1', name: '4 города Китая', at: [] }] }],
+    ['a meal', { meals: ['BB'] }],
+    ['a meal and better', { mealFrom: 'breakfast' }],
+    ['stars', { stars: [4] }],
+    ['a budget', { budget: { max: 2000, currency: 'USD' } }],
+  ])('are none when the search asked %s: the calendar asks without them', (_name, filter) => {
+    expect(searchedDaysOf({ ...ASKED, ...filter }, [found('2026-12-23', 2483.72)])).toBeUndefined();
+  });
+
+  it('light the calendar only while it asks what the search asked: the city, the country, the party, the nights', () => {
+    const searched = searchedDaysOf({ ...ASKED, childrenAges: [5] }, [
+      found('2026-12-23', 2483.72),
+    ]);
+
+    expect(searchedPricesFor(searched, { ...NOW, ages: [5] })).toHaveLength(1);
+    for (const change of [
+      { departure: 'Бишкек' },
+      { country: 'Вьетнам' },
+      { adults: 3 },
+      { ages: [] },
+      { ages: [6] },
+      { nightsFrom: 8 },
+      { nightsTo: 9 },
+    ]) {
+      expect(
+        searchedPricesFor(searched, { ...NOW, ages: [5], ...change }),
+        JSON.stringify(change),
+      ).toEqual([]);
+    }
+    expect(searchedPricesFor(undefined, NOW)).toEqual([]);
+  });
+
+  it('take the cheaper of two prices in som, else of one currency; else the calendar keeps its own', () => {
+    const one = { ...price('2026-12-23', 1000), priceKgs: 87_500 };
+    expect(cheaperPrice({ ...price('2026-12-23', 900), priceKgs: 78_750 }, one)).toBe(true);
+    expect(cheaperPrice({ ...price('2026-12-23', 900), priceKgs: null }, one)).toBe(false);
+    expect(cheaperPrice(one, { ...price('2026-12-23', 900), priceKgs: null })).toBe(true);
+    expect(cheaperPrice(price('2026-12-23', 900), price('2026-12-23', 1000))).toBe(true);
+    expect(cheaperPrice(price('2026-12-23', 900, 'EUR'), price('2026-12-23', 1000))).toBe(false);
   });
 });

@@ -100,6 +100,19 @@ export const SEARCH_LOOK = {
         border: 'none',
       },
     },
+    // A day whose price a supplier did not check (stage 10, part 78): as one not known yet.
+    unchecked: {
+      free: {
+        background: 'transparent',
+        color: 'var(--mantine-color-gray-7)',
+        border: '1px dashed var(--mantine-color-gray-5)',
+      },
+      chosen: {
+        background: 'var(--mantine-color-gray-5)',
+        color: 'var(--mantine-color-white)',
+        border: 'none',
+      },
+    },
     pending: {
       free: {
         background: 'transparent',

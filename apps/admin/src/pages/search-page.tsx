@@ -13,6 +13,7 @@ import { formValuesOf, searchPassed } from '../favourites/favourite-words.js';
 import { SaveSearchButton } from '../favourites/save-search-button.js';
 import type { SearchPageState } from '../favourites/saved-tour-window.js';
 import { useFavouriteSearch } from '../favourites/use-favourites.js';
+import { searchedDaysOf } from '../search/departure-days.js';
 import { NO_FILTERS, type PanelFilters } from '../search/panel-model.js';
 import { SearchForm } from '../search/search-form.js';
 import {
@@ -27,7 +28,12 @@ import {
 import { type LoosenKind, SearchResultsView } from '../search/search-results.js';
 import { unknownText } from '../search/search-text.js';
 import { SearchRunning } from '../search/supplier-summary.js';
-import { useSearchOptions, useSearchProgress, useSearchTours } from '../search/use-search.js';
+import {
+  useSearchOptions,
+  useSearchPanel,
+  useSearchProgress,
+  useSearchTours,
+} from '../search/use-search.js';
 import { Page } from '../ui/page.js';
 
 /** What a search answered, other than results: a name nobody knows, or nobody to ask. */
@@ -233,6 +239,14 @@ export function SearchPage() {
 
   // The later pages, once found, stand for the search; until then — its own answer.
   const response = deeper.data?.kind === 'results' && !search.isPending ? deeper.data : search.data;
+  // The days of the search done light the calendar of the dates (stage 10, part 78): its offers
+  // are those of the list — the same query, no second request; not while a search runs.
+  const doneId = !search.isPending && response?.kind === 'results' ? response.searchId : undefined;
+  const done = useSearchPanel(doneId ?? '', doneId !== undefined);
+  const searched =
+    asked === undefined || doneId === undefined || done.data === undefined
+      ? undefined
+      : searchedDaysOf(asked, done.data.offers);
   const answered = progress.data?.suppliers ?? [];
   const waiting = suppliers
     .filter(
@@ -270,6 +284,7 @@ export function SearchPage() {
           onSearch={onSearch}
           values={values}
           onChange={changeValues}
+          searched={searched}
         />
         {chosenCustomer !== undefined && (
           <ForCustomer
