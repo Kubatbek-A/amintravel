@@ -931,28 +931,24 @@ export const ru = {
       needCountry: 'Для поиска нужна страна',
       checkInFrom: 'Вылет с',
       checkInTo: 'Вылет по',
-      // The calendar of the dates: the days by the prices of the tours and the seats of their
-      // flights (stage 10, parts 74, 75 and 77).
+      // The calendar of the dates: the days by the seats of their flights, as Kompas colours its
+      // calendar, the price of a tour under the number when known (stage 10, parts 74, 75, 77, 81).
       datePlaceholder: 'дд.мм.гггг',
       departureDay: '{{day}}, {{seats}}',
-      departureKind: {
-        priced: 'есть туры, под числом — цена от',
+      departureSeats: {
+        seats: 'есть места',
         few: 'мало мест',
-        empty: 'вылеты есть, туров под условия нет',
+        unknown: 'есть вылеты, места неизвестны',
         none: 'мест нет',
-        unchecked: 'вылеты есть, цена не проверена',
-        pending: 'вылеты есть, цена ещё не известна',
       },
-      departureDaySeats: 'есть места, туры от {{price}}',
+      departureDayPriced: '{{seats}}, туры от {{price}}',
       departureDayTours: 'есть туры от {{price}}',
-      departureDayFew: 'мало мест, туры от {{price}}',
       departurePrice: '{{price}}, {{supplier}}',
       departurePricesLoading: '· цены загружаются…',
       departurePricesFailed: '· цены не получены',
-      // What each supplier read of a month, to an administrator (stage 10, part 79).
+      // What each supplier read of a month by date, to an administrator (stage 10, parts 79, 81).
       departureCountsTitle: 'Цены дней у поставщиков:',
-      departureCounts:
-        '{{month}}, {{name}}: строк {{rows}}, не продаются {{dropped}}, доборов {{topUps}}, найдено добором {{toppedUp}}, не проверено {{unchecked}}',
+      departureCounts: '{{month}}, {{name}}: строк по датам {{rows}}, не продаются {{dropped}}',
       departureCountsSilent: '{{month}}, {{name}}: не ответил',
       nextMonth: 'Следующий месяц',
       previousMonth: 'Предыдущий месяц',

@@ -44,85 +44,52 @@ export const SEARCH_LOOK = {
     good: 'teal',
   },
   /**
-   * A day of the calendar of the dates of the form (stage 10, part 74 — the owner: «если есть то
-   * зеленым»; part 75: «там где нет мест но есть вылеты красить красным. а где мало мест желтым»;
-   * part 77 — by the prices of the tours, as Tourvisor): a tour found — green, with few seats —
-   * yellow; departures without a tour for the conditions — grey; no seats and no tour — red; the
-   * prices of the month not known yet — a dashed frame. Filled, not the figures alone (the figures
-   * of a weekend are red too); deeper when chosen.
+   * A day with departures in the calendar of the dates of the form, by the seats of its flight
+   * (stage 10, part 74 — the owner: «если есть то зеленым»; part 75: «только дни с местами. там где
+   * нет мест но есть вылеты красить красным. а где мало мест желтым»; part 81 — as Kompas colours
+   * its calendar, the prices do not colour: «сделай как у них»): seats — green, few — yellow, the
+   * seats not told — light blue, none — red. Filled, not the figures alone (the figures of a
+   * weekend are red too); deeper when chosen.
    */
   departureDay: {
-    priced: {
+    seats: {
       free: {
         background: 'var(--mantine-color-green-light)',
         color: 'var(--mantine-color-green-light-color)',
-        border: 'none',
       },
       chosen: {
         background: 'var(--mantine-color-green-filled)',
         color: 'var(--mantine-color-white)',
-        border: 'none',
       },
     },
     few: {
       free: {
         background: 'var(--mantine-color-yellow-2)',
         color: 'var(--mantine-color-dark-7)',
-        border: 'none',
       },
       chosen: {
         background: 'var(--mantine-color-yellow-5)',
         color: 'var(--mantine-color-black)',
-        border: 'none',
       },
     },
-    empty: {
+    unknown: {
       free: {
-        background: 'var(--mantine-color-gray-1)',
-        color: 'var(--mantine-color-gray-6)',
-        border: 'none',
+        background: 'var(--mantine-color-blue-light)',
+        color: 'var(--mantine-color-blue-light-color)',
       },
       chosen: {
-        background: 'var(--mantine-color-gray-6)',
+        background: 'var(--mantine-color-blue-filled)',
         color: 'var(--mantine-color-white)',
-        border: 'none',
       },
     },
     none: {
       free: {
         background: 'var(--mantine-color-red-light)',
         color: 'var(--mantine-color-red-light-color)',
-        border: 'none',
       },
       chosen: {
         background: 'var(--mantine-color-red-filled)',
         color: 'var(--mantine-color-white)',
-        border: 'none',
-      },
-    },
-    // A day whose price a supplier did not check (stage 10, part 79): as one not known yet.
-    unchecked: {
-      free: {
-        background: 'transparent',
-        color: 'var(--mantine-color-gray-7)',
-        border: '1px dashed var(--mantine-color-gray-5)',
-      },
-      chosen: {
-        background: 'var(--mantine-color-gray-5)',
-        color: 'var(--mantine-color-white)',
-        border: 'none',
-      },
-    },
-    pending: {
-      free: {
-        background: 'transparent',
-        color: 'var(--mantine-color-gray-7)',
-        border: '1px dashed var(--mantine-color-gray-5)',
-      },
-      chosen: {
-        background: 'var(--mantine-color-gray-5)',
-        color: 'var(--mantine-color-white)',
-        border: 'none',
       },
     },
   },

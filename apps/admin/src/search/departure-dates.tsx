@@ -1,5 +1,5 @@
 import 'dayjs/locale/ru';
-import type { PanelDepartureDatesResponse } from '@amin/contracts';
+import type { DepartureSeats, PanelDepartureDatesResponse } from '@amin/contracts';
 import { Box, Group, Text } from '@mantine/core';
 import { DateInput, DatesProvider, type DatesProviderSettings } from '@mantine/dates';
 import { useMediaQuery } from '@mantine/hooks';
@@ -9,7 +9,7 @@ import type { TFunction } from 'i18next';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SEARCH_LOOK } from '../theme.js';
-import { type DepartureDay, type DepartureDayKind, monthOf, shortPrice } from './departure-days.js';
+import { type DepartureDay, monthOf, shortPrice } from './departure-days.js';
 import { bishkekDate, formDayText, parseFormDay } from './search-form-values.js';
 import { priceText } from './search-text.js';
 
@@ -17,12 +17,12 @@ import { priceText } from './search-text.js';
  * The dates of departure of the search form (stage 10, part 74 — the owner, 2026-12-08: «когда в
  * поиске туров открываю календарь для выбора дат нужно там уже зеленым показывать даты вылета есть
  * или нет»): a field of a date that is typed (`18.12.2026`) or picked in Mantine's calendar — the
- * browser's own calendar cannot be coloured. Part 75: the seats of the flight of a day for the
- * party. Part 77 (the owner, 2026-12-08: «Почему здесь все отмечается что есть. А по результатам
- * нету… Как сделано в tourvisor??», then «Хорошо делай все»): a day is lit by the cheapest tour
- * found for the conditions of the form — green, yellow with few seats — its price under the number;
- * a day with departures and no tour grey, with no seats red, its prices not known yet in a dashed
- * frame (departure-days.ts). Every day may be chosen: a supplier's data may lack a day. The month
+ * browser's own calendar cannot be coloured. Part 81 (the owner, 2026-12-09, Kompas's calendar
+ * beside ours: «почему отличается от компаса? … сделай как у них»): a day with departures is
+ * coloured by the seats of its flight for the party, as Kompas colours its own (part 75: green with
+ * seats, yellow with few, light blue when not told, red with none), at once — the prices do not
+ * hold it; the cheapest tour of a day (part 77) is told under the number when known and colours
+ * nothing (departure-days.ts). Every day may be chosen: a supplier's data may lack a day. The month
  * the calendar is opened on is told to the form (`onMonth`): its prices are asked then.
  */
 
@@ -62,23 +62,24 @@ interface DeparturePricesNote {
 }
 
 /**
- * The words of a day for its tip and a reader of the screen: with a tour — the seats, the price
- * «от» and the supplier (`есть места, туры от 1 250 USD, Kompas`); without — its kind.
+ * The words of a day for its tip and a reader of the screen: its seats, then the price «от» and the
+ * supplier when known (`есть места, туры от 1 551 USD, Kompas`); a tour of a day without the seats
+ * told — `есть туры от …`.
  */
 export function departureDayWords(
   day: DepartureDay,
   t: TFunction,
   names: ReadonlyMap<string, string>,
 ): string {
-  if (day.price === undefined) return t(`search.form.departureKind.${day.kind}`);
+  const seats = day.seats === undefined ? null : t(`search.form.departureSeats.${day.seats}`);
+  if (day.price === undefined) return seats ?? '';
   const price = t('search.form.departurePrice', {
     price: priceText(day.price.price, day.price.currency),
     supplier: names.get(day.price.supplier) ?? day.price.supplier,
   });
-  if (day.kind === 'few') return t('search.form.departureDayFew', { price });
-  return day.seats === 'seats'
-    ? t('search.form.departureDaySeats', { price })
-    : t('search.form.departureDayTours', { price });
+  return seats === null
+    ? t('search.form.departureDayTours', { price })
+    : t('search.form.departureDayPriced', { seats, price });
 }
 
 /** One field of a date of departure: `value` and `onChange` — `YYYY-MM-DD`, empty when none. */
@@ -182,20 +183,24 @@ export function DepartureDateInput({
         getDayProps={(date) => {
           const day = days.get(date);
           if (day === undefined) return {};
-          const look = SEARCH_LOOK.departureDay[day.kind];
-          const shownLook = date === value ? look.chosen : look.free;
           const words = departureDayWords(day, t, names);
-          return {
+          const said = {
             'aria-label': t('search.form.departureDay', {
               day: dayjs(date).locale('ru').format('D MMMM YYYY'),
               seats: words,
             }),
             title: words,
-            'data-day': day.kind,
+          };
+          // A tour of a day without the seats told: its words and price, no colour.
+          if (day.seats === undefined) return said;
+          const look = SEARCH_LOOK.departureDay[day.seats];
+          const shownLook = date === value ? look.chosen : look.free;
+          return {
+            ...said,
+            'data-day': day.seats,
             style: {
               backgroundColor: shownLook.background,
               color: shownLook.color,
-              border: shownLook.border,
               fontWeight: 700,
             },
           };
@@ -210,11 +215,11 @@ export function departureNoteOf(
   chosen: boolean,
   query: DepartureDatesQuery,
   prices: DeparturePricesNote,
-  kinds: readonly DepartureDayKind[],
+  kinds: readonly DepartureSeats[],
 ): {
   kind: 'loading' | 'shown' | 'none' | 'failed';
-  /** The kinds the days of the months asked have, in order: the legend. */
-  kinds: DepartureDayKind[];
+  /** The seats the days have, the best first: the legend. */
+  kinds: DepartureSeats[];
   /** The prices still load, or none were got. */
   prices: 'loading' | 'failed' | null;
   silent: string[];
@@ -236,20 +241,22 @@ export function departureNoteOf(
       silent,
     };
   }
-  const datesLoading = query.isPlaceholderData === true || (data === undefined && query.isPending);
-  if (datesLoading || prices.loading)
+  // The colours are the seats alone (part 81): the line follows the days of departure.
+  if (query.isPlaceholderData === true || (data === undefined && query.isPending)) {
     return { kind: 'loading', kinds: [], prices: null, silent: [] };
-  const datesFailed =
-    query.isError || (data !== undefined && !data.suppliers.some((one) => one.ok));
-  if (datesFailed && prices.failed) return { kind: 'failed', kinds: [], prices: null, silent: [] };
+  }
+  const failed =
+    query.isError ||
+    (data !== undefined && data.suppliers.length > 0 && !data.suppliers.some((one) => one.ok));
+  if (failed) return { kind: 'failed', kinds: [], prices: null, silent: [] };
   return { kind: 'none', kinds: [], prices: null, silent };
 }
 
 /**
  * The line under the dates (stage 10, part 74): the days with departures load, are none, or were
  * not got — grey, never an error of the form; who did not answer, when another did. With days —
- * the legend of their kinds (parts 75 and 77): a square of the look and the words of each, then
- * whether the prices still load or were not got.
+ * the legend of their seats (part 75): a square of the colour and the words of each, then whether
+ * the prices still load or were not got (part 77) — small, the colours do not wait for them.
  */
 export function DepartureDatesNote({
   chosen,
@@ -260,7 +267,7 @@ export function DepartureDatesNote({
   chosen: boolean;
   query: DepartureDatesQuery;
   prices: DeparturePricesNote;
-  kinds: readonly DepartureDayKind[];
+  kinds: readonly DepartureSeats[];
 }) {
   const { t } = useTranslation();
   const note = departureNoteOf(chosen, query, prices, kinds);
@@ -286,12 +293,12 @@ export function DepartureDatesNote({
                 h={12}
                 style={{
                   backgroundColor: look.background,
-                  border: look.border === 'none' ? `1px solid ${look.color}` : look.border,
+                  border: `1px solid ${look.color}`,
                   borderRadius: 3,
                 }}
               />
               <Text size="xs" c="dimmed">
-                {t(`search.form.departureKind.${kind}`)}
+                {t(`search.form.departureSeats.${kind}`)}
               </Text>
             </Group>
           );
