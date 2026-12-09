@@ -75,6 +75,9 @@ describe('the settings registry', () => {
       'search.cacheMinutes': 5,
       // Stage 10, part 74: the days with departures of the calendar of the form, an hour.
       'search.departureDatesMinutes': 60,
+      // Stage 10, part 80 (the owner, 2026-12-09: «подними кэш до 30 минут»): the prices of the
+      // days of the calendar, half an hour.
+      'search.departurePricesMinutes': 30,
       'search.offersForAi': 8,
       'search.priorityPlaces': 20,
       'search.studyHotels': 12,
@@ -238,6 +241,7 @@ describe('the settings registry', () => {
       'search.windowDays': { kind: 'integer', min: 1, max: 31, unit: 'days' },
       'search.cacheMinutes': { kind: 'integer', min: 0, max: 60, unit: 'minutes' },
       'search.departureDatesMinutes': { kind: 'integer', min: 0, max: 1440, unit: 'minutes' },
+      'search.departurePricesMinutes': { kind: 'integer', min: 0, max: 1440, unit: 'minutes' },
       'search.offersForAi': { kind: 'integer', min: 1, max: 20, unit: 'count' },
       'search.priorityPlaces': { kind: 'integer', min: 0, max: 20, unit: 'count' },
       'search.studyHotels': { kind: 'integer', min: 0, max: 20, unit: 'count' },

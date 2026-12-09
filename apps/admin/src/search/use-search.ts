@@ -39,10 +39,12 @@ const DEPARTURE_DATES_STALE_MS = 30 * 60_000;
 /** A new party asks the days of departure once its counts have stood this long (stage 10, part 75). */
 const DEPARTURE_PARTY_WAIT_MS = 400;
 /**
- * The prices of the days are kept five minutes within the page, as the server keeps them (stage
- * 10, part 77: `search.cacheMinutes`).
+ * The prices of the days are kept half an hour within the page, as the server keeps them by default
+ * (stage 10, part 80: `search.departurePricesMinutes`, not read from the server): the page does not
+ * ask again before the server would ask the suppliers. The days of a search done add to them at
+ * once all the same (part 79).
  */
-const DEPARTURE_PRICES_STALE_MS = 5 * 60_000;
+export const DEPARTURE_PRICES_STALE_MS = 30 * 60_000;
 
 /** The lists of the form for the city and the country chosen so far (null: not chosen). */
 export function useSearchOptions(departure: string | null, country: string | null) {

@@ -120,10 +120,14 @@ const plan = (
   starGroupIds: [],
 });
 
-/** The service over a catalog that matches the city and the country to `plans` (or answers so). */
+/**
+ * The service over a catalog that matches the city and the country to `plans` (or answers so),
+ * the prices kept `minutes` (`search.departurePricesMinutes`, part 80); `search.cacheMinutes` —
+ * its default, so that a test of the cache tells which of the two is read.
+ */
 function service(
   plans: SupplierPlan[] | CatalogMatch,
-  minutes: number = SETTINGS['search.cacheMinutes'].default,
+  minutes: number = SETTINGS['search.departurePricesMinutes'].default,
 ) {
   const match = vi.fn<
     (query: SearchQuery, suppliers: readonly SearchableSupplier[]) => Promise<CatalogMatch>
@@ -147,7 +151,13 @@ function service(
     {
       get: (key: string) =>
         Promise.resolve(
-          key === 'search.cacheMinutes' ? minutes : key === 'business.kgsRates' ? RATES : undefined,
+          key === 'search.departurePricesMinutes'
+            ? minutes
+            : key === 'search.cacheMinutes'
+              ? SETTINGS['search.cacheMinutes'].default
+              : key === 'business.kgsRates'
+                ? RATES
+                : undefined,
         ),
     } as unknown as Pick<SettingsService, 'get'>,
     { warn, info } as unknown as PinoLogger,
@@ -541,7 +551,7 @@ describe('DeparturePrices', () => {
     });
   });
 
-  it('keeps a month of the same conditions `search.cacheMinutes`; other nights, party, month — asked again', async () => {
+  it('keeps a month of the same conditions `search.departurePricesMinutes`; other nights, party, month — asked again', async () => {
     const kompas = supplier('kompas', 'Kompas', 1, [offer('2027-01-10', 1000)]);
     const { prices } = service([plan(kompas.searchable, '1', '6')]);
 
@@ -553,9 +563,57 @@ describe('DeparturePrices', () => {
     await prices.of(...ALMATY_CHINA, '2027-01', { ...FAMILY, adults: 3 });
     await prices.of(...ALMATY_CHINA, '2027-02', FAMILY);
     expect(kompas.searchOffers).toHaveBeenCalledTimes(5);
-    vi.setSystemTime(new Date(NOW.getTime() + SETTINGS['search.cacheMinutes'].default * 60_000));
+    vi.setSystemTime(
+      new Date(NOW.getTime() + SETTINGS['search.departurePricesMinutes'].default * 60_000),
+    );
     await prices.of(...ALMATY_CHINA, '2027-01', FAMILY);
     expect(kompas.searchOffers).toHaveBeenCalledTimes(6);
+  });
+
+  // Part 80 — the owner, 2026-12-09: «подними кэш до 30 минут».
+  it('keeps the days and the hotels of the days `search.departurePricesMinutes`, 30 by default — not the 5 of `search.cacheMinutes`', async () => {
+    const setting = SETTINGS['search.departurePricesMinutes'];
+    expect(setting.default).toBe(30);
+    expect(setting.schema.safeParse(0).success).toBe(true);
+    expect(setting.schema.safeParse(1440).success).toBe(true);
+    expect(setting.schema.safeParse(1441).success).toBe(false);
+    expect(setting.schema.safeParse(-1).success).toBe(false);
+    expect(setting.schema.safeParse(1.5).success).toBe(false);
+
+    // By date the 23rd cannot be sold: its hotels are asked too (part 79).
+    const kompas = supplier('kompas', 'Kompas', 1, (query) =>
+      Promise.resolve(
+        query.byDate === true
+          ? [offer('2027-01-23', 700, NO_ROOMS), offer('2027-01-25', 1000)]
+          : [offer('2027-01-23', 900, { hotelExternalId: '1002' })],
+      ),
+    );
+    const { prices } = service([plan(kompas.searchable, '1', '6')]);
+    const after = (minutes: number) => vi.setSystemTime(new Date(NOW.getTime() + minutes * 60_000));
+    const priced = async () =>
+      (await prices.of(...ALMATY_CHINA, '2027-01', FAMILY)).days.map(({ date, price }) => [
+        date,
+        price,
+      ]);
+
+    expect(await priced()).toEqual([
+      ['2027-01-23', 900],
+      ['2027-01-25', 1000],
+    ]);
+    expect(kompas.searchOffers).toHaveBeenCalledTimes(2);
+    after(10);
+    expect(await priced()).toEqual([
+      ['2027-01-23', 900],
+      ['2027-01-25', 1000],
+    ]);
+    expect(kompas.searchOffers).toHaveBeenCalledTimes(2);
+    after(29);
+    await priced();
+    expect(kompas.searchOffers).toHaveBeenCalledTimes(2);
+    // Half an hour has passed: by date and the hotels of the 23rd, asked again.
+    after(31);
+    await priced();
+    expect(kompas.searchOffers).toHaveBeenCalledTimes(4);
   });
 
   it('shares a request on its way, keeps no failure, and asks each time with 0 minutes', async () => {
