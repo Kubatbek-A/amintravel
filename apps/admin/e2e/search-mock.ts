@@ -817,20 +817,19 @@ export async function installSearchMock(page: Page): Promise<void> {
 }
 
 /**
- * The days with departures of the calendar (stage 10, part 74): from today on, four days of each
- * week for ten weeks — the date «по» of a fresh form (a week on) among them; each of the four kinds
- * of seats every week (part 75): seats, not told, few, none.
+ * The days with departures of the calendar (stage 10, part 74): every day from tomorrow for ten
+ * weeks — the date «по» of a fresh form (a week on) among them — with seats, few on two days of each
+ * week (part 75), as Kompas's own calendar of Thailand from Almaty in December (part 81 — the
+ * owner's photo of 2026-12-09: every day green or yellow).
  */
 function departureDates() {
   const now = new Date();
-  const kinds: Record<number, string> = { 0: 'seats', 2: 'unknown', 3: 'few', 4: 'none' };
   const days: { date: string; seats: string }[] = [];
   for (let offset = 1; offset <= 70; offset += 1) {
-    const seats = kinds[offset % 7];
-    if (seats === undefined) continue;
     const date = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset),
     );
+    const seats = offset % 7 === 2 || offset % 7 === 5 ? 'few' : 'seats';
     days.push({ date: date.toISOString().slice(0, 10), seats });
   }
   return {
@@ -844,11 +843,10 @@ function departureDates() {
 }
 
 /**
- * The prices of the days of a month (stage 10, part 77) over the days of departureDates: a tour on
- * the days with seats and with few, on every other day whose seats are not told, and on a day of
- * each week without a day of departure — in som; none on a day without seats; the other days with
- * departures without a tour (grey), every other of them not checked (part 79: dashed); what Kompas
- * read, as an administrator sees it.
+ * The prices of the days of a month (stage 10, part 77) over the days of departureDates: as by date
+ * at Kompas (part 81), not a price of every day — of every third day in dollars, of another day a
+ * week in som; what Kompas read, as an administrator sees it (the counts of part 79 at 0, as the
+ * server sends them one release more).
  */
 function departurePrices(month: string | null) {
   const now = new Date();
@@ -860,7 +858,6 @@ function departurePrices(month: string | null) {
     nights: number;
     supplier: string;
   }[] = [];
-  const unchecked: string[] = [];
   for (let offset = 1; offset <= 70; offset += 1) {
     const date = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset),
@@ -868,19 +865,16 @@ function departurePrices(month: string | null) {
       .toISOString()
       .slice(0, 10);
     if (date.slice(0, 7) !== month) continue;
-    const kind = offset % 7;
-    // Not checked (part 79): by a range of a few days the supplier priced none of them.
-    if ((kind === 2 && offset % 4 === 1) || (kind === 4 && offset % 2 === 0)) unchecked.push(date);
-    if (kind === 0 || kind === 3 || (kind === 2 && offset % 2 === 0)) {
+    if (offset % 3 === 0) {
       days.push({
         date,
         price: 890 + ((offset * 37) % 700),
         currency: 'USD',
         priceKgs: null,
         nights: 7,
-        supplier: offset % 3 === 0 ? 'crystalbay' : 'kompas',
+        supplier: offset % 2 === 0 ? 'crystalbay' : 'kompas',
       });
-    } else if (kind === 5) {
+    } else if (offset % 7 === 6) {
       const price = 98_000 + offset * 250;
       days.push({ date, price, currency: 'KGS', priceKgs: price, nights: 9, supplier: 'kompas' });
     }
@@ -893,17 +887,10 @@ function departurePrices(month: string | null) {
         supplier: 'kompas',
         name: 'Kompas',
         ok: true,
-        counts: {
-          rows: days.length + unchecked.length + 2,
-          dropped: unchecked.length + 2,
-          topUps: Math.min(6, unchecked.length + 2),
-          toppedUp: 0,
-          unchecked: unchecked.length,
-        },
+        counts: { rows: days.length + 1, dropped: 1, topUps: 0, toppedUp: 0, unchecked: 0 },
       },
       { supplier: 'crystalbay', name: 'Crystal Bay', ok: true },
     ],
-    unchecked,
   };
 }
 

@@ -1,63 +1,39 @@
-import type {
-  DepartureSeats,
-  OfferSummary,
-  PanelDeparturePriceCounts,
-  PanelDepartureDay,
-  PanelDeparturePrice,
-  PanelDeparturePricesResponse,
-  SearchPanelRequestInput,
+import {
+  DEPARTURE_SEATS,
+  type DepartureSeats,
+  type OfferSummary,
+  type PanelDeparturePriceCounts,
+  type PanelDepartureDay,
+  type PanelDeparturePrice,
+  type PanelDeparturePricesResponse,
+  type SearchPanelRequestInput,
 } from '@amin/contracts';
 import { formatDecimal } from '../format.js';
 
 /*
- * The days of the calendar of the dates (stage 10, part 77 — the owner, 2026-12-08, of China from
- * Almaty: «Почему здесь все отмечается что есть. А по результатам нету… Как сделано в
- * tourvisor??», then «Хорошо делай все»): a day is lit by the cheapest tour found for the
- * conditions of the form, as Tourvisor's calendar shows the lowest price under each number; the
- * seats of the flight (part 75) only tell green from yellow, and the red of no seats. Pure
- * functions; departure-dates.tsx draws the days, the form asks the months.
- *
- * Part 79 (the owner, 2026-12-09, of China from Almaty: every day of December grey, the search of
- * 9–31.12 found a tour of 23.12): a day is grey only when every supplier of its month answered and
- * checked it — else «цена не проверена», dashed; and the days the last search found a tour on are
- * lit by it (searchedDaysOf), when the calendar asks what that search asked.
+ * The days of the calendar of the dates (stage 10, part 81 — the owner, 2026-12-09, Kompas's own
+ * calendar beside ours: «почему отличается от компаса? у нас показывается нет а у компаса есть.
+ * сделай как у них»): a day is coloured by the seats of its flight for the party of the form, as
+ * Kompas colours its calendar (part 75: green with seats, yellow with few, light blue when not
+ * told, red with none). The cheapest tour of a day for the conditions of the form — the prices of
+ * the days by date (part 77) and the days of the last search (part 79) — is told under the number
+ * when known and colours nothing: by date a supplier does not answer a row of every day, so a day
+ * without a price is not a day without a tour. Pure functions; departure-dates.tsx draws the days,
+ * the form asks the months.
  */
-
-/**
- * The kinds of a day, in the order of the legend: `priced` — a tour found (green); `few` — found,
- * few seats (yellow); `empty` — departures, no tour for the conditions (grey); `none` — no seats
- * and no tour (red); `unchecked` — departures, no price, and a supplier did not check it (part 79,
- * dashed); `pending` — departures, the prices of the month not known yet or not got.
- */
-export const DEPARTURE_DAY_KINDS = [
-  'priced',
-  'few',
-  'empty',
-  'none',
-  'unchecked',
-  'pending',
-] as const;
-export type DepartureDayKind = (typeof DEPARTURE_DAY_KINDS)[number];
 
 /** A day of the calendar with departures or a tour. */
 export interface DepartureDay {
-  kind: DepartureDayKind;
-  /** The seats of its flight, when the days of departure tell them (part 75). */
+  /** The seats of its flight (part 75); none — no departure told, a tour all the same. */
   seats?: DepartureSeats;
-  /** Its cheapest tour. */
+  /** Its cheapest tour, when known. */
   price?: PanelDeparturePrice;
 }
 
-/**
- * The prices of a month now: `loading` — not answered yet; `failed` — not got. Part 79: `partial` —
- * a supplier of the month did not answer (its days are not checked); `unchecked` — the days the
- * server did not check.
- */
+/** The prices of a month now: `loading` — not answered yet; `failed` — not got. */
 export interface MonthPrices {
   state: 'loading' | 'shown' | 'failed';
   days: readonly PanelDeparturePrice[];
-  partial?: boolean;
-  unchecked?: readonly string[];
 }
 
 /** What a query of the prices of a month gives. */
@@ -146,12 +122,11 @@ export function cheaperPrice(one: PanelDeparturePrice, other: PanelDeparturePric
 }
 
 /**
- * The days of the calendar: each day with departures (`seats`, part 75) or a tour (`months`, the
- * prices asked; `searched` — the days of the last search, part 79), of its kind. A tour found lights
- * its day whatever the seats said — it was found with seats on its flights (`FREIGHT`); of the
- * calendar and the search, the cheaper. A day with departures and no tour is grey once the prices
- * of its month are in and checked, not checked when a supplier of the month did not answer or did
- * not check it, red when its flight has no seats, pending until then.
+ * The days of the calendar: each day with departures by the seats of its flight (`seats`, part
+ * 75), with its cheapest tour when known (`months` — the prices asked; `searched` — the days of the
+ * last search, part 79; of the two, the cheaper); a day with a tour the days of departure do not
+ * tell — its price alone. A price never changes the colour of a day, nor does a month whose prices
+ * load, were not got or were not asked (part 81).
  */
 export function calendarDaysOf(
   seats: readonly PanelDepartureDay[],
@@ -169,41 +144,26 @@ export function calendarDaysOf(
   const days = new Map<string, DepartureDay>();
   for (const { date, seats: kind } of seats) {
     const price = prices.get(date);
-    if (price !== undefined) {
-      days.set(date, { kind: kind === 'few' ? 'few' : 'priced', seats: kind, price });
-    } else if (kind === 'none') {
-      days.set(date, { kind: 'none', seats: kind });
-    } else {
-      const month = months.get(monthOf(date));
-      const checked = month?.partial !== true && month?.unchecked?.includes(date) !== true;
-      days.set(date, {
-        kind: month?.state !== 'shown' ? 'pending' : checked ? 'empty' : 'unchecked',
-        seats: kind,
-      });
-    }
+    days.set(date, price === undefined ? { seats: kind } : { seats: kind, price });
   }
   for (const [date, price] of prices) {
-    if (!days.has(date)) days.set(date, { kind: 'priced', price });
+    if (!days.has(date)) days.set(date, { price });
   }
   return days;
 }
 
-/** The kinds the days of `months` have, in the order of the legend. */
-export function dayKindsOf(
-  days: ReadonlyMap<string, DepartureDay>,
-  months: readonly string[],
-): DepartureDayKind[] {
-  const present = new Set<DepartureDayKind>();
-  for (const [date, day] of days) {
-    if (months.includes(monthOf(date))) present.add(day.kind);
+/** The seats the days have, the best first (DEPARTURE_SEATS): the legend, as in part 75. */
+export function dayKindsOf(days: ReadonlyMap<string, DepartureDay>): DepartureSeats[] {
+  const present = new Set<DepartureSeats>();
+  for (const day of days.values()) {
+    if (day.seats !== undefined) present.add(day.seats);
   }
-  return DEPARTURE_DAY_KINDS.filter((kind) => present.has(kind));
+  return DEPARTURE_SEATS.filter((kind) => present.has(kind));
 }
 
 /**
  * The prices of a month as its query has them: answered — shown (a placeholder, the data of other
  * conditions, is not: it loads); nobody of the suppliers answered, or the request failed — not got.
- * Part 79: a supplier did not answer — `partial`; the days the server did not check — `unchecked`.
  */
 export function monthPricesOf(query: MonthPricesQuery): MonthPrices {
   const { data } = query;
@@ -211,14 +171,7 @@ export function monthPricesOf(query: MonthPricesQuery): MonthPrices {
     return { state: query.isError ? 'failed' : 'loading', days: [] };
   }
   const silent = data.suppliers.length > 0 && !data.suppliers.some((one) => one.ok);
-  const partial = !silent && data.suppliers.some((one) => !one.ok);
-  const unchecked = data.unchecked ?? [];
-  return {
-    state: silent ? 'failed' : 'shown',
-    days: data.days,
-    ...(partial ? { partial: true } : {}),
-    ...(unchecked.length > 0 ? { unchecked } : {}),
-  };
+  return { state: silent ? 'failed' : 'shown', days: data.days };
 }
 
 /**
@@ -247,17 +200,18 @@ export function pricesNoteOf(queries: readonly MonthPricesQuery[]): {
   };
 }
 
-/** What a supplier read of a month (part 79): its counts, or none when it did not answer them. */
+/** What a supplier read of a month by date: its counts, or none when it did not answer them. */
 export interface PriceCountsLine {
   month: string;
   name: string;
   ok: boolean;
-  counts?: PanelDeparturePriceCounts;
+  counts?: Pick<PanelDeparturePriceCounts, 'rows' | 'dropped'>;
 }
 
 /**
- * What each supplier read of each month answered (part 79), in the order of the months asked: the
- * administrator sees why a day is grey without the server's log.
+ * What each supplier read by date of each month answered (part 79; part 81 — the rows and those not
+ * sold, the counts of the requests of the hotels gone), in the order of the months asked: the
+ * administrator sees how many days a supplier answered a price of without the server's log.
  */
 export function priceCountsOf(queries: readonly MonthPricesQuery[]): PriceCountsLine[] {
   return queries.flatMap(({ data, isPlaceholderData }) =>
@@ -272,7 +226,9 @@ export function priceCountsOf(queries: readonly MonthPricesQuery[]): PriceCounts
                   month: data.month,
                   name: one.name,
                   ok: one.ok,
-                  ...(one.counts === undefined ? {} : { counts: one.counts }),
+                  ...(one.counts === undefined
+                    ? {}
+                    : { counts: { rows: one.counts.rows, dropped: one.counts.dropped } }),
                 },
               ],
         ),
@@ -296,10 +252,10 @@ export interface SearchedDays extends CalendarAsk {
 
 /**
  * The days of a search done, for the calendar (part 79 — «поиск нашёл тур на день D → день D
- * подсвечен»): the cheapest offer of each day (cheaperPrice), in order, with what it asked; none
- * when it asked what the calendar does not — resorts, hotels, a meal or «BB и лучше», stars, a
- * budget: its days are not those of the calendar's conditions. The suppliers ticked do not matter:
- * a tour found of some of them is a tour of the day.
+ * подсвечен»; part 81 — its price told): the cheapest offer of each day (cheaperPrice), in order,
+ * with what it asked; none when it asked what the calendar does not — resorts, hotels, a meal or
+ * «BB и лучше», stars, a budget: its days are not those of the calendar's conditions. The suppliers
+ * ticked do not matter: a tour found of some of them is a tour of the day.
  */
 export function searchedDaysOf(
   asked: SearchPanelRequestInput,

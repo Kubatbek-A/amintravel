@@ -195,34 +195,44 @@ describe('the prices of the days of the calendar of the form (stage 10, part 77)
     ).toBe(false);
   });
 
-  // Part 79: what each supplier read, and the days whose price was not checked.
-  it('reads what each supplier read and the days not checked; an answer without them too', () => {
+  // Part 79, cut down in part 81 (the owner, 2026-12-09: «почему отличается от компаса? … сделай
+  // как у них»): what each supplier read by date — the rows and those not sold. The counts of the
+  // requests of the hotels of part 79 are gone: sent as 0 one release more, for a page loaded
+  // before (its schema wants them); the days not checked are not sent.
+  it('reads what each supplier read by date — the rows and those not sold; the counts of part 79 while a page loaded before wants them', () => {
     const answer = {
       month: '2026-12',
       days: [],
       suppliers: [
+        { supplier: 'kompas', name: 'Kompas', ok: true, counts: { rows: 1, dropped: 0 } },
         {
-          supplier: 'kompas',
-          name: 'Kompas',
+          supplier: 'crystalbay',
+          name: 'Crystal Bay',
           ok: true,
-          counts: { rows: 23, dropped: 23, topUps: 6, toppedUp: 1, unchecked: 17 },
+          counts: { rows: 23, dropped: 23, topUps: 0, toppedUp: 0, unchecked: 0 },
         },
-        { supplier: 'crystalbay', name: 'Crystal Bay', ok: false },
+        { supplier: 'other', name: 'Other', ok: false },
       ],
-      unchecked: ['2026-12-09', '2026-12-10'],
     };
     expect(PanelDeparturePricesResponseSchema.parse(answer)).toEqual(answer);
     expect(
       PanelDeparturePricesResponseSchema.parse({ month: '2026-12', days: [], suppliers: [] }),
     ).toEqual({ month: '2026-12', days: [], suppliers: [] });
+    // The days not checked of part 79 are no more: an answer of a server before reads without them.
+    expect(
+      PanelDeparturePricesResponseSchema.parse({ ...answer, unchecked: ['2026-12-09'] }),
+    ).toEqual(answer);
     expect(
       PanelDeparturePricesResponseSchema.safeParse({
         ...answer,
-        suppliers: [{ ...answer.suppliers[0], counts: { rows: -1 } }],
+        suppliers: [{ ...answer.suppliers[0], counts: { rows: -1, dropped: 0 } }],
       }).success,
     ).toBe(false);
     expect(
-      PanelDeparturePricesResponseSchema.safeParse({ ...answer, unchecked: ['9 декабря'] }).success,
+      PanelDeparturePricesResponseSchema.safeParse({
+        ...answer,
+        suppliers: [{ ...answer.suppliers[0], counts: { rows: 1 } }],
+      }).success,
     ).toBe(false);
   });
 });

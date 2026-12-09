@@ -211,92 +211,37 @@ describe('the prices of the days of the calendar (stage 10, part 77)', () => {
     ]);
   });
 
-  // Stage 10, part 79 — the owner, 2026-12-09: China from Almaty, every day of December grey, the
-  // search found a tour of 23.12. The cheapest row of a day by date had no room in the hotel.
-  it('asks the hotels of a day whose cheapest row by date is not sold as the search of the page asks them, and prices the day by a hotel dearer', async () => {
-    const compact = (date: string) => date.replaceAll('-', '');
-    kompasFake.reply('SearchTour_PRICES', (params) =>
-      params['PARTITION_PRICE'] === '128'
-        ? byDate('1002', 'Kompas Four', [
-            { date: day(5), price: 300, fields: { hotelAvailability: 'NNNN' } },
-            { date: day(7), price: 500 },
-          ])(params)
-        : pricesAnswer(params, [
-            {
-              hotelKey: '1002',
-              hotel: 'Kompas Four',
-              price: 300,
-              fields: { id: '0x1002-5', checkIn: compact(day(5)), hotelAvailability: 'NNNN' },
-            },
-            {
-              hotelKey: '1003',
-              hotel: '4 города Китая',
-              price: 2483.72,
-              fields: { id: '0x1003-5', checkIn: compact(day(5)), hotelAvailability: '   R' },
-            },
-          ]),
+  // Stage 10, part 81 — the owner, 2026-12-09: «почему отличается от компаса? … сделай как у них».
+  // A day whose cheapest row by date is not sold has no price, and the hotels of the day are not
+  // asked (the requests of part 79 are gone): the calendar colours the days by the seats.
+  it('leaves a day whose cheapest row by date is not sold without a price, a request a month, the counts of part 79 at 0 for a page loaded before', async () => {
+    kompasFake.reply(
+      'SearchTour_PRICES',
+      byDate('1002', 'Kompas Four', [
+        { date: day(5), price: 300, fields: { hotelAvailability: 'NNNN' } },
+        { date: day(7), price: 500 },
+      ]),
     );
     crystalFake.reply('SearchTour_PRICES', byDate('2001', 'Crystal Four', []));
 
     const res = await get(`${TURKEY}&month=${MONTH}&nightsFrom=9&nightsTo=9`);
 
     expect(res.statusCode).toBe(200);
-    const answer = PanelDeparturePricesResponseSchema.parse(res.json());
+    const body = res.json<Record<string, unknown>>();
+    expect(body).not.toHaveProperty('unchecked');
+    const answer = PanelDeparturePricesResponseSchema.parse(body);
     expect(answer.days.map((one) => [one.date, one.price, one.supplier])).toEqual([
-      [day(5), 2483.72, 'kompas'],
       [day(7), 500, 'kompas'],
     ]);
-    expect(answer.unchecked).toEqual([]);
     expect(answer.suppliers[0]).toEqual({
       supplier: 'kompas',
       name: 'Kompas',
       ok: true,
-      counts: { rows: 2, dropped: 1, topUps: 1, toppedUp: 1, unchecked: 0 },
+      counts: { rows: 2, dropped: 1, topUps: 0, toppedUp: 0, unchecked: 0 },
     });
-    // By date the month, then the day alone a row a hotel — PARTITION_PRICE=32, as the search.
-    expect(
-      priceRequests(kompasFake).map(({ params }) => [
-        params['PARTITION_PRICE'],
-        params['CHECKIN_BEG'],
-        params['CHECKIN_END'],
-        params['PRICEPAGE'],
-        params['FREIGHT'],
-        params['FILTER'],
-      ]),
-    ).toEqual([
-      ['128', `${MONTH.replace('-', '')}01`, compact(lastDayOfMonth(MONTH)), '1', '1', '1'],
-      ['32', compact(day(5)), compact(day(5)), '1', '1', '1'],
+    expect(priceRequests(kompasFake).map(({ params }) => params['PARTITION_PRICE'])).toEqual([
+      '128',
     ]);
-  });
-
-  it('leaves a day unchecked, not grey, when the hotels of the day have a second page the top-up does not read', async () => {
-    kompasFake.reply('SearchTour_PRICES', (params) => {
-      if (params['PARTITION_PRICE'] === '128') {
-        return byDate('1002', 'Kompas Four', [
-          { date: day(5), price: 300, fields: { hotelAvailability: 'NNNN' } },
-        ])(params);
-      }
-      const page = pricesAnswer(params, [
-        {
-          hotelKey: '1002',
-          hotel: 'Kompas Four',
-          price: 300,
-          fields: { hotelAvailability: 'NNNN' },
-        },
-      ]);
-      const body = page.json as { SearchTour_PRICES: Record<string, unknown> };
-      return {
-        json: { SearchTour_PRICES: { ...body.SearchTour_PRICES, pager: { current: 1, total: 2 } } },
-      };
-    });
-    crystalFake.reply('SearchTour_PRICES', byDate('2001', 'Crystal Four', []));
-
-    const res = await get(`${TURKEY}&month=${MONTH}&nightsFrom=6&nightsTo=6`);
-
-    expect(res.statusCode).toBe(200);
-    const answer = PanelDeparturePricesResponseSchema.parse(res.json());
-    expect(answer.days).toEqual([]);
-    expect(answer.unchecked).toEqual([day(5)]);
   });
 
   it('asks nothing of a month that has passed', async () => {

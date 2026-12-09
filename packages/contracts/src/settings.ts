@@ -720,8 +720,8 @@ export const SETTINGS = {
   ),
   /**
    * How long the prices of the days of a month of a supplier are kept for the calendar of the
-   * «Поиск туров» form, the requests of the hotels of the days not sold (part 79) too (stage 10,
-   * part 80 — the owner, 2026-12-09: «подними кэш до 30 минут»): fewer requests to the suppliers,
+   * «Поиск туров» form (stage 10, part 80 — the owner, 2026-12-09: «подними кэш до 30 минут»; the
+   * requests of the hotels of part 79 gone in part 81): fewer requests to the suppliers,
    * the prices a little less fresh. Apart from `search.cacheMinutes` of the results of a search;
    * 0 — asked each time.
    */

@@ -183,8 +183,9 @@ export function SearchForm({
     });
   const ask = departureAskOf(values);
   const priceQueries = useDeparturePrices(values.departure, values.country, ask, months);
-  // The days the last search found a tour on (stage 10, part 79), while the calendar asks what it
-  // asked: «поиск нашёл тур на день D → день D подсвечен».
+  // The days coloured by the seats of their flights at once, the prices under the numbers as they
+  // come (stage 10, part 81: «сделай как у них»), those of the last search too (part 79), while the
+  // calendar asks what it asked.
   const departureDays = calendarDaysOf(
     departureDates.data?.days ?? [],
     new Map(months.map((month, at) => [month, monthPricesOf(priceQueries[at]!)] as const)),
@@ -377,7 +378,7 @@ export function SearchForm({
                     chosen={values.departure !== null && values.country !== null}
                     query={departureDates}
                     prices={pricesNoteOf(priceQueries)}
-                    kinds={dayKindsOf(departureDays, months)}
+                    kinds={dayKindsOf(departureDays)}
                   />
                   {priceCounts.length > 0 && (
                     <Text size="xs" c="dimmed" mt={2} data-price-counts>
@@ -391,7 +392,8 @@ export function SearchForm({
                               : t('search.form.departureCounts', {
                                   month,
                                   name: line.name,
-                                  ...line.counts,
+                                  rows: line.counts.rows,
+                                  dropped: line.counts.dropped,
                                 });
                           })
                           .join('; '),

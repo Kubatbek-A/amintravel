@@ -1,4 +1,5 @@
 import {
+  DEPARTURE_SEATS,
   type OfferSummary,
   type PanelHotel,
   type PanelHotelListItem,
@@ -289,10 +290,10 @@ describe('the «Поиск туров» section', () => {
 
   // The days of the calendar of the dates (stage 10, part 74 — the owner, 2026-12-08: «если на эти
   // даты нету вылетов то обычным цветом а если есть то зеленым»; part 75 — by the seats of the
-  // flight for the party), now by the prices of the tours for the conditions of the form (part 77 —
-  // the owner: «Почему здесь все отмечается что есть. А по результатам нету… Как сделано в
-  // tourvisor??», «Хорошо делай все»): a day with a tour lit, its price under the number.
-  it('asks the days with departures and the prices of this month for the conditions of the form, and lights the days with a tour, the price under the number', async () => {
+  // flight for the party), the price of the tours for the conditions of the form under the number
+  // (part 77), coloured by the seats alone, as Kompas colours its calendar (part 81 — the owner,
+  // 2026-12-09: «почему отличается от компаса? … сделай как у них»).
+  it('asks the days with departures and the prices of this month for the conditions of the form, colours the days by the seats, the price under the number when known', async () => {
     const api = signedIn();
     // The month the calendar of «Вылет по» opens on: that of its date.
     const month = bishkekDate(7).slice(0, 7);
@@ -363,9 +364,8 @@ describe('the «Поиск туров» section', () => {
     await user.click(screen.getByRole('combobox', { name: /^Страна/ }));
     await user.click(await screen.findByRole('option', { name: 'Вьетнам' }));
 
-    // The legend under the dates: the kinds of the days, in order, and who did not answer. Crystal
-    // Bay did not answer the prices: a day with departures and no tour is not checked, not grey
-    // (part 79).
+    // The legend under the dates: the seats the days have, the best first, and who did not answer
+    // (Crystal Bay, the prices).
     const legend = await screen.findByRole('group', { name: 'Цвета дней календаря' });
     await waitFor(() =>
       expect(
@@ -373,10 +373,10 @@ describe('the «Поиск туров» section', () => {
           .getAllByText(/./)
           .map((line) => line.textContent),
       ).toEqual([
-        'есть туры, под числом — цена от',
+        'есть места',
         'мало мест',
+        'есть вылеты, места неизвестны',
         'мест нет',
-        'вылеты есть, цена не проверена',
         '· не ответил: Crystal Bay',
       ]),
     );
@@ -401,7 +401,7 @@ describe('the «Поиск туров» section', () => {
     const daysOf = (words: string) =>
       screen.queryAllByRole('button', { name: new RegExp(`, ${words}`) });
     const ten = daysOf('есть места, туры от')[0]!;
-    expect(ten).toHaveAttribute('data-day', 'priced');
+    expect(ten).toHaveAttribute('data-day', 'seats');
     expect(ten).toHaveAttribute('title', `есть места, туры от ${priceText(1250, 'USD')}, Kompas`);
     expect(ten.querySelector('[data-day-price]')?.textContent).toBe(shortPrice(1250, 'USD'));
     const twelve = daysOf('мало мест, туры от')[0]!;
@@ -411,23 +411,26 @@ describe('the «Поиск туров» section', () => {
       `мало мест, туры от ${priceText(980.5, 'USD')}, Crystal Bay`,
     );
     expect(twelve.querySelector('[data-day-price]')?.textContent).toBe(shortPrice(980.5, 'USD'));
+    // A tour of a day the seats do not tell: its price, no colour.
     const twentySecond = daysOf('есть туры от')[0]!;
-    expect(twentySecond).toHaveAttribute('data-day', 'priced');
+    expect(twentySecond).not.toHaveAttribute('data-day');
     expect(twentySecond.querySelector('[data-day-price]')?.textContent).toBe(
       shortPrice(98_400, 'KGS'),
     );
-    expect(daysOf('мест нет').map((day) => day.getAttribute('data-day'))).toEqual(['none']);
-    expect(daysOf('вылеты есть, цена не проверена').map((day) => day.textContent)).toEqual([
-      '20',
-      '24',
-    ]);
+    // Without a price a day is coloured by its seats all the same, nothing under the number.
+    const unpriced = (words: string) =>
+      daysOf(`${words}$`).map((day) => [day.getAttribute('data-day'), day.textContent]);
+    expect(unpriced('мест нет')).toEqual([['none', '14']]);
+    expect(unpriced('есть вылеты, места неизвестны')).toEqual([['unknown', '20']]);
+    expect(unpriced('есть места')).toEqual([['seats', '24']]);
+    expect(document.querySelectorAll('[data-day-price]')).toHaveLength(3);
     // A day with a tour chosen: it stays lit, now the chosen one.
     await user.click(ten);
     expect(to).toHaveValue(`10.${monthNumber}.${year}`);
     await user.click(to);
     const chosen = (await screen.findAllByRole('button', { name: /, есть места, туры от / }))[0]!;
     expect(chosen).toHaveAttribute('data-selected');
-    expect(chosen).toHaveAttribute('data-day', 'priced');
+    expect(chosen).toHaveAttribute('data-day', 'seats');
     // A day without departures or a tour is chosen all the same: a supplier's data may lack a day.
     const plain = await screen.findByRole('button', { name: new RegExp(`^15 \\S+ ${year}$`) });
     expect(plain).not.toHaveAttribute('data-day');
@@ -498,7 +501,8 @@ describe('the «Поиск туров» section', () => {
     expect(requests(api, 'GET /api/search/departure-prices')).toHaveLength(before.prices);
   });
 
-  it('shows the days as not got yet, not with the prices of the other conditions, while the prices of new ones load', async () => {
+  // Part 81: the colours come with the days of departure, not after the prices of the days.
+  it('colours the days by the seats at once, tells the prices once they come, not those of the other conditions while the new load', async () => {
     const api = signedIn();
     const month = bishkekDate(7).slice(0, 7);
     api.on('GET', '/search/departure-dates', {
@@ -509,57 +513,62 @@ describe('the «Поиск туров» section', () => {
         suppliers: [{ supplier: 'kompas', name: 'Kompas', ok: true }],
       },
     });
-    let release: (response: MockResponse) => void = () => undefined;
-    api.on('GET', '/search/departure-prices', (_init, url) => {
-      const body = {
-        month: url.searchParams.get('month'),
-        days:
-          url.searchParams.get('month') === month
-            ? [
-                {
-                  date: `${month}-10`,
-                  price: 1250,
-                  currency: 'USD',
-                  priceKgs: 109_375,
-                  nights: 7,
-                  supplier: 'kompas',
-                },
-              ]
-            : [],
-        suppliers: [{ supplier: 'kompas', name: 'Kompas', ok: true }],
-      };
-      // The new nights: held until the test lets them go.
-      return url.searchParams.get('nightsFrom') === '12'
-        ? new Promise<MockResponse>((resolve) => {
-            release = resolve;
-          })
-        : { status: 200, body };
-    });
+    // Every answer of the prices held until the test lets it go.
+    const held: { nights: string | null; answer: () => void }[] = [];
+    api.on(
+      'GET',
+      '/search/departure-prices',
+      (_init, url) =>
+        new Promise<MockResponse>((resolve) => {
+          const body = {
+            month: url.searchParams.get('month'),
+            days:
+              url.searchParams.get('month') === month
+                ? [
+                    {
+                      date: `${month}-10`,
+                      price: 1250,
+                      currency: 'USD',
+                      priceKgs: 109_375,
+                      nights: 7,
+                      supplier: 'kompas',
+                    },
+                  ]
+                : [],
+            suppliers: [{ supplier: 'kompas', name: 'Kompas', ok: true }],
+          };
+          held.push({
+            nights: url.searchParams.get('nightsFrom'),
+            answer: () => resolve({ status: 200, body }),
+          });
+        }),
+    );
     const { user } = renderApp('/search');
     await chooseVietnam(user);
     const to = screen.getByRole('textbox', { name: 'Вылет по' });
     await user.click(to);
-    const ten = await screen.findByRole('button', { name: /, есть места, туры от / });
-    expect(ten).toHaveAttribute('data-day', 'priced');
+    // No price yet: the day coloured by its seats, nothing under the number, the prices loading.
+    const ten = await screen.findByRole('button', { name: /, есть места$/ });
+    expect(ten).toHaveAttribute('data-day', 'seats');
+    expect(ten.querySelector('[data-day-price]')).toBeNull();
+    expect(screen.getByText('· цены загружаются…')).toBeInTheDocument();
+    await waitFor(() => expect(held.length).toBeGreaterThan(0));
+    for (const one of held.splice(0)) one.answer();
+    const priced = await screen.findByRole('button', { name: /, есть места, туры от / });
+    expect(priced).toHaveAttribute('data-day', 'seats');
+    expect(priced.querySelector('[data-day-price]')?.textContent).toBe(shortPrice(1250, 'USD'));
 
+    // Other nights: the seats alone until their prices come, not the price of the nights before.
     await user.clear(screen.getByRole('textbox', { name: 'Ночей от' }));
     await user.type(screen.getByRole('textbox', { name: 'Ночей от' }), '12');
     await user.clear(screen.getByRole('textbox', { name: 'Ночей до' }));
     await user.type(screen.getByRole('textbox', { name: 'Ночей до' }), '14');
-    await waitFor(() =>
-      expect(
-        requests(api, 'GET /api/search/departure-prices').some((call) =>
-          call.search.includes('nightsFrom=12'),
-        ),
-      ).toBe(true),
-    );
+    await waitFor(() => expect(held.some((one) => one.nights === '12')).toBe(true));
     await user.click(to);
-    await waitFor(() => expect(document.querySelector('[data-day="pending"]')).not.toBeNull());
-    const pending = document.querySelector('[data-day="pending"]');
-    expect(pending?.textContent).toContain('10');
-    expect(pending?.querySelector('[data-day-price]')).toBeNull();
+    const again = await screen.findByRole('button', { name: /, есть места$/ });
+    expect(again).toHaveAttribute('data-day', 'seats');
     expect(document.querySelectorAll('[data-day-price]')).toHaveLength(0);
-    release({ status: 200, body: { month, days: [], suppliers: [] } });
+    for (const one of held.splice(0)) one.answer();
   });
 
   it('asks the months again, once the conditions change, only as many as the last two opened and the first ones', async () => {
@@ -652,8 +661,9 @@ describe('the «Поиск туров» section', () => {
   });
 
   // Stage 10, part 79 — the owner, 2026-12-09, of China from Almaty: every day of December grey,
-  // the search of 9–31.12 found a tour of 23.12. «Поиск нашёл тур на день D → день D подсвечен».
-  it('lights the day the search found a tour on though the prices of the days gave none, while the calendar asks what the search asked', async () => {
+  // the search of 9–31.12 found a tour of 23.12. «Поиск нашёл тур на день D → день D подсвечен» —
+  // part 81: its price under the number, the colour that of its seats.
+  it('tells the price of the day the search found a tour on though the prices of the days gave none, while the calendar asks what the search asked', async () => {
     const api = signedIn();
     answers(api);
     api.on('GET', '/search/departure-dates', {
@@ -671,7 +681,6 @@ describe('the «Поиск туров» section', () => {
         month: url.searchParams.get('month'),
         days: [],
         suppliers: [{ supplier: 'kompas', name: 'Kompas', ok: true }],
-        unchecked: [],
       },
     }));
     const { user } = renderApp('/search');
@@ -688,7 +697,8 @@ describe('the «Поиск туров» section', () => {
       screen.findByRole('button', { name: new RegExp(`^${number} \\S+ \\d{4}, `) });
     await chooseVietnam(user);
     await open(true);
-    await waitFor(async () => expect(await dayOf()).toHaveAttribute('data-day', 'empty'));
+    await waitFor(async () => expect(await dayOf()).toHaveAttribute('title', 'есть места'));
+    expect(await dayOf()).toHaveAttribute('data-day', 'seats');
     await user.keyboard('{Escape}');
 
     await user.click(screen.getByRole('button', { name: 'Найти туры' }));
@@ -697,7 +707,7 @@ describe('the «Поиск туров» section', () => {
     // The cheapest of the day of the search: Kompas, 1 909 USD.
     await open(false);
     const lit = await dayOf();
-    expect(lit).toHaveAttribute('data-day', 'priced');
+    expect(lit).toHaveAttribute('data-day', 'seats');
     expect(lit).toHaveAttribute('title', `есть места, туры от ${priceText(1909, 'USD')}, Kompas`);
     expect(lit.querySelector('[data-day-price]')?.textContent).toBe(shortPrice(1909, 'USD'));
     expect(requests(api, `GET /api/searches/${SEARCH_ID}/panel`)).toHaveLength(1);
@@ -707,7 +717,8 @@ describe('the «Поиск туров» section', () => {
     await user.clear(screen.getByRole('textbox', { name: 'Ночей до' }));
     await user.type(screen.getByRole('textbox', { name: 'Ночей до' }), '9');
     await open(false);
-    await waitFor(async () => expect(await dayOf()).toHaveAttribute('data-day', 'empty'));
+    await waitFor(async () => expect(await dayOf()).toHaveAttribute('title', 'есть места'));
+    expect(document.querySelectorAll('[data-day-price]')).toHaveLength(0);
   });
 
   it('does not light the calendar by a search of stars: the calendar asks without them', async () => {
@@ -735,12 +746,16 @@ describe('the «Поиск туров» section', () => {
     const day = await screen.findByRole('button', {
       name: new RegExp(`^${number} \\S+ \\d{4}, `),
     });
-    expect(day).toHaveAttribute('data-day', 'empty');
+    expect(day).toHaveAttribute('data-day', 'seats');
+    expect(day).toHaveAttribute('title', 'есть места');
     expect(document.querySelectorAll('[data-day-price]')).toHaveLength(0);
   });
 
-  it('shows a day whose price was not checked dashed, and what the suppliers read to an administrator only', async () => {
+  // Part 79, cut down in part 81: the owner's photo of 2026-12-09 showed «не продаются 0» where the
+  // search found 91 hotels — by date a supplier does not answer a row of every day.
+  it('tells an administrator only what each supplier read by date — the rows and those not sold; no day grey or dashed', async () => {
     const month = bishkekDate(7).slice(0, 7);
+    // As the server of part 81 answers: the counts of part 79 at 0, no days not checked.
     const pricesOf = (url: URL) => ({
       status: 200,
       body: {
@@ -751,10 +766,9 @@ describe('the «Поиск туров» section', () => {
             supplier: 'kompas',
             name: 'Kompas',
             ok: true,
-            counts: { rows: 23, dropped: 23, topUps: 6, toppedUp: 1, unchecked: 17 },
+            counts: { rows: 1, dropped: 0, topUps: 0, toppedUp: 0, unchecked: 0 },
           },
         ],
-        unchecked: url.searchParams.get('month') === month ? [`${month}-20`] : [],
       },
     });
     for (const who of [MANAGER, STAFF]) {
@@ -765,7 +779,7 @@ describe('the «Поиск туров» section', () => {
           dates: [`${month}-20`, `${month}-21`],
           days: [
             { date: `${month}-20`, seats: 'seats' },
-            { date: `${month}-21`, seats: 'seats' },
+            { date: `${month}-21`, seats: 'few' },
           ],
           suppliers: [{ supplier: 'kompas', name: 'Kompas', ok: true }],
         },
@@ -774,23 +788,26 @@ describe('the «Поиск туров» section', () => {
       const { user, unmount } = renderApp('/search');
       await chooseVietnam(user);
 
+      // Once the prices are in, the legend is the seats alone.
       const legend = await screen.findByRole('group', { name: 'Цвета дней календаря' });
       await waitFor(() =>
-        expect(within(legend).getByText('вылеты есть, цена не проверена')).toBeInTheDocument(),
+        expect(
+          within(legend)
+            .getAllByText(/./)
+            .map((line) => line.textContent),
+        ).toEqual(['есть места', 'мало мест']),
       );
       await user.click(screen.getByRole('textbox', { name: 'Вылет по' }));
-      const unchecked = await screen.findByRole('button', {
-        name: /, вылеты есть, цена не проверена$/,
-      });
-      expect(unchecked).toHaveAttribute('data-day', 'unchecked');
-      expect(unchecked.textContent).toBe('20');
-      expect(
-        screen.getByRole('button', { name: /, вылеты есть, туров под условия нет$/ }).textContent,
-      ).toBe('21');
+      expect((await screen.findByRole('button', { name: /, есть места$/ })).textContent).toBe('20');
+      expect(screen.getByRole('button', { name: /, мало мест$/ }).textContent).toBe('21');
+      // Every coloured day is coloured by its seats (part 81): no kind of parts 77/79 is left.
+      for (const day of document.querySelectorAll('[data-day]')) {
+        expect(DEPARTURE_SEATS).toContain(day.getAttribute('data-day'));
+      }
       const counts = document.querySelector('[data-price-counts]');
       if (who.role === 'admin') {
-        expect(counts?.textContent).toContain(
-          'Kompas: строк 23, не продаются 23, доборов 6, найдено добором 1, не проверено 17',
+        expect(counts?.textContent).toBe(
+          `Цены дней у поставщиков: ${month.slice(5)}.${month.slice(0, 4)}, Kompas: строк по датам 1, не продаются 0`,
         );
       } else {
         expect(counts).toBeNull();
