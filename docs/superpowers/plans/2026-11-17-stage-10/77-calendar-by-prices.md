@@ -1,4 +1,4 @@
-# Этап 10, часть 76 — календарь дат вылета по ценам, как у Tourvisor
+# Этап 10, часть 77 — календарь дат вылета по ценам, как у Tourvisor
 
 > Порядок — `docs/superpowers/PROCESS.md`, «Облегчённый порядок». Часть показывает менеджеру цены туров (календарь «Поиска туров») и ходит к поставщикам новым запросом цен — к какому виду относится (простая или «меняет цены»), решает координатор; заявки, миграции, доступ, секреты не меняются, поиск и его выдача — тоже.
 
@@ -47,7 +47,7 @@
 1. После задачи — типы (`pnpm --filter @amin/contracts build`, `pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json`, `pnpm --filter @amin/admin typecheck`), eslint и prettier по изменённым файлам, тесты затронутых файлов. В конце (задача 4) — `pnpm test:unit`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm build`, интеграционные тесты затронутых файлов и `bash scripts/e2e-smoke.sh` на временном PostgreSQL 16. Полный `pnpm check` в этой среде падает на интеграционных тестах (PostgreSQL 16 вместо 18, часть 65) — не запускается.
 2. Не трогаются: поиск и его счётчики, маршрут `departure-dates` и ночной календарь бота, цены вариантов, заявки, миграции. Живых запросов к поставщикам нет — только поддельный SAMO тестов.
 
-Инструменты применения: `T=/tmp/claude-0/s/524875595464/scratchpad/tools`, `P=docs/superpowers/plans/2026-11-17-stage-10/76-calendar-by-prices.md`, рабочая папка — корень ветки; `STEP=<шаг> node $T/apply-plan.mjs $P <задача> .`.
+Инструменты применения: `T=/tmp/claude-0/s/524875595464/scratchpad/tools`, `P=docs/superpowers/plans/2026-11-17-stage-10/77-calendar-by-prices.md`, рабочая папка — корень ветки; `STEP=<шаг> node $T/apply-plan.mjs $P <задача> .`.
 
 ---
 
@@ -90,7 +90,7 @@ describe('PanelHotelListResponseSchema', () => {
 Стало:
 
 ```ts
-describe('the prices of the days of the calendar of the form (stage 10, part 76)', () => {
+describe('the prices of the days of the calendar of the form (stage 10, part 77)', () => {
   const MONTH = { departure: 'Алматы', country: 'Китай', month: '2026-12' };
 
   it('takes the month and the conditions of the form — those of a fresh form when not said', () => {
@@ -202,7 +202,7 @@ import type { CatalogMatch, SupplierPlan } from './search-catalog.js';
 import { addDays } from './search-plan.js';
 
 /*
- * The prices of the days of a month for the calendar of the «Поиск туров» form (stage 10, part 76 —
+ * The prices of the days of a month for the calendar of the «Поиск туров» form (stage 10, part 77 —
  * the owner, 2026-12-08: «Почему здесь все отмечается что есть. А по результатам нету… Как сделано
  * в tourvisor??», then «Хорошо делай все»): the request of prices of the search by date (`byDate`)
  * for the party and the nights of the form, a request a month a supplier, the cheapest tour of each
@@ -776,7 +776,7 @@ import {
 } from './support/search-catalog.js';
 
 /*
- * The prices of the days of a month for the calendar of the «Поиск туров» form (stage 10, part 76):
+ * The prices of the days of a month for the calendar of the «Поиск туров» form (stage 10, part 77):
  * `GET /api/search/departure-prices` over the small catalog of both suppliers
  * (support/search-catalog.ts — Kompas sells Turkey from Bishkek as `1` → `6`, Crystal Bay as `7` →
  * `60`) and a fake SAMO of each answering `SearchTour_PRICES` by date.
@@ -823,7 +823,7 @@ const byDate =
     );
   };
 
-describe('the prices of the days of the calendar (stage 10, part 76)', () => {
+describe('the prices of the days of the calendar (stage 10, part 77)', () => {
   let kompasFake: FakeSamoServer;
   let crystalFake: FakeSamoServer;
   let app: NestFastifyApplication;
@@ -1042,7 +1042,7 @@ export type PanelDepartureDatesResponse = z.infer<typeof PanelDepartureDatesResp
 export type PanelDepartureDatesResponse = z.infer<typeof PanelDepartureDatesResponseSchema>;
 
 /*
- * The prices of the days of a month for the calendar of the form (stage 10, part 76 — the owner,
+ * The prices of the days of a month for the calendar of the form (stage 10, part 77 — the owner,
  * 2026-12-08: «Почему здесь все отмечается что есть. А по результатам нету… Как сделано в
  * tourvisor??», then «Хорошо делай все»): the cheapest tour of each day for the conditions of the
  * form — the request of prices of the search, by date — as Tourvisor's calendar shows the lowest
@@ -1153,7 +1153,7 @@ function directionQuery(departure: string, country: string): SearchQuery {
 /**
  * A request of the city and the country alone, for SearchCatalog.match: it reads the names, the
  * resorts, meals and stars of a request — none here; the dates, nights and party it does not read.
- * The prices of the days (stage 10, part 76) match the suppliers so too.
+ * The prices of the days (stage 10, part 77) match the suppliers so too.
  */
 export function directionQuery(departure: string, country: string): SearchQuery {
 ```
@@ -1184,7 +1184,7 @@ import { compareOffers, keepsOffer, toOfferRecord } from './search-results.js';
 import type { OfferRecord } from './search-store.js';
 
 /*
- * The prices of the days of a month for the calendar of the «Поиск туров» form (stage 10, part 76 —
+ * The prices of the days of a month for the calendar of the «Поиск туров» form (stage 10, part 77 —
  * the owner, 2026-12-08, of China from Almaty: «Почему здесь все отмечается что есть. А по
  * результатам нету. Как лучше проверять и от чего отталкиваться? Как сделано в tourvisor??», then
  * «Хорошо делай все»). Tourvisor's calendar shows the lowest price of a tour under each number, a
@@ -1586,7 +1586,7 @@ import { DeparturePrices } from './departure-prices.js';
   /**
    * `?departure=…&country=…&month=YYYY-MM&adults=…&ages=5,12&nightsFrom=…&nightsTo=…`: the
    * cheapest tour of each day of the month for the conditions of the form, for the calendar (stage
-   * 10, part 76), of every supplier that sells the direction — a request a month a supplier, then
+   * 10, part 77), of every supplier that sells the direction — a request a month a supplier, then
    * kept `search.cacheMinutes`.
    */
   @Get('departure-prices')
@@ -1633,7 +1633,7 @@ import { DeparturePrices } from './departure-prices.js';
 ```ts
     // The days with departures of the calendar of the «Поиск туров» form (stage 10, part 74).
     DepartureDates,
-    // The prices of the days of the calendar (stage 10, part 76).
+    // The prices of the days of the calendar (stage 10, part 77).
     DeparturePrices,
 ```
 
@@ -1666,7 +1666,7 @@ pnpm exec vitest run --project 'api (unit)' apps/api/src/search/departure-prices
 pnpm exec vitest run --project 'api (integration)' apps/api/test/departure-prices.int-spec.ts   # на временном PostgreSQL 16
 pnpm exec eslint <изменённые файлы> && pnpm exec prettier --check <изменённые файлы>
 git add packages/contracts apps/api
-git commit -m "feat(search): stage 10, part 76 — the prices of the days of a month for the calendar, by the request of the search"
+git commit -m "feat(search): stage 10, part 77 — the prices of the days of a month for the calendar, by the request of the search"
 ```
 
 Выводы — в «Выводах применения».
@@ -1701,7 +1701,7 @@ import {
 } from './support/search-catalog.js';
 
 /*
- * The calendar of the dates and the search of the page agree (stage 10, part 76 — the owner,
+ * The calendar of the dates and the search of the page agree (stage 10, part 77 — the owner,
  * 2026-12-08: «Почему здесь все отмечается что есть. А по результатам нету»): for the conditions
  * of the form, a day has a price in the calendar (`GET /api/search/departure-prices`) when, and only
  * when, the search of the page (`POST /api/search`) of that day finds a tour — and the price is the
@@ -1824,7 +1824,7 @@ const market =
     );
   };
 
-describe('the calendar of the dates and the search of the page agree (stage 10, part 76)', () => {
+describe('the calendar of the dates and the search of the page agree (stage 10, part 77)', () => {
   let kompasFake: FakeSamoServer;
   let crystalFake: FakeSamoServer;
   let app: NestFastifyApplication;
@@ -1919,7 +1919,7 @@ pnpm exec vitest run --project 'api (integration)' apps/api/test/calendar-agrees
 pnpm exec eslint apps/api/test/calendar-agrees-with-search.int-spec.ts && pnpm exec prettier --check apps/api/test/calendar-agrees-with-search.int-spec.ts
 pnpm --filter @amin/api exec tsc --noEmit -p tsconfig.json
 git add apps/api/test/calendar-agrees-with-search.int-spec.ts
-git commit -m "test(search): stage 10, part 76 — the calendar of the dates agrees with the search of the page"
+git commit -m "test(search): stage 10, part 77 — the calendar of the dates agrees with the search of the page"
 ```
 
 Выводы — в «Выводах применения».
@@ -1953,7 +1953,7 @@ import {
 } from './departure-days.js';
 
 /*
- * The days of the calendar of the dates by the prices of the tours (stage 10, part 76 — the owner,
+ * The days of the calendar of the dates by the prices of the tours (stage 10, part 77 — the owner,
  * 2026-12-08: «Почему здесь все отмечается что есть. А по результатам нету… Как сделано в
  * tourvisor??», then «Хорошо делай все»), with the seats of their flights (part 75).
  */
@@ -2152,7 +2152,7 @@ import { departureNoteOf } from './departure-dates.js';
 
 /*
  * The line under the dates of the form (stage 10, part 74; part 75 — the legend of the days; part
- * 76 — the kinds of the days by the prices of the tours, the prices loading or not got).
+ * 77 — the kinds of the days by the prices of the tours, the prices loading or not got).
  */
 
 const answer = (
@@ -2266,7 +2266,7 @@ describe('toSearchQuery', () => {
 Стало:
 
 ```ts
-describe('the conditions of the prices of the calendar (stage 10, part 76)', () => {
+describe('the conditions of the prices of the calendar (stage 10, part 77)', () => {
   const FORM = { adults: '2', childrenAges: [], nightsFrom: '7', nightsTo: '10' };
 
   it('are the adults, the ages chosen and the nights of the form', () => {
@@ -2326,7 +2326,7 @@ import { priceText } from '../search/search-text.js';
 
 ```ts
   api.on('GET', '/search/hotel-list', { status: 200, body: { hotels: [], truncated: false } });
-  // The prices of the days of the calendar (stage 10, part 76): no tour, unless a test says.
+  // The prices of the days of the calendar (stage 10, part 77): no tour, unless a test says.
   api.on('GET', '/search/departure-prices', (_init, url) => ({
     status: 200,
     body: { month: url.searchParams.get('month'), days: [], suppliers: [] },
@@ -2445,7 +2445,7 @@ import { priceText } from '../search/search-text.js';
 ```ts
   // The days of the calendar of the dates (stage 10, part 74 — the owner, 2026-12-08: «если на эти
   // даты нету вылетов то обычным цветом а если есть то зеленым»; part 75 — by the seats of the
-  // flight for the party), now by the prices of the tours for the conditions of the form (part 76 —
+  // flight for the party), now by the prices of the tours for the conditions of the form (part 77 —
   // the owner: «Почему здесь все отмечается что есть. А по результатам нету… Как сделано в
   // tourvisor??», «Хорошо делай все»): a day with a tour lit, its price under the number.
   it('asks the days with departures and the prices of this month for the conditions of the form, and lights the days with a tour, the price under the number', async () => {
@@ -2822,7 +2822,7 @@ import type {
 import { formatDecimal } from '../format.js';
 
 /*
- * The days of the calendar of the dates (stage 10, part 76 — the owner, 2026-12-08, of China from
+ * The days of the calendar of the dates (stage 10, part 77 — the owner, 2026-12-08, of China from
  * Almaty: «Почему здесь все отмечается что есть. А по результатам нету… Как сделано в
  * tourvisor??», then «Хорошо делай все»): a day is lit by the cheapest tour found for the
  * conditions of the form, as Tourvisor's calendar shows the lowest price under each number; the
@@ -3034,7 +3034,7 @@ import { priceText } from './search-text.js';
  * поиске туров открываю календарь для выбора дат нужно там уже зеленым показывать даты вылета есть
  * или нет»): a field of a date that is typed (`18.12.2026`) or picked in Mantine's calendar — the
  * browser's own calendar cannot be coloured. Part 75: the seats of the flight of a day for the
- * party. Part 76 (the owner, 2026-12-08: «Почему здесь все отмечается что есть. А по результатам
+ * party. Part 77 (the owner, 2026-12-08: «Почему здесь все отмечается что есть. А по результатам
  * нету… Как сделано в tourvisor??», then «Хорошо делай все»): a day is lit by the cheapest tour
  * found for the conditions of the form — green, yellow with few seats — its price under the number;
  * a day with departures and no tour grey, with no seats red, its prices not known yet in a dashed
@@ -3242,7 +3242,7 @@ export function departureNoteOf(
 /**
  * The line under the dates (stage 10, part 74): the days with departures load, are none, or were
  * not got — grey, never an error of the form; who did not answer, when another did. With days —
- * the legend of their kinds (parts 75 and 76): a square of the look and the words of each, then
+ * the legend of their kinds (parts 75 and 77): a square of the look and the words of each, then
  * whether the prices still load or were not got.
  */
 export function DepartureDatesNote({
@@ -3382,7 +3382,7 @@ export function DepartureDatesNote({
   /**
    * A day of the calendar of the dates of the form (stage 10, part 74 — the owner: «если есть то
    * зеленым»; part 75: «там где нет мест но есть вылеты красить красным. а где мало мест желтым»;
-   * part 76 — by the prices of the tours, as Tourvisor): a tour found — green, with few seats —
+   * part 77 — by the prices of the tours, as Tourvisor): a tour found — green, with few seats —
    * yellow; departures without a tour for the conditions — grey; no seats and no tour — red; the
    * prices of the month not known yet — a dashed frame. Filled, not the figures alone (the figures
    * of a weekend are red too); deeper when chosen.
@@ -3473,7 +3473,7 @@ export function DepartureDatesNote({
 
 ```ts
       // The calendar of the dates: the days by the prices of the tours and the seats of their
-      // flights (stage 10, parts 74–76).
+      // flights (stage 10, parts 74, 75 and 77).
       datePlaceholder: 'дд.мм.гггг',
       departureDay: '{{day}}, {{seats}}',
       departureKind: {
@@ -3535,7 +3535,7 @@ export function DepartureDatesNote({
 }
 
 /**
- * The cheapest tour of each day of a month for the conditions of the form (stage 10, part 76): the
+ * The cheapest tour of each day of a month for the conditions of the form (stage 10, part 77): the
  * ages as `5,12`, none — not sent.
  */
 export function getDeparturePrices(
@@ -3635,7 +3635,7 @@ const DEPARTURE_PARTY_WAIT_MS = 400;
 const DEPARTURE_PARTY_WAIT_MS = 400;
 /**
  * The prices of the days are kept five minutes within the page, as the server keeps them (stage
- * 10, part 76: `search.cacheMinutes`).
+ * 10, part 77: `search.cacheMinutes`).
  */
 const DEPARTURE_PRICES_STALE_MS = 5 * 60_000;
 ```
@@ -3688,7 +3688,7 @@ function askOfKey(key: string): DepartureAsk {
 
 /**
  * The prices of the days of `months` of the city and the country chosen, for the conditions of the
- * form (stage 10, part 76): a request a month; new conditions are asked once they have stood
+ * form (stage 10, part 77): a request a month; new conditions are asked once they have stood
  * DEPARTURE_PARTY_WAIT_MS; until their prices come the days are not got yet (those of the conditions
  * before would show the price of other nights or party).
  */
@@ -3755,7 +3755,7 @@ export function useDeparturePrices(
 Стало:
 
 ```ts
-/** What the prices of the days of the calendar are asked for (stage 10, part 76). */
+/** What the prices of the days of the calendar are asked for (stage 10, part 77). */
 export interface DepartureAsk {
   adults: number;
   ages: number[];
@@ -3764,7 +3764,7 @@ export interface DepartureAsk {
 }
 
 /**
- * The conditions the calendar of the dates asks the prices of the days for (stage 10, part 76): the
+ * The conditions the calendar of the dates asks the prices of the days for (stage 10, part 77): the
  * adults as for the seats (departurePartyOf), the ages chosen — a child without one counts once it
  * is chosen, the calendar is not asked again at each step — and the nights of the form, or 7 to 10
  * while the fields hold none the search takes.
@@ -3854,7 +3854,7 @@ import {
 Стало:
 
 ```tsx
-  // The prices of the days (stage 10, part 76): this month — and the next near its end — at once,
+  // The prices of the days (stage 10, part 77): this month — and the next near its end — at once,
   // another when the calendar is opened on it; another city or country starts again.
   const direction = `${values.departure ?? ''}|${values.country ?? ''}`;
   const [opened, setOpened] = useState<{ direction: string; months: string[] }>({
@@ -3979,7 +3979,7 @@ const CLIENT_TEXT = [
 
 ```ts
 /**
- * The prices of the days of a month (stage 10, part 76) over the days of departureDates: a tour on
+ * The prices of the days of a month (stage 10, part 77) over the days of departureDates: a tour on
  * the days with seats and with few, on every other day whose seats are not told, and on a day of
  * each week without a day of departure — in som; none on a day without seats; the other days with
  * departures without a tour (grey).
@@ -4043,10 +4043,10 @@ const CLIENT_TEXT = [
 Стало:
 
 ```ts
-    // With the legend of the kinds of the days under the dates (stage 10, parts 75 and 76).
+    // With the legend of the kinds of the days under the dates (stage 10, parts 75 and 77).
     { name: 'search-form', path: '/search', steps: [...filled, { wait: 800 }] },
     // The calendar of the dates: the days by the prices of the tours, the price under the number,
-    // and the seats of their flights (stage 10, parts 74–76).
+    // and the seats of their flights (stage 10, parts 74, 75 and 77).
 ```
 
 - [ ] **Step 4: Тесты проходят, коммит**
@@ -4056,7 +4056,7 @@ pnpm --filter @amin/admin typecheck
 pnpm exec vitest run --project admin apps/admin/src/search apps/admin/src/pages/search-page.spec.tsx
 pnpm exec eslint <изменённые файлы> && pnpm exec prettier --check <изменённые файлы>
 git add apps/admin
-git commit -m "feat(admin): stage 10, part 76 — the days of the calendar by the prices of the tours, the price under the number, the months asked as opened"
+git commit -m "feat(admin): stage 10, part 77 — the days of the calendar by the prices of the tours, the price under the number, the months asked as opened"
 ```
 
 Выводы — в «Выводах применения».
@@ -4065,7 +4065,7 @@ git commit -m "feat(admin): stage 10, part 76 — the days of the calendar by th
 
 **Files:**
 - Modify: `docs/superpowers/plans/2026-11-17-stage-10/README.md` («Части», «Итоги частей», «Переносы»)
-- Create: `docs/superpowers/plans/2026-11-17-stage-10/76-shots/*.png`
+- Create: `docs/superpowers/plans/2026-11-17-stage-10/77-shots/*.png`
 
 - [ ] **Step 1: Документы**
 
@@ -4081,7 +4081,7 @@ git commit -m "feat(admin): stage 10, part 76 — the days of the calendar by th
 
 ```
 выбор варианта на выборках не меняется. Миграций нет | `claude/determined-mendel-z48lat` |
-| 76 | `76-calendar-by-prices.md` | Владелец 2026-12-08 после части 75: Китай из Алматы, декабрь — в календаре все дни с 8-го зелёные/жёлтые, а поиск 8–10.12 на 2 взрослых пуст: «Почему здесь все отмечается что есть. А по результатам нету… Как сделано в tourvisor??»; на предложение координатора — «Хорошо делай все». Календарь «Поиска туров» по ценам, как у Tourvisor (под числом — минимальная цена тура): новый маршрут `GET /api/search/departure-prices?departure&country&month&adults&ages&nightsFrom&nightsTo` — тот же запрос цен, что у поиска (`searchOffers`, флаги `FREIGHT`/`FILTER`, поставщики `SearchCatalog.match`, `keepsOffer`, сомы `toOfferRecord`), по датам (`byDate`, `PARTITION_PRICE=128`), один запрос на месяц на поставщика (101 — ещё два половинами), прошедшие дни не спрашиваются; кэш `search.cacheMinutes`, свой предел 2 запроса на поставщика. Админка: день с туром — зелёный (жёлтый при «мало мест»), под числом цена «от» (`1 250 $`, `98 тыс. с`); вылеты без тура — серый; «мест нет» без тура — красный; цены месяца не известны — пунктир; месяцы — текущий (и следующий в последние 10 дней) сразу, остальные при открытии; ночи и возрасты детей формы, 400 мс тишины. Тест согласованности календаря и поиска. `departure-dates` не меняется. Миграций нет | `claude/determined-mendel-z48lat` |
+| 77 | `77-calendar-by-prices.md` | Владелец 2026-12-08 после части 75: Китай из Алматы, декабрь — в календаре все дни с 8-го зелёные/жёлтые, а поиск 8–10.12 на 2 взрослых пуст: «Почему здесь все отмечается что есть. А по результатам нету… Как сделано в tourvisor??»; на предложение координатора — «Хорошо делай все». Календарь «Поиска туров» по ценам, как у Tourvisor (под числом — минимальная цена тура): новый маршрут `GET /api/search/departure-prices?departure&country&month&adults&ages&nightsFrom&nightsTo` — тот же запрос цен, что у поиска (`searchOffers`, флаги `FREIGHT`/`FILTER`, поставщики `SearchCatalog.match`, `keepsOffer`, сомы `toOfferRecord`), по датам (`byDate`, `PARTITION_PRICE=128`), один запрос на месяц на поставщика (101 — ещё два половинами), прошедшие дни не спрашиваются; кэш `search.cacheMinutes`, свой предел 2 запроса на поставщика. Админка: день с туром — зелёный (жёлтый при «мало мест»), под числом цена «от» (`1 250 $`, `98 тыс. с`); вылеты без тура — серый; «мест нет» без тура — красный; цены месяца не известны — пунктир; месяцы — текущий (и следующий в последние 10 дней) сразу, остальные при открытии; ночи и возрасты детей формы, 400 мс тишины. Тест согласованности календаря и поиска. `departure-dates` не меняется. Миграций нет | `claude/determined-mendel-z48lat` |
 ```
 
 #### Правка `docs/superpowers/plans/2026-11-17-stage-10/README.md`
@@ -4099,14 +4099,14 @@ git commit -m "feat(admin): stage 10, part 76 — the days of the calendar by th
 ```
 - Проверено: см. «Выводы применения» плана; снимки — `75-shots/`.
 
-### Часть 76 — календарь дат вылета по ценам, как у Tourvisor
+### Часть 77 — календарь дат вылета по ценам, как у Tourvisor
 
-- Ветка `claude/determined-mendel-z48lat`, равна `main` `42c8226` перед началом; план `76-calendar-by-prices.md` применён один раз, коммит на задачу. Миграций нет.
+- Ветка `claude/determined-mendel-z48lat`, равна `main` `42c8226` перед началом; план `77-calendar-by-prices.md` применён один раз, коммит на задачу. Миграций нет.
 - Владелец 2026-12-08 (снимки: Китай из Алматы, все дни с 8.12 зелёные, поиск 8–10.12 пуст): «Почему здесь все отмечается что есть. А по результатам нету. Как лучше проверять и от чего отталкиваться? Как сделано в tourvisor??»; «Хорошо делай все». Tourvisor (форма tourvisor.ru, Москва → Турция): под каждым числом — минимальная цена тура, дни без цены серые, `getdates.php` по месяцу, без ночей и состава.
 - Сервер: `DeparturePrices.of(город, страна, месяц, { adults, childrenAges, nights })` (`search/departure-prices.ts`) — `searchOffers(…, byDate)` каждого поставщика направления, куски по 31 день (`monthChunks` → один запрос на месяц), 101 — половинами (`halvesOf`), самый дешёвый тур дня по сомам (`cheapestOfDays`, `mergeDayOffers`, `keepsOffer`, `compareOffers`); кэш «поставщик:город:страна:состав:ночи:кусок» на `search.cacheMinutes`, предел `DEPARTURE_PRICES_CONCURRENCY` = 2, 30 с на запрос; журнал `the prices of the days of departure asked`. Маршрут `GET /api/search/departure-prices`; контракт `PanelDeparturePricesQuerySchema`/`…ResponseSchema`.
 - Админка: `departure-days.ts` — виды дней (`priced`, `few`, `empty`, `none`, `pending`), короткая цена `shortPrice`, месяцы `firstMonths`/`monthsToAsk`; `DepartureDateInput` — ячейка 46 px, цена 8 px с ценой под числом, `title`/`aria-label` «есть места, туры от 1 250 USD, Kompas», месяц календаря сообщается форме (`onMonth`); `useDeparturePrices` — запрос на месяц, условия через 400 мс, пока грузятся цены новых условий — дни с пунктиром; легенда — по видам, «· цены загружаются…», «· цены не получены», «· не ответил: …».
 - Расхождения календаря и поиска (фильтры формы, галочки поставщиков, непродаваемая самая дешёвая строка дня, доплаты) — в плане и в «Переносах».
-- Проверено: см. «Выводы применения» плана; снимки — `76-shots/`.
+- Проверено: см. «Выводы применения» плана; снимки — `77-shots/`.
 
 ## Переносы
 ```
@@ -4123,13 +4123,13 @@ git commit -m "feat(admin): stage 10, part 76 — the days of the calendar by th
 
 ```
 | Часть 75 | Старая вкладка браузера (админка до части 75) получает ответ с `dates` и красит зелёным все дни с вылетами, как в части 74, пока её не перезагрузят | Не мешает |
-| Часть 76 | После выкладки, живые Kompas и Crystal Bay, «Поиск туров», Алматы → Китай, декабрь 2026, 2 взрослых, 7–10 ночей: календарь и поиск согласны — дни 8–10.12 не подсвечены, если поиск на них пуст, и наоборот; подсвеченный день даёт результат поиска с ценой не ниже цены под числом. По журналу (`the prices of the days of departure asked`): сколько запросов уходит поставщику на месяц (ожидается 1, при ошибке 101 — 3), время ответа на месяц (мс) у каждого поставщика; не отказывает ли Kompas/Crystal Bay в 31 дне с ночами 7–10 (101) и доходят ли цены до последних дней месяца (часть 31: окно отелей отдавало только первые дни); если `ms` в `the prices of the days of departure asked` больше 7000 — запрос повторялся рядом (`hedged`, общий `SamoTransport`, `search.supplierHedgeSeconds`); тогда передавать в `searchOffers` запрет повтора (новое поле `SupplierCallOptions`; у `SearchTour_CHECKIN` повтор снят через `minTimeoutMs`) | Координатор после выкладки |
-| Часть 76 | Фильтры формы не входят в запрос календаря: курорты, отели, питание и «BB и лучше», звёзды, бюджет — календарь может подсветить день, где поиск с этими фильтрами пуст. Курорты, питание, звёзды — параметры каталога (`TOWNS`, `MEALS`, `STARS`), бюджет — проверка самой дешёвой цены дня | Следующая часть календаря, если владелец попросит |
-| Часть 76 | Галочки поставщиков («Ещё параметры») календарь не учитывает (решение владельца части 75 «1. оставить»): цена дня может быть от снятого поставщика — он назван в подсказке дня | Не мешает / на решение владельца |
-| Часть 76 | `byDate` отдаёт одну строку на дату: если самая дешёвая строка дня не продаётся (места в отеле «нет», рейс без мест при `FREIGHT=1`), день без цены, хотя поиск может найти тур дороже — серый день при непустом поиске | Проверить на живых данных; если встречается — второй запрос с группировкой 160 на такие дни |
-| Часть 76 | Цена под числом — без обязательных доплат (поиск показывает их по варианту); переключателей «Только чартер» и «Прямой рейс», как у Tourvisor, нет | Если попросит владелец |
-| Часть 76 | Курс сомов в кэше цен календаря — на момент запроса (до `search.cacheMinutes`) | Не мешает |
-| Часть 76 | Кэш цен календаря — 5 минут (`search.cacheMinutes`), у дат вылета — 60; отдельная настройка срока (15–30 минут) уменьшила бы запросы поставщикам при повторных открытиях страницы | На решение владельца |
+| Часть 77 | После выкладки, живые Kompas и Crystal Bay, «Поиск туров», Алматы → Китай, декабрь 2026, 2 взрослых, 7–10 ночей: календарь и поиск согласны — дни 8–10.12 не подсвечены, если поиск на них пуст, и наоборот; подсвеченный день даёт результат поиска с ценой не ниже цены под числом. По журналу (`the prices of the days of departure asked`): сколько запросов уходит поставщику на месяц (ожидается 1, при ошибке 101 — 3), время ответа на месяц (мс) у каждого поставщика; не отказывает ли Kompas/Crystal Bay в 31 дне с ночами 7–10 (101) и доходят ли цены до последних дней месяца (часть 31: окно отелей отдавало только первые дни); если `ms` в `the prices of the days of departure asked` больше 7000 — запрос повторялся рядом (`hedged`, общий `SamoTransport`, `search.supplierHedgeSeconds`); тогда передавать в `searchOffers` запрет повтора (новое поле `SupplierCallOptions`; у `SearchTour_CHECKIN` повтор снят через `minTimeoutMs`) | Координатор после выкладки |
+| Часть 77 | Фильтры формы не входят в запрос календаря: курорты, отели, питание и «BB и лучше», звёзды, бюджет — календарь может подсветить день, где поиск с этими фильтрами пуст. Курорты, питание, звёзды — параметры каталога (`TOWNS`, `MEALS`, `STARS`), бюджет — проверка самой дешёвой цены дня | Следующая часть календаря, если владелец попросит |
+| Часть 77 | Галочки поставщиков («Ещё параметры») календарь не учитывает (решение владельца части 75 «1. оставить»): цена дня может быть от снятого поставщика — он назван в подсказке дня | Не мешает / на решение владельца |
+| Часть 77 | `byDate` отдаёт одну строку на дату: если самая дешёвая строка дня не продаётся (места в отеле «нет», рейс без мест при `FREIGHT=1`), день без цены, хотя поиск может найти тур дороже — серый день при непустом поиске | Проверить на живых данных; если встречается — второй запрос с группировкой 160 на такие дни |
+| Часть 77 | Цена под числом — без обязательных доплат (поиск показывает их по варианту); переключателей «Только чартер» и «Прямой рейс», как у Tourvisor, нет | Если попросит владелец |
+| Часть 77 | Курс сомов в кэше цен календаря — на момент запроса (до `search.cacheMinutes`) | Не мешает |
+| Часть 77 | Кэш цен календаря — 5 минут (`search.cacheMinutes`), у дат вылета — 60; отдельная настройка срока (15–30 минут) уменьшила бы запросы поставщикам при повторных открытиях страницы | На решение владельца |
 ```
 
 - [ ] **Step 2: Проверки**
@@ -4142,8 +4142,8 @@ pnpm format:check
 pnpm build
 pnpm exec vitest run --project 'api (integration)' apps/api/test/departure-prices.int-spec.ts apps/api/test/calendar-agrees-with-search.int-spec.ts apps/api/test/departure-dates.int-spec.ts apps/api/test/search-api.int-spec.ts   # на временном PostgreSQL 16
 bash scripts/e2e-smoke.sh   # на той же базе
-SHOTS_DIR=docs/superpowers/plans/2026-11-17-stage-10 node apps/admin/e2e/shots.ts 76-shots search-calendar --mock --widths=1440,390
-SHOTS_DIR=docs/superpowers/plans/2026-11-17-stage-10 node apps/admin/e2e/shots.ts 76-shots search-form --mock --widths=1440,390
+SHOTS_DIR=docs/superpowers/plans/2026-11-17-stage-10 node apps/admin/e2e/shots.ts 77-shots search-calendar --mock --widths=1440,390
+SHOTS_DIR=docs/superpowers/plans/2026-11-17-stage-10 node apps/admin/e2e/shots.ts 77-shots search-form --mock --widths=1440,390
 ```
 
 Выводы — в «Выводах применения».
@@ -4152,7 +4152,7 @@ SHOTS_DIR=docs/superpowers/plans/2026-11-17-stage-10 node apps/admin/e2e/shots.t
 
 ```bash
 git add docs
-git commit -m "docs: stage 10, part 76 — the calendar of the dates by the prices of the tours"
+git commit -m "docs: stage 10, part 77 — the calendar of the dates by the prices of the tours"
 ```
 
 ## Переносы
@@ -4171,13 +4171,13 @@ git commit -m "docs: stage 10, part 76 — the calendar of the dates by the pric
 - Задача 1 применена один раз: `STEP=1` — `search-panel.spec.ts`: `Tests  11 failed | 14 passed (25)` (`Cannot read properties of undefined (reading 'parse')` — схем `PanelDeparturePrices…` нет); `departure-prices.spec.ts`: `Error: Cannot find module './departure-prices.js'`, `Test Files  1 failed (1)`. `STEP=3` → `search-panel.spec.ts` 25 из 25; `departure-prices.spec.ts`, `departure-dates.spec.ts`, `empty-look.spec.ts` — `Test Files  3 passed (3)`, `Tests  33 passed (33)`; `departure-prices.int-spec.ts` на временном PostgreSQL 16 — `Tests  8 passed (8)`; типы `contracts` и `api` — без ошибок. Исправлено при применении (в коде и в блоках плана): eslint `no-unsafe-assignment` на `{ signal: expect.any(AbortSignal) }` — `as AbortSignal`; prettier перенёс подпись `#offers` и строки двух тестов. «План = дерево»: 8 файлов, 0 расхождений. Коммит `974ed36`.
 - Задача 2 применена один раз: тест согласованности прошёл сразу — `Tests  1 passed (1)` (20 поисков и календарь, 6,4 с). Чтобы убедиться, что тест ловит расхождение, во временной правке календарь спрашивал ночи 1–30 вместо формы: тест упал (`the days of the calendar: expected [ '…-02', '…-04', …(4) ] to deeply equal [ '…-02', '…-09', …(3) ]` — подсвечен день 4-го с туром на 12 ночей); правка откачена. Коммит `b0af388`.
 - Задача 3 применена один раз: `STEP=1` — `Test Files  4 failed (4)`, `Tests  5 failed | 19 passed (24)` (модуля `departure-days.js` нет; `departureNoteOf` отвечает `seats`, а не `kinds`; `departureAskOf is not a function`). `STEP=3` → исправлено при применении: `tsc` — `departure-dates.spec.ts(64,7): error TS2531: Object is possibly 'null'` (`?.kind`); тест страницы искал цену `getByText` — Testing Library сводит неразрывный пробел `1 250 $` к обычному, теперь `querySelector('[data-day-price]').textContent`; prettier — переносы в пяти файлах. Затем `apps/admin/src/search` и `search-page.spec.tsx`: `Test Files  8 passed (8)`, `Tests  112 passed (112)`; `typecheck` — без ошибок. По снимкам (задача 4) ячейка 46 px, цена 8 px обрезала «103 тыс. с» — стала 46 px, цена 8 px с межбуквенным −0,2 px (правка вошла в коммит задачи 3, `--amend`; решение 9 плана обновлено). «План = дерево» по всей ветке (рабочая копия от `42c8226`, задачи 1–4): 24 файла, 0 расхождений. Коммит `468a440`.
-- Задача 4: документы (`STEP=1`, README — строка 76 в «Частях», «Часть 76» в «Итогах», шесть строк «Переносов»), затем проверки на всей ветке:
+- Задача 4: документы (`STEP=1`, README — строка 77 в «Частях», «Часть 77» в «Итогах», шесть строк «Переносов»), затем проверки на всей ветке:
   - `pnpm test:unit` — `Test Files  444 passed (444)`, `Tests  4592 passed | 1 skipped (4593)`;
   - `pnpm typecheck` — без ошибок; `pnpm lint` — без замечаний; `pnpm format:check` — «All matched files use Prettier code style!»;
   - `pnpm build` — успешно (admin: «check-no-eval: 71 chunks load without new Function()», `search-page` 101,21 kB; api: Done);
   - интеграционные на PostgreSQL 16 во временной папке (`/tmp/pg76`, порт 55432, `uuidv7()` в `template1`, как в частях 65, 73–75; без `NODE_OPTIONS`/`NODE_EXTRA_CA_CERTS`/`SSL_CERT_FILE`/`NODE_PATH`): `departure-prices.int-spec.ts`, `calendar-agrees-with-search.int-spec.ts`, `departure-dates.int-spec.ts`, `search-api.int-spec.ts` — `Test Files  4 passed (4)`, `Tests  38 passed (38)`;
   - `bash scripts/e2e-smoke.sh` (та же база): `migrate: "applied":113`, `e2e exit: 0 4 passed`, `web exit: 0`, `error lines: 0`; база остановлена и удалена;
-  - снимки (админка `vite --port 5273`, API — мок `search-mock.ts`, Алматы → Вьетнам): `search-calendar` и `search-form`, 1440 и 390 — везде `x=0 y=1`. `76-shots/search-calendar-1440.png`, `-390.png`: открыт «Вылет по», декабрь; дни с туром — светло-зелёные с ценой под числом (`964 $`, `1 149 $`, в сомах `99 тыс. с`, `103 тыс. с`), «мало мест» — жёлтые с ценой, «мест нет» — светло-красные без цены, вылеты без тура — серые (17, 31), дни следующего месяца, чьи цены ещё не спрошены, — в пунктирной рамке; на 390 календарь (7 × 46 px) помещается в экран. `76-shots/search-form-1440.png` — легенда под датами: «есть туры, под числом — цена от», «мало мест», «вылеты есть, туров под условия нет», «мест нет»; на 390 легенда ниже первого экрана (`search-form-390.png`).
+  - снимки (админка `vite --port 5273`, API — мок `search-mock.ts`, Алматы → Вьетнам): `search-calendar` и `search-form`, 1440 и 390 — везде `x=0 y=1`. `77-shots/search-calendar-1440.png`, `-390.png`: открыт «Вылет по», декабрь; дни с туром — светло-зелёные с ценой под числом (`964 $`, `1 149 $`, в сомах `99 тыс. с`, `103 тыс. с`), «мало мест» — жёлтые с ценой, «мест нет» — светло-красные без цены, вылеты без тура — серые (17, 31), дни следующего месяца, чьи цены ещё не спрошены, — в пунктирной рамке; на 390 календарь (7 × 46 px) помещается в экран. `77-shots/search-form-1440.png` — легенда под датами: «есть туры, под числом — цена от», «мало мест», «вылеты есть, туров под условия нет», «мест нет»; на 390 легенда ниже первого экрана (`search-form-390.png`).
 - **Запросов к поставщику**: один на месяц на поставщика (месяц ≤ 31 день = `BY_DATE_MAX_DAYS`), при ошибке 101 — ещё два (половины). При выборе города и страны — текущий месяц (и следующий, когда до конца текущего меньше 10 дней — в 31-дневном месяце с 22-го): 1–2 запроса на поставщика, у Kompas и Crystal Bay вместе 2–4; каждый новый открытый месяц — ещё по одному; смена ночей или возрастов — заново по одному на каждый открытый месяц (через 400 мс тишины), повтор тех же условий в течение `search.cacheMinutes` — без запроса.
 - Полный `pnpm check` не запускался: интеграционные тесты в этой среде целиком падают на PostgreSQL 16 (часть 65); полный прогон — CI. Живых запросов к поставщикам нет; `playwright install` не запускался.
 - `apply-step.mjs` в среде нет — применение `apply-plan.mjs` (тот же смысл, что в частях 65, 73–75; вне репозитория).
@@ -4191,5 +4191,7 @@ git commit -m "docs: stage 10, part 76 — the calendar of the dates by the pric
 - **Месяцы** (`OPENED_MONTHS_MAX = 2`, `slice(-OPENED_MONTHS_MAX)`): тест — календарь пролистан на 4 месяца, затем смена ночей; новых запросов не больше `firstMonths + OPENED_MONTHS_MAX` (первые месяцы всегда есть через `monthsToAsk`, показанный месяц — последний добавленный; вернувшись к выпавшему месяцу, менеджер добавляет его снова). Падает: `expected 5 to be less than or equal to 3`; проходит.
 - **Ошибка 102** (`error.samoCode !== 102`): `departure-prices.spec.ts` — падает: `expected "vi.fn()" to be called 1 times, but got 3 times`; проходит (один вызов, `ok: false`).
 - **Документы**: «ячейка 46 px, цена 8 px»; «пока грузятся цены новых условий — дни с пунктиром».
-- **Повтор рядом (hedge)**: в `SupplierCallOptions` нет поля, отключающего повтор (у `SearchTour_CHECKIN` он снят внутренним `minTimeoutMs` адаптера); новое поле в транспорте не добавлялось — запись в «Переносах» (строка части 76) и вопрос владельцу о сроке кэша.
+- **Повтор рядом (hedge)**: в `SupplierCallOptions` нет поля, отключающего повтор (у `SearchTour_CHECKIN` он снят внутренним `minTimeoutMs` адаптера); новое поле в транспорте не добавлялось — запись в «Переносах» (строка части 77) и вопрос владельцу о сроке кэша.
 
+
+> Часть писалась под номером 76 и перенумерована координатором в 77 перед слиянием: номер 76 заняла параллельная сессия (`76-booking-links-for-list.md`).

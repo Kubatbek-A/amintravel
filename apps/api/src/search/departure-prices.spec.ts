@@ -25,7 +25,7 @@ import type { CatalogMatch, SupplierPlan } from './search-catalog.js';
 import { addDays } from './search-plan.js';
 
 /*
- * The prices of the days of a month for the calendar of the «Поиск туров» form (stage 10, part 76 —
+ * The prices of the days of a month for the calendar of the «Поиск туров» form (stage 10, part 77 —
  * the owner, 2026-12-08: «Почему здесь все отмечается что есть. А по результатам нету… Как сделано
  * в tourvisor??», then «Хорошо делай все»): the request of prices of the search by date (`byDate`)
  * for the party and the nights of the form, a request a month a supplier, the cheapest tour of each

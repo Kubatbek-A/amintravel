@@ -328,7 +328,7 @@ export const PanelDepartureDatesResponseSchema = z.object({
 export type PanelDepartureDatesResponse = z.infer<typeof PanelDepartureDatesResponseSchema>;
 
 /*
- * The prices of the days of a month for the calendar of the form (stage 10, part 76 — the owner,
+ * The prices of the days of a month for the calendar of the form (stage 10, part 77 — the owner,
  * 2026-12-08: «Почему здесь все отмечается что есть. А по результатам нету… Как сделано в
  * tourvisor??», then «Хорошо делай все»): the cheapest tour of each day for the conditions of the
  * form — the request of prices of the search, by date — as Tourvisor's calendar shows the lowest

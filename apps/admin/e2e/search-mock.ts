@@ -844,7 +844,7 @@ function departureDates() {
 }
 
 /**
- * The prices of the days of a month (stage 10, part 76) over the days of departureDates: a tour on
+ * The prices of the days of a month (stage 10, part 77) over the days of departureDates: a tour on
  * the days with seats and with few, on every other day whose seats are not told, and on a day of
  * each week without a day of departure — in som; none on a day without seats; the other days with
  * departures without a tour (grey).

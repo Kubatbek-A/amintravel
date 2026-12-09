@@ -46,7 +46,7 @@ export const SEARCH_LOOK = {
   /**
    * A day of the calendar of the dates of the form (stage 10, part 74 — the owner: «если есть то
    * зеленым»; part 75: «там где нет мест но есть вылеты красить красным. а где мало мест желтым»;
-   * part 76 — by the prices of the tours, as Tourvisor): a tour found — green, with few seats —
+   * part 77 — by the prices of the tours, as Tourvisor): a tour found — green, with few seats —
    * yellow; departures without a tour for the conditions — grey; no seats and no tour — red; the
    * prices of the month not known yet — a dashed frame. Filled, not the figures alone (the figures
    * of a weekend are red too); deeper when chosen.

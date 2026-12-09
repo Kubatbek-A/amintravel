@@ -7,7 +7,7 @@ import type {
 import { formatDecimal } from '../format.js';
 
 /*
- * The days of the calendar of the dates (stage 10, part 76 — the owner, 2026-12-08, of China from
+ * The days of the calendar of the dates (stage 10, part 77 — the owner, 2026-12-08, of China from
  * Almaty: «Почему здесь все отмечается что есть. А по результатам нету… Как сделано в
  * tourvisor??», then «Хорошо делай все»): a day is lit by the cheapest tour found for the
  * conditions of the form, as Tourvisor's calendar shows the lowest price under each number; the

@@ -17,7 +17,7 @@ import { priceText } from './search-text.js';
  * поиске туров открываю календарь для выбора дат нужно там уже зеленым показывать даты вылета есть
  * или нет»): a field of a date that is typed (`18.12.2026`) or picked in Mantine's calendar — the
  * browser's own calendar cannot be coloured. Part 75: the seats of the flight of a day for the
- * party. Part 76 (the owner, 2026-12-08: «Почему здесь все отмечается что есть. А по результатам
+ * party. Part 77 (the owner, 2026-12-08: «Почему здесь все отмечается что есть. А по результатам
  * нету… Как сделано в tourvisor??», then «Хорошо делай все»): a day is lit by the cheapest tour
  * found for the conditions of the form — green, yellow with few seats — its price under the number;
  * a day with departures and no tour grey, with no seats red, its prices not known yet in a dashed
@@ -225,7 +225,7 @@ export function departureNoteOf(
 /**
  * The line under the dates (stage 10, part 74): the days with departures load, are none, or were
  * not got — grey, never an error of the form; who did not answer, when another did. With days —
- * the legend of their kinds (parts 75 and 76): a square of the look and the words of each, then
+ * the legend of their kinds (parts 75 and 77): a square of the look and the words of each, then
  * whether the prices still load or were not got.
  */
 export function DepartureDatesNote({

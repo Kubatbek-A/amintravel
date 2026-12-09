@@ -47,7 +47,7 @@ import { SEARCH_DEADLINE, SearchService } from './search.service.js';
     OfferStudy,
     // The days with departures of the calendar of the «Поиск туров» form (stage 10, part 74).
     DepartureDates,
-    // The prices of the days of the calendar (stage 10, part 76).
+    // The prices of the days of the calendar (stage 10, part 77).
     DeparturePrices,
     // The setting `search.deadlineSeconds` at each search (stage 10, part 40).
     { provide: SEARCH_DEADLINE, useValue: null },

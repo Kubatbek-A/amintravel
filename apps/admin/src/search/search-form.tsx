@@ -153,7 +153,7 @@ export function SearchForm({
     values.country,
     departurePartyOf(values),
   );
-  // The prices of the days (stage 10, part 76): this month — and the next near its end — at once,
+  // The prices of the days (stage 10, part 77): this month — and the next near its end — at once,
   // another when the calendar is opened on it; another city or country starts again.
   const direction = `${values.departure ?? ''}|${values.country ?? ''}`;
   const [opened, setOpened] = useState<{ direction: string; months: string[] }>({

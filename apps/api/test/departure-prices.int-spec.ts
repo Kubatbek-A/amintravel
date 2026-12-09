@@ -17,7 +17,7 @@ import {
 } from './support/search-catalog.js';
 
 /*
- * The prices of the days of a month for the calendar of the «Поиск туров» form (stage 10, part 76):
+ * The prices of the days of a month for the calendar of the «Поиск туров» form (stage 10, part 77):
  * `GET /api/search/departure-prices` over the small catalog of both suppliers
  * (support/search-catalog.ts — Kompas sells Turkey from Bishkek as `1` → `6`, Crystal Bay as `7` →
  * `60`) and a fake SAMO of each answering `SearchTour_PRICES` by date.
@@ -64,7 +64,7 @@ const byDate =
     );
   };
 
-describe('the prices of the days of the calendar (stage 10, part 76)', () => {
+describe('the prices of the days of the calendar (stage 10, part 77)', () => {
   let kompasFake: FakeSamoServer;
   let crystalFake: FakeSamoServer;
   let app: NestFastifyApplication;

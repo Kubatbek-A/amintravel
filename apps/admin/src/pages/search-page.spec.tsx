@@ -210,7 +210,7 @@ function signedIn(who: typeof MANAGER | typeof STAFF = STAFF): FetchMock {
   api.on('GET', '/auth/me', { status: 200, body: who });
   api.on('GET', '/search/options', (_init, url) => ({ status: 200, body: optionsFor(url) }));
   api.on('GET', '/search/hotel-list', { status: 200, body: { hotels: [], truncated: false } });
-  // The prices of the days of the calendar (stage 10, part 76): no tour, unless a test says.
+  // The prices of the days of the calendar (stage 10, part 77): no tour, unless a test says.
   api.on('GET', '/search/departure-prices', (_init, url) => ({
     status: 200,
     body: { month: url.searchParams.get('month'), days: [], suppliers: [] },
@@ -289,7 +289,7 @@ describe('the «Поиск туров» section', () => {
 
   // The days of the calendar of the dates (stage 10, part 74 — the owner, 2026-12-08: «если на эти
   // даты нету вылетов то обычным цветом а если есть то зеленым»; part 75 — by the seats of the
-  // flight for the party), now by the prices of the tours for the conditions of the form (part 76 —
+  // flight for the party), now by the prices of the tours for the conditions of the form (part 77 —
   // the owner: «Почему здесь все отмечается что есть. А по результатам нету… Как сделано в
   // tourvisor??», «Хорошо делай все»): a day with a tour lit, its price under the number.
   it('asks the days with departures and the prices of this month for the conditions of the form, and lights the days with a tour, the price under the number', async () => {

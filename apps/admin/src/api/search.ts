@@ -145,7 +145,7 @@ export function getDepartureDates(
 }
 
 /**
- * The cheapest tour of each day of a month for the conditions of the form (stage 10, part 76): the
+ * The cheapest tour of each day of a month for the conditions of the form (stage 10, part 77): the
  * ages as `5,12`, none — not sent.
  */
 export function getDeparturePrices(

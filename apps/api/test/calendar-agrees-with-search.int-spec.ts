@@ -16,7 +16,7 @@ import {
 } from './support/search-catalog.js';
 
 /*
- * The calendar of the dates and the search of the page agree (stage 10, part 76 — the owner,
+ * The calendar of the dates and the search of the page agree (stage 10, part 77 — the owner,
  * 2026-12-08: «Почему здесь все отмечается что есть. А по результатам нету»): for the conditions
  * of the form, a day has a price in the calendar (`GET /api/search/departure-prices`) when, and only
  * when, the search of the page (`POST /api/search`) of that day finds a tour — and the price is the
@@ -139,7 +139,7 @@ const market =
     );
   };
 
-describe('the calendar of the dates and the search of the page agree (stage 10, part 76)', () => {
+describe('the calendar of the dates and the search of the page agree (stage 10, part 77)', () => {
   let kompasFake: FakeSamoServer;
   let crystalFake: FakeSamoServer;
   let app: NestFastifyApplication;

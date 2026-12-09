@@ -4,7 +4,7 @@ import { departureNoteOf } from './departure-dates.js';
 
 /*
  * The line under the dates of the form (stage 10, part 74; part 75 — the legend of the days; part
- * 76 — the kinds of the days by the prices of the tours, the prices loading or not got).
+ * 77 — the kinds of the days by the prices of the tours, the prices loading or not got).
  */
 
 const answer = (

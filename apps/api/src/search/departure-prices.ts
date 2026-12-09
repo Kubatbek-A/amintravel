@@ -21,7 +21,7 @@ import { compareOffers, keepsOffer, toOfferRecord } from './search-results.js';
 import type { OfferRecord } from './search-store.js';
 
 /*
- * The prices of the days of a month for the calendar of the «Поиск туров» form (stage 10, part 76 —
+ * The prices of the days of a month for the calendar of the «Поиск туров» form (stage 10, part 77 —
  * the owner, 2026-12-08, of China from Almaty: «Почему здесь все отмечается что есть. А по
  * результатам нету. Как лучше проверять и от чего отталкиваться? Как сделано в tourvisor??», then
  * «Хорошо делай все»). Tourvisor's calendar shows the lowest price of a tour under each number, a

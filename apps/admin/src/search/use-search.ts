@@ -40,7 +40,7 @@ const DEPARTURE_DATES_STALE_MS = 30 * 60_000;
 const DEPARTURE_PARTY_WAIT_MS = 400;
 /**
  * The prices of the days are kept five minutes within the page, as the server keeps them (stage
- * 10, part 76: `search.cacheMinutes`).
+ * 10, part 77: `search.cacheMinutes`).
  */
 const DEPARTURE_PRICES_STALE_MS = 5 * 60_000;
 
@@ -186,7 +186,7 @@ function askOfKey(key: string): DepartureAsk {
 
 /**
  * The prices of the days of `months` of the city and the country chosen, for the conditions of the
- * form (stage 10, part 76): a request a month; new conditions are asked once they have stood
+ * form (stage 10, part 77): a request a month; new conditions are asked once they have stood
  * DEPARTURE_PARTY_WAIT_MS; until their prices come the days are not got yet (those of the conditions
  * before would show the price of other nights or party).
  */

@@ -928,7 +928,7 @@ export const ru = {
       checkInFrom: 'Вылет с',
       checkInTo: 'Вылет по',
       // The calendar of the dates: the days by the prices of the tours and the seats of their
-      // flights (stage 10, parts 74–76).
+      // flights (stage 10, parts 74, 75 and 77).
       datePlaceholder: 'дд.мм.гггг',
       departureDay: '{{day}}, {{seats}}',
       departureKind: {

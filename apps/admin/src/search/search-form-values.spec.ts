@@ -71,7 +71,7 @@ describe('the party of the calendar of the dates (stage 10, part 75)', () => {
   });
 });
 
-describe('the conditions of the prices of the calendar (stage 10, part 76)', () => {
+describe('the conditions of the prices of the calendar (stage 10, part 77)', () => {
   const FORM = { adults: '2', childrenAges: [], nightsFrom: '7', nightsTo: '10' };
 
   it('are the adults, the ages chosen and the nights of the form', () => {

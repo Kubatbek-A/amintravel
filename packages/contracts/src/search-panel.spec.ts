@@ -117,7 +117,7 @@ describe('the days with departures of the calendar of the form (stage 10, parts 
   });
 });
 
-describe('the prices of the days of the calendar of the form (stage 10, part 76)', () => {
+describe('the prices of the days of the calendar of the form (stage 10, part 77)', () => {
   const MONTH = { departure: 'Алматы', country: 'Китай', month: '2026-12' };
 
   it('takes the month and the conditions of the form — those of a fresh form when not said', () => {

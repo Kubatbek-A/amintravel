@@ -14,7 +14,7 @@ import {
 } from './departure-days.js';
 
 /*
- * The days of the calendar of the dates by the prices of the tours (stage 10, part 76 — the owner,
+ * The days of the calendar of the dates by the prices of the tours (stage 10, part 77 — the owner,
  * 2026-12-08: «Почему здесь все отмечается что есть. А по результатам нету… Как сделано в
  * tourvisor??», then «Хорошо делай все»), with the seats of their flights (part 75).
  */

@@ -118,7 +118,7 @@ export function departurePartyOf(values: Pick<SearchFormValues, 'adults' | 'chil
   };
 }
 
-/** What the prices of the days of the calendar are asked for (stage 10, part 76). */
+/** What the prices of the days of the calendar are asked for (stage 10, part 77). */
 export interface DepartureAsk {
   adults: number;
   ages: number[];
@@ -127,7 +127,7 @@ export interface DepartureAsk {
 }
 
 /**
- * The conditions the calendar of the dates asks the prices of the days for (stage 10, part 76): the
+ * The conditions the calendar of the dates asks the prices of the days for (stage 10, part 77): the
  * adults as for the seats (departurePartyOf), the ages chosen — a child without one counts once it
  * is chosen, the calendar is not asked again at each step — and the nights of the form, or 7 to 10
  * while the fields hold none the search takes.
