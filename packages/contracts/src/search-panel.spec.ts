@@ -194,6 +194,37 @@ describe('the prices of the days of the calendar of the form (stage 10, part 77)
       }).success,
     ).toBe(false);
   });
+
+  // Part 78: what each supplier read, and the days whose price was not checked.
+  it('reads what each supplier read and the days not checked; an answer without them too', () => {
+    const answer = {
+      month: '2026-12',
+      days: [],
+      suppliers: [
+        {
+          supplier: 'kompas',
+          name: 'Kompas',
+          ok: true,
+          counts: { rows: 23, dropped: 23, topUps: 6, toppedUp: 1, unchecked: 17 },
+        },
+        { supplier: 'crystalbay', name: 'Crystal Bay', ok: false },
+      ],
+      unchecked: ['2026-12-09', '2026-12-10'],
+    };
+    expect(PanelDeparturePricesResponseSchema.parse(answer)).toEqual(answer);
+    expect(
+      PanelDeparturePricesResponseSchema.parse({ month: '2026-12', days: [], suppliers: [] }),
+    ).toEqual({ month: '2026-12', days: [], suppliers: [] });
+    expect(
+      PanelDeparturePricesResponseSchema.safeParse({
+        ...answer,
+        suppliers: [{ ...answer.suppliers[0], counts: { rows: -1 } }],
+      }).success,
+    ).toBe(false);
+    expect(
+      PanelDeparturePricesResponseSchema.safeParse({ ...answer, unchecked: ['9 декабря'] }).success,
+    ).toBe(false);
+  });
 });
 
 describe('PanelHotelListResponseSchema', () => {

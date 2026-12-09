@@ -2,6 +2,7 @@ import {
   daysBetween,
   type KgsRates,
   type PanelDeparturePrice,
+  type PanelDeparturePriceCounts,
   type PanelDeparturePricesResponse,
   SEARCH_MAX_DAYS_AHEAD,
 } from '@amin/contracts';
@@ -12,7 +13,7 @@ import { SettingsService } from '../settings/settings.service.js';
 import { ConcurrencyLimit } from '../suppliers/concurrency-limit.js';
 import { SupplierError } from '../suppliers/supplier-error.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
-import type { SupplierOffer } from '../suppliers/travel-supplier.js';
+import { isSellable, type SupplierOffer } from '../suppliers/travel-supplier.js';
 import { directionQuery } from './departure-dates.js';
 import { windowChunks } from './empty-look.js';
 import { SearchCatalog, type SupplierPlan } from './search-catalog.js';
@@ -36,6 +37,16 @@ import type { OfferRecord } from './search-store.js';
  * at a time per supplier, so the searches of the managers and of the bot keep the other slots. The
  * price is the supplier's, without the required extras the page adds to an offer (they are asked
  * per offer): «от».
+ *
+ * Stage 10, part 78 (the owner, 2026-12-09, of China from Almaty: every day of December grey, the
+ * search of 9–31.12 found Kompas's «4 города Китая» of 23.12, 2 483,72 USD): by date a day has one
+ * row, the cheapest of every hotel; FILTER=1 leaves out a stop-sale, not a hotel without rooms, so
+ * that row may not be sold while a dearer hotel of the day is. Such days are asked again as the
+ * search of the page asks them — the cheapest row of each hotel (`PARTITION_PRICE=32`), the first
+ * page: DEPARTURE_PRICES_TOP_UPS requests a month a supplier at most, each a range of such days
+ * (topUpRanges), a day each when they are that few. A day of a longer range left without a price is
+ * not known to have none (`unchecked`): the cheapest row of a hotel over several days is of one of
+ * them. What each supplier read is told in the answer (`counts`) and to the log.
  */
 
 /** The ranges of the suppliers kept at most; the oldest goes first. */
@@ -50,6 +61,12 @@ export const DEPARTURE_PRICES_CONCURRENCY = 2;
 /** How long one request of the prices of a range has, from when it is sent. */
 export const DEPARTURE_PRICES_MS = 30_000;
 
+/**
+ * The requests of the hotels of the days whose cheapest row by date cannot be sold, at most, a
+ * month a supplier (part 78): with the request by date, seven a month a supplier at most.
+ */
+export const DEPARTURE_PRICES_TOP_UPS = 6;
+
 /** What the prices of the days are asked for: the party and the nights of the form. */
 export interface DepartureAsk {
   adults: number;
@@ -61,6 +78,24 @@ export interface DepartureAsk {
 export interface DayOffer {
   date: string;
   record: OfferRecord;
+}
+
+/**
+ * How a range is asked: `date` — the cheapest row of each date (`byDate`, 128); `hotel` — of each
+ * hotel (32), as the search of the page asks a window (part 78).
+ */
+export type DepartureGrouping = 'date' | 'hotel';
+
+/** What the answer of a range read (part 78). */
+export interface DaysRead {
+  /** The cheapest offer of each day the search would keep, in order. */
+  days: DayOffer[];
+  /** The rows of the range. */
+  rows: number;
+  /** Those that cannot be sold (isSellable). */
+  dropped: number;
+  /** The days with a row and no price: none of their rows can be sold; in order. */
+  unsold: string[];
 }
 
 /** The last day of a month `YYYY-MM`. */
@@ -101,7 +136,7 @@ export function halvesOf(range: DateWindow): DateWindow[] | undefined {
  * The cheapest offer of each day of `window` among `offers` of a supplier that the search would
  * keep (keepsOffer: sold — no stop-sale, the hotel and both flights not out of places; neither
  * stars nor a budget: the calendar has none), cheapest by compareOffers (in som), in order. A
- * supplier answers a row a day by date: when that row is not sold, the day has no price.
+ * supplier answers a row a day by date: when that row is not sold, the day has no price of it.
  */
 export function cheapestOfDays(
   offers: readonly SupplierOffer[],
@@ -118,9 +153,108 @@ export function cheapestOfDays(
     const kept = best.get(record.checkIn);
     if (kept === undefined || compareOffers(record, kept) < 0) best.set(record.checkIn, record);
   }
+  return byDate(best);
+}
+
+/** The days of a map in order, each with its offer. */
+function byDate(best: ReadonlyMap<string, OfferRecord>): DayOffer[] {
   return [...best]
     .sort(([one], [other]) => (one < other ? -1 : 1))
     .map(([date, record]) => ({ date, record }));
+}
+
+/**
+ * What the answer of `window` of a supplier reads (part 78): the cheapest of each day
+ * (cheapestOfDays), the rows of the window, those not sold, and the days of a row without a price.
+ */
+export function readDays(
+  offers: readonly SupplierOffer[],
+  supplierId: string,
+  ask: DepartureAsk,
+  rates: KgsRates,
+  window: DateWindow,
+): DaysRead {
+  const within = offers.filter(
+    (offer) => offer.checkIn >= window.from && offer.checkIn <= window.to,
+  );
+  const days = cheapestOfDays(within, supplierId, ask, rates, window);
+  const priced = new Set(days.map((day) => day.date));
+  return {
+    days,
+    rows: within.length,
+    dropped: within.filter((offer) => !isSellable(offer)).length,
+    unsold: [...new Set(within.map((offer) => offer.checkIn))]
+      .filter((date) => !priced.has(date))
+      .sort(),
+  };
+}
+
+/** The cheapest offer of each day among lists of one supplier (compareOffers), in order. */
+export function cheapestDays(lists: readonly (readonly DayOffer[])[]): DayOffer[] {
+  const best = new Map<string, OfferRecord>();
+  for (const list of lists) {
+    for (const { date, record } of list) {
+      const kept = best.get(date);
+      if (kept === undefined || compareOffers(record, kept) < 0) best.set(date, record);
+    }
+  }
+  return byDate(best);
+}
+
+/** The reads of the ranges of a supplier as one: the cheapest of each day, the rows summed. */
+export function joinReads(reads: readonly DaysRead[]): DaysRead {
+  const days = cheapestDays(reads.map((read) => read.days));
+  const priced = new Set(days.map((day) => day.date));
+  return {
+    days,
+    rows: reads.reduce((sum, read) => sum + read.rows, 0),
+    dropped: reads.reduce((sum, read) => sum + read.dropped, 0),
+    unsold: [...new Set(reads.flatMap((read) => read.unsold))]
+      .filter((date) => !priced.has(date))
+      .sort(),
+  };
+}
+
+/**
+ * The ranges the hotels of the days `dates` are asked in (part 78), `most` at most, in order: a day
+ * each when they are that few; else the days in `most` groups of them in order, as even as can be
+ * (the first ones a day longer), each from its first day to its last.
+ */
+export function topUpRanges(dates: readonly string[], most: number): DateWindow[] {
+  const sorted = [...new Set(dates)].sort();
+  const count = Math.min(Math.max(0, most), sorted.length);
+  const ranges: DateWindow[] = [];
+  let at = 0;
+  for (let index = 0; index < count; index += 1) {
+    const size = Math.floor(sorted.length / count) + (index < sorted.length % count ? 1 : 0);
+    ranges.push({ from: sorted[at]!, to: sorted[at + size - 1]! });
+    at += size;
+  }
+  return ranges;
+}
+
+/**
+ * The days of a supplier once the hotels of its days not sold were asked (part 78): the month's
+ * and those of `reads` (of `ranges`, undefined — failed), the cheapest of each day; the days not
+ * sold left without a price are unchecked when their range failed or held more than the day (a
+ * hotel answers its cheapest row of the range: another day of it may be sold), checked when the
+ * day was asked alone. `toppedUp` — the days the ranges priced that the month did not.
+ */
+export function toppedUp(
+  month: DaysRead,
+  ranges: readonly DateWindow[],
+  reads: readonly (DaysRead | undefined)[],
+): { days: DayOffer[]; unchecked: string[]; toppedUp: number } {
+  const days = cheapestDays([month.days, ...reads.map((read) => read?.days ?? [])]);
+  const before = new Set(month.days.map((day) => day.date));
+  const priced = new Set(days.map((day) => day.date));
+  const unchecked = month.unsold.filter((date) => {
+    if (priced.has(date)) return false;
+    const at = ranges.findIndex((range) => date >= range.from && date <= range.to);
+    if (at < 0) return true;
+    return reads[at] === undefined || ranges[at]!.from !== ranges[at]!.to;
+  });
+  return { days, unchecked, toppedUp: days.filter((day) => !before.has(day.date)).length };
 }
 
 /** The days of several suppliers together: the cheapest of each day (compareOffers), in order. */
@@ -148,14 +282,24 @@ export function mergeDayOffers(
     }));
 }
 
+/** What one supplier gave a month. */
+interface SupplierDays {
+  plan: SupplierPlan;
+  /** Every range of the month by date answered. */
+  ok: boolean;
+  days: DayOffer[];
+  unchecked: string[];
+  counts: PanelDeparturePriceCounts;
+}
+
 @Injectable()
 export class DeparturePrices {
   /**
-   * The cheapest offer of each day of a range of a supplier for the conditions
-   * (`<supplier id>:<city id>:<country id>:<adults>:<ages>:<nights from>:<nights to>:<from>:<to>`),
-   * when asked.
+   * What a range of a supplier read for the conditions, by its grouping
+   * (`<grouping>:<supplier id>:<city id>:<country id>:<adults>:<ages>:<nights from>:<nights
+   * to>:<from>:<to>`), when asked.
    */
-  readonly #cache = new Map<string, { at: number; days: Promise<DayOffer[]> }>();
+  readonly #cache = new Map<string, { at: number; read: Promise<DaysRead> }>();
 
   /** The calendar's own limit of the prices of each supplier (by its id). */
   readonly #limits = new Map<string, ConcurrencyLimit>();
@@ -169,9 +313,9 @@ export class DeparturePrices {
 
   /**
    * The cheapest tour of each day of `month` (from today) from `departure` to `country` (the names
-   * of the form) for `ask`, of every supplier switched on that sells the direction, and whether
-   * each answered; a failure of one never fails the answer. Nobody sells it, or the month has
-   * passed — no day, no supplier, nothing asked.
+   * of the form) for `ask`, of every supplier switched on that sells the direction, whether each
+   * answered and what it read, and the days whose price was not checked; a failure of one never
+   * fails the answer. Nobody sells it, or the month has passed — no day, no supplier, nothing asked.
    */
   async of(
     departure: string,
@@ -196,39 +340,75 @@ export class DeparturePrices {
     const answers = await Promise.all(
       match.plans
         .filter((plan) => plan.skipReason === undefined)
-        .map(async (plan) => ({
-          plan,
-          found: await Promise.all(
-            chunks.map((chunk) => this.#read(plan, ask, chunk, minutes, rates)),
-          ),
-        })),
+        .map((plan) => this.#supplierDays(plan, ask, month, chunks, minutes, rates)),
     );
+    const days = mergeDayOffers(
+      answers.map(({ plan, days: found }) => ({ supplier: plan.supplier.code, days: found })),
+    );
+    const priced = new Set(days.map((day) => day.date));
     return {
       month,
-      days: mergeDayOffers(
-        answers.map(({ plan, found }) => ({
-          supplier: plan.supplier.code,
-          days: found.flatMap((days) => days ?? []),
-        })),
-      ),
-      suppliers: answers.map(({ plan, found }) => ({
+      days,
+      suppliers: answers.map(({ plan, ok, counts }) => ({
         supplier: plan.supplier.code,
         name: plan.supplier.name,
-        ok: found.every((days) => days !== undefined),
+        ok,
+        counts,
       })),
+      unchecked: [...new Set(answers.flatMap((answer) => answer.unchecked))]
+        .filter((date) => !priced.has(date))
+        .sort(),
     };
   }
 
-  /** The days of a range of one supplier (#cached); undefined — it failed. */
+  /**
+   * The days of a month of one supplier: its ranges by date, then the hotels of the days not sold
+   * (topUpRanges, DEPARTURE_PRICES_TOP_UPS at most), and what it read — told to the log, from the
+   * cache too.
+   */
+  async #supplierDays(
+    plan: SupplierPlan,
+    ask: DepartureAsk,
+    month: string,
+    chunks: readonly DateWindow[],
+    minutes: number,
+    rates: KgsRates,
+  ): Promise<SupplierDays> {
+    const found = await Promise.all(
+      chunks.map((chunk) => this.#read(plan, ask, chunk, 'date', minutes, rates)),
+    );
+    const read = joinReads(found.filter((one): one is DaysRead => one !== undefined));
+    const ranges = topUpRanges(read.unsold, DEPARTURE_PRICES_TOP_UPS);
+    const reads = await Promise.all(
+      ranges.map((range) => this.#read(plan, ask, range, 'hotel', minutes, rates)),
+    );
+    const after = toppedUp(read, ranges, reads);
+    const ok = found.every((one) => one !== undefined);
+    const counts: PanelDeparturePriceCounts = {
+      rows: read.rows,
+      dropped: read.dropped,
+      topUps: ranges.length,
+      toppedUp: after.toppedUp,
+      unchecked: after.unchecked.length,
+    };
+    this.logger.info(
+      { supplier: plan.supplier.code, month, ok, ...counts },
+      'the prices of the days of departure read',
+    );
+    return { plan, ok, days: after.days, unchecked: after.unchecked, counts };
+  }
+
+  /** What a range of one supplier read (#cached); undefined — it failed. */
   async #read(
     plan: SupplierPlan,
     ask: DepartureAsk,
     range: DateWindow,
+    grouping: DepartureGrouping,
     minutes: number,
     rates: KgsRates,
-  ): Promise<DayOffer[] | undefined> {
+  ): Promise<DaysRead | undefined> {
     try {
-      return await this.#cached(plan, ask, range, minutes, rates);
+      return await this.#cached(plan, ask, range, grouping, minutes, rates);
     } catch (error) {
       // The supplier's own failure is in its error log already (SamoTransport); ours is told here.
       if (!(error instanceof SupplierError)) {
@@ -242,21 +422,23 @@ export class DeparturePrices {
   }
 
   /**
-   * The days of a range of a supplier for the conditions, kept `minutes` from when they were asked
-   * (0 — asked each time): a second request meanwhile waits for the same answer; a failed one is
-   * not kept.
+   * What a range of a supplier read for the conditions, kept `minutes` from when it was asked (0 —
+   * asked each time): a second request meanwhile waits for the same answer; a failed one is not
+   * kept.
    */
   #cached(
     plan: SupplierPlan,
     ask: DepartureAsk,
     range: DateWindow,
+    grouping: DepartureGrouping,
     minutes: number,
     rates: KgsRates,
-  ): Promise<DayOffer[]> {
-    const read = async (): Promise<DayOffer[]> =>
-      cheapestOfDays(await this.#offers(plan, ask, range), plan.supplier.id, ask, rates, range);
-    if (minutes <= 0) return read();
+  ): Promise<DaysRead> {
+    const asked = async (): Promise<DaysRead> =>
+      readDays(await this.#offers(plan, ask, range, grouping), plan.supplier.id, ask, rates, range);
+    if (minutes <= 0) return asked();
     const key = [
+      grouping,
       plan.supplier.id,
       plan.departureId,
       plan.countryId,
@@ -269,18 +451,18 @@ export class DeparturePrices {
     ].join(':');
     const now = Date.now();
     const kept = this.#cache.get(key);
-    if (kept !== undefined && now - kept.at < minutes * 60_000) return kept.days;
-    const days = read();
+    if (kept !== undefined && now - kept.at < minutes * 60_000) return kept.read;
+    const read = asked();
     this.#cache.delete(key);
-    this.#cache.set(key, { at: now, days });
+    this.#cache.set(key, { at: now, read });
     for (const [oldest] of this.#cache) {
       if (this.#cache.size <= DEPARTURE_PRICES_CACHE_ENTRIES) break;
       this.#cache.delete(oldest);
     }
-    days.catch(() => {
-      if (this.#cache.get(key)?.days === days) this.#cache.delete(key);
+    read.catch(() => {
+      if (this.#cache.get(key)?.read === read) this.#cache.delete(key);
     });
-    return days;
+    return read;
   }
 
   /** The offers of a range: a request; a range the supplier refuses as too wide — its halves. */
@@ -288,9 +470,10 @@ export class DeparturePrices {
     plan: SupplierPlan,
     ask: DepartureAsk,
     range: DateWindow,
+    grouping: DepartureGrouping,
   ): Promise<SupplierOffer[]> {
     try {
-      return await this.#request(plan, ask, range);
+      return await this.#request(plan, ask, range, grouping);
     } catch (error) {
       const halves =
         // 101/105: the dates are too many — halves help; 102: the nights are, and halves do not.
@@ -298,20 +481,24 @@ export class DeparturePrices {
           ? halvesOf(range)
           : undefined;
       if (halves === undefined) throw error;
-      const found = await Promise.all(halves.map((half) => this.#request(plan, ask, half)));
+      const found = await Promise.all(
+        halves.map((half) => this.#request(plan, ask, half, grouping)),
+      );
       return found.flat();
     }
   }
 
   /**
-   * One request of the prices of a range by date within the calendar's limit of the supplier, for
-   * DEPARTURE_PRICES_MS at most; «nothing found» — no offer. Told to the log, for the requests a
-   * supplier gets and how long they take.
+   * One request of the prices of a range within the calendar's limit of the supplier, for
+   * DEPARTURE_PRICES_MS at most — by date, or the cheapest row of each hotel as the search of the
+   * page asks (part 78); «nothing found» — no offer. Told to the log, for the requests a supplier
+   * gets, how long they take and how many of their rows cannot be sold.
    */
   async #request(
     plan: SupplierPlan,
     ask: DepartureAsk,
     range: DateWindow,
+    grouping: DepartureGrouping,
   ): Promise<SupplierOffer[]> {
     let limit = this.#limits.get(plan.supplier.id);
     if (limit === undefined) {
@@ -332,7 +519,7 @@ export class DeparturePrices {
             nights: ask.nights,
             adults: ask.adults,
             childrenAges: ask.childrenAges,
-            byDate: true,
+            ...(grouping === 'date' ? { byDate: true } : {}),
           },
           1,
           { signal: AbortSignal.timeout(DEPARTURE_PRICES_MS) },
@@ -340,9 +527,11 @@ export class DeparturePrices {
         this.logger.info(
           {
             supplier: plan.supplier.code,
+            grouping,
             from: range.from,
             to: range.to,
             rows: listing.items.length,
+            dropped: listing.items.filter((offer) => !isSellable(offer)).length,
             ms: Math.round(performance.now() - started),
           },
           'the prices of the days of departure asked',

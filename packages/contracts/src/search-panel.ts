@@ -409,14 +409,40 @@ export const PanelDeparturePriceSchema = z.object({
 export type PanelDeparturePrice = z.infer<typeof PanelDeparturePriceSchema>;
 
 /**
+ * What the prices of a month of one supplier read (stage 10, part 78 — the owner, 2026-12-09, of
+ * China from Almaty: every day of December grey, the search of 9–31.12 found a tour of 23.12): the
+ * rows of its answer by date (`rows`), those that cannot be sold (`dropped`: a day whose cheapest
+ * row is such has no price of it), the ranges of such days asked by the hotels (`topUps`), the days
+ * they priced (`toppedUp`), and the days left without a price not checked (`unchecked`). Shown to an
+ * administrator under the legend of the calendar: why a day is grey is seen without the server.
+ */
+export const PanelDeparturePriceCountsSchema = z.object({
+  rows: z.int().min(0),
+  dropped: z.int().min(0),
+  topUps: z.int().min(0),
+  toppedUp: z.int().min(0),
+  unchecked: z.int().min(0),
+});
+export type PanelDeparturePriceCounts = z.infer<typeof PanelDeparturePriceCountsSchema>;
+
+/** A supplier of the prices of a month: whether it answered, and what it read (part 78). */
+export const PanelDeparturePricesSupplierSchema = PanelDepartureSupplierSchema.extend({
+  counts: PanelDeparturePriceCountsSchema.optional(),
+});
+export type PanelDeparturePricesSupplier = z.infer<typeof PanelDeparturePricesSupplierSchema>;
+
+/**
  * Response of `GET /api/search/departure-prices`: the days of the month with a tour at any
  * supplier, in order, the cheapest of each; the suppliers asked; none — nobody sells the direction
- * or the month has passed.
+ * or the month has passed. `unchecked` (part 78): the days without a price whose price a supplier
+ * did not check — their cheapest row by date could not be sold and the hotels of the day were not
+ * asked one by one; the calendar does not grey them.
  */
 export const PanelDeparturePricesResponseSchema = z.object({
   month: CalendarMonthSchema,
   days: z.array(PanelDeparturePriceSchema).max(PANEL_DEPARTURE_PRICES_DAYS_MAX),
-  suppliers: z.array(PanelDepartureSupplierSchema).max(SEARCH_PANEL_SUPPLIERS_MAX),
+  suppliers: z.array(PanelDeparturePricesSupplierSchema).max(SEARCH_PANEL_SUPPLIERS_MAX),
+  unchecked: z.array(z.iso.date()).max(PANEL_DEPARTURE_PRICES_DAYS_MAX).optional(),
 });
 export type PanelDeparturePricesResponse = z.infer<typeof PanelDeparturePricesResponseSchema>;
 

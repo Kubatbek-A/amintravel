@@ -1,4 +1,4 @@
-import { SETTINGS, type SearchQuery } from '@amin/contracts';
+import { type PanelDeparturePriceCounts, SETTINGS, type SearchQuery } from '@amin/contracts';
 import type { PinoLogger } from 'nestjs-pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SettingsService } from '../settings/settings.service.js';
@@ -13,6 +13,7 @@ import type {
 import {
   cheapestOfDays,
   DEPARTURE_PRICES_CONCURRENCY,
+  DEPARTURE_PRICES_TOP_UPS,
   type DepartureAsk,
   DeparturePrices,
   halvesOf,
@@ -20,6 +21,9 @@ import {
   mergeDayOffers,
   monthChunks,
   monthWindow,
+  readDays,
+  toppedUp,
+  topUpRanges,
 } from './departure-prices.js';
 import type { CatalogMatch, SupplierPlan } from './search-catalog.js';
 import { addDays } from './search-plan.js';
@@ -149,6 +153,22 @@ const narrow = (samoCode = 101) =>
     samoCode,
     detail: samoCode === 102 ? 'Уменьшите количество ночей' : 'Уменьшите интервал дат',
   });
+
+/** What a supplier read of a month (part 78): its rows, and nothing else unless said. */
+const counts = (
+  rows: number,
+  more: Partial<PanelDeparturePriceCounts> = {},
+): PanelDeparturePriceCounts => ({
+  rows,
+  dropped: 0,
+  topUps: 0,
+  toppedUp: 0,
+  unchecked: 0,
+  ...more,
+});
+
+/** Not sold: no rooms in the hotel (SAMO `hotelAvailability` `N`; FILTER=1 keeps such a row). */
+const NO_ROOMS: Partial<SupplierOffer> = { hotelAvailability: 'no' };
 
 /** A promise and the functions that settle it. */
 function deferred<T>() {
@@ -310,6 +330,92 @@ describe('the cheapest tour of each day', () => {
   });
 });
 
+// Stage 10, part 78 — the owner, 2026-12-09, of China from Almaty: every day of December grey, the
+// search of 9–31.12 found a tour of 23.12 (Kompas, «4 города Китая», 2 483,72 USD). By date a day
+// has one row, the cheapest of every hotel; when it cannot be sold, the hotels of the day are asked
+// as the search of the page asks them.
+describe('the days whose cheapest row cannot be sold (stage 10, part 78)', () => {
+  const DECEMBER = { from: '2026-12-09', to: '2026-12-31' };
+  const read = (offers: SupplierOffer[], range: { from: string; to: string }) =>
+    readDays(offers, 'kompas-id', FAMILY, RATES, range);
+
+  it('are told with the rows of the answer and those not sold', () => {
+    const days = read(
+      [
+        offer('2026-12-10', 700, NO_ROOMS),
+        offer('2026-12-11', 650, NO_ROOMS),
+        offer('2026-12-11', 900),
+        offer('2026-12-12', 400, { stopSale: true }),
+        // Not of the range.
+        offer('2027-01-02', 300, NO_ROOMS),
+      ],
+      DECEMBER,
+    );
+
+    expect(days.days.map(({ date, record }) => [date, record.price])).toEqual([
+      ['2026-12-11', 900],
+    ]);
+    expect(days).toMatchObject({ rows: 4, dropped: 3, unsold: ['2026-12-10', '2026-12-12'] });
+  });
+
+  it(`are asked a day each when they are ${DEPARTURE_PRICES_TOP_UPS} or fewer, in ranges of them in order when more`, () => {
+    expect(
+      topUpRanges(['2026-12-23', '2026-12-10', '2026-12-23'], DEPARTURE_PRICES_TOP_UPS),
+    ).toEqual([
+      { from: '2026-12-10', to: '2026-12-10' },
+      { from: '2026-12-23', to: '2026-12-23' },
+    ]);
+    // The owner's December: 23 days from the 9th — the 23rd in the range of 21–24.
+    const december = Array.from({ length: 23 }, (_, at) => addDays('2026-12-09', at));
+    expect(topUpRanges(december, DEPARTURE_PRICES_TOP_UPS)).toEqual([
+      { from: '2026-12-09', to: '2026-12-12' },
+      { from: '2026-12-13', to: '2026-12-16' },
+      { from: '2026-12-17', to: '2026-12-20' },
+      { from: '2026-12-21', to: '2026-12-24' },
+      { from: '2026-12-25', to: '2026-12-28' },
+      { from: '2026-12-29', to: '2026-12-31' },
+    ]);
+    expect(topUpRanges([], DEPARTURE_PRICES_TOP_UPS)).toEqual([]);
+  });
+
+  it('price a day by a hotel dearer; a day asked alone without one is checked, of a longer range or a failed one not', () => {
+    const month = read(
+      [
+        ...['10', '11', '12', '13', '14', '15'].map((day) =>
+          offer(`2026-12-${day}`, 700, NO_ROOMS),
+        ),
+        offer('2026-12-20', 500),
+      ],
+      DECEMBER,
+    );
+    const ranges = [
+      { from: '2026-12-10', to: '2026-12-10' },
+      { from: '2026-12-11', to: '2026-12-11' },
+      { from: '2026-12-12', to: '2026-12-13' },
+      { from: '2026-12-14', to: '2026-12-15' },
+    ];
+
+    const after = toppedUp(month, ranges, [
+      read(
+        [offer('2026-12-10', 700, NO_ROOMS), offer('2026-12-10', 980, { hotelExternalId: '1002' })],
+        ranges[0]!,
+      ),
+      read([], ranges[1]!),
+      read([offer('2026-12-12', 1100, { hotelExternalId: '1002' })], ranges[2]!),
+      undefined,
+    ]);
+
+    expect(after.days.map(({ date, record }) => [date, record.price])).toEqual([
+      ['2026-12-10', 980],
+      ['2026-12-12', 1100],
+      ['2026-12-20', 500],
+    ]);
+    // The 11th asked alone: no room — grey. The 13th: its range priced the 12th only. 14–15 failed.
+    expect(after.unchecked).toEqual(['2026-12-13', '2026-12-14', '2026-12-15']);
+    expect(after.toppedUp).toBe(2);
+  });
+});
+
 describe('DeparturePrices', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -342,9 +448,10 @@ describe('DeparturePrices', () => {
         expect.objectContaining({ date: '2027-01-12', price: 500, supplier: 'kompas' }),
       ],
       suppliers: [
-        { supplier: 'kompas', name: 'Kompas', ok: true },
-        { supplier: 'crystalbay', name: 'Crystal Bay', ok: true },
+        { supplier: 'kompas', name: 'Kompas', ok: true, counts: counts(2) },
+        { supplier: 'crystalbay', name: 'Crystal Bay', ok: true, counts: counts(2) },
       ],
+      unchecked: [],
     });
     expect(kompas.searchOffers).toHaveBeenCalledTimes(1);
     expect(kompas.searchOffers).toHaveBeenCalledWith(
@@ -457,7 +564,7 @@ describe('DeparturePrices', () => {
     );
     const { prices: again } = service([plan(failing.searchable, '1', '6')]);
     expect((await again.of(...ALMATY_CHINA, '2027-01', FAMILY)).suppliers).toEqual([
-      { supplier: 'kompas', name: 'Kompas', ok: false },
+      { supplier: 'kompas', name: 'Kompas', ok: false, counts: counts(0) },
     ]);
     await again.of(...ALMATY_CHINA, '2027-01', FAMILY);
     expect(failing.searchOffers).toHaveBeenCalledTimes(2);
@@ -511,7 +618,9 @@ describe('DeparturePrices', () => {
       { from: '2027-03-16', to: '2027-03-31' },
     ]);
     expect(answer.days.map((day) => day.date)).toEqual(['2027-03-01', '2027-03-16']);
-    expect(answer.suppliers).toEqual([{ supplier: 'kompas', name: 'Kompas', ok: true }]);
+    expect(answer.suppliers).toEqual([
+      { supplier: 'kompas', name: 'Kompas', ok: true, counts: counts(2) },
+    ]);
   });
 
   it('does not halve a range the supplier refuses as too many nights (error 102): halves would not help', async () => {
@@ -541,9 +650,10 @@ describe('DeparturePrices', () => {
       month: '2027-01',
       days: [expect.objectContaining({ date: '2027-01-11', supplier: 'crystalbay' })],
       suppliers: [
-        { supplier: 'kompas', name: 'Kompas', ok: false },
-        { supplier: 'crystalbay', name: 'Crystal Bay', ok: true },
+        { supplier: 'kompas', name: 'Kompas', ok: false, counts: counts(0) },
+        { supplier: 'crystalbay', name: 'Crystal Bay', ok: true, counts: counts(1) },
       ],
+      unchecked: [],
     });
     // The supplier's own failure is in its error log already (SamoTransport).
     expect(warn).not.toHaveBeenCalled();
@@ -551,7 +661,7 @@ describe('DeparturePrices', () => {
     const broken = supplier('kompas', 'Kompas', 1, new Error('a fault of ours'));
     const ours = service([plan(broken.searchable, '1', '6')]);
     expect((await ours.prices.of(...ALMATY_CHINA, '2027-01', FAMILY)).suppliers).toEqual([
-      { supplier: 'kompas', name: 'Kompas', ok: false },
+      { supplier: 'kompas', name: 'Kompas', ok: false, counts: counts(0) },
     ]);
     expect(ours.warn).toHaveBeenCalledWith(
       expect.objectContaining({ supplier: 'kompas' }),
@@ -571,7 +681,150 @@ describe('DeparturePrices', () => {
     expect(await prices.of(...ALMATY_CHINA, '2027-01', FAMILY)).toEqual({
       month: '2027-01',
       days: [],
-      suppliers: [{ supplier: 'kompas', name: 'Kompas', ok: true }],
+      suppliers: [{ supplier: 'kompas', name: 'Kompas', ok: true, counts: counts(0) }],
+      unchecked: [],
     });
+  });
+
+  it('asks the hotels of a day whose cheapest row by date cannot be sold, as the search of the page asks, and prices the day by a hotel dearer (part 78)', async () => {
+    const kompas = supplier('kompas', 'Kompas', 1, (query) =>
+      Promise.resolve(
+        query.byDate === true
+          ? [offer('2027-01-23', 700, NO_ROOMS), offer('2027-01-25', 1000)]
+          : [
+              offer('2027-01-23', 700, NO_ROOMS),
+              offer('2027-01-23', 2483.72, {
+                hotelExternalId: '1002',
+                hotelName: '4 города Китая',
+              }),
+            ],
+      ),
+    );
+    const { prices, info } = service([plan(kompas.searchable, '1', '6')]);
+
+    const answer = await prices.of(...ALMATY_CHINA, '2027-01', FAMILY);
+
+    expect(answer.days.map(({ date, price }) => [date, price])).toEqual([
+      ['2027-01-23', 2483.72],
+      ['2027-01-25', 1000],
+    ]);
+    expect(answer.suppliers).toEqual([
+      {
+        supplier: 'kompas',
+        name: 'Kompas',
+        ok: true,
+        counts: counts(2, { dropped: 1, topUps: 1, toppedUp: 1 }),
+      },
+    ]);
+    expect(answer.unchecked).toEqual([]);
+    // The second request: the day alone, the cheapest row of each hotel (no `byDate`), the first
+    // page — what the search of the page asks of a window.
+    expect(kompas.searchOffers).toHaveBeenCalledTimes(2);
+    expect(kompas.searchOffers.mock.calls[1]).toEqual([
+      {
+        departureId: '1',
+        countryId: '6',
+        resortIds: [],
+        mealIds: [],
+        starGroupIds: [],
+        checkIn: { from: '2027-01-23', to: '2027-01-23' },
+        nights: { from: 7, to: 10 },
+        adults: 2,
+        childrenAges: [5],
+      },
+      1,
+      { signal: expect.any(AbortSignal) as AbortSignal },
+    ]);
+    // Told to the log: each request with its grouping and the rows not sold, then the month.
+    expect(info).toHaveBeenCalledWith(
+      expect.objectContaining({ supplier: 'kompas', grouping: 'date', rows: 2, dropped: 1 }),
+      'the prices of the days of departure asked',
+    );
+    expect(info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        supplier: 'kompas',
+        grouping: 'hotel',
+        from: '2027-01-23',
+        to: '2027-01-23',
+        rows: 2,
+        dropped: 1,
+      }),
+      'the prices of the days of departure asked',
+    );
+    expect(info).toHaveBeenCalledWith(
+      {
+        supplier: 'kompas',
+        month: '2027-01',
+        ok: true,
+        ...counts(2, { dropped: 1, topUps: 1, toppedUp: 1 }),
+      },
+      'the prices of the days of departure read',
+    );
+    // Kept as the month is: the same conditions ask nothing again.
+    await prices.of(...ALMATY_CHINA, '2027-01', FAMILY);
+    expect(kompas.searchOffers).toHaveBeenCalledTimes(2);
+  });
+
+  it(`asks at most ${DEPARTURE_PRICES_TOP_UPS} ranges of such days a month; a day of a longer range left without a price is unchecked, one asked alone — grey`, async () => {
+    // Ten days of January not sold by date: six ranges — four of two days, two of one.
+    const unsold = Array.from({ length: 10 }, (_, at) => addDays('2027-01-10', at));
+    const kompas = supplier('kompas', 'Kompas', 1, (query) =>
+      Promise.resolve(
+        query.byDate === true
+          ? unsold.map((date) => offer(date, 700, NO_ROOMS))
+          : // The hotels of the 10th have a room; of no other day.
+            query.checkIn.from <= '2027-01-10' && query.checkIn.to >= '2027-01-10'
+            ? [offer('2027-01-10', 900, { hotelExternalId: '1002' })]
+            : [],
+      ),
+    );
+    const { prices } = service([plan(kompas.searchable, '1', '6')]);
+
+    const answer = await prices.of(...ALMATY_CHINA, '2027-01', FAMILY);
+
+    expect(kompas.searchOffers).toHaveBeenCalledTimes(1 + DEPARTURE_PRICES_TOP_UPS);
+    expect(kompas.searchOffers.mock.calls.slice(1).map(([query]) => query.checkIn)).toEqual([
+      { from: '2027-01-10', to: '2027-01-11' },
+      { from: '2027-01-12', to: '2027-01-13' },
+      { from: '2027-01-14', to: '2027-01-15' },
+      { from: '2027-01-16', to: '2027-01-17' },
+      { from: '2027-01-18', to: '2027-01-18' },
+      { from: '2027-01-19', to: '2027-01-19' },
+    ]);
+    expect(answer.days.map((day) => [day.date, day.price])).toEqual([['2027-01-10', 900]]);
+    // 11–17: of ranges of two days, not checked; the 18th and the 19th, asked alone — grey.
+    expect(answer.unchecked).toEqual(unsold.slice(1, 8));
+    expect(answer.suppliers[0]!.counts).toEqual(
+      counts(10, { dropped: 10, topUps: DEPARTURE_PRICES_TOP_UPS, toppedUp: 1, unchecked: 7 }),
+    );
+  });
+
+  it('leaves the days of a range of the hotels that failed unchecked, the supplier answered; a day another priced is not unchecked', async () => {
+    const kompas = supplier('kompas', 'Kompas', 1, (query) =>
+      query.byDate === true
+        ? Promise.resolve([offer('2027-01-12', 700, NO_ROOMS), offer('2027-01-14', 700, NO_ROOMS)])
+        : Promise.reject(new SupplierError({ code: 'timeout', action: 'SearchTour_PRICES' })),
+    );
+    const crystal = supplier('crystalbay', 'Crystal Bay', 2, [offer('2027-01-14', 800)]);
+    const { prices } = service([
+      plan(kompas.searchable, '1', '6'),
+      plan(crystal.searchable, '7', '60'),
+    ]);
+
+    const answer = await prices.of(...ALMATY_CHINA, '2027-01', FAMILY);
+
+    expect(answer.days).toEqual([
+      expect.objectContaining({ date: '2027-01-14', price: 800, supplier: 'crystalbay' }),
+    ]);
+    expect(answer.unchecked).toEqual(['2027-01-12']);
+    expect(answer.suppliers).toEqual([
+      {
+        supplier: 'kompas',
+        name: 'Kompas',
+        ok: true,
+        counts: counts(2, { dropped: 2, topUps: 2, unchecked: 2 }),
+      },
+      { supplier: 'crystalbay', name: 'Crystal Bay', ok: true, counts: counts(1) },
+    ]);
   });
 });
