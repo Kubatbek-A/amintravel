@@ -14,6 +14,8 @@ export interface GalleryPhoto {
   label: string;
   kind?: HotelPhotoKind;
   tourRoom?: boolean;
+  /** The place of its type of room in `bookingRooms` (stage 10, part 81). */
+  room?: number;
 }
 
 /** A swipe of at least this many pixels moves to the next photo. */

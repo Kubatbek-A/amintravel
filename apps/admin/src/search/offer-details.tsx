@@ -1301,6 +1301,8 @@ export function OfferCard({ offer, context = {} }: { offer: OfferDetails; contex
           // The kind of a photo kept, of the room of the tour or not (stage 10, part 72).
           ...(photo.kind === undefined ? {} : { kind: photo.kind }),
           ...(photo.tourRoom === true ? { tourRoom: true } : {}),
+          // Its type of room of Booking.com (stage 10, part 81).
+          ...(photo.room === undefined ? {} : { room: photo.room }),
         }))
       : (context.hotel?.photos ?? []).map((url, index) => ({
           url,
@@ -1481,7 +1483,13 @@ export function OfferCard({ offer, context = {} }: { offer: OfferDetails; contex
         />
       </Tabs.Panel>
       <Tabs.Panel value="photos" pt="md">
-        <TourPhotos name={hotelTitle(offer.hotel)} photos={photos} tourRoom={info?.tourRoom} />
+        <TourPhotos
+          name={hotelTitle(offer.hotel)}
+          photos={photos}
+          tourRoom={info?.tourRoom}
+          rooms={info?.bookingRooms}
+          room={offer.room}
+        />
       </Tabs.Panel>
     </Tabs>
   );
