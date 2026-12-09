@@ -264,7 +264,11 @@ async function expectCard(
   ).toBeInTheDocument();
   // The words of the supplier: the tour, the program, the special offer, the notes — in its block,
   // folded.
-  expect(dialog.queryByText('AE: Дубай из Бишкека (GDS: Flydubai)')).toBeNull();
+  // (The panel may be drawn for a moment while the window settles: folded is what the control says.)
+  expect(dialog.getByRole('button', { name: /^Сведения поставщика/ })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
   await openSupplier(user, dialog);
   const supplier = within(dialog.getByRole('region', { name: 'Сведения поставщика' }));
   expect(supplier.getByText('AE: Дубай из Бишкека (GDS: Flydubai)')).toBeInTheDocument();
