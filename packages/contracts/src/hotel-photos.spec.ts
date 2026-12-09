@@ -8,7 +8,12 @@ import {
   HotelPhotoSchema,
   HotelRoomSchema,
 } from './hotel-photos.js';
-import { OfferHotelPhotoSchema, OfferTourRoomSchema } from './offer-details.js';
+import {
+  OFFER_BOOKING_ROOMS_MAX,
+  OfferBookingRoomSchema,
+  OfferHotelPhotoSchema,
+  OfferTourRoomSchema,
+} from './offer-details.js';
 
 const ID = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c8b01';
 
@@ -123,5 +128,30 @@ describe('the contracts of the photos of the hotels in the panel', () => {
         categories: ['single', 'double', 'family'],
       }).categories,
     ).toHaveLength(3);
+  });
+
+  it('names the type of room of a photo by its place, every type with its facts (stage 10, part 81)', () => {
+    const url = `/api/hotel-photos/${ID}`;
+    expect(
+      OfferHotelPhotoSchema.parse({ url, note: 'Семейный номер', kind: 'room', room: 2 }),
+    ).toEqual({ url, note: 'Семейный номер', kind: 'room', room: 2 });
+    expect(
+      OfferHotelPhotoSchema.safeParse({ url, note: null, room: OFFER_BOOKING_ROOMS_MAX }).success,
+    ).toBe(false);
+    const room = {
+      name: 'Семейный номер',
+      adults: 2,
+      children: 2,
+      guests: 4,
+      categories: ['double', 'family'],
+      area: 32.5,
+      beds: [[{ kind: 'DOUBLE_BED', count: 1 }], [{ kind: 'SINGLE_BED', count: 2 }]],
+      extraBeds: null,
+      cots: 1,
+      tourRoom: false,
+      fits: true,
+    };
+    expect(OfferBookingRoomSchema.parse(room)).toEqual(room);
+    expect(OfferBookingRoomSchema.safeParse({ ...room, fits: undefined }).success).toBe(false);
   });
 });

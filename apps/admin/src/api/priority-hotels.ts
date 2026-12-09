@@ -4,6 +4,7 @@ import {
   type PriorityHotelListResponse,
   PriorityHotelListResponseSchema,
   type PriorityHotelMark,
+  type PriorityHotelReadingState,
   PriorityHotelSchema,
 } from '@amin/contracts';
 import { apiRequest } from './client.js';
@@ -19,6 +20,8 @@ export interface PriorityHotelFilter {
   country: string | null;
   mark: PriorityHotelMark | null;
   active: boolean | null;
+  /** The state of the reading of Booking.com (stage 10, part 81); null — any. */
+  reading?: PriorityHotelReadingState | null;
 }
 
 const hotelPath = (id: string) => `/priority-hotels/${encodeURIComponent(id)}`;
@@ -34,6 +37,7 @@ export function listPriorityHotels(
   if (filter.country !== null) query.set('country', filter.country);
   if (filter.mark !== null) query.set('mark', filter.mark);
   if (filter.active !== null) query.set('active', String(filter.active));
+  if (filter.reading != null) query.set('reading', filter.reading);
   if (offset !== undefined) query.set('offset', String(offset));
   const text = query.toString();
   return apiRequest(`/priority-hotels${text === '' ? '' : `?${text}`}`, {

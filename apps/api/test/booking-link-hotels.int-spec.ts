@@ -489,4 +489,79 @@ describe('the search of the pages at Booking.com of the hotels of the list', () 
       await db.delete(priorityHotelPhotos);
     }
   });
+
+  it('marks each hotel of the list by the state of its reading, as many of each as the numbers of the block (stage 10, part 81)', async () => {
+    values['hotels.bookingPhotoCountries'] = { countries: 'Атлантида, Борея' };
+    const now = new Date();
+    const later = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    const page = (key: string) => `https://www.booking.com/hotel/ae/${key}.ru.html`;
+    await db.insert(priorityHotelReads).values([
+      // Read well, the next reading later: read.
+      {
+        hotelId: ids.lambdora!,
+        pageUrl: page('lambdora'),
+        outcome: 'ok',
+        attemptedAt: now,
+        readAt: now,
+        nextAt: later,
+      },
+      // Tried, not read, the next try later: failed.
+      {
+        hotelId: ids.mutara!,
+        pageUrl: page('mutara'),
+        outcome: 'check',
+        attemptedAt: now,
+        readAt: null,
+        nextAt: later,
+      },
+    ]);
+    await db.insert(priorityHotelPhotos).values(
+      [false, false, true].map((hidden, at) => ({
+        hotelId: ids.lambdora!,
+        kind: 'hotel' as const,
+        storageKey: `hotels/${ids.lambdora}/s${at}`,
+        size: 5,
+        source: 'booking' as const,
+        hidden,
+      })),
+    );
+    try {
+      const { waiting, links: numbers, hotels } = await reading.states(now);
+      const states = (state: string) =>
+        [...hotels].filter(([, one]) => one.state === state).map(([id]) => id);
+      // The marks of the rows and the numbers of the block agree.
+      expect(states('waiting')).toHaveLength(waiting);
+      expect(waiting).toBe((await reading.overview(now)).waiting);
+      expect(states('read').length + states('failed').length + waiting).toBe(numbers.linked);
+      expect(states('searching')).toHaveLength(numbers.waiting);
+      expect(states('not_found')).toHaveLength(numbers.searched);
+      expect(states('unmatched')).toHaveLength(numbers.unmatched);
+      expect(hotels.size).toBe(numbers.total);
+      // Each where it is.
+      expect(hotels.get(ids.lambdora!)).toEqual({
+        state: 'read',
+        photos: 2,
+        rooms: 0,
+        readAt: now.toISOString(),
+        attemptedAt: now.toISOString(),
+      });
+      expect(hotels.get(ids.mutara!)).toMatchObject({ state: 'failed', readAt: null });
+      expect(hotels.get(ids.betrix!)).toMatchObject({ state: 'waiting', attemptedAt: null });
+      expect(hotels.get(ids.gamyra!)?.state).toBe('not_found');
+      expect(hotels.get(ids.deltaro!)?.state).toBe('searching');
+      expect(hotels.get(ids.epsiloma!)?.state).toBe('unmatched');
+      // A chain, a hotel switched off, a country not read: no mark.
+      expect(hotels.has(ids.alphoraChain!)).toBe(false);
+      expect(hotels.has(ids.iotara!)).toBe(false);
+      expect(hotels.has(ids.kappira!)).toBe(false);
+      // Due again: waiting, its photos counted still.
+      const due = await reading.states(new Date(later.getTime() + 1));
+      expect(due.hotels.get(ids.lambdora!)?.state).toBe('waiting');
+      expect(due.hotels.get(ids.mutara!)?.state).toBe('waiting');
+      expect(due.hotels.get(ids.lambdora!)?.photos).toBe(2);
+    } finally {
+      await db.delete(priorityHotelReads);
+      await db.delete(priorityHotelPhotos);
+    }
+  });
 });

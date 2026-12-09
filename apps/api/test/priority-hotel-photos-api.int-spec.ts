@@ -15,6 +15,7 @@ import {
   HotelPhotoReadingSchema,
   HotelPhotoSchema,
   HotelRoomListResponseSchema,
+  SETTINGS,
 } from '@amin/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -24,6 +25,7 @@ import { DATABASE } from '../src/db/database.module.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { ensureQueuesAt } from '../src/queue/pg-boss.js';
 import {
+  aiRuns,
   bookingPhotoNights,
   HOTEL_PHOTO_CAPTION_MAX,
   HOTEL_PHOTO_KINDS,
@@ -728,6 +730,90 @@ describe('the photos of the agency hotels', () => {
     );
     expect(count.rows[0]!.count).toBe(2);
     await db.execute(sql`DELETE FROM pgboss.job WHERE name IN ('hotel.link', 'booking.photos')`);
+  });
+
+  it('says how far the reading now is, when the one waiting starts, and why the searches of the links stop (stage 10, part 81)', async () => {
+    const report = async () =>
+      HotelPhotoReadingSchema.parse(
+        (await call('GET', '/hotel-photos/reading', { as: admin })).json(),
+      );
+    await db.execute(sql`DELETE FROM pgboss.job WHERE name = 'booking.photos'`);
+    await db.delete(priorityHotelReads);
+    // Nothing reads, nothing waits; the searches go on.
+    expect(await report()).toMatchObject({
+      job: null,
+      progress: null,
+      startsAt: null,
+      linkSearch: { stopped: null },
+    });
+    expect((await report()).linkSearch!.left).toBe((await report()).links!.waiting);
+
+    // A reading put in the queue for later: when it starts.
+    expect((await call('POST', '/hotel-photos/reading/run', { as: admin })).statusCode).toBe(200);
+    await db.execute(
+      sql`UPDATE pgboss.job SET start_after = now() + interval '2 hours' WHERE name = 'booking.photos'`,
+    );
+    const waiting = await report();
+    expect(waiting.job).toBe('queued');
+    expect(Date.parse(waiting.startsAt!)).toBeGreaterThan(Date.now() + 60 * 60 * 1000);
+    expect(waiting.progress).toBeNull();
+
+    // Reading since ten minutes ago: the pages tried since then, of those and the hotels due.
+    await db.execute(
+      sql`UPDATE pgboss.job SET state = 'active', start_after = now() - interval '10 minutes', started_on = now() - interval '10 minutes' WHERE name = 'booking.photos'`,
+    );
+    const [other] = await db
+      .insert(priorityHotels)
+      .values({ country: 'Турция', name: 'Progress Test Hotel' })
+      .returning();
+    const page = 'https://www.booking.com/hotel/tr/progress.ru.html';
+    const later = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    await db.insert(priorityHotelReads).values([
+      {
+        hotelId,
+        pageUrl: page,
+        outcome: 'ok',
+        attemptedAt: new Date(Date.now() - 5 * 60 * 1000),
+        readAt: new Date(Date.now() - 5 * 60 * 1000),
+        nextAt: later,
+      },
+      // Tried before this pass: not of it.
+      {
+        hotelId: other!.id,
+        pageUrl: page,
+        outcome: 'failed',
+        attemptedAt: new Date(Date.now() - 60 * 60 * 1000),
+        nextAt: later,
+      },
+    ]);
+    const running = await report();
+    expect(running.job).toBe('running');
+    expect(running.startsAt).toBeNull();
+    expect(running.progress).toMatchObject({ done: 1, of: 1 + running.hotels.waiting });
+    expect(Date.parse(running.progress!.startedAt)).toBeLessThan(Date.now() - 9 * 60 * 1000);
+
+    // The searches of the links: the daily limit reached today, or switched off.
+    await db.insert(aiRuns).values(
+      Array.from({ length: SETTINGS['hotels.bookingDailyLimit'].default }, () => ({
+        model: 'gpt-6-luna',
+        effort: 'low',
+        source: 'hotel_link' as const,
+        status: 'failed' as const,
+        finishedAt: new Date(),
+      })),
+    );
+    expect((await report()).linkSearch!.stopped).toBe('limit');
+    await db
+      .insert(settings)
+      .values({ key: 'hotels.bookingLinks', value: false })
+      .onConflictDoUpdate({ target: settings.key, set: { value: false } });
+    expect((await report()).linkSearch!.stopped).toBe('off');
+
+    await db.delete(settings).where(eq(settings.key, 'hotels.bookingLinks'));
+    await db.delete(aiRuns).where(eq(aiRuns.source, 'hotel_link'));
+    await db.delete(priorityHotelReads);
+    await db.delete(priorityHotels).where(eq(priorityHotels.id, other!.id));
+    await db.execute(sql`DELETE FROM pgboss.job WHERE name = 'booking.photos'`);
   });
 
   it('switches the reading off as an administrator would, once, with a line of the history (stage 10, part 70)', async () => {

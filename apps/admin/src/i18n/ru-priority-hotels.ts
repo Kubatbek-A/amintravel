@@ -18,6 +18,38 @@ export const priorityHotels = {
     anyState: 'Все',
     on: 'Включённые',
     off: 'Выключенные',
+    // Stage 10, part 81: the state of the reading of Booking.com.
+    reading: 'Booking',
+    anyReading: 'Все (Booking)',
+  },
+  // The state of the reading of Booking.com of a hotel of the list (stage 10, part 81).
+  readingColumn: 'Booking',
+  readingStates: {
+    read: 'фото: {{photos}} · номеров: {{rooms}}',
+    waiting: 'ждёт чтения',
+    failed: 'чтение не удалось',
+    searching: 'ищем ссылку',
+    not_found: 'ссылка не найдена',
+    unmatched: 'нет в каталоге поставщиков',
+  },
+  readingFilter: {
+    read: 'Прочитан',
+    waiting: 'Ждёт чтения',
+    failed: 'Чтение не удалось',
+    searching: 'Ищем ссылку',
+    not_found: 'Ссылка не найдена',
+    unmatched: 'Нет в каталоге поставщиков',
+  },
+  readingHint: {
+    read: 'Страница Booking прочитана {{readAt}}',
+    readBefore: 'Прочитана раньше: {{readAt}}, фото: {{photos}}, номеров: {{rooms}}',
+    tried: 'Последняя попытка: {{attemptedAt}}',
+    waiting:
+      'Ссылка Booking есть, страница прочитается ближайшей ночью (01:00) или по кнопке «Прочитать сейчас»',
+    failed: 'Страница Booking не прочиталась; следующая попытка — в одну из ближайших ночей',
+    searching: 'Отель найден в каталоге поставщиков, ссылку Booking ещё ищем',
+    not_found: 'Ссылку Booking искали и не нашли; её можно задать вручную в окне тура',
+    unmatched: 'Отель не найден в каталогах поставщиков — искать ссылку не по чему',
   },
   marks: {
     first: 'В первую очередь',
@@ -154,6 +186,25 @@ export const priorityHotels = {
     queued: 'Чтение в очереди',
     hotels: 'Прочитано отелей: {{read}}, ждут чтения: {{waiting}}',
     folder: 'Папка фото: {{used}} МБ из {{limit}} МБ',
+    // What the reading does now and the searches of the links (stage 10, part 81).
+    now: {
+      progress: 'Сейчас читает: прочитано {{done}} из {{of}} этого прохода (начат {{started}})',
+      running: 'Сейчас идёт чтение',
+      queuedAt: 'Чтение в очереди, начнётся в {{at}}',
+      queued: 'Чтение в очереди, начнётся сейчас',
+      idle: 'Сейчас не читает; следующее — ночью в 01:00 или по кнопке «Прочитать сейчас»',
+      off: 'Сейчас не читает: чтение выключено',
+    },
+    search: {
+      left: 'Поиск ссылок: осталось {{left}}',
+      none: 'Поиск ссылок: искать нечего',
+      going: 'ищутся ночью и по кнопке «Найти ссылки Booking»',
+      stopped: {
+        off: 'остановлен: поиск ссылок выключен в настройках или дневной предел — 0',
+        limit: 'остановлен: дневной предел поисков исчерпан сегодня, продолжится завтра',
+        budget: 'остановлен: половина дневного бюджета ИИ потрачена сегодня, продолжится завтра',
+      },
+    },
     readNow: 'Прочитать сейчас',
     readNowHint: 'Поставить чтение страниц Booking в очередь сейчас, не дожидаясь ночи',
     result: {

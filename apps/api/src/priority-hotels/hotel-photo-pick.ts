@@ -8,7 +8,15 @@
  * is asked — none: no photo of another kind goes in its place. Three photos at most. The hidden
  * photos are never here (PriorityHotels.keptPhotos leaves them out).
  */
-import type { HotelPhotoKind, HotelRoomCategory, OfferTourRoom } from '@amin/contracts';
+import {
+  type HotelPhotoKind,
+  type HotelRoomCategory,
+  OFFER_BOOKING_ROOMS_MAX,
+  OFFER_HOTEL_KEPT_PHOTOS_MAX,
+  OFFER_HOTEL_ROOM_PHOTOS_MAX,
+  type OfferBookingRoom,
+  type OfferTourRoom,
+} from '@amin/contracts';
 import {
   categoryOfParty,
   type RoomFacts,
@@ -68,6 +76,9 @@ export interface KeptPhoto {
 /** A type of room of the hotel, with its photos not hidden in their order. */
 export interface KeptRoom extends RoomFacts {
   photos: KeptPhoto[];
+  /** Its area in square metres and its cots (stage 10, part 81: the window of a tour). */
+  area?: number | null;
+  cots?: number | null;
 }
 /** The photos kept of a hotel of the list: the general ones in the order of their kinds, the rooms. */
 export interface KeptPhotos {
@@ -208,6 +219,14 @@ export function pickKeptPhotos(kept: KeptPhotos, show: PhotoShow, tour: PhotoTou
 export interface CardPhoto extends KeptPhoto {
   kind: HotelPhotoKind;
   tourRoom?: true;
+  /** The place of its type of room in `rooms` (stage 10, part 81). */
+  room?: number;
+}
+
+/** The party of the tour the window of the tour is of (stage 10, part 81). */
+export interface CardParty {
+  adults: number;
+  children: number;
 }
 
 /**
@@ -216,32 +235,75 @@ export interface CardPhoto extends KeptPhoto {
  * caption — its name); the supplier's go after them (withOwnPhotos). Part 72: each with its kind,
  * those of the room of the tour marked, and the type of room of the tour apart — what it holds and
  * its categories; null — none matched.
+ *
+ * Stage 10, part 81 (the owner, 2026-12-09: «не вижу фотки номеров вообще»): for the managers every
+ * type of room with photos, each photo captioned by its type: the room of the tour first; none
+ * matched — those of the category of the party of the tour that hold it first (`fits`), then the
+ * rest in Booking's order. The general ones OFFER_HOTEL_KEPT_PHOTOS_MAX at most, those of the rooms
+ * OFFER_HOTEL_ROOM_PHOTOS_MAX: neither crowds the other out. The bot stays strict (pickKeptPhotos):
+ * a room of another is never sent as the room of the tour.
  */
 export function cardPhotos(
   kept: KeptPhotos | null,
   room: string | null,
-): { photos: CardPhoto[]; tourRoom: OfferTourRoom | null } {
-  if (kept === null) return { photos: [], tourRoom: null };
+  party: CardParty | null = null,
+): { photos: CardPhoto[]; tourRoom: OfferTourRoom | null; rooms: OfferBookingRoom[] } {
+  if (kept === null) return { photos: [], tourRoom: null, rooms: [] };
   const tourRoom = tourRoomOf(kept.rooms, room);
+  const category = party === null ? null : categoryOfParty(party.adults, party.children);
+  const fitsParty = (one: KeptRoom): boolean =>
+    tourRoom === undefined &&
+    party !== null &&
+    (category === null || roomCategories(one).includes(category)) &&
+    roomFitsParty(one, party.adults, party.children);
+  const ordered = kept.rooms
+    .filter((one) => one.photos.length > 0)
+    .map((one, at) => ({ one, at, fits: fitsParty(one) }))
+    .sort(
+      (a, b) =>
+        Number(b.one === tourRoom) - Number(a.one === tourRoom) ||
+        Number(b.fits) - Number(a.fits) ||
+        a.at - b.at,
+    )
+    .slice(0, OFFER_BOOKING_ROOMS_MAX);
+  const roomPhotos: CardPhoto[] = ordered
+    .flatMap(({ one }, at) =>
+      one.photos.map(({ url }) => ({
+        url,
+        caption: one.name,
+        kind: 'room' as const,
+        ...(one === tourRoom ? { tourRoom: true as const } : {}),
+        room: at,
+      })),
+    )
+    .slice(0, OFFER_HOTEL_ROOM_PHOTOS_MAX);
   return {
     photos: [
-      ...kept.general.map(({ url, caption, kind }) => ({ url, caption, kind })),
-      ...(tourRoom?.photos ?? []).map(({ url }) => ({
-        url,
-        caption: tourRoom!.name,
-        kind: 'room' as const,
-        tourRoom: true as const,
-      })),
+      ...kept.general
+        .slice(0, OFFER_HOTEL_KEPT_PHOTOS_MAX)
+        .map(({ url, caption, kind }) => ({ url, caption, kind })),
+      ...roomPhotos,
     ],
-    tourRoom:
-      tourRoom === undefined
-        ? null
-        : {
-            name: tourRoom.name,
-            adults: tourRoom.adults,
-            children: tourRoom.children,
-            guests: tourRoom.guests,
-            categories: roomCategories(tourRoom),
-          },
+    tourRoom: tourRoom === undefined ? null : tourRoomFacts(tourRoom),
+    rooms: ordered.map(({ one, fits }) => ({
+      ...tourRoomFacts(one),
+      area: one.area ?? null,
+      beds: one.beds.map((way) => way.map((bed) => ({ kind: bed.kind, count: bed.count }))),
+      extraBeds: one.extraBeds,
+      cots: one.cots ?? null,
+      tourRoom: one === tourRoom,
+      fits,
+    })),
+  };
+}
+
+/** What a type of room holds and its categories, as the window of a tour names them. */
+function tourRoomFacts(one: KeptRoom): OfferTourRoom {
+  return {
+    name: one.name,
+    adults: one.adults,
+    children: one.children,
+    guests: one.guests,
+    categories: roomCategories(one),
   };
 }

@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { HOTEL_PHOTO_KINDS, HOTEL_ROOM_CATEGORIES } from './hotel-photos.js';
+import { HOTEL_PHOTO_KINDS, HOTEL_ROOM_CATEGORIES, HotelRoomBedSchema } from './hotel-photos.js';
 import {
   HOTEL_DETAILS_SOURCES,
   OFFER_HOTEL_ROOMS_MAX,
@@ -77,6 +77,23 @@ export type OfferHotelStatus = (typeof OFFER_HOTEL_STATUSES)[number];
 
 /** Photos of a hotel at most, as the supplier's adapter keeps them. */
 export const OFFER_HOTEL_PHOTOS_MAX = 30;
+/**
+ * The general photos kept of a hotel (Booking.com, the agency's) in the window of a tour at most
+ * (stage 10, part 81): Booking's limits of the kinds are 12 in all, the rest is a manager's.
+ */
+export const OFFER_HOTEL_KEPT_PHOTOS_MAX = 30;
+/**
+ * The types of rooms of Booking.com in the window of a tour at most, and their photos (stage 10,
+ * part 81): as many as a read of a page keeps — 40 types of 3 photos.
+ */
+export const OFFER_BOOKING_ROOMS_MAX = 40;
+export const OFFER_HOTEL_ROOM_PHOTOS_MAX = 120;
+/**
+ * Every photo of the window of a tour at most (stage 10, part 81): the general ones kept, those of
+ * the types of rooms and the supplier's, each within its own limit — none crowds another out.
+ */
+export const OFFER_HOTEL_ALL_PHOTOS_MAX =
+  OFFER_HOTEL_KEPT_PHOTOS_MAX + OFFER_HOTEL_ROOM_PHOTOS_MAX + OFFER_HOTEL_PHOTOS_MAX;
 
 /**
  * A photo of a hotel: a link to the supplier's site, `https://` only — or the agency's own photo of
@@ -96,6 +113,15 @@ export const OfferHotelPhotoSchema = z.object({
   kind: z.enum(HOTEL_PHOTO_KINDS).optional(),
   /** A photo of the type of room at Booking.com the room of the tour matches (stage 10, part 72). */
   tourRoom: z.boolean().optional(),
+  /**
+   * The type of room of Booking.com the photo is of: its place in `bookingRooms` (stage 10, part
+   * 81); absent — not of a type of room.
+   */
+  room: z
+    .int()
+    .min(0)
+    .max(OFFER_BOOKING_ROOMS_MAX - 1)
+    .optional(),
 });
 export type OfferHotelPhoto = z.infer<typeof OfferHotelPhotoSchema>;
 
@@ -111,6 +137,23 @@ export const OfferTourRoomSchema = z.object({
   categories: z.array(z.enum(HOTEL_ROOM_CATEGORIES)),
 });
 export type OfferTourRoom = z.infer<typeof OfferTourRoomSchema>;
+
+/**
+ * A type of room of the hotel at Booking.com with photos, in the window of a tour (stage 10, part
+ * 81 — the owner: «не вижу фотки номеров вообще»): what it holds, its area, its beds and its
+ * categories as the card of the hotel shows them (part 72); `tourRoom` — the room of the tour
+ * matches it (room-match, strict); `fits` — the room of the tour matches none, and this one is of
+ * the category of the party of the tour and holds it.
+ */
+export const OfferBookingRoomSchema = OfferTourRoomSchema.extend({
+  area: z.number().positive().nullable(),
+  beds: z.array(z.array(HotelRoomBedSchema)),
+  extraBeds: z.int().min(0).nullable(),
+  cots: z.int().min(0).nullable(),
+  tourRoom: z.boolean(),
+  fits: z.boolean(),
+});
+export type OfferBookingRoom = z.infer<typeof OfferBookingRoomSchema>;
 
 /** Features of a hotel at most, as the supplier's adapter keeps them (stage 5, part 6b). */
 export const OFFER_HOTEL_AMENITIES_MAX = 60;
@@ -140,7 +183,7 @@ export const OfferHotelResponseSchema = z.object({
   address: z.string().nullable(),
   /** What it has, as the supplier lists it; none unless `found`. */
   amenities: z.array(OfferHotelAmenitySchema).max(OFFER_HOTEL_AMENITIES_MAX),
-  photos: z.array(OfferHotelPhotoSchema).max(OFFER_HOTEL_PHOTOS_MAX),
+  photos: z.array(OfferHotelPhotoSchema).max(OFFER_HOTEL_ALL_PHOTOS_MAX),
   /** When the supplier gave the description. ISO 8601 with time zone; null unless `found`. */
   fetchedAt: z.iso.datetime({ offset: true }).nullable(),
   /**
@@ -159,6 +202,12 @@ export const OfferHotelResponseSchema = z.object({
    * room-match, strict); absent or null — none matched.
    */
   tourRoom: OfferTourRoomSchema.nullable().optional(),
+  /**
+   * Every type of room of the hotel at Booking.com with photos not hidden (stage 10, part 81): the
+   * room of the tour first, else those that fit the party of the tour first, then in Booking's
+   * order; absent — none (or a server of before).
+   */
+  bookingRooms: z.array(OfferBookingRoomSchema).max(OFFER_BOOKING_ROOMS_MAX).optional(),
 });
 export type OfferHotelResponse = z.infer<typeof OfferHotelResponseSchema>;
 

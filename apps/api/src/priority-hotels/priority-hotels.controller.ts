@@ -27,6 +27,7 @@ import type { AuthContext } from '../auth/auth-context.js';
 import { CurrentAuth, Roles } from '../auth/auth.decorators.js';
 import { ZodValidationPipe } from '../http/zod-validation.pipe.js';
 import { ActorNotAdminError } from '../managers/manager-accounts.service.js';
+import { BookingReadingStates } from './booking-reading-states.js';
 import { HotelPhotosStore } from './hotel-photos-store.js';
 import {
   PriorityHotelContentError,
@@ -75,13 +76,27 @@ export class PriorityHotelsController {
   constructor(
     private readonly store: PriorityHotelsStore,
     private readonly photos: HotelPhotosStore,
+    private readonly reading: BookingReadingStates,
   ) {}
 
+  /**
+   * A page of the list, each hotel with the state of its reading of Booking.com (stage 10, part 81:
+   * BookingReadingStates — one pass for the whole list, kept a minute), filtered by it when asked.
+   */
   @Get()
-  list(
+  async list(
     @Query(new ZodValidationPipe(PriorityHotelListQuerySchema)) query: PriorityHotelListQuery,
   ): Promise<PriorityHotelListResponse> {
-    return this.store.list(query);
+    const states = await this.reading.of();
+    const only =
+      query.reading === undefined
+        ? undefined
+        : [...states].filter(([, one]) => one.state === query.reading).map(([id]) => id);
+    const page = await this.store.list(query, only);
+    return {
+      ...page,
+      hotels: page.hotels.map((hotel) => ({ ...hotel, reading: states.get(hotel.id) ?? null })),
+    };
   }
 
   @Get(':id')

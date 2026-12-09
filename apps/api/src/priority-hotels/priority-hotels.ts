@@ -207,9 +207,13 @@ export class PriorityHotels {
    * their places, and its types of rooms in Booking's order, each with its photos not hidden;
    * hidden photos never. `channel` — the addresses the channels fetch (`https://<DOMAIN>/…`; null
    * without the domain: the customer would get nothing); else the panel's own (hotelPhotoPath).
-   * Null — no row of the list, or nothing for the channels.
+   * Null — no row of the list, or nothing for the channels. `facts` — with the area and the cots of
+   * each type of room (stage 10, part 81: the window of a tour).
    */
-  async keptPhotos(offer: OfferOfList, options: { channel: boolean }): Promise<KeptPhotos | null> {
+  async keptPhotos(
+    offer: OfferOfList,
+    options: { channel: boolean; facts?: boolean },
+  ): Promise<KeptPhotos | null> {
     const domain = this.config?.DOMAIN;
     if (options.channel && (domain === undefined || domain === 'localhost')) return null;
     const row = await this.#rowFor(offer, true);
@@ -236,6 +240,8 @@ export class PriorityHotels {
           guests: priorityHotelRooms.guests,
           beds: priorityHotelRooms.beds,
           extraBeds: priorityHotelRooms.extraBeds,
+          area: priorityHotelRooms.area,
+          cots: priorityHotelRooms.cots,
         })
         .from(priorityHotelRooms)
         .where(eq(priorityHotelRooms.hotelId, row.id))
@@ -251,8 +257,10 @@ export class PriorityHotels {
       general: photos
         .filter((photo) => photo.roomId === null)
         .map((photo) => ({ ...keptOf(photo), kind: photo.kind })),
-      rooms: rooms.map(({ id, ...room }) => ({
+      rooms: rooms.map(({ id, area, cots, ...room }) => ({
         ...room,
+        // The area and the cots for the window of a tour only (stage 10, part 81: `facts`).
+        ...(options.facts === true ? { area, cots } : {}),
         photos: photos.filter((photo) => photo.roomId === id).map(keptOf),
       })),
     };

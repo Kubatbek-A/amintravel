@@ -186,7 +186,15 @@ describe('the description of the hotel of an offer', () => {
         { url: path(4), note: 'Отель', kind: 'hotel' },
         { url: path(3), note: 'Пляж', kind: 'beach' },
         // The room of the tour («STD») is the standard one; the family room is no room of it.
-        { url: path(1), note: 'Стандартный номер с 1 кроватью', kind: 'room', tourRoom: true },
+        {
+          url: path(1),
+          note: 'Стандартный номер с 1 кроватью',
+          kind: 'room',
+          tourRoom: true,
+          room: 0,
+        },
+        // Part 81: the managers see every type of room with photos, the room of the tour first.
+        { url: path(0), note: 'Семейный номер', kind: 'room', room: 1 },
         { url: 'https://samo.example/photos/16531/1.jpg', note: 'Главный корпус' },
         { url: 'https://samo.example/photos/16531/3.jpg', note: null },
       ]);
@@ -197,6 +205,34 @@ describe('the description of the hotel of an offer', () => {
         guests: null,
         categories: ['single', 'double'],
       });
+      expect(card.bookingRooms).toEqual([
+        {
+          name: 'Стандартный номер с 1 кроватью',
+          adults: 2,
+          children: null,
+          guests: null,
+          categories: ['single', 'double'],
+          area: null,
+          beds: [],
+          extraBeds: null,
+          cots: null,
+          tourRoom: true,
+          fits: false,
+        },
+        {
+          name: 'Семейный номер',
+          adults: 2,
+          children: null,
+          guests: null,
+          categories: ['single', 'double', 'family'],
+          area: null,
+          beds: [],
+          extraBeds: null,
+          cots: null,
+          tourRoom: false,
+          fits: false,
+        },
+      ]);
     } finally {
       await db.delete(priorityHotels).where(eq(priorityHotels.id, hotel!.id));
     }

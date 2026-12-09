@@ -1,9 +1,15 @@
-import { type HotelPhotoLinks, namesByCommas } from '@amin/contracts';
+import {
+  type HotelPhotoLinks,
+  namesByCommas,
+  type PriorityHotelReading,
+  type PriorityHotelReadingState,
+} from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { inArray, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import {
+  type BookingReadOutcome,
   priorityHotelPhotos,
   priorityHotelReads,
   priorityHotelRooms,
@@ -11,7 +17,11 @@ import {
 } from '../db/schema.js';
 import { looseName } from '../search/search-catalog.js';
 import { SettingsService } from '../settings/settings.service.js';
-import { type BookingListPage, BookingLinkHotels } from './booking-link-hotels.js';
+import {
+  type BookingLinkState,
+  type BookingListPage,
+  BookingLinkHotels,
+} from './booking-link-hotels.js';
 import { PriorityHotels } from './priority-hotels.js';
 
 /** A hotel whose page at Booking.com is to be read. */
@@ -23,6 +33,42 @@ export interface BookingPhotoHotel extends BookingListPage {
 /** A hotel not shown to a customer for this many days loses the photos of Booking.com (item 18). */
 export const BOOKING_PHOTOS_KEEP_DAYS = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The last reading of the page of a hotel (`priority_hotel_reads`). */
+interface HotelRead {
+  hotelId: string;
+  outcome: BookingReadOutcome;
+  attemptedAt: Date;
+  readAt: Date | null;
+  nextAt: Date;
+}
+
+/** The states of the hotels not linked, as the rows of the list name them (stage 10, part 81). */
+const LINK_STATES = {
+  waiting: 'searching',
+  searched: 'not_found',
+  unmatched: 'unmatched',
+} as const satisfies Record<Exclude<BookingLinkState, 'linked'>, PriorityHotelReadingState>;
+
+/** The hotels of `pages` due now — never read, or their next reading come —, as the nights take them. */
+function dueOf(
+  now: Date,
+  pages: readonly BookingListPage[],
+  reads: ReadonlyMap<string, HotelRead>,
+): BookingPhotoHotel[] {
+  const due: BookingPhotoHotel[] = [];
+  for (const page of pages) {
+    const read = reads.get(page.hotelId);
+    if (read !== undefined && read.nextAt > now) continue;
+    due.push({ ...page, attemptedAt: read?.attemptedAt ?? null });
+  }
+  // A stable sort: the never read in the order of the list, then the oldest attempt first.
+  due.sort(
+    (one, other) =>
+      (one.attemptedAt?.getTime() ?? -Infinity) - (other.attemptedAt?.getTime() ?? -Infinity),
+  );
+  return due;
+}
 
 /**
  * Which hotels of «Отели турфирмы» get their photos from their pages at Booking.com (stage 10,
@@ -74,20 +120,87 @@ export class BookingPhotoHotels {
    * next reading is later (read, or tried lately).
    */
   async overview(now: Date = new Date()): Promise<{ waiting: number; links: HotelPhotoLinks }> {
-    const survey = await this.links.survey();
-    return { waiting: (await this.#due(now, survey.pages)).length, links: survey.counts };
+    const { due, survey } = await this.#pass(now);
+    return { waiting: due.length, links: survey.counts };
   }
 
-  /** Every hotel due now, in the order the nights take them. */
-  async #due(now: Date, known?: readonly BookingListPage[]): Promise<BookingPhotoHotel[]> {
-    const pages = known ?? (await this.links.survey()).pages;
-    if (pages.length === 0) return [];
-    const reads = new Map(
+  /**
+   * The numbers of `overview` and, of one pass with them, the state of the reading of each hotel of
+   * the list counted there (stage 10, part 81: the marks of the rows of «Отели турфирмы»), with its
+   * photos not hidden and its types of rooms. The hotels counted `linked` are `waiting` when due
+   * now (as many as `waiting`), else `read` when the last reading of their page succeeded, `failed`
+   * when not; the others `searching`, `not_found`, `unmatched` — as many as `links.waiting`,
+   * `links.searched`, `links.unmatched`.
+   */
+  async states(now: Date = new Date()): Promise<{
+    waiting: number;
+    links: HotelPhotoLinks;
+    hotels: Map<string, PriorityHotelReading>;
+  }> {
+    const { due, survey, reads } = await this.#pass(now);
+    const ids = [...survey.states.keys()];
+    const [photos, rooms] =
+      ids.length === 0
+        ? [[], []]
+        : await Promise.all([
+            this.db
+              .select({ hotelId: priorityHotelPhotos.hotelId, count: count() })
+              .from(priorityHotelPhotos)
+              .where(
+                and(
+                  inArray(priorityHotelPhotos.hotelId, ids),
+                  eq(priorityHotelPhotos.hidden, false),
+                ),
+              )
+              .groupBy(priorityHotelPhotos.hotelId),
+            this.db
+              .select({ hotelId: priorityHotelRooms.hotelId, count: count() })
+              .from(priorityHotelRooms)
+              .where(inArray(priorityHotelRooms.hotelId, ids))
+              .groupBy(priorityHotelRooms.hotelId),
+          ]);
+    const photosOf = new Map(photos.map((one) => [one.hotelId, one.count]));
+    const roomsOf = new Map(rooms.map((one) => [one.hotelId, one.count]));
+    const dueNow = new Set(due.map((one) => one.hotelId));
+    const hotels = new Map<string, PriorityHotelReading>();
+    for (const [id, link] of survey.states) {
+      const read = reads.get(id);
+      hotels.set(id, {
+        state:
+          link === 'linked'
+            ? dueNow.has(id)
+              ? 'waiting'
+              : read?.outcome === 'ok'
+                ? 'read'
+                : 'failed'
+            : LINK_STATES[link],
+        photos: photosOf.get(id) ?? 0,
+        rooms: roomsOf.get(id) ?? 0,
+        readAt: read?.readAt?.toISOString() ?? null,
+        attemptedAt: read?.attemptedAt.toISOString() ?? null,
+      });
+    }
+    return { waiting: due.length, links: survey.counts, hotels };
+  }
+
+  /** The survey of the list, the readings of the hotels linked, those due now: one pass. */
+  async #pass(now: Date) {
+    const survey = await this.links.survey();
+    const reads = await this.#reads(survey.pages);
+    return { survey, reads, due: dueOf(now, survey.pages, reads) };
+  }
+
+  /** The last reading of each page of `pages` read or tried. */
+  async #reads(pages: readonly BookingListPage[]): Promise<Map<string, HotelRead>> {
+    if (pages.length === 0) return new Map();
+    return new Map(
       (
         await this.db
           .select({
             hotelId: priorityHotelReads.hotelId,
+            outcome: priorityHotelReads.outcome,
             attemptedAt: priorityHotelReads.attemptedAt,
+            readAt: priorityHotelReads.readAt,
             nextAt: priorityHotelReads.nextAt,
           })
           .from(priorityHotelReads)
@@ -99,18 +212,11 @@ export class BookingPhotoHotels {
           )
       ).map((read) => [read.hotelId, read]),
     );
-    const due: BookingPhotoHotel[] = [];
-    for (const page of pages) {
-      const read = reads.get(page.hotelId);
-      if (read !== undefined && read.nextAt > now) continue;
-      due.push({ ...page, attemptedAt: read?.attemptedAt ?? null });
-    }
-    // A stable sort: the never read in the order of the list, then the oldest attempt first.
-    due.sort(
-      (one, other) =>
-        (one.attemptedAt?.getTime() ?? -Infinity) - (other.attemptedAt?.getTime() ?? -Infinity),
-    );
-    return due;
+  }
+
+  /** Every hotel due now, in the order the nights take them. */
+  async #due(now: Date): Promise<BookingPhotoHotel[]> {
+    return (await this.#pass(now)).due;
   }
 
   /**

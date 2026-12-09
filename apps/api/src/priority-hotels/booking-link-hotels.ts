@@ -59,11 +59,19 @@ export interface BookingListPage {
   pageUrl: string;
 }
 
+/**
+ * Where a hotel of the list of the countries read is counted (stage 10, part 81: the mark of its row
+ * in «Отели турфирмы» — the same pass as the numbers of the block).
+ */
+export type BookingLinkState = 'linked' | 'waiting' | 'searched' | 'unmatched';
+
 /** The hotels of the list of the countries read in their numbers, and their pages (part 78). */
 export interface BookingLinkSurvey {
   counts: HotelPhotoLinks;
   /** Every hotel counted `linked`, with its page, in the order of the list. */
   pages: BookingListPage[];
+  /** Every hotel counted, by its id: where it is counted (stage 10, part 81). */
+  states: Map<string, BookingLinkState>;
 }
 
 /** A hotel of the suppliers' catalogs a row of the list matches by name, within its country. */
@@ -150,8 +158,8 @@ export class BookingLinkHotels {
    * (stage 10, part 78: what the reading reads), in one pass of the data; nothing is written.
    */
   async survey(): Promise<BookingLinkSurvey> {
-    const { counts, pages } = await this.#survey();
-    return { counts, pages };
+    const { counts, pages, states } = await this.#survey();
+    return { counts, pages, states };
   }
 
   /**
@@ -261,10 +269,11 @@ export class BookingLinkHotels {
     const counts = { ...ZERO };
     const wanted: Wanted[] = [];
     const pages: BookingListPage[] = [];
+    const states = new Map<string, BookingLinkState>();
     const countries = namesByCommas(
       (await this.settings.get('hotels.bookingPhotoCountries')).countries,
     );
-    if (countries.length === 0) return { counts, pages, wanted };
+    if (countries.length === 0) return { counts, pages, states, wanted };
     const [links, kompas] = await Promise.all([this.#links(), this.#kompas()]);
     const byKey = keyed(links);
     // The supplier of the pages first, then by the key: the same choice every pass.
@@ -299,11 +308,13 @@ export class BookingLinkHotels {
           );
         if (page !== undefined) {
           counts.linked += 1;
+          states.set(row.id, 'linked');
           pages.push({ hotelId: row.id, name: row.name, country, pageUrl: pageOf(page)! });
           continue;
         }
         if (mine.some(isSearched)) {
           counts.searched += 1;
+          states.set(row.id, 'searched');
           continue;
         }
         const pending = mine
@@ -312,6 +323,7 @@ export class BookingLinkHotels {
           .sort(order)[0];
         if (pending !== undefined) {
           counts.waiting += 1;
+          states.set(row.id, 'waiting');
           wanted.push({ hotelId: row.id, job: pending });
           continue;
         }
@@ -320,9 +332,11 @@ export class BookingLinkHotels {
         )[0];
         if (best === undefined) {
           counts.unmatched += 1;
+          states.set(row.id, 'unmatched');
           continue;
         }
         counts.waiting += 1;
+        states.set(row.id, 'waiting');
         wanted.push({
           hotelId: row.id,
           job: best.job,
@@ -330,7 +344,7 @@ export class BookingLinkHotels {
         });
       }
     }
-    return { counts, pages, wanted };
+    return { counts, pages, states, wanted };
   }
 
   /**

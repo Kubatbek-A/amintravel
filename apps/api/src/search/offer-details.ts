@@ -1,7 +1,9 @@
 import {
   EMPTY_HOTEL_LINKS,
   type HotelPhotoKind,
+  OFFER_HOTEL_ALL_PHOTOS_MAX,
   OFFER_HOTEL_PHOTOS_MAX,
+  type OfferBookingRoom,
   type OfferDetails,
   type OfferHotelLinks,
   type OfferHotelResponse,
@@ -129,11 +131,12 @@ export function toOfferHotel(
 
 /**
  * The card's hotel with the agency's own photos first (stage 10, part 61; task 12, item 3: own →
- * the supplier's page → the link at Booking.com), OFFER_HOTEL_PHOTOS_MAX in all, the caption as the
- * photo's note — part 72: with its kind and, of the room of the tour, marked so; and the type of
- * room of the tour apart. A hotel the supplier says nothing of, or whose descriptions are off, is
- * `found` with the photos alone: the card shows photos of a hotel `found` or not, but nothing of one
- * `off`.
+ * the supplier's page → the link at Booking.com), the caption as the photo's note — part 72: with
+ * its kind and, of the room of the tour, marked so; and the type of room of the tour apart. A hotel
+ * the supplier says nothing of, or whose descriptions are off, is `found` with the photos alone: the
+ * card shows photos of a hotel `found` or not, but nothing of one `off`. Stage 10, part 81: the
+ * photos of every type of room with its place in `bookingRooms`; each source within its own limit
+ * (cardPhotos; the supplier's OFFER_HOTEL_PHOTOS_MAX), none crowds another out.
  */
 export function withOwnPhotos(
   hotel: OfferHotelResponse,
@@ -142,24 +145,28 @@ export function withOwnPhotos(
     caption: string | null;
     kind?: HotelPhotoKind;
     tourRoom?: true;
+    room?: number;
   }[],
   tourRoom: OfferTourRoom | null = null,
+  rooms: readonly OfferBookingRoom[] = [],
 ): OfferHotelResponse {
   if (own.length === 0) return hotel;
   const photos = [
-    ...own.map(({ url, caption, kind, tourRoom: ofTour }) => ({
+    ...own.map(({ url, caption, kind, tourRoom: ofTour, room }) => ({
       url,
       note: caption,
       ...(kind === undefined ? {} : { kind }),
       ...(ofTour === true ? { tourRoom: true } : {}),
+      ...(room === undefined ? {} : { room }),
     })),
-    ...hotel.photos,
-  ].slice(0, OFFER_HOTEL_PHOTOS_MAX);
+    ...hotel.photos.slice(0, OFFER_HOTEL_PHOTOS_MAX),
+  ].slice(0, OFFER_HOTEL_ALL_PHOTOS_MAX);
   return {
     ...hotel,
     status: hotel.status === 'off' ? 'found' : hotel.status,
     photos,
     ...(tourRoom === null ? {} : { tourRoom }),
+    ...(rooms.length === 0 ? {} : { bookingRooms: [...rooms] }),
   };
 }
 

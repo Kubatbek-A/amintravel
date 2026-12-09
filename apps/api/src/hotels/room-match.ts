@@ -14,6 +14,10 @@
  * kind of a room aside, the same words are the best fit; a shorter name inside two or more longer
  * ones is none of them (a «SUPERIOR ROOM» of a hotel with superior rooms of the golf, of the sea and
  * of the pool is none of them).
+ *
+ * Stage 10, part 81: the words of a children's themed room read alike on both sides (kids, child,
+ * «детский» — children; theme, thematic, «тематический» — themed). They stay words of the room:
+ * a plain room is never the children's themed room of the tour, nor the other way round.
  */
 
 /** The supplier's short forms of the words of rooms, and the English words of the same. */
@@ -42,6 +46,13 @@ const SHORT_FORMS: Readonly<Record<string, readonly string[]>> = {
   harbour: ['marina'],
   harbor: ['marina'],
   apartments: ['apartment'],
+  // Stage 10, part 81: a children's themed room — the same two words whatever the supplier says.
+  kids: ['children'],
+  kid: ['children'],
+  child: ['children'],
+  childrens: ['children'],
+  theme: ['themed'],
+  thematic: ['themed'],
   one: ['1'],
   two: ['2'],
   three: ['3'],
@@ -83,6 +94,9 @@ const RUSSIAN_STEMS: readonly (readonly [string, readonly string[]])[] = [
   ['больш', ['large']],
   ['двухуровнев', ['duplex']],
   ['смежн', ['connecting']],
+  // Stage 10, part 81: «Детский тематический номер» — the supplier's «Children Themed Room».
+  ['детск', ['children']],
+  ['тематическ', ['themed']],
   ['спальн', ['bedroom']],
   ['мор', ['sea']],
   ['океан', ['ocean']],
@@ -145,6 +159,8 @@ const NOISE = new Set([
   'block',
   'private',
   'dbl',
+  // «Children's»: the letter after the apostrophe (stage 10, part 81).
+  's',
   'и',
   'с',
   'со',

@@ -244,6 +244,30 @@ export const HotelPhotoReadingSchema = z.object({
   hotels: z.object({ read: z.int().min(0), waiting: z.int().min(0) }),
   /** The pages at Booking.com of the hotels of the list (stage 10, part 76); null — not said. */
   links: HotelPhotoLinksSchema.nullable().default(null),
+  /**
+   * The pass reading now (stage 10, part 81 — the owner: «происходит ли дальше загрузка?»): when it
+   * started, the pages tried since (`priority_hotel_reads.attempted_at`), and of how many — those
+   * tried and those due now, within the limit of a night; null — none reads (or not said).
+   */
+  progress: z
+    .object({ startedAt: Iso, done: z.int().min(0), of: z.int().min(0) })
+    .nullable()
+    .default(null),
+  /** When the reading waiting in the queue starts (stage 10, part 81); null — at once, or none. */
+  startsAt: Iso.nullable().default(null),
+  /**
+   * The searches of the pages of the hotels of the list (stage 10, part 81): the hotels left to
+   * search (`links.waiting`) and why the searches stop today — switched off (or the daily limit 0),
+   * the daily limit of searches reached, half of the AI's money of the day spent; null — they go
+   * on. Null — not said.
+   */
+  linkSearch: z
+    .object({
+      left: z.int().min(0),
+      stopped: z.enum(['off', 'limit', 'budget']).nullable(),
+    })
+    .nullable()
+    .default(null),
   folder: z.object({ usedBytes: z.int().min(0), limitBytes: z.int().min(0) }),
   nights: z.array(HotelPhotoNightSchema).max(HOTEL_PHOTO_READING_NIGHTS),
 });
