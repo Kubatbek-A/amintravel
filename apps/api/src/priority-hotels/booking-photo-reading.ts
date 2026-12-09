@@ -23,17 +23,18 @@ import { hotelPhotoFolder } from './booking-photos-ingest.js';
  * read and due, the folder, the last nights with their numbers. Nothing of a customer. And «Прочитать
  * сейчас» (part 72): the job `booking.photos` put in the queue at once — one at a time, as the
  * night's. Part 76: the pages at Booking.com of the hotels of the list in numbers, and «Найти ссылки
- * Booking» (BookingLinkHotels.run).
+ * Booking» (BookingLinkHotels.run). Part 78: the hotels due and the numbers of the list are of one
+ * pass (BookingPhotoHotels.overview), and agree.
  */
 @Injectable()
 export class BookingPhotoReading {
   constructor(
     @InjectDb() private readonly db: Db,
-    @Inject(BookingPhotoHotels) private readonly hotels: Pick<BookingPhotoHotels, 'waiting'>,
+    @Inject(BookingPhotoHotels) private readonly hotels: Pick<BookingPhotoHotels, 'overview'>,
     @Inject(BookingPhotoNights) private readonly nights: Pick<BookingPhotoNights, 'recent'>,
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'get' | 'current'>,
     @Inject(QueueService) private readonly queue: Pick<QueueService, 'enqueue' | 'findPending'>,
-    @Inject(BookingLinkHotels) private readonly links: Pick<BookingLinkHotels, 'counts' | 'run'>,
+    @Inject(BookingLinkHotels) private readonly links: Pick<BookingLinkHotels, 'run'>,
   ) {}
 
   /** «Найти ссылки Booking»: the searches of the pages of the hotels of the list, then the reading. */
@@ -53,17 +54,17 @@ export class BookingPhotoReading {
   }
 
   async report(now: Date = new Date()): Promise<HotelPhotoReading> {
-    const [enabled, job, waiting, folder, nights, [read], links] = await Promise.all([
+    // Part 78: the hotels due and the hotels of the list by their pages, of one pass of the data.
+    const [enabled, job, { waiting, links }, folder, nights, [read]] = await Promise.all([
       this.settings.current('hotels.bookingPhotos'),
       this.queue.findPending(bookingPhotosQueue, BOOKING_PHOTOS_KEY),
-      this.hotels.waiting(now),
+      this.hotels.overview(now),
       hotelPhotoFolder(this.db, this.settings),
       this.nights.recent(HOTEL_PHOTO_READING_NIGHTS),
       this.db
         .select({ count: sql<number>`count(*)::int` })
         .from(priorityHotelReads)
         .where(isNotNull(priorityHotelReads.readAt)),
-      this.links.counts(),
     ]);
     return {
       enabled,

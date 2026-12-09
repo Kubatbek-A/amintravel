@@ -13,6 +13,8 @@ function started(options: {
   releaseCheck?: boolean;
   /** Stage 10, part 76: what the search of the links of the list answers; `fail` — it throws. */
   links?: Partial<HotelPhotoLinksRun> | 'fail';
+  /** Stage 10, part 78: the hotels of the list due for a reading now. */
+  waitingHotels?: number;
 }) {
   const sent: { queue: string; options: object }[] = [];
   const lines: string[] = [];
@@ -27,6 +29,7 @@ function started(options: {
     } as never,
     { current: () => Promise.resolve(options.enabled ?? true) } as never,
     { hadBrowser: () => Promise.resolve(options.readBefore ?? false) },
+    { waiting: () => Promise.resolve(options.waitingHotels ?? 0) },
     {
       run: () => {
         searches += 1;
@@ -85,7 +88,39 @@ describe('the first reading of Booking.com at the start of the worker', () => {
     expect(lines).toEqual([]);
   });
 
-  it('puts nothing once a night opened a page, nor with the reading off', async () => {
+  it('after any start puts a reading of the hotels due, a few minutes later, with the key of the night: once, by the queue’s rule (stage 10, part 78)', async () => {
+    const { start, sent, lines } = started({ readBefore: true, waitingHotels: 186 });
+    expect(await start.firstPass()).toBe('queued');
+    expect(sent).toEqual([
+      {
+        queue: BOOKING_PHOTOS_QUEUE,
+        options: { singletonKey: BOOKING_PHOTOS_KEY, startAfter: BOOKING_START_DELAY_SECONDS },
+      },
+    ]);
+    expect(lines).toEqual(['booking reading of the hotels waiting queued at the start']);
+    // One waits or runs already: none more.
+    expect(
+      await started({ readBefore: true, waitingHotels: 1, queued: null }).start.firstPass(),
+    ).toBe('already');
+    // At the start of the worker, before the searches of the links.
+    const booted = started({ readBefore: true, waitingHotels: 3 });
+    await booted.start.onApplicationBootstrap();
+    expect(booted.lines).toEqual([
+      'booking reading of the hotels waiting queued at the start',
+      'booking link searches of the list queued at the start',
+    ]);
+    // None due, or the reading off: nothing.
+    for (const options of [
+      { readBefore: true, waitingHotels: 0 },
+      { readBefore: true, waitingHotels: 5, enabled: false },
+    ]) {
+      const quiet = started(options);
+      expect(await quiet.start.firstPass()).toBe('skipped');
+      expect(quiet.sent).toEqual([]);
+    }
+  });
+
+  it('puts nothing once a night opened a page and no hotel is due, nor with the reading off', async () => {
     for (const options of [{ readBefore: true }, { enabled: false }]) {
       const { start, sent } = started(options);
       expect(await start.firstPass()).toBe('skipped');

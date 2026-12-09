@@ -8,6 +8,8 @@ import { runMigrations } from '../src/db/migrate.js';
 import {
   hotelLinks,
   hotelMatches,
+  priorityHotelPhotos,
+  priorityHotelReads,
   priorityHotels,
   supplierCountries,
   supplierHotels,
@@ -19,7 +21,10 @@ import {
   BOOKING_LINKS_READ_DELAY_SECONDS,
   BookingLinkHotels,
 } from '../src/priority-hotels/booking-link-hotels.js';
-import { BookingPhotoHotels } from '../src/priority-hotels/booking-photo-hotels.js';
+import {
+  BOOKING_PHOTOS_KEEP_DAYS,
+  BookingPhotoHotels,
+} from '../src/priority-hotels/booking-photo-hotels.js';
 import { PriorityHotels } from '../src/priority-hotels/priority-hotels.js';
 import { BOOKING_PHOTOS_KEY, BOOKING_PHOTOS_QUEUE, HOTEL_LINK_QUEUE } from '../src/queue/queues.js';
 import type { SettingsService } from '../src/settings/settings.service.js';
@@ -92,7 +97,7 @@ describe('the search of the pages at Booking.com of the hotels of the list', () 
       settings,
       logger,
     );
-    reading = new BookingPhotoHotels(db, priority, settings);
+    reading = new BookingPhotoHotels(db, priority, links, settings);
 
     await db.insert(supplierCountries).values([
       { supplierId: kompas, externalId: '20', name: 'Атлантида', latinName: 'Atlantis' },
@@ -104,6 +109,9 @@ describe('the search of the pages at Booking.com of the hotels of the list', () 
         name: 'Республика Атлантида',
         latinName: 'Atlantis',
       },
+      // Stage 10, part 78: a country of its own for the hotels linked through the catalogs only.
+      { supplierId: kompas, externalId: '40', name: 'Борея', latinName: 'Borea' },
+      { supplierId: crystal, externalId: '400', name: 'Борея', latinName: 'Borea' },
     ]);
     const catalog = (supplierId: string, externalId: string, name: string, country = '20') => ({
       supplierId,
@@ -112,28 +120,48 @@ describe('the search of the pages at Booking.com of the hotels of the list', () 
       resortExternalId: '1',
       name,
     });
-    await db
-      .insert(supplierHotels)
-      .values([
-        catalog(kompas, '1', 'Alphora Marina Resort 5*'),
-        catalog(kompas, '2', 'Alphora Marina'),
-        catalog(kompas, '5', 'Deltaro Sands'),
-        catalog(kompas, '7', 'Zetanna Garden Resort'),
-        catalog(crystal, '9', 'Zetanna Garden Hotel', '200'),
-        catalog(crystal, '11', 'Etanova Lagoon', '200'),
-        catalog(kompas, '12', 'Iotara Inactive'),
-        catalog(kompas, '13', 'Kappira Egypt', '30'),
-        catalog(kompas, '14', 'Thetrix Rejected'),
-        { ...catalog(kompas, '15', 'Epsiloma Nowhere'), active: false },
-      ]);
+    await db.insert(supplierHotels).values([
+      catalog(kompas, '1', 'Alphora Marina Resort 5*'),
+      catalog(kompas, '2', 'Alphora Marina'),
+      catalog(kompas, '5', 'Deltaro Sands'),
+      catalog(kompas, '7', 'Zetanna Garden Resort'),
+      catalog(crystal, '9', 'Zetanna Garden Hotel', '200'),
+      catalog(crystal, '11', 'Etanova Lagoon', '200'),
+      catalog(kompas, '12', 'Iotara Inactive'),
+      catalog(kompas, '13', 'Kappira Egypt', '30'),
+      catalog(kompas, '14', 'Thetrix Rejected'),
+      { ...catalog(kompas, '15', 'Epsiloma Nowhere'), active: false },
+      // Part 78: hotels of Crystal Bay matching the list by name, paired with hotels of Kompas
+      // named otherwise (the matcher does not find those names).
+      catalog(crystal, '16', 'Lambdora Coast Hotel', '400'),
+      catalog(kompas, '17', 'Лямбдора Кост', '40'),
+      catalog(crystal, '19', 'Mutara Springs Resort', '400'),
+      catalog(kompas, '18', 'Мутара Спрингс', '40'),
+    ]);
     // The hotel of Crystal Bay paired with the one of Kompas (HotelMatches).
-    await db.insert(hotelMatches).values({
-      supplierId: crystal,
-      externalId: '9',
-      twinSupplierId: kompas,
-      twinExternalId: '7',
-      score: 0.95,
-    });
+    await db.insert(hotelMatches).values([
+      {
+        supplierId: crystal,
+        externalId: '9',
+        twinSupplierId: kompas,
+        twinExternalId: '7',
+        score: 0.95,
+      },
+      {
+        supplierId: crystal,
+        externalId: '16',
+        twinSupplierId: kompas,
+        twinExternalId: '17',
+        score: 0.95,
+      },
+      {
+        supplierId: crystal,
+        externalId: '19',
+        twinSupplierId: kompas,
+        twinExternalId: '18',
+        score: 0.95,
+      },
+    ]);
     const list: [string, string, Partial<typeof priorityHotels.$inferInsert>][] = [
       ['alphora', 'Alphora Marina Resort', {}],
       ['alphoraChain', 'ALPHORA', { kind: 'chain' }],
@@ -146,6 +174,9 @@ describe('the search of the pages at Booking.com of the hotels of the list', () 
       ['iotara', 'Iotara Inactive', { active: false }],
       ['kappira', 'Kappira Egypt', { country: 'Египет' }],
       ['thetrix', 'Thetrix Rejected', {}],
+      ['lambdora', 'Lambdora Coast', { country: 'Борея' }],
+      ['mutara', 'Mutara Springs', { country: 'Борея' }],
+      ['nuvola', 'Nuvola Bay', { country: 'Борея' }],
     ];
     for (const [key, name, extra] of list) {
       const [row] = await db
@@ -201,6 +232,33 @@ describe('the search of the pages at Booking.com of the hotels of the list', () 
         name: 'Something Else',
         bookingStatus: 'rejected',
       },
+      // Part 78: the page of a pair at Kompas, without a country and under the name of the list:
+      // only the hotel of the catalog leads to it.
+      {
+        supplierId: kompas,
+        externalId: '17',
+        name: 'Lambdora Coast',
+        bookingStatus: 'found',
+        bookingUrl: 'https://www.booking.com/hotel/ae/lambdora.html',
+      },
+      // With the country, under a name the matcher does not find.
+      {
+        supplierId: kompas,
+        externalId: '18',
+        name: 'Мутара Спрингс',
+        country: 'Борея',
+        bookingStatus: 'found',
+        bookingUrl: 'https://www.booking.com/hotel/ae/mutara.html',
+      },
+      // Found, but no page of a hotel: searched, nothing to read.
+      {
+        supplierId: kompas,
+        externalId: '21',
+        name: 'Nuvola Bay',
+        country: 'Борея',
+        bookingStatus: 'found',
+        bookingUrl: 'https://www.booking.com/hotel/index.ru.html',
+      },
     ]);
   });
 
@@ -212,7 +270,7 @@ describe('the search of the pages at Booking.com of the hotels of the list', () 
       searched: 2,
       unmatched: 1,
     });
-    expect(await db.select().from(hotelLinks)).toHaveLength(4);
+    expect(await db.select().from(hotelLinks)).toHaveLength(7);
     expect(sent).toEqual([]);
   });
 
@@ -254,12 +312,12 @@ describe('the search of the pages at Booking.com of the hotels of the list', () 
     for (const externalId of ['4', '12', '13', '14']) {
       expect((await rowOf(kompas, externalId))?.bookingStatus ?? 'none').not.toBe('pending');
     }
-    expect(await db.select().from(hotelLinks)).toHaveLength(7);
+    expect(await db.select().from(hotelLinks)).toHaveLength(10);
 
     // Again: nothing made twice, the jobs waiting not put twice.
     expect((await links.queueSearches(400)).queued).toBe(4);
     expect(searchesSent()).toHaveLength(4);
-    expect(await db.select().from(hotelLinks)).toHaveLength(7);
+    expect(await db.select().from(hotelLinks)).toHaveLength(10);
     // Past the jobs done (a search stopped by the daily limit leaves the row `pending`): put again.
     waiting.clear();
     expect((await links.queueSearches(2)).queued).toBe(2);
@@ -340,5 +398,95 @@ describe('the search of the pages at Booking.com of the hotels of the list', () 
       reading: null,
     });
     expect(sent).toEqual([]);
+  });
+
+  it('reads the page of a hotel of the list linked only through a hotel of the catalogs and its pair, whatever the country and the name of its row; the numbers of the block and the reading agree (stage 10, part 78)', async () => {
+    values['hotels.bookingPhotoCountries'] = { countries: 'Борея' };
+    const now = new Date();
+    // The page of a pair at Kompas, its row without a country or under another name: linked and
+    // read; a link found that is no page of a hotel: searched, neither linked nor read.
+    expect(await links.counts()).toEqual({
+      total: 3,
+      linked: 2,
+      waiting: 0,
+      searched: 1,
+      unmatched: 0,
+    });
+    const due = await reading.due(now);
+    expect(due.map((one) => [one.hotelId, one.pageUrl])).toEqual([
+      [ids.lambdora, 'https://www.booking.com/hotel/ae/lambdora.ru.html'],
+      [ids.mutara, 'https://www.booking.com/hotel/ae/mutara.ru.html'],
+    ]);
+    expect(due[0]).toMatchObject({ name: 'Lambdora Coast', country: 'Борея', attemptedAt: null });
+    // Nothing searched for them.
+    expect((await links.queueSearches(400)).queued).toBe(0);
+
+    // The invariant: linked = waiting + those whose next reading is later (read or tried lately),
+    // for every country read, in one pass of the data.
+    const invariant = async () => {
+      const { waiting, links: numbers } = await reading.overview(now);
+      const later = await db
+        .select({ hotelId: priorityHotelReads.hotelId, nextAt: priorityHotelReads.nextAt })
+        .from(priorityHotelReads);
+      const pages = new Set(
+        [...(await reading.due(now)), ...(await reading.due(new Date(now.getTime() + 1e12)))].map(
+          (one) => one.hotelId,
+        ),
+      );
+      const scheduled = later.filter((read) => pages.has(read.hotelId) && read.nextAt > now);
+      expect(numbers.linked).toBe(waiting + scheduled.length);
+      expect(waiting).toBe(await reading.waiting(now));
+      expect(numbers).toEqual(await links.counts());
+      expect(numbers.linked + numbers.waiting + numbers.searched + numbers.unmatched).toBe(
+        numbers.total,
+      );
+      return { waiting, numbers };
+    };
+    expect(await invariant()).toMatchObject({ waiting: 2, numbers: { linked: 2 } });
+    await db.insert(priorityHotelReads).values({
+      hotelId: ids.lambdora!,
+      pageUrl: 'https://www.booking.com/hotel/ae/lambdora.ru.html',
+      outcome: 'ok',
+      attemptedAt: now,
+      readAt: now,
+      nextAt: new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000),
+    });
+    expect(await invariant()).toMatchObject({ waiting: 1, numbers: { linked: 2 } });
+    values['hotels.bookingPhotoCountries'] = { countries: 'Атлантида, Борея' };
+    expect(await invariant()).toMatchObject({ waiting: 2, numbers: { total: 11, linked: 3 } });
+    await db.delete(priorityHotelReads);
+  });
+
+  it('keeps the photos of Booking.com of a hotel switched off shown lately through a hotel of the catalogs and its pair only (stage 10, part 78)', async () => {
+    const now = new Date();
+    await db.insert(priorityHotelPhotos).values({
+      hotelId: ids.lambdora!,
+      kind: 'hotel',
+      storageKey: `hotels/${ids.lambdora}/b1`,
+      size: 5,
+      source: 'booking',
+    });
+    await db
+      .update(priorityHotels)
+      .set({ active: false })
+      .where(eq(priorityHotels.id, ids.lambdora!));
+    try {
+      // Not shown in BOOKING_PHOTOS_KEEP_DAYS: its photos go.
+      expect(await reading.stale(now)).toEqual([ids.lambdora]);
+      // Shown lately: the row of its pair, without a country, kept them.
+      await db
+        .update(hotelLinks)
+        .set({
+          shownAt: new Date(now.getTime() - (BOOKING_PHOTOS_KEEP_DAYS - 1) * 24 * 60 * 60 * 1000),
+        })
+        .where(and(eq(hotelLinks.supplierId, kompas), eq(hotelLinks.externalId, '17')));
+      expect(await reading.stale(now)).toEqual([]);
+    } finally {
+      await db
+        .update(priorityHotels)
+        .set({ active: true })
+        .where(eq(priorityHotels.id, ids.lambdora!));
+      await db.delete(priorityHotelPhotos);
+    }
   });
 });
