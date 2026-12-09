@@ -1,4 +1,10 @@
-import { PRIORITY_HOTEL_MARKS, PRIORITY_HOTEL_NAME_MAX, type PriorityHotel } from '@amin/contracts';
+import {
+  PRIORITY_HOTEL_MARKS,
+  PRIORITY_HOTEL_NAME_MAX,
+  PRIORITY_HOTEL_READING_STATES,
+  type PriorityHotel,
+  type PriorityHotelReading,
+} from '@amin/contracts';
 import {
   ActionIcon,
   Alert,
@@ -28,7 +34,7 @@ import { useSearchParams } from 'react-router';
 import { errorMessage } from '../api/error-message.js';
 import { inputOf, type PriorityHotelFilter } from '../api/priority-hotels.js';
 import { useCurrentManager } from '../auth/session.js';
-import { formatDecimal } from '../format.js';
+import { formatDateTime, formatDecimal } from '../format.js';
 import { type Column, DataTable } from '../ui/data-table.js';
 import { ListState, LoadMore } from '../ui/list-state.js';
 import { BookingReading } from './booking-reading.js';
@@ -52,6 +58,55 @@ type Dialog =
   | { kind: 'edit'; hotel: PriorityHotel | null }
   | { kind: 'remove'; hotel: PriorityHotel }
   | { kind: 'photos'; hotel: PriorityHotel };
+
+/** The colour of the mark of a state of the reading of Booking.com (stage 10, part 81). */
+const READING_COLORS: Record<PriorityHotelReading['state'], string> = {
+  read: 'green',
+  waiting: 'blue',
+  failed: 'red',
+  searching: 'yellow',
+  not_found: 'gray',
+  unmatched: 'gray',
+};
+
+/**
+ * The mark of the reading of Booking.com of a hotel of the list (stage 10, part 81 — the owner: «а
+ * какие отели и где уже готовы?»): its photos and types of rooms once read, waiting, failed, its
+ * link searched, not found, not in the catalogs; when it was read or tried in the hint.
+ */
+function ReadingMark({ reading }: { reading: PriorityHotelReading }) {
+  const { t } = usePriorityHotelsTranslation();
+  const hint = [
+    reading.state === 'read' && reading.readAt !== null
+      ? t('readingHint.read', { readAt: formatDateTime(reading.readAt) })
+      : t(`readingHint.${reading.state}`),
+    reading.state !== 'read' && reading.readAt !== null
+      ? t('readingHint.readBefore', {
+          readAt: formatDateTime(reading.readAt),
+          photos: reading.photos,
+          rooms: reading.rooms,
+        })
+      : null,
+    reading.attemptedAt !== null && reading.attemptedAt !== reading.readAt
+      ? t('readingHint.tried', { attemptedAt: formatDateTime(reading.attemptedAt) })
+      : null,
+  ]
+    .filter((line) => line !== null)
+    .join('. ');
+  return (
+    <Tooltip label={hint} multiline w={280}>
+      <Badge
+        size="sm"
+        variant="light"
+        color={READING_COLORS[reading.state]}
+        data-reading={reading.state}
+        style={{ textTransform: 'none' }}
+      >
+        {t(`readingStates.${reading.state}`, { photos: reading.photos, rooms: reading.rooms })}
+      </Badge>
+    </Tooltip>
+  );
+}
 
 /** The rows in a row of groups: one group per country and resort, in the order of the list. */
 function groupsOf(
@@ -101,7 +156,8 @@ function RemoveDialog({ hotel, onClose }: { hotel: PriorityHotel; onClose: () =>
 /**
  * The agency's list of hotels (stage 10, part 1), administrators only: the rows by country and
  * resort, a table to a group, found by words, country, mark and state — all four in the address
- * (`?q`, `?country`, `?mark`, `?state`); «Показать ещё» by 100; a click on a row edits it; a row is
+ * (`?q`, `?country`, `?mark`, `?state`), and — stage 10, part 81 — the state of the reading of
+ * Booking.com (`?reading`, each row with its mark); «Показать ещё» by 100; a click on a row edits it; a row is
  * switched on or off and deleted from its own buttons. «Найден у поставщиков» says how many hotels
  * of the suppliers' catalogs match the row. A manager only reads the list (the upload of the
  * agency's own photos of part 61 is removed: the owner, 2026-12-08, task 12). The photos of a hotel
@@ -118,6 +174,8 @@ export function PriorityHotelsTab() {
   const country = params.get('country');
   const mark = PRIORITY_HOTEL_MARKS.find((item) => item === params.get('mark')) ?? null;
   const state: StateFilter = STATES.find((item) => item === params.get('state')) ?? ANY;
+  const reading =
+    PRIORITY_HOTEL_READING_STATES.find((item) => item === params.get('reading')) ?? null;
   const [dialog, setDialog] = useState<Dialog>();
   const close = () => setDialog(undefined);
   const write = (name: string, value: string | null) => {
@@ -136,13 +194,15 @@ export function PriorityHotelsTab() {
     country: country === '' ? null : country,
     mark,
     active: state === ANY ? null : state === 'on',
+    reading,
   };
   const hotels = usePriorityHotels(filter);
   const switchOver = useSavePriorityHotel();
   const pages = hotels.data?.pages ?? [];
   const rows = pages.flatMap((page) => page.hotels);
   const countries = pages[0]?.countries ?? [];
-  const filtered = words !== '' || filter.country !== null || mark !== null || state !== ANY;
+  const filtered =
+    words !== '' || filter.country !== null || mark !== null || state !== ANY || reading !== null;
 
   const columns: Column<PriorityHotel>[] = [
     {
@@ -226,6 +286,11 @@ export function PriorityHotelsTab() {
         ) : (
           <Text size="sm">{formatDecimal(hotel.found, 0)}</Text>
         ),
+    },
+    {
+      key: 'reading',
+      header: t('readingColumn'),
+      cell: (hotel) => (hotel.reading == null ? null : <ReadingMark reading={hotel.reading} />),
     },
     {
       key: 'actions',
@@ -345,6 +410,25 @@ export function PriorityHotelsTab() {
             const value = STATES.find((item) => item === event.currentTarget.value) ?? ANY;
             write('state', value === ANY ? null : value);
           }}
+        />
+        <NativeSelect
+          aria-label={t('filters.reading')}
+          value={reading ?? ANY}
+          w={210}
+          data={[
+            { value: ANY, label: t('filters.anyReading') },
+            ...PRIORITY_HOTEL_READING_STATES.map((value) => ({
+              value,
+              label: t(`readingFilter.${value}`),
+            })),
+          ]}
+          onChange={(event) =>
+            write(
+              'reading',
+              PRIORITY_HOTEL_READING_STATES.find((item) => item === event.currentTarget.value) ??
+                null,
+            )
+          }
         />
         {admin && (
           <Button

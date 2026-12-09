@@ -18,6 +18,38 @@ export const priorityHotels = {
     anyState: 'Все',
     on: 'Включённые',
     off: 'Выключенные',
+    // Stage 10, part 81: the state of the reading of Booking.com.
+    reading: 'Booking',
+    anyReading: 'Все (Booking)',
+  },
+  // The state of the reading of Booking.com of a hotel of the list (stage 10, part 81).
+  readingColumn: 'Booking',
+  readingStates: {
+    read: 'фото: {{photos}} · номеров: {{rooms}}',
+    waiting: 'ждёт чтения',
+    failed: 'чтение не удалось',
+    searching: 'ищем ссылку',
+    not_found: 'ссылка не найдена',
+    unmatched: 'нет в каталоге поставщиков',
+  },
+  readingFilter: {
+    read: 'Прочитан',
+    waiting: 'Ждёт чтения',
+    failed: 'Чтение не удалось',
+    searching: 'Ищем ссылку',
+    not_found: 'Ссылка не найдена',
+    unmatched: 'Нет в каталоге поставщиков',
+  },
+  readingHint: {
+    read: 'Страница Booking прочитана {{readAt}}',
+    readBefore: 'Прочитана раньше: {{readAt}}, фото: {{photos}}, номеров: {{rooms}}',
+    tried: 'Последняя попытка: {{attemptedAt}}',
+    waiting:
+      'Ссылка Booking есть, страница прочитается ближайшей ночью (01:00) или по кнопке «Прочитать сейчас»',
+    failed: 'Страница Booking не прочиталась; следующая попытка — в одну из ближайших ночей',
+    searching: 'Отель найден в каталоге поставщиков, ссылку Booking ещё ищем',
+    not_found: 'Ссылку Booking искали и не нашли; её можно задать вручную в окне тура',
+    unmatched: 'Отель не найден в каталогах поставщиков — искать ссылку не по чему',
   },
   marks: {
     first: 'В первую очередь',

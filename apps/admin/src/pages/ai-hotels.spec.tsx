@@ -139,6 +139,47 @@ describe('the agency hotels of the «AI» section', () => {
     );
   });
 
+  it('marks each hotel by the state of its reading of Booking.com and asks by it (stage 10, part 81)', async () => {
+    const api = hotelsAdmin([
+      hotel({
+        reading: {
+          state: 'read',
+          photos: 14,
+          rooms: 5,
+          readAt: '2026-12-08T19:20:00Z',
+          attemptedAt: '2026-12-08T19:20:00Z',
+        },
+      }),
+      hotel({
+        id: OTHER,
+        name: 'RIXOS SUNGATE',
+        reading: {
+          state: 'failed',
+          photos: 0,
+          rooms: 0,
+          readAt: null,
+          attemptedAt: '2026-12-08T19:30:00Z',
+        },
+      }),
+      hotel({
+        id: THIRD,
+        name: 'Amiana Resort',
+        reading: { state: 'waiting', photos: 0, rooms: 0, readAt: null, attemptedAt: null },
+      }),
+    ]);
+    const { user } = await openHotels();
+    const kemer = await screen.findByRole('table', { name: 'Отели: Турция · Кемер' });
+    const [, corendon, rixos, amiana] = within(kemer).getAllByRole('row');
+    expect(within(corendon!).getByText('фото: 14 · номеров: 5')).toBeInTheDocument();
+    expect(within(rixos!).getByText('чтение не удалось')).toBeInTheDocument();
+    expect(within(amiana!).getByText('ждёт чтения')).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Booking' }), 'waiting');
+    await waitFor(() => expect(params(lists(api).at(-1)!.search)).toEqual({ reading: 'waiting' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Booking' }), 'any');
+    await waitFor(() => expect(lists(api).at(-1)!.search).toBe(''));
+  });
+
   it('adds a hotel, and says when the country has one of the name already', async () => {
     const api = hotelsAdmin();
     api.on('POST', '/priority-hotels', {
