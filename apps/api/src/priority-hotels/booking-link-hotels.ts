@@ -1,11 +1,10 @@
 import { type HotelPhotoLinks, type HotelPhotoLinksRun, namesByCommas } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, or, type SQL, sql } from 'drizzle-orm';
 import { InjectPinoLogger } from 'nestjs-pino';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import { hotelLinks, supplierCountries, supplierHotels, suppliers } from '../db/schema.js';
-import { bookingRussianPage } from '../hotels/booking-url.js';
 import { HOTEL_PAGES_SUPPLIER, HotelMatches } from '../hotels/hotel-matches.js';
 import { QueueService } from '../queue/queue.module.js';
 import {
@@ -17,7 +16,7 @@ import {
 } from '../queue/queues.js';
 import { looseName } from '../search/search-catalog.js';
 import { SettingsService } from '../settings/settings.service.js';
-import { type LinkRow, rowOf } from './booking-photo-hotels.js';
+import { better, isPage, isSearched, type LinkRow, pageOf, rowOf } from './booking-link-rows.js';
 import { PriorityMatcher, type PriorityRow } from './priority-match.js';
 import { PriorityHotels } from './priority-hotels.js';
 
@@ -46,6 +45,27 @@ export interface BookingLinkHotelsLogger {
 /** A link with the hotel it is of (`hotel_links` is one row a hotel, the one of the pair). */
 type KeyedLink = LinkRow & { supplierId: string; externalId: string };
 
+/** What a row of the list is matched by: its names, its kind (stage 10, part 78: switched off too). */
+type MatchRow = Pick<PriorityRow, 'id' | 'name' | 'kind' | 'aliases'>;
+
+/** The page at Booking.com of a hotel of the list the reading reads (BookingPhotoHotels). */
+export interface BookingListPage {
+  /** The row of «Отели турфирмы». */
+  hotelId: string;
+  name: string;
+  /** The country of `hotels.bookingPhotoCountries` it is read for. */
+  country: string;
+  /** Its Russian page (bookingRussianPage). */
+  pageUrl: string;
+}
+
+/** The hotels of the list of the countries read in their numbers, and their pages (part 78). */
+export interface BookingLinkSurvey {
+  counts: HotelPhotoLinks;
+  /** Every hotel counted `linked`, with its page, in the order of the list. */
+  pages: BookingListPage[];
+}
+
 /** A hotel of the suppliers' catalogs a row of the list matches by name, within its country. */
 interface Candidate {
   /** The hotel of the catalog itself. */
@@ -67,14 +87,15 @@ interface Wanted {
 
 const ZERO: HotelPhotoLinks = { total: 0, linked: 0, waiting: 0, searched: 0, unmatched: 0 };
 
-/** A page the reading of Booking.com goes by: found or set, at Booking.com (BookingPhotoHotels). */
-const isPage = (link: Pick<LinkRow, 'status' | 'url'>): boolean =>
-  (link.status === 'found' || link.status === 'manual') &&
-  link.url !== null &&
-  bookingRussianPage(link.url) !== undefined;
-/** Searched and nothing found: never searched again by the code (a manager may set a link). */
-const isSearched = (link: Pick<LinkRow, 'status'>): boolean =>
-  link.status === 'rejected' || link.status === 'none';
+/** The links of a row of the list, and the hotels of the catalogs it matches under their pairs. */
+interface Own {
+  links: KeyedLink[];
+  found: (Candidate & { job: HotelLinkJob })[];
+}
+
+/** The links by the key of their hotel, «supplier:id». */
+const keyed = (links: readonly KeyedLink[]): Map<string, KeyedLink> =>
+  new Map(links.map((link) => [`${link.supplierId}:${link.externalId}`, link]));
 
 /**
  * The search of the pages at Booking.com of the hotels of «Отели турфирмы» (stage 10, part 76 — the
@@ -100,6 +121,13 @@ const isSearched = (link: Pick<LinkRow, 'status'>): boolean =>
  * money of the AI). A search stopped by a limit leaves its row `pending`: the next pass — the night
  * (HotelJobs.sync), the button, the start of the worker — puts it in the queue again, whether the
  * hotel was shown or not, until it is searched.
+ *
+ * Stage 10, part 78: the one source of the pages of the hotels of the list. The reading
+ * (BookingPhotoHotels.due, `waiting`) reads exactly the hotels counted `linked` here, each by the
+ * surest of its links (a manager's first, then the one checked last) — the links matched by name
+ * and those of the hotels of the catalogs it matches, under their pairs, whatever the country and
+ * the name of their rows; and the photos of a hotel are kept while a hotel of either kind was shown
+ * lately (`shownSince`).
  */
 @Injectable()
 export class BookingLinkHotels {
@@ -115,6 +143,49 @@ export class BookingLinkHotels {
   /** The hotels of the list in their numbers; nothing is written. */
   async counts(): Promise<HotelPhotoLinks> {
     return (await this.#survey()).counts;
+  }
+
+  /**
+   * The hotels of the list of the countries read in their numbers and the pages of those `linked`
+   * (stage 10, part 78: what the reading reads), in one pass of the data; nothing is written.
+   */
+  async survey(): Promise<BookingLinkSurvey> {
+    const { counts, pages } = await this.#survey();
+    return { counts, pages };
+  }
+
+  /**
+   * Which of `rows` — of any country, switched on or off — a hotel of the suppliers shown to a
+   * customer or opened by a manager since `since` stands for (`hotel_links.shown_at`): by the names
+   * of its link within the country, or as a hotel of the catalogs the row matches by name under its
+   * pair (stage 10, part 78: BookingPhotoHotels.stale — the photos of such a hotel stay).
+   */
+  async shownSince(
+    rows: readonly (MatchRow & { country: string })[],
+    since: Date,
+  ): Promise<Set<string>> {
+    const seen = new Set<string>();
+    if (rows.length === 0) return seen;
+    const links = await this.#links(gte(hotelLinks.shownAt, since));
+    if (links.length === 0) return seen;
+    const byKey = keyed(links);
+    const byCountry = new Map<string, (MatchRow & { country: string })[]>();
+    for (const row of rows) {
+      const country = looseName(row.country);
+      byCountry.set(country, [...(byCountry.get(country) ?? []), row]);
+    }
+    for (const group of byCountry.values()) {
+      const names = await this.priority.namesOf(group[0]!.country);
+      const own = await this.#own(
+        names,
+        new PriorityMatcher(group),
+        new Set(group.map((row) => row.id)),
+        links,
+        byKey,
+      );
+      for (const [id, entry] of own) if (entry.links.length > 0) seen.add(id);
+    }
+    return seen;
   }
 
   /**
@@ -182,17 +253,20 @@ export class BookingLinkHotels {
     return { status: 'queued', ...done, reading: id === null ? 'already' : 'queued' };
   }
 
-  /** Every hotel of the list of the countries read in its numbers, and those to be searched. */
-  async #survey(): Promise<{ counts: HotelPhotoLinks; wanted: Wanted[] }> {
+  /**
+   * Every hotel of the list of the countries read in its numbers, the pages of those linked, and
+   * those to be searched.
+   */
+  async #survey(): Promise<BookingLinkSurvey & { wanted: Wanted[] }> {
     const counts = { ...ZERO };
     const wanted: Wanted[] = [];
+    const pages: BookingListPage[] = [];
     const countries = namesByCommas(
       (await this.settings.get('hotels.bookingPhotoCountries')).countries,
     );
-    if (countries.length === 0) return { counts, wanted };
+    if (countries.length === 0) return { counts, pages, wanted };
     const [links, kompas] = await Promise.all([this.#links(), this.#kompas()]);
-    const byKey = new Map<string, KeyedLink>();
-    for (const link of links) byKey.set(`${link.supplierId}:${link.externalId}`, link);
+    const byKey = keyed(links);
     // The supplier of the pages first, then by the key: the same choice every pass.
     const order = (one: HotelLinkJob, other: HotelLinkJob): number =>
       Number(other.supplierId === kompas) - Number(one.supplierId === kompas) ||
@@ -206,52 +280,33 @@ export class BookingLinkHotels {
       const hotels = rows.filter((row) => row.kind === 'hotel' && !taken.has(row.id));
       if (hotels.length === 0) continue;
       for (const row of hotels) taken.add(row.id);
-      const matcher = new PriorityMatcher(rows);
-      const mapped = new Map<string, KeyedLink[]>();
-      for (const link of links) {
-        if (link.country === null || !names.has(looseName(link.country))) continue;
-        const row = rowOf(matcher, link);
-        if (row === undefined || row.kind !== 'hotel') continue;
-        mapped.set(row.id, [...(mapped.get(row.id) ?? []), link]);
-      }
-      const open = hotels.filter(
-        (row) => !(mapped.get(row.id) ?? []).some((link) => isPage(link) || isSearched(link)),
+      const own = await this.#own(
+        names,
+        new PriorityMatcher(rows),
+        new Set(hotels.map((row) => row.id)),
+        links,
+        byKey,
       );
-      const candidates = await this.#candidates(names, matcher, new Set(open.map((row) => row.id)));
-      const twins = await this.matches.canonicalMany(
-        [...candidates.values()].flat().map((one) => ({
-          supplierId: one.ref.supplierId,
-          hotelExternalId: one.ref.externalId,
-        })),
-      );
-      const standing = (ref: HotelLinkJob): HotelLinkJob => {
-        const twin = twins.get(`${ref.supplierId}:${ref.externalId}`);
-        return twin === undefined
-          ? ref
-          : { supplierId: twin.supplierId, externalId: twin.hotelExternalId };
-      };
       for (const row of hotels) {
         counts.total += 1;
-        const found = (candidates.get(row.id) ?? []).map((one) => ({
-          ...one,
-          job: standing(one.ref),
-        }));
-        const own = [
-          ...(mapped.get(row.id) ?? []),
-          ...found.flatMap((one) => {
-            const link = byKey.get(hotelJobKey(one.job));
-            return link === undefined ? [] : [link];
-          }),
-        ];
-        if (own.some(isPage)) {
+        const { links: mine, found } = own.get(row.id) ?? { links: [], found: [] };
+        // The link of the page: a manager's first, then the one checked last.
+        const page = mine
+          .filter(isPage)
+          .reduce<KeyedLink | undefined>(
+            (kept, link) => (kept === undefined || better(link, kept) ? link : kept),
+            undefined,
+          );
+        if (page !== undefined) {
           counts.linked += 1;
+          pages.push({ hotelId: row.id, name: row.name, country, pageUrl: pageOf(page)! });
           continue;
         }
-        if (own.some(isSearched)) {
+        if (mine.some(isSearched)) {
           counts.searched += 1;
           continue;
         }
-        const pending = own
+        const pending = mine
           .filter((link) => link.status === 'pending')
           .map((link) => ({ supplierId: link.supplierId, externalId: link.externalId }))
           .sort(order)[0];
@@ -275,7 +330,62 @@ export class BookingLinkHotels {
         });
       }
     }
-    return { counts, wanted };
+    return { counts, pages, wanted };
+  }
+
+  /**
+   * The links of each row of `wanted` (of the rows of `matcher`, a country's by `names`), each once:
+   * those whose names the matcher reads as the row, within the country (rowOf: the link's country
+   * one of `names`), and those of the hotels of the catalogs the row matches by name (#candidates),
+   * under the hotel that stands for each (HotelMatches: the twin at Kompas, the representative) —
+   * whatever the country and the name of their rows (stage 10, part 78: the reading had only the
+   * first); with those hotels of the catalogs.
+   */
+  async #own(
+    names: ReadonlySet<string>,
+    matcher: PriorityMatcher<MatchRow>,
+    wanted: ReadonlySet<string>,
+    links: readonly KeyedLink[],
+    byKey: ReadonlyMap<string, KeyedLink>,
+  ): Promise<Map<string, Own>> {
+    const own = new Map<string, Own>();
+    const entry = (id: string): Own => {
+      let found = own.get(id);
+      if (found === undefined) {
+        found = { links: [], found: [] };
+        own.set(id, found);
+      }
+      return found;
+    };
+    const add = (id: string, link: KeyedLink): void => {
+      const mine = entry(id).links;
+      if (!mine.includes(link)) mine.push(link);
+    };
+    for (const link of links) {
+      if (link.country === null || !names.has(looseName(link.country))) continue;
+      const row = rowOf(matcher, link);
+      if (row !== undefined && wanted.has(row.id)) add(row.id, link);
+    }
+    const candidates = await this.#candidates(names, matcher, wanted);
+    const twins = await this.matches.canonicalMany(
+      [...candidates.values()].flat().map((one) => ({
+        supplierId: one.ref.supplierId,
+        hotelExternalId: one.ref.externalId,
+      })),
+    );
+    for (const [id, list] of candidates) {
+      for (const one of list) {
+        const twin = twins.get(hotelJobKey(one.ref));
+        const job =
+          twin === undefined
+            ? one.ref
+            : { supplierId: twin.supplierId, externalId: twin.hotelExternalId };
+        entry(id).found.push({ ...one, job });
+        const link = byKey.get(hotelJobKey(job));
+        if (link !== undefined) add(id, link);
+      }
+    }
+    return own;
   }
 
   /**
@@ -343,7 +453,7 @@ export class BookingLinkHotels {
    */
   async #candidates(
     names: ReadonlySet<string>,
-    matcher: PriorityMatcher<PriorityRow>,
+    matcher: PriorityMatcher<MatchRow>,
     wanted: ReadonlySet<string>,
   ): Promise<Map<string, Candidate[]>> {
     const found = new Map<string, Candidate[]>();
@@ -408,8 +518,8 @@ export class BookingLinkHotels {
     return found;
   }
 
-  /** Every row of `hotel_links` with the names of its hotel in the catalog. */
-  #links(): Promise<KeyedLink[]> {
+  /** The rows of `hotel_links` (`where`: those of it; none — every row) with the names of the catalog. */
+  #links(where?: SQL): Promise<KeyedLink[]> {
     return this.db
       .select({
         supplierId: hotelLinks.supplierId,
@@ -431,6 +541,7 @@ export class BookingLinkHotels {
           eq(supplierHotels.externalId, hotelLinks.externalId),
         ),
       )
+      .where(where)
       .orderBy(hotelLinks.supplierId, hotelLinks.externalId);
   }
 

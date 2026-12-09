@@ -35,6 +35,8 @@ import {
   BOOKING_PHOTO_LIMITS,
   pickBookingGallery,
 } from '../src/hotels/booking-photo-kinds.js';
+import { HotelMatches } from '../src/hotels/hotel-matches.js';
+import { BookingLinkHotels } from '../src/priority-hotels/booking-link-hotels.js';
 import { BookingPhotoNights } from '../src/priority-hotels/booking-photo-nights.js';
 import { BookingPhotoHotels } from '../src/priority-hotels/booking-photo-hotels.js';
 import { BookingPhotosIngest } from '../src/priority-hotels/booking-photos-ingest.js';
@@ -164,7 +166,17 @@ describe('the photos of the hotels from Booking.com', () => {
     mediaDir = await mkdtemp(join(tmpdir(), 'amin-booking-photos-'));
     const [row] = await db.select().from(suppliers).where(eq(suppliers.code, 'kompas'));
     kompas = row!.id;
-    hotels = new BookingPhotoHotels(db, new PriorityHotels(db), settings);
+    const priority = new PriorityHotels(db);
+    // Stage 10, part 78: the pages are those the block of the reading counts (BookingLinkHotels).
+    const links = new BookingLinkHotels(
+      db,
+      priority,
+      new HotelMatches(db, { list: () => Promise.resolve([]) }, logger),
+      { enqueue: () => Promise.resolve(null) },
+      settings as unknown as Pick<SettingsService, 'get' | 'current'>,
+      logger,
+    );
+    hotels = new BookingPhotoHotels(db, priority, links, settings);
     ingest = new BookingPhotosIngest(
       db,
       new LocalFileStorage(mediaDir),
