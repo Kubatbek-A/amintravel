@@ -288,7 +288,7 @@ export class SearchController {
         'queue',
       ),
       this.links.linksOf(offer),
-      this.priority.keptPhotos(offer, { channel: false }),
+      this.priority.keptPhotos(offer, { channel: false, facts: true }),
     ]);
     // Part 81: every type of room with photos for the managers, those of the party first.
     const kept = cardPhotos(own, offer.room, {
