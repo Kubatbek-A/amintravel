@@ -28,10 +28,12 @@ export const SAMO_SEARCH_GROUPING = 32;
 
 /**
  * `PARTITION_PRICE` of the nearest dates of an empty search (stage 10, part 9, `byDate`): the
- * cheapest price of each date of departure, not of each hotel — one row a date. Checked live at
- * Kompas on 2026-11-19 (Bishkek to China, 7 nights: the window of 23.12–22.01 gave three rows,
- * 06.01, 13.01 and 20.01); the same window of 39 days it refuses (error 101, «Уменьшите интервал
- * дат»), 31 days it takes.
+ * cheapest price of each date of departure, not of each hotel — a row a date at most, and not a row
+ * of every date that has tours: the owner's photo of 2026-12-09 (stage 10, part 81 — Thailand from
+ * Almaty, December, 4 nights) had a price of one day of 23, none of the rows dropped as not sold,
+ * while the search of 13–16.12 found 91 hotels. Checked live at Kompas on 2026-11-19 (Bishkek to
+ * China, 7 nights: the window of 23.12–22.01 gave three rows, 06.01, 13.01 and 20.01); the same
+ * window of 39 days it refuses (error 101, «Уменьшите интервал дат»), 31 days it takes.
  */
 export const SAMO_DATES_GROUPING = 128;
 
