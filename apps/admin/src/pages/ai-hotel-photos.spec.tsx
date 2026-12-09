@@ -2,6 +2,7 @@ import type { HotelPhoto, HotelPhotoReading, HotelRoom, PriorityHotel } from '@a
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AT, signedIn, STAFF } from '../test/conversations.js';
+import { formatDateTime } from '../format.js';
 import type { FetchMock } from '../test/fetch-mock.js';
 import { MANAGER, renderApp } from '../test/render-app.js';
 
@@ -97,6 +98,9 @@ const READING: HotelPhotoReading = {
   job: null,
   hotels: { read: 12, waiting: 365 },
   links: { total: 377, linked: 3, waiting: 340, searched: 4, unmatched: 30 },
+  progress: null,
+  startsAt: null,
+  linkSearch: null,
   folder: { usedBytes: 52 * 1024 * 1024, limitBytes: 6000 * 1024 * 1024 },
   nights: [
     {
@@ -296,6 +300,68 @@ describe('the photos and the rooms of a hotel of «Отели турфирмы»
     expect(
       api.calls().filter((call) => call.route === 'POST /api/hotel-photos/reading/run'),
     ).toHaveLength(1);
+  });
+
+  it('says what the reading does now and why the searches of the links stop (stage 10, part 81)', async () => {
+    const api = admin();
+    api.on('GET', '/hotel-photos/reading', {
+      status: 200,
+      body: {
+        ...READING,
+        job: 'running',
+        progress: { startedAt: '2026-12-09T05:00:00Z', done: 40, of: 186 },
+        linkSearch: { left: 111, stopped: 'limit' },
+      },
+    });
+    const { unmount } = renderApp('/ai/hotels');
+    let block = await screen.findByRole('region', { name: 'Чтение фото с Booking' });
+    expect(
+      within(block).getByText(
+        `Сейчас читает: прочитано 40 из 186 этого прохода (начат ${formatDateTime('2026-12-09T05:00:00Z')})`,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(block).getByText(
+        'Поиск ссылок: осталось 111 — остановлен: дневной предел поисков исчерпан сегодня, продолжится завтра',
+      ),
+    ).toBeInTheDocument();
+    unmount();
+
+    api.on('GET', '/hotel-photos/reading', {
+      status: 200,
+      body: {
+        ...READING,
+        job: 'queued',
+        startsAt: '2026-12-09T06:00:00Z',
+        linkSearch: { left: 0, stopped: null },
+      },
+    });
+    const queued = renderApp('/ai/hotels');
+    block = await screen.findByRole('region', { name: 'Чтение фото с Booking' });
+    expect(
+      within(block).getByText(
+        `Чтение в очереди, начнётся в ${formatDateTime('2026-12-09T06:00:00Z')}`,
+      ),
+    ).toBeInTheDocument();
+    expect(within(block).getByText('Поиск ссылок: искать нечего')).toBeInTheDocument();
+    queued.unmount();
+
+    api.on('GET', '/hotel-photos/reading', {
+      status: 200,
+      body: { ...READING, linkSearch: { left: 5, stopped: null } },
+    });
+    renderApp('/ai/hotels');
+    block = await screen.findByRole('region', { name: 'Чтение фото с Booking' });
+    expect(
+      within(block).getByText(
+        'Сейчас не читает; следующее — ночью в 01:00 или по кнопке «Прочитать сейчас»',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(block).getByText(
+        'Поиск ссылок: осталось 5 — ищутся ночью и по кнопке «Найти ссылки Booking»',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('says the reading goes on already; shows no block to a manager', async () => {

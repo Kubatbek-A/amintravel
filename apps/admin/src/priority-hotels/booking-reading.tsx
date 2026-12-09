@@ -1,4 +1,4 @@
-import type { HotelPhotoNight } from '@amin/contracts';
+import type { HotelPhotoNight, HotelPhotoReading } from '@amin/contracts';
 import { Alert, Badge, Button, Group, Paper, Stack, Table, Text, Tooltip } from '@mantine/core';
 import { IconPlayerPlay, IconSearch } from '@tabler/icons-react';
 import { errorMessage } from '../api/error-message.js';
@@ -15,6 +15,32 @@ const MIB = 1024 * 1024;
 /** The general photos of a night, every kind together. */
 const generalOf = (night: HotelPhotoNight): number =>
   Object.values(night.kinds).reduce((sum, count) => sum + (count ?? 0), 0);
+
+/**
+ * What the reading does now (stage 10, part 81 — the owner: «происходит ли дальше загрузка?»): the
+ * pages tried of the pass reading, when the one waiting starts, or that none reads and when the next
+ * does.
+ */
+function nowLine(
+  data: HotelPhotoReading,
+  t: ReturnType<typeof usePriorityHotelsTranslation>['t'],
+): string {
+  if (data.job === 'running') {
+    return data.progress === null
+      ? t('reading.now.running')
+      : t('reading.now.progress', {
+          done: data.progress.done,
+          of: data.progress.of,
+          started: formatDateTime(data.progress.startedAt),
+        });
+  }
+  if (data.job === 'queued') {
+    return data.startsAt === null
+      ? t('reading.now.queued')
+      : t('reading.now.queuedAt', { at: formatDateTime(data.startsAt) });
+  }
+  return data.enabled ? t('reading.now.idle') : t('reading.now.off');
+}
 
 /**
  * The reading of the pages of Booking.com (stage 10, part 72; task 12, item 28), administrators
@@ -53,7 +79,21 @@ export function BookingReading() {
             <Text size="sm">
               {t('reading.hotels', { read: data.hotels.read, waiting: data.hotels.waiting })}
             </Text>
+            <Text size="sm" fw={500}>
+              {nowLine(data, t)}
+            </Text>
             {data.links !== null && <Text size="sm">{t('reading.links', data.links)}</Text>}
+            {data.linkSearch !== null && (
+              <Text size="sm">
+                {data.linkSearch.left === 0
+                  ? t('reading.search.none')
+                  : `${t('reading.search.left', { left: data.linkSearch.left })} — ${
+                      data.linkSearch.stopped === null
+                        ? t('reading.search.going')
+                        : t(`reading.search.stopped.${data.linkSearch.stopped}`)
+                    }`}
+              </Text>
+            )}
             <Text size="sm" c="dimmed">
               {t('reading.folder', {
                 used: formatDecimal(data.folder.usedBytes / MIB, 0),

@@ -60,6 +60,36 @@ export interface FactsReadOptions {
 
 /** The passes the daily limit of the searches counts (`hotels.bookingDailyLimit`). */
 const LIMITED_SOURCES = ['hotel_link', 'hotel_facts'] as const;
+/**
+ * Why no pass of the search of a link (or of the facts) may start now (HotelLinkSearch; stage 10,
+ * part 81 — the block of the reading says it too): the passes of the searches and the reads today
+ * (`hotels.bookingDailyLimit`: passes of `ai_runs` with `source` 'hotel_link' or 'hotel_facts' since
+ * the start of the day in Bishkek, failed ones included) are as many as the daily limit allows
+ * (`ahead` — half of it), or the AI's money of the day is spent (`list` — a search for a hotel of the
+ * list: half of the AI's limit, the other half is the bot's answers'); undefined — it may.
+ */
+export async function linkSearchLimited(
+  db: Db,
+  settings: Pick<SettingsService, 'get'>,
+  options: { ahead?: boolean; list?: boolean } = {},
+  now: Date = new Date(),
+): Promise<'limit' | 'budget' | undefined> {
+  const dayStart = bishkekDayStart(now);
+  const [today] = await db
+    .select({ searches: count() })
+    .from(aiRuns)
+    .where(and(inArray(aiRuns.source, [...LIMITED_SOURCES]), gte(aiRuns.createdAt, dayStart)));
+  const limit = await settings.get('hotels.bookingDailyLimit');
+  if ((today?.searches ?? 0) >= (options.ahead === true ? Math.floor(limit / 2) : limit)) {
+    return 'limit';
+  }
+  const budget = await settings.get('ai.dailyBudgetUsd');
+  if ((await spentSince(db, dayStart)) >= (options.list === true ? budget / 2 : budget)) {
+    return 'budget';
+  }
+  return undefined;
+}
+
 /** What a row of `hotel_links` gives the search of a hotel. */
 type HotelRow = {
   name: string | null;
@@ -351,16 +381,7 @@ export class HotelLinkSearch {
    * up to half of the AI's limit, the other half is the bot's answers'.
    */
   async #limited(ahead: boolean, list = false): Promise<'limit' | 'budget' | undefined> {
-    const dayStart = bishkekDayStart(new Date());
-    const [today] = await this.db
-      .select({ searches: count() })
-      .from(aiRuns)
-      .where(and(inArray(aiRuns.source, [...LIMITED_SOURCES]), gte(aiRuns.createdAt, dayStart)));
-    const limit = await this.settings.get('hotels.bookingDailyLimit');
-    if ((today?.searches ?? 0) >= (ahead ? Math.floor(limit / 2) : limit)) return 'limit';
-    const budget = await this.settings.get('ai.dailyBudgetUsd');
-    if ((await spentSince(this.db, dayStart)) >= (list ? budget / 2 : budget)) return 'budget';
-    return undefined;
+    return linkSearchLimited(this.db, this.settings, { ahead, list });
   }
 
   /**

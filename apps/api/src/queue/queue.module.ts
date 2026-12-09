@@ -37,6 +37,8 @@ export interface PendingJob {
   createdOn: Date;
   /** With `retry`: when the next attempt may start. */
   startAfter: Date;
+  /** With `active`: when it started (stage 10, part 81); null — not said. */
+  startedOn?: Date | null;
 }
 
 const PENDING_STATES: readonly string[] = ['created', 'active', 'retry'];
@@ -111,7 +113,13 @@ export class QueueService {
     );
     for (const job of oldestFirst) {
       if (!isPending(job.state)) continue;
-      return { id: job.id, state: job.state, createdOn: job.createdOn, startAfter: job.startAfter };
+      return {
+        id: job.id,
+        state: job.state,
+        createdOn: job.createdOn,
+        startAfter: job.startAfter,
+        startedOn: job.startedOn ?? null,
+      };
     }
     return undefined;
   }
