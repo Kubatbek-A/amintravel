@@ -23,7 +23,9 @@ import {
  * cheapest it finds. Each supplier is a fake SAMO over its own tours that answers as SAMO does: the
  * days and nights asked, no flight without seats (`FREIGHT=1`), no hotel in stop-sale (`FILTER=1`),
  * the cheapest row of each group of `PARTITION_PRICE` (128 a date, 32 a hotel, 160 a hotel and a
- * date), a price for the party.
+ * date), a price for the party. Part 78 (the owner, 2026-12-09, of China from Almaty: every day of
+ * December grey, the search of 9–31.12 found a tour of 23.12): a hotel without rooms is not left
+ * out by `FILTER=1` — the cheapest row of a day by date may not be sold while a dearer hotel is.
  */
 
 const KOMPAS_TOKEN = 'fake-samo-token-calendar-search-kompas';
@@ -47,6 +49,8 @@ interface Tour {
 
 const NO_SEATS_BACK = { freights: { econom: { in: 'Y', out: 'N' } } };
 const STOPPED = { stopSale: '1' };
+/** No rooms in the hotel (part 78): sent with FILTER=1 all the same, never sold. */
+const NO_ROOMS = { hotelAvailability: 'NNNN' };
 
 const KOMPAS_TOURS: Tour[] = [
   { hotelKey: '1001', hotel: 'Kompas Five', date: day(2), nights: 7, price: 500 },
@@ -65,6 +69,25 @@ const KOMPAS_TOURS: Tour[] = [
   // The cheaper stopped, the dearer sold.
   { hotelKey: '1001', hotel: 'Kompas Five', date: day(9), nights: 7, price: 300, fields: STOPPED },
   { hotelKey: '1002', hotel: 'Kompas Four', date: day(9), nights: 10, price: 450 },
+  // Part 78: the cheapest of the day by date has no rooms, a dearer hotel has.
+  {
+    hotelKey: '1003',
+    hotel: 'Kompas Three',
+    date: day(12),
+    nights: 7,
+    price: 200,
+    fields: NO_ROOMS,
+  },
+  { hotelKey: '1002', hotel: 'Kompas Four', date: day(12), nights: 8, price: 460 },
+  // Part 78: a day of a hotel without rooms only — no tour.
+  {
+    hotelKey: '1003',
+    hotel: 'Kompas Three',
+    date: day(13),
+    nights: 7,
+    price: 250,
+    fields: NO_ROOMS,
+  },
   { hotelKey: '1002', hotel: 'Kompas Four', date: day(14), nights: 9, price: 420 },
   { hotelKey: '1001', hotel: 'Kompas Five', date: day(16), nights: 7, price: 610 },
   { hotelKey: '1002', hotel: 'Kompas Four', date: day(16), nights: 7, price: 640 },
@@ -184,9 +207,16 @@ describe('the calendar of the dates and the search of the page agree (stage 10, 
       headers: { cookie: manager.cookie },
     });
     expect(calendar.statusCode).toBe(200);
-    const prices = new Map(
-      PanelDeparturePricesResponseSchema.parse(calendar.json()).days.map((one) => [one.date, one]),
-    );
+    const answer = PanelDeparturePricesResponseSchema.parse(calendar.json());
+    const prices = new Map(answer.days.map((one) => [one.date, one]));
+    // The days not sold by date are two: each asked alone, none left unchecked (part 78).
+    expect(answer.unchecked).toEqual([]);
+    expect(answer.suppliers.find((one) => one.supplier === 'kompas')?.counts).toMatchObject({
+      dropped: 2,
+      topUps: 2,
+      toppedUp: 1,
+      unchecked: 0,
+    });
 
     const found = new Map<string, number>();
     for (const date of DAYS) {
@@ -210,10 +240,11 @@ describe('the calendar of the dates and the search of the page agree (stage 10, 
       }
     }
 
-    // The days of a tour: 2nd, 9th (the dearer, the cheaper stopped), 11th (Crystal Bay), 14th
-    // (9 nights), 16th (the cheaper of both suppliers); none on the 4th (12 nights), the 6th
-    // (stopped), the 8th (no seats back), the 18th (stopped) or any other.
-    expect([...found.keys()]).toEqual([day(2), day(9), day(11), day(14), day(16)]);
+    // The days of a tour: 2nd, 9th (the dearer, the cheaper stopped), 11th (Crystal Bay), 12th
+    // (the dearer, the cheaper without rooms — part 78), 14th (9 nights), 16th (the cheaper of both
+    // suppliers); none on the 4th (12 nights), the 6th (stopped), the 8th (no seats back), the 13th
+    // (no rooms), the 18th (stopped) or any other.
+    expect([...found.keys()]).toEqual([day(2), day(9), day(11), day(12), day(14), day(16)]);
     expect(
       DAYS.filter((date) => prices.has(date)),
       'the days of the calendar',
