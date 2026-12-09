@@ -236,6 +236,9 @@ export class PriorityHotels {
           guests: priorityHotelRooms.guests,
           beds: priorityHotelRooms.beds,
           extraBeds: priorityHotelRooms.extraBeds,
+          // The window of a tour shows them too (stage 10, part 81).
+          area: priorityHotelRooms.area,
+          cots: priorityHotelRooms.cots,
         })
         .from(priorityHotelRooms)
         .where(eq(priorityHotelRooms.hotelId, row.id))

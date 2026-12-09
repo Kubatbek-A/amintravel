@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { OFFER_HOTEL_KEPT_PHOTOS_MAX, OFFER_HOTEL_ROOM_PHOTOS_MAX } from '@amin/contracts';
 import {
+  cardPhotos,
   categoryOfShow,
   type KeptPhotos,
   type KeptRoom,
@@ -168,5 +170,95 @@ describe('the photos of Booking.com the bot sends, by what the customer asks (st
     expect(categoryOfShow('beach')).toBeNull();
     expect(tourRoomOf(KEPT.rooms, 'Deluxe King Room')?.name).toBe(KEPT.rooms[0]!.name);
     expect(tourRoomOf(KEPT.rooms, null)).toBeUndefined();
+  });
+});
+
+/** The window of a tour shows the managers every type of room (stage 10, part 81). */
+describe('the photos of every type of room in the window of a tour (stage 10, part 81)', () => {
+  const names = (rooms: { name: string }[]) => rooms.map((one) => one.name);
+
+  it('puts the room of the tour first, marked, then every other type with photos in Booking’s order', () => {
+    const card = cardPhotos(KEPT, 'DELUXE KING', { adults: 2, children: 0 });
+    expect(names(card.rooms)).toEqual([
+      'Номер «Делюкс» с кроватью размера «king-size»',
+      'Двухместный номер Делюкс',
+      'Суперлюкс с кроватью размера «king-size»',
+      'Семейный номер «Делюкс»',
+    ]);
+    expect(card.rooms.map((one) => [one.tourRoom, one.fits])).toEqual([
+      [true, false],
+      [false, false],
+      [false, false],
+      [false, false],
+    ]);
+    expect(card.tourRoom?.name).toBe('Номер «Делюкс» с кроватью размера «king-size»');
+    // The general ones, then the photos of each type in that order, captioned by its type.
+    expect(card.photos).toHaveLength(KEPT.general.length + 12);
+    expect(card.photos[KEPT.general.length]).toEqual({
+      url: KEPT.rooms[0]!.photos[0]!.url,
+      caption: 'Номер «Делюкс» с кроватью размера «king-size»',
+      kind: 'room',
+      tourRoom: true,
+      room: 0,
+    });
+    expect(card.photos.at(-1)).toEqual({
+      url: KEPT.rooms[3]!.photos[2]!.url,
+      caption: 'Семейный номер «Делюкс»',
+      kind: 'room',
+      room: 3,
+    });
+    expect(card.rooms[2]).toMatchObject({
+      adults: 3,
+      children: 2,
+      guests: 4,
+      area: null,
+      cots: null,
+      beds: [],
+      categories: ['double', 'triple', 'family'],
+    });
+  });
+
+  it('shows every type when the room of the tour matches none, those of the party first', () => {
+    const card = cardPhotos(KEPT, 'Deluxe Mountain View Children Themed Room', {
+      adults: 3,
+      children: 1,
+    });
+    expect(card.tourRoom).toBeNull();
+    // Three adults and a child: the family rooms that hold four, then the rest as Booking has them.
+    expect(card.rooms.map((one) => [one.name, one.fits])).toEqual([
+      ['Суперлюкс с кроватью размера «king-size»', true],
+      ['Семейный номер «Делюкс»', true],
+      ['Номер «Делюкс» с кроватью размера «king-size»', false],
+      ['Двухместный номер Делюкс', false],
+    ]);
+    expect(card.photos.filter((one) => one.tourRoom === true)).toEqual([]);
+    expect(card.photos[KEPT.general.length]).toMatchObject({
+      caption: 'Суперлюкс с кроватью размера «king-size»',
+      room: 0,
+    });
+    // Two adults: the rooms for two (two or three adults at most) first; the family one for four not.
+    expect(
+      cardPhotos(KEPT, 'Nothing Like It', { adults: 2, children: 0 }).rooms.map((one) => one.fits),
+    ).toEqual([true, true, true, false]);
+    expect(cardPhotos(null, 'DELUXE KING', null)).toEqual({
+      photos: [],
+      tourRoom: null,
+      rooms: [],
+    });
+  });
+
+  it('keeps the general photos and those of the rooms within their own limits', () => {
+    const many: KeptPhotos = {
+      general: Array.from({ length: OFFER_HOTEL_KEPT_PHOTOS_MAX + 5 }, (_, n) => photo('hotel', n)),
+      rooms: Array.from({ length: 45 }, (_, n) => room(`Room ${n}`, {}, 3)),
+    };
+    const card = cardPhotos(many, null, null);
+    expect(card.rooms).toHaveLength(40);
+    expect(card.photos.filter((one) => one.room === undefined)).toHaveLength(
+      OFFER_HOTEL_KEPT_PHOTOS_MAX,
+    );
+    expect(card.photos.filter((one) => one.room !== undefined)).toHaveLength(
+      OFFER_HOTEL_ROOM_PHOTOS_MAX,
+    );
   });
 });

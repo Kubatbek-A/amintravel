@@ -272,7 +272,8 @@ export class SearchController {
    * supplier when its descriptions are switched on, waiting 12 s at most. With the links of the
    * hotel (stage 6, part 5c): the search of a missing one at Booking.com is queued. The photos kept
    * of the hotel first (stage 10, part 61; part 71: the general ones of Booking.com, then those of
-   * the type of room the room of the tour matches), then the supplier's, then the links.
+   * the type of room the room of the tour matches), then the supplier's, then the links. Part 81:
+   * the photos of every type of room of Booking.com, the room of the tour first.
    */
   @Get('offers/:id/hotel')
   async offerHotel(
@@ -289,8 +290,12 @@ export class SearchController {
       this.links.linksOf(offer),
       this.priority.keptPhotos(offer, { channel: false }),
     ]);
-    const kept = cardPhotos(own, offer.room);
-    return withOwnPhotos(toOfferHotel(info, links), kept.photos, kept.tourRoom);
+    // Part 81: every type of room with photos for the managers, those of the party first.
+    const kept = cardPhotos(own, offer.room, {
+      adults: offer.adults,
+      children: offer.childrenAges.length,
+    });
+    return withOwnPhotos(toOfferHotel(info, links), kept.photos, kept.tourRoom, kept.rooms);
   }
 
   /**
