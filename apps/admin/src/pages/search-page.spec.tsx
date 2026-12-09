@@ -1,4 +1,5 @@
 import {
+  DEPARTURE_SEATS,
   type OfferSummary,
   type PanelHotel,
   type PanelHotelListItem,
@@ -799,11 +800,10 @@ describe('the «Поиск туров» section', () => {
       await user.click(screen.getByRole('textbox', { name: 'Вылет по' }));
       expect((await screen.findByRole('button', { name: /, есть места$/ })).textContent).toBe('20');
       expect(screen.getByRole('button', { name: /, мало мест$/ }).textContent).toBe('21');
-      expect(
-        document.querySelectorAll(
-          '[data-day="empty"], [data-day="unchecked"], [data-day="pending"], [data-day="priced"]',
-        ),
-      ).toHaveLength(0);
+      // Every coloured day is coloured by its seats (part 81): no kind of parts 77/79 is left.
+      for (const day of document.querySelectorAll('[data-day]')) {
+        expect(DEPARTURE_SEATS).toContain(day.getAttribute('data-day'));
+      }
       const counts = document.querySelector('[data-price-counts]');
       if (who.role === 'admin') {
         expect(counts?.textContent).toBe(

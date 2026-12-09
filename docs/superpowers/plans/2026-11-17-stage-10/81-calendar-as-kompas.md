@@ -2952,11 +2952,10 @@ describe('the line under the dates of the form', () => {
       await user.click(screen.getByRole('textbox', { name: 'Вылет по' }));
       expect((await screen.findByRole('button', { name: /, есть места$/ })).textContent).toBe('20');
       expect(screen.getByRole('button', { name: /, мало мест$/ }).textContent).toBe('21');
-      expect(
-        document.querySelectorAll(
-          '[data-day="empty"], [data-day="unchecked"], [data-day="pending"], [data-day="priced"]',
-        ),
-      ).toHaveLength(0);
+      // Every coloured day is coloured by its seats (part 81): no kind of parts 77/79 is left.
+      for (const day of document.querySelectorAll('[data-day]')) {
+        expect(DEPARTURE_SEATS).toContain(day.getAttribute('data-day'));
+      }
       const counts = document.querySelector('[data-price-counts]');
       if (who.role === 'admin') {
         expect(counts?.textContent).toBe(
@@ -4296,3 +4295,7 @@ git commit -m "docs: stage 10, part 81 — the calendar as Kompas's: the colour 
 - **Запросов к поставщику на месяц:** 1 по датам на поставщика (31 день — один диапазон); при отказе 101 — ещё 2 половины (3). Было (часть 79) до 7, с 101 — до 9 и больше.
 - Полный `pnpm check` не запускался: интеграционные тесты в этой среде целиком падают на PostgreSQL 16 (часть 65); полный прогон — CI. Живых запросов к поставщикам нет; `playwright install` не запускался (Chrome предустановлен).
 - `apply-step.mjs` в среде нет — применение `apply-plan.mjs` (тот же смысл, что в частях 65, 73–80; вне репозитория).
+
+## Исправление итоговой проверки
+
+Итоговая проверка (opus, 2026-12-09): замечаний к коду нет; одно замечание к тесту — в `apps/admin/src/pages/search-page.spec.tsx` проверка отсутствия видов дней частей 77/79 ничего не проверяла (таких `data-day` код больше не выставляет). Заменена координатором на «каждый закрашенный день закрашен по местам» (`DEPARTURE_SEATS`), импорт `DEPARTURE_SEATS` добавлен в файл теста (в блоке плана выше правка внесена только в тело теста). Поведение не менялось; `search-page.spec.tsx` — прошёл.
