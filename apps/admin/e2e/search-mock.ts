@@ -869,7 +869,8 @@ function departurePrices(month: string | null) {
       .slice(0, 10);
     if (date.slice(0, 7) !== month) continue;
     const kind = offset % 7;
-    if (kind === 2 && offset % 4 === 3) unchecked.push(date);
+    // Not checked (part 79): by a range of a few days the supplier priced none of them.
+    if ((kind === 2 && offset % 4 === 1) || (kind === 4 && offset % 2 === 0)) unchecked.push(date);
     if (kind === 0 || kind === 3 || (kind === 2 && offset % 2 === 0)) {
       days.push({
         date,

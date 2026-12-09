@@ -191,6 +191,7 @@ describe('the prices of the days of the calendar (stage 10, part 77)', () => {
     );
     crystalFake.reply('SearchTour_PRICES', { status: 500 });
 
+    // Other nights than the tests before: their answers are kept.
     const res = await get(`${TURKEY}&month=${MONTH}&nightsFrom=8&nightsTo=8`);
 
     expect(res.statusCode).toBe(200);
@@ -266,6 +267,36 @@ describe('the prices of the days of the calendar (stage 10, part 77)', () => {
       ['128', `${MONTH.replace('-', '')}01`, compact(lastDayOfMonth(MONTH)), '1', '1', '1'],
       ['32', compact(day(5)), compact(day(5)), '1', '1', '1'],
     ]);
+  });
+
+  it('leaves a day unchecked, not grey, when the hotels of the day have a second page the top-up does not read', async () => {
+    kompasFake.reply('SearchTour_PRICES', (params) => {
+      if (params['PARTITION_PRICE'] === '128') {
+        return byDate('1002', 'Kompas Four', [
+          { date: day(5), price: 300, fields: { hotelAvailability: 'NNNN' } },
+        ])(params);
+      }
+      const page = pricesAnswer(params, [
+        {
+          hotelKey: '1002',
+          hotel: 'Kompas Four',
+          price: 300,
+          fields: { hotelAvailability: 'NNNN' },
+        },
+      ]);
+      const body = page.json as { SearchTour_PRICES: Record<string, unknown> };
+      return {
+        json: { SearchTour_PRICES: { ...body.SearchTour_PRICES, pager: { current: 1, total: 2 } } },
+      };
+    });
+    crystalFake.reply('SearchTour_PRICES', byDate('2001', 'Crystal Four', []));
+
+    const res = await get(`${TURKEY}&month=${MONTH}&nightsFrom=6&nightsTo=6`);
+
+    expect(res.statusCode).toBe(200);
+    const answer = PanelDeparturePricesResponseSchema.parse(res.json());
+    expect(answer.days).toEqual([]);
+    expect(answer.unchecked).toEqual([day(5)]);
   });
 
   it('asks nothing of a month that has passed', async () => {

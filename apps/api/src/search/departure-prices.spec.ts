@@ -13,6 +13,8 @@ import type {
 import {
   cheapestOfDays,
   DEPARTURE_PRICES_CONCURRENCY,
+  DEPARTURE_PRICES_QUEUE,
+  DEPARTURE_PRICES_TOP_UP_MS,
   DEPARTURE_PRICES_TOP_UPS,
   type DepartureAsk,
   DeparturePrices,
@@ -81,12 +83,19 @@ const state = (code: string, name: string, n: number): SupplierState => ({
 type Answer = SupplierOffer[] | Error | ((query: SupplierSearchQuery) => Promise<SupplierOffer[]>);
 
 /** A supplier whose `searchOffers` answers `answer`. */
-function supplier(code: string, name: string, n: number, answer: Answer) {
+function supplier(
+  code: string,
+  name: string,
+  n: number,
+  answer: Answer,
+  pages?: (query: SupplierSearchQuery) => { current: number; total: number } | undefined,
+) {
   const searchOffers = vi.fn(
     async (query: SupplierSearchQuery): Promise<SupplierListing<SupplierOffer>> => {
       if (answer instanceof Error) throw answer;
       const items = Array.isArray(answer) ? answer : await answer(query);
-      return { items, skipped: 0, problems: [] };
+      const page = pages?.(query);
+      return { items, skipped: 0, problems: [], ...(page === undefined ? {} : { pages: page }) };
     },
   );
   const adapter = {
@@ -413,6 +422,19 @@ describe('the days whose cheapest row cannot be sold (stage 10, part 79)', () =>
     // The 11th asked alone: no room — grey. The 13th: its range priced the 12th only. 14–15 failed.
     expect(after.unchecked).toEqual(['2026-12-13', '2026-12-14', '2026-12-15']);
     expect(after.toppedUp).toBe(2);
+  });
+
+  it('leaves a day asked alone unchecked when the supplier has pages past the first', () => {
+    const day = '2026-12-10';
+    const month = read([offer(day, 700, NO_ROOMS)], DECEMBER);
+
+    const after = toppedUp(
+      month,
+      [{ from: day, to: day }],
+      [{ days: [], rows: 100, dropped: 100, unsold: [day], more: true }],
+    );
+
+    expect(after.unchecked).toEqual([day]);
   });
 });
 
@@ -826,5 +848,94 @@ describe('DeparturePrices', () => {
       },
       { supplier: 'crystalbay', name: 'Crystal Bay', ok: true, counts: counts(1) },
     ]);
+  });
+
+  it('leaves a day unchecked, not grey, when the hotels of the day asked alone have a second page', async () => {
+    const kompas = supplier(
+      'kompas',
+      'Kompas',
+      1,
+      (query) =>
+        Promise.resolve(
+          query.byDate === true
+            ? [offer('2027-01-23', 700, NO_ROOMS)]
+            : Array.from({ length: 100 }, (_, at) =>
+                offer('2027-01-23', 700 + at, { hotelExternalId: `h${at}`, ...NO_ROOMS }),
+              ),
+        ),
+      (query) => (query.byDate === true ? undefined : { current: 1, total: 2 }),
+    );
+    const { prices } = service([plan(kompas.searchable, '1', '6')]);
+
+    const answer = await prices.of(...ALMATY_CHINA, '2027-01', FAMILY);
+
+    expect(answer.days).toEqual([]);
+    expect(answer.unchecked).toEqual(['2027-01-23']);
+  });
+
+  it(`does not wait for the hotels of the days more than ${DEPARTURE_PRICES_TOP_UP_MS} ms: their days are unchecked, and the late answer fills the cache`, async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(NOW);
+    const hotels = deferred<SupplierOffer[]>();
+    const kompas = supplier('kompas', 'Kompas', 1, (query) =>
+      query.byDate === true
+        ? Promise.resolve([offer('2027-01-23', 700, NO_ROOMS)])
+        : hotels.promise,
+    );
+    const { prices } = service([plan(kompas.searchable, '1', '6')]);
+
+    const first = prices.of(...ALMATY_CHINA, '2027-01', FAMILY);
+    await vi.advanceTimersByTimeAsync(DEPARTURE_PRICES_TOP_UP_MS);
+    const answer = await first;
+
+    expect(answer.days).toEqual([]);
+    expect(answer.unchecked).toEqual(['2027-01-23']);
+    expect(answer.suppliers[0]!.ok).toBe(true);
+
+    // The late answer comes after the month was answered: the next ask has the price from the cache.
+    hotels.resolve([offer('2027-01-23', 900, { hotelExternalId: '1002' })]);
+    await vi.advanceTimersByTimeAsync(0);
+    const again = await prices.of(...ALMATY_CHINA, '2027-01', FAMILY);
+    expect(again.days.map((day) => [day.date, day.price])).toEqual([['2027-01-23', 900]]);
+    expect(again.unchecked).toEqual([]);
+    expect(kompas.searchOffers).toHaveBeenCalledTimes(2);
+  });
+
+  it(`puts at most ${DEPARTURE_PRICES_QUEUE} requests of a supplier in the queue: the next fails at once, not asked, not kept`, async () => {
+    const answers: ReturnType<typeof deferred<SupplierOffer[]>>[] = [];
+    const kompas = supplier('kompas', 'Kompas', 1, () => {
+      const answer = deferred<SupplierOffer[]>();
+      answers.push(answer);
+      return answer.promise;
+    });
+    const { prices, warn } = service([plan(kompas.searchable, '1', '6')]);
+    const asks = (n: number): DepartureAsk => ({ ...FAMILY, nights: { from: n, to: n } });
+    const total = DEPARTURE_PRICES_CONCURRENCY + DEPARTURE_PRICES_QUEUE;
+
+    const queued = Array.from({ length: total }, (_, at) =>
+      prices.of(...ALMATY_CHINA, '2027-01', asks(at + 1)),
+    );
+    await vi.waitFor(() => expect(answers).toHaveLength(DEPARTURE_PRICES_CONCURRENCY));
+
+    const refused = await prices.of(...ALMATY_CHINA, '2027-01', asks(total + 1));
+
+    expect(refused.suppliers).toEqual([expect.objectContaining({ supplier: 'kompas', ok: false })]);
+    expect(kompas.searchOffers).toHaveBeenCalledTimes(DEPARTURE_PRICES_CONCURRENCY);
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ supplier: 'kompas' }),
+      expect.stringContaining('queue'),
+    );
+
+    // Not kept: once the queue has drained, the same ask is asked again.
+    for (let at = 0; at < total; at += 1) {
+      await vi.waitFor(() => expect(answers.length).toBeGreaterThan(at));
+      answers[at]!.resolve([]);
+    }
+    await Promise.all(queued);
+    const calls = kompas.searchOffers.mock.calls.length;
+    const answered = prices.of(...ALMATY_CHINA, '2027-01', asks(total + 1));
+    await vi.waitFor(() => expect(answers.length).toBe(calls + 1));
+    answers[calls]!.resolve([]);
+    expect((await answered).suppliers[0]!.ok).toBe(true);
   });
 });

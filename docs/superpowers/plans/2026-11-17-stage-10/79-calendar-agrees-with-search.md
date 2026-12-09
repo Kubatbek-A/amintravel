@@ -821,6 +821,20 @@ export const DEPARTURE_PRICES_MS = 30_000;
  */
 export const DEPARTURE_PRICES_TOP_UPS = 6;
 
+/**
+ * How long the answer of a month waits for the requests of the hotels, from when they are sent
+ * (part 79): the waves of them could hold the month for minutes. A late one leaves its days
+ * unchecked and goes on filling the cache.
+ */
+export const DEPARTURE_PRICES_TOP_UP_MS = 20_000;
+
+/**
+ * Requests of the prices of the calendar waiting for a slot per supplier, not counting those that
+ * run (part 79): the next one is not queued — the supplier is not answered (by date), or its days
+ * are unchecked (the hotels); not kept.
+ */
+export const DEPARTURE_PRICES_QUEUE = 20;
+
 /** What the prices of the days are asked for: the party and the nights of the form. */
 export interface DepartureAsk {
   adults: number;
@@ -850,6 +864,8 @@ export interface DaysRead {
   dropped: number;
   /** The days with a row and no price: none of their rows can be sold; in order. */
   unsold: string[];
+  /** The supplier has pages past the first: a day of it without a price is not checked (part 79). */
+  more?: boolean;
 }
 
 /** The last day of a month `YYYY-MM`. */
@@ -1006,7 +1022,8 @@ export function toppedUp(
     if (priced.has(date)) return false;
     const at = ranges.findIndex((range) => date >= range.from && date <= range.to);
     if (at < 0) return true;
-    return reads[at] === undefined || ranges[at]!.from !== ranges[at]!.to;
+    const read = reads[at];
+    return read === undefined || read.more === true || ranges[at]!.from !== ranges[at]!.to;
   });
   return { days, unchecked, toppedUp: days.filter((day) => !before.has(day.date)).length };
 }
@@ -1133,9 +1150,17 @@ export class DeparturePrices {
     );
     const read = joinReads(found.filter((one): one is DaysRead => one !== undefined));
     const ranges = topUpRanges(read.unsold, DEPARTURE_PRICES_TOP_UPS);
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<undefined>((resolve) => {
+      timer = setTimeout(resolve, DEPARTURE_PRICES_TOP_UP_MS, undefined).unref();
+    });
+    // #read never rejects: a request that outlives the wait goes on and fills the cache.
     const reads = await Promise.all(
-      ranges.map((range) => this.#read(plan, ask, range, 'hotel', minutes, rates)),
+      ranges.map((range) =>
+        Promise.race([this.#read(plan, ask, range, 'hotel', minutes, rates), late]),
+      ),
     );
+    clearTimeout(timer);
     const after = toppedUp(read, ranges, reads);
     const ok = found.every((one) => one !== undefined);
     const counts: PanelDeparturePriceCounts = {
@@ -1188,8 +1213,11 @@ export class DeparturePrices {
     minutes: number,
     rates: KgsRates,
   ): Promise<DaysRead> {
-    const asked = async (): Promise<DaysRead> =>
-      readDays(await this.#offers(plan, ask, range, grouping), plan.supplier.id, ask, rates, range);
+    const asked = async (): Promise<DaysRead> => {
+      const { items, more } = await this.#offers(plan, ask, range, grouping);
+      const read = readDays(items, plan.supplier.id, ask, rates, range);
+      return more ? { ...read, more: true } : read;
+    };
     if (minutes <= 0) return asked();
     const key = [
       grouping,
@@ -1225,7 +1253,7 @@ export class DeparturePrices {
     ask: DepartureAsk,
     range: DateWindow,
     grouping: DepartureGrouping,
-  ): Promise<SupplierOffer[]> {
+  ): Promise<{ items: SupplierOffer[]; more: boolean }> {
     try {
       return await this.#request(plan, ask, range, grouping);
     } catch (error) {
@@ -1238,7 +1266,7 @@ export class DeparturePrices {
       const found = await Promise.all(
         halves.map((half) => this.#request(plan, ask, half, grouping)),
       );
-      return found.flat();
+      return { items: found.flatMap((one) => one.items), more: found.some((one) => one.more) };
     }
   }
 
@@ -1253,11 +1281,22 @@ export class DeparturePrices {
     ask: DepartureAsk,
     range: DateWindow,
     grouping: DepartureGrouping,
-  ): Promise<SupplierOffer[]> {
+  ): Promise<{ items: SupplierOffer[]; more: boolean }> {
     let limit = this.#limits.get(plan.supplier.id);
     if (limit === undefined) {
       limit = new ConcurrencyLimit(DEPARTURE_PRICES_CONCURRENCY);
       this.#limits.set(plan.supplier.id, limit);
+    }
+    if (limit.waiting >= DEPARTURE_PRICES_QUEUE) {
+      this.logger.warn(
+        { supplier: plan.supplier.code, grouping, waiting: limit.waiting },
+        'the queue of the prices of the days of departure of a supplier is full: not asked',
+      );
+      throw new SupplierError({
+        code: 'unavailable',
+        action: 'SearchTour_PRICES',
+        detail: 'the calendar queue of the supplier is full',
+      });
     }
     return limit.run(async () => {
       const started = performance.now();
@@ -1290,9 +1329,14 @@ export class DeparturePrices {
           },
           'the prices of the days of departure asked',
         );
-        return listing.items;
+        return {
+          items: listing.items,
+          more: (listing.pages?.total ?? 1) > (listing.pages?.current ?? 1),
+        };
       } catch (error) {
-        if (error instanceof SupplierError && error.code === 'no_results') return [];
+        if (error instanceof SupplierError && error.code === 'no_results') {
+          return { items: [], more: false };
+        }
         throw error;
       }
     });
@@ -2764,7 +2808,8 @@ function departurePrices(month: string | null) {
       .slice(0, 10);
     if (date.slice(0, 7) !== month) continue;
     const kind = offset % 7;
-    if (kind === 2 && offset % 4 === 3) unchecked.push(date);
+    // Not checked (part 79): by a range of a few days the supplier priced none of them.
+    if ((kind === 2 && offset % 4 === 1) || (kind === 4 && offset % 2 === 0)) unchecked.push(date);
 ```
 
 #### Правка `apps/admin/e2e/search-mock.ts`
@@ -3326,3 +3371,14 @@ git commit -m "docs: stage 10, part 79 — the calendar agrees with the search: 
 - **Запросов к поставщику на месяц** (худший случай): 1 по датам + `DEPARTURE_PRICES_TOP_UPS` = 6 доборов = 7 на поставщика (у Kompas и Crystal Bay вместе 14); при 101 на месяц — ещё 2 половины (9); добор с 101 — ещё по 2 (теоретически до 21 на поставщика). Доборы — только когда у дней есть непродаваемая строка; в том же кэше `search.cacheMinutes` и пределе 2 одновременных. В деле владельца (23 дня без продаваемой строки) — 7 запросов на Kompas, 23.12 в диапазоне 21–24.
 - Полный `pnpm check` не запускался: интеграционные тесты в этой среде целиком падают на PostgreSQL 16 (часть 65); полный прогон — CI. Живых запросов к поставщикам нет; `playwright install` не запускался (Chrome предустановлен).
 - `apply-step.mjs` в среде нет — применение `apply-plan.mjs` (тот же смысл, что в частях 65, 73–77; вне репозитория).
+
+## Исправление итоговой проверки
+
+Итоговая проверка нашла четыре места; всё внесено в код ветки (тест → падает → код → проходит) и в блоки плана выше (`DaysRead.more`, `toppedUp`, `#supplierDays`, `#cached`, `#offers`, `#request`, мок `search-mock.ts`).
+
+1. **Добор одного дня с заполненной первой страницей не должен делать день серым.** SAMO отдаёт 100 строк на страницу, добор читает первую; если на ней сто отелей без мест, продаваемый может быть на второй. `#request` теперь возвращает `{ items, more }` (`more` — `listing.pages.total > listing.pages.current`), `#offers` для половин — `some`, `#cached` ставит `DaysRead.more`, `toppedUp` считает день ответа с `more` непроверенным даже у диапазона из одного дня. Тесты: `toppedUp` с `more: true` → `unchecked: [D]`; `DeparturePrices` с `pages: {1 из 2}` у добора; интеграционный — поддельный SAMO отвечает добору `pager` 1 из 2 без продаваемых строк (ночи 6–6, чтобы не попасть в кэш соседних тестов). До кода: `expected [] to deeply equal [ '2026-12-10' ]`, `expected [] to deeply equal [ '2027-01-23' ]`, интеграционный `expected [ { date: '2027-01-05' … } ] to deeply equal []`/`unchecked` пуст — `Tests  1 failed | 9 passed (10)`; после — `Tests  25 passed (25)` (модульные) и `Tests  10 passed (10)` (интеграционные).
+2. **Общий срок доборов.** `DEPARTURE_PRICES_TOP_UP_MS = 20_000`: ответ месяца ждёт доборы не дольше (`Promise.race` с таймером, таймер снимается и не держит процесс); не успевший добор — его дни `unchecked`, его запрос продолжает заполнять кэш (`#read` не бросает). Тест на фейковых таймерах: добор отвечает позже срока → ответ через 20 с, день в `unchecked`; повторный запрос после ответа добора берёт цену из кэша, запросов к поставщику всего 2. До кода — `Error: Test timed out in 5000ms` (ответ месяца ждал добор); после — проходит.
+3. **Очередь календаря.** `DEPARTURE_PRICES_QUEUE = 20` ожидающих запросов на поставщика (не считая двух выполняющихся; `ConcurrencyLimit.waiting` уже есть, класс не менялся). Следующий запрос не ставится в очередь: `SupplierError('unavailable')` без обращения к поставщику, `logger.warn` с поставщиком и числом ожидающих; для запроса по датам поставщик `ok: false`, для добора — дни `unchecked`; отказ не кэшируется (ошибка снимает запись кэша). Тест: 2 выполняются, 20 ждут, 23-й запрос → сразу `ok: false`, `searchOffers` вызван 2 раза, `warn` записан; после разбора очереди тот же запрос спрашивается снова. До кода — `Error: Test timed out in 5000ms`; после — проходит.
+4. **Снимок «цена не проверена».** В моке `search-mock.ts` декабрьских дней с `unchecked` не было (условие давало их только в январе, `не проверено 0` на легенде) — условие изменено (`kind === 2 && offset % 4 === 1` или `kind === 4` по чётным), в декабре три дня. Пересняты `search-calendar-390/360`, `search-calendar-from-390/360` (везде `x=0 y=1 drop=0`) и `search-legend-390` («не проверено 3», в календаре пунктирные дни).
+
+Проверки: `apps/api/src/search` — `Tests  491 passed (491)`, `apps/admin/src/search` с `search-page.spec.tsx` — `Tests  131 passed (131)` (три прогона подряд — без миганий); `tsc` `contracts`, `api`, `admin` — без ошибок.
