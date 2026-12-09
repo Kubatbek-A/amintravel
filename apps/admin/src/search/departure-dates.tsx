@@ -2,6 +2,7 @@ import 'dayjs/locale/ru';
 import type { PanelDepartureDatesResponse } from '@amin/contracts';
 import { Box, Group, Text } from '@mantine/core';
 import { DateInput, DatesProvider, type DatesProviderSettings } from '@mantine/dates';
+import { useMediaQuery } from '@mantine/hooks';
 import { IconCalendar } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import type { TFunction } from 'i18next';
@@ -29,10 +30,20 @@ import { priceText } from './search-text.js';
 const CALENDAR: DatesProviderSettings = { locale: 'ru', firstDayOfWeek: 1, weekendDays: [0, 6] };
 
 /**
- * A day of the calendar, px: the number and the price under it (Mantine's `sm` is 36); a week of
- * them is 322 px, within a phone of 390.
+ * A day of the calendar, px: the number and the price under it (Mantine's `sm` is 36). The window
+ * of the calendar is 7 days of a pixel more each, its padding 16 a side and a border: 363 px.
  */
 export const DEPARTURE_DAY_SIZE = 46;
+
+/**
+ * A phone (stage 10, part 78 — the owner's photo of 2026-12-09: on 390 the window of «по» wider
+ * than the screen, the page moved aside): the days narrower and the padding of the window less —
+ * 7 × 41 + 2 × 8 + 2 = 305 px, within a screen of 320 and Mantine's 5 px a side; the price of a
+ * day («103 тыс. с», 37 px) still fits.
+ */
+export const DEPARTURE_NARROW = '(max-width: 419px)';
+export const DEPARTURE_DAY_SIZE_NARROW = 40;
+const DEPARTURE_NARROW_PADDING = 8;
 
 /** What the query of the days with departures gives the line under the dates. */
 interface DepartureDatesQuery {
@@ -79,6 +90,7 @@ export function DepartureDateInput({
   days,
   names,
   onMonth,
+  align = 'start',
 }: {
   label: string;
   value: string;
@@ -90,8 +102,15 @@ export function DepartureDateInput({
   names: ReadonlyMap<string, string>;
   /** The calendar is open on a month (`YYYY-MM`): its prices are asked. */
   onMonth: (month: string) => void;
+  /**
+   * The edge of the field the window of the calendar keeps to (part 78): `end` — its right one,
+   * for the second field of a pair, so the window opens over the form, not past the screen.
+   */
+  align?: 'start' | 'end';
 }) {
   const { t } = useTranslation();
+  const narrow = useMediaQuery(DEPARTURE_NARROW) === true;
+  const daySize = narrow ? DEPARTURE_DAY_SIZE_NARROW : DEPARTURE_DAY_SIZE;
   // The month the calendar shows: that of the date, or this one.
   const [shown, setShown] = useState(() => monthOf(value === '' ? bishkekDate(0) : value));
   // Whether the calendar is open: a month shown while it is closed (another date) is not asked.
@@ -126,7 +145,11 @@ export function DepartureDateInput({
         }}
         nextLabel={t('search.form.nextMonth')}
         previousLabel={t('search.form.previousMonth')}
-        styles={{ day: { width: DEPARTURE_DAY_SIZE, height: DEPARTURE_DAY_SIZE } }}
+        styles={{ day: { width: daySize, height: daySize } }}
+        popoverProps={{
+          position: align === 'end' ? 'bottom-end' : 'bottom-start',
+          ...(narrow ? { styles: { dropdown: { paddingInline: DEPARTURE_NARROW_PADDING } } } : {}),
+        }}
         renderDay={(date) => {
           const number = Number(date.slice(8, 10));
           const price = days.get(date)?.price;

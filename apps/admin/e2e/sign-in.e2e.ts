@@ -111,7 +111,7 @@ test('an administrator opens an account; the manager has no managers section and
   }
 });
 
-test('an administrator opens the sections of stage 4: the leads, the AI and its failures', async ({
+test('an administrator opens the sections of stage 4: the leads, the AI and its failures; the calendar of the dates fits a phone', async ({
   page,
 }) => {
   test.skip(username === '' || issuedPassword === '', 'E2E_USERNAME and E2E_PASSWORD are not set');
@@ -145,6 +145,36 @@ test('an administrator opens the sections of stage 4: the leads, the AI and its 
   await page.getByRole('link', { name: 'Ошибки' }).click();
   await page.getByRole('tab', { name: 'AI' }).click();
   await expect(page.getByText('Сбоев AI нет.')).toBeVisible();
+
+  // The calendar of the dates of «Поиск туров» on a phone (stage 10, part 78 — the owner's photo of
+  // 2026-12-09: on 390 the window of «по» wider than the screen, the page moved aside): the window
+  // of either field within the screen, the page no wider than it.
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/search');
+    for (const field of ['Вылет с', 'Вылет по']) {
+      await page.getByRole('textbox', { name: field }).click();
+      const dropdown = page.locator('[data-dates-dropdown]');
+      await expect(dropdown).toBeVisible();
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() => {
+              const box = document.querySelector('[data-dates-dropdown]')?.getBoundingClientRect();
+              return (
+                box !== undefined &&
+                document.documentElement.scrollWidth <= window.innerWidth &&
+                box.left >= 0 &&
+                box.right <= window.innerWidth
+              );
+            }),
+          { message: `${width} px, ${field}` },
+        )
+        .toBe(true);
+      await page.keyboard.press('Escape');
+      await expect(dropdown).toBeHidden();
+    }
+  }
   expect(consoleErrors.filter((text) => !text.includes('status of 401'))).toEqual([]);
 });
 

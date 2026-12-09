@@ -14,7 +14,8 @@
  * `:conversation`, `:deal`, `:lead`, `:customer` are the first of their lists — does its clicks,
  * saves `<SHOTS_DIR>/<stage>/<name>-<width>.png` and prints per page two numbers: how far the page
  * goes past the window to the side (must be 0) and how many elements on screen scroll vertically
- * (must be 1, or what the plan names).
+ * (must be 1, or what the plan names); and `drop` — how far an open calendar of the dates goes past
+ * the window to either side (stage 10, part 78: must be 0).
  */
 import { mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -128,6 +129,12 @@ function searchRoutes(): Route[] {
       path: '/search',
       steps: [...filled, { wait: 800 }, { label: 'Вылет по' }, { wait: 600 }],
     },
+    // The calendar of the first field too (stage 10, part 78: on a phone each keeps to the screen).
+    {
+      name: 'search-calendar-from',
+      path: '/search',
+      steps: [...filled, { wait: 800 }, { label: 'Вылет с' }, { wait: 600 }],
+    },
     { name: 'search-results', path: '/search', steps: [...found, { into: results }] },
     {
       name: 'search-card',
@@ -164,7 +171,14 @@ function searchRoutes(): Route[] {
   ];
 }
 
-const SIZES: Record<number, number> = { 1000: 700, 1280: 800, 1440: 900, 390: 844, 768: 1024 };
+const SIZES: Record<number, number> = {
+  1000: 700,
+  1280: 800,
+  1440: 900,
+  390: 844,
+  360: 780,
+  768: 1024,
+};
 
 const args = process.argv.slice(2);
 const stage = args.find((arg) => !arg.startsWith('--')) ?? 'now';
@@ -221,7 +235,14 @@ async function measure(page: Page) {
         element.className.toString().split(' ').slice(0, 2).join('.');
       scrollers.push(`${element.tagName.toLowerCase()}[${label}]`);
     }
-    return { overflowX, scrollers };
+    // An open calendar of the dates past the window to either side, px (stage 10, part 78).
+    let drop = 0;
+    for (const dropdown of Array.from(document.querySelectorAll('[data-dates-dropdown]'))) {
+      const box = dropdown.getBoundingClientRect();
+      if (box.width === 0) continue;
+      drop = Math.max(drop, Math.ceil(box.right - window.innerWidth), Math.ceil(-box.left));
+    }
+    return { overflowX, scrollers, drop };
   });
 }
 
@@ -298,10 +319,10 @@ try {
           note = ' (step failed)';
         }
       }
-      const { overflowX, scrollers } = await measure(page);
+      const { overflowX, scrollers, drop } = await measure(page);
       await page.screenshot({ path: join(outDir, `${route.name}-${width}.png`) });
       rows.push(
-        `${String(width).padEnd(5)} ${route.name.padEnd(22)} x=${overflowX} y=${scrollers.length} ${scrollers.join(' ')}${note}`,
+        `${String(width).padEnd(5)} ${route.name.padEnd(22)} x=${overflowX} y=${scrollers.length} drop=${drop} ${scrollers.join(' ')}${note}`,
       );
     }
   }

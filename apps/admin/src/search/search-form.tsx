@@ -370,6 +370,7 @@ export function SearchForm({
                       days={departureDays}
                       names={supplierNames}
                       onMonth={onMonth}
+                      align="end"
                     />
                   </PairField>
                   <DepartureDatesNote
