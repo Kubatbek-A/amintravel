@@ -224,4 +224,39 @@ describe('which type of room of a page of Booking.com in Russian the room of a t
       )?.name,
     ).toBe('Номер с видом на город');
   });
+
+  it('reads a children’s themed room in English and in Russian alike, never as a plain room (stage 10, part 81)', () => {
+    const AMIANA = [
+      { name: 'Номер «Делюкс» с видом на горы', typeName: null },
+      { name: 'Детский тематический номер «Делюкс» с видом на горы', typeName: null },
+      { name: 'Номер «Делюкс» с видом на море', typeName: null },
+    ];
+    const ru = (rooms: typeof AMIANA, wanted: string) =>
+      matchRoom(rooms, wanted, bookingRoomMatchName)?.name;
+    // The room of the tour of the owner's complaint (Amiana Resort Nha Trang, 2026-12-09).
+    expect(ru(AMIANA, 'Deluxe Mountain View Children Themed Room')).toBe(
+      'Детский тематический номер «Делюкс» с видом на горы',
+    );
+    expect(ru(AMIANA, 'DELUXE MOUNTAIN VIEW KIDS THEME ROOM')).toBe(
+      'Детский тематический номер «Делюкс» с видом на горы',
+    );
+    expect(ru(AMIANA, "Deluxe Mountain View Children's Themed Room")).toBe(
+      'Детский тематический номер «Делюкс» с видом на горы',
+    );
+    expect(ru(AMIANA, 'Deluxe Mountain View')).toBe('Номер «Делюкс» с видом на горы');
+    expect(ru(AMIANA, 'Deluxe Sea View')).toBe('Номер «Делюкс» с видом на море');
+    // Strict still: a children's themed room is not a plain one, nor of another view.
+    const plain = [AMIANA[0]!, AMIANA[2]!];
+    expect(ru(plain, 'Deluxe Mountain View Children Themed Room')).toBeUndefined();
+    expect(ru([AMIANA[2]!], 'Deluxe Mountain View')).toBeUndefined();
+    expect(
+      ru(
+        [{ name: 'Детский тематический номер «Делюкс» с видом на море', typeName: null }],
+        'Deluxe Mountain View Children Themed Room',
+      ),
+    ).toBeUndefined();
+    expect(matchRoom([{ name: 'Kids Themed Room' }], 'Children Theme Room')?.name).toBe(
+      'Kids Themed Room',
+    );
+  });
 });
