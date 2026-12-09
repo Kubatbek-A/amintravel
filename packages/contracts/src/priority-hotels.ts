@@ -44,6 +44,39 @@ const notOnlySpaces = (text: string) => text.trim() !== '';
 const Line = (max: number) =>
   z.string().max(max).refine(notOnlySpaces, { message: 'Not only spaces' });
 
+/**
+ * Where the reading of the photos of Booking.com is with a hotel of the list (stage 10, part 81 —
+ * the owner: «а какие отели и где уже готовы?»), for the hotels (not chains) switched on of the
+ * countries read, as the block «Чтение фото с Booking» counts them: `read` — its page read, the
+ * next reading later; `waiting` — its page known, due to be read (never read, or due again);
+ * `failed` — the last reading of its page did not succeed, the next one later; `searching` — its
+ * page at Booking.com still to be searched; `not_found` — searched, no page; `unmatched` — no
+ * hotel of the suppliers' catalogs matches it (nothing to search by).
+ */
+export const PRIORITY_HOTEL_READING_STATES = [
+  'read',
+  'waiting',
+  'failed',
+  'searching',
+  'not_found',
+  'unmatched',
+] as const;
+export type PriorityHotelReadingState = (typeof PRIORITY_HOTEL_READING_STATES)[number];
+
+/**
+ * The reading of Booking.com of a hotel of the list (stage 10, part 81): its state, its photos not
+ * hidden and its types of rooms kept, when its page was last read well and last tried (null —
+ * never).
+ */
+export const PriorityHotelReadingSchema = z.object({
+  state: z.enum(PRIORITY_HOTEL_READING_STATES),
+  photos: z.int().min(0),
+  rooms: z.int().min(0),
+  readAt: Iso.nullable(),
+  attemptedAt: Iso.nullable(),
+});
+export type PriorityHotelReading = z.infer<typeof PriorityHotelReadingSchema>;
+
 /** A row of the list, with how many hotels of the suppliers' catalogs it matches. */
 export const PriorityHotelSchema = z.object({
   id: z.uuid(),
@@ -69,6 +102,11 @@ export const PriorityHotelSchema = z.object({
   active: z.boolean(),
   /** Hotels of the suppliers' catalogs of its country that match it: 0 — none found. */
   found: z.int().min(0),
+  /**
+   * The reading of Booking.com of the hotel (stage 10, part 81); null — none (a chain, switched
+   * off, a country not read); absent — a server of before.
+   */
+  reading: PriorityHotelReadingSchema.nullable().optional(),
   createdAt: Iso,
   updatedAt: Iso,
 });
@@ -118,13 +156,16 @@ export type PriorityHotelInput = z.infer<typeof PriorityHotelInputSchema>;
 
 /**
  * Query of `GET /api/priority-hotels`: words of a name, another name or a note; a country; a mark;
- * switched on or off; the rows from `offset`, by country, resort and name.
+ * switched on or off; the state of the reading of Booking.com (stage 10, part 81); the rows from
+ * `offset`, by country, resort and name.
  */
 export const PriorityHotelListQuerySchema = z.object({
   q: z.string().max(PRIORITY_HOTEL_NAME_MAX).optional(),
   country: z.string().max(PRIORITY_HOTEL_COUNTRY_MAX).optional(),
   mark: z.enum(PRIORITY_HOTEL_MARKS).optional(),
   active: z.stringbool().optional(),
+  /** Only the hotels of this state of the reading of Booking.com (stage 10, part 81). */
+  reading: z.enum(PRIORITY_HOTEL_READING_STATES).optional(),
   offset: z.coerce.number().int().min(0).max(1_000_000).optional(),
 });
 export type PriorityHotelListQuery = z.infer<typeof PriorityHotelListQuerySchema>;

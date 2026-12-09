@@ -12,6 +12,7 @@ import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
 import { runMigrations } from '../src/db/migrate.js';
 import { supplierCountries, supplierHotels, suppliers } from '../src/db/schema.js';
+import { BookingPhotoHotels } from '../src/priority-hotels/booking-photo-hotels.js';
 import { signIn, type SignedInManager } from './support/auth.js';
 import { createTestApp } from './support/create-test-app.js';
 import { createDatabase, dropDatabase } from './support/db-admin.js';
@@ -149,6 +150,35 @@ describe('the agency hotels of the «AI» section', () => {
     expect((await list('?mark=last')).total).toBe(8);
     expect((await list(`?country=${encodeURIComponent('Вьетнам')}&mark=listed`)).total).toBe(64);
     expect((await list('?active=false')).total).toBe(0);
+  });
+
+  it('marks each hotel by the state of its reading of Booking.com and filters by it, as many as the block counts (stage 10, part 81)', async () => {
+    const lago = (await list('?q=lago')).hotels[0]!;
+    // Matched by the catalog, its page not searched yet.
+    expect(lago.reading).toEqual({
+      state: 'searching',
+      photos: 0,
+      rooms: 0,
+      readAt: null,
+      attemptedAt: null,
+    });
+    // A chain has no mark.
+    expect(
+      (await list(`?q=rixos&country=${encodeURIComponent('Турция')}`)).hotels.find(
+        (hotel) => hotel.name === 'RIXOS',
+      )?.reading,
+    ).toBeNull();
+    const searching = await list('?reading=searching');
+    // In the order of the list: by resort, then name.
+    expect(names(searching.hotels)).toEqual(['RIXOS SUNGATE', 'LAGO HOTEL']);
+    expect(searching.hotels.every((hotel) => hotel.reading?.state === 'searching')).toBe(true);
+    expect((await list('?reading=read')).total).toBe(0);
+    // The numbers of the block «Чтение фото с Booking» and the marks of the rows agree.
+    const block = await app.get(BookingPhotoHotels).overview();
+    expect(searching.total).toBe(block.links.waiting);
+    expect((await list('?reading=unmatched')).total).toBe(block.links.unmatched);
+    expect((await list('?reading=waiting')).total).toBe(block.waiting);
+    expect((await call('GET', '/priority-hotels?reading=nope')).statusCode).toBe(400);
   });
 
   it('adds a row with its texts cleaned, refuses one of the same name in its country and one advised first and last', async () => {

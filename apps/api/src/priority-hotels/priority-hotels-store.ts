@@ -6,7 +6,7 @@ import {
   type PriorityHotelListResponse,
 } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, count, eq, ilike, or, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, eq, ilike, inArray, or, type SQL, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import type { Db } from '../db/client.js';
@@ -111,7 +111,14 @@ export class PriorityHotelsStore {
     @InjectPinoLogger(PriorityHotelsStore.name) private readonly logger: PinoLogger,
   ) {}
 
-  async list(query: PriorityHotelListQuery): Promise<PriorityHotelListResponse> {
+  /**
+   * A page of the rows of `query`; `only` — of these ids only (stage 10, part 81: the hotels of a
+   * state of the reading of Booking.com; none — no row).
+   */
+  async list(
+    query: PriorityHotelListQuery,
+    only?: readonly string[],
+  ): Promise<PriorityHotelListResponse> {
     const offset = query.offset ?? 0;
     const words = query.q === undefined ? '' : cleanLine(query.q);
     const pattern = `%${likeEscaped(words)}%`;
@@ -128,6 +135,11 @@ export class PriorityHotelsStore {
         : sql`lower(${priorityHotels.country}) = lower(${cleanLine(query.country)})`,
       markIs(query.mark),
       query.active === undefined ? undefined : eq(priorityHotels.active, query.active),
+      only === undefined
+        ? undefined
+        : only.length === 0
+          ? sql`false`
+          : inArray(priorityHotels.id, [...only]),
     );
     const [rows, [total], countries] = await Promise.all([
       this.db
