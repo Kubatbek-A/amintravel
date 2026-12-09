@@ -263,12 +263,19 @@ export function priceCountsOf(queries: readonly MonthPricesQuery[]): PriceCounts
   return queries.flatMap(({ data, isPlaceholderData }) =>
     data === undefined || isPlaceholderData
       ? []
-      : data.suppliers.map((one) => ({
-          month: data.month,
-          name: one.name,
-          ok: one.ok,
-          ...(one.counts === undefined ? {} : { counts: one.counts }),
-        })),
+      : data.suppliers.flatMap((one) =>
+          // One that answered without its counts has nothing to tell; one that did not — that.
+          one.ok && one.counts === undefined
+            ? []
+            : [
+                {
+                  month: data.month,
+                  name: one.name,
+                  ok: one.ok,
+                  ...(one.counts === undefined ? {} : { counts: one.counts }),
+                },
+              ],
+        ),
   );
 }
 

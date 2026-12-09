@@ -266,6 +266,8 @@ describe('the prices of a month', () => {
       suppliers: [
         { supplier: 'kompas', name: 'Kompas', ok: true, counts: read },
         { supplier: 'crystalbay', name: 'Crystal Bay', ok: false },
+        // Answered without the counts (a server before part 78): nothing to tell.
+        { supplier: 'other', name: 'Other', ok: true },
       ],
     };
 
