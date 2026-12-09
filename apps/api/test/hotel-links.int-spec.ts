@@ -661,6 +661,45 @@ describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
     await db.delete(aiRuns).where(eq(aiRuns.source, 'test_chat'));
   });
 
+  it('searches for the hotels of the list only while the day’s AI spend is under half the budget; a hotel shown to a customer — to the whole budget (stage 10, part 76)', async () => {
+    const { kompas } = await storeOffers();
+    await links().linksFor([kompas], { ensure: true });
+    settings['ai.dailyBudgetUsd'] = 1;
+    const spend = async (costUsd: number) => {
+      await db.delete(aiRuns).where(eq(aiRuns.source, 'test_chat'));
+      await db.insert(aiRuns).values({
+        conversationId: null,
+        source: 'test_chat',
+        model: 'gpt-6-luna',
+        effort: 'low',
+        costUsd,
+        status: 'failed',
+        error: 'budget',
+        finishedAt: new Date(),
+      });
+    };
+    const listJob = { ...job(ids.kompas, '9001'), list: true as const };
+
+    await spend(0.6);
+    expect(await search().run(listJob)).toEqual({ outcome: 'budget' });
+    expect(model.requests).toHaveLength(0);
+    expect((await row('9001'))?.status).toBe('pending');
+
+    model.script(searchAnswer({ url: null }));
+    expect(await search().run(job(ids.kompas, '9001'))).toEqual({ outcome: 'none' });
+    expect(model.requests).toHaveLength(1);
+    model.requests.length = 0;
+    await db.update(hotelLinks).set({ bookingStatus: 'pending' });
+
+    await spend(0.3);
+    model.script(searchAnswer({ url: null }));
+    expect(await search().run(listJob)).toEqual({ outcome: 'none' });
+    expect(model.requests).toHaveLength(1);
+
+    settings['ai.dailyBudgetUsd'] = 100;
+    await db.delete(aiRuns).where(eq(aiRuns.source, 'test_chat'));
+  });
+
   it('reads the facts of a hotel of its page at Booking.com once, keeps what the page says, for the pair, in a pass of its own (stage 10, part 52)', async () => {
     const { kompas, crystal } = await storeOffers();
     await links().linksFor([kompas], { ensure: true });

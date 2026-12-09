@@ -152,7 +152,7 @@ export class HotelLinkSearch {
       .limit(1);
     if (row === undefined) return done('no_row');
     if (row.status !== 'pending') return done('done_before');
-    const limited = await this.#limited(false);
+    const limited = await this.#limited(false, job.list === true);
     if (limited !== undefined) return done(limited);
 
     const searched = await this.#hotelOf(job, row);
@@ -271,7 +271,7 @@ export class HotelLinkSearch {
     if (kept !== undefined && kept.page === page && factsFresh(kept, new Date())) {
       return done('fresh');
     }
-    const limited = await this.#limited(ahead);
+    const limited = await this.#limited(ahead, job.list === true);
     if (limited !== undefined) return done(limited);
     const searched = await this.#hotelOf(job, row);
     if (typeof searched === 'string') return done(`no_hotel:${searched}`);
@@ -347,9 +347,10 @@ export class HotelLinkSearch {
   /**
    * Why no pass may start now: the passes of the searches and the reads today are as many as the
    * daily limit allows (`ahead` — half of it), or the AI's money of the day is spent; undefined —
-   * it may.
+   * it may. `list` — a search for a hotel of the list (stage 10, part 76): the money of the day only
+   * up to half of the AI's limit, the other half is the bot's answers'.
    */
-  async #limited(ahead: boolean): Promise<'limit' | 'budget' | undefined> {
+  async #limited(ahead: boolean, list = false): Promise<'limit' | 'budget' | undefined> {
     const dayStart = bishkekDayStart(new Date());
     const [today] = await this.db
       .select({ searches: count() })
@@ -357,8 +358,8 @@ export class HotelLinkSearch {
       .where(and(inArray(aiRuns.source, [...LIMITED_SOURCES]), gte(aiRuns.createdAt, dayStart)));
     const limit = await this.settings.get('hotels.bookingDailyLimit');
     if ((today?.searches ?? 0) >= (ahead ? Math.floor(limit / 2) : limit)) return 'limit';
-    if ((await spentSince(this.db, dayStart)) >= (await this.settings.get('ai.dailyBudgetUsd')))
-      return 'budget';
+    const budget = await this.settings.get('ai.dailyBudgetUsd');
+    if ((await spentSince(this.db, dayStart)) >= (list ? budget / 2 : budget)) return 'budget';
     return undefined;
   }
 

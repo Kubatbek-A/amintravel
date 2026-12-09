@@ -5,6 +5,7 @@ import {
   HotelPhotoChangeSchema,
   type HotelPhotoCoverage,
   HotelPhotoErrorCode,
+  type HotelPhotoLinksRun,
   type HotelPhotoListResponse,
   type HotelPhotoOrder,
   HotelPhotoOrderSchema,
@@ -187,6 +188,24 @@ export class HotelPhotosController {
   async readNow(@CurrentAuth() auth: AuthContext): Promise<HotelPhotoReadingRun> {
     const run = await this.reading.run();
     this.logger.info({ actorId: auth.manager.id, status: run.status }, 'booking reading asked');
+    return run;
+  }
+
+  /**
+   * Stage 10, part 76 (the owner, 2026-12-08: «Сделай все сразу»): «Найти ссылки Booking» — the
+   * searches of the pages at Booking.com of the hotels of the list without one put in the queue
+   * (`hotels.bookingDailyLimit` at most), the reading of the pages an hour later; the numbers of the
+   * hotels. Declared before `:id`.
+   */
+  @Post('hotel-photos/reading/links')
+  @Roles('admin')
+  @HttpCode(HttpStatus.OK)
+  async findLinks(@CurrentAuth() auth: AuthContext): Promise<HotelPhotoLinksRun> {
+    const run = await this.reading.findLinks();
+    this.logger.info(
+      { actorId: auth.manager.id, status: run.status, queued: run.queued, reading: run.reading },
+      'booking link searches asked',
+    );
     return run;
   }
 

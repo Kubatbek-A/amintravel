@@ -110,7 +110,7 @@ describe('the settings registry', () => {
       'search.directionNames': { names: '' },
       'hotels.kompasPages': true,
       'hotels.bookingLinks': true,
-      'hotels.bookingDailyLimit': 100,
+      'hotels.bookingDailyLimit': 400,
       'hotels.bookingNightly': 50,
       'hotels.sendPhotos': true,
       // Stage 10, part 69: the photos of Booking.com, the owner's six countries.
