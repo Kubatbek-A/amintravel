@@ -12,7 +12,7 @@ export type RoomFactsOf = Pick<
 
 /**
  * What a type of room holds, its area and beds, in one line; empty — the page said nothing (stage
- * 10, part 72: the card of the hotel; part 81: the window of a tour too).
+ * 10, part 72: the card of the hotel; part 82: the window of a tour too).
  */
 export function roomFacts(room: RoomFactsOf, t: Translate): string {
   const parts: string[] = [];

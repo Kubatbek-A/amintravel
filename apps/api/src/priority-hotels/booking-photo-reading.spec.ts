@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { passProgress } from './booking-photo-reading.js';
 
-/** How far the pass reading now is (stage 10, part 81). */
+/** How far the pass reading now is (stage 10, part 82). */
 describe('the progress of the pass of the reading', () => {
   it('counts the pages tried of those and the hotels due, within the limit of a night', () => {
     const at = new Date('2026-12-08T19:00:00Z');

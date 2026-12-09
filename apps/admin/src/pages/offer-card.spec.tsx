@@ -585,7 +585,7 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
     );
   });
 
-  it('shows the photos of every type of room of Booking.com when the room of the tour matches none, those of the party first (stage 10, part 81)', async () => {
+  it('shows the photos of every type of room of Booking.com when the room of the tour matches none, those of the party first (stage 10, part 82)', async () => {
     const kept = (n: number) => `/api/hotel-photos/0193a7c2-5e1f-7a10-9b3c-1d2e3f4a5c${n}0`;
     const type = (name: string, fits: boolean, facts: Partial<OfferBookingRoom> = {}) => ({
       name,
@@ -677,7 +677,7 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
     expect(within(types).getAllByRole('listitem')).toHaveLength(3);
   });
 
-  it('marks the type of room of the tour first among every type of room (stage 10, part 81)', async () => {
+  it('marks the type of room of the tour first among every type of room (stage 10, part 82)', async () => {
     const kept = (n: number) => `/api/hotel-photos/0193a7c2-5e1f-7a10-9b3c-1d2e3f4a5d${n}0`;
     const tour = {
       name: 'Суперлюкс',

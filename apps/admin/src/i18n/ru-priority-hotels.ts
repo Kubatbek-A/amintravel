@@ -18,11 +18,11 @@ export const priorityHotels = {
     anyState: 'Все',
     on: 'Включённые',
     off: 'Выключенные',
-    // Stage 10, part 81: the state of the reading of Booking.com.
+    // Stage 10, part 82: the state of the reading of Booking.com.
     reading: 'Booking',
     anyReading: 'Все (Booking)',
   },
-  // The state of the reading of Booking.com of a hotel of the list (stage 10, part 81).
+  // The state of the reading of Booking.com of a hotel of the list (stage 10, part 82).
   readingColumn: 'Booking',
   readingStates: {
     read: 'фото: {{photos}} · номеров: {{rooms}}',
@@ -186,7 +186,7 @@ export const priorityHotels = {
     queued: 'Чтение в очереди',
     hotels: 'Прочитано отелей: {{read}}, ждут чтения: {{waiting}}',
     folder: 'Папка фото: {{used}} МБ из {{limit}} МБ',
-    // What the reading does now and the searches of the links (stage 10, part 81).
+    // What the reading does now and the searches of the links (stage 10, part 82).
     now: {
       progress: 'Сейчас читает: прочитано {{done}} из {{of}} этого прохода (начат {{started}})',
       running: 'Сейчас идёт чтение',

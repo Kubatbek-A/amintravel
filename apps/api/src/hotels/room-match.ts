@@ -15,7 +15,7 @@
  * ones is none of them (a «SUPERIOR ROOM» of a hotel with superior rooms of the golf, of the sea and
  * of the pool is none of them).
  *
- * Stage 10, part 81: the words of a children's themed room read alike on both sides (kids, child,
+ * Stage 10, part 82: the words of a children's themed room read alike on both sides (kids, child,
  * «детский» — children; theme, thematic, «тематический» — themed). They stay words of the room:
  * a plain room is never the children's themed room of the tour, nor the other way round.
  */
@@ -46,7 +46,7 @@ const SHORT_FORMS: Readonly<Record<string, readonly string[]>> = {
   harbour: ['marina'],
   harbor: ['marina'],
   apartments: ['apartment'],
-  // Stage 10, part 81: a children's themed room — the same two words whatever the supplier says.
+  // Stage 10, part 82: a children's themed room — the same two words whatever the supplier says.
   kids: ['children'],
   kid: ['children'],
   child: ['children'],
@@ -94,7 +94,7 @@ const RUSSIAN_STEMS: readonly (readonly [string, readonly string[]])[] = [
   ['больш', ['large']],
   ['двухуровнев', ['duplex']],
   ['смежн', ['connecting']],
-  // Stage 10, part 81: «Детский тематический номер» — the supplier's «Children Themed Room».
+  // Stage 10, part 82: «Детский тематический номер» — the supplier's «Children Themed Room».
   ['детск', ['children']],
   ['тематическ', ['themed']],
   ['спальн', ['bedroom']],
@@ -159,7 +159,7 @@ const NOISE = new Set([
   'block',
   'private',
   'dbl',
-  // «Children's»: the letter after the apostrophe (stage 10, part 81).
+  // «Children's»: the letter after the apostrophe (stage 10, part 82).
   's',
   'и',
   'с',

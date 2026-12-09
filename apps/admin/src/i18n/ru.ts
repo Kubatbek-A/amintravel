@@ -1315,7 +1315,7 @@ export const ru = {
       },
       room: 'Номер тура на Booking: {{name}}',
       noRoom: 'Номер тура не найден среди типов номеров Booking: фото номера нет.',
-      // Every type of room of Booking.com (stage 10, part 81).
+      // Every type of room of Booking.com (stage 10, part 82).
       rooms: 'Номера ({{count}})',
       roomType: 'Тип номера',
       allTypes: 'Все типы ({{count}} фото)',

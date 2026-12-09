@@ -112,7 +112,7 @@ export class PriorityHotelsStore {
   ) {}
 
   /**
-   * A page of the rows of `query`; `only` — of these ids only (stage 10, part 81: the hotels of a
+   * A page of the rows of `query`; `only` — of these ids only (stage 10, part 82: the hotels of a
    * state of the reading of Booking.com; none — no row).
    */
   async list(

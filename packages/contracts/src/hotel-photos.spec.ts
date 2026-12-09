@@ -130,7 +130,7 @@ describe('the contracts of the photos of the hotels in the panel', () => {
     ).toHaveLength(3);
   });
 
-  it('names the type of room of a photo by its place, every type with its facts (stage 10, part 81)', () => {
+  it('names the type of room of a photo by its place, every type with its facts (stage 10, part 82)', () => {
     const url = `/api/hotel-photos/${ID}`;
     expect(
       OfferHotelPhotoSchema.parse({ url, note: 'Семейный номер', kind: 'room', room: 2 }),

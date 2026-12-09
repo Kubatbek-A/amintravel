@@ -14,7 +14,7 @@ export interface GalleryPhoto {
   label: string;
   kind?: HotelPhotoKind;
   tourRoom?: boolean;
-  /** The place of its type of room in `bookingRooms` (stage 10, part 81). */
+  /** The place of its type of room in `bookingRooms` (stage 10, part 82). */
   room?: number;
 }
 

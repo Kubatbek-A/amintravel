@@ -80,7 +80,7 @@ export class PriorityHotelsController {
   ) {}
 
   /**
-   * A page of the list, each hotel with the state of its reading of Booking.com (stage 10, part 81:
+   * A page of the list, each hotel with the state of its reading of Booking.com (stage 10, part 82:
    * BookingReadingStates — one pass for the whole list, kept a minute), filtered by it when asked.
    */
   @Get()

@@ -193,7 +193,7 @@ describe('the description of the hotel of an offer', () => {
           tourRoom: true,
           room: 0,
         },
-        // Part 81: the managers see every type of room with photos, the room of the tour first.
+        // Part 82: the managers see every type of room with photos, the room of the tour first.
         { url: path(0), note: 'Семейный номер', kind: 'room', room: 1 },
         { url: 'https://samo.example/photos/16531/1.jpg', note: 'Главный корпус' },
         { url: 'https://samo.example/photos/16531/3.jpg', note: null },

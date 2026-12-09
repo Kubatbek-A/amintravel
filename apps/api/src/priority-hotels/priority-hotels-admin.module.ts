@@ -30,7 +30,7 @@ import { PriorityHotelsController } from './priority-hotels.controller.js';
     BookingPhotoReading,
     // The searches of the pages at Booking.com of the hotels of the list (stage 10, part 76).
     BookingLinkHotels,
-    // The state of the reading of each hotel of the list, kept a minute (stage 10, part 81).
+    // The state of the reading of each hotel of the list, kept a minute (stage 10, part 82).
     BookingReadingStates,
   ],
 })

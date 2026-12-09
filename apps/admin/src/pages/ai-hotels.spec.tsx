@@ -139,7 +139,7 @@ describe('the agency hotels of the «AI» section', () => {
     );
   });
 
-  it('marks each hotel by the state of its reading of Booking.com and asks by it (stage 10, part 81)', async () => {
+  it('marks each hotel by the state of its reading of Booking.com and asks by it (stage 10, part 82)', async () => {
     const api = hotelsAdmin([
       hotel({
         reading: {

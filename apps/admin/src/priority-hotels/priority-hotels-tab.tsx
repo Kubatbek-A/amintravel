@@ -59,7 +59,7 @@ type Dialog =
   | { kind: 'remove'; hotel: PriorityHotel }
   | { kind: 'photos'; hotel: PriorityHotel };
 
-/** The colour of the mark of a state of the reading of Booking.com (stage 10, part 81). */
+/** The colour of the mark of a state of the reading of Booking.com (stage 10, part 82). */
 const READING_COLORS: Record<PriorityHotelReading['state'], string> = {
   read: 'green',
   waiting: 'blue',
@@ -70,7 +70,7 @@ const READING_COLORS: Record<PriorityHotelReading['state'], string> = {
 };
 
 /**
- * The mark of the reading of Booking.com of a hotel of the list (stage 10, part 81 — the owner: «а
+ * The mark of the reading of Booking.com of a hotel of the list (stage 10, part 82 — the owner: «а
  * какие отели и где уже готовы?»): its photos and types of rooms once read, waiting, failed, its
  * link searched, not found, not in the catalogs; when it was read or tried in the hint.
  */
@@ -156,7 +156,7 @@ function RemoveDialog({ hotel, onClose }: { hotel: PriorityHotel; onClose: () =>
 /**
  * The agency's list of hotels (stage 10, part 1), administrators only: the rows by country and
  * resort, a table to a group, found by words, country, mark and state — all four in the address
- * (`?q`, `?country`, `?mark`, `?state`), and — stage 10, part 81 — the state of the reading of
+ * (`?q`, `?country`, `?mark`, `?state`), and — stage 10, part 82 — the state of the reading of
  * Booking.com (`?reading`, each row with its mark); «Показать ещё» by 100; a click on a row edits it; a row is
  * switched on or off and deleted from its own buttons. «Найден у поставщиков» says how many hotels
  * of the suppliers' catalogs match the row. A manager only reads the list (the upload of the

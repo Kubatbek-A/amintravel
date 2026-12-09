@@ -17,7 +17,7 @@ const generalOf = (night: HotelPhotoNight): number =>
   Object.values(night.kinds).reduce((sum, count) => sum + (count ?? 0), 0);
 
 /**
- * What the reading does now (stage 10, part 81 — the owner: «происходит ли дальше загрузка?»): the
+ * What the reading does now (stage 10, part 82 — the owner: «происходит ли дальше загрузка?»): the
  * pages tried of the pass reading, when the one waiting starts, or that none reads and when the next
  * does.
  */

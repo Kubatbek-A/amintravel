@@ -245,7 +245,7 @@ export const HotelPhotoReadingSchema = z.object({
   /** The pages at Booking.com of the hotels of the list (stage 10, part 76); null — not said. */
   links: HotelPhotoLinksSchema.nullable().default(null),
   /**
-   * The pass reading now (stage 10, part 81 — the owner: «происходит ли дальше загрузка?»): when it
+   * The pass reading now (stage 10, part 82 — the owner: «происходит ли дальше загрузка?»): when it
    * started, the pages tried since (`priority_hotel_reads.attempted_at`), and of how many — those
    * tried and those due now, within the limit of a night; null — none reads (or not said).
    */
@@ -253,10 +253,10 @@ export const HotelPhotoReadingSchema = z.object({
     .object({ startedAt: Iso, done: z.int().min(0), of: z.int().min(0) })
     .nullable()
     .default(null),
-  /** When the reading waiting in the queue starts (stage 10, part 81); null — at once, or none. */
+  /** When the reading waiting in the queue starts (stage 10, part 82); null — at once, or none. */
   startsAt: Iso.nullable().default(null),
   /**
-   * The searches of the pages of the hotels of the list (stage 10, part 81): the hotels left to
+   * The searches of the pages of the hotels of the list (stage 10, part 82): the hotels left to
    * search (`links.waiting`) and why the searches stop today — switched off (or the daily limit 0),
    * the daily limit of searches reached, half of the AI's money of the day spent; null — they go
    * on. Null — not said.

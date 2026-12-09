@@ -79,17 +79,17 @@ export type OfferHotelStatus = (typeof OFFER_HOTEL_STATUSES)[number];
 export const OFFER_HOTEL_PHOTOS_MAX = 30;
 /**
  * The general photos kept of a hotel (Booking.com, the agency's) in the window of a tour at most
- * (stage 10, part 81): Booking's limits of the kinds are 12 in all, the rest is a manager's.
+ * (stage 10, part 82): Booking's limits of the kinds are 12 in all, the rest is a manager's.
  */
 export const OFFER_HOTEL_KEPT_PHOTOS_MAX = 30;
 /**
  * The types of rooms of Booking.com in the window of a tour at most, and their photos (stage 10,
- * part 81): as many as a read of a page keeps — 40 types of 3 photos.
+ * part 82): as many as a read of a page keeps — 40 types of 3 photos.
  */
 export const OFFER_BOOKING_ROOMS_MAX = 40;
 export const OFFER_HOTEL_ROOM_PHOTOS_MAX = 120;
 /**
- * Every photo of the window of a tour at most (stage 10, part 81): the general ones kept, those of
+ * Every photo of the window of a tour at most (stage 10, part 82): the general ones kept, those of
  * the types of rooms and the supplier's, each within its own limit — none crowds another out.
  */
 export const OFFER_HOTEL_ALL_PHOTOS_MAX =
@@ -203,7 +203,7 @@ export const OfferHotelResponseSchema = z.object({
    */
   tourRoom: OfferTourRoomSchema.nullable().optional(),
   /**
-   * Every type of room of the hotel at Booking.com with photos not hidden (stage 10, part 81): the
+   * Every type of room of the hotel at Booking.com with photos not hidden (stage 10, part 82): the
    * room of the tour first, else those that fit the party of the tour first, then in Booking's
    * order; absent — none (or a server of before).
    */

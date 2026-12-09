@@ -490,7 +490,7 @@ describe('the search of the pages at Booking.com of the hotels of the list', () 
     }
   });
 
-  it('marks each hotel of the list by the state of its reading, as many of each as the numbers of the block (stage 10, part 81)', async () => {
+  it('marks each hotel of the list by the state of its reading, as many of each as the numbers of the block (stage 10, part 82)', async () => {
     values['hotels.bookingPhotoCountries'] = { countries: 'Атлантида, Борея' };
     const now = new Date();
     const later = new Date(now.getTime() + 24 * 60 * 60 * 1000);

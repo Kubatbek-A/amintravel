@@ -19,7 +19,7 @@ import { BookingPhotoNights } from './booking-photo-nights.js';
 import { hotelPhotoFolder } from './booking-photos-ingest.js';
 
 /**
- * How far the pass reading now is (stage 10, part 81): the pages tried since it started, of those
+ * How far the pass reading now is (stage 10, part 82): the pages tried since it started, of those
  * and the hotels due now within the limit of a night — the night took the hotels due when it
  * started, up to the limit; those it tried are due no more.
  */
@@ -57,7 +57,7 @@ export class BookingPhotoReading {
   ) {}
 
   /**
-   * Why the searches of the links of the list stop today (stage 10, part 81): switched off (or the
+   * Why the searches of the links of the list stop today (stage 10, part 82): switched off (or the
    * daily limit 0), the daily limit reached, half of the AI's money of the day spent — counted as
    * the search counts them (linkSearchLimited); null — they go on.
    */
@@ -102,7 +102,7 @@ export class BookingPhotoReading {
         this.settings.get('hotels.bookingPhotoNightly'),
         this.#searchStopped(now),
       ]);
-    // Part 81: the pass reading now — the pages tried since it started.
+    // Part 82: the pass reading now — the pages tried since it started.
     const startedOn = job?.state === 'active' ? (job.startedOn ?? null) : null;
     const done =
       startedOn === null

@@ -10,7 +10,7 @@ const READ: PriorityHotelReading = {
   attemptedAt: '2026-12-08T19:10:00.000Z',
 };
 
-/** The states of the reading of the hotels of the list kept a minute (stage 10, part 81). */
+/** The states of the reading of the hotels of the list kept a minute (stage 10, part 82). */
 describe('the states of the reading of the hotels of the list', () => {
   afterEach(() => {
     vi.useRealTimers();

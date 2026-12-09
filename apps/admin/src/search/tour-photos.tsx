@@ -8,7 +8,7 @@ import { type GalleryPhoto, PhotoGallery } from './photo-gallery.js';
 
 /**
  * A group of the photos: every one, a kind of the kept ones, the room of the tour, every type of
- * room (stage 10, part 81), the supplier's.
+ * room (stage 10, part 82), the supplier's.
  */
 type PhotoGroup = 'all' | 'tourRoom' | 'rooms' | 'operator' | `kind:${string}`;
 /** The type of room chosen among «Номера»: its place in `bookingRooms`, or every one. */
@@ -69,7 +69,7 @@ function RoomLine({ room, compact = false }: { room: OfferBookingRoom; compact?:
  * its type at Booking.com holds and its categories, the supplier's apart; «Все» — every one, in the
  * order of the server. Without photos kept the gallery alone, as before.
  *
- * Stage 10, part 81 (the owner: «не вижу фотки номеров вообще»): «Номера» — the photos of every type
+ * Stage 10, part 82 (the owner: «не вижу фотки номеров вообще»): «Номера» — the photos of every type
  * of room of Booking.com, chosen by type (each with what it holds, its area, its beds and its
  * categories, as the card of the hotel shows them): the room of the tour first, marked; matched to
  * none — a line says so, and the types that fit the party of the tour come first, marked.

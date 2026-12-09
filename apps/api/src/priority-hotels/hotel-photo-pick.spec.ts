@@ -173,8 +173,8 @@ describe('the photos of Booking.com the bot sends, by what the customer asks (st
   });
 });
 
-/** The window of a tour shows the managers every type of room (stage 10, part 81). */
-describe('the photos of every type of room in the window of a tour (stage 10, part 81)', () => {
+/** The window of a tour shows the managers every type of room (stage 10, part 82). */
+describe('the photos of every type of room in the window of a tour (stage 10, part 82)', () => {
   const names = (rooms: { name: string }[]) => rooms.map((one) => one.name);
 
   it('puts the room of the tour first, marked, then every other type with photos in Booking’s order', () => {

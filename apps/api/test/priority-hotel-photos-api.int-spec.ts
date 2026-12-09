@@ -732,7 +732,7 @@ describe('the photos of the agency hotels', () => {
     await db.execute(sql`DELETE FROM pgboss.job WHERE name IN ('hotel.link', 'booking.photos')`);
   });
 
-  it('says how far the reading now is, when the one waiting starts, and why the searches of the links stop (stage 10, part 81)', async () => {
+  it('says how far the reading now is, when the one waiting starts, and why the searches of the links stop (stage 10, part 82)', async () => {
     const report = async () =>
       HotelPhotoReadingSchema.parse(
         (await call('GET', '/hotel-photos/reading', { as: admin })).json(),

@@ -1301,7 +1301,7 @@ export function OfferCard({ offer, context = {} }: { offer: OfferDetails; contex
           // The kind of a photo kept, of the room of the tour or not (stage 10, part 72).
           ...(photo.kind === undefined ? {} : { kind: photo.kind }),
           ...(photo.tourRoom === true ? { tourRoom: true } : {}),
-          // Its type of room of Booking.com (stage 10, part 81).
+          // Its type of room of Booking.com (stage 10, part 82).
           ...(photo.room === undefined ? {} : { room: photo.room }),
         }))
       : (context.hotel?.photos ?? []).map((url, index) => ({

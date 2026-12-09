@@ -60,7 +60,7 @@ export interface BookingListPage {
 }
 
 /**
- * Where a hotel of the list of the countries read is counted (stage 10, part 81: the mark of its row
+ * Where a hotel of the list of the countries read is counted (stage 10, part 82: the mark of its row
  * in «Отели турфирмы» — the same pass as the numbers of the block).
  */
 export type BookingLinkState = 'linked' | 'waiting' | 'searched' | 'unmatched';
@@ -70,7 +70,7 @@ export interface BookingLinkSurvey {
   counts: HotelPhotoLinks;
   /** Every hotel counted `linked`, with its page, in the order of the list. */
   pages: BookingListPage[];
-  /** Every hotel counted, by its id: where it is counted (stage 10, part 81). */
+  /** Every hotel counted, by its id: where it is counted (stage 10, part 82). */
   states: Map<string, BookingLinkState>;
 }
 

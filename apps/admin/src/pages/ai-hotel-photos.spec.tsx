@@ -302,7 +302,7 @@ describe('the photos and the rooms of a hotel of «Отели турфирмы»
     ).toHaveLength(1);
   });
 
-  it('says what the reading does now and why the searches of the links stop (stage 10, part 81)', async () => {
+  it('says what the reading does now and why the searches of the links stop (stage 10, part 82)', async () => {
     const api = admin();
     api.on('GET', '/hotel-photos/reading', {
       status: 200,

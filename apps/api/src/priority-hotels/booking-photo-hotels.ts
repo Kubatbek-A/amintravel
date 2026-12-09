@@ -43,7 +43,7 @@ interface HotelRead {
   nextAt: Date;
 }
 
-/** The states of the hotels not linked, as the rows of the list name them (stage 10, part 81). */
+/** The states of the hotels not linked, as the rows of the list name them (stage 10, part 82). */
 const LINK_STATES = {
   waiting: 'searching',
   searched: 'not_found',
@@ -126,7 +126,7 @@ export class BookingPhotoHotels {
 
   /**
    * The numbers of `overview` and, of one pass with them, the state of the reading of each hotel of
-   * the list counted there (stage 10, part 81: the marks of the rows of «Отели турфирмы»), with its
+   * the list counted there (stage 10, part 82: the marks of the rows of «Отели турфирмы»), with its
    * photos not hidden and its types of rooms. The hotels counted `linked` are `waiting` when due
    * now (as many as `waiting`), else `read` when the last reading of their page succeeded, `failed`
    * when not; the others `searching`, `not_found`, `unmatched` — as many as `links.waiting`,

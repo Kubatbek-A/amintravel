@@ -225,7 +225,7 @@ describe('which type of room of a page of Booking.com in Russian the room of a t
     ).toBe('Номер с видом на город');
   });
 
-  it('reads a children’s themed room in English and in Russian alike, never as a plain room (stage 10, part 81)', () => {
+  it('reads a children’s themed room in English and in Russian alike, never as a plain room (stage 10, part 82)', () => {
     const AMIANA = [
       { name: 'Номер «Делюкс» с видом на горы', typeName: null },
       { name: 'Детский тематический номер «Делюкс» с видом на горы', typeName: null },

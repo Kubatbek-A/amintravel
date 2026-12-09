@@ -76,7 +76,7 @@ export interface KeptPhoto {
 /** A type of room of the hotel, with its photos not hidden in their order. */
 export interface KeptRoom extends RoomFacts {
   photos: KeptPhoto[];
-  /** Its area in square metres and its cots (stage 10, part 81: the window of a tour). */
+  /** Its area in square metres and its cots (stage 10, part 82: the window of a tour). */
   area?: number | null;
   cots?: number | null;
 }
@@ -219,11 +219,11 @@ export function pickKeptPhotos(kept: KeptPhotos, show: PhotoShow, tour: PhotoTou
 export interface CardPhoto extends KeptPhoto {
   kind: HotelPhotoKind;
   tourRoom?: true;
-  /** The place of its type of room in `rooms` (stage 10, part 81). */
+  /** The place of its type of room in `rooms` (stage 10, part 82). */
   room?: number;
 }
 
-/** The party of the tour the window of the tour is of (stage 10, part 81). */
+/** The party of the tour the window of the tour is of (stage 10, part 82). */
 export interface CardParty {
   adults: number;
   children: number;
@@ -236,7 +236,7 @@ export interface CardParty {
  * those of the room of the tour marked, and the type of room of the tour apart — what it holds and
  * its categories; null — none matched.
  *
- * Stage 10, part 81 (the owner, 2026-12-09: «не вижу фотки номеров вообще»): for the managers every
+ * Stage 10, part 82 (the owner, 2026-12-09: «не вижу фотки номеров вообще»): for the managers every
  * type of room with photos, each photo captioned by its type: the room of the tour first; none
  * matched — those of the category of the party of the tour that hold it first (`fits`), then the
  * rest in Booking's order. The general ones OFFER_HOTEL_KEPT_PHOTOS_MAX at most, those of the rooms

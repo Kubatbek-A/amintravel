@@ -17,7 +17,7 @@ export interface BookingReadingStatesLogger {
 }
 
 /**
- * The state of the reading of Booking.com of each hotel of «Отели турфирмы» (stage 10, part 81 — the
+ * The state of the reading of Booking.com of each hotel of «Отели турфирмы» (stage 10, part 82 — the
  * owner: «а какие отели и где уже готовы?»): BookingPhotoHotels.states, the same pass as the numbers
  * of the block «Чтение фото с Booking», kept BOOKING_STATES_CACHE_MS in memory — one pass for every
  * page of the list, none per row. A failure gives no states (the list shows no marks) and is not

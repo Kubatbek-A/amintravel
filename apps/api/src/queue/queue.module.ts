@@ -37,7 +37,7 @@ export interface PendingJob {
   createdOn: Date;
   /** With `retry`: when the next attempt may start. */
   startAfter: Date;
-  /** With `active`: when it started (stage 10, part 81); null — not said. */
+  /** With `active`: when it started (stage 10, part 82); null — not said. */
   startedOn?: Date | null;
 }
 

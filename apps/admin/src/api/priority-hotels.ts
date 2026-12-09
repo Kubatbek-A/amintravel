@@ -20,7 +20,7 @@ export interface PriorityHotelFilter {
   country: string | null;
   mark: PriorityHotelMark | null;
   active: boolean | null;
-  /** The state of the reading of Booking.com (stage 10, part 81); null — any. */
+  /** The state of the reading of Booking.com (stage 10, part 82); null — any. */
   reading?: PriorityHotelReadingState | null;
 }
 

@@ -134,7 +134,7 @@ export function toOfferHotel(
  * the supplier's page → the link at Booking.com), the caption as the photo's note — part 72: with
  * its kind and, of the room of the tour, marked so; and the type of room of the tour apart. A hotel
  * the supplier says nothing of, or whose descriptions are off, is `found` with the photos alone: the
- * card shows photos of a hotel `found` or not, but nothing of one `off`. Stage 10, part 81: the
+ * card shows photos of a hotel `found` or not, but nothing of one `off`. Stage 10, part 82: the
  * photos of every type of room with its place in `bookingRooms`; each source within its own limit
  * (cardPhotos; the supplier's OFFER_HOTEL_PHOTOS_MAX), none crowds another out.
  */

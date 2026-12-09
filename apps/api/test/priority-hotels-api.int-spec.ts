@@ -152,7 +152,7 @@ describe('the agency hotels of the «AI» section', () => {
     expect((await list('?active=false')).total).toBe(0);
   });
 
-  it('marks each hotel by the state of its reading of Booking.com and filters by it, as many as the block counts (stage 10, part 81)', async () => {
+  it('marks each hotel by the state of its reading of Booking.com and filters by it, as many as the block counts (stage 10, part 82)', async () => {
     const lago = (await list('?q=lago')).hotels[0]!;
     // Matched by the catalog, its page not searched yet.
     expect(lago.reading).toEqual({

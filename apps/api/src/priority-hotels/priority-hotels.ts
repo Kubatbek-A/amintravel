@@ -208,7 +208,7 @@ export class PriorityHotels {
    * hidden photos never. `channel` — the addresses the channels fetch (`https://<DOMAIN>/…`; null
    * without the domain: the customer would get nothing); else the panel's own (hotelPhotoPath).
    * Null — no row of the list, or nothing for the channels. `facts` — with the area and the cots of
-   * each type of room (stage 10, part 81: the window of a tour).
+   * each type of room (stage 10, part 82: the window of a tour).
    */
   async keptPhotos(
     offer: OfferOfList,
@@ -259,7 +259,7 @@ export class PriorityHotels {
         .map((photo) => ({ ...keptOf(photo), kind: photo.kind })),
       rooms: rooms.map(({ id, area, cots, ...room }) => ({
         ...room,
-        // The area and the cots for the window of a tour only (stage 10, part 81: `facts`).
+        // The area and the cots for the window of a tour only (stage 10, part 82: `facts`).
         ...(options.facts === true ? { area, cots } : {}),
         photos: photos.filter((photo) => photo.roomId === id).map(keptOf),
       })),

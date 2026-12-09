@@ -62,7 +62,7 @@ export interface FactsReadOptions {
 const LIMITED_SOURCES = ['hotel_link', 'hotel_facts'] as const;
 /**
  * Why no pass of the search of a link (or of the facts) may start now (HotelLinkSearch; stage 10,
- * part 81 — the block of the reading says it too): the passes of the searches and the reads today
+ * part 82 — the block of the reading says it too): the passes of the searches and the reads today
  * (`hotels.bookingDailyLimit`: passes of `ai_runs` with `source` 'hotel_link' or 'hotel_facts' since
  * the start of the day in Bishkek, failed ones included) are as many as the daily limit allows
  * (`ahead` — half of it), or the AI's money of the day is spent (`list` — a search for a hotel of the
