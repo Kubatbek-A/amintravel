@@ -34,6 +34,7 @@ import { IconChevronDown, IconSearch } from '@tabler/icons-react';
 import { type FormEvent, type ReactNode, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorMessage } from '../api/error-message.js';
+import { useCurrentManager } from '../auth/session.js';
 import { SEARCH_LOOK } from '../theme.js';
 import { DepartureDateInput, DepartureDatesNote } from './departure-dates.js';
 import {
@@ -42,7 +43,10 @@ import {
   dayKindsOf,
   monthPricesOf,
   monthsToAsk,
+  priceCountsOf,
   pricesNoteOf,
+  type SearchedDays,
+  searchedPricesFor,
 } from './departure-days.js';
 import { HotelListField } from './hotel-list-field.js';
 import {
@@ -125,7 +129,8 @@ function PairField({
  * stars once a country is; another city clears the country and what depends on it. The request is
  * checked with the server's schema before it is sent; `serverErrors` — what the server refused all
  * the same. The values are the page's (`values`, `onChange`): «ослабить условия» of an empty
- * answer changes them.
+ * answer changes them. `searched` (stage 10, part 79): the days of the last search done, for the
+ * calendar of the dates.
  */
 export function SearchForm({
   pending,
@@ -133,14 +138,17 @@ export function SearchForm({
   onSearch,
   values,
   onChange,
+  searched,
 }: {
   pending: boolean;
   serverErrors: SearchFormErrors;
   onSearch: (body: SearchPanelRequestInput) => void;
   values: SearchFormValues;
   onChange: (change: Partial<SearchFormValues>) => void;
+  searched?: SearchedDays | undefined;
 }) {
   const { t } = useTranslation();
+  const admin = useCurrentManager().data?.role === 'admin';
   const [errors, setErrors] = useState<SearchFormErrors>({});
   const [moreOpen, setMoreOpen] = useState(false);
   const options = useSearchOptions(values.departure, values.country);
@@ -173,16 +181,24 @@ export function SearchForm({
         ? before
         : { direction, months: [...asked, month].slice(-OPENED_MONTHS_MAX) };
     });
-  const priceQueries = useDeparturePrices(
-    values.departure,
-    values.country,
-    departureAskOf(values),
-    months,
-  );
+  const ask = departureAskOf(values);
+  const priceQueries = useDeparturePrices(values.departure, values.country, ask, months);
+  // The days the last search found a tour on (stage 10, part 79), while the calendar asks what it
+  // asked: «поиск нашёл тур на день D → день D подсвечен».
   const departureDays = calendarDaysOf(
     departureDates.data?.days ?? [],
     new Map(months.map((month, at) => [month, monthPricesOf(priceQueries[at]!)] as const)),
+    searchedPricesFor(searched, {
+      departure: values.departure,
+      country: values.country,
+      adults: ask.adults,
+      ages: ask.ages,
+      nightsFrom: ask.nightsFrom,
+      nightsTo: ask.nightsTo,
+    }),
   );
+  // What each supplier read of the months asked: to an administrator only (stage 10, part 79).
+  const priceCounts = admin ? priceCountsOf(priceQueries) : [];
   const supplierNames = new Map(
     [
       ...(departureDates.data?.suppliers ?? []),
@@ -354,6 +370,7 @@ export function SearchForm({
                       days={departureDays}
                       names={supplierNames}
                       onMonth={onMonth}
+                      align="end"
                     />
                   </PairField>
                   <DepartureDatesNote
@@ -362,6 +379,25 @@ export function SearchForm({
                     prices={pricesNoteOf(priceQueries)}
                     kinds={dayKindsOf(departureDays, months)}
                   />
+                  {priceCounts.length > 0 && (
+                    <Text size="xs" c="dimmed" mt={2} data-price-counts>
+                      {[
+                        t('search.form.departureCountsTitle'),
+                        priceCounts
+                          .map((line) => {
+                            const month = `${line.month.slice(5)}.${line.month.slice(0, 4)}`;
+                            return line.counts === undefined
+                              ? t('search.form.departureCountsSilent', { month, name: line.name })
+                              : t('search.form.departureCounts', {
+                                  month,
+                                  name: line.name,
+                                  ...line.counts,
+                                });
+                          })
+                          .join('; '),
+                      ].join(' ')}
+                    </Text>
+                  )}
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, xs: 5 }}>
                   <PairField label={t('search.form.nights')} error={errorOf('nights')}>

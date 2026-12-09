@@ -847,7 +847,8 @@ function departureDates() {
  * The prices of the days of a month (stage 10, part 77) over the days of departureDates: a tour on
  * the days with seats and with few, on every other day whose seats are not told, and on a day of
  * each week without a day of departure — in som; none on a day without seats; the other days with
- * departures without a tour (grey).
+ * departures without a tour (grey), every other of them not checked (part 79: dashed); what Kompas
+ * read, as an administrator sees it.
  */
 function departurePrices(month: string | null) {
   const now = new Date();
@@ -859,6 +860,7 @@ function departurePrices(month: string | null) {
     nights: number;
     supplier: string;
   }[] = [];
+  const unchecked: string[] = [];
   for (let offset = 1; offset <= 70; offset += 1) {
     const date = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset),
@@ -867,6 +869,8 @@ function departurePrices(month: string | null) {
       .slice(0, 10);
     if (date.slice(0, 7) !== month) continue;
     const kind = offset % 7;
+    // Not checked (part 79): by a range of a few days the supplier priced none of them.
+    if ((kind === 2 && offset % 4 === 1) || (kind === 4 && offset % 2 === 0)) unchecked.push(date);
     if (kind === 0 || kind === 3 || (kind === 2 && offset % 2 === 0)) {
       days.push({
         date,
@@ -885,9 +889,21 @@ function departurePrices(month: string | null) {
     month,
     days,
     suppliers: [
-      { supplier: 'kompas', name: 'Kompas', ok: true },
+      {
+        supplier: 'kompas',
+        name: 'Kompas',
+        ok: true,
+        counts: {
+          rows: days.length + unchecked.length + 2,
+          dropped: unchecked.length + 2,
+          topUps: Math.min(6, unchecked.length + 2),
+          toppedUp: 0,
+          unchecked: unchecked.length,
+        },
+      },
       { supplier: 'crystalbay', name: 'Crystal Bay', ok: true },
     ],
+    unchecked,
   };
 }
 
