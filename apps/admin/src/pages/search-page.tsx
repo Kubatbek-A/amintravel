@@ -239,7 +239,7 @@ export function SearchPage() {
 
   // The later pages, once found, stand for the search; until then — its own answer.
   const response = deeper.data?.kind === 'results' && !search.isPending ? deeper.data : search.data;
-  // The days of the search done light the calendar of the dates (stage 10, part 78): its offers
+  // The days of the search done light the calendar of the dates (stage 10, part 79): its offers
   // are those of the list — the same query, no second request; not while a search runs.
   const doneId = !search.isPending && response?.kind === 'results' ? response.searchId : undefined;
   const done = useSearchPanel(doneId ?? '', doneId !== undefined);

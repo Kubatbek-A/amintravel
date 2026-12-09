@@ -195,7 +195,7 @@ describe('the prices of the days of the calendar of the form (stage 10, part 77)
     ).toBe(false);
   });
 
-  // Part 78: what each supplier read, and the days whose price was not checked.
+  // Part 79: what each supplier read, and the days whose price was not checked.
   it('reads what each supplier read and the days not checked; an answer without them too', () => {
     const answer = {
       month: '2026-12',

@@ -945,7 +945,7 @@ export const ru = {
       departurePrice: '{{price}}, {{supplier}}',
       departurePricesLoading: '· цены загружаются…',
       departurePricesFailed: '· цены не получены',
-      // What each supplier read of a month, to an administrator (stage 10, part 78).
+      // What each supplier read of a month, to an administrator (stage 10, part 79).
       departureCountsTitle: 'Цены дней у поставщиков:',
       departureCounts:
         '{{month}}, {{name}}: строк {{rows}}, не продаются {{dropped}}, доборов {{topUps}}, найдено добором {{toppedUp}}, не проверено {{unchecked}}',

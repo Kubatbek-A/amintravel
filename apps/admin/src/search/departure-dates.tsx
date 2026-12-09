@@ -36,7 +36,7 @@ const CALENDAR: DatesProviderSettings = { locale: 'ru', firstDayOfWeek: 1, weeke
 export const DEPARTURE_DAY_SIZE = 46;
 
 /**
- * A phone (stage 10, part 78 — the owner's photo of 2026-12-09: on 390 the window of «по» wider
+ * A phone (stage 10, part 79 — the owner's photo of 2026-12-09: on 390 the window of «по» wider
  * than the screen, the page moved aside): the days narrower and the padding of the window less —
  * 7 × 41 + 2 × 8 + 2 = 305 px, within a screen of 320 and Mantine's 5 px a side; the price of a
  * day («103 тыс. с», 37 px) still fits.
@@ -103,7 +103,7 @@ export function DepartureDateInput({
   /** The calendar is open on a month (`YYYY-MM`): its prices are asked. */
   onMonth: (month: string) => void;
   /**
-   * The edge of the field the window of the calendar keeps to (part 78): `end` — its right one,
+   * The edge of the field the window of the calendar keeps to (part 79): `end` — its right one,
    * for the second field of a pair, so the window opens over the form, not past the screen.
    */
   align?: 'start' | 'end';

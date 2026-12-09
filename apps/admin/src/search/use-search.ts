@@ -83,7 +83,7 @@ export function useSearchProgress(progressId: string | undefined, running: boole
 
 /**
  * Every offer of a search with its hotel (stage 10, part 45); a search never changes. `enabled` —
- * the page reads the days of a search done for the calendar (stage 10, part 78): the same query as
+ * the page reads the days of a search done for the calendar (stage 10, part 79): the same query as
  * the list's, one request.
  */
 export function useSearchPanel(searchId: string, enabled = true) {

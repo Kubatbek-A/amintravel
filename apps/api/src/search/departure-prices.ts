@@ -38,7 +38,7 @@ import type { OfferRecord } from './search-store.js';
  * price is the supplier's, without the required extras the page adds to an offer (they are asked
  * per offer): «от».
  *
- * Stage 10, part 78 (the owner, 2026-12-09, of China from Almaty: every day of December grey, the
+ * Stage 10, part 79 (the owner, 2026-12-09, of China from Almaty: every day of December grey, the
  * search of 9–31.12 found Kompas's «4 города Китая» of 23.12, 2 483,72 USD): by date a day has one
  * row, the cheapest of every hotel; FILTER=1 leaves out a stop-sale, not a hotel without rooms, so
  * that row may not be sold while a dearer hotel of the day is. Such days are asked again as the
@@ -63,7 +63,7 @@ export const DEPARTURE_PRICES_MS = 30_000;
 
 /**
  * The requests of the hotels of the days whose cheapest row by date cannot be sold, at most, a
- * month a supplier (part 78): with the request by date, seven a month a supplier at most.
+ * month a supplier (part 79): with the request by date, seven a month a supplier at most.
  */
 export const DEPARTURE_PRICES_TOP_UPS = 6;
 
@@ -82,11 +82,11 @@ export interface DayOffer {
 
 /**
  * How a range is asked: `date` — the cheapest row of each date (`byDate`, 128); `hotel` — of each
- * hotel (32), as the search of the page asks a window (part 78).
+ * hotel (32), as the search of the page asks a window (part 79).
  */
 export type DepartureGrouping = 'date' | 'hotel';
 
-/** What the answer of a range read (part 78). */
+/** What the answer of a range read (part 79). */
 export interface DaysRead {
   /** The cheapest offer of each day the search would keep, in order. */
   days: DayOffer[];
@@ -164,7 +164,7 @@ function byDate(best: ReadonlyMap<string, OfferRecord>): DayOffer[] {
 }
 
 /**
- * What the answer of `window` of a supplier reads (part 78): the cheapest of each day
+ * What the answer of `window` of a supplier reads (part 79): the cheapest of each day
  * (cheapestOfDays), the rows of the window, those not sold, and the days of a row without a price.
  */
 export function readDays(
@@ -216,7 +216,7 @@ export function joinReads(reads: readonly DaysRead[]): DaysRead {
 }
 
 /**
- * The ranges the hotels of the days `dates` are asked in (part 78), `most` at most, in order: a day
+ * The ranges the hotels of the days `dates` are asked in (part 79), `most` at most, in order: a day
  * each when they are that few; else the days in `most` groups of them in order, as even as can be
  * (the first ones a day longer), each from its first day to its last.
  */
@@ -234,7 +234,7 @@ export function topUpRanges(dates: readonly string[], most: number): DateWindow[
 }
 
 /**
- * The days of a supplier once the hotels of its days not sold were asked (part 78): the month's
+ * The days of a supplier once the hotels of its days not sold were asked (part 79): the month's
  * and those of `reads` (of `ranges`, undefined — failed), the cheapest of each day; the days not
  * sold left without a price are unchecked when their range failed or held more than the day (a
  * hotel answers its cheapest row of the range: another day of it may be sold), checked when the
@@ -491,7 +491,7 @@ export class DeparturePrices {
   /**
    * One request of the prices of a range within the calendar's limit of the supplier, for
    * DEPARTURE_PRICES_MS at most — by date, or the cheapest row of each hotel as the search of the
-   * page asks (part 78); «nothing found» — no offer. Told to the log, for the requests a supplier
+   * page asks (part 79); «nothing found» — no offer. Told to the log, for the requests a supplier
    * gets, how long they take and how many of their rows cannot be sold.
    */
   async #request(

@@ -210,7 +210,7 @@ describe('the prices of the days of the calendar (stage 10, part 77)', () => {
     ]);
   });
 
-  // Stage 10, part 78 — the owner, 2026-12-09: China from Almaty, every day of December grey, the
+  // Stage 10, part 79 — the owner, 2026-12-09: China from Almaty, every day of December grey, the
   // search found a tour of 23.12. The cheapest row of a day by date had no room in the hotel.
   it('asks the hotels of a day whose cheapest row by date is not sold as the search of the page asks them, and prices the day by a hotel dearer', async () => {
     const compact = (date: string) => date.replaceAll('-', '');

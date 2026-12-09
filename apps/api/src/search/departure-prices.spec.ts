@@ -154,7 +154,7 @@ const narrow = (samoCode = 101) =>
     detail: samoCode === 102 ? 'Уменьшите количество ночей' : 'Уменьшите интервал дат',
   });
 
-/** What a supplier read of a month (part 78): its rows, and nothing else unless said. */
+/** What a supplier read of a month (part 79): its rows, and nothing else unless said. */
 const counts = (
   rows: number,
   more: Partial<PanelDeparturePriceCounts> = {},
@@ -330,11 +330,11 @@ describe('the cheapest tour of each day', () => {
   });
 });
 
-// Stage 10, part 78 — the owner, 2026-12-09, of China from Almaty: every day of December grey, the
+// Stage 10, part 79 — the owner, 2026-12-09, of China from Almaty: every day of December grey, the
 // search of 9–31.12 found a tour of 23.12 (Kompas, «4 города Китая», 2 483,72 USD). By date a day
 // has one row, the cheapest of every hotel; when it cannot be sold, the hotels of the day are asked
 // as the search of the page asks them.
-describe('the days whose cheapest row cannot be sold (stage 10, part 78)', () => {
+describe('the days whose cheapest row cannot be sold (stage 10, part 79)', () => {
   const DECEMBER = { from: '2026-12-09', to: '2026-12-31' };
   const read = (offers: SupplierOffer[], range: { from: string; to: string }) =>
     readDays(offers, 'kompas-id', FAMILY, RATES, range);
@@ -686,7 +686,7 @@ describe('DeparturePrices', () => {
     });
   });
 
-  it('asks the hotels of a day whose cheapest row by date cannot be sold, as the search of the page asks, and prices the day by a hotel dearer (part 78)', async () => {
+  it('asks the hotels of a day whose cheapest row by date cannot be sold, as the search of the page asks, and prices the day by a hotel dearer (part 79)', async () => {
     const kompas = supplier('kompas', 'Kompas', 1, (query) =>
       Promise.resolve(
         query.byDate === true

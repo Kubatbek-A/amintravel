@@ -365,7 +365,7 @@ describe('the «Поиск туров» section', () => {
 
     // The legend under the dates: the kinds of the days, in order, and who did not answer. Crystal
     // Bay did not answer the prices: a day with departures and no tour is not checked, not grey
-    // (part 78).
+    // (part 79).
     const legend = await screen.findByRole('group', { name: 'Цвета дней календаря' });
     await waitFor(() =>
       expect(
@@ -651,7 +651,7 @@ describe('the «Поиск туров» section', () => {
     expect(document.querySelectorAll('[data-day]')).toHaveLength(0);
   });
 
-  // Stage 10, part 78 — the owner, 2026-12-09, of China from Almaty: every day of December grey,
+  // Stage 10, part 79 — the owner, 2026-12-09, of China from Almaty: every day of December grey,
   // the search of 9–31.12 found a tour of 23.12. «Поиск нашёл тур на день D → день D подсвечен».
   it('lights the day the search found a tour on though the prices of the days gave none, while the calendar asks what the search asked', async () => {
     const api = signedIn();

@@ -409,7 +409,7 @@ export const PanelDeparturePriceSchema = z.object({
 export type PanelDeparturePrice = z.infer<typeof PanelDeparturePriceSchema>;
 
 /**
- * What the prices of a month of one supplier read (stage 10, part 78 — the owner, 2026-12-09, of
+ * What the prices of a month of one supplier read (stage 10, part 79 — the owner, 2026-12-09, of
  * China from Almaty: every day of December grey, the search of 9–31.12 found a tour of 23.12): the
  * rows of its answer by date (`rows`), those that cannot be sold (`dropped`: a day whose cheapest
  * row is such has no price of it), the ranges of such days asked by the hotels (`topUps`), the days
@@ -425,7 +425,7 @@ export const PanelDeparturePriceCountsSchema = z.object({
 });
 export type PanelDeparturePriceCounts = z.infer<typeof PanelDeparturePriceCountsSchema>;
 
-/** A supplier of the prices of a month: whether it answered, and what it read (part 78). */
+/** A supplier of the prices of a month: whether it answered, and what it read (part 79). */
 export const PanelDeparturePricesSupplierSchema = PanelDepartureSupplierSchema.extend({
   counts: PanelDeparturePriceCountsSchema.optional(),
 });
@@ -434,7 +434,7 @@ export type PanelDeparturePricesSupplier = z.infer<typeof PanelDeparturePricesSu
 /**
  * Response of `GET /api/search/departure-prices`: the days of the month with a tour at any
  * supplier, in order, the cheapest of each; the suppliers asked; none — nobody sells the direction
- * or the month has passed. `unchecked` (part 78): the days without a price whose price a supplier
+ * or the month has passed. `unchecked` (part 79): the days without a price whose price a supplier
  * did not check — their cheapest row by date could not be sold and the hotels of the day were not
  * asked one by one; the calendar does not grey them.
  */

@@ -151,7 +151,7 @@ describe('the kinds of the days', () => {
     ]);
   });
 
-  // Stage 10, part 78 — the owner, 2026-12-09: every day of December grey, the search found a tour
+  // Stage 10, part 79 — the owner, 2026-12-09: every day of December grey, the search found a tour
   // of 23.12. Grey only when every supplier of the month answered and the day was checked.
   it('shows a day whose price a supplier did not check, or of a month a supplier did not answer, as not checked — never grey', () => {
     const days = calendarDaysOf(
@@ -252,21 +252,21 @@ describe('the prices of a month', () => {
     expect(monthPricesOf(query(undefined, { isError: true })).state).toBe('failed');
   });
 
-  it('tell the days not checked, and a month a supplier of which did not answer (part 78)', () => {
+  it('tell the days not checked, and a month a supplier of which did not answer (part 79)', () => {
     expect(
       monthPricesOf(query({ ...answer([], [true, false]), unchecked: ['2026-12-11'] })),
     ).toEqual({ state: 'shown', days: [], partial: true, unchecked: ['2026-12-11'] });
     expect(monthPricesOf(query(answer([], [false, false]))).partial).toBeUndefined();
   });
 
-  it('tell an administrator what each supplier read, month by month (part 78)', () => {
+  it('tell an administrator what each supplier read, month by month (part 79)', () => {
     const read = { rows: 23, dropped: 23, topUps: 6, toppedUp: 1, unchecked: 17 };
     const december = {
       ...answer([], [true, false]),
       suppliers: [
         { supplier: 'kompas', name: 'Kompas', ok: true, counts: read },
         { supplier: 'crystalbay', name: 'Crystal Bay', ok: false },
-        // Answered without the counts (a server before part 78): nothing to tell.
+        // Answered without the counts (a server before part 79): nothing to tell.
         { supplier: 'other', name: 'Other', ok: true },
       ],
     };
@@ -299,7 +299,7 @@ describe('the prices of a month', () => {
   });
 });
 
-// Stage 10, part 78: «поиск нашёл тур на день D → день D подсвечен».
+// Stage 10, part 79: «поиск нашёл тур на день D → день D подсвечен».
 describe('the days of the last search in the calendar', () => {
   const found = (checkIn: string, amount: number, more: Partial<OfferSummary> = {}) =>
     ({

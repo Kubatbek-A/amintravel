@@ -146,7 +146,7 @@ test('an administrator opens the sections of stage 4: the leads, the AI and its 
   await page.getByRole('tab', { name: 'AI' }).click();
   await expect(page.getByText('Сбоев AI нет.')).toBeVisible();
 
-  // The calendar of the dates of «Поиск туров» on a phone (stage 10, part 78 — the owner's photo of
+  // The calendar of the dates of «Поиск туров» on a phone (stage 10, part 79 — the owner's photo of
   // 2026-12-09: on 390 the window of «по» wider than the screen, the page moved aside): the window
   // of either field within the screen, the page no wider than it.
   for (const width of [390, 360]) {

@@ -100,7 +100,7 @@ export const SEARCH_LOOK = {
         border: 'none',
       },
     },
-    // A day whose price a supplier did not check (stage 10, part 78): as one not known yet.
+    // A day whose price a supplier did not check (stage 10, part 79): as one not known yet.
     unchecked: {
       free: {
         background: 'transparent',

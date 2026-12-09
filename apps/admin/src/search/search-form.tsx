@@ -129,7 +129,7 @@ function PairField({
  * stars once a country is; another city clears the country and what depends on it. The request is
  * checked with the server's schema before it is sent; `serverErrors` — what the server refused all
  * the same. The values are the page's (`values`, `onChange`): «ослабить условия» of an empty
- * answer changes them. `searched` (stage 10, part 78): the days of the last search done, for the
+ * answer changes them. `searched` (stage 10, part 79): the days of the last search done, for the
  * calendar of the dates.
  */
 export function SearchForm({
@@ -183,7 +183,7 @@ export function SearchForm({
     });
   const ask = departureAskOf(values);
   const priceQueries = useDeparturePrices(values.departure, values.country, ask, months);
-  // The days the last search found a tour on (stage 10, part 78), while the calendar asks what it
+  // The days the last search found a tour on (stage 10, part 79), while the calendar asks what it
   // asked: «поиск нашёл тур на день D → день D подсвечен».
   const departureDays = calendarDaysOf(
     departureDates.data?.days ?? [],
@@ -197,7 +197,7 @@ export function SearchForm({
       nightsTo: ask.nightsTo,
     }),
   );
-  // What each supplier read of the months asked: to an administrator only (stage 10, part 78).
+  // What each supplier read of the months asked: to an administrator only (stage 10, part 79).
   const priceCounts = admin ? priceCountsOf(priceQueries) : [];
   const supplierNames = new Map(
     [

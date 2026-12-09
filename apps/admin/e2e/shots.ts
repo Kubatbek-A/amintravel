@@ -15,7 +15,7 @@
  * saves `<SHOTS_DIR>/<stage>/<name>-<width>.png` and prints per page two numbers: how far the page
  * goes past the window to the side (must be 0) and how many elements on screen scroll vertically
  * (must be 1, or what the plan names); and `drop` — how far an open calendar of the dates goes past
- * the window to either side (stage 10, part 78: must be 0).
+ * the window to either side (stage 10, part 79: must be 0).
  */
 import { mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -129,7 +129,7 @@ function searchRoutes(): Route[] {
       path: '/search',
       steps: [...filled, { wait: 800 }, { label: 'Вылет по' }, { wait: 600 }],
     },
-    // The calendar of the first field too (stage 10, part 78: on a phone each keeps to the screen).
+    // The calendar of the first field too (stage 10, part 79: on a phone each keeps to the screen).
     {
       name: 'search-calendar-from',
       path: '/search',
@@ -235,7 +235,7 @@ async function measure(page: Page) {
         element.className.toString().split(' ').slice(0, 2).join('.');
       scrollers.push(`${element.tagName.toLowerCase()}[${label}]`);
     }
-    // An open calendar of the dates past the window to either side, px (stage 10, part 78).
+    // An open calendar of the dates past the window to either side, px (stage 10, part 79).
     let drop = 0;
     for (const dropdown of Array.from(document.querySelectorAll('[data-dates-dropdown]'))) {
       const box = dropdown.getBoundingClientRect();
