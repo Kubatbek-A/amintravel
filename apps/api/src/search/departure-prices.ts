@@ -47,6 +47,10 @@ import type { OfferRecord } from './search-store.js';
  * (topUpRanges), a day each when they are that few. A day of a longer range left without a price is
  * not known to have none (`unchecked`): the cheapest row of a hotel over several days is of one of
  * them. What each supplier read is told in the answer (`counts`) and to the log.
+ *
+ * Stage 10, part 80 (the owner, 2026-12-09: «подними кэш до 30 минут»): what a range read, by date
+ * or by the hotels, is kept `search.departurePricesMinutes` (30 by default), apart from the
+ * `search.cacheMinutes` of the results of a search.
  */
 
 /** The ranges of the suppliers kept at most; the oldest goes first. */
@@ -350,7 +354,7 @@ export class DeparturePrices {
     );
     if (match.kind !== 'matched') return none;
     const [minutes, rates] = await Promise.all([
-      settingOf(this.settings, 'search.cacheMinutes'),
+      settingOf(this.settings, 'search.departurePricesMinutes'),
       settingOf(this.settings, 'business.kgsRates'),
     ]);
     const chunks = monthChunks(window);

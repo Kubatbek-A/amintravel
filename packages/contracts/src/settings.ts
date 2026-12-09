@@ -718,6 +718,18 @@ export const SETTINGS = {
     { min: 0, max: 1440, unit: 'minutes' },
     60,
   ),
+  /**
+   * How long the prices of the days of a month of a supplier are kept for the calendar of the
+   * «Поиск туров» form, the requests of the hotels of the days not sold (part 79) too (stage 10,
+   * part 80 — the owner, 2026-12-09: «подними кэш до 30 минут»): fewer requests to the suppliers,
+   * the prices a little less fresh. Apart from `search.cacheMinutes` of the results of a search;
+   * 0 — asked each time.
+   */
+  'search.departurePricesMinutes': integerSetting(
+    'search',
+    { min: 0, max: 1440, unit: 'minutes' },
+    30,
+  ),
   /** How many of the best offers of a search the AI gets. */
   'search.offersForAi': integerSetting('search', { min: 1, max: 20, unit: 'count' }, 8),
   /**

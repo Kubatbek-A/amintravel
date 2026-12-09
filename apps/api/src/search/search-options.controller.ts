@@ -74,7 +74,7 @@ export class SearchOptionsController {
    * `?departure=…&country=…&month=YYYY-MM&adults=…&ages=5,12&nightsFrom=…&nightsTo=…`: the
    * cheapest tour of each day of the month for the conditions of the form, for the calendar (stage
    * 10, part 77), of every supplier that sells the direction — a request a month a supplier, then
-   * kept `search.cacheMinutes`.
+   * kept `search.departurePricesMinutes` (part 80).
    */
   @Get('departure-prices')
   departurePrices(
