@@ -6,6 +6,7 @@ import { QueueService } from '../queue/queue.module.js';
 import { BOOKING_PHOTOS_KEY, bookingPhotosQueue } from '../queue/queues.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { BookingLinkHotels } from './booking-link-hotels.js';
+import { BookingPhotoHotels } from './booking-photo-hotels.js';
 import { BookingPhotoNights } from './booking-photo-nights.js';
 
 /**
@@ -33,6 +34,13 @@ export type BookingLinksStartOutcome = 'queued' | 'skipped';
  * are searched (BookingLinkHotels.run: none with `hotels.bookingLinks` off, a hotel searched before
  * never again, a job of a hotel waiting not twice), and the reading follows an hour later. A
  * failure of either is a line of the log: the worker starts all the same.
+ *
+ * Stage 10, part 78: at every start, while the reading is on and hotels of the list are due
+ * (BookingPhotoHotels.waiting — a page never read, or due again), the reading is put in the queue
+ * BOOKING_START_DELAY_SECONDS later, as the first one: what a release, a restart or a night cut
+ * short left unread is read without waiting for the night. One at a time all the same (the key of
+ * the night): a reading waiting or running already — none more; the reading of the searches an
+ * hour later then finds it waiting and is not put (the night reads what they find).
  */
 @Injectable()
 export class BookingPhotoStart implements OnApplicationBootstrap {
@@ -40,6 +48,7 @@ export class BookingPhotoStart implements OnApplicationBootstrap {
     private readonly queue: QueueService,
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'current'>,
     @Inject(BookingPhotoNights) private readonly nights: Pick<BookingPhotoNights, 'hadBrowser'>,
+    @Inject(BookingPhotoHotels) private readonly hotels: Pick<BookingPhotoHotels, 'waiting'>,
     @Inject(BookingLinkHotels) private readonly links: Pick<BookingLinkHotels, 'run'>,
     @Inject(APP_CONFIG) private readonly config: Pick<AppConfig, 'NODE_ENV' | 'AMIN_RELEASE_CHECK'>,
     @InjectPinoLogger(BookingPhotoStart.name) private readonly logger: PinoLogger,
@@ -81,10 +90,15 @@ export class BookingPhotoStart implements OnApplicationBootstrap {
     return 'queued';
   }
 
-  /** Puts the first reading in the queue when it is due. */
+  /**
+   * Puts a reading in the queue when it is due: the first one (no night opened a page yet), or —
+   * part 78 — hotels of the list are due now.
+   */
   async firstPass(): Promise<BookingStartOutcome> {
     if (!(await this.settings.current('hotels.bookingPhotos'))) return 'skipped';
-    if (await this.nights.hadBrowser()) return 'skipped';
+    const first = !(await this.nights.hadBrowser());
+    const waiting = first ? undefined : await this.hotels.waiting();
+    if (waiting === 0) return 'skipped';
     const id = await this.queue.enqueue(
       bookingPhotosQueue,
       {},
@@ -92,8 +106,10 @@ export class BookingPhotoStart implements OnApplicationBootstrap {
     );
     if (id === null) return 'already';
     this.logger.info(
-      { jobId: id, inSeconds: BOOKING_START_DELAY_SECONDS },
-      'booking first reading queued',
+      { jobId: id, inSeconds: BOOKING_START_DELAY_SECONDS, waiting },
+      first
+        ? 'booking first reading queued'
+        : 'booking reading of the hotels waiting queued at the start',
     );
     return 'queued';
   }
