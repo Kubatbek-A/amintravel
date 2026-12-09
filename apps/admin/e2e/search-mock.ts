@@ -745,6 +745,9 @@ export async function installSearchMock(page: Page): Promise<void> {
         });
       }
       if (path === '/search/departure-dates') return json(route, departureDates());
+      if (path === '/search/departure-prices') {
+        return json(route, departurePrices(url.searchParams.get('month')));
+      }
       if (path === '/search/budget-currencies')
         return json(route, { currencies: ['KGS', 'USD', 'EUR'] });
       if (path === '/search/hotel-list') {
@@ -832,6 +835,54 @@ function departureDates() {
   }
   return {
     dates: days.map((day) => day.date),
+    days,
+    suppliers: [
+      { supplier: 'kompas', name: 'Kompas', ok: true },
+      { supplier: 'crystalbay', name: 'Crystal Bay', ok: true },
+    ],
+  };
+}
+
+/**
+ * The prices of the days of a month (stage 10, part 77) over the days of departureDates: a tour on
+ * the days with seats and with few, on every other day whose seats are not told, and on a day of
+ * each week without a day of departure — in som; none on a day without seats; the other days with
+ * departures without a tour (grey).
+ */
+function departurePrices(month: string | null) {
+  const now = new Date();
+  const days: {
+    date: string;
+    price: number;
+    currency: string;
+    priceKgs: number | null;
+    nights: number;
+    supplier: string;
+  }[] = [];
+  for (let offset = 1; offset <= 70; offset += 1) {
+    const date = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offset),
+    )
+      .toISOString()
+      .slice(0, 10);
+    if (date.slice(0, 7) !== month) continue;
+    const kind = offset % 7;
+    if (kind === 0 || kind === 3 || (kind === 2 && offset % 2 === 0)) {
+      days.push({
+        date,
+        price: 890 + ((offset * 37) % 700),
+        currency: 'USD',
+        priceKgs: null,
+        nights: 7,
+        supplier: offset % 3 === 0 ? 'crystalbay' : 'kompas',
+      });
+    } else if (kind === 5) {
+      const price = 98_000 + offset * 250;
+      days.push({ date, price, currency: 'KGS', priceKgs: price, nights: 9, supplier: 'kompas' });
+    }
+  }
+  return {
+    month,
     days,
     suppliers: [
       { supplier: 'kompas', name: 'Kompas', ok: true },

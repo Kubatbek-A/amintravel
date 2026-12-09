@@ -3,9 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { departureNoteOf } from './departure-dates.js';
 
 /*
- * The line under the dates of the form (stage 10, part 74; part 75 — the legend of the seats of the
- * days: the owner, 2026-12-08, «только дни с местами. там где нет мест но есть вылеты красить
- * красным. а где мало мест желтым»).
+ * The line under the dates of the form (stage 10, part 74; part 75 — the legend of the days; part
+ * 77 — the kinds of the days by the prices of the tours, the prices loading or not got).
  */
 
 const answer = (
@@ -26,61 +25,66 @@ const query = (
   more: { isPending?: boolean; isError?: boolean; isPlaceholderData?: boolean } = {},
 ) => ({ data, isPending: false, isError: false, ...more });
 
+const PRICES = { loading: false, failed: false, silent: [] };
+
 describe('the line under the dates of the form', () => {
-  it('names the seats the days have, the best first, and who did not answer', () => {
+  it('names the kinds of the days, then the prices loading or not got, then who did not answer', () => {
     expect(
       departureNoteOf(
         true,
-        query(
-          answer(
-            [
-              { date: '2027-01-12', seats: 'none' },
-              { date: '2027-01-10', seats: 'unknown' },
-              { date: '2027-01-11', seats: 'seats' },
-              { date: '2027-01-13', seats: 'unknown' },
-            ],
-            [true, false],
-          ),
-        ),
+        query(answer([{ date: '2027-01-12', seats: 'none' }], [true, false])),
+        { loading: true, failed: false, silent: ['Kompas'] },
+        ['priced', 'none', 'pending'],
       ),
-    ).toEqual({ kind: 'shown', seats: ['seats', 'unknown', 'none'], silent: ['Crystal Bay'] });
-    expect(departureNoteOf(true, query(answer([{ date: '2027-01-10', seats: 'few' }])))).toEqual({
+    ).toEqual({
       kind: 'shown',
-      seats: ['few'],
+      kinds: ['priced', 'none', 'pending'],
+      prices: 'loading',
+      silent: ['Crystal Bay', 'Kompas'],
+    });
+    expect(
+      departureNoteOf(true, query(answer([])), { ...PRICES, failed: true }, ['pending']),
+    ).toEqual({ kind: 'shown', kinds: ['pending'], prices: 'failed', silent: [] });
+    expect(departureNoteOf(true, query(answer([])), PRICES, ['priced'])).toEqual({
+      kind: 'shown',
+      kinds: ['priced'],
+      prices: null,
       silent: [],
     });
   });
 
-  it('says the days load — another party of the direction too, while the colours of the one before stay', () => {
-    expect(departureNoteOf(true, query(undefined, { isPending: true }))).toEqual({
+  it('says the days load while nothing is there yet', () => {
+    expect(departureNoteOf(true, query(undefined, { isPending: true }), PRICES, [])).toEqual({
       kind: 'loading',
-      seats: [],
+      kinds: [],
+      prices: null,
       silent: [],
     });
-    expect(
-      departureNoteOf(
-        true,
-        query(answer([{ date: '2027-01-10', seats: 'seats' }]), { isPlaceholderData: true }),
-      ),
-    ).toEqual({ kind: 'loading', seats: [], silent: [] });
+    expect(departureNoteOf(true, query(answer([])), { ...PRICES, loading: true }, [])?.kind).toBe(
+      'loading',
+    );
   });
 
   it('says there are none, that none were got, or nothing without the city and the country', () => {
-    expect(departureNoteOf(true, query(answer([])))).toEqual({
+    expect(departureNoteOf(true, query(answer([])), PRICES, [])).toEqual({
       kind: 'none',
-      seats: [],
+      kinds: [],
+      prices: null,
       silent: [],
     });
-    expect(departureNoteOf(true, query(answer([], [false, false])))).toEqual({
-      kind: 'failed',
-      seats: [],
-      silent: [],
+    expect(
+      departureNoteOf(true, query(answer([], [false, false])), { ...PRICES, failed: true }, []),
+    ).toEqual({ kind: 'failed', kinds: [], prices: null, silent: [] });
+    expect(
+      departureNoteOf(true, query(undefined, { isError: true }), { ...PRICES, failed: true }, []),
+    ).toEqual({ kind: 'failed', kinds: [], prices: null, silent: [] });
+    // The days of departure not got, the prices answered without a tour: none, and who is silent.
+    expect(departureNoteOf(true, query(answer([], [false])), PRICES, [])).toEqual({
+      kind: 'none',
+      kinds: [],
+      prices: null,
+      silent: ['Kompas'],
     });
-    expect(departureNoteOf(true, query(undefined, { isError: true }))).toEqual({
-      kind: 'failed',
-      seats: [],
-      silent: [],
-    });
-    expect(departureNoteOf(false, query(undefined, { isPending: true }))).toBeNull();
+    expect(departureNoteOf(false, query(undefined, { isPending: true }), PRICES, [])).toBeNull();
   });
 });

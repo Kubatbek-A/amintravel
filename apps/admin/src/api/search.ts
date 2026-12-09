@@ -17,6 +17,9 @@ import {
   type PanelDepartureDatesQuery,
   type PanelDepartureDatesResponse,
   PanelDepartureDatesResponseSchema,
+  type PanelDeparturePricesQuery,
+  type PanelDeparturePricesResponse,
+  PanelDeparturePricesResponseSchema,
   type PanelHotelListQuery,
   type PanelHotelListResponse,
   PanelHotelListResponseSchema,
@@ -137,6 +140,29 @@ export function getDepartureDates(
   });
   return apiRequest(`/search/departure-dates?${params.toString()}`, {
     schema: PanelDepartureDatesResponseSchema,
+    signal,
+  });
+}
+
+/**
+ * The cheapest tour of each day of a month for the conditions of the form (stage 10, part 77): the
+ * ages as `5,12`, none — not sent.
+ */
+export function getDeparturePrices(
+  query: PanelDeparturePricesQuery,
+  signal?: AbortSignal,
+): Promise<PanelDeparturePricesResponse> {
+  const params = new URLSearchParams({
+    departure: query.departure,
+    country: query.country,
+    month: query.month,
+    adults: String(query.adults),
+    ...(query.ages.length === 0 ? {} : { ages: query.ages.join(',') }),
+    nightsFrom: String(query.nightsFrom),
+    nightsTo: String(query.nightsTo),
+  });
+  return apiRequest(`/search/departure-prices?${params.toString()}`, {
+    schema: PanelDeparturePricesResponseSchema,
     signal,
   });
 }

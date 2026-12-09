@@ -1,10 +1,17 @@
 import type { OfferHotelLinks, OfferHotelResponse, SearchPanelRequestInput } from '@amin/contracts';
 import { useDebouncedValue } from '@mantine/hooks';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  keepPreviousData,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import {
   getBudgetCurrencies,
   getClientText,
   getDepartureDates,
+  getDeparturePrices,
   getOfferContents,
   getOfferDetails,
   getOfferHotel,
@@ -21,6 +28,7 @@ import {
   setBookingLink,
 } from '../api/search.js';
 import { useOfferRef, useOfferSource } from './offer-source.js';
+import type { DepartureAsk } from './search-form-values.js';
 
 /** The server keeps the lists a minute; the panel does not ask again sooner. */
 const OPTIONS_STALE_MS = 60_000;
@@ -30,6 +38,11 @@ const HOTEL_LIST_STALE_MS = 10 * 60_000;
 const DEPARTURE_DATES_STALE_MS = 30 * 60_000;
 /** A new party asks the days of departure once its counts have stood this long (stage 10, part 75). */
 const DEPARTURE_PARTY_WAIT_MS = 400;
+/**
+ * The prices of the days are kept five minutes within the page, as the server keeps them (stage
+ * 10, part 77: `search.cacheMinutes`).
+ */
+const DEPARTURE_PRICES_STALE_MS = 5 * 60_000;
 
 /** The lists of the form for the city and the country chosen so far (null: not chosen). */
 export function useSearchOptions(departure: string | null, country: string | null) {
@@ -150,6 +163,55 @@ export function useDepartureDates(
     staleTime: DEPARTURE_DATES_STALE_MS,
     gcTime: DEPARTURE_DATES_STALE_MS,
     retry: false,
+    // Not again by itself (focus, reconnect): each is a heavy request to the suppliers.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
+/** The conditions of the prices as one text: the key of their requests, settled before sent. */
+const askKey = (ask: DepartureAsk): string =>
+  [ask.adults, ask.ages.join('.'), ask.nightsFrom, ask.nightsTo].join('|');
+
+/** The conditions of a key (askKey). */
+function askOfKey(key: string): DepartureAsk {
+  const [adults = '', ages = '', from = '', to = ''] = key.split('|');
+  return {
+    adults: Number(adults),
+    ages: ages === '' ? [] : ages.split('.').map(Number),
+    nightsFrom: Number(from),
+    nightsTo: Number(to),
+  };
+}
+
+/**
+ * The prices of the days of `months` of the city and the country chosen, for the conditions of the
+ * form (stage 10, part 77): a request a month; new conditions are asked once they have stood
+ * DEPARTURE_PARTY_WAIT_MS; until their prices come the days are not got yet (those of the conditions
+ * before would show the price of other nights or party).
+ */
+export function useDeparturePrices(
+  departure: string | null,
+  country: string | null,
+  ask: DepartureAsk,
+  months: readonly string[],
+) {
+  // A text, not the object: a new object at each render would never settle.
+  const [settled] = useDebouncedValue(askKey(ask), DEPARTURE_PARTY_WAIT_MS);
+  const asked = askOfKey(settled);
+  return useQueries({
+    queries: months.map((month) => ({
+      queryKey: ['search', 'departure-prices', departure, country, settled, month],
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        getDeparturePrices({ departure: departure!, country: country!, month, ...asked }, signal),
+      enabled: departure !== null && country !== null,
+      staleTime: DEPARTURE_PRICES_STALE_MS,
+      gcTime: DEPARTURE_PRICES_STALE_MS,
+      retry: false,
+      // Not again by itself (focus, reconnect): each is a heavy request to the suppliers.
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+    })),
   });
 }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   bishkekDate,
+  departureAskOf,
   departurePartyOf,
   formDayText,
   formErrorsOf,
@@ -67,6 +68,35 @@ describe('the party of the calendar of the dates (stage 10, part 75)', () => {
       adults: 2,
       children: 0,
     });
+  });
+});
+
+describe('the conditions of the prices of the calendar (stage 10, part 77)', () => {
+  const FORM = { adults: '2', childrenAges: [], nightsFrom: '7', nightsTo: '10' };
+
+  it('are the adults, the ages chosen and the nights of the form', () => {
+    expect(departureAskOf(FORM)).toEqual({ adults: 2, ages: [], nightsFrom: 7, nightsTo: 10 });
+    expect(
+      departureAskOf({ adults: '3', childrenAges: ['5', '12'], nightsFrom: '9', nightsTo: '12' }),
+    ).toEqual({ adults: 3, ages: [5, 12], nightsFrom: 9, nightsTo: 12 });
+  });
+
+  it('count a child once its age is chosen, and take 7 to 10 nights while the fields hold none the search takes', () => {
+    expect(departureAskOf({ ...FORM, childrenAges: ['', '6'] }).ages).toEqual([6]);
+    expect(departureAskOf({ ...FORM, childrenAges: ['18'] }).ages).toEqual([]);
+    for (const nights of [
+      { nightsFrom: '', nightsTo: '10' },
+      { nightsFrom: '10', nightsTo: '7' },
+      { nightsFrom: '0', nightsTo: '7' },
+      { nightsFrom: '7', nightsTo: '31' },
+      { nightsFrom: 'семь', nightsTo: '10' },
+    ]) {
+      expect(departureAskOf({ ...FORM, ...nights }), JSON.stringify(nights)).toMatchObject({
+        nightsFrom: 7,
+        nightsTo: 10,
+      });
+    }
+    expect(departureAskOf({ ...FORM, adults: '' }).adults).toBe(2);
   });
 });
 

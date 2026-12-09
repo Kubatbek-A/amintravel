@@ -36,8 +36,18 @@ import { useTranslation } from 'react-i18next';
 import { errorMessage } from '../api/error-message.js';
 import { SEARCH_LOOK } from '../theme.js';
 import { DepartureDateInput, DepartureDatesNote } from './departure-dates.js';
+import {
+  OPENED_MONTHS_MAX,
+  calendarDaysOf,
+  dayKindsOf,
+  monthPricesOf,
+  monthsToAsk,
+  pricesNoteOf,
+} from './departure-days.js';
 import { HotelListField } from './hotel-list-field.js';
 import {
+  bishkekDate,
+  departureAskOf,
   departurePartyOf,
   type SearchFormErrors,
   type SearchFormField,
@@ -45,7 +55,12 @@ import {
   toPanelRequest,
   toSearchQuery,
 } from './search-form-values.js';
-import { useBudgetCurrencies, useDepartureDates, useSearchOptions } from './use-search.js';
+import {
+  useBudgetCurrencies,
+  useDepartureDates,
+  useDeparturePrices,
+  useSearchOptions,
+} from './use-search.js';
 
 /** The levels of meal of the form: any, then each class and above but «без питания». */
 export const MEAL_LEVELS: readonly MealClass[] = MEAL_CLASSES.filter((one) => one !== 'room_only');
@@ -138,9 +153,41 @@ export function SearchForm({
     values.country,
     departurePartyOf(values),
   );
-  const departureDays = useMemo(
-    () => new Map((departureDates.data?.days ?? []).map((day) => [day.date, day.seats] as const)),
-    [departureDates.data],
+  // The prices of the days (stage 10, part 77): this month — and the next near its end — at once,
+  // another when the calendar is opened on it; another city or country starts again.
+  const direction = `${values.departure ?? ''}|${values.country ?? ''}`;
+  const [opened, setOpened] = useState<{ direction: string; months: string[] }>({
+    direction,
+    months: [],
+  });
+  const today = bishkekDate(0);
+  const months = useMemo(
+    () => monthsToAsk(today, opened.direction === direction ? opened.months : []),
+    [today, opened, direction],
+  );
+  const onMonth = (month: string) =>
+    setOpened((before) => {
+      const asked = before.direction === direction ? before.months : [];
+      // The last ones only: each month asked is a request to every supplier at each new condition.
+      return asked.includes(month)
+        ? before
+        : { direction, months: [...asked, month].slice(-OPENED_MONTHS_MAX) };
+    });
+  const priceQueries = useDeparturePrices(
+    values.departure,
+    values.country,
+    departureAskOf(values),
+    months,
+  );
+  const departureDays = calendarDaysOf(
+    departureDates.data?.days ?? [],
+    new Map(months.map((month, at) => [month, monthPricesOf(priceQueries[at]!)] as const)),
+  );
+  const supplierNames = new Map(
+    [
+      ...(departureDates.data?.suppliers ?? []),
+      ...priceQueries.flatMap((query) => query.data?.suppliers ?? []),
+    ].map((one) => [one.supplier, one.name] as const),
   );
   // The currencies a budget applies in now (stage 4, part 7); every one until they are known.
   const applicable = useBudgetCurrencies().data?.currencies;
@@ -296,6 +343,8 @@ export function SearchForm({
                       onChange={(checkInFrom) => set({ checkInFrom })}
                       error={errorOf('checkIn') !== undefined}
                       days={departureDays}
+                      names={supplierNames}
+                      onMonth={onMonth}
                     />
                     <DepartureDateInput
                       label={t('search.form.checkInTo')}
@@ -303,11 +352,15 @@ export function SearchForm({
                       onChange={(checkInTo) => set({ checkInTo })}
                       error={errorOf('checkIn') !== undefined}
                       days={departureDays}
+                      names={supplierNames}
+                      onMonth={onMonth}
                     />
                   </PairField>
                   <DepartureDatesNote
                     chosen={values.departure !== null && values.country !== null}
                     query={departureDates}
+                    prices={pricesNoteOf(priceQueries)}
+                    kinds={dayKindsOf(departureDays, months)}
                   />
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, xs: 5 }}>
