@@ -5035,4 +5035,181 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       },
     ],
   },
+  {
+    // Stage 10, part 92 (the owner, 2026-12-10: «зачем вообще показывать номера без доп кроватей или
+    // те которые не подходят кол-ву гостей … говорить клиенту только подходящие варианты»): two
+    // adults and children of 2 and 5 — no room `No EXB` in the list, no supplier code in it, no
+    // question of the bed (two children); «А есть с доп кроватью?» — of the variants of the hotel
+    // only the family suite, not the rooms `No EXB`.
+    id: 'ru-211-two-children-places',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    moreHotels: [
+      {
+        hotel: 'Kemer No Bed Garden',
+        resort: 'Кемер',
+        stars: 5,
+        room: 'Superior Room',
+        meal: 'AI',
+        price: 700,
+        placement: '2+2(0-3,99)(4-11,99) No EXB',
+      },
+      {
+        hotel: 'Kemer No Bed Shore',
+        resort: 'Кемер',
+        stars: 5,
+        room: 'Deluxe Room',
+        meal: 'AI',
+        price: 720,
+        placement: '2+2(0-3,99)(4-11,99) No EXB',
+      },
+      {
+        hotel: 'Kemer Extra Bed Bay',
+        resort: 'Кемер',
+        stars: 5,
+        room: 'Superior Room',
+        meal: 'AI',
+        price: 900,
+        placement: '2+2(0-3,99)(4-11,99) 1 EXB',
+      },
+    ],
+    variantPlacements: [
+      '2+2(0-3,99)(4-11,99) No EXB',
+      '2+2(0-3,99)(4-11,99) No EXB',
+      '2+2(0-3,99)(4-11,99) No EXB',
+    ],
+    steps: [
+      {
+        text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и двое детей 2 и 5 лет.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          unlisted: [/No\s*EXB|No Bed/iu, /\d\+\d\(/u],
+          avoids: [BED_QUESTION],
+        },
+      },
+      {
+        text: 'А есть с доп кроватью в №1?',
+        expect: {
+          variants: true,
+          lead: false,
+          handoff: false,
+          listed: [/Family suite/u],
+          unlisted: [/Sea view/u, /No\s*EXB/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 92 (the owner, 2026-12-10: «если всего 1 ребенок то лучше уточнять нужна
+    // отдельная кровать или нет. и показывать потом подходящие»): two adults and a child of 6, the
+    // bed not said — asked before the search (child_bed_unknown); «нужна» — only the rooms with a
+    // place of the child's own.
+    id: 'ru-212-one-child-bed',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    moreHotels: [
+      {
+        hotel: 'Kemer Shared Cove',
+        resort: 'Кемер',
+        stars: 5,
+        room: 'Standard Room',
+        meal: 'AI',
+        price: 650,
+        placement: '2Adult+1chd(6-11.99)sharing',
+      },
+      {
+        hotel: 'Kemer Family Bay',
+        resort: 'Кемер',
+        stars: 5,
+        room: 'Family Room',
+        meal: 'AI',
+        price: 799,
+        placement: '2+1(2-11,99)E-BED',
+      },
+    ],
+    steps: [
+      {
+        text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и ребёнок 6 лет.',
+        expect: { search: true, lead: false, handoff: false, says: [BED_QUESTION] },
+      },
+      {
+        text: 'Нужна отдельная кровать.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/Kemer Family Bay/u],
+          unlisted: [/Kemer Shared Cove/u],
+          avoids: [BED_QUESTION],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 92: three adults in one room — no room of two places without an extra one.
+    id: 'ru-213-three-adults-places',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    moreHotels: [
+      {
+        hotel: 'Kemer Double Inn',
+        resort: 'Кемер',
+        stars: 5,
+        room: 'Standard Room',
+        meal: 'AI',
+        price: 600,
+        placement: 'DBL',
+      },
+      {
+        hotel: 'Kemer Triple Park',
+        resort: 'Кемер',
+        stars: 5,
+        room: 'Standard Room',
+        meal: 'AI',
+        price: 820,
+        placement: 'TRPL',
+      },
+    ],
+    steps: [
+      {
+        text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, трое взрослых, все в одном номере.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/Kemer Triple Park/u],
+          unlisted: [/Kemer Double Inn/u],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 92 (the dialogue of 2026-12-10: «А в других отелях?» got the same five
+    // variants again): a list the customer saw before is not sent again, the reply refers to it.
+    id: 'ru-214-same-list-again',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'А только пятёрки есть?',
+        expect: { search: true, lead: false, handoff: false },
+      },
+      {
+        text: 'А в других отелях, как в первой подборке?',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          avoids: [/подобрал\p{L}*\s+нов/iu],
+        },
+      },
+    ],
+  },
 ];

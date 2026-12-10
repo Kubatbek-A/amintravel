@@ -1605,6 +1605,27 @@ function sameList(before: readonly ShownOffer[], after: readonly ShownOffer[]): 
   const lines = (offers: readonly ShownOffer[]) => offers.map(line).sort().join('\n');
   return before.length === after.length && lines(before) === lines(after);
 }
+/**
+ * The same variants as a list shown before (stage 10, part 92): by what the customer reads — the
+ * hotel, the dates, the room, the meal and the price under the same numbers; another search gives
+ * the same hotels other ids.
+ */
+function sameShown(before: readonly ShownOffer[], after: readonly ShownOffer[]): boolean {
+  const line = (offer: ShownOffer) =>
+    [
+      offer.index,
+      offer.hotelName,
+      offer.resortName,
+      offer.checkIn,
+      offer.nights,
+      offer.room,
+      offer.meal,
+      offer.price,
+      offer.currency,
+    ].join('|');
+  const lines = (offers: readonly ShownOffer[]) => offers.map(line).sort().join('\n');
+  return before.length === after.length && lines(before) === lines(after);
+}
 
 /** Whether the list `list` is, part by part, the one the customer got (`sent`, stage 10, part 40). */
 function sameParts(sent: readonly string[], list: ReplyList): boolean {
@@ -3208,7 +3229,7 @@ export class AiTools {
     const sameAsBefore = listed.length > 0 && sameList(before, listed);
     // The same as a list before the last one (stage 10, part 92): not sent, the model told.
     const repeated =
-      listed.length > 0 && !sameAsBefore && earlier.some((list) => sameList(list, listed));
+      listed.length > 0 && !sameAsBefore && earlier.some((list) => sameShown(list, listed));
     // The variants the customer saw already, in a list of their own (stage 10, part 34c).
     const shownBefore = !sameAsBefore && allShownBefore(before, listed);
     // The flights of each group and what each tour includes (stage 10, part 32a); the days of rest

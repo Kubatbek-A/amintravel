@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { HotelVariants, HotelVariantsResult } from '../search/hotel-variants.js';
 import { toOfferSummary } from '../search/search-store.js';
 import { AiTools, ONLY_ROOM_ONLY } from './ai-tools.js';
+import { NO_FITTING_HOTEL } from './child-bed-asks.js';
 import type { ShownOffer } from './conversation-offers.js';
 
 const unused = () => Promise.reject(new Error('not used by this test'));
@@ -155,6 +156,28 @@ describe('get_hotel_variants without a meal (stage 10, part 42)', () => {
     expect(only.list).toBeUndefined();
     expect(shown.output['status']).toBe('found');
     expect(asked.map((one) => one['roomOnly'])).toEqual([undefined, true]);
+  });
+});
+
+describe('get_hotel_variants of a party no variant holds (stage 10, part 92)', () => {
+  it('tells «в этом отеле нет» with what to offer, sends no list; the places asked go to the service', async () => {
+    const asked: Record<string, unknown>[] = [];
+    const tools = toolsWith({ ...FOUND, offers: [], notFitting: 3 }, asked);
+
+    const none = await tools.call(
+      'get_hotel_variants',
+      JSON.stringify({ offer: '№1', list: null, child_places: 'each_own' }),
+      CONTEXT,
+    );
+
+    expect(none.output).toMatchObject({
+      status: 'no_fitting_rooms',
+      child_places: 'each_own',
+      message: NO_FITTING_HOTEL,
+    });
+    expect(none.output['hotel']).toMatchObject({ hotel: OFFER.hotelName });
+    expect(none.list).toBeUndefined();
+    expect(asked.map((one) => one['places'])).toEqual(['each_own']);
   });
 });
 
