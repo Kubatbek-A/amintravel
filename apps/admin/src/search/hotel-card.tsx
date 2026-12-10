@@ -1,7 +1,6 @@
 import type { FavouriteTourContext, PanelHotel, PanelOffer } from '@amin/contracts';
 import {
   ActionIcon,
-  Alert,
   Badge,
   Box,
   Button,
@@ -10,6 +9,7 @@ import {
   Flex,
   Group,
   Image,
+  Loader,
   Modal,
   Paper,
   Stack,
@@ -40,6 +40,7 @@ import {
   byRoom,
   type ChargesById,
   type HotelCard,
+  type HotelLoad,
   type PanelCurrency,
   shownPrice,
 } from './panel-model.js';
@@ -513,7 +514,9 @@ function VariantsTable({
  * phone too; none — a quiet placeholder), the stars and the name without the supplier's litter, the
  * place and the beach, the rating, two lines of the description, the dates and the meal of its
  * cheapest variant; the price «от» on the right with what it is for; «Варианты (N)» opens its
- * variants under it, with «Найти больше туров» and «Группировать по номерам».
+ * variants under it, with «Группировать по номерам». Stage 10, part 84: every variant of the hotel
+ * loaded under it (`load`: «Загружаем…», «Показано вариантов: N», a failure quiet with «Повторить»),
+ * «Обновить варианты» — or «Загрузить все варианты» of a card opened by «Развернуть все».
  */
 export function HotelCardView({
   card,
@@ -528,7 +531,8 @@ export function HotelCardView({
   names,
   onOpen,
   onMore,
-  more,
+  load,
+  complete,
 }: {
   card: HotelCard;
   opened: boolean;
@@ -541,8 +545,12 @@ export function HotelCardView({
   order: readonly string[];
   names: ReadonlyMap<string, string>;
   onOpen: (offerId: string) => void;
+  /** Loads every variant of the hotel, the first time or again (stage 10, part 84). */
   onMore: () => void;
-  more: { pending: boolean; failed: string | null; none: boolean };
+  /** The load of every variant of the hotel under the card (stage 10, part 84); none — not asked. */
+  load: HotelLoad | undefined;
+  /** The search has every variant of the hotel already: the form named its hotels. */
+  complete: boolean;
 }) {
   const { t } = useTranslation();
   const { hotel, best } = card;
@@ -765,20 +773,39 @@ export function HotelCardView({
                   </Stack>
                 ))
               : table(card.variants)}
-            {more.failed !== null && (
-              <Alert color="red" role="alert" py={6}>
-                {more.failed}
-              </Alert>
+            {load?.status === 'loading' && (
+              <Group gap="xs" role="status">
+                <Loader size="xs" />
+                <Text size="sm" c="dimmed">
+                  {t('search.panel.hotelLoading')}
+                </Text>
+              </Group>
             )}
-            {more.none && (
-              <Text size="sm" c="dimmed">
-                {t('search.panel.hotelMoreNone')}
+            {load?.status === 'failed' && (
+              <Group gap="xs" wrap="wrap">
+                <Text size="sm" c="dimmed">
+                  {load.failed}
+                </Text>
+                <Button variant="subtle" size="compact-xs" onClick={onMore}>
+                  {t('search.panel.hotelRetry')}
+                </Button>
+              </Group>
+            )}
+            {load?.status === 'done' && (
+              <Text size="sm" c={load.cut ? SEARCH_LOOK.color.warning : 'dimmed'}>
+                {load.cut
+                  ? t('search.panel.hotelCut', { count: card.variants.length })
+                  : t('search.panel.hotelShown', { count: card.variants.length })}
               </Text>
             )}
             <Group gap="xs">
-              <Button variant="default" size="xs" onClick={onMore} loading={more.pending}>
-                {t('search.panel.hotelMore')}
-              </Button>
+              {load?.status !== 'loading' && load?.status !== 'failed' && (
+                <Button variant="default" size="xs" onClick={onMore}>
+                  {load?.status === 'done' || complete
+                    ? t('search.panel.hotelMore')
+                    : t('search.panel.hotelLoad')}
+                </Button>
+              )}
               <Button variant="subtle" size="xs" onClick={onGroupRooms} aria-pressed={groupRooms}>
                 {groupRooms ? t('search.panel.ungroupRooms') : t('search.panel.groupRooms')}
               </Button>

@@ -56,6 +56,9 @@ import {
   hasSomPrices,
   type HotelCard,
   hotelCards,
+  HOTEL_LOADS_AT_ONCE,
+  hasUnreadPages,
+  type HotelLoad,
   NO_FILTERS,
   PANEL_SORTS,
   type PanelCurrency,
@@ -341,6 +344,7 @@ export function SearchResultsView({
   onRepeat,
   loosen = [],
   onLoosen,
+  hotelsNamed = false,
 }: {
   results: SearchResults;
   filters: PanelFilters;
@@ -356,6 +360,8 @@ export function SearchResultsView({
   /** What of the form can be loosened when nothing is found, and how. */
   loosen?: readonly LoosenKind[];
   onLoosen?: (kind: LoosenKind) => void;
+  /** The form named its hotels (stage 10, part 84): the search has every variant of them. */
+  hotelsNamed?: boolean;
 }) {
   const { t } = useTranslation();
   const phone = useMediaQuery(SEARCH_LOOK.phone) ?? false;
@@ -383,9 +389,12 @@ export function SearchResultsView({
   const top = useRef<HTMLHeadingElement>(null);
   const chargesAsk = usePanelCharges();
   const hotelMore = useHotelMore(results.searchId);
-  const [moreState, setMoreState] = useState<
-    ReadonlyMap<string, { failed: string | null; none: boolean }>
-  >(new Map());
+  // Every variant of a hotel under its card (stage 10, part 84): loaded at its first opening by
+  // hand, HOTEL_LOADS_AT_ONCE at a time, the others waiting their turn; «Развернуть все» loads none.
+  const [loads, setLoads] = useState<ReadonlyMap<string, HotelLoad>>(new Map());
+  const waiting = useRef<string[]>([]);
+  const busy = useRef(new Set<string>());
+  const running = useRef(0);
 
   const panel = useMemo(() => {
     if (loaded.data === undefined) return undefined;
@@ -503,6 +512,10 @@ export function SearchResultsView({
         </Notice>
       )}
       {results.partial && <Notice kind="warning">{t('search.results.partial')}</Notice>}
+      {/* The hotels named have more variants than the pages read (stage 10, part 84). */}
+      {panel !== undefined && hasUnreadPages(results.suppliers) && (
+        <Notice kind="warning">{t('search.panel.namedCut', { count: panel.offers.length })}</Notice>
+      )}
       {panel?.truncated === true && (
         <Notice
           kind="warning"
@@ -603,45 +616,54 @@ export function SearchResultsView({
           flightKind: windowOffer.flightKind,
         }),
   };
-  const askMore = (card: HotelCard) => {
-    const key = card.hotel.key;
-    hotelMore.mutate(
-      { hotelKey: key, form: ask },
-      {
-        onSuccess: (found) => {
-          const own = found.offers.filter((offer) => offer.hotelKey === key);
-          setMore((current) => new Map([...current, [key, found]]));
-          setMoreState(
-            (current) =>
-              new Map([
-                ...current,
-                [key, { failed: null, none: own.length <= card.variants.length }],
-              ]),
-          );
-        },
-        onError: (error) =>
-          setMoreState(
-            (current) =>
-              new Map([
-                ...current,
-                [
-                  key,
-                  {
-                    failed: `${t('search.panel.hotelMoreFailed')} ${resultsErrorMessage(error, t)}`,
-                    none: false,
-                  },
-                ],
-              ]),
-          ),
-      },
-    );
+  const loadHotel = hotelMore.mutateAsync;
+  const setLoad = (key: string, load: HotelLoad) =>
+    setLoads((current) => new Map([...current, [key, load]]));
+  /** Starts the loads waiting while fewer than HOTEL_LOADS_AT_ONCE run (stage 10, part 84). */
+  const startLoads = () => {
+    while (running.current < HOTEL_LOADS_AT_ONCE && waiting.current.length > 0) {
+      const key = waiting.current.shift()!;
+      running.current += 1;
+      loadHotel({ hotelKey: key, form: ask })
+        .then(
+          (found) => {
+            setMore((current) => new Map([...current, [key, found]]));
+            setLoad(key, { status: 'done', failed: null, cut: hasUnreadPages(found.suppliers) });
+          },
+          (error: unknown) =>
+            setLoad(key, {
+              status: 'failed',
+              failed: `${t('search.panel.hotelMoreFailed')} ${resultsErrorMessage(error, t)}`,
+              cut: false,
+            }),
+        )
+        .finally(() => {
+          running.current -= 1;
+          busy.current.delete(key);
+          startLoads();
+        });
+    }
+  };
+  /** Every variant of the hotel `key` (stage 10, part 84): asked once while it loads or waits. */
+  const loadVariants = (key: string) => {
+    if (busy.current.has(key)) return;
+    busy.current.add(key);
+    waiting.current.push(key);
+    setLoad(key, { status: 'loading', failed: null, cut: false });
+    startLoads();
   };
   const cardView = (card: HotelCard) => (
     <HotelCardView
       key={card.hotel.key}
       card={card}
       opened={opened.has(card.hotel.key)}
-      onToggle={() => setOpened((current) => toggle(current, card.hotel.key))}
+      onToggle={() => {
+        const key = card.hotel.key;
+        // The first opening by hand loads every variant of the hotel, once (stage 10, part 84); a
+        // search of the hotels named has them all.
+        if (!opened.has(key) && !hotelsNamed && !loads.has(key)) loadVariants(key);
+        setOpened((current) => toggle(current, key));
+      }}
       groupRooms={rooms.has(card.hotel.key)}
       onGroupRooms={() => setRooms((current) => toggle(current, card.hotel.key))}
       charges={charges}
@@ -655,12 +677,9 @@ export function SearchResultsView({
           card.variants.map((offer) => offer.id),
         )
       }
-      onMore={() => askMore(card)}
-      more={{
-        pending: hotelMore.isPending && hotelMore.variables?.hotelKey === card.hotel.key,
-        failed: moreState.get(card.hotel.key)?.failed ?? null,
-        none: moreState.get(card.hotel.key)?.none ?? false,
-      }}
+      onMore={() => loadVariants(card.hotel.key)}
+      load={loads.get(card.hotel.key)}
+      complete={hotelsNamed}
     />
   );
 

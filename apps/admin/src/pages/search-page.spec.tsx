@@ -1552,7 +1552,7 @@ describe('the «Поиск туров» section', () => {
     });
   });
 
-  it('finds every variant of one hotel under its card', async () => {
+  it('finds every variant of one hotel under its card at its first opening (stage 10, part 84)', async () => {
     const api = signedIn();
     answers(api);
     const extra = panelOffer(offer(9, { price: 1800, priceKgs: 1800 * 87.5, room: 'Bungalow' }));
@@ -1562,9 +1562,8 @@ describe('the «Поиск туров» section', () => {
     });
     const { user } = renderApp('/search');
     const card = within(await searchVietnam(user));
-    await user.click(card.getByRole('button', { name: 'Показать варианты: Ttc Lotus' }));
 
-    await user.click(card.getByRole('button', { name: 'Найти больше туров' }));
+    await user.click(card.getByRole('button', { name: 'Показать варианты: Ttc Lotus' }));
 
     expect(await card.findByText('Bungalow')).toBeInTheDocument();
     expect(card.getAllByText('1 800 USD').length).toBeGreaterThan(0);
@@ -1585,8 +1584,6 @@ describe('the «Поиск туров» section', () => {
     const { user } = renderApp('/search');
     const card = within(await searchVietnam(user));
     await user.click(card.getByRole('button', { name: 'Показать варианты: Ttc Lotus' }));
-
-    await user.click(card.getByRole('button', { name: 'Найти больше туров' }));
 
     await card.findByText('Bungalow');
     await vi.waitFor(() =>
@@ -1610,8 +1607,6 @@ describe('the «Поиск туров» section', () => {
     await user.click(screen.getByRole('button', { name: 'Найти туры' }));
     const card = within(await screen.findByRole('article', { name: 'Ttc Lotus' }));
     await user.click(card.getByRole('button', { name: 'Показать варианты: Ttc Lotus' }));
-
-    await user.click(card.getByRole('button', { name: 'Найти больше туров' }));
 
     await vi.waitFor(() =>
       expect(requests(api, `POST /api/searches/${SEARCH_ID}/hotel-more`)).toHaveLength(1),
