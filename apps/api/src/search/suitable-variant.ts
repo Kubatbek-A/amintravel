@@ -275,9 +275,19 @@ function placesSaid(
   };
 }
 
+/**
+ * How the party sleeps in a variant, for the words of the list (stage 10, part 92): `adults` — no
+ * child needs a place; `own` — each child has one; `one_shared` — one child sleeps with the
+ * parents; `maybe_shared` — one may (the supplier does not tell); `shared` — the children without
+ * places of their own (asked for); `family` — a family room; `unknown`, `not`.
+ */
+export type PlacesKind =
+  'adults' | 'own' | 'one_shared' | 'maybe_shared' | 'shared' | 'family' | 'unknown' | 'not';
+
 /** Whether a variant holds a party, why (in words for a manager), and the children without a place. */
 export interface PartyPlaces {
   fit: PartyFit;
+  kind: PlacesKind;
   /** The children that need a place and have none (with the parents): at most, or at least of `not`. */
   shared: number;
   /** A family room, several bedrooms or connecting rooms by the name. */
@@ -300,20 +310,31 @@ const childrenWord = (count: number): string => `${count} ${count === 1 ? 'ре�
  * Why a party fits, in words for a manager: `shared` children without a place of their own at most;
  * `exact` — the placement tells it, else it may be fewer.
  */
-function fitsReason(kids: number, shared: number, adults: number, exact = true): string {
-  if (kids === 0) return `на ${adults} взр.`;
-  if (shared === 0) return kids > 1 ? 'у каждого ребёнка своё место' : 'у ребёнка своё место';
+function fitsReason(
+  kids: number,
+  shared: number,
+  adults: number,
+  exact = true,
+): [PlacesKind, string] {
+  if (kids === 0) return ['adults', `на ${adults} взр.`];
+  if (shared === 0) {
+    return ['own', kids > 1 ? 'у каждого ребёнка своё место' : 'у ребёнка своё место'];
+  }
   if (shared === 1 && !exact) {
-    return kids > 1
-      ? 'без своего места не больше одного ребёнка'
-      : 'ребёнок может спать с родителями';
+    return [
+      'maybe_shared',
+      kids > 1 ? 'без своего места не больше одного ребёнка' : 'ребёнок может спать с родителями',
+    ];
   }
   if (shared === 1) {
-    return kids > 1
-      ? 'один ребёнок спит с родителями, у остальных свои места'
-      : 'ребёнок спит с родителями';
+    return [
+      'one_shared',
+      kids > 1
+        ? 'один ребёнок спит с родителями, у остальных свои места'
+        : 'ребёнок спит с родителями',
+    ];
   }
-  return 'дети без отдельной кровати';
+  return ['shared', 'дети без отдельной кровати'];
 }
 
 /**
@@ -333,19 +354,21 @@ export function partyPlaces(
   const family = FAMILY_ROOM.test(variant.room);
   const most = MOST_GUESTS.exec(`${variant.room} ${variant.placement ?? ''}`);
   const said = placesSaid(variant.placement, adults, party.childrenAges, ownBedFrom);
-  const outcome = (fit: PartyFit, shared: number, reason: string): PartyPlaces => ({
-    fit,
-    shared,
-    family,
-    reason,
-  });
+  const outcome = (
+    fit: PartyFit,
+    shared: number,
+    [kind, reason]: readonly [PlacesKind, string],
+  ): PartyPlaces => ({ fit, kind, shared, family, reason });
   // As a room of no family reads.
   const plain = ((): PartyPlaces => {
     if (most !== null && Number(most[1]) < guests) {
-      return outcome('not', 0, `вместимость ${most[1]}, а гостей ${guests}`);
+      return outcome('not', 0, ['not', `вместимость ${most[1]}, а гостей ${guests}`]);
     }
     if (said?.adultPlaces != null && said.adultPlaces < adults) {
-      return outcome('not', 0, `мест для взрослых ${said.adultPlaces}, а взрослых ${adults}`);
+      return outcome('not', 0, [
+        'not',
+        `мест для взрослых ${said.adultPlaces}, а взрослых ${adults}`,
+      ]);
     }
     if (said === null) {
       return kids <= allowed && adults <= 2
@@ -354,26 +377,24 @@ export function partyPlaces(
             kids,
             kids === 0
               ? fitsReason(0, 0, adults)
-              : 'размещение не указано: ребёнок может спать с родителями',
+              : ['maybe_shared', 'размещение не указано: ребёнок может спать с родителями'],
           )
-        : outcome(
+        : outcome('unknown', kids, [
             'unknown',
-            kids,
             kids > 0 ? 'размещение детей не указано' : 'размещение не указано',
-          );
+          ]);
     }
     const { min, max } = said.without;
     if (max <= allowed) return outcome('fits', max, fitsReason(kids, max, adults, min === max));
     if (min > allowed) {
-      return outcome(
+      return outcome('not', min, [
         'not',
-        min,
         allowed === 0
           ? `без своего места остаются ${childrenWord(min)}`
           : `без своего места остаются ${childrenWord(min)}: можно только одному`,
-      );
+      ]);
     }
-    return outcome('unknown', max, 'размещение детей не указано');
+    return outcome('unknown', max, ['unknown', 'размещение детей не указано']);
   })();
   if (!family || plain.fit === 'fits') return plain;
   // A family room: its places hold the party, unless the supplier wrote fewer places — not known.
@@ -385,8 +406,11 @@ export function partyPlaces(
       said.without.min > allowed) ||
     placesOf(variant.placement) < guests;
   return fewer
-    ? outcome('unknown', plain.shared, `семейный номер, но мест меньше, чем гостей ${guests}`)
-    : outcome('fits', 0, 'семейный номер или несколько спален');
+    ? outcome('unknown', plain.shared, [
+        'unknown',
+        `семейный номер, но мест меньше, чем гостей ${guests}`,
+      ])
+    : outcome('fits', 0, ['family', 'семейный номер или несколько спален']);
 }
 
 /** The places of a placement `N+M` in all; none — as many as anyone. */

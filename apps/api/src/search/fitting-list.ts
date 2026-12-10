@@ -64,3 +64,28 @@ export function fittingPool<T extends FittingCandidate>(
     hotels: new Set(pool.map((one) => one.hotel)).size,
   };
 }
+
+/**
+ * The variants of one hotel a party may be offered (stage 10, part 92: `get_hotel_variants` — the
+ * dialogue of 2026-12-10, «А есть с доп кроватью?» answered with four rooms `No EXB`): those that
+ * hold it, cheapest first, those not known to only while they are fewer than `count`; at most
+ * `count`; `notFitting` — how many do not hold it.
+ */
+export function fittingVariants<T extends FittingCandidate['stored']>(
+  rows: readonly T[],
+  party: VariantParty,
+  count: number,
+): { offers: T[]; notFitting: number } {
+  const fits = rows.map((one) => candidateFit({ hotel: '', stored: one }, party));
+  let room = Math.max(0, count - fits.filter((fit) => fit === 'fits').length);
+  const kept = rows.filter((_, at) => {
+    if (fits[at] === 'fits') return true;
+    if (fits[at] !== 'unknown' || room === 0) return false;
+    room -= 1;
+    return true;
+  });
+  return {
+    offers: kept.slice(0, count),
+    notFitting: fits.filter((fit) => fit === 'not').length,
+  };
+}

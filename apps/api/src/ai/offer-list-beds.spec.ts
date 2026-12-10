@@ -72,6 +72,8 @@ const OWN = offer({
 });
 
 const BED_WORDS = /👪|кроват|спальное место|керебет|уктоочу/u;
+/** How a child that shares sleeps in the line of its room (stage 10, part 92). */
+const SHARES = 'ребёнок с родителями, без доп. кровати';
 
 describe('how a child sleeps (stage 10, part 42)', () => {
   it('tells the model own, shared or unknown — nothing when no child needs a bed', () => {
@@ -86,7 +88,7 @@ describe('how a child sleeps (stage 10, part 42)', () => {
     expect(childBedForAi('2+1(2-5,99) No EXB', 2, [4], 5)).toBeNull();
   });
 
-  it('writes no word of a bed under a hotel of a list of hotels where the child shares — WhatsApp and Instagram (stage 10, part 67)', () => {
+  it('writes no line of a bed under a hotel of a list of hotels where the child shares, the words in the room’s line — WhatsApp and Instagram (stage 10, parts 67, 92)', () => {
     const input = {
       kind: 'hotels' as const,
       offers: [offer()],
@@ -96,11 +98,11 @@ describe('how a child sleeps (stage 10, part 42)', () => {
     };
     const text = offerListText(input);
 
-    expect(text).toContain(
-      `BB    Superior / 2Adult+1chd(6-11.99)sharing\n${formatMoney(2_161, 'USD')}`,
-    );
-    expect(text).not.toMatch(BED_WORDS);
-    expect(offerList({ ...input, channel: 'instagram' })!.text).not.toMatch(BED_WORDS);
+    // Stage 10, part 92: the supplier's placement in words — the child sleeps with the parents.
+    expect(text).toContain(`BB    Superior / ${SHARES}\n${formatMoney(2_161, 'USD')}`);
+    expect(text).not.toContain('2Adult+1chd');
+    expect(text).not.toContain('👪');
+    expect(offerList({ ...input, channel: 'instagram' })!.text).not.toContain('👪');
   });
 
   it('writes no word of a bed in the rooms of a variant of several rooms of a list of hotels (stage 10, part 67)', () => {
@@ -121,7 +123,7 @@ describe('how a child sleeps (stage 10, part 42)', () => {
     expect(offerList({ ...input, channel: 'instagram' })!.text).not.toMatch(BED_WORDS);
   });
 
-  it('writes «ребёнок без отдельной кровати» under a variant of one hotel where the child shares, nothing under one with a bed', () => {
+  it('writes how the child sleeps in the line of the room of a variant of one hotel, no line of a bed under it (stage 10, part 92)', () => {
     const text = offerListText({
       kind: 'variants',
       offers: [offer(), OWN],
@@ -130,10 +132,9 @@ describe('how a child sleeps (stage 10, part 42)', () => {
       departure: 'Бишкек',
     });
 
-    expect(text).toContain(
-      '№1 BB    Superior / 2Adult+1chd(6-11.99)sharing\n👪 ребёнок без отдельной кровати\n',
-    );
-    expect(text.match(/👪/gu)).toHaveLength(1);
+    expect(text).toContain(`№1 BB    Superior / ${SHARES}\n`);
+    expect(text).toContain('№2 BB    Deluxe / у ребёнка своё место\n');
+    expect(text).not.toContain('👪');
   });
 
   it('writes the bed in the line of a date of one hotel and of its rooms, and in Kyrgyz under a variant of one hotel', () => {
@@ -168,12 +169,12 @@ describe('how a child sleeps (stage 10, part 42)', () => {
       language: 'ky',
     });
 
-    expect(dates).toContain('ребёнок без отдельной кровати');
+    expect(dates).toContain(`14.12 - 6 ночей, Superior / ${SHARES} - `);
     expect(roomDates).toContain(
       `🛏 2 взрослых, 1 ребёнок (9 лет): Superior, BB, у ребёнка своё спальное место - ${formatMoney(2_161, 'USD')}`,
     );
-    expect(kyrgyz).toContain('👪 балага өзүнчө керебет жок');
-    expect(kyrgyzHotels).not.toMatch(BED_WORDS);
+    expect(kyrgyz).toContain('Superior / бала ата-энеси менен, кошумча керебетсиз');
+    expect(kyrgyzHotels).not.toContain('👪');
   });
 
   it('writes no line of a bed of its own under a room of one: its placement is in the line', () => {

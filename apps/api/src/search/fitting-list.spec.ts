@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fittingPool } from './fitting-list.js';
+import { fittingPool, fittingVariants } from './fitting-list.js';
 
 /*
  * The candidates of the AI's list a party may be offered (stage 10, part 92 — the owner,
@@ -62,5 +62,26 @@ describe('the candidates a party may be offered (stage 10, part 92)', () => {
 
     expect(fittingPool(pool, party, 5).pool).toEqual([pool[1]]);
     expect(fittingPool(pool, { ...party, places: 'default' }, 5).pool).toEqual(pool);
+  });
+
+  it('keeps the variants of one hotel that hold the party, cheapest first, the unknown ones only to fill the list, and counts the rest', () => {
+    const rows = [
+      offer('a', '2+2(0-3,99)(4-11,99) No EXB', 'Deluxe'),
+      offer('a', '2+2(0-3,99)(4-11,99) No EXB', 'Superior'),
+      offer('a', '2+2(2-5,99)(6-11,99)', 'Garden'),
+      offer('a', '2+2(4-11,99)one exb', 'Sea View'),
+      offer('a', null, 'Two Bedroom Villa'),
+    ].map((one) => one.stored);
+
+    expect(fittingVariants(rows, FAMILY, 5)).toEqual({
+      offers: [rows[2], rows[3], rows[4]],
+      notFitting: 2,
+    });
+    expect(fittingVariants(rows, FAMILY, 2)).toEqual({ offers: [rows[3], rows[4]], notFitting: 2 });
+    // Asked for the cheaper rooms without the beds: each, cheapest first.
+    expect(fittingVariants(rows, { ...FAMILY, places: 'without_ok' }, 2)).toEqual({
+      offers: [rows[0], rows[1]],
+      notFitting: 0,
+    });
   });
 });

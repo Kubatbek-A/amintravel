@@ -116,6 +116,7 @@ describe('whether a variant holds the party (stage 10, part 92)', () => {
       fit: 'not',
       shared: 2,
       family: false,
+      kind: 'not',
       reason: 'без своего места остаются 2 детей: можно только одному',
     });
     // One extra bed for two children: the other may sleep with the parents (stage 10, part 75).
@@ -123,36 +124,42 @@ describe('whether a variant holds the party (stage 10, part 92)', () => {
       fit: 'fits',
       shared: 1,
       family: false,
+      kind: 'maybe_shared',
       reason: 'без своего места не больше одного ребёнка',
     });
     expect(placed('2+2(2-11,99)E-BED(2-11,99)NO E-BED')).toEqual({
       fit: 'fits',
       shared: 1,
       family: false,
+      kind: 'one_shared',
       reason: 'один ребёнок спит с родителями, у остальных свои места',
     });
     expect(placed('4 PAX')).toEqual({
       fit: 'fits',
       shared: 0,
       family: false,
+      kind: 'own',
       reason: 'у каждого ребёнка своё место',
     });
     expect(placed('2+2(2-5,99)(6-11,99)')).toEqual({
       fit: 'unknown',
       shared: 2,
       family: false,
+      kind: 'unknown',
       reason: 'размещение детей не указано',
     });
     expect(placed(null, 'Deluxe Family Villa 3-Bedroom')).toEqual({
       fit: 'fits',
       shared: 0,
       family: true,
+      kind: 'family',
       reason: 'семейный номер или несколько спален',
     });
     expect(placed('2+2(0-3,99)(4-11,99) No EXB', 'Superior', 'without_ok')).toEqual({
       fit: 'fits',
       shared: 2,
       family: false,
+      kind: 'shared',
       reason: 'дети без отдельной кровати',
     });
     expect(
@@ -161,17 +168,25 @@ describe('whether a variant holds the party (stage 10, part 92)', () => {
       fit: 'not',
       shared: 0,
       family: false,
+      kind: 'not',
       reason: 'мест для взрослых 2, а взрослых 3',
     });
     expect(partyPlaces({ placement: null, room: 'Standard max 3 pax' }, family)).toEqual({
       fit: 'not',
       shared: 0,
       family: false,
+      kind: 'not',
       reason: 'вместимость 3, а гостей 4',
     });
     expect(
       partyPlaces({ placement: 'DBL', room: 'Superior' }, { adults: 2, childrenAges: [5] }),
-    ).toEqual({ fit: 'fits', shared: 1, family: false, reason: 'ребёнок спит с родителями' });
+    ).toEqual({
+      fit: 'fits',
+      shared: 1,
+      family: false,
+      kind: 'one_shared',
+      reason: 'ребёнок спит с родителями',
+    });
   });
 
   it('agrees with the bed of a child of the bot, and says not only where the samples say so', () => {

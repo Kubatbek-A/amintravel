@@ -165,7 +165,7 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
     expect(mealWords('HB', TEXTS.meals)).toBe('питание HB');
   });
 
-  it('counts the beds of the children from the age of the setting (under a variant of one hotel since stage 10, part 67)', () => {
+  it('counts the places of the children from the age of the setting (the room’s line since stage 10, part 92)', () => {
     const family = offer({
       adults: 2,
       childrenAges: [1],
@@ -179,9 +179,10 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       place: 'Турция',
       departure: 'Бишкек',
     };
-    expect(offerList(input)?.text).not.toContain('👪');
+    // Stage 10, part 92: how the child sleeps is the room's line; an infant needs no place.
+    expect(offerList(input)?.text).toContain('№1 BB    Standard Room\n');
     expect(offerList({ ...input, texts: TEXTS })?.text).toContain(
-      '👪 ребёнок без отдельной кровати',
+      '№1 BB    Standard Room / ребёнок с родителями, без доп. кровати\n',
     );
   });
 

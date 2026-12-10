@@ -236,7 +236,7 @@ describe('the tool get_hotel_variants (stage 6, part 5e)', () => {
     const lines = result.list!.text.split('\n');
     expect(lines[1]).toBe('Milana Beach Resort & Spa 4* (Фукуок), вылет из Бишкека');
     expect(lines[2]).toBe('https://www.booking.com/hotel/vn/milana.html');
-    expect(lines).toContain('№2 BB    Sea View Bungalow / 2 ADL + 1 CHD');
+    expect(lines).toContain('№2 BB    Sea View Bungalow / ребёнок может спать с родителями');
     expect(result.list!.text.match(/https:/g)).toHaveLength(1);
     expect(result.output).toMatchObject({ customer_gets_list: true });
     expect(result.output['message']).toContain('новая подборка');
