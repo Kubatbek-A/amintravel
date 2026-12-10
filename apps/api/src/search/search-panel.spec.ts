@@ -261,3 +261,29 @@ describe('the placement and the beds of the children of a variant (stage 10, par
     ).toBeNull();
   });
 });
+
+describe('whether the party of a variant sleeps in it (stage 10, part 92)', () => {
+  const fit = (placement: string | undefined, childrenAges: number[], room = 'Standard') =>
+    panelOfferOf(
+      offer(1, { room, childrenAges, raw: placement === undefined ? {} : { placement } }),
+      undefined,
+    ).partyFit;
+
+  it('marks as the bot takes it: one child at most without a place of its own', () => {
+    expect(fit('2+2(2-11,99)E-BED(2-11,99)NO E-BED', [5, 8])).toEqual({
+      fit: 'fits',
+      reason: 'один ребёнок спит с родителями, у остальных свои места',
+    });
+    expect(fit('2+2(2-11,99) No EXB', [5, 8])?.fit).toBe('not');
+    expect(fit('2+1(2-11,99)NO E-BED', [5])?.fit).toBe('fits');
+    expect(fit('DBL', [])?.fit).toBe('fits');
+  });
+
+  it('says the supplier does not tell; a family room holds the party', () => {
+    expect(fit(undefined, [5, 8])).toEqual({
+      fit: 'unknown',
+      reason: 'размещение детей не указано',
+    });
+    expect(fit(undefined, [5, 8], 'Family Room')?.fit).toBe('fits');
+  });
+});

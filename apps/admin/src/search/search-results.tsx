@@ -54,6 +54,7 @@ import {
   chargesToAsk,
   hasRatings,
   hasSomPrices,
+  fitsParty,
   type HotelCard,
   hotelCards,
   HOTEL_LOADS_AT_ONCE,
@@ -276,6 +277,13 @@ function ListFilters({
             onChange={(event) => onFilters({ placesOnly: event.currentTarget.checked })}
           />
         </Stack>
+        <Checkbox
+          size="xs"
+          label={t('search.form.partyOnly')}
+          description={t('search.form.partyOnlyHint')}
+          checked={filters.partyOnly}
+          onChange={(event) => onFilters({ partyOnly: event.currentTarget.checked })}
+        />
         <Checkbox
           size="xs"
           label={t('search.form.charterOnly')}
@@ -846,6 +854,13 @@ export function SearchResultsView({
       return offer === undefined ? '' : `${offer.adults}|${offer.childrenAges.join(',')}`;
     }),
   );
+  // The variants the party does not sleep in stay out of the client's text (stage 10, part 92).
+  const copied = filters.partyOnly
+    ? picked.filter((id) => {
+        const offer = panel.offers.find((one) => one.id === id);
+        return offer === undefined || fitsParty(offer);
+      })
+    : picked;
   const pickedBar = picked.length > 0 && (
     <Paper
       withBorder
@@ -866,11 +881,11 @@ export function SearchResultsView({
           ) : (
             <>
               <Box miw={200}>
-                <CopyTextButton offerIds={picked} label={t('search.copy.many')} />
+                <CopyTextButton offerIds={copied} label={t('search.copy.many')} />
               </Box>
               {/* The blocks of the hotels alone, without the head (stage 10, part 73). */}
               <Box miw={200}>
-                <CopyTextButton offerIds={picked} label={t('search.copy.hotelMany')} hotelsOnly />
+                <CopyTextButton offerIds={copied} label={t('search.copy.hotelMany')} hotelsOnly />
               </Box>
             </>
           )}

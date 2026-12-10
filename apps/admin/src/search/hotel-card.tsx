@@ -1,4 +1,4 @@
-import type { FavouriteTourContext, PanelHotel, PanelOffer } from '@amin/contracts';
+import type { FavouriteTourContext, PanelHotel, PanelOffer, PanelPartyFit } from '@amin/contracts';
 import {
   ActionIcon,
   Badge,
@@ -204,6 +204,13 @@ interface VariantView {
   favourite: FavouriteTourContext;
 }
 
+/** The colour of the mark of the party (stage 10, part 92). */
+const FIT_COLOR: Record<PanelPartyFit['fit'], string> = {
+  fits: SEARCH_LOOK.color.good,
+  not: 'red.7',
+  unknown: 'dimmed',
+};
+
 /**
  * The placement of a variant and how its children sleep, under its room (stage 10, part 73 — the
  * owner, 2026-12-08: «в колонке номер показывать инфо по доп кроватям для детей»): the placement of
@@ -214,6 +221,9 @@ function RoomBeds({ offer }: { offer: PanelOffer }) {
   const { t } = useTranslation();
   const placement = placementUnder(offer.room, offer.placement);
   const bed = offer.childBed;
+  // Whether the party sleeps in it (stage 10, part 92); of adults alone — only when it does not.
+  const fit =
+    offer.childrenAges.length === 0 && offer.partyFit?.fit === 'fits' ? undefined : offer.partyFit;
   return (
     <>
       {placement !== null && (
@@ -228,6 +238,11 @@ function RoomBeds({ offer }: { offer: PanelOffer }) {
           c={bed.bed === 'shared' ? SEARCH_LOOK.color.warning : SEARCH_LOOK.color.good}
         >
           {t(`search.panel.bed.${bed.bed}${bed.children > 1 ? 'Many' : 'One'}`)}
+        </Text>
+      )}
+      {fit !== undefined && (
+        <Text size="xs" fw={500} c={FIT_COLOR[fit.fit]}>
+          {t(`search.panel.fit.${fit.fit}`, { reason: fit.reason })}
         </Text>
       )}
     </>

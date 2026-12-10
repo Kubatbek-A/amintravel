@@ -4,6 +4,7 @@ import { PRIORITY_HOTEL_MARKS } from './priority-hotels.js';
 import {
   boundedList,
   OfferSummarySchema,
+  PARTY_FITS,
   SEARCH_MAX_ADULTS,
   SEARCH_MAX_CHILD_AGE,
   SEARCH_MAX_CHILDREN,
@@ -117,6 +118,18 @@ export const PanelChildBedSchema = z.object({
 export type PanelChildBed = z.infer<typeof PanelChildBedSchema>;
 
 /**
+ * Whether the party of the search sleeps in the variant (stage 10, part 92 — the owner, 2026-12-10:
+ * «говорить клиенту только подходящие варианты»), by the owner's rule (no more than one child
+ * without a place of its own): `fits`, `not`, `unknown` — the supplier does not tell; `reason` — why,
+ * in words for a manager.
+ */
+export const PanelPartyFitSchema = z.object({
+  fit: z.enum(PARTY_FITS),
+  reason: z.string(),
+});
+export type PanelPartyFit = z.infer<typeof PanelPartyFitSchema>;
+
+/**
  * An offer as the page shows it: the short fields, the hotel it stands for (`hotelKey`: one hotel
  * of two suppliers is one key), the flight (`flightKind`, the program as the supplier names it, the
  * flight as it writes it), the class of its meal, and its required extras when they are known.
@@ -132,6 +145,8 @@ export const PanelOfferSchema = OfferSummarySchema.extend({
   placement: z.string().nullable(),
   /** How the children sleep in it; null — no child needs a bed, or the placement does not tell. */
   childBed: PanelChildBedSchema.nullable(),
+  /** Whether the party sleeps in it (stage 10, part 92); absent — a server before it. */
+  partyFit: PanelPartyFitSchema.optional(),
 });
 export type PanelOffer = z.infer<typeof PanelOfferSchema>;
 
