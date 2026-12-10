@@ -6,6 +6,7 @@ import {
   type KgsRateCurrency,
   type KgsRates,
   type SearchQuery,
+  type SearchRowReason,
 } from '@amin/contracts';
 import { convertToCents, multiplyToCents, toCents } from '../money/money.js';
 import { isSellable, type SupplierOffer } from '../suppliers/travel-supplier.js';
@@ -149,9 +150,36 @@ export function missingBudgetRates(
 }
 
 /**
+ * Why an offer does not stay in the results (stage 10, part 83: the report of the rows of a search),
+ * in the order keepsOffer decides it: it cannot be sold (`isSellable`) — stopped (the flag the
+ * adapter names; a stop-sale when it names none), no rooms, no seats there, no seats back; not the
+ * stars asked for (an offer whose stars are not known has not); over the budget. Undefined — it
+ * stays.
+ */
+export function dropReasonOf(
+  offer: SupplierOffer,
+  record: OfferRecord,
+  query: Pick<SearchQuery, 'stars' | 'budget'>,
+  rates: KgsRates,
+): SearchRowReason | undefined {
+  if (!isSellable(offer)) {
+    if (offer.stopSale) return offer.stopBy ?? 'stop_sale';
+    if (offer.hotelAvailability === 'no') return 'hotel_no_rooms';
+    return offer.flightThere === 'no' ? 'flight_there_no' : 'flight_back_no';
+  }
+  const stars = record.stars ?? null;
+  if (query.stars.length > 0 && (stars === null || !query.stars.includes(stars))) return 'stars';
+  if (query.budget) {
+    const price = priceInBudgetCurrency(record, query.budget, rates);
+    if (price !== undefined && price > query.budget.max) return 'budget';
+  }
+  return undefined;
+}
+
+/**
  * Whether an offer stays in the results: it can be sold (places, no stop-sale: `isSellable`), it
  * has the stars asked for (an offer whose stars are not known has not), and it is not over the
- * budget.
+ * budget — dropReasonOf names nothing.
  */
 export function keepsOffer(
   offer: SupplierOffer,
@@ -159,14 +187,7 @@ export function keepsOffer(
   query: Pick<SearchQuery, 'stars' | 'budget'>,
   rates: KgsRates,
 ): boolean {
-  if (!isSellable(offer)) return false;
-  const stars = record.stars ?? null;
-  if (query.stars.length > 0 && (stars === null || !query.stars.includes(stars))) return false;
-  if (query.budget) {
-    const price = priceInBudgetCurrency(record, query.budget, rates);
-    if (price !== undefined && price > query.budget.max) return false;
-  }
-  return true;
+  return dropReasonOf(offer, record, query, rates) === undefined;
 }
 
 /**

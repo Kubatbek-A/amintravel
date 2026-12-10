@@ -1,6 +1,11 @@
-import type { OfferAvailability } from '@amin/contracts';
+import { type OfferAvailability, SEARCH_ROW_FIELD_MAX, SEARCH_ROW_TEXT_MAX } from '@amin/contracts';
 import * as z from 'zod';
-import type { SupplierOffer, SupplierSearchQuery } from '../travel-supplier.js';
+import type {
+  SupplierOffer,
+  SupplierRowText,
+  SupplierSearchQuery,
+  SupplierUnreadRow,
+} from '../travel-supplier.js';
 import {
   samoBoolean,
   samoDate,
@@ -263,26 +268,39 @@ const PagerSchema = z
   .optional()
   .catch(undefined);
 
-/** A page of prices as the answer gives it, and which page of how many it is, when it says. */
+/**
+ * A page of prices as the answer gives it, and which page of how many it is, when it says;
+ * `dynamic` — it has a `searchKey`: the supplier has dynamic tours (stage 10, part 83).
+ */
 export interface SamoPricesPage {
   prices: unknown[];
   pages?: { current: number; total: number };
+  dynamic?: boolean;
 }
 
 /**
  * The answer: `{prices: [...], pager: {current, total}}` (`prices` empty, `""` or absent is no
  * prices — the page after the last one comes as `{"prices":[],"searchKey":""}`) or a plain list.
  * Each price is checked on its own (`PriceSchema`): an unreadable one is left out and counted.
+ * `searchKey` (stage 10, part 83): the key of the search of the dynamic tours of the two-step
+ * search (reference, section 3) — Kompas sends `""` always (section 7, questions 7 and 16), so one
+ * not empty says the supplier has such tours, which we do not ask (`DYN_SEPARATE`); the key itself
+ * is not kept.
  */
 export const PricesPageSchema = z
   .union([
     samoList(z.unknown()),
-    z.looseObject({ prices: samoOptional(samoList(z.unknown())), pager: PagerSchema }),
+    z.looseObject({
+      prices: samoOptional(samoList(z.unknown())),
+      pager: PagerSchema,
+      searchKey: extra(z.union([z.string().trim(), z.number()])),
+    }),
   ])
   .transform((answer): SamoPricesPage => {
     if (Array.isArray(answer)) return { prices: answer };
     const page: SamoPricesPage = { prices: answer.prices ?? [] };
     if (answer.pager) page.pages = answer.pager;
+    if (answer.searchKey !== undefined && answer.searchKey !== '') page.dynamic = true;
     return page;
   });
 
@@ -349,6 +367,117 @@ export function flightClassOf(freights: unknown): string | undefined {
 }
 
 /**
+ * The fields of a price whose values the report of the rows of a search shows as they came (stage
+ * 10, part 83 — the owner, 2026-12-10: the green rows of Kompas not in «Поиск туров»): the stop
+ * flags, the rooms of the hotel, the instant confirmation, «can be booked», the special offer, the
+ * kind of the package, a tour of an external supplier (`external`, `externalInfo`), and what may
+ * mark a row in the operator's own search (`color`, `best`); the seats of the economy class besides
+ * (`freights.econom.in`, `.out`).
+ */
+export const SAMO_ROW_FACTS = [
+  'stopSale',
+  'stopSpog',
+  'hotelAvailability',
+  'momentConfirm',
+  'bron',
+  'spo',
+  'packetType',
+  'external',
+  'externalInfo',
+  'color',
+  'best',
+] as const;
+
+/** The flags of a price kept in its details as they came (stage 10, part 83: `supplierFlags`). */
+const KEPT_FLAGS = ['stopSale', 'stopSpog', 'momentConfirm'] as const;
+
+/**
+ * A value as it came, as a short text: JSON (`"1"`, `""`, `0`, `true`, `null`), cut to
+ * SEARCH_ROW_TEXT_MAX with «…».
+ */
+export function rawText(value: unknown): string {
+  let text: string;
+  try {
+    text = JSON.stringify(value) ?? 'undefined';
+  } catch {
+    text = '?';
+  }
+  return (
+    text.length > SEARCH_ROW_TEXT_MAX ? `${text.slice(0, SEARCH_ROW_TEXT_MAX - 1)}…` : text
+  ).toWellFormed();
+}
+
+/** The values of SAMO_ROW_FACTS a row has, and the seats of its economy class, as they came. */
+export function rowFactsOf(row: unknown): Record<string, string> {
+  const facts: Record<string, string> = {};
+  if (!isRecord(row)) return facts;
+  for (const name of SAMO_ROW_FACTS) {
+    if (name in row) facts[name] = rawText(row[name]);
+  }
+  const freights = row['freights'];
+  const econom = isRecord(freights) ? freights['econom'] : undefined;
+  if (isRecord(econom)) {
+    for (const direction of ['in', 'out'] as const) {
+      if (direction in econom) facts[`freights.econom.${direction}`] = rawText(econom[direction]);
+    }
+  }
+  return facts;
+}
+
+/** The fields of a row shown by name (SupplierRowText), as a price names them. */
+const ROW_TEXT_FIELDS = {
+  hotel: 'hotel',
+  category: 'star',
+  resort: 'town',
+  room: 'room',
+  meal: 'meal',
+  checkIn: 'checkIn',
+  nights: 'nights',
+  price: 'price',
+  currency: 'currency',
+  tour: 'tour',
+} as const satisfies Record<keyof SupplierRowText, string>;
+
+/** What of a row can be read as text, field by field: a text or a number, not empty. */
+export function rowTextOf(row: unknown): SupplierRowText {
+  const text: SupplierRowText = {};
+  if (!isRecord(row)) return text;
+  for (const [key, field] of Object.entries(ROW_TEXT_FIELDS) as [keyof SupplierRowText, string][]) {
+    const value = row[field];
+    if (typeof value !== 'string' && typeof value !== 'number') continue;
+    const said = String(value).trim();
+    if (said !== '') text[key] = said.slice(0, SEARCH_ROW_TEXT_MAX);
+  }
+  return text;
+}
+
+/**
+ * A row left out as unreadable (stage 10, part 83): the first field it failed on (`` — the row
+ * itself), what of it could be read, its flags.
+ */
+export function unreadRowOf(row: unknown, path: readonly PropertyKey[]): SupplierUnreadRow {
+  const [first] = path;
+  return {
+    field: typeof first === 'string' ? first.slice(0, SEARCH_ROW_FIELD_MAX) : '',
+    text: rowTextOf(row),
+    facts: rowFactsOf(row),
+  };
+}
+
+/**
+ * Which flag stopped a price (stage 10, part 83): `stopSale` as it came, then `stopSpog`; else a
+ * flag of an unexpected form, which PriceSchema reads as stopped.
+ */
+function stopByOf(row: unknown): NonNullable<SupplierOffer['stopBy']> {
+  const values: Record<string, unknown> = isRecord(row) ? row : {};
+  const sale = samoOptionalBoolean.safeParse(values['stopSale']);
+  if (sale.success && sale.data === true) return 'stop_sale';
+  const spog = samoOptionalBoolean.safeParse(values['stopSpog']);
+  if (spog.success && spog.data === true) return 'stop_spog';
+  return 'stop_flag';
+}
+
+/**
  * The request of an offer kept for its recheck (`SupplierOffer.request`): the search's party and
  * currency, the offer's hotel, date and nights, and the keys that tell it from the other variants
  * of the hotel. Read back with this schema, so a request stored by an older release that lacks a
@@ -402,8 +531,15 @@ export function departureTimesOf(listTime: string | undefined): string[] {
   return times.slice(0, DEPARTURE_TIMES_MAX);
 }
 
-/** A price as an offer of the common model. */
-export function toSupplierOffer(price: SamoPrice, context: SamoPriceContext): SupplierOffer {
+/**
+ * A price as an offer of the common model; `row` — the price as it came (stage 10, part 83: what it
+ * said of its sale, which flag stopped it).
+ */
+export function toSupplierOffer(
+  price: SamoPrice,
+  context: SamoPriceContext,
+  row?: unknown,
+): SupplierOffer {
   const request: SamoOfferRequest = {
     departureId: context.departureId,
     countryId: context.countryId,
@@ -473,6 +609,15 @@ export function toSupplierOffer(price: SamoPrice, context: SamoPriceContext): Su
   if (price.currencyKey !== undefined) details['currencyId'] = price.currencyKey;
   const flightClass = flightClassOf(price.freights);
   if (flightClass !== undefined) details['flightClass'] = flightClass;
+  // What the price said of its sale, as it came (stage 10, part 83): for the report of the rows of
+  // a search; its stop flags and instant confirmation are kept in its details too.
+  const facts = row === undefined ? undefined : rowFactsOf(row);
+  if (facts !== undefined) {
+    const flags = KEPT_FLAGS.flatMap((name) =>
+      facts[name] === undefined ? [] : [`${name}=${facts[name]}`],
+    );
+    if (flags.length > 0) details['supplierFlags'] = flags.join(' ');
+  }
   const offer: SupplierOffer = {
     externalId: price.id,
     hotelExternalId: price.hotelKey,
@@ -495,6 +640,10 @@ export function toSupplierOffer(price: SamoPrice, context: SamoPriceContext): Su
   };
   if (price.star) offer.category = price.star;
   if (price.momentConfirm !== undefined) offer.instantConfirmation = price.momentConfirm;
+  if (facts !== undefined) {
+    offer.rowFacts = facts;
+    if (offer.stopSale) offer.stopBy = stopByOf(row);
+  }
   return offer;
 }
 

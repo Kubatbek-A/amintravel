@@ -183,10 +183,16 @@ describe('the search routes', () => {
     it('answers a repeated request from the cache', async () => {
       const res = await call('POST', '/search', manager.cookie, { ...QUERY, country: 'турция' });
 
-      expect(SearchResponseSchema.parse(res.json())).toMatchObject({
-        searchId: found.searchId,
-        cached: true,
-      });
+      const again = SearchResponseSchema.parse(res.json());
+      // The earlier test's administrator asked the suppliers again (his search keeps the rows,
+      // a manager's does not): the cache gives the latest search of the request, that of either.
+      const [first] = await db.select().from(searches).where(eq(searches.id, found.searchId));
+      const same = await db
+        .select({ id: searches.id })
+        .from(searches)
+        .where(eq(searches.queryHash, first!.queryHash));
+      expect(again).toMatchObject({ cached: true });
+      expect(same.map((one) => one.id)).toContain((again as SearchResults).searchId);
       expect(kompasFake.requests).toEqual([]);
     });
 

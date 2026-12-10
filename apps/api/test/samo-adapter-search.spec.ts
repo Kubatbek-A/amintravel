@@ -105,6 +105,29 @@ describe('SamoAdapter: search and recheck', () => {
     ]);
   });
 
+  it('passes on the rows left out and a searchKey of the answer (stage 10, part 83)', async () => {
+    fake.reply('SearchTour_PRICES', {
+      json: {
+        SearchTour_PRICES: {
+          prices: [PRICE, { ...PRICE, hotelKey: 'x' }],
+          searchKey: 'CAT_1$42#dynamic_7',
+          pager: { current: 1, total: 3 },
+        },
+      },
+    });
+
+    const listing = await adapter.searchOffers(QUERY, 1);
+
+    expect(listing).toMatchObject({ skipped: 1, dynamic: true, pages: { current: 1, total: 3 } });
+    expect(listing.items).toHaveLength(1);
+    expect(listing.unread).toEqual([
+      expect.objectContaining({
+        field: 'hotelKey',
+        text: expect.objectContaining({ hotel: 'Adora Golf Resort' }) as object,
+      }),
+    ]);
+  });
+
   it('asks for the currency of the direction once, then for prices in it, and reads the offers', async () => {
     const listing = await adapter.searchOffers(QUERY, 1);
     await adapter.searchOffers(QUERY, 1);

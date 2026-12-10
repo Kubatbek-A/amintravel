@@ -136,6 +136,28 @@ function searchRoutes(): Route[] {
       steps: [...filled, { wait: 800 }, { label: 'Вылет с' }, { wait: 600 }],
     },
     { name: 'search-results', path: '/search', steps: [...found, { into: results }] },
+    // The window of the rows dropped (stage 10, part 83): an administrator's.
+    {
+      name: 'search-rows-window',
+      path: '/search',
+      steps: [...found, { role: 'button', name: 'Отброшенные варианты' }, { wait: 800 }],
+    },
+    // On a phone the summary is folded: opened first from the drawer of the order.
+    {
+      name: 'search-rows-phone',
+      path: '/search',
+      steps: [
+        ...found,
+        { role: 'button', name: 'Сортировка' },
+        { wait: 400 },
+        { role: 'button', name: 'Сводка по поставщикам' },
+        { wait: 300 },
+        { css: '.mantine-Drawer-close' },
+        { wait: 400 },
+        { role: 'button', name: 'Отброшенные варианты' },
+        { wait: 800 },
+      ],
+    },
     {
       name: 'search-card',
       path: '/search',

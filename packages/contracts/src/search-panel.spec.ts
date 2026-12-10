@@ -10,8 +10,67 @@ import {
   PanelHotelListQuerySchema,
   PanelHotelListResponseSchema,
   SEARCH_PANEL_HOTEL_LIST_MAX,
+  SEARCH_ROW_SAMPLES_MAX,
+  type SearchRowSample,
+  SearchRowsResponseSchema,
+  SupplierRowReportSchema,
 } from './search-panel.js';
 import { SEARCH_MAX_RESORTS } from './search.js';
+
+describe('the rows of the answers of a search (stage 10, part 83)', () => {
+  const sample: SearchRowSample = {
+    reason: 'stop_spog',
+    field: null,
+    hotel: 'Al Maha Regency Hotel Suites*',
+    category: '2*',
+    resort: 'Sharjah',
+    room: 'Studio suite',
+    meal: 'ROOM ONLY',
+    checkIn: '2027-01-13',
+    nights: 5,
+    price: 1148,
+    currency: 'USD',
+    tour: 'AE: Дубай из Алматы (BLOCK: Flydubai)',
+    raw: { stopSale: '""', stopSpog: '"1"' },
+  };
+  const report = {
+    rows: 2,
+    kept: 1,
+    reasons: { stop_spog: 1 },
+    unreadable: {},
+    oddFlags: {},
+    dynamic: false,
+    pages: { read: 1, total: 1 },
+    samples: [sample],
+  };
+
+  it('reads the report of a supplier and the answer of the route', () => {
+    expect(SupplierRowReportSchema.parse(report)).toEqual(report);
+    expect(
+      SearchRowsResponseSchema.parse({
+        searchId: 's1',
+        suppliers: [
+          { supplier: 'kompas', name: 'Kompas', report },
+          { supplier: 'crystalbay', name: 'Crystal Bay', report: null },
+        ],
+      }).suppliers[1]!.report,
+    ).toBeNull();
+  });
+
+  it('takes no reason it does not know and no more rows than its limit', () => {
+    expect(
+      SupplierRowReportSchema.safeParse({ ...report, samples: [{ ...sample, reason: 'green' }] })
+        .success,
+    ).toBe(false);
+    expect(
+      SupplierRowReportSchema.safeParse({
+        ...report,
+        samples: Array.from({ length: SEARCH_ROW_SAMPLES_MAX + 1 }, () => sample),
+      }).success,
+    ).toBe(false);
+    expect(SupplierRowReportSchema.safeParse({ ...report, rows: -1 }).success).toBe(false);
+  });
+});
 
 describe('PanelHotelListQuerySchema', () => {
   it('takes the city and the country, and one resort or several from the address', () => {

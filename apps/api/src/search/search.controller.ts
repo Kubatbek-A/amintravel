@@ -29,6 +29,7 @@ import {
   type SearchPanelResponse,
   type SearchProgressResponse,
   type SearchResponse,
+  type SearchRowsResponse,
   type SupplierLinkResponse,
   parseSupplierPages,
 } from '@amin/contracts';
@@ -155,6 +156,7 @@ export class SearchController {
     try {
       return await this.searches.search(queryOf(body), {
         managerId: auth.manager.id,
+        ...(auth.manager.role === 'admin' ? { withRows: true } : {}),
         ...panelOptionsOf(body, this.progress),
       });
     } catch (error) {
@@ -198,6 +200,21 @@ export class SearchController {
   }
 
   /**
+   * What each supplier's answers to the search held (stage 10, part 83 — the owner, 2026-12-10: the
+   * green rows of Kompas not in «Поиск туров»): the rows that came, those shown, those dropped and
+   * why, a sample of the dropped. The administrator's alone; a search of the AI keeps none.
+   */
+  @Get('searches/:id/rows')
+  @Roles('admin')
+  async searchRows(
+    @Param('id', new ZodValidationPipe(IdSchema)) id: string,
+  ): Promise<SearchRowsResponse> {
+    const found = await this.panel.rows(id);
+    if (!found) throw notFound('Search not found', SearchErrorCode.searchNotFound);
+    return found;
+  }
+
+  /**
    * The required extras of offers of a search (stage 10, part 41), asked of their suppliers: the
    * page asks them of the variants it shows, 20 at a time at most.
    */
@@ -229,6 +246,7 @@ export class SearchController {
     try {
       found = await this.searches.search(hotel.search.query, {
         managerId: auth.manager.id,
+        ...(auth.manager.role === 'admin' ? { withRows: true } : {}),
         hotel: { key: body.hotelKey, at: hotel.at },
         panel: {
           ...(body.mealFrom === undefined ? {} : { mealFrom: body.mealFrom }),

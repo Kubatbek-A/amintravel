@@ -12,6 +12,7 @@ import {
   hotelAvailabilityOf,
   PricesAnswerSchema,
   PricesPageSchema,
+  rawText,
   recheckParams,
   SAMO_HOTEL_DATES_GROUPING,
   SAMO_DATES_GROUPING,
@@ -119,6 +120,23 @@ describe('a SAMO price as an offer', () => {
             // The check-in a day after the flight, and the id of the currency (stage 9, part 5).
             hotelCheckIn: '2014-02-16',
             currencyId: '2',
+            // The stop flags and the instant confirmation as they came (stage 10, part 83).
+            supplierFlags: 'stopSale="" stopSpog="" momentConfirm=""',
+          },
+          // What the price said of its sale, as it came (stage 10, part 83).
+          rowFacts: {
+            stopSale: '""',
+            stopSpog: '""',
+            hotelAvailability: '"YYFR"',
+            momentConfirm: '""',
+            bron: '"1"',
+            spo: '""',
+            packetType: '"0"',
+            external: '"0"',
+            color: '"white"',
+            best: '"0"',
+            'freights.econom.in': '"Y"',
+            'freights.econom.out': '"Y"',
           },
         },
       ],
@@ -198,7 +216,115 @@ describe('a SAMO price as an offer', () => {
         currencyId: '2',
         // The meal group of the price (stage 10, part 4).
         mealGroup: 'ROOM ONLY',
+        // The stop flags and the instant confirmation as they came (stage 10, part 83).
+        supplierFlags: 'stopSale="" stopSpog="" momentConfirm=""',
       },
+      rowFacts: {
+        stopSale: '""',
+        stopSpog: '""',
+        hotelAvailability: '"RRRR"',
+        momentConfirm: '""',
+        bron: 'true',
+        spo: '"DXB_BSZ_578-FZ-G+ GDS"',
+        packetType: '0',
+        external: '0',
+        color: '"white"',
+        best: '0',
+        'freights.econom.in': '"Y"',
+        'freights.econom.out': '"Y"',
+      },
+    });
+  });
+
+  // Stage 10, part 83 (the owner, 2026-12-10: the green rows of Kompas not in «Поиск туров»).
+  describe('what a row said, for the report of the rows of a search (stage 10, part 83)', () => {
+    it('keeps the values the sale is decided by as they came, and the flags in the details', () => {
+      const offer = one({ momentConfirm: '1', external: 0, externalInfo: { 7: { external: 1 } } });
+
+      expect(offer.rowFacts).toMatchObject({
+        stopSale: '""',
+        stopSpog: '""',
+        momentConfirm: '"1"',
+        external: '0',
+        externalInfo: '{"7":{"external":1}}',
+      });
+      expect(offer.details).toMatchObject({
+        supplierFlags: 'stopSale="" stopSpog="" momentConfirm="1"',
+      });
+      expect(offer).not.toHaveProperty('stopBy');
+      // A flag the price does not have is not said.
+      const without = offersOf([
+        Object.fromEntries(Object.entries(PRICE).filter(([name]) => name !== 'stopSpog')),
+      ])[0]!;
+      expect(without.rowFacts).not.toHaveProperty('stopSpog');
+      expect(without.details).toMatchObject({ supplierFlags: 'stopSale="" momentConfirm=""' });
+    });
+
+    it('cuts a long value', () => {
+      const facts = one({ externalInfo: 'x'.repeat(500) }).rowFacts!;
+      expect(facts['externalInfo']).toHaveLength(200);
+      expect(facts['externalInfo']!.endsWith('…')).toBe(true);
+    });
+
+    it('tells which flag stopped a price: stopSale, stopSpog, or one of an unexpected form', () => {
+      expect(one({ stopSale: '1' })).toMatchObject({ stopSale: true, stopBy: 'stop_sale' });
+      expect(one({ stopSpog: '1' })).toMatchObject({ stopSale: true, stopBy: 'stop_spog' });
+      expect(one({ stopSale: true, stopSpog: 1 })).toMatchObject({ stopBy: 'stop_sale' });
+      const odd = one({ stopSpog: 'Y' });
+      expect(odd).toMatchObject({ stopSale: true, stopBy: 'stop_flag' });
+      expect(odd.rowFacts).toMatchObject({ stopSale: '""', stopSpog: '"Y"' });
+      // A proper stopSpog with an odd stopSale: the special offer is stopped.
+      expect(one({ stopSale: 'Y', stopSpog: '1' })).toMatchObject({ stopBy: 'stop_spog' });
+      expect(one({ stopSale: '0', stopSpog: '' })).not.toHaveProperty('stopBy');
+    });
+
+    it('keeps a row left out: the first field it failed on, what of it could be read, its flags', () => {
+      const listing = readPrices(
+        [PRICE, { ...PRICE, hotel: '  ', hotelAvailability: 'NNNN' }],
+        CONTEXT,
+      );
+
+      expect(listing).toMatchObject({ skipped: 1, problems: ['[1].hotel'] });
+      expect(listing.items).toHaveLength(1);
+      expect(listing.unread).toEqual([
+        {
+          field: 'hotel',
+          text: {
+            category: '*****',
+            resort: 'Antalya',
+            room: 'STD ROOM',
+            meal: 'UAI',
+            checkIn: '20140215',
+            nights: '13',
+            price: '601',
+            currency: 'USD',
+            tour: 'Antalya for online',
+          },
+          facts: expect.objectContaining({ hotelAvailability: '"NNNN"', stopSpog: '""' }) as object,
+        },
+      ]);
+      // A row that is not an object: the row itself.
+      expect(readPrices([PRICE, 'row'], CONTEXT).unread).toEqual([
+        { field: '', text: {}, facts: {} },
+      ]);
+      // Nothing left out: no list of them.
+      expect(readPrices([PRICE], CONTEXT)).not.toHaveProperty('unread');
+    });
+
+    it('says an answer has dynamic tours when its searchKey is not empty', () => {
+      expect(PricesPageSchema.parse({ prices: [], searchKey: 'CAT_1$42#dynamic_7' })).toEqual({
+        prices: [],
+        dynamic: true,
+      });
+      expect(PricesPageSchema.parse({ prices: [], searchKey: 42 })).toMatchObject({
+        dynamic: true,
+      });
+      // Kompas: `""` always (reference, section 7, questions 7 and 16).
+      expect(PricesPageSchema.parse(live.SearchTour_PRICES)).not.toHaveProperty('dynamic');
+      expect(PricesPageSchema.parse({ prices: [], searchKey: '  ' })).toEqual({ prices: [] });
+      expect(PricesPageSchema.parse({ prices: [], searchKey: { key: 1 } })).toEqual({
+        prices: [],
+      });
     });
   });
 
@@ -742,5 +868,13 @@ describe('a large answer', () => {
     console.info(
       `SearchTour_PRICES, ${PRICES} prices, ${Math.round(text.length / 1024)} KiB: JSON.parse ${best.parseMs.toFixed(1)} ms, schema and offers ${best.readMs.toFixed(1)} ms`,
     );
+  });
+});
+
+describe('the text of a value kept for the report of the rows', () => {
+  it('has no half an emoji after the cut', () => {
+    const text = rawText(`x${'😀'.repeat(150)}`);
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(text)).toBe(false);
+    expect(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text)).toBe(false);
   });
 });

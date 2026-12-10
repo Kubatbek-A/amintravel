@@ -67,8 +67,9 @@ import {
 } from './panel-model.js';
 import { PickedContext } from './picked.js';
 import { daysText, partyLine } from './search-words.js';
+import { SupplierRows } from './supplier-rows.js';
 import { SupplierSummaryBlock } from './supplier-summary.js';
-import { useHotelMore, usePanelCharges, useSearchPanel } from './use-search.js';
+import { useHotelMore, usePanelCharges, useSearchPanel, useSearchRows } from './use-search.js';
 
 /** The cards shown at first, and how many more «Показать ещё отели» adds. */
 export const CARDS_STEP = 20;
@@ -359,6 +360,10 @@ export function SearchResultsView({
   const { t } = useTranslation();
   const phone = useMediaQuery(SEARCH_LOOK.phone) ?? false;
   const loaded = useSearchPanel(results.searchId);
+  // What each supplier's answers held (stage 10, part 83): asked and shown for an administrator.
+  const me = useCurrentManager();
+  const admin = me.data?.role === 'admin';
+  const rows = useSearchRows(results.searchId, admin);
   const [more, setMore] = useState<ReadonlyMap<string, SearchPanelResponse>>(new Map());
   const [charges, setCharges] = useState<ReadonlyMap<string, PanelCharges>>(new Map());
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
@@ -870,7 +875,14 @@ export function SearchResultsView({
             }
             onOpenOffer={(offerId) => openOffer(offerId, allVariants)}
             onClose={() => setSummaryShown(false)}
+            rows={admin ? rows.data : undefined}
           />
+        )}
+        {/* Nothing found: the rows of the answers are what tells why (an administrator's). */}
+        {nothing && admin && !summaryShown && rows.data !== undefined && (
+          <Paper withBorder p="sm" component="section">
+            <SupplierRows rows={rows.data} order={order} />
+          </Paper>
         )}
         {!nothing && !phone && (
           <ListFilters panel={panel} filters={filters} onFilters={onFilters} />

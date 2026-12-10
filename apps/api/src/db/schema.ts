@@ -2,7 +2,7 @@ import type {
   EvalRunPrompt,
   EvalRunScenario,
   SearchQuery,
-  SearchSupplierStatus,
+  StoredSupplierStatus,
   TestChatReport,
   TestChatRequest,
   TestChatShown,
@@ -658,8 +658,11 @@ export const searches = pgTable(
     partial: boolean('partial').notNull(),
     /** Offers stored with the search. */
     resultCount: integer('result_count').notNull(),
-    /** What each supplier did: the `suppliers` of the API's answer. */
-    supplierResults: jsonb('supplier_results').$type<SearchSupplierStatus[]>().notNull(),
+    /**
+     * What each supplier did: the `suppliers` of the API's answer; of the page's search, with what
+     * its answers held (`rows`, stage 10, part 83), which the answers leave out.
+     */
+    supplierResults: jsonb('supplier_results').$type<StoredSupplierStatus[]>().notNull(),
     /** From the request to the stored results. */
     durationMs: integer('duration_ms').notNull(),
     createdAt: createdAt(),

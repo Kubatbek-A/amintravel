@@ -8,6 +8,7 @@ import {
   SEARCH_PANEL_MAX_OFFERS,
   SEARCH_PANEL_PHOTOS_MAX,
   type SearchPanelResponse,
+  type SearchRowsResponse,
   type SupplierHotelRef,
 } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
@@ -25,6 +26,7 @@ import { flightKindOf } from './flight-kind.js';
 import { type OfferCharges, storedCharges } from './offer-charges.js';
 import { LIST_EXTRAS_WAIT_MS, OfferContents } from './offer-contents.js';
 import { readOfferRaw } from './offer-details.js';
+import { answerStatus, rowsResponseOf } from './row-report.js';
 import { hotelKeyOf } from './search-results.js';
 import { type StoredOffer, SearchStore, toOfferSummary } from './search-store.js';
 import { childrenWithoutBed, OWN_BED_FROM_AGE } from './suitable-variant.js';
@@ -215,11 +217,21 @@ export class SearchPanel {
       query: search.query,
       partial: search.partial,
       searchedAt: search.createdAt.toISOString(),
-      suppliers: search.supplierResults,
+      // Without the rows of the answers (stage 10, part 83): the administrator's alone (`rows`).
+      suppliers: search.supplierResults.map(answerStatus),
       hotels: panelHotelsOf(offers, { ratings: byKey, info, agency }),
       offers: offers.map((offer) => panelOfferOf(offer, links.get(offer.id), ownBedFrom)),
       truncated: search.resultCount > offers.length,
     };
+  }
+
+  /**
+   * What each supplier's answers to the search `searchId` held (stage 10, part 83): the rows, those
+   * shown, those dropped and why, a sample of the dropped; undefined — no such search.
+   */
+  async rows(searchId: string): Promise<SearchRowsResponse | undefined> {
+    const search = await this.store.findSearch(searchId);
+    return search === undefined ? undefined : rowsResponseOf(search.id, search.supplierResults);
   }
 
   /**

@@ -21,6 +21,7 @@ import {
   getSearchOptions,
   getSearchPanel,
   getSearchProgress,
+  getSearchRows,
   getSupplierLink,
   recheckOffer,
   searchHotelMore,
@@ -93,6 +94,20 @@ export function useSearchPanel(searchId: string, enabled = true) {
     queryKey: ['search', 'panel', searchId],
     queryFn: ({ signal }) => getSearchPanel(searchId, signal),
     staleTime: Infinity,
+    enabled,
+  });
+}
+
+/**
+ * What each supplier's answers to the search held (stage 10, part 83): asked only for an
+ * administrator (`enabled`), once; a failure shows nothing.
+ */
+export function useSearchRows(searchId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['search', 'rows', searchId],
+    queryFn: ({ signal }) => getSearchRows(searchId, signal),
+    staleTime: Infinity,
+    retry: false,
     enabled,
   });
 }
