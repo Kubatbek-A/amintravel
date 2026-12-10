@@ -3,8 +3,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { holdOf } from '../channels/channel-watch.js';
-import { numberAiOff } from '../channels/whatsapp/whatsapp-accounts.js';
 import { MARKS_THE_CUSTOMER_LIFTS } from '../conversations/ai-turn-schedule.js';
+import { channelAiOff } from '../conversations/channel-ai.js';
 import { ContactPolicy, ruleAddresses } from '../conversations/contact-policy.js';
 import { handToManagers } from '../conversations/conversation-modes.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
@@ -307,8 +307,9 @@ export class AiTurns {
       .from(customers)
       .where(eq(customers.id, conversation.customerId));
     if (customer?.aiOff === true) return { kind: 'skip', reason: 'regular' };
-    // «AI отвечает на этом номере» off in «Каналы» (stage 10, part 54): switched off meanwhile.
-    if (conversation.channel === 'whatsapp' && (await numberAiOff(tx, conversationId))) {
+    // «AI отвечает на этом номере» (stage 10, part 54) or «AI отвечает в Instagram» (part 85) off
+    // in «Каналы»: switched off meanwhile.
+    if ((await channelAiOff(tx, conversationId)) !== null) {
       return { kind: 'skip', reason: 'disabled' };
     }
     // A mark the customer's next message lifts (MARKS_THE_CUSTOMER_LIFTS: stage 9, part 3 — a

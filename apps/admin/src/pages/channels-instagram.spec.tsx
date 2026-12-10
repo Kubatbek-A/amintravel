@@ -21,6 +21,7 @@ const state = (overrides: Partial<InstagramChannel> = {}): InstagramChannel => (
   connectedAt: null,
   connectedBy: null,
   reason: null,
+  aiEnabled: true,
   ...overrides,
 });
 

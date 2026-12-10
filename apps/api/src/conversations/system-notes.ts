@@ -65,8 +65,11 @@ export type ModeChange =
       managerId: string | null;
     }
   | { reason: 'phone' }
-  /** «AI отвечает на этом номере» is off for the number of the conversation (stage 10, part 54). */
-  | { reason: 'number_ai_off' };
+  /**
+   * «AI отвечает на этом номере» is off for the number of the conversation (stage 10, part 54);
+   * «AI отвечает в Instagram» is off (part 85).
+   */
+  | { reason: 'number_ai_off' | 'instagram_ai_off' };
 
 const TOPICS: Record<HandoffTopic, string> = {
   customer_asked: 'клиент просит менеджера',
@@ -115,6 +118,8 @@ export function noteText(change: ModeChange, managerName: string | null): string
         : `${manager} отметил: AI не отвечает этому клиенту — диалог ведут менеджеры.`;
     case 'number_ai_off':
       return 'AI не отвечает на этом номере WhatsApp — диалог передан менеджерам.';
+    case 'instagram_ai_off':
+      return 'AI не отвечает в Instagram — диалог передан менеджерам.';
     case 'ai_on':
       return `${manager} снял отметку «AI не отвечает этому клиенту»: диалог остаётся у менеджеров, «Вернуть AI» снова доступна.`;
   }

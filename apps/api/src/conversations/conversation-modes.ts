@@ -1,12 +1,12 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, eq, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
 import type pg from 'pg';
-import { numberAiOff } from '../channels/whatsapp/whatsapp-accounts.js';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
 import { claimCustomerOfConversation } from '../customers/customer-holder.js';
 import { type ConversationMode, conversations, customers, messages } from '../db/schema.js';
 import { AiTurnSchedule } from './ai-turn-schedule.js';
+import { channelAiOff } from './channel-ai.js';
 import { withoutCustomerData } from './data-error.js';
 import { addModeNote } from './system-notes.js';
 
@@ -167,8 +167,9 @@ async function aiOffOf(tx: Tx, conversationId: string): Promise<boolean> {
     .from(conversations)
     .innerJoin(customers, eq(customers.id, conversations.customerId))
     .where(eq(conversations.id, conversationId));
-  // Or the AI does not answer on the number of the conversation (stage 10, part 54).
-  return row?.aiOff === true || (await numberAiOff(tx, conversationId));
+  // Or the AI does not answer on the number of the conversation (stage 10, part 54), or in
+  // Instagram (part 85).
+  return row?.aiOff === true || (await channelAiOff(tx, conversationId)) !== null;
 }
 
 /**
