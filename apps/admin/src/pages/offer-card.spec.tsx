@@ -827,6 +827,41 @@ describe('«Подробнее о туре» (stage 4, part 7)', () => {
     expect(table.getByText('check in: 15:00 | check out: 12:00')).toBeInTheDocument();
   });
 
+  // Stage 10, part 91 — the owner, 2026-12-10: «ссылка кнопка на букинг должна стоять выше (под
+  // ссылкой) Под Перейти к поставщику».
+  it('puts «Открыть на Booking» right under «Перейти к поставщику» when the hotel has a page at Booking.com, in a new tab', async () => {
+    const BOOKING = 'https://www.booking.com/hotel/ae/red-castle.html';
+    const { dialog } = await openFromConversation((api) => {
+      api.on('GET', `/offers/${OFFER_ID}/hotel`, {
+        status: 200,
+        body: { ...HOTEL, links: { ...HOTEL.links, booking: BOOKING, bookingStatus: 'found' } },
+      });
+    });
+
+    const price = within(dialog.getByRole('region', { name: 'Цена за всех' }));
+    const booking = await price.findByRole('link', { name: 'Открыть на Booking' });
+    expect(booking).toHaveAttribute('href', BOOKING);
+    expect(booking).toHaveAttribute('target', '_blank');
+    expect(booking).toHaveAttribute('rel', 'noopener noreferrer');
+    // Under the button of the supplier and its hint, before anything else of the column.
+    const supplier = price.getByRole('button', { name: 'Перейти к поставщику' });
+    const actions = Array.from(
+      dialog.getByRole('region', { name: 'Цена за всех' }).querySelectorAll('a, button'),
+    );
+    expect(actions.indexOf(booking)).toBe(actions.indexOf(supplier) + 1);
+  });
+
+  it('shows no «Открыть на Booking» while the hotel has no page at Booking.com', async () => {
+    const { dialog, user } = await openFromConversation((api) => {
+      api.on('GET', `/offers/${OFFER_ID}/hotel`, { status: 200, body: HOTEL });
+    });
+
+    // The description is in: the links of the hotel are known.
+    await openTab(user, dialog, /^Отель/);
+    expect(await dialog.findByText(/^Отель на первой линии\./)).toBeInTheDocument();
+    expect(dialog.queryByRole('link', { name: 'Открыть на Booking' })).toBeNull();
+  });
+
   it('says in one line that nothing is known of the hotel yet, with «Запросить» and «Найти на Booking»', async () => {
     const { dialog, user } = await openFromConversation((api) => {
       api.on('GET', `/offers/${OFFER_ID}/hotel`, { status: 200, body: NO_HOTEL });

@@ -1311,6 +1311,8 @@ export const ru = {
       hotelNone: 'Сведений об отеле пока нет.',
       hotelAsk: 'Запросить',
       findBooking: 'Найти на Booking',
+      // The page of the hotel at Booking.com under «Перейти к поставщику» (stage 10, part 91).
+      openBooking: 'Открыть на Booking',
       hotelTable: 'Об отеле по разделам',
       section: {
         general: 'Общее и расположение',
