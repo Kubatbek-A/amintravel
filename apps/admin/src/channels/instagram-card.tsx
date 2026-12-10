@@ -13,6 +13,7 @@ import {
   Loader,
   Modal,
   Stack,
+  Switch,
   Text,
   ThemeIcon,
   Title,
@@ -27,6 +28,7 @@ import { errorMessage } from '../api/error-message.js';
 import { formatDateTime } from '../format.js';
 import {
   useInstagram,
+  useInstagramChange,
   useInstagramConnect,
   useInstagramDisconnect,
   useInstagramReturn,
@@ -111,6 +113,31 @@ function DisconnectDialog({ onClose }: { onClose: () => void }) {
         </Group>
       </Stack>
     </Modal>
+  );
+}
+
+/**
+ * «AI отвечает в Instagram» (stage 10, part 85), as «AI отвечает на этом номере» of WhatsApp: off —
+ * the bot does not answer Instagram. Shown with or without an account: the switch is a setting.
+ */
+function AiSwitch({ channel }: { channel: InstagramChannel }) {
+  const { t } = useTranslation();
+  const change = useInstagramChange();
+  return (
+    <Stack gap="xs">
+      <Switch
+        label={t('channels.instagram.aiEnabled')}
+        description={t('channels.instagram.aiEnabledHint')}
+        checked={channel.aiEnabled}
+        disabled={change.isPending}
+        onChange={(event) => change.mutate({ aiEnabled: event.currentTarget.checked })}
+      />
+      {change.error && (
+        <Alert color="red" role="alert">
+          {instagramErrorMessage(change.error, t)}
+        </Alert>
+      )}
+    </Stack>
   );
 }
 
@@ -203,6 +230,7 @@ export function InstagramCard() {
                 )}
               </>
             )}
+            <AiSwitch channel={channel} />
             {connect.error && (
               <Alert color="red" role="alert">
                 {instagramErrorMessage(connect.error, t)}

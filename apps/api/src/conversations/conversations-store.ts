@@ -25,7 +25,7 @@ import {
   modeBefore,
 } from './conversation-modes.js';
 import { withoutCustomerData } from './data-error.js';
-import { accountAiEnabled } from '../channels/whatsapp/whatsapp-accounts.js';
+import { inboundAiOff } from './channel-ai.js';
 import { lockIdentities } from './identity-locks.js';
 import { addModeNote } from './system-notes.js';
 
@@ -73,7 +73,9 @@ export interface InboundMessage {
   /**
    * The message came too late for the AI to answer it (older than `whatsapp.maxReplyAgeMinutes`
    * when it is stored: the reconcile found it after an outage). A conversation the AI answers is
-   * marked for a manager (`attention`); the AI answers none of its messages until a manager acts.
+   * marked for a manager (`attention`) and no turn is set; the customer's next message in time
+   * sets one, which answers both (stage 10, part 85: MARKS_THE_CUSTOMER_LIFTS), unless a manager
+   * answered or took the conversation meanwhile.
    */
   late?: boolean;
 }
@@ -185,25 +187,31 @@ export class ConversationsStore {
           customerId,
           regular || (await this.#knownRegular(tx, message.channel, customerId)),
         );
-        // «AI отвечает на этом номере» off in «Каналы» (stage 10, part 54): the same as for the
-        // customer, for the conversations of that number alone.
-        const numberOff =
-          message.channel === 'whatsapp' && !(await accountAiEnabled(tx, message.account ?? 1));
-        const conversation = await this.#conversationOf(
+        // «AI отвечает на этом номере» (stage 10, part 54) or «AI отвечает в Instagram» (part 85)
+        // off in «Каналы»: the same as for the customer, for the conversations of that number, or
+        // of Instagram, alone.
+        const channelOff = await inboundAiOff(tx, message.channel, message.account ?? 1);
+        const { id: conversation, created } = await this.#conversationOf(
           tx,
           message,
           customerId,
           from,
-          aiOff || numberOff,
+          aiOff || channelOff !== null,
         );
         // The AI does not answer the customer (stage 10, part 20): a conversation of the AI goes to
         // the managers — marked by the list now, or meanwhile; no turn is set below.
-        if ((aiOff || numberOff) && (await handToManagers(tx, conversation, null))) {
-          await addModeNote(
-            tx,
-            conversation,
-            aiOff ? { reason: 'ai_off', managerId: null } : { reason: 'number_ai_off' },
-          );
+        if (aiOff || channelOff !== null) {
+          if (await handToManagers(tx, conversation, null)) {
+            await addModeNote(
+              tx,
+              conversation,
+              aiOff ? { reason: 'ai_off', managerId: null } : { reason: channelOff! },
+            );
+          } else if (!aiOff && created && from === 'customer') {
+            // A conversation the customer begins while the AI is off in the channel is the
+            // managers' from the outset: the note says why the AI is silent (part 85).
+            await addModeNote(tx, conversation, { reason: channelOff! });
+          }
         }
         const replyToId =
           message.replyTo === undefined
@@ -511,8 +519,9 @@ export class ConversationsStore {
 
   /**
    * The conversation with the customer in the channel, or a new one — the AI's, unless the contact
-   * is preexisting, the AI does not answer the customer (`aiOff`, stage 10, part 20) or a manager
-   * starts it from the phone; locked until the commit.
+   * is preexisting, the AI does not answer the customer (`aiOff`, stage 10, part 20; or in the
+   * channel, part 54 and part 85) or a manager starts it from the phone; locked until the commit.
+   * `created` — made now.
    */
   async #conversationOf(
     tx: Tx,
@@ -520,9 +529,9 @@ export class ConversationsStore {
     customerId: string,
     from: 'customer' | 'phone',
     aiOff: boolean,
-  ): Promise<string> {
+  ): Promise<{ id: string; created: boolean }> {
     const preexisting = 'preexisting' in message && message.preexisting === true;
-    await tx
+    const made = await tx
       .insert(conversations)
       .values({
         customerId,
@@ -533,7 +542,8 @@ export class ConversationsStore {
       })
       .onConflictDoNothing({
         target: [conversations.customerId, conversations.channel, conversations.account],
-      });
+      })
+      .returning({ id: conversations.id });
     const [row] = await tx
       .select({ id: conversations.id })
       .from(conversations)
@@ -545,7 +555,7 @@ export class ConversationsStore {
         ),
       )
       .for('update');
-    return row!.id;
+    return { id: row!.id, created: made.length > 0 };
   }
 
   /** Our id of the message of the conversation the channel names so; null when none is stored. */

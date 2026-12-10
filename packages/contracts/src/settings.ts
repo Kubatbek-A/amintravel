@@ -960,6 +960,15 @@ export const SETTINGS = {
   /** The longest; a longer reply types this long. 0 — replies go at once, without typing. */
   'whatsapp.typingMaxSeconds': integerSetting('whatsapp', { min: 0, max: 60, unit: 'seconds' }, 8),
   /**
+   * «AI отвечает в Instagram» (stage 10, part 85 — the owner, 2026-12-10): off — the AI does not
+   * answer Instagram, as «AI отвечает на этом номере» of WhatsApp (stage 10, part 54): a new
+   * conversation of Instagram is the managers', one of the AI goes to them at the customer's next
+   * message, «Вернуть AI» is refused, the AI's replies not sent yet do not go. Switched in «Каналы»
+   * → Instagram, or here; read as stored (never the cache). On by default: the release changes
+   * nothing.
+   */
+  'instagram.aiEnabled': switchSetting('instagram', true),
+  /**
    * The same as `whatsapp.maxReplyAgeMinutes`, of Instagram (stage 9, part 3; the audit of
    * 2026-11-13: its webhook brought messages up to 52 minutes late, and the AI's 30 minutes left
    * three questions unanswered). Older — the conversation is marked for a manager.

@@ -21,6 +21,7 @@ const state = (overrides: Partial<InstagramChannel> = {}): InstagramChannel => (
   connectedAt: null,
   connectedBy: null,
   reason: null,
+  aiEnabled: true,
   ...overrides,
 });
 
@@ -93,6 +94,34 @@ describe('Instagram in the «Каналы» section (stage 10, part 29)', () => 
         .filter((call) => call.route.startsWith('POST'))
         .map((call) => call.route),
     ).toEqual(['POST /api/channels/instagram/disconnect']);
+  });
+
+  it('switches «AI отвечает в Instagram» off and on (stage 10, part 85)', async () => {
+    const api = signedInAdmin(state({ state: 'working', username: 'agency.kg' }));
+    api.on('PATCH', '/channels/instagram', {
+      status: 200,
+      body: state({ state: 'working', username: 'agency.kg', aiEnabled: false }),
+    });
+    const { user } = renderApp('/channels');
+    const instagram = await card();
+
+    // The label wraps the hint too: the name begins with the label.
+    const toggle = await within(instagram).findByRole('switch', {
+      name: /^AI отвечает в Instagram/,
+    });
+    expect(toggle).toBeChecked();
+    expect(
+      within(instagram).getByText(/Выключено — бот не отвечает в Instagram/),
+    ).toBeInTheDocument();
+    await user.click(toggle);
+
+    await vi.waitFor(() => expect(toggle).not.toBeChecked());
+    expect(
+      api
+        .calls()
+        .filter((call) => call.route === 'PATCH /api/channels/instagram')
+        .map((call) => call.body),
+    ).toEqual([{ aiEnabled: false }]);
   });
 
   it('offers to connect again an account Instagram cut off', async () => {

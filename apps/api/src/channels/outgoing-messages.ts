@@ -2,6 +2,7 @@ import { HOTEL_PHOTOS_TO_SEND } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type pg from 'pg';
+import { channelAiOff } from '../conversations/channel-ai.js';
 import { ContactPolicy } from '../conversations/contact-policy.js';
 import { claimCustomerOfConversation } from '../customers/customer-holder.js';
 import {
@@ -58,7 +59,9 @@ export type OutgoingReply =
  * AI reply to a conversation a manager answers; `late` — an AI reply to a conversation marked for a
  * manager (a message of the customer came too late for the AI: spec, section 8 «Сверка»);
  * `disabled` — an AI reply (not its handoff) while the AI is switched off (`ai.enabled`, read from
- * the database, not the cache: the switch is an emergency stop); `closed` — an AI reply to a closed conversation (stage 4, part 4); `superseded` — an AI reply to
+ * the database, not the cache: the switch is an emergency stop), or switched off in the channel of
+ * the conversation (stage 10, part 85: «AI отвечает на этом номере», «AI отвечает в Instagram»);
+ * `closed` — an AI reply to a closed conversation (stage 4, part 4); `superseded` — an AI reply to
  * a message that is no longer the customer's latest (the customer wrote while the turn ran: spec,
  * section 7); `no-target` — the message it quotes is not of the conversation, or WhatsApp does not
  * have it (not gone out: no id to quote it by). Nothing is written but for `queued`.
@@ -178,6 +181,15 @@ export class OutgoingMessages {
           reply.author === 'ai' &&
           reply.handoff === undefined &&
           !(await this.settings.current('ai.enabled', tx))
+        ) {
+          return { outcome: 'disabled' };
+        }
+        // Switched off in the channel of the conversation while the turn ran (stage 10, part 85):
+        // as the AI switched off — its handoff goes.
+        if (
+          reply.author === 'ai' &&
+          reply.handoff === undefined &&
+          (await channelAiOff(tx, reply.conversationId)) !== null
         ) {
           return { outcome: 'disabled' };
         }

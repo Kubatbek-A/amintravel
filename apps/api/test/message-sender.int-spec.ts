@@ -21,6 +21,7 @@ import {
   customers,
   managers,
   messages,
+  whatsappAccounts,
 } from '../src/db/schema.js';
 import { createBoss } from '../src/queue/pg-boss.js';
 import { QueueService } from '../src/queue/queue.module.js';
@@ -66,8 +67,11 @@ describe('sending messages (message.send)', () => {
     );
   const outgoing = (numbers: string[]) =>
     new OutgoingMessages(pool, allowListOf(numbers), queue, settingsStub({ 'ai.enabled': true }));
-  const sender = (numbers: string[], pace = UNLIMITED) =>
-    new MessageSender(db, pool, [channel], allowListOf(numbers), queue, pace, logger);
+  const sender = (
+    numbers: string[],
+    pace = UNLIMITED,
+    settings?: Pick<SettingsService, 'current'>,
+  ) => new MessageSender(db, pool, [channel], allowListOf(numbers), queue, pace, logger, settings);
   const modes = () => new ConversationModes(pool);
 
   /** A conversation the customer started, in `ai` mode. */
@@ -259,6 +263,93 @@ describe('sending messages (message.send)', () => {
     expect(channel.attempts).toEqual([]);
     expect((await messageOf(cancelled)).status).toBe('cancelled');
     expect((await messageOf(stillQueued)).status).toBe('cancelled');
+  });
+
+  /**
+   * The AI switched off after it queued its replies (stage 10, part 85 — the owner, 2026-12-10:
+   * the emergency stop must stop what is queued too).
+   */
+  describe('the AI switched off after its reply was queued (stage 10, part 85)', () => {
+    const off = settingsStub({ 'ai.enabled': false });
+    const notesOf = async (conversationId: string) =>
+      (
+        await db
+          .select({ text: messages.text })
+          .from(messages)
+          .where(
+            sql`${messages.conversationId} = ${conversationId} and ${messages.author} = 'system'`,
+          )
+      ).map((row) => row.text);
+
+    it('cancels the AI’s replies not sent yet, types and sends nothing, and leaves a note; the conversation stays the AI’s', async () => {
+      const phone = numberOf();
+      const conversationId = await conversationWith(phone);
+      const first = await aiReply(phone, conversationId);
+      const second = await aiReply(phone, conversationId);
+
+      await sender([phone], UNLIMITED, off).send(first, false);
+      await sender([phone], UNLIMITED, off).send(second, false);
+
+      expect((await messageOf(first)).status).toBe('cancelled');
+      expect((await messageOf(second)).status).toBe('cancelled');
+      expect(channel.attempts).toEqual([]);
+      expect(channel.prepared).toEqual([]);
+      expect(await modeOf(conversationId)).toBe('ai');
+      expect(await notesOf(conversationId)).toEqual([
+        'AI выключен («AI отвечает клиентам») — его ответ клиенту не отправлен. Ответьте клиенту сами.',
+      ]);
+    });
+
+    it('sends the AI’s last reply before a manager and a manager’s reply while the AI is off', async () => {
+      const phone = numberOf();
+      const conversationId = await conversationWith(phone);
+      const handoff = await outgoing([phone]).queueReply({
+        conversationId,
+        author: 'ai',
+        text: 'Передаю ваш вопрос менеджеру',
+        handoff: { reason: 'ai_failed' },
+      });
+      if (handoff.outcome !== 'queued') throw new Error(handoff.outcome);
+
+      await sender([phone], UNLIMITED, off).send(handoff.messageId, false);
+      const manager = await outgoing([phone]).queueReply({
+        conversationId,
+        author: 'manager',
+        managerId,
+        text: 'Здравствуйте! Я менеджер, помогу.',
+      });
+      if (manager.outcome !== 'queued') throw new Error(manager.outcome);
+      await sender([phone], UNLIMITED, off).send(manager.messageId, false);
+
+      expect((await messageOf(handoff.messageId)).status).toBe('sent');
+      expect((await messageOf(manager.messageId)).status).toBe('sent');
+      expect(channel.sent.map((message) => message.text)).toEqual([
+        'Передаю ваш вопрос менеджеру',
+        'Здравствуйте! Я менеджер, помогу.',
+      ]);
+    });
+
+    it('cancels the AI’s reply of a number switched off and hands its conversation to the managers', async () => {
+      const phone = numberOf();
+      const conversationId = await conversationWith(phone);
+      const messageId = await aiReply(phone, conversationId);
+      await db.update(whatsappAccounts).set({ aiEnabled: false }).where(eq(whatsappAccounts.id, 1));
+      try {
+        await sender([phone]).send(messageId, false);
+      } finally {
+        await db
+          .update(whatsappAccounts)
+          .set({ aiEnabled: true })
+          .where(eq(whatsappAccounts.id, 1));
+      }
+
+      expect((await messageOf(messageId)).status).toBe('cancelled');
+      expect(channel.attempts).toEqual([]);
+      expect(await modeOf(conversationId)).toBe('human');
+      expect(await notesOf(conversationId)).toEqual([
+        'AI не отвечает на этом номере WhatsApp — диалог передан менеджерам.',
+      ]);
+    });
   });
 
   it('sends nothing to a contact the allow-list no longer has', async () => {

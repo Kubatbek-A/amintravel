@@ -1,12 +1,12 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, eq, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
 import type pg from 'pg';
-import { numberAiOff } from '../channels/whatsapp/whatsapp-accounts.js';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
 import { claimCustomerOfConversation } from '../customers/customer-holder.js';
 import { type ConversationMode, conversations, customers, messages } from '../db/schema.js';
 import { AiTurnSchedule } from './ai-turn-schedule.js';
+import { type ChannelAiOff, channelAiOff } from './channel-ai.js';
 import { withoutCustomerData } from './data-error.js';
 import { addModeNote } from './system-notes.js';
 
@@ -119,6 +119,48 @@ export async function cancelHandoffReplies(tx: Tx, conversationId: string): Prom
     );
 }
 
+/**
+ * Why the AI's replies not sent yet stop (stage 10, part 85): `ai_disabled` — «AI отвечает
+ * клиентам» off; the channel of the conversation switched off (ChannelAiOff).
+ */
+export type AiStop = 'ai_disabled' | ChannelAiOff;
+
+/**
+ * The AI was switched off after it queued its replies (stage 10, part 85 — the owner, 2026-12-10:
+ * the emergency stop must stop what waits in the queue too): message.send, claiming one of them,
+ * stops them all, in its transaction, after the conversation's row is locked. The channel
+ * switched off («AI отвечает на этом номере», «AI отвечает в Instagram») — the conversation goes
+ * to the managers with its note, as at the customer's next message (ConversationsStore), and its
+ * replies are cancelled with it. «AI отвечает клиентам» off — the conversation stays the AI's (one
+ * switch for all: on again, the AI answers the next message), its replies not sent yet are
+ * cancelled — never the AI's last reply before a manager (`handoff_final`), which goes as
+ * queueReply lets it — and a note tells the managers; «Сегодня» shows the customer waiting («Ждёт
+ * менеджера: AI выключен», AiIdleSource: the cancelled reply never moved `last_message_at`).
+ */
+export async function stopAiReplies(tx: Tx, conversationId: string, stop: AiStop): Promise<void> {
+  if (stop !== 'ai_disabled') {
+    if (await handToManagers(tx, conversationId, null)) {
+      await addModeNote(tx, conversationId, { reason: stop });
+    }
+    return;
+  }
+  const cancelled = await tx
+    .update(messages)
+    .set({ status: 'cancelled', heldAt: null, deferredUntil: null })
+    .where(
+      and(
+        eq(messages.conversationId, conversationId),
+        eq(messages.author, 'ai'),
+        eq(messages.status, 'queued'),
+        eq(messages.handoffFinal, false),
+      ),
+    )
+    .returning({ id: messages.id });
+  if (cancelled.length > 0) {
+    await addModeNote(tx, conversationId, { reason: 'ai_disabled_reply' });
+  }
+}
+
 /** The values of a conversation a manager's action sets. */
 type ModeValues = Partial<
   Pick<
@@ -167,8 +209,9 @@ async function aiOffOf(tx: Tx, conversationId: string): Promise<boolean> {
     .from(conversations)
     .innerJoin(customers, eq(customers.id, conversations.customerId))
     .where(eq(conversations.id, conversationId));
-  // Or the AI does not answer on the number of the conversation (stage 10, part 54).
-  return row?.aiOff === true || (await numberAiOff(tx, conversationId));
+  // Or the AI does not answer on the number of the conversation (stage 10, part 54), or in
+  // Instagram (part 85).
+  return row?.aiOff === true || (await channelAiOff(tx, conversationId)) !== null;
 }
 
 /**

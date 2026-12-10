@@ -2,8 +2,10 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   INSTAGRAM_RETURN_PARAM,
   type InstagramChannel,
+  type InstagramChannelChange,
   type InstagramConnect,
   type InstagramReturnRequest,
+  settingDefinition,
 } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, gt, isNull, lt, sql } from 'drizzle-orm';
@@ -19,6 +21,8 @@ import {
   ActorNotAdminError,
   underAdminAccessLock,
 } from '../../managers/manager-accounts.service.js';
+import { SettingsStore } from '../../settings/settings-store.js';
+import { SettingsService } from '../../settings/settings.service.js';
 import { InstagramAccountStore } from './instagram-account.js';
 import { ZERNIO_CLIENT } from './instagram.providers.js';
 import { ZernioCallError, type ZernioClient, type ZernioHealth } from './zernio-client.js';
@@ -124,9 +128,15 @@ export class InstagramChannelAdmin {
     @InjectDb() private readonly db: Db,
     @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
     @InjectPinoLogger(InstagramChannelAdmin.name) private readonly logger: PinoLogger,
+    /** «AI отвечает в Instagram» (stage 10, part 85): the setting, written with its history. */
+    private readonly settingsStore: SettingsStore,
+    private readonly settings: SettingsService,
   ) {}
 
-  /** What the section shows: the account and its health as Zernio tells it now. */
+  /**
+   * What the section shows: the account and its health as Zernio tells it now, and «AI отвечает в
+   * Instagram» as stored now (stage 10, part 85).
+   */
   async state(): Promise<InstagramChannel> {
     const none: InstagramChannel = {
       configured: this.client !== null,
@@ -135,6 +145,7 @@ export class InstagramChannelAdmin {
       connectedAt: null,
       connectedBy: null,
       reason: null,
+      aiEnabled: await this.settings.current('instagram.aiEnabled'),
     };
     if (this.client === null) return none;
     const account = await this.accounts.current();
@@ -224,6 +235,37 @@ export class InstagramChannelAdmin {
     }
     const accountId = request.accountId;
     await this.#call(() => this.#save(client, accountId, mark.profileId, actor));
+    return this.state();
+  }
+
+  /**
+   * «AI отвечает в Instagram» (stage 10, part 85): the setting `instagram.aiEnabled`, written as
+   * «Настройки» writes it — under the access lock (an administrator only), with its history — and
+   * read as stored by the store of messages, the turn, the modes and message.send, so every process
+   * follows it at once. The state after it.
+   */
+  async change(actor: Manager, change: InstagramChannelChange): Promise<InstagramChannel> {
+    let changed: boolean;
+    try {
+      changed = await this.settingsStore.write(actor.id, {
+        key: 'instagram.aiEnabled',
+        value: change.aiEnabled,
+        defaultValue: settingDefinition('instagram.aiEnabled').default,
+      });
+    } catch (error) {
+      if (error instanceof ActorNotAdminError) {
+        this.logger.warn(
+          { actorId: actor.id, action: 'ai', reason: error.name },
+          'instagram change refused',
+        );
+      }
+      throw error;
+    }
+    if (changed) this.settings.invalidate();
+    this.logger.info(
+      { actorId: actor.id, aiEnabled: change.aiEnabled, changed },
+      'instagram ai switched',
+    );
     return this.state();
   }
 

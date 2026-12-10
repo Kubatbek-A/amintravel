@@ -27,6 +27,8 @@ import {
   customers,
   instagramAccount,
   instagramConnectMarks,
+  settings,
+  settingsHistory,
 } from '../src/db/schema.js';
 import { signIn, type SignedInManager } from './support/auth.js';
 import { createTestApp } from './support/create-test-app.js';
@@ -125,7 +127,12 @@ describe('the Instagram routes of «Каналы» (stage 10, part 29)', () => {
   let db: Db;
   let admin: SignedInManager;
 
-  const call = (method: 'GET' | 'POST', url: string, cookie?: string, payload?: unknown) =>
+  const call = (
+    method: 'GET' | 'POST' | 'PATCH',
+    url: string,
+    cookie?: string,
+    payload?: unknown,
+  ) =>
     app.inject({
       method,
       url: `/api/channels/instagram${url}`,
@@ -202,6 +209,7 @@ describe('the Instagram routes of «Каналы» (stage 10, part 29)', () => {
       ['POST', '/connect'],
       ['POST', '/reconnect'],
       ['POST', '/disconnect'],
+      ['PATCH', ''],
     ] as const) {
       expect((await call(method, url)).statusCode).toBe(401);
       expect((await call(method, url, manager.cookie)).statusCode).toBe(403);
@@ -228,6 +236,7 @@ describe('the Instagram routes of «Каналы» (stage 10, part 29)', () => {
       connectedAt: shown.connectedAt,
       connectedBy: null,
       reason: null,
+      aiEnabled: true,
     });
     expect(shown.connectedAt).not.toBeNull();
     expect(res.body).not.toContain(KEY);
@@ -491,6 +500,38 @@ describe('the Instagram routes of «Каналы» (stage 10, part 29)', () => {
     expect(await row()).toMatchObject({ accountId: 'acc-first' });
   });
 
+  it('switches «AI отвечает в Instagram» for administrators only, stored as «Настройки» stores it (stage 10, part 85)', async () => {
+    const manager = await signIn(app, { role: 'manager' });
+    expect((await stateOf()).aiEnabled).toBe(true);
+    expect((await call('PATCH', '', manager.cookie, { aiEnabled: false })).statusCode).toBe(403);
+    expect((await call('PATCH', '', admin.cookie, { aiEnabled: 'no' })).statusCode).toBe(400);
+
+    const off = await call('PATCH', '', admin.cookie, { aiEnabled: false });
+
+    expect(off.statusCode).toBe(200);
+    expect(InstagramChannelSchema.parse(off.json()).aiEnabled).toBe(false);
+    expect((await stateOf()).aiEnabled).toBe(false);
+    expect(
+      await db
+        .select({ value: settings.value })
+        .from(settings)
+        .where(eq(settings.key, 'instagram.aiEnabled')),
+    ).toEqual([{ value: false }]);
+    expect(
+      await db
+        .select({
+          oldValue: settingsHistory.oldValue,
+          newValue: settingsHistory.newValue,
+          managerId: settingsHistory.managerId,
+        })
+        .from(settingsHistory)
+        .where(eq(settingsHistory.key, 'instagram.aiEnabled')),
+    ).toEqual([{ oldValue: null, newValue: false, managerId: admin.manager.id }]);
+    const on = await call('PATCH', '', admin.cookie, { aiEnabled: true });
+    expect(InstagramChannelSchema.parse(on.json()).aiEnabled).toBe(true);
+    expect((await stateOf()).aiEnabled).toBe(true);
+  });
+
   it('keeps who the account is before disconnecting it: a next one is told apart by that', async () => {
     // The account was never seen healthy on the page: only its id is known, not who it is.
     zernio.accounts.set(
@@ -566,6 +607,7 @@ describe('Instagram of «Каналы» without Zernio on the server (stage 10, 
       connectedAt: null,
       connectedBy: null,
       reason: null,
+      aiEnabled: true,
     });
     const connect = await app.inject({
       method: 'POST',

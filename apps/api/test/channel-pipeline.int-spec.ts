@@ -74,6 +74,7 @@ describe('the channel pipeline in the worker', () => {
     }
     await db.delete(channelEvents).where(like(channelEvents.sourceId, `${SOURCE_PREFIX}%`));
     await db.delete(settings).where(eq(settings.key, 'whatsapp.allowedNumbers'));
+    await db.delete(settings).where(eq(settings.key, 'ai.enabled'));
     await app.close();
     await rm(mediaDir, { recursive: true, force: true });
   });
@@ -131,6 +132,11 @@ describe('the channel pipeline in the worker', () => {
       .innerJoin(customerIdentities, eq(customerIdentities.customerId, conversations.customerId))
       .where(eq(customerIdentities.externalId, PHONE));
 
+    // message.send reads «AI отвечает клиентам» as stored (stage 10, part 85): the AI is on.
+    await db
+      .insert(settings)
+      .values({ key: 'ai.enabled', value: true })
+      .onConflictDoUpdate({ target: settings.key, set: { value: true } });
     const outcome = await new OutgoingMessages(
       app.get(DATABASE_POOL),
       app.get(ContactPolicy),
