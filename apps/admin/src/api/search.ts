@@ -37,6 +37,8 @@ import {
   SearchProgressResponseSchema,
   type SearchResponse,
   SearchResponseSchema,
+  type SearchRowsResponse,
+  SearchRowsResponseSchema,
   type SupplierLinkResponse,
   SupplierLinkResponseSchema,
 } from '@amin/contracts';
@@ -81,6 +83,17 @@ export function getSearchPanel(
 ): Promise<SearchPanelResponse> {
   return apiRequest(`/searches/${encodeURIComponent(searchId)}/panel`, {
     schema: SearchPanelResponseSchema,
+    signal,
+  });
+}
+
+/**
+ * What each supplier's answers to a search held (stage 10, part 83): the rows, those shown, those
+ * dropped and why. The administrator's alone.
+ */
+export function getSearchRows(searchId: string, signal?: AbortSignal): Promise<SearchRowsResponse> {
+  return apiRequest(`/searches/${encodeURIComponent(searchId)}/rows`, {
+    schema: SearchRowsResponseSchema,
     signal,
   });
 }

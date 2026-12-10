@@ -1,4 +1,4 @@
-import type { SearchSupplierStatus } from '@amin/contracts';
+import type { SearchRowsResponse, SearchSupplierStatus } from '@amin/contracts';
 import {
   Badge,
   Button,
@@ -23,6 +23,7 @@ import {
   priceLines,
   supplierColor,
 } from './panel-text.js';
+import { SupplierRows } from './supplier-rows.js';
 
 /** A supplier's name as its label of the page: the colour of its variants. */
 export function SupplierLabel({ name, color }: { name: string; color: string }) {
@@ -37,7 +38,8 @@ export function SupplierLabel({ name, color }: { name: string; color: string }) 
  * The summary of the suppliers above the list (stage 10, part 45): three columns — those that found
  * tours, each with a tick (its variants in the list or not, without a new search), its cheapest
  * (opens that tour) and the number of its offers, «ответил не полностью» with why; «туров нет» with
- * why; «не ответил» with why.
+ * why; «не ответил» with why. Under them, for an administrator, what each supplier's answers held
+ * (stage 10, part 83: `rows`).
  */
 export function SupplierSummaryBlock({
   summary,
@@ -48,6 +50,7 @@ export function SupplierSummaryBlock({
   onAll,
   onOpenOffer,
   onClose,
+  rows,
 }: {
   summary: readonly SupplierSummary[];
   /** The codes of the suppliers in their order: the colours of the labels. */
@@ -58,6 +61,8 @@ export function SupplierSummaryBlock({
   onAll: (shown: boolean) => void;
   onOpenOffer: (offerId: string) => void;
   onClose: () => void;
+  /** What each supplier's answers held (stage 10, part 83): an administrator's; none — not shown. */
+  rows?: SearchRowsResponse | undefined;
 }) {
   const { t } = useTranslation();
   const found = summary.filter((one) => one.column === 'found');
@@ -182,6 +187,7 @@ export function SupplierSummaryBlock({
         </SimpleGrid>
         <CloseButton aria-label={t('search.panel.summaryHide')} onClick={onClose} />
       </Group>
+      {rows !== undefined && <SupplierRows rows={rows} order={order} />}
     </Paper>
   );
 }
