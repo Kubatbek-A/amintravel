@@ -217,6 +217,11 @@ export interface SearchOptions {
     windows?: readonly DateWindow[];
   };
   /**
+   * The suppliers are asked anew whatever `search.cacheMinutes` holds (stage 10, part 84:
+   * «Обновить варианты»); the answer is stored all the same.
+   */
+  fresh?: boolean;
+  /**
    * The AI's search whose list the model chooses (stage 9, part 7: `search.modelPicks`): the
    * candidates of the list come with the results (AiCandidates), and the list is not stored until
    * it is shown (aiList).
@@ -291,6 +296,14 @@ export interface PanelAsk {
 
 /** The later pages «Найти больше туров» reads at most, beyond the windows (stage 10, part 45). */
 export const PANEL_MORE_PAGES = 24;
+
+/**
+ * The pages of a window the search of the hotels named of the page reads at most (stage 10, part
+ * 84 — the owner, 2026-12-10: «на компасе много вариантов а у нас только 1»): every variant of the
+ * hotels, a hundred rows a page at Kompas; the pages beyond are told (`pagesUnread`), and the page
+ * asks to narrow the dates.
+ */
+export const PANEL_HOTEL_PAGES = 3;
 
 /**
  * The AI's search leaves out the offers without a meal (stage 10, part 42: dropRoomOnly — the
@@ -386,6 +399,11 @@ interface PlanAsks {
   flight: FlightAsk | undefined;
   /** «Найти больше туров» (stage 10, part 45): the later pages within PANEL_MORE_PAGES requests. */
   morePages: boolean;
+  /**
+   * The requests beyond the limit of the search the later pages of the hotels named may take
+   * (stage 10, part 84): what `search.maxRequestsPerSearch` leaves above it; 0 — none beyond it.
+   */
+  hotelPages: number;
   /** Told as each supplier answers (stage 10, part 45: PanelAsk.onSupplier). */
   onSupplier: ((status: SearchSupplierStatus) => void) | undefined;
   /** The offer kept of the page's ask (stage 10, part 45: the meal of a class and above). */
@@ -730,6 +748,12 @@ export class SearchService {
     // own in the cache — the panel's search of the same request, without them, is never reused for
     // it, nor it for the panel's.
     const agencyAsked = options.forAi === true && options.hotel === undefined;
+    // Every variant of the hotels named (stage 10, part 84 — the owner, 2026-12-10: «на компасе
+    // много вариантов а у нас только 1»): the page's search of the hotels of the form and «Найти
+    // больше туров» of a hotel ask a row a tour, meal, placement, room and type of program of each
+    // date, and read PANEL_HOTEL_PAGES of a window; a key of their own in the cache. The bot's
+    // search of one hotel — its cheapest of each date, the first page, as before.
+    const allVariants = options.hotel !== undefined && options.forAi !== true;
     // The AI's list «на Новый год» (stage 10, part 3): its windows, a key of its own.
     const newYear =
       agencyAsked && options.newYear === true && canSpanNewYear(query.checkIn, query.nights);
@@ -775,11 +799,12 @@ export class SearchService {
       flightKey(flight),
       // Without the offers of no meal (stage 10, part 42): a key of its own.
       dropsRoomOnly(query, options),
-      // What the panel's page asks besides the request (stage 10, part 45).
-      panelKey(options.panel),
+      // What the panel's page asks besides the request (stage 10, part 45); every variant of the
+      // hotels named (stage 10, part 84).
+      [...panelKey(options.panel), ...(allVariants ? ['all_variants'] : [])],
     );
     const cacheMinutes = await this.settings.get('search.cacheMinutes');
-    if (cacheMinutes > 0) {
+    if (cacheMinutes > 0 && options.fresh !== true) {
       const earlier = await this.store.findReusable(hash, cacheMinutes * 60_000);
       // An administrator's search wants the rows; a search stored without them is asked anew.
       if (earlier && (options.withRows !== true || hasRows(earlier.supplierResults))) {
@@ -826,6 +851,7 @@ export class SearchService {
             return true;
           });
     const asked = plans.filter((plan) => plan.skipReason === undefined);
+    if (allVariants) for (const plan of asked) plan.allVariants = true;
     // The AI's search of a country (stage 10, part 31): a request a day of departure
     // (`search.windowDays`) while the limit and the slots allow — a supplier answers a wider window
     // with its first days only; the panel's search and that of one hotel — windows of a week.
@@ -867,6 +893,7 @@ export class SearchService {
         pagesUntil: performance.now() + deadlineMs * LATER_PAGES_SHARE,
         flight,
         morePages: options.panel?.more === true && !byDays,
+        hotelPages: allVariants ? Math.max(0, limitSet - limit) : 0,
         onSupplier: options.panel?.onSupplier,
         keep: mealFrom === undefined ? undefined : (record) => fitsMealFrom(record, mealFrom),
       };
@@ -933,13 +960,12 @@ export class SearchService {
     }
 
     const statuses = [
-      ...plans.map((one) =>
-        statusOf(
-          one,
-          outcomes.find((outcome) => outcome.plan === one),
-          kept.get(one.supplier.id) ?? 0,
-        ),
-      ),
+      ...plans.map((one) => {
+        const outcome = outcomes.find((found) => found.plan === one);
+        const status = statusOf(one, outcome, kept.get(one.supplier.id) ?? 0);
+        // The pages of the hotels named left unread (stage 10, part 84): the page says so.
+        return allVariants && outcome !== undefined ? withPagesUnread(status, outcome) : status;
+      }),
       // A supplier that does not sell the country from the city (stage 10, part 45): «туров нет»
       // of the panel, nothing to the AI (not asked); a search of one hotel asks only its own.
       ...(options.hotel === undefined ? (match.unsold ?? []).map(unsoldStatus) : []),
@@ -1032,7 +1058,8 @@ export class SearchService {
         ...(flight === undefined ? {} : { flight: flightKey(flight) }),
         ...(charterLog.length === 0 ? {} : { charters: charterLog }),
         // The pages of the windows read and left unread, by supplier (stage 10, part 34a).
-        ...(byDays ? { pages: outcomes.map(pagesOf) } : {}),
+        // Of the hotels named of the page too (stage 10, part 84).
+        ...(byDays || allVariants ? { pages: outcomes.map(pagesOf) } : {}),
       },
       'search done',
     );
@@ -1618,10 +1645,14 @@ export class SearchService {
       // (the windows of an occasion as they are) — a tour put on sale since the night is not missed.
       return { windows: found.length > 0 ? found : [...ranges], days, charters };
     });
+    const windowsAsked = own.reduce((sum, one) => sum + one.windows.length, 0);
     const spare = {
       left:
-        Math.max(0, limit - own.reduce((sum, one) => sum + one.windows.length, 0)) +
-        (asks.morePages ? PANEL_MORE_PAGES : 0),
+        Math.max(0, limit - windowsAsked) +
+        (asks.morePages ? PANEL_MORE_PAGES : 0) +
+        // The later pages of the hotels named (stage 10, part 84): PANEL_HOTEL_PAGES - 1 of a window
+        // and one request of the cheapest of each hotel and date.
+        Math.min(asks.hotelPages, windowsAsked * PANEL_HOTEL_PAGES),
     };
     return Promise.all(
       searched.map(async (one, at) => {
@@ -1639,6 +1670,7 @@ export class SearchService {
             ? { most: asks.concurrency, until: asks.pagesUntil }
             : undefined,
           own[at]!.charters,
+          one.allVariants === true ? asks.pagesUntil : undefined,
         );
         // The page shows who has answered while the search runs (stage 10, part 45).
         asks.onSupplier?.(statusOf(one, outcome, offersOf(outcome)));
@@ -1717,7 +1749,8 @@ export class SearchService {
    * that timed out or found the supplier unavailable is asked once more (#again). Stage 10, part
    * 34a (`paging`): then the later pages of each window (#more, PageTurns) — `paging.most` at a
    * time, the lowest page first, none started after `paging.until`; the requests of the agency's
-   * hotels of the groups not yet decided are kept from them.
+   * hotels of the groups not yet decided are kept from them. Stage 10, part 84 (`hotelPagesUntil`):
+   * every variant of the hotels named of the page — the later pages of each window (#hotelPages).
    */
   async #askSupplier(
     plan: SupplierPlan,
@@ -1731,6 +1764,7 @@ export class SearchService {
     byDays = false,
     paging?: { most: number; until: number },
     charters?: { ids: readonly string[]; dates: readonly string[] },
+    hotelPagesUntil?: number,
   ): Promise<SupplierOutcome> {
     const groups = agencyGroups(windows, AGENCY_WINDOW_DAYS, byDays);
     // The requests of the agency's hotels whose group has not decided yet: kept from the later
@@ -1780,7 +1814,28 @@ export class SearchService {
               reserved -= 1;
               turns?.pump();
             }
-            return this.#more(plan, query, answer, ranges[at]!, lanes[at], deadline, hotelIds);
+            const read = await this.#more(
+              plan,
+              query,
+              answer,
+              ranges[at]!,
+              lanes[at],
+              deadline,
+              hotelIds,
+            );
+            // Every variant of the hotels named (stage 10, part 84): the next pages of the window.
+            return lanes[at] === undefined && hotelPagesUntil !== undefined
+              ? this.#hotelPages(
+                  plan,
+                  query,
+                  read,
+                  ranges[at]!,
+                  spare,
+                  deadline,
+                  hotelPagesUntil,
+                  hotelIds,
+                )
+              : read;
           }),
         );
         const agencyAsked =
@@ -2073,6 +2128,84 @@ export class SearchService {
     return outcome;
   }
 
+  /**
+   * The later pages of a window of the search of the hotels named of the page (stage 10, part 84):
+   * page 2 to PANEL_HOTEL_PAGES at most of those the supplier counts, of the range the window was
+   * last asked, one after another; each takes a request of the spare (none left — no more) and
+   * starts before `until` (LATER_PAGES_SHARE of the deadline). A page failed or empty — the window
+   * keeps what it read; the pages beyond are counted unread (pagesOf, `pagesUnread`). Pages left
+   * unread — one request more, the cheapest of each hotel and date (a request kept for it).
+   */
+  async #hotelPages(
+    plan: SupplierPlan,
+    query: SearchQuery,
+    got: RequestOutcome,
+    range: RequestRange,
+    spare: { left: number },
+    deadline: AbortSignal,
+    until: number,
+    hotelIds?: readonly string[],
+  ): Promise<RequestOutcome> {
+    const total = got.error === undefined ? (got.pages?.total ?? 1) : 1;
+    const asked = got.narrowed ? (narrowRange(range) ?? range) : range;
+    let outcome = got;
+    // A request kept for the cheapest of each hotel and date (below), before the pages take the
+    // spare: a window with pages beyond those read keeps one, or the fix would fail when needed.
+    const kept = total > PANEL_HOTEL_PAGES && spare.left > 0;
+    if (kept) spare.left -= 1;
+    for (let page = 2; page <= Math.min(total, PANEL_HOTEL_PAGES); page += 1) {
+      if (spare.left === 0 || deadline.aborted || performance.now() >= until) break;
+      spare.left -= 1;
+      const next = await this.#request(
+        plan,
+        query,
+        asked,
+        deadline,
+        hotelIds,
+        false,
+        false,
+        false,
+        page,
+      );
+      outcome = { ...outcome, requests: outcome.requests + 1 };
+      if (next.error !== undefined) break;
+      outcome = {
+        ...outcome,
+        offers: [...outcome.offers, ...next.offers],
+        pages: { current: page, total },
+        // The rows left out and a `searchKey` of both pages (stage 10, part 83).
+        ...bothRows(outcome, next),
+      };
+      if (next.offers.length === 0) break;
+    }
+    // Pages left unread (stage 10, part 84, review): the cheapest of each hotel and date (160) once
+    // more, so no hotel or date of the window is lost behind the cheaper variants of the others.
+    const unread = (outcome.pages?.current ?? 1) < total;
+    if (unread && !deadline.aborted && (kept || spare.left > 0)) {
+      if (!kept) spare.left -= 1;
+      const cheapest = await this.#request(
+        { ...plan, allVariants: false },
+        query,
+        asked,
+        deadline,
+        hotelIds,
+      );
+      outcome = { ...outcome, requests: outcome.requests + 1 };
+      if (cheapest.error === undefined) {
+        const at = (offer: SupplierOffer) => `${offer.hotelExternalId}|${offer.checkIn}`;
+        const seen = new Set(outcome.offers.map(at));
+        outcome = {
+          ...outcome,
+          offers: [...outcome.offers, ...cheapest.offers.filter((offer) => !seen.has(at(offer)))],
+          ...bothRows(outcome, cheapest),
+        };
+      }
+    } else if (kept) {
+      spare.left += 1;
+    }
+    return outcome;
+  }
+
   async #request(
     plan: SupplierPlan,
     query: SearchQuery,
@@ -2112,6 +2245,8 @@ export class SearchService {
             ? {}
             : { tourIds: plan.tourIds }),
           ...(plan.byTour === true ? { byTour: true } : {}),
+          // Every variant of the hotels named (stage 10, part 84).
+          ...(plan.allVariants === true ? { allVariants: true } : {}),
         },
         page,
         { signal: deadline },
@@ -2797,6 +2932,15 @@ function pagesOf(outcome: SupplierOutcome): { supplier: string; read: number; un
     unread += Math.max(0, (request.pages?.total ?? current) - current);
   }
   return { supplier: outcome.plan.supplier.code, read, unread };
+}
+
+/** A status with the pages of its windows left unread (stage 10, part 84), when there are. */
+function withPagesUnread(
+  status: SearchSupplierStatus,
+  outcome: SupplierOutcome,
+): SearchSupplierStatus {
+  const { unread } = pagesOf(outcome);
+  return unread > 0 ? { ...status, pagesUnread: unread } : status;
 }
 
 /** How one supplier took part, for the answer and the stored search. */

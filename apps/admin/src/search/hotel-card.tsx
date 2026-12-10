@@ -1,7 +1,6 @@
 import type { FavouriteTourContext, PanelHotel, PanelOffer } from '@amin/contracts';
 import {
   ActionIcon,
-  Alert,
   Badge,
   Box,
   Button,
@@ -10,6 +9,7 @@ import {
   Flex,
   Group,
   Image,
+  Loader,
   Modal,
   Paper,
   Stack,
@@ -38,8 +38,10 @@ import { CopyTextButton } from './copy-button.js';
 import { AvailabilityBadge, ratingWord } from './offer-marks.js';
 import {
   byRoom,
+  CARD_CHARGES_MAX,
   type ChargesById,
   type HotelCard,
+  type HotelLoad,
   type PanelCurrency,
   shownPrice,
 } from './panel-model.js';
@@ -330,10 +332,13 @@ function VariantsTable({
   currency,
   order,
   names,
+  unchecked,
   onOpen,
 }: {
   hotel: PanelHotel;
   variants: readonly PanelOffer[];
+  /** The variants whose extras the page does not ask (beyond CARD_CHARGES_MAX of a card). */
+  unchecked: ReadonlySet<string>;
   charges: ChargesById;
   pending: ReadonlySet<string>;
   currency: PanelCurrency;
@@ -350,7 +355,10 @@ function VariantsTable({
       offer,
       main: lines.main,
       sub: lines.sub,
-      extra: extrasLine(price, pending.has(offer.id), t),
+      // A variant whose extras are not asked says so: its price is not the total (part 84).
+      extra:
+        extrasLine(price, pending.has(offer.id), t) ??
+        (unchecked.has(offer.id) ? t('search.panel.extrasUnknown') : null),
       extraColor: price.extra !== null ? SEARCH_LOOK.color.mark : 'dimmed',
       name: `${offer.room}, ${formatDay(offer.checkIn)}, ${lines.main}`,
       supplier: names.get(offer.supplier) ?? offer.supplier,
@@ -513,7 +521,9 @@ function VariantsTable({
  * phone too; none — a quiet placeholder), the stars and the name without the supplier's litter, the
  * place and the beach, the rating, two lines of the description, the dates and the meal of its
  * cheapest variant; the price «от» on the right with what it is for; «Варианты (N)» opens its
- * variants under it, with «Найти больше туров» and «Группировать по номерам».
+ * variants under it, with «Группировать по номерам». Stage 10, part 84: every variant of the hotel
+ * loaded under it (`load`: «Загружаем…», «Показано вариантов: N», a failure quiet with «Повторить»),
+ * «Обновить варианты» — or «Загрузить все варианты» of a card opened by «Развернуть все».
  */
 export function HotelCardView({
   card,
@@ -528,7 +538,8 @@ export function HotelCardView({
   names,
   onOpen,
   onMore,
-  more,
+  load,
+  complete,
 }: {
   card: HotelCard;
   opened: boolean;
@@ -541,8 +552,12 @@ export function HotelCardView({
   order: readonly string[];
   names: ReadonlyMap<string, string>;
   onOpen: (offerId: string) => void;
-  onMore: () => void;
-  more: { pending: boolean; failed: string | null; none: boolean };
+  /** Loads every variant of the hotel, the first time or again (stage 10, part 84). */
+  onMore: (fresh: boolean) => void;
+  /** The load of every variant of the hotel under the card (stage 10, part 84); none — not asked. */
+  load: HotelLoad | undefined;
+  /** The search has every variant of the hotel already: the form named its hotels. */
+  complete: boolean;
 }) {
   const { t } = useTranslation();
   const { hotel, best } = card;
@@ -551,6 +566,7 @@ export function HotelCardView({
   const price = priceLines(card.bestPrice, currency, t);
   const extra = extrasLine(card.bestPrice, pending.has(best.id), t);
   const title = hotelTitle(hotel.name);
+  const unchecked = new Set(card.variants.slice(CARD_CHARGES_MAX).map((offer) => offer.id));
   const table = (variants: readonly PanelOffer[]) => (
     <VariantsTable
       hotel={hotel}
@@ -560,6 +576,7 @@ export function HotelCardView({
       currency={currency}
       order={order}
       names={names}
+      unchecked={unchecked}
       onOpen={onOpen}
     />
   );
@@ -765,20 +782,43 @@ export function HotelCardView({
                   </Stack>
                 ))
               : table(card.variants)}
-            {more.failed !== null && (
-              <Alert color="red" role="alert" py={6}>
-                {more.failed}
-              </Alert>
+            {load?.status === 'loading' && (
+              <Group gap="xs" role="status">
+                <Loader size="xs" />
+                <Text size="sm" c="dimmed">
+                  {t('search.panel.hotelLoading')}
+                </Text>
+              </Group>
             )}
-            {more.none && (
-              <Text size="sm" c="dimmed">
-                {t('search.panel.hotelMoreNone')}
+            {load?.status === 'failed' && (
+              <Group gap="xs" wrap="wrap">
+                <Text size="sm" c="dimmed">
+                  {load.failed}
+                </Text>
+                <Button variant="subtle" size="compact-xs" onClick={() => onMore(false)}>
+                  {t('search.panel.hotelRetry')}
+                </Button>
+              </Group>
+            )}
+            {load?.status === 'done' && (
+              <Text size="sm" c={load.cut ? SEARCH_LOOK.color.warning : 'dimmed'}>
+                {load.cut
+                  ? t('search.panel.hotelCut', { count: card.variants.length })
+                  : t('search.panel.hotelShown', { count: card.variants.length })}
               </Text>
             )}
             <Group gap="xs">
-              <Button variant="default" size="xs" onClick={onMore} loading={more.pending}>
-                {t('search.panel.hotelMore')}
-              </Button>
+              {load?.status !== 'loading' && load?.status !== 'failed' && (
+                <Button
+                  variant="default"
+                  size="xs"
+                  onClick={() => onMore(load?.status === 'done' || complete)}
+                >
+                  {load?.status === 'done' || complete
+                    ? t('search.panel.hotelMore')
+                    : t('search.panel.hotelLoad')}
+                </Button>
+              )}
               <Button variant="subtle" size="xs" onClick={onGroupRooms} aria-pressed={groupRooms}>
                 {groupRooms ? t('search.panel.ungroupRooms') : t('search.panel.groupRooms')}
               </Button>

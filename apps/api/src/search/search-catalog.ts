@@ -43,6 +43,11 @@ export interface SupplierPlan extends SearchableSupplier {
   byTour?: boolean;
   /** The flight the customer asked for (stage 10, part 34b): an offer not of it is dropped. */
   flight?: FlightAsk;
+  /**
+   * Every variant of the hotels asked (stage 10, part 84: SupplierSearchQuery.allVariants): the
+   * hotels named of the page and «Найти больше туров» of a hotel.
+   */
+  allVariants?: boolean;
 }
 
 /** The request matched: a plan per supplier that sells the country from the departure city. */

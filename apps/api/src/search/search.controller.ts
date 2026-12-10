@@ -248,6 +248,7 @@ export class SearchController {
         managerId: auth.manager.id,
         ...(auth.manager.role === 'admin' ? { withRows: true } : {}),
         hotel: { key: body.hotelKey, at: hotel.at },
+        ...(body.fresh === true ? { fresh: true } : {}),
         panel: {
           ...(body.mealFrom === undefined ? {} : { mealFrom: body.mealFrom }),
           ...(body.suppliers === undefined ? {} : { suppliers: body.suppliers }),

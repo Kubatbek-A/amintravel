@@ -308,30 +308,60 @@ export const starsOf = (hotels: readonly PanelHotel[]): number[] =>
     (one, other) => other - one,
   );
 
+/** The variants of an opened card whose extras the page asks (stage 10, part 84): its cheapest. */
+export const CARD_CHARGES_MAX = 20;
+
 /**
- * The offers whose required extras the page asks (stage 10, part 41): the best variant of each card
- * shown and the variants of the cards opened, not asked yet and not stored, `max` at most, in that
- * order.
+ * The offers whose required extras the page asks (stage 10, part 41): `also` — those the manager
+ * opened or marked «в подборку» (part 84) —, the cheapest CARD_CHARGES_MAX variants of the cards
+ * opened (a card lists them from the cheapest) and the best variant of each card shown, not asked
+ * yet and not stored, `max` at most, in that order.
  */
 export function chargesToAsk(
   cards: readonly HotelCard[],
   opened: ReadonlySet<string>,
   asked: ReadonlySet<string>,
   max: number,
+  also: readonly PanelOffer[] = [],
 ): string[] {
   const wanted: string[] = [];
   const add = (offer: PanelOffer) => {
     if (wanted.length >= max || asked.has(offer.id) || offer.charges !== null) return;
     if (!wanted.includes(offer.id)) wanted.push(offer.id);
   };
-  for (const card of cards) if (opened.has(card.hotel.key)) card.variants.forEach(add);
+  also.forEach(add);
+  for (const card of cards) {
+    if (opened.has(card.hotel.key)) card.variants.slice(0, CARD_CHARGES_MAX).forEach(add);
+  }
   for (const card of cards) add(card.best);
   return wanted;
 }
 
 /**
- * The offers of «Найти больше туров» of one hotel put into the search's: the variants of the hotel
- * replaced by those of the search of the hotel (every one of them), the hotel's card by the newer.
+ * A variant of a hotel as the page tells it from another (stage 10, part 84): its supplier, the
+ * program of its tour (else its flight), room, meal, placement, date, nights and party, the words
+ * without their case — a variant loaded under a card that is so one of the search's is the same.
+ */
+export function variantKey(offer: PanelOffer): string {
+  const word = (text: string | null) => (text ?? '').trim().toLowerCase();
+  return [
+    offer.supplier,
+    word(offer.program ?? offer.flight),
+    word(offer.room),
+    word(offer.meal),
+    word(offer.placement),
+    offer.checkIn,
+    String(offer.nights),
+    String(offer.adults),
+    offer.childrenAges.join(','),
+  ].join('|');
+}
+
+/**
+ * The variants of one hotel loaded under its card (stage 10, part 45: «Найти больше туров»; part
+ * 84: at its first opening) put into the search's: those of the search stay, a loaded one that is
+ * one of them (by its id or variantKey) is left out — a variant of the search may be marked «в
+ * подборку» —, the others are added; the hotel's card by the newer. The card orders them by price.
  */
 export function withHotelOffers(
   panel: SearchPanelResponse,
@@ -341,9 +371,38 @@ export function withHotelOffers(
   const offers = more.offers.filter((offer) => offer.hotelKey === key);
   if (offers.length === 0) return panel;
   const hotel = more.hotels.find((one) => one.key === key);
+  const own = panel.offers.filter((offer) => offer.hotelKey === key);
+  const ids = new Set(own.map((offer) => offer.id));
+  const variants = new Set(own.map(variantKey));
+  const added: PanelOffer[] = [];
+  for (const offer of offers) {
+    const variant = variantKey(offer);
+    // Compared with the search's own variants only: two loaded ones that look alike (two tours of
+    // one name, two programs) are both kept (stage 10, part 84, review).
+    if (ids.has(offer.id) || variants.has(variant)) continue;
+    ids.add(offer.id);
+    added.push(offer);
+  }
   return {
     ...panel,
     hotels: panel.hotels.map((one) => (one.key === key && hotel !== undefined ? hotel : one)),
-    offers: [...panel.offers.filter((offer) => offer.hotelKey !== key), ...offers],
+    offers: [...panel.offers, ...added],
   };
 }
+
+/** The loads of every variant of a hotel at a time (stage 10, part 84): the others wait. */
+export const HOTEL_LOADS_AT_ONCE = 2;
+
+/**
+ * The load of every variant of a hotel under its card (stage 10, part 84): `loading` — asked, or
+ * waiting for its turn; `done` (`cut` — a supplier left pages of it unread); `failed` — its text.
+ */
+export interface HotelLoad {
+  status: 'loading' | 'done' | 'failed';
+  failed: string | null;
+  cut: boolean;
+}
+
+/** Whether a supplier of a search left pages of the hotels named unread (stage 10, part 84). */
+export const hasUnreadPages = (statuses: readonly SearchSupplierStatus[]): boolean =>
+  statuses.some((status) => (status.pagesUnread ?? 0) > 0);

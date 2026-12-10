@@ -231,6 +231,11 @@ export const SearchSupplierStatusSchema = z.object({
    */
   busy: z.boolean(),
   skipReason: z.enum(SEARCH_SKIP_REASONS).nullable(),
+  /**
+   * The pages of its answers left unread (stage 10, part 84: the search of the hotels named of the
+   * page reads three pages of a window at most): absent — every page read, or not counted.
+   */
+  pagesUnread: z.int().min(0).optional(),
 });
 export type SearchSupplierStatus = z.infer<typeof SearchSupplierStatusSchema>;
 

@@ -168,6 +168,17 @@ function searchRoutes(): Route[] {
         { into: 'article[aria-label^="Cuu Long"]' },
       ],
     },
+    // Every variant of a hotel loaded at the first opening of its card (stage 10, part 84).
+    {
+      name: 'search-variants',
+      path: '/search',
+      steps: [
+        ...found,
+        { role: 'button', name: 'Показать варианты: Cuu Long' },
+        { wait: 1500 },
+        { into: 'article[aria-label^="Cuu Long"]' },
+      ],
+    },
     {
       name: 'search-window',
       path: '/search',

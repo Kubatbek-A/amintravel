@@ -254,6 +254,12 @@ export interface SupplierSearchQuery {
    * flight asked of tours not known — the other tours of a hotel do not hide it.
    */
   byTour?: boolean;
+  /**
+   * With `hotelIds`: every variant of these hotels on each date — a row a tour, meal, placement,
+   * room and type of program (SAMO: `PARTITION_PRICE=191`; stage 10, part 84: the hotels named of
+   * the page and «Найти больше туров» of a hotel). Without `hotelIds` — not asked.
+   */
+  allVariants?: boolean;
   /** Departure dates, ISO `YYYY-MM-DD`, both ends included. */
   checkIn: { from: string; to: string };
   nights: { from: number; to: number };

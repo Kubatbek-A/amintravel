@@ -67,6 +67,17 @@ export const SAMO_RECHECK_GROUPING = 63;
 export const SAMO_TOUR_GROUPING = 8;
 
 /**
+ * `PARTITION_PRICE` of the search of the hotels named of the page and of «Найти больше туров» of a
+ * hotel (stage 10, part 84 — the owner, 2026-12-10: Al Maha Regency, 13.01.2027, 5 nights, Kompas
+ * without «группировать результаты» lists nine rows and more, «у нас только 1»): the cheapest price
+ * of each date (128) and of each combination of hotel, meal, tour, placement, room and program type
+ * (63, the grouping of a recheck, checked live) — a row a variant of each date. The nights (64)
+ * are no group of it: not checked live; a range of nights keeps the cheapest of a variant and date,
+ * as 160 did.
+ */
+export const SAMO_ALL_VARIANTS_GROUPING = SAMO_DATES_GROUPING + SAMO_RECHECK_GROUPING;
+
+/**
  * The flags of a price request, sent explicitly: their defaults are not documented and come from
  * the operator's search form (reference, section 3). `FREIGHT` and `FILTER` leave out tours whose
  * flights have no seats and hotels in stop-sale — the search drops those anyway (spec, section 6,
@@ -670,6 +681,22 @@ function partyParams(
   };
 }
 
+/**
+ * `PARTITION_PRICE` of a search (the codes above): every variant of the hotels named (191: the tour
+ * is one of its groups); else the cheapest of each date, of each hotel and date of the hotels named,
+ * or of each hotel — and of each tour too with `byTour`.
+ */
+function groupingOf(query: SupplierSearchQuery, named: boolean): number {
+  if (query.allVariants === true && named) return SAMO_ALL_VARIANTS_GROUPING;
+  const base =
+    query.byDate === true
+      ? SAMO_DATES_GROUPING
+      : named && query.cheapestOfHotel !== true
+        ? SAMO_HOTEL_DATES_GROUPING
+        : SAMO_SEARCH_GROUPING;
+  return base + (query.byTour === true ? SAMO_TOUR_GROUPING : 0);
+}
+
 /** The parameters of a search for page `page` of a query, in currency `currencyId`. */
 export function searchParams(
   query: SupplierSearchQuery,
@@ -694,12 +721,7 @@ export function searchParams(
     // The tours of the flight asked (stage 10, part 34b).
     ...(tours.length > 0 ? { TOURS: tours.join(',') } : {}),
     ...flagParams(query.withoutSeats === true),
-    PARTITION_PRICE:
-      (query.byDate === true
-        ? SAMO_DATES_GROUPING
-        : hotels.length > 0 && query.cheapestOfHotel !== true
-          ? SAMO_HOTEL_DATES_GROUPING
-          : SAMO_SEARCH_GROUPING) + (query.byTour === true ? SAMO_TOUR_GROUPING : 0),
+    PARTITION_PRICE: groupingOf(query, hotels.length > 0),
     SORT: 'ASC',
     PRICEPAGE: page,
   };

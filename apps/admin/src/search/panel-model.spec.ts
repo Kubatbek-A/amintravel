@@ -9,11 +9,14 @@ import { describe, expect, it } from 'vitest';
 import {
   byResort,
   byRoom,
+  CARD_CHARGES_MAX,
   chargesToAsk,
+  hasUnreadPages,
   hotelCards,
   NO_FILTERS,
   shownPrice,
   supplierSummary,
+  variantKey,
   withHotelOffers,
 } from './panel-model.js';
 
@@ -255,6 +258,23 @@ describe('the total with the required extras (stage 10, part 41 on the page)', (
     ]);
     expect(chargesToAsk(cards, new Set(), new Set(), 1)).toEqual([id(4)]);
   });
+
+  it('asks the extras of the cheapest 20 variants of a card opened, not all of 30 (part 84)', () => {
+    const many = {
+      ...PANEL,
+      offers: Array.from({ length: 30 }, (_, at) => offer(at + 1, { price: 1000 + at * 10 })),
+    };
+    const cards = hotelCards(many, NO_FILTERS, 'price');
+
+    const wanted = chargesToAsk(cards, new Set(['k:lotus']), new Set(), 100);
+
+    expect(wanted).toHaveLength(CARD_CHARGES_MAX);
+    expect(wanted).toEqual(Array.from({ length: 20 }, (_, at) => id(at + 1)));
+    // The offers a manager opened or marked are asked whatever their place.
+    expect(chargesToAsk(cards, new Set(), new Set(), 100, [many.offers[25]!]).slice(0, 1)).toEqual([
+      id(26),
+    ]);
+  });
 });
 
 describe('the summary of the suppliers (stage 10, part 45)', () => {
@@ -319,16 +339,65 @@ describe('the summary of the suppliers (stage 10, part 45)', () => {
   });
 });
 
-describe('«Найти больше туров» of one hotel (stage 10, part 45)', () => {
-  it('puts every variant of the hotel in place of those of the search', () => {
+describe('every variant of one hotel under its card (stage 10, parts 45 and 84)', () => {
+  it('adds the variants loaded to those of the search, the same tour of the search kept once', () => {
     const more = {
-      hotels: [hotel('k:lotus', { name: 'Ttc Lotus', rating: 8.4 })],
-      offers: [offer(7, { price: 1800, priceKgs: 157_500 }), offer(8, { hotelKey: 'other' })],
+      hotels: [hotel('k:lotus', { name: 'Ttc Lotus', rating: 9.1 })],
+      offers: [
+        // The search's own offer again, and its variant under another id (any letter case).
+        offer(1, { price: 1909, priceKgs: 167_038 }),
+        offer(7, { price: 1950, room: ' SUPERIOR ', meal: 'bb' }),
+        offer(8, { price: 2350, room: 'Family Suite' }),
+        offer(9, { price: 1800, hotelKey: 'other' }),
+      ],
     };
 
     const merged = withHotelOffers(PANEL, 'k:lotus', more);
 
-    expect(merged.offers.map((one) => one.id)).toEqual([id(4), id(7)]);
+    expect(merged.offers.map((one) => one.id)).toEqual([id(1), id(2), id(3), id(4), id(8)]);
+    expect(merged.hotels.find((one) => one.key === 'k:lotus')?.rating).toBe(9.1);
     expect(withHotelOffers(PANEL, 'k:lotus', { hotels: [], offers: [] })).toBe(PANEL);
+  });
+
+  it('keeps the loaded variants that look alike: two tours of one name are two offers', () => {
+    const more = {
+      hotels: [hotel('k:lotus')],
+      offers: [
+        offer(7, { price: 2100, room: 'Villa', program: 'Same tour' }),
+        offer(8, { price: 2200, room: 'Villa', program: 'Same tour' }),
+      ],
+    };
+
+    const merged = withHotelOffers(PANEL, 'k:lotus', more);
+
+    expect(merged.offers.map((one) => one.id)).toEqual([
+      ...PANEL.offers.map((o) => o.id),
+      id(7),
+      id(8),
+    ]);
+  });
+
+  it('tells a variant by its supplier, flight, room, meal, placement, date, nights and party', () => {
+    const base = offer(1);
+
+    expect(variantKey(offer(2, { room: 'superior ', meal: ' bb' }))).toBe(variantKey(base));
+    for (const other of [
+      offer(2, { supplier: 'crystalbay' }),
+      offer(2, { program: 'VN: Фукуок из Бишкека (GDS)' }),
+      offer(2, { room: 'Deluxe' }),
+      offer(2, { meal: 'HB' }),
+      offer(2, { placement: '2ADL+EXB' }),
+      offer(2, { checkIn: '2027-01-20' }),
+      offer(2, { nights: 8 }),
+      offer(2, { childrenAges: [5] }),
+    ]) {
+      expect(variantKey(other)).not.toBe(variantKey(base));
+    }
+  });
+
+  it('tells a supplier that left pages of the hotels named unread', () => {
+    expect(hasUnreadPages(PANEL.suppliers)).toBe(false);
+    expect(hasUnreadPages([status('kompas', { pagesUnread: 0 })])).toBe(false);
+    expect(hasUnreadPages([status('kompas'), status('crystalbay', { pagesUnread: 2 })])).toBe(true);
   });
 });

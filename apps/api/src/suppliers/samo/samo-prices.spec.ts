@@ -14,6 +14,7 @@ import {
   PricesPageSchema,
   rawText,
   recheckParams,
+  SAMO_ALL_VARIANTS_GROUPING,
   SAMO_HOTEL_DATES_GROUPING,
   SAMO_DATES_GROUPING,
   SAMO_SEARCH_GROUPING,
@@ -749,6 +750,21 @@ describe('the parameters of a price request', () => {
     expect(
       searchParams({ ...QUERY, hotelIds: ['123'], cheapestOfHotel: true, byTour: true }, 1, '2'),
     ).toMatchObject({ HOTELS: '123', PARTITION_PRICE: 40 });
+  });
+
+  it('asks every variant of each date of the hotels named of the page (stage 10, part 84)', () => {
+    expect(SAMO_ALL_VARIANTS_GROUPING).toBe(128 + 63);
+    expect(
+      searchParams({ ...QUERY, hotelIds: ['16531'], allVariants: true }, 2, '2'),
+    ).toMatchObject({ HOTELS: '16531', PARTITION_PRICE: 191, PRICEPAGE: 2 });
+    // The tour is one of its groups already: nothing is added for it.
+    expect(
+      searchParams({ ...QUERY, hotelIds: ['16531'], allVariants: true, byTour: true }, 1, '2'),
+    ).toMatchObject({ PARTITION_PRICE: 191 });
+    // Never of a whole country: without hotels, the cheapest of each hotel as ever.
+    expect(searchParams({ ...QUERY, allVariants: true }, 1, '2')).toMatchObject({
+      PARTITION_PRICE: SAMO_SEARCH_GROUPING,
+    });
   });
 
   it('rechecks an offer on its own date, nights, hotel and party, grouped by its variants', () => {

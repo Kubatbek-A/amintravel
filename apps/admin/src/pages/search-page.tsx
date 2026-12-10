@@ -332,6 +332,7 @@ export function SearchPage() {
             onRepeat={onRepeat}
             loosen={loosenable(values)}
             onLoosen={(kind) => changeValues(loosened(values, kind))}
+            hotelsNamed={(asked?.hotels?.length ?? 0) > 0}
             ask={{
               ...(asked?.mealFrom === undefined ? {} : { mealFrom: asked.mealFrom }),
               ...(asked?.suppliers === undefined ? {} : { suppliers: asked.suppliers }),

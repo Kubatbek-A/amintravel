@@ -8,6 +8,7 @@ import {
   type SearchQueryInput,
   SearchQuerySchema,
   SearchResponseSchema,
+  SearchSupplierStatusSchema,
 } from './search.js';
 
 const QUERY: SearchQueryInput = {
@@ -179,6 +180,29 @@ describe('the search responses', () => {
       SearchResponseSchema.safeParse({ ...results, offers: [{ ...offer, flightBack: 'maybe' }] })
         .success,
     ).toBe(false);
+  });
+
+  it('keeps the pages of the hotels named a supplier left unread (stage 10, part 84)', () => {
+    const status = {
+      supplier: 'kompas',
+      name: 'Kompas',
+      outcome: 'ok',
+      requests: 3,
+      offers: 300,
+      narrowed: false,
+      error: null,
+      busy: false,
+      skipReason: null,
+    };
+
+    expect(SearchSupplierStatusSchema.parse({ ...status, pagesUnread: 2 })).toEqual({
+      ...status,
+      pagesUnread: 2,
+    });
+    expect(SearchSupplierStatusSchema.parse(status)).toEqual(status);
+    expect(SearchSupplierStatusSchema.safeParse({ ...status, pagesUnread: -1 }).success).toBe(
+      false,
+    );
   });
 
   it('pages the offers of a search from the first page, reading the query string', () => {
