@@ -215,4 +215,13 @@ describe('whether a variant holds the party (stage 10, part 92)', () => {
     }
     expect(read).toEqual({ fits: 763, not: 8, unknown: 23 });
   });
+
+  it('reads no places of adults of an extra bed alone (`EXB`, `1 EXB`): nothing said of the room', () => {
+    for (const placement of ['EXB', '1 EXB', 'EX.BED']) {
+      expect([
+        placement,
+        partyPlaces({ placement, room: 'Garden Bungalow' }, { adults: 2, childrenAges: [] }).fit,
+      ]).toEqual([placement, 'fits']);
+    }
+  });
 });

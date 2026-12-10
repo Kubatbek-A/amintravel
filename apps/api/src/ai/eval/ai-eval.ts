@@ -366,6 +366,9 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
         ...(scenario.moreHotels === undefined ? {} : { moreHotels: scenario.moreHotels }),
         ...(scenario.emptyFrom === undefined ? {} : { emptyFrom: scenario.emptyFrom }),
         ...(scenario.tripNights === undefined ? {} : { tripNights: scenario.tripNights }),
+        ...(scenario.variantPlacements === undefined
+          ? {}
+          : { variantPlacements: scenario.variantPlacements }),
         ...(scenario.nearCheaper === undefined ? {} : { nearCheaper: scenario.nearCheaper }),
       },
     );

@@ -13,6 +13,7 @@ import { AiRunLog } from './ai-run-log.js';
 import { AiTools } from './ai-tools.js';
 import { AiTurn } from './ai-turn.js';
 import { AiModule } from './ai.module.js';
+import { ChildBedAsks } from './child-bed-asks.js';
 import { EvalRunRunner } from './eval/eval-run-runner.js';
 import { ConversationOffers } from './conversation-offers.js';
 import { MODEL_CLIENT, type ModelClient, NoKeyModelClient } from './model-client.js';
@@ -52,6 +53,8 @@ export class AiTurnModule {
               : new OpenAiModelClient({ apiKey: config.OPENAI_API_KEY })),
         },
         ConversationOffers,
+        // Whether the only child needs a bed of its own (stage 10, part 92).
+        ChildBedAsks,
         AiLeads,
         AiContextBuilder,
         KnowledgeSearch,

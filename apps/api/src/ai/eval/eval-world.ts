@@ -34,6 +34,7 @@ import {
 } from '../../knowledge/knowledge-search.js';
 import { searchWords } from '../../knowledge/knowledge-text.js';
 import type { Channel, Message } from '../../db/schema.js';
+import { fittingPool, fittingVariants } from '../../search/fitting-list.js';
 import type { FinalPrice, OfferFinalPrice } from '../../search/final-price.js';
 import type { KeptPhotos, KeptRoom } from '../../priority-hotels/hotel-photo-pick.js';
 import type { HotelDetails, HotelInfo } from '../../search/hotel-details.js';
@@ -215,6 +216,12 @@ export interface EvalDialogueMore {
    * departures of the customer's first date and of two and four days after, of these nights.
    */
   tripNights?: number;
+  /**
+   * The placements of the variants of a hotel (variantsOf: the room of the offer, then
+   * EVAL_VARIANT_ROOMS), in their order (stage 10, part 92: «А есть с доп кроватью?»); none — the
+   * offer's for each.
+   */
+  variantPlacements?: readonly string[];
   /** A date named exactly has a near date cheaper, three days after (stage 10, part 15). */
   nearCheaper?: boolean;
 }
@@ -1070,6 +1077,11 @@ export class EvalDialogue {
     return currentPlaced(this.#placed());
   }
 
+  /** Every offer shown, placed in its list (ConversationOffers.all; stage 10, part 92). */
+  all(): ShownOffer[] {
+    return this.#placed();
+  }
+
   /** The offer under `label` in `list` (null — the current list), or by its old number (`T3`). */
   find(label: string, list: number | null = null): ShownOffer | undefined {
     return findPlaced(this.#placed(), label, list);
@@ -1721,7 +1733,22 @@ export class EvalWorld {
           : {}),
       });
     }
-    const scoped = scope?.kind === 'offers' ? scope.offers : pickable;
+    // Only what holds the party (stage 10, part 92: fittingPool), as the real search lists it.
+    const inScope = scope?.kind === 'offers' ? scope.offers : pickable;
+    const fitting =
+      options.forAi === true
+        ? fittingPool(
+            inScope,
+            {
+              adults: query.adults,
+              childrenAges: query.childrenAges,
+              ownBedFrom: SETTINGS['search.ownBedFromAge'].default,
+              places: options.childPlaces ?? 'default',
+            },
+            limit,
+          )
+        : undefined;
+    const scoped = fitting?.pool ?? inScope;
     const pick =
       options.forAi === true
         ? pickCandidates(
@@ -1778,6 +1805,9 @@ export class EvalWorld {
         toOfferSummary(offer, evalHotelLink(offer.hotelName), evalTourLink(offer)),
       ),
       ...told,
+      ...(fitting !== undefined && fitting.pool.length === 0 && inScope.length > 0
+        ? { noFitting: { hotels: fitting.hotels } }
+        : {}),
       ...(dropsMeal && meals.only ? { onlyRoomOnly: true as const } : {}),
       ...(described === undefined
         ? {}
@@ -1963,6 +1993,10 @@ export class EvalWorld {
     return Promise.resolve(this.#dialogue(conversationId).current());
   }
 
+  all(conversationId: string): Promise<ShownOffer[]> {
+    return Promise.resolve(this.#dialogue(conversationId).all());
+  }
+
   /**
    * The variants of the hotel of an offer of the dialogue (HotelVariants.variantsOf): a search of
    * its own with the offer's room at its price and EVAL_VARIANT_ROOMS dearer by their sums; the
@@ -1979,8 +2013,10 @@ export class EvalWorld {
     const departure = this.#departures.get(offer.searchId);
     if (departure !== undefined) this.#departures.set(searchId, departure);
     const rooms = [{ room: offer.room, extra: 0 }, ...EVAL_VARIANT_ROOMS];
-    const variants = rooms.map((variant, index): StoredOffer => {
+    const placements = dialogue.more.variantPlacements;
+    const all = rooms.map((variant, index): StoredOffer => {
       const price = offer.price + variant.extra;
+      const placement = placements?.[index];
       const row: StoredOffer = {
         ...offer,
         id: randomUUID(),
@@ -1990,15 +2026,32 @@ export class EvalWorld {
         room: variant.room,
         price,
         priceKgs: this.#kgs(price),
+        ...(placement === undefined ? {} : { raw: { ...offer.raw, placement } }),
       };
       this.#offers.set(row.id, row);
       return row;
     });
+    // Only the variants that hold the party (stage 10, part 92), as HotelVariants keeps them.
+    const fitting =
+      options.places === undefined
+        ? undefined
+        : fittingVariants(
+            all,
+            {
+              adults: offer.adults,
+              childrenAges: offer.childrenAges,
+              ownBedFrom: SETTINGS['search.ownBedFromAge'].default,
+              places: options.places,
+            },
+            all.length,
+          );
+    const variants = fitting?.offers ?? all;
     return Promise.resolve({
       kind: 'found',
       searchId,
       cached: false,
-      total: variants.length,
+      total: all.length,
+      ...(fitting === undefined ? {} : { notFitting: fitting.notFitting }),
       offers: variants.map((row) =>
         toOfferSummary(row, evalHotelLink(row.hotelName), evalTourLink(row)),
       ),

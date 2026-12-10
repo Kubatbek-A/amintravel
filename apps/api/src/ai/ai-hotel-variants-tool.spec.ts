@@ -200,6 +200,7 @@ describe('get_hotel_variants with the flight asked (stage 10, part 34c)', () => 
         offerId: OFFER.id,
         conversationId: CONTEXT.conversationId,
         flight: { charter: false, airline: { name: 'Air Astana', keys: ['airastana'] } },
+        places: 'default',
       },
     ]);
     expect(result.output).toMatchObject({ status: 'found' });
@@ -212,7 +213,10 @@ describe('the tool get_hotel_variants (stage 6, part 5e)', () => {
     const result = await ask(toolsWith(FOUND, asked));
 
     expect(result.error).toBeUndefined();
-    expect(asked).toEqual([{ offerId: OFFER.id, conversationId: CONTEXT.conversationId }]);
+    // Stage 10, part 92: only the variants that hold the party.
+    expect(asked).toEqual([
+      { offerId: OFFER.id, conversationId: CONTEXT.conversationId, places: 'default' },
+    ]);
     expect(result.output).toMatchObject({
       status: 'found',
       hotel: 'Milana Beach Resort & Spa',

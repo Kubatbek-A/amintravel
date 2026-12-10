@@ -123,14 +123,24 @@ describe('the dialogues of the data before the search, the photos, the meal and 
   it('ru-172: two adults and a child of 14 - the rooms asked before the search, «в одном номере» - the search (stage 10, part 51)', async () => {
     const asked = await run('ru-172-family-with-teenager-rooms', [
       modelText('Подскажите, вам удобнее жить всем в одном номере или в двух?'),
-      modelCall('search_tours', { ...SEARCH, children_ages: [14], one_room: true }),
+      modelCall('search_tours', {
+        ...SEARCH,
+        children_ages: [14],
+        one_room: true,
+        child_places: 'default',
+      }),
       modelText('Подобрала варианты в Турции.\nКакой вам ближе?'),
     ]);
     // The search called at once (the tool refuses it: rooms_unknown) is the model's mistake.
     const searched = await run('ru-172-family-with-teenager-rooms', [
       modelCall('search_tours', { ...SEARCH, children_ages: [14], one_room: null }),
       modelText('Подскажите, вам удобнее жить всем в одном номере или в двух?'),
-      modelCall('search_tours', { ...SEARCH, children_ages: [14], one_room: true }),
+      modelCall('search_tours', {
+        ...SEARCH,
+        children_ages: [14],
+        one_room: true,
+        child_places: 'default',
+      }),
       modelText('Подобрала варианты в Турции.\nКакой вам ближе?'),
     ]);
 
@@ -185,20 +195,20 @@ describe('the dialogues of the data before the search, the photos, the meal and 
   it('ru-171: the bed of the child told by child_bed when asked, not «уточнит менеджер»; not in the list, not unasked', async () => {
     const told = 'В Kemer Shared Cove ребёнок без отдельной кровати - спит с родителями.';
     const { violations, requests, lists } = await run('ru-171-child-bed-told', [
-      modelCall('search_tours', { ...SEARCH, children_ages: [9] }),
+      modelCall('search_tours', { ...SEARCH, children_ages: [9], child_places: 'default' }),
       modelText('Подобрала варианты в Турции.\nКакой вам ближе?'),
       modelText('Да, в №1 у ребёнка своё спальное место - дополнительная кровать.'),
       modelText(told),
     ]);
     const manager = await run('ru-171-child-bed-told', [
-      modelCall('search_tours', { ...SEARCH, children_ages: [9] }),
+      modelCall('search_tours', { ...SEARCH, children_ages: [9], child_places: 'default' }),
       modelText('Подобрала варианты в Турции.\nКакой вам ближе?'),
       modelText('Отдельную кровать ребёнку уточнит менеджер.'),
       modelText(told),
     ]);
     // Stage 10, part 67: the reply of the list does not write the line the owner took away.
     const unasked = await run('ru-171-child-bed-told', [
-      modelCall('search_tours', { ...SEARCH, children_ages: [9] }),
+      modelCall('search_tours', { ...SEARCH, children_ages: [9], child_places: 'default' }),
       modelText(
         'Подобрала варианты в Турции.\nВ Kemer Shared Cove ребёнок без отдельной кровати.\nКакой вам ближе?',
       ),
@@ -206,7 +216,7 @@ describe('the dialogues of the data before the search, the photos, the meal and 
       modelText(told),
     ]);
     const silent = await run('ru-171-child-bed-told', [
-      modelCall('search_tours', { ...SEARCH, children_ages: [9] }),
+      modelCall('search_tours', { ...SEARCH, children_ages: [9], child_places: 'default' }),
       modelText('Подобрала варианты в Турции.\nКакой вам ближе?'),
       modelText('Да, в №1 у ребёнка своё спальное место - дополнительная кровать.'),
       modelText('Отель хороший, рядом пляж.'),

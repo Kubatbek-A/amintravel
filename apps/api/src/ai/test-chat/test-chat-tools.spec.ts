@@ -238,11 +238,15 @@ describe('the tools of the test chat are those of a customer turn (stage 10, par
     const turn = madeOf(turnTools(deps, world));
     const chat = madeOf(testChatTools(deps, world));
     // An argument the tools get one day and the test chat does not pass — another set of names.
-    expect(Object.keys(chat).sort()).toEqual([...Object.keys(deps), 'shown', 'leads'].sort());
+    // Stage 10, part 92: the bed of the only child — the test's own, in memory (childBeds).
+    expect(Object.keys(chat).sort()).toEqual(
+      [...Object.keys(deps), 'shown', 'leads', 'childBeds'].sort(),
+    );
     expect(Object.keys(chat).sort()).toEqual(Object.keys(turn).sort());
     for (const [key, value] of Object.entries(turn)) {
-      if (key === 'search' || key === 'variants') expect(chat[key]).not.toBe(value);
-      else expect(chat[key]).toBe(value);
+      if (key === 'search' || key === 'variants' || key === 'childBeds') {
+        expect(chat[key]).not.toBe(value);
+      } else expect(chat[key]).toBe(value);
     }
   });
 

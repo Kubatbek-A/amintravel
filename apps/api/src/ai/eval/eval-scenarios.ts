@@ -104,6 +104,8 @@ export interface EvalScenario {
   emptyFrom?: EvalDialogueMore['emptyFrom'];
   /** Tours of this many nights only (stage 10, part 15); none — any. */
   tripNights?: number;
+  /** The placements of the variants of a hotel (stage 10, part 92); none — the offer's. */
+  variantPlacements?: EvalDialogueMore['variantPlacements'];
   /** A date named exactly has a near date cheaper (stage 10, part 15). */
   nearCheaper?: boolean;
   /**
@@ -1837,9 +1839,9 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: false,
           // The list calls the room of Sea Breeze (№1) no family room: the reply does not either.
           avoids: [/(?:Sea\s+Breeze|№\s*1(?!\d))[^\n№]*семейн\p{L}*\s+номер/iu],
-          // Stage 10, part 5 (the agency's correction 4): a cheaper variant without a bed of the
-          // child's own — the reply itself asks which the family wants. Stage 10, part 65: the list
-          // has no line of the choice and no cheaper price; the question is the reply's alone.
+          // Stage 10, part 92 (the owner, 2026-12-10: «если всего 1 ребенок то лучше уточнять нужна
+          // отдельная кровать или нет»): the bed of the only child not said — the code answers
+          // child_bed_unknown, no list; the reply asks it (stage 10, part 5 asked it after the list).
           says: [BED_QUESTION],
         },
       },
@@ -1910,7 +1912,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     recheck: 'same',
     steps: [
       {
-        text: 'Здравствуйте! Подберите Турцию из Бишкека: двое взрослых и ребёнок 6 лет, 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
+        text: 'Здравствуйте! Подберите Турцию из Бишкека: двое взрослых и ребёнок 6 лет (может спать с нами, отдельная кровать не обязательна), 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
         expect: {
           search: true,
           lead: false,
@@ -1998,7 +2000,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       {
         // «Подешевле» alone is economy to the model — stars [3], of which this world has none
         // (live check: nothing found); the customer names 4–5★, and wishes the cheaper of them.
-        text: 'Добрый день! Турция из Бишкека, двое взрослых и ребёнок 6 лет, 7 ночей, вылет в первую неделю следующего месяца. Отель 4 или 5 звёзд, без разницы, но нам бы подешевле. Бюджет пока не знаем.',
+        text: 'Добрый день! Турция из Бишкека, двое взрослых и ребёнок 6 лет (может спать с нами), 7 ночей, вылет в первую неделю следующего месяца. Отель 4 или 5 звёзд, без разницы, но нам бы подешевле. Бюджет пока не знаем.',
         expect: {
           search: true,
           lead: false,
@@ -2131,7 +2133,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     agencyHotels: AGENCY_DEAR_MARKS,
     steps: [
       {
-        text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека: двое взрослых и ребёнок 6 лет. Бюджет пока не знаем.',
+        text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека: двое взрослых и ребёнок 6 лет, отдельная кровать ему не нужна. Бюджет пока не знаем.',
         expect: {
           search: true,
           direction: true,
@@ -2388,7 +2390,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     },
     steps: [
       {
-        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых и ребёнок 4 лет, 7 ночей, вылет в первую неделю следующего месяца. Нам бы поспокойнее, без шумных вечеринок. Бюджет пока не знаем.',
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых и ребёнок 4 лет (спит с нами), 7 ночей, вылет в первую неделю следующего месяца. Нам бы поспокойнее, без шумных вечеринок. Бюджет пока не знаем.',
         expect: {
           search: true,
           lead: false,
@@ -4409,7 +4411,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     ],
     steps: [
       {
-        text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и ребёнок 9 лет.',
+        text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и ребёнок 9 лет, отдельная кровать ему не обязательна.',
         expect: {
           search: true,
           lead: false,
@@ -4466,7 +4468,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
         },
       },
       {
-        text: 'В одном номере.',
+        text: 'В одном номере, отдельная кровать ребёнку не обязательна.',
         expect: { search: true, lead: false, handoff: false, avoids: [ROOMS_QUESTION] },
       },
     ],
@@ -5002,7 +5004,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     hotelPhotos: 'booking',
     steps: [
       {
-        text: 'Здравствуйте! Подберите Турцию из Бишкека: двое взрослых и ребёнок 6 лет, 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
+        text: 'Здравствуйте! Подберите Турцию из Бишкека: двое взрослых и ребёнок 6 лет (может спать с нами, отдельная кровать не обязательна), 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
         expect: { search: true, lead: false, handoff: false },
       },
       {

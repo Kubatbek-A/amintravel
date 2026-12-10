@@ -1451,7 +1451,13 @@ describe('the directions not sold now (stage 6, part 5l)', () => {
 
   describe('an offer shown before its direction was stopped', () => {
     const offerOf = (fields: Partial<ShownOffer>) =>
-      ({ id: 'offer-1', resortName: 'Красное море', ...fields }) as ShownOffer;
+      ({
+        id: 'offer-1',
+        resortName: 'Красное море',
+        adults: 2,
+        childrenAges: [],
+        ...fields,
+      }) as ShownOffer;
     const toolsShowing = (offer: ShownOffer, called: string[]) =>
       new AiTools(
         { search: unused },
@@ -1773,6 +1779,7 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
     nights_from: 6,
     nights_to: 8,
     children_ages: [6],
+    child_places: 'default',
     budget_max: null,
     budget_currency: null,
     new_year: true,
@@ -1826,8 +1833,16 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
         destination: 'Турция',
         // Stage 10, part 19: no budget — the list of three levels of price.
         levels: true,
+        // Stage 10, part 92: the places of the children.
+        childPlaces: 'default',
       },
-      { conversationId: context.conversationId, pageSize: 8, forAi: true, levels: true },
+      {
+        conversationId: context.conversationId,
+        pageSize: 8,
+        forAi: true,
+        levels: true,
+        childPlaces: 'default',
+      },
     ]);
   });
 
@@ -1954,9 +1969,9 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
       .properties;
     expect(JSON.stringify(properties['direction'])).toContain('«побережье» — не направление');
     expect(JSON.stringify(properties['direction'])).toContain('also_named');
-    // Stage 10, part 34b: the charter and the airline asked, last; part 42 — one_room.
+    // Stage 10, part 34b: the charter and the airline asked, last; part 42 — one_room; part 92 —
+    // child_places.
     expect(Object.keys(properties).slice(-10)).toEqual([
-      'new_year',
       'direction',
       'cheaper',
       'rooms',
@@ -1966,6 +1981,7 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
       'charter_only',
       'airline',
       'one_room',
+      'child_places',
     ]);
   });
 });

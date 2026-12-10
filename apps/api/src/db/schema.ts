@@ -2450,6 +2450,33 @@ export const conversationOffers = pgTable(
   ],
 );
 
+/**
+ * Whether the only child of a party needs a bed of its own (stage 10, part 92 — the owner,
+ * 2026-12-10: «если всего 1 ребенок то лучше уточнять нужна отдельная кровать или нет. и показывать
+ * потом подходящие»): what the AI asked and what the customer said, one row per conversation —
+ * of the party it was asked of (`party`: adults and the ages, ai/child-bed-asks.ts). `asked` — the
+ * question went, no answer yet; `needed` — a bed of its own; `not_needed` — the child may sleep with
+ * the parents; `any` — asked, no answer: not asked again. A new party asks again.
+ */
+export const CHILD_BED_STATES = ['asked', 'needed', 'not_needed', 'any'] as const;
+export type ChildBedState = (typeof CHILD_BED_STATES)[number];
+
+export const conversationChildBeds = pgTable(
+  'conversation_child_beds',
+  {
+    conversationId: uuid('conversation_id')
+      .primaryKey()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    party: text('party').notNull(),
+    state: text('state', { enum: CHILD_BED_STATES }).notNull(),
+    changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check('conversation_child_beds_state_check', sql`${t.state} in ${sqlList(CHILD_BED_STATES)}`),
+    check('conversation_child_beds_party_check', sql`char_length(${t.party}) between 1 and 60`),
+  ],
+);
+
 /** The way of a lead (spec, section 4 «Продажа»). */
 export const LEAD_STATUSES = ['new', 'in_progress', 'booked', 'paid', 'cancelled'] as const;
 export type LeadStatus = (typeof LEAD_STATUSES)[number];

@@ -78,8 +78,9 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 65: no time, beach, includes or cheaper room told unasked with a list, the bed question by room_choice;
       // no family room among the required candidates;
       // part 67: a child without a bed told when asked, advised on request and with a lead, not unasked with a list;
-      // part 71: what to pass in show of send_hotel_photos, the example told as one, none of a kind.
-    ).toBe('50df244ad8568af4ce33a363f221d7a97ee8b61a85b212b03b63872330394cad');
+      // part 71: what to pass in show of send_hotel_photos, the example told as one, none of a kind;
+      // part 92: the places of the children in words, only what holds the party advised.
+    ).toBe('9657d5fc2aceb7f42b9c1fc0ccaa34a15abfb28ed763b3a8b0f160bc9212055e');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {

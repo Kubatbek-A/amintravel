@@ -6,12 +6,14 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { AiLeads } from '../src/ai/ai-leads.js';
 import { AiTools, SUPPLIERS_FAILED_MESSAGE, type ToolCallResult } from '../src/ai/ai-tools.js';
 import { AiModule } from '../src/ai/ai.module.js';
+import { ChildBedAsks } from '../src/ai/child-bed-asks.js';
 import { ConversationOffers } from '../src/ai/conversation-offers.js';
 import { PromptsStore } from '../src/ai/prompts-store.js';
 import { REPLY_WHEN_MARK } from '../src/ai/work-hours.js';
 import type { Db } from '../src/db/client.js';
 import { DATABASE, DATABASE_POOL } from '../src/db/database.module.js';
 import {
+  conversationChildBeds,
   conversations,
   customerIdentities,
   customers,
@@ -726,8 +728,8 @@ describe('the tools of the AI', () => {
       ['№3', 'Garden Bungalow', '790 USD'],
     ]);
     expect(first.list).toMatchObject({ kind: 'variants', count: 3 });
-    // The meal of the fake price is UAI; its placement SNGL — a code of the supplier, in capitals.
-    expect(first.list!.text).toContain('№1 UAI    Garden Bungalow / SNGL');
+    // The meal of the fake price is UAI; its placement DBL (placementOf) — a code of the supplier, in capitals.
+    expect(first.list!.text).toContain('№1 UAI    Garden Bungalow / DBL');
     expect(first.list!.text).toContain('№3 UAI    Garden Bungalow / EXB');
     expect(JSON.stringify(first.output)).not.toContain('0x1002');
     // The variants are the current list; the hotels are list 1.
@@ -824,7 +826,15 @@ describe('the tools of the AI', () => {
           : pricesAnswer(params, [five, four]),
     );
 
-    const found = await call('search_tours', { ...SEARCH, children_ages: [5] });
+    // Stage 10, part 92: the bed of the only child not said — asked first, no search.
+    const ask = await call('search_tours', { ...SEARCH, children_ages: [5] });
+    expect(ask.output).toMatchObject({ status: 'child_bed_unknown' });
+    // «Нужна отдельная кровать»: the variant that gives the child a bed of its own.
+    const found = await call('search_tours', {
+      ...SEARCH,
+      children_ages: [5],
+      child_places: 'each_own',
+    });
 
     expect(found.error).toBeUndefined();
     const offers = found.output['offers'] as Record<string, unknown>[];
@@ -864,6 +874,49 @@ describe('the tools of the AI', () => {
       .from(searches)
       .where(eq(searches.conversationId, conversationId));
     expect(stored).toHaveLength(4);
+  });
+
+  it('keeps the question of the bed of the only child of a conversation, one row, gone with it (stage 10, part 92)', async () => {
+    const asks = new ChildBedAsks(db);
+    const conversationId = await newConversation();
+
+    expect(await asks.of(conversationId)).toBeNull();
+    await asks.keep(conversationId, { party: '2:6', state: 'asked' });
+    await asks.keep(conversationId, { party: '2:6', state: 'needed' });
+    expect(await asks.of(conversationId)).toEqual({ party: '2:6', state: 'needed' });
+    // The search of the tools reads it: a later search without the answer keeps the bed.
+    const tools = new AiTools(
+      { search: () => Promise.resolve({ kind: 'unavailable', reason: 'no_suppliers' }) } as never,
+      moduleRef.get(SearchOptionsService),
+      new ConversationOffers(db, moduleRef.get<pg.Pool>(DATABASE_POOL)),
+      settingsStub({ 'search.offersForAi': 8 }),
+      { create: () => Promise.reject(new Error('unused')) },
+      moduleRef.get(PromptsStore),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      asks,
+    );
+    const searched = await tools.call(
+      'search_tours',
+      JSON.stringify({ ...SEARCH, children_ages: [6] }),
+      { conversationId },
+    );
+    expect(searched.output).not.toMatchObject({ status: 'child_bed_unknown' });
+    await db.delete(conversations).where(eq(conversations.id, conversationId));
+    expect(
+      await db
+        .select()
+        .from(conversationChildBeds)
+        .where(eq(conversationChildBeds.conversationId, conversationId)),
+    ).toEqual([]);
   });
 
   it('hands the conversation to a manager when the model asks, with its reason and summary', async () => {

@@ -182,20 +182,30 @@ const CODE_PLACES: readonly (readonly [RegExp, number])[] = [
 const COUNTED_PLACES =
   /^(\d+)?\s*(?:pax|adl|adults?|chd|child)\b|^(\d+)?\s*(?:ex\.?\s*bed|e-?bed|exb|extra\s*bed)/iu;
 
-/** The places of a placement of codes (`DBL+EX.BED`); null — a part of it is not known. */
+/** A part of a placement that is an extra bed only: `EX.BED`, `1 EXB`. */
+const EXTRA_PART = /^\d*\s*(?:ex\.?\s*bed|e-?bed|exb|extra\s*bed)/iu;
+
+/**
+ * The places of a placement of codes (`DBL+EX.BED`); null — a part of it is not known, or the room
+ * is not named (`EXB`, `1 EXB`: an extra bed of what).
+ */
 function codePlaces(text: string): number | null {
   let all = 0;
+  let room = false;
   for (const part of text.split('+').map((one) => one.trim())) {
     const coded = CODE_PLACES.find(([code]) => code.test(part));
     if (coded !== undefined) {
       all += coded[1];
+      room = true;
       continue;
     }
     const counted = COUNTED_PLACES.exec(part);
     if (counted === null) return null;
+    // Places of people (`4 PAX`, `ADL(E-BED)`) name the room; an extra bed alone does not.
+    if (!EXTRA_PART.test(part)) room = true;
     all += Number(counted[1] ?? counted[2] ?? 1);
   }
-  return all;
+  return room ? all : null;
 }
 
 /**

@@ -427,6 +427,29 @@ function placementLine(
 }
 
 /**
+ * How the party of an offer sleeps, for the model (stage 10, part 92): `places` — the words of the
+ * customer's list (placementLine, in Russian); `places_unknown` — the supplier says too little: «размещение
+ * детей уточнит менеджер», never advised. Nothing of a party without a child that needs a place.
+ */
+export function placesForAi(
+  offer: Pick<ListedOffer, 'room' | 'adults' | 'childrenAges'>,
+  placement: string | null | undefined,
+  ownBedFrom: number,
+  childPlaces: ChildPlaces = 'default',
+): { places?: string; places_unknown?: true } {
+  const places = partyPlaces(
+    { placement: placement ?? null, room: offer.room },
+    { adults: offer.adults, childrenAges: offer.childrenAges, ownBedFrom, places: childPlaces },
+  );
+  const kids = offer.childrenAges.filter((age) => age >= ownBedFrom).length;
+  const words = kids === 0 ? null : RU_CHOICE_WORDS.places(places.kind, kids > 1);
+  return {
+    ...(words === null ? {} : { places: words }),
+    ...(kids > 0 && places.fit !== 'fits' ? { places_unknown: true as const } : {}),
+  };
+}
+
+/**
  * «BB    Deluxe Twin bed Room / DBL+EXB»: the meal, the room and the placement of the supplier — of
  * a party with children, how it sleeps in words (placementLine, stage 10, part 92).
  */

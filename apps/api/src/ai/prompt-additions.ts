@@ -1073,3 +1073,18 @@ export const INSTAGRAM_PHONE_LINES: readonly (readonly [string, string])[] = [
     '- Клиент не дал номер или отказал: попроси второй раз и объясни зачем - без номера менеджер не сможет позвонить и ответит только здесь, в Instagram.\n- Отказал второй раз: оформляй заявку без телефона (customer_phone: null) - менеджер увидит пометку «Телефон не дал»; клиента из-за номера не теряй.',
   ],
 ];
+
+/**
+ * What migration 0124 replaces in the active `system.sales` (stage 10, part 92 — the owner,
+ * 2026-12-10: «если всего 1 ребенок то лучше уточнять нужна отдельная кровать или нет. и показывать
+ * потом подходящие»), [what was, what it is now]: the line of 0092 that kept the bed of a child till
+ * after the search. The code asks it too (child_bed_unknown); the line keeps the question in the
+ * message of the other data. The texts of the migration, word for word
+ * (prompt-additions-child-places.spec.ts).
+ */
+export const SALES_CHILD_PLACES_LINES: readonly (readonly [string, string])[] = [
+  [
+    '- О кровати ребёнку до поиска не спрашивай: место каждому ребёнку код подбирает сам; о кровати отвечай по child_bed, не перепроверяй и не извиняйся.',
+    '- Ребёнок старше младенца один, а о кровати клиент не говорил - до подбора спроси, нужна ли ему отдельная кровать, тем же сообщением, что и недостающие данные; ответ - в child_places, второй раз не спрашивай. Детей двое и больше - не спрашивай: в списке только номера, где без своего места не больше одного ребёнка. О местах детей отвечай по places и child_bed, не перепроверяй и не извиняйся.',
+  ],
+];

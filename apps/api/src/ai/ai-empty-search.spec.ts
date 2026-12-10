@@ -131,6 +131,8 @@ const HAINAN = JSON.stringify({
   nights_to: 7,
   adults: 1,
   children_ages: [4],
+  // Stage 10, part 92: the bed of the only child said — no question first.
+  child_places: 'default',
   meals: [],
   stars: [],
   budget_max: null,

@@ -549,15 +549,24 @@ describe('the rules of the answers (stage 6, part 5l; the owner, 2026-11-10)', (
     expect(AI_RULES).toContain(
       'своих сроков не придумывай. У варианта заявки child_bed shared — скажи одной фразой, что ребёнок в нём без отдельной кровати. Дальше диалог ведёт менеджер.',
     );
-    // The question of the bed by the data of the choice stays.
-    expect(AI_RULES).toContain('Если у варианта списка есть room_choice.cheaper_without_child_bed');
+    // Stage 10, part 92: the bed of the only child is asked before the search, not after the list.
+    expect(AI_RULES).not.toContain('room_choice.cheaper_without_child_bed');
+  });
+
+  it('lists and advises only what holds the party, the places in words, not the supplier code (stage 10, part 92)', () => {
+    expect(AI_RULES).toContain(
+      'вариант с places_unknown (поставщик не сказал, как разместятся дети) не советуй',
+    );
+    expect(AI_RULES).toContain('Советуешь — только вариант, где у состава есть места');
+    expect(AI_RULES).toContain('код поставщика (placement: «2+2(...) No EXB») клиенту не пиши');
   });
 
   it('asks the family of the bed and the party of the rooms after the list, advises with a reason from the data and keeps to the hotels shown (stage 10, part 5)', () => {
-    // The agency's correction 4: one question, in the reply of the list, when the line offers it.
-    expect(AI_RULES).toContain('нужна ли ребёнку отдельная кровать или подойдёт вариант без неё');
-    // Stage 10, part 65: by the data of the choice, not by a line of the list.
-    expect(AI_RULES).toContain('Если у варианта списка есть room_choice.cheaper_without_child_bed');
+    // The agency's correction 4 (the bed asked after the list) — before the search since stage 10,
+    // part 92: the code asks it (child_bed_unknown).
+    expect(AI_RULES).not.toContain(
+      'нужна ли ребёнку отдельная кровать или подойдёт вариант без неё',
+    );
     // Correction 5; stage 10, part 42 (the owner of 01.12.2026): a company is asked its rooms
     // before the first search; more than five rooms go to a manager. Part 51: three of 12 and over
     // (a family with a teenager) too; one or two adults with children under 12 — one room.
