@@ -268,6 +268,22 @@ export const CHILD_BEDS = ['yes', 'no', 'unknown'] as const;
 export type ChildBed = (typeof CHILD_BEDS)[number];
 
 /**
+ * Whether a variant holds the party (stage 10, part 92 — the owner, 2026-12-10: «говорить клиенту
+ * только подходящие варианты»): `fits`, `not`, or `unknown` — the supplier said too little.
+ */
+export const PARTY_FITS = ['fits', 'not', 'unknown'] as const;
+export type PartyFit = (typeof PARTY_FITS)[number];
+
+/**
+ * What the places of the children must be (stage 10, part 92): `default` — the owner's rule (one
+ * child at most sleeps with the parents, each other has a place of its own); `each_own` — each
+ * child has a place of its own (the customer asked); `without_ok` — the children may sleep without
+ * places of their own (the customer asked for cheaper without extra beds).
+ */
+export const CHILD_PLACES = ['default', 'each_own', 'without_ok'] as const;
+export type ChildPlaces = (typeof CHILD_PLACES)[number];
+
+/**
  * What of the variant listed for a family does not suit it (stage 9, part 6): no variant of the
  * hotel gives each child a bed of its own; the placement does not tell; room only; the flight there
  * in the deep of the night (no family room since stage 10, part 65).

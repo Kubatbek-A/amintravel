@@ -1,7 +1,9 @@
 import {
   type ChildBed,
+  type ChildPlaces,
   type OfferChoiceMinus,
   type OfferChoiceReason,
+  type PartyFit,
   SETTINGS,
 } from '@amin/contracts';
 import { NO_WINDOW, ROOM_ONLY } from './offer-pick.js';
@@ -151,10 +153,248 @@ export function childrenWithoutBed(
   return Math.min(needing, Math.max(1, without - infants));
 }
 
+/*
+ * Whether a variant holds the party (stage 10, part 92 — the owner, 2026-12-10: «зачем вообще
+ * показывать номера без доп кроватей или те которые не подходят кол-ву гостей … говорить клиенту
+ * только подходящие варианты»; his rule: «если двое взрослых и детей тоже двое, то можно
+ * рассмотреть просто family room … Либо один ребёнок с родителями будет спать, а второй как-то
+ * кровать»). The same reading of a placement as childBedOf, counted: an infant (younger than
+ * `search.ownBedFromAge`) needs no place; each adult a place of an adult; of the other children one
+ * at most sleeps with the parents, each of the rest has a place of its own (a place of an adult, an
+ * extra bed, a bed of a place of a child). A family room, a room of several bedrooms, connecting
+ * rooms (by the name) hold the party unless the supplier wrote fewer places — then not known. What
+ * the supplier does not tell is `unknown`, never a guess.
+ */
+
+/** A room for a family by its name: «Family», «семейный», 2–9 bedrooms, connecting rooms. */
+const FAMILY_ROOM =
+  /famil|семейн|\b(?:[2-9]|two|three|four|five)[\s-]*(?:bed)?rooms?\b|\b[2-9]\s*-?\s*(?:bdr|br)\b|connect|adjoin|смежн/iu;
+/** The most guests of a room as the supplier writes it: `max 3 pax`, `max. 4 persons`. */
+const MOST_GUESTS = /max(?:imum)?\.?\s*(\d+)\s*(?:pax|pers|persons?|guests?|people|чел)/iu;
+/** The places of a room by its code, a part of a placement between `+` (`DBL`, `TRPL`, `4 PAX`). */
+const CODE_PLACES: readonly (readonly [RegExp, number])[] = [
+  [/^(?:sgl|sngl|sng|single)$/iu, 1],
+  [/^(?:dbl|double|twn|twin)$/iu, 2],
+  [/^(?:trpl|tpl|trp|triple)$/iu, 3],
+  [/^(?:qdpl|quad|qdr|quadruple)$/iu, 4],
+];
+/** A part of a placement of places counted: `4 PAX`, `ADL(E-BED)`, `2ADL(BUNK-BED)`, `EX.BED`. */
+const COUNTED_PLACES =
+  /^(\d+)?\s*(?:pax|adl|adults?|chd|child)\b|^(\d+)?\s*(?:ex\.?\s*bed|e-?bed|exb|extra\s*bed)/iu;
+
+/** The places of a placement of codes (`DBL+EX.BED`); null — a part of it is not known. */
+function codePlaces(text: string): number | null {
+  let all = 0;
+  for (const part of text.split('+').map((one) => one.trim())) {
+    const coded = CODE_PLACES.find(([code]) => code.test(part));
+    if (coded !== undefined) {
+      all += coded[1];
+      continue;
+    }
+    const counted = COUNTED_PLACES.exec(part);
+    if (counted === null) return null;
+    all += Number(counted[1] ?? counted[2] ?? 1);
+  }
+  return all;
+}
+
+/**
+ * What a placement says of the places of a party: `adultPlaces` — the places of adults (of the
+ * whole room for a placement of codes); `without` — how many children that need a place have none,
+ * at least and at most. Null — nothing said.
+ */
+interface PlacesSaid {
+  adultPlaces: number | null;
+  without: { min: number; max: number };
+}
+
+function placesSaid(
+  placement: string | null | undefined,
+  adults: number,
+  childrenAges: readonly number[],
+  ownBedFrom: number,
+): PlacesSaid | null {
+  const text = placement?.trim() ?? '';
+  if (text === '') return null;
+  const kids = childrenAges.filter((age) => age >= ownBedFrom).length;
+  const infants = childrenAges.length - kids;
+  const places = PLACES.exec(text);
+  if (places === null) {
+    // Everyone on a place of the room (`TRPL`, `DBL+EX.BED`): the children on the places left.
+    const all = codePlaces(text);
+    if (all === null) return { adultPlaces: null, without: { min: 0, max: kids } };
+    const shared = kids - Math.min(kids, Math.max(0, all - adults));
+    return { adultPlaces: all, without: { min: shared, max: shared } };
+  }
+  const adultPlaces = Number(places[1]);
+  // Two in the room (`1+1(2-5,99) No EXB`): the child has the second place, as childBedOf reads it.
+  if (adultPlaces >= adults && adultPlaces + Number(places[2]) <= 2) {
+    return { adultPlaces, without: { min: 0, max: 0 } };
+  }
+  // The children on the places of adults left, the rest on the places of children.
+  const left = kids - Math.min(kids, Math.max(0, adultPlaces - adults));
+  const exact = (count: number): PlacesSaid => ({
+    adultPlaces,
+    without: { min: count, max: count },
+  });
+  if (left === 0) return exact(0);
+  if (ROOM_WITHOUT_EXTRA_BED.test(text) || SHARING.test(text)) return exact(left);
+  const extraBeds = ROOM_EXTRA_BEDS.exec(text) ?? CHILD_EXTRA_BEDS.exec(text);
+  if (extraBeds !== null) {
+    // An infant takes none; how the others sleep is not told (stage 10, part 75).
+    const short = Math.max(0, left - extraBedsOf(extraBeds));
+    return { adultPlaces, without: { min: 0, max: short } };
+  }
+  // Kompas: the mark of each place; an infant on a place without a bed first, then on one not marked.
+  const children = [...text.matchAll(CHILD_PLACE)];
+  const marks = children.map((child) => child[3] ?? '');
+  let withoutBed = marks.filter((mark) => PLACE_WITHOUT_BED.test(mark)).length;
+  let withBed = marks.filter(
+    (mark) => !PLACE_WITHOUT_BED.test(mark) && PLACE_WITH_BED.test(mark),
+  ).length;
+  let unmarked = childPlacesOf(text, children.length) - withoutBed - withBed;
+  let cots = infants;
+  for (const take of ['without', 'unmarked', 'with'] as const) {
+    const taken =
+      take === 'without'
+        ? Math.min(cots, withoutBed)
+        : take === 'unmarked'
+          ? Math.min(cots, unmarked)
+          : Math.min(cots, withBed);
+    if (take === 'without') withoutBed -= taken;
+    else if (take === 'unmarked') unmarked -= taken;
+    else withBed -= taken;
+    cots -= taken;
+  }
+  return {
+    adultPlaces,
+    without: {
+      min: Math.max(0, Math.min(left - withBed - unmarked, withoutBed)),
+      max: Math.max(0, left - withBed),
+    },
+  };
+}
+
+/** Whether a variant holds a party, why (in words for a manager), and the children without a place. */
+export interface PartyPlaces {
+  fit: PartyFit;
+  /** The children that need a place and have none (with the parents): at most, or at least of `not`. */
+  shared: number;
+  /** A family room, several bedrooms or connecting rooms by the name. */
+  family: boolean;
+  /** Why, in words for a manager. */
+  reason: string;
+}
+
+/** How many children may sleep without a place of their own, by what the customer asked. */
+const SHARED_ALLOWED: Record<ChildPlaces, number> = {
+  default: 1,
+  each_own: 0,
+  without_ok: Number.POSITIVE_INFINITY,
+};
+
+/** «2 детей», «3 детей»: the children counted. */
+const childrenWord = (count: number): string => `${count} ${count === 1 ? 'ребёнок' : 'детей'}`;
+
+/** Why a party fits, in words for a manager. */
+function fitsReason(kids: number, shared: number, adults: number): string {
+  if (kids === 0) return `на ${adults} взр.`;
+  if (shared === 0) return kids > 1 ? 'у каждого ребёнка своё место' : 'у ребёнка своё место';
+  if (shared === 1) {
+    return kids > 1
+      ? 'один ребёнок спит с родителями, у остальных свои места'
+      : 'ребёнок спит с родителями';
+  }
+  return 'дети без отдельной кровати';
+}
+
+/**
+ * Whether `variant` holds `party` (stage 10, part 92): what its placement and the name of its room
+ * say, by what the customer asked of the places of the children (`party.places`, the owner's rule
+ * by default).
+ */
+export function partyPlaces(
+  variant: Pick<Variant, 'placement' | 'room'>,
+  party: VariantParty,
+): PartyPlaces {
+  const ownBedFrom = party.ownBedFrom ?? OWN_BED_FROM_AGE;
+  const allowed = SHARED_ALLOWED[party.places ?? 'default'];
+  const { adults } = party;
+  const kids = party.childrenAges.filter((age) => age >= ownBedFrom).length;
+  const guests = adults + kids;
+  const family = FAMILY_ROOM.test(variant.room);
+  const most = MOST_GUESTS.exec(`${variant.room} ${variant.placement ?? ''}`);
+  const said = placesSaid(variant.placement, adults, party.childrenAges, ownBedFrom);
+  const outcome = (fit: PartyFit, shared: number, reason: string): PartyPlaces => ({
+    fit,
+    shared,
+    family,
+    reason,
+  });
+  // As a room of no family reads.
+  const plain = ((): PartyPlaces => {
+    if (most !== null && Number(most[1]) < guests) {
+      return outcome('not', 0, `вместимость ${most[1]}, а гостей ${guests}`);
+    }
+    if (said?.adultPlaces != null && said.adultPlaces < adults) {
+      return outcome('not', 0, `мест для взрослых ${said.adultPlaces}, а взрослых ${adults}`);
+    }
+    if (said === null) {
+      return kids <= allowed && adults <= 2
+        ? outcome(
+            'fits',
+            kids,
+            kids === 0
+              ? fitsReason(0, 0, adults)
+              : 'размещение не указано: ребёнок может спать с родителями',
+          )
+        : outcome(
+            'unknown',
+            kids,
+            kids > 0 ? 'размещение детей не указано' : 'размещение не указано',
+          );
+    }
+    const { min, max } = said.without;
+    if (max <= allowed) return outcome('fits', max, fitsReason(kids, max, adults));
+    if (min > allowed) {
+      return outcome(
+        'not',
+        min,
+        allowed === 0
+          ? `без своего места остаются ${childrenWord(min)}`
+          : `без своего места остаются ${childrenWord(min)}: можно только одному`,
+      );
+    }
+    return outcome('unknown', max, 'размещение детей не указано');
+  })();
+  if (!family || plain.fit === 'fits') return plain;
+  // A family room: its places hold the party, unless the supplier wrote fewer places — not known.
+  const fewer =
+    (most !== null && Number(most[1]) < guests) ||
+    (said?.adultPlaces != null && said.adultPlaces < adults) ||
+    (said !== null &&
+      PLACES.exec(variant.placement ?? '') === null &&
+      said.without.min > allowed) ||
+    placesOf(variant.placement) < guests;
+  return fewer
+    ? outcome('unknown', plain.shared, `семейный номер, но мест меньше, чем гостей ${guests}`)
+    : outcome('fits', 0, 'семейный номер или несколько спален');
+}
+
+/** The places of a placement `N+M` in all; none — as many as anyone. */
+function placesOf(placement: string | null | undefined): number {
+  const places = PLACES.exec(placement ?? '');
+  return places === null
+    ? Number.POSITIVE_INFINITY
+    : Number(places[1]) + childPlacesOf(placement ?? '', 0);
+}
+
 /** The party of a search: how many adults, and the ages of the children. */
 export interface VariantParty {
   adults: number;
   childrenAges: readonly number[];
+  /** What the places of the children must be (stage 10, part 92); none — the owner's rule. */
+  places?: ChildPlaces;
   /** A child this old or older needs a bed of its own (`search.ownBedFromAge`); none — OWN_BED_FROM_AGE. */
   ownBedFrom?: number;
   /** A flight there before this time is of the night (`search.nightFlightUntil`); none — NIGHT_FLIGHT_UNTIL. */
