@@ -9,6 +9,8 @@
 import type { Page, Route } from '@playwright/test';
 
 const SEARCH_ID = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f00';
+/** The search of one hotel of «Варианты» (stage 10, part 84). */
+const MORE_ID = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e00';
 const NOW = '2026-12-07T05:00:00.000Z';
 const MANAGER = {
   id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d10',
@@ -292,6 +294,45 @@ const OFFERS: OfferSeed[] = [
   },
 ];
 
+const SCAT = 'VN: Фукуок из Алматы (BLOCK: Scat)';
+const VIETJET = 'VN: Фукуок из Алматы (Vietjet GDS)';
+
+/**
+ * Every variant of Cuu Long (stage 10, part 84): what «Варианты» loads at the first opening of its
+ * card — the three of the search again (the page leaves their twins out) and the other rooms, meals
+ * and flights, as Kompas lists them without grouping.
+ */
+const CUU_LONG_MORE: OfferSeed[] = [
+  ...OFFERS.filter((seed) => seed.hotel === 'k:cuulong').map((seed) => ({
+    ...seed,
+    n: seed.n + 40,
+  })),
+  ...(
+    [
+      [50, 'TWIN BUILDING ROOM - BLOCK', 'RO', 1190, SCAT, {}],
+      [51, 'DELUXE DOUBLE', 'RO', 1310, SCAT, {}],
+      [52, 'TWIN BUILDING ROOM - BLOCK', 'BB', 1340, VIETJET, {}],
+      [53, 'DELUXE DOUBLE', 'BB', 1455, VIETJET, {}],
+      [54, 'DELUXE DOUBLE', 'HB', 1468, SCAT, {}],
+      [55, 'FAMILY ROOM', 'BB', 1520, SCAT, { hotelPlaces: 'few' }],
+      [56, 'TWIN BUILDING ROOM - BLOCK', 'HB', 1580, VIETJET, {}],
+      [57, 'FAMILY ROOM', 'HB', 1690, SCAT, { hotelPlaces: 'request' }],
+    ] as const
+  ).map(([n, room, meal, price, program, fields]): OfferSeed => ({
+    n,
+    hotel: 'k:cuulong',
+    supplier: 'kompas',
+    room,
+    meal,
+    price,
+    offset: 0,
+    nights: 9,
+    flightKind: program === SCAT ? 'charter' : 'regular',
+    program,
+    ...fields,
+  })),
+];
+
 const RATE = 87.5;
 const SUPPLIER_NAMES = { kompas: 'Kompas', crystalbay: 'Crystal Bay' } as const;
 
@@ -353,6 +394,21 @@ const MEAL_CLASS: Record<string, string> = {
   AI: 'all_inclusive',
 };
 
+/** An offer as the page shows it. */
+function panelOffer(seed: OfferSeed) {
+  return {
+    ...summary(seed),
+    hotelKey: seed.hotel,
+    flightKind: seed.flightKind,
+    program: seed.program,
+    flight: null,
+    mealClass: MEAL_CLASS[seed.meal] ?? null,
+    charges: null,
+    placement: placementOf(seed),
+    childBed: seed.childBed ?? null,
+  };
+}
+
 const suppliers = [
   {
     supplier: 'kompas',
@@ -411,19 +467,23 @@ const PANEL = {
     agency: hotel.agency === null ? null : { mark: hotel.agency, note: null },
     beachLine: hotel.beachLine,
   })),
-  offers: OFFERS.map((seed) => ({
-    ...summary(seed),
-    hotelKey: seed.hotel,
-    flightKind: seed.flightKind,
-    program: seed.program,
-    flight: null,
-    mealClass: MEAL_CLASS[seed.meal] ?? null,
-    charges: null,
-    placement: placementOf(seed),
-    childBed: seed.childBed ?? null,
-  })),
+  offers: OFFERS.map(panelOffer),
   truncated: false,
 };
+
+/**
+ * «Варианты» of a hotel (stage 10, part 84): the search of the hotel — every variant of Cuu Long,
+ * the offers of the search of any other.
+ */
+function hotelMore(key: string) {
+  const seeds = key === 'k:cuulong' ? CUU_LONG_MORE : OFFERS.filter((seed) => seed.hotel === key);
+  return {
+    ...PANEL,
+    searchId: MORE_ID,
+    hotels: PANEL.hotels.filter((hotel) => hotel.key === key),
+    offers: seeds.map(panelOffer),
+  };
+}
 
 const RESULTS = {
   kind: 'results',
@@ -813,7 +873,7 @@ function picture(path: string): string {
 const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
-const seedOf = (id: string) => OFFERS.find((seed) => offerId(seed.n) === id);
+const seedOf = (id: string) => [...OFFERS, ...CUU_LONG_MORE].find((seed) => offerId(seed.n) === id);
 
 /** Answers the panel's requests under `/api` and the pictures of the hotels. */
 export async function installSearchMock(page: Page): Promise<void> {
@@ -877,7 +937,12 @@ export async function installSearchMock(page: Page): Promise<void> {
       if (path === `/searches/${SEARCH_ID}/panel`) return json(route, PANEL);
       // What each supplier's answers held (stage 10, part 83): the mock signs in an administrator.
       if (path === `/searches/${SEARCH_ID}/rows`) return json(route, ROWS);
-      if (path === `/searches/${SEARCH_ID}/charges`) {
+      // Every variant of a hotel under its card (stage 10, part 84).
+      if (path === `/searches/${SEARCH_ID}/hotel-more` && method === 'POST') {
+        const body = JSON.parse(route.request().postData() ?? '{}') as { hotelKey?: string };
+        return json(route, hotelMore(body.hotelKey ?? ''));
+      }
+      if (path === `/searches/${SEARCH_ID}/charges` || path === `/searches/${MORE_ID}/charges`) {
         const body = JSON.parse(route.request().postData() ?? '{}') as { offerIds?: string[] };
         return json(route, {
           charges: Object.fromEntries(
