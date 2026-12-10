@@ -7,7 +7,7 @@ import { AiLeads } from '../src/ai/ai-leads.js';
 import { ConversationOffers } from '../src/ai/conversation-offers.js';
 import { PromptsStore } from '../src/ai/prompts-store.js';
 import { loadConfig } from '../src/config/config.js';
-import { aiNoteText } from '../src/conversations/system-notes.js';
+import { aiNoteText, aiQuestionText } from '../src/conversations/system-notes.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
 import { conversations, messages } from '../src/db/schema.js';
 import { LeadFixtures } from './support/lead-fixtures.js';
@@ -100,5 +100,48 @@ describe('the note of the AI for the manager (stage 10, part 37a)', () => {
     // The history of the turn: the rules name «анкеты» themselves (migration 0077).
     const turn = await builder.build(conversation.id, { historyMessages: 40 });
     expect(JSON.stringify(turn!.input)).not.toContain('въезда в Китай');
+  });
+
+  it('a question the sources did not answer (stage 10, part 90): its note, and how many were open before it since a manager answered', async () => {
+    const conversation = await fixtures.conversation();
+    const leads = aiLeads();
+
+    await expect(
+      leads.questionForManager(conversation.id, 'Есть ли вход в парки?'),
+    ).resolves.toEqual({
+      before: 0,
+    });
+    await expect(leads.questionForManager(conversation.id, 'Когда ремонт?')).resolves.toEqual({
+      before: 1,
+    });
+    // The note of a discount is no question.
+    await leads.noteForManager(conversation.id, 'Клиент просит скидку');
+    await db.insert(messages).values({
+      conversationId: conversation.id,
+      channel: 'whatsapp',
+      direction: 'out',
+      author: 'manager',
+      type: 'text',
+      text: 'Вход в парки есть.',
+      status: 'sent',
+      occurredAt: new Date(Date.now() + 1_000),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    await expect(leads.questionForManager(conversation.id, 'А пляж?')).resolves.toEqual({
+      before: 0,
+    });
+
+    const notes = await db
+      .select({ text: messages.text })
+      .from(messages)
+      .where(eq(messages.conversationId, conversation.id))
+      .orderBy(messages.occurredAt, messages.id);
+    expect(notes.map((row) => row.text)).toEqual([
+      aiQuestionText('Есть ли вход в парки?'),
+      aiQuestionText('Когда ремонт?'),
+      aiNoteText('Клиент просит скидку'),
+      'Вход в парки есть.',
+      aiQuestionText('А пляж?'),
+    ]);
   });
 });

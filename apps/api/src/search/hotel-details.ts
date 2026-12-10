@@ -55,9 +55,11 @@ export interface HotelRef {
 /**
  * How a caller may get a description that is not in the table: `read` — read now, waiting at
  * most `waitMs` (the worker: the AI's tool, the job `hotel.page`); `queue` — put the reading in
- * the queue of the worker and answer with what there is (the web role: the card of a tour).
+ * the queue of the worker and answer with what there is (the web role: the card of a tour);
+ * `kept` — as `queue`, but the supplier's API is never asked (stage 10, part 90: the descriptions of
+ * every hotel of a search looked through at once — what is kept, the pages of Kompas queued).
  */
-export type HotelDetailsMode = 'read' | 'queue';
+export type HotelDetailsMode = 'read' | 'queue' | 'kept';
 
 /**
  * What is known of a hotel: `found` — the texts (plain text), the address and features (stage 5,
@@ -244,7 +246,7 @@ export class HotelDetails {
       const url = await this.pages.pageUrl(target);
       if (url !== null) {
         if (this.#pausing(target, now)) return kept ?? UNAVAILABLE;
-        if (mode === 'queue') {
+        if (mode === 'queue' || mode === 'kept') {
           await this.pages.queueRead(target);
           return kept ?? UNAVAILABLE;
         }
@@ -258,6 +260,8 @@ export class HotelDetails {
 
     // The supplier's own description (SAMO `Hotels_DETAILS`, stage 5, part 6), where switched on.
     if (!row.enabled) return kept !== undefined && fromPage ? kept : OFF;
+    // What is kept only (stage 10, part 90): no request to the supplier.
+    if (mode === 'kept') return kept ?? UNAVAILABLE;
     // A row without features (null) was written before migration 0034 kept them: it is asked
     // again as an old one, and given as it is meanwhile. A row from a page is old here too.
     const fresh = !fromPage && row.amenities !== null && fetchedAt > now - HOTEL_DETAILS_TTL_MS;

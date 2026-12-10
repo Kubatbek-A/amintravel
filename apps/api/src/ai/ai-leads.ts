@@ -15,7 +15,8 @@ import {
   leads,
   messages,
 } from '../db/schema.js';
-import { aiNoteText } from '../conversations/system-notes.js';
+import { openQuestionsOf } from '../conversations/ai-questions.js';
+import { aiNoteText, aiQuestionText } from '../conversations/system-notes.js';
 import { OfferRecheck } from '../search/offer-recheck.service.js';
 import { toCents } from '../money/money.js';
 import type { FinalPrice } from '../search/final-price.js';
@@ -491,7 +492,11 @@ export class AiLeads {
    * goes on. No log: the note has the customer's question.
    */
   async noteForManager(conversationId: string, note: string): Promise<void> {
-    const text = aiNoteText(note);
+    await this.noteForManagerText(conversationId, aiNoteText(note));
+  }
+
+  /** A note of the system for the manager, in these words; the same words a second time — nothing. */
+  private async noteForManagerText(conversationId: string, text: string): Promise<void> {
     const [before] = await this.db
       .select({ id: messages.id })
       .from(messages)
@@ -514,6 +519,22 @@ export class AiLeads {
       status: 'received',
       occurredAt: sql`now()`,
     });
+  }
+
+  /**
+   * A question of the customer nothing in the sources answers (stage 10, part 90 — the owner,
+   * 2026-12-10: «Фактически вопросы клиента повисли»): the questions open before it (OPEN_QUESTION:
+   * since a manager last answered or the mode changed), then its note of the system — the panel
+   * shows it, the queue «Сегодня» shows the conversation as a customer who waits (AiQuestionSource).
+   * The same words open already — no second note. No log: the note has the customer's question.
+   */
+  async questionForManager(conversationId: string, question: string): Promise<{ before: number }> {
+    const result = await this.db.execute<{ open: number }>(
+      sql`select ${openQuestionsOf(conversationId)} as open`,
+    );
+    const before = Number(result.rows[0]?.open ?? 0);
+    await this.noteForManagerText(conversationId, aiQuestionText(question));
+    return { before };
   }
 
   /**

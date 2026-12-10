@@ -30,6 +30,25 @@ export function aiNoteText(note: string): string {
 }
 
 /**
+ * The mark of the note `find_facts` leaves when nothing in the sources answers the customer's
+ * question (stage 10, part 90): after the words of `aiNoteText`. The queue «Сегодня» shows a
+ * conversation of the AI with such a note after the last answer of a manager (AiQuestionSource),
+ * and the second one hands the conversation over.
+ */
+export const AI_QUESTION_MARK = 'Вопрос клиента без ответа в источниках: ';
+
+/** The note of a question without an answer (stage 10, part 90). */
+export function aiQuestionText(question: string): string {
+  return aiNoteText(`${AI_QUESTION_MARK}${question}`);
+}
+
+/** How every note of the AI for the manager begins (stage 10, part 90: the queue «Сегодня»). */
+export const AI_NOTE_PREFIX = aiNoteText('');
+
+/** How every note of a question without an answer begins (stage 10, part 90). */
+export const AI_QUESTION_PREFIX = aiQuestionText('');
+
+/**
  * How the AI hands a conversation to a manager (spec, section 7 «Передача менеджеру»): a lead was
  * made (`lead`), the AI called `handoff_to_human` (`asked`), the AI's turn failed twice in a row
  * (`ai_failed`, part 4). Its last reply carries it (OutgoingMessages).
