@@ -68,6 +68,7 @@ describe('the tables of the test chat', () => {
       'hotel_link',
       'hotel_facts',
       'hotel_photo',
+      'hotel_question',
     ]);
     expect([...AI_RUN_SOURCES]).toEqual([...schema.AI_RUN_SOURCES]);
     expect(await brokenConstraint(run('test_chat', null))).toBeUndefined();

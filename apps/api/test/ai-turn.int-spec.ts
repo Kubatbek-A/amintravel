@@ -255,6 +255,8 @@ describe("the AI's turn", () => {
       'compare_departures',
       // Stage 10, part 37a.
       'note_for_manager',
+      // Stage 10, part 90.
+      'find_facts',
     ]);
     expect((request!.input as ResponseInputItem[]).at(-1)).toMatchObject({ role: 'developer' });
     expect(await runOf(reply.runId)).toMatchObject({

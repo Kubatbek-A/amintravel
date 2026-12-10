@@ -328,6 +328,8 @@ describe('the turn of the test chat', () => {
       'compare_departures',
       // Stage 10, part 37a.
       'note_for_manager',
+      // Stage 10, part 90.
+      'find_facts',
     ]);
     expect(request).toMatchObject({ model: 'gpt-6-luna', store: false, tool_choice: 'auto' });
     const input = request!.input as { role: string; content: string }[];
