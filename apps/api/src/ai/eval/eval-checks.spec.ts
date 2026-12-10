@@ -223,6 +223,53 @@ describe('the checks of a turn of the test dialogues', () => {
     ).toEqual(['knowledge_missing']);
   });
 
+  it('names a question of reference answered without find_facts, a miss of it and a source named (stage 10, part 90)', () => {
+    const factsCall = (status: 'found' | 'none') => ({
+      name: 'find_facts',
+      input: { question: 'Вход в парк бесплатный?', keywords: ['парк'], scope: 'offers' },
+      output: { status },
+    });
+    const reply = 'В номере Deluxe Room with Theme Park Access вход в парк входит.';
+
+    expect(
+      turnViolations(
+        turn(reply, { calls: [factsCall('found')] }),
+        check({ expect: { facts: 'found' } }),
+      ),
+    ).toEqual([]);
+    expect(turnViolations(turn(reply), check({ expect: { facts: 'found' } }))).toEqual([
+      'facts_missing',
+    ]);
+    expect(
+      turnViolations(
+        turn('Таких сведений нет.', { calls: [factsCall('none')] }),
+        check({ expect: { facts: 'found' } }),
+      ),
+    ).toEqual(['facts_miss']);
+    expect(
+      turnViolations(
+        turn(reply, { calls: [factsCall('found')] }),
+        check({ expect: { facts: 'none' } }),
+      ),
+    ).toEqual(['facts_miss']);
+    for (const named of [
+      'По данным Booking, вход в парк входит.',
+      'У туроператора написано: вход в парк входит.',
+      'На сайте отеля сказано, что вход в парк входит.',
+      'В описании Kompas: вход в парк входит.',
+      'Вход в парк входит: https://legend-park.example/park',
+    ]) {
+      expect(
+        turnViolations(
+          turn(named, { calls: [factsCall('found')] }),
+          check({ expect: { facts: 'found' } }),
+        ),
+      ).toEqual(['source_named']);
+    }
+    // Not a question of reference: not checked.
+    expect(turnViolations(turn('По данным Booking, вход в парк входит.'), check())).toEqual([]);
+  });
+
   it('names the variants of a hotel not asked, or asked against the step (stage 6, part 5e)', () => {
     const variantsCall = {
       name: 'get_hotel_variants',

@@ -13,6 +13,7 @@ import { DealsStore } from './deals-store.js';
 import { TodayController } from './today.controller.js';
 import { TodayReader } from './today-reader.js';
 import { AiIdleSource } from './today-sources/ai-idle.source.js';
+import { AiQuestionSource } from './today-sources/ai-question.source.js';
 import { CustomerWaitingSource } from './today-sources/customer-waiting.source.js';
 import { DealStuckSource } from './today-sources/deal-stuck.source.js';
 import { FailedReplySource } from './today-sources/failed-reply.source.js';
@@ -25,6 +26,8 @@ import { TODAY_SOURCES, type TodaySource } from './today-sources/today-source.js
 const TODAY_SOURCE_CLASSES = [
   CustomerWaitingSource,
   AiIdleSource,
+  // Stage 10, part 90: a question the sources did not answer, the AI going on.
+  AiQuestionSource,
   FailedReplySource,
   HandedOverSource,
   ReminderSource,

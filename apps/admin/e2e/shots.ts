@@ -43,6 +43,10 @@ interface Step {
   into?: string;
   /** Or a scroll of the element (CSS) to its top. */
   scrollTop?: string;
+  /** Or keys pressed in the field with the focus (stage 10, part 91). */
+  press?: string;
+  /** Or text typed into it. */
+  type?: string;
 }
 
 interface Route {
@@ -134,6 +138,18 @@ function searchRoutes(): Route[] {
       name: 'search-calendar-from',
       path: '/search',
       steps: [...filled, { wait: 800 }, { label: 'Вылет с' }, { wait: 600 }],
+    },
+    // The checks of the form at their fields, the focus at the first (stage 10, part 91).
+    {
+      name: 'search-form-errors',
+      path: '/search',
+      steps: [
+        { label: 'Ночей от' },
+        { press: 'Control+A' },
+        { type: '12' },
+        { css: 'button[type="submit"]' },
+        { wait: 400 },
+      ],
     },
     { name: 'search-results', path: '/search', steps: [...found, { into: results }] },
     // The window of the rows dropped (stage 10, part 83): an administrator's.
@@ -340,6 +356,8 @@ try {
               .click({ timeout: 3000 });
           else if (step.css !== undefined)
             await page.locator(step.css).first().click({ timeout: 3000 });
+          else if (step.press !== undefined) await page.keyboard.press(step.press);
+          else if (step.type !== undefined) await page.keyboard.type(step.type);
           else if (step.scrollTop !== undefined)
             await page
               .locator(step.scrollTop)

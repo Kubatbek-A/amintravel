@@ -343,6 +343,42 @@ describe('the job ai.reply', () => {
     expect(calls).toBe(1);
   });
 
+  it('answers the message in time after a late one with one reply, the mark lifted (stage 10, part 85)', async () => {
+    const phone = numberOf();
+    listed.push(phone);
+    await db.insert(whatsappContacts).values({ number: phone, preexisting: false });
+    const late = await new ConversationsStore(
+      pool,
+      allowList(),
+      new AiTurnSchedule(settingsStub(SETTINGS), queue, pool),
+    ).recordInbound({
+      channel: 'whatsapp',
+      identities: [{ kind: 'phone', externalId: phone }],
+      externalId: `test-ai-replies-${randomUUID()}`,
+      type: 'text',
+      text: 'Есть туры в Дубай на май?',
+      occurredAt: new Date(Date.now() - 40 * 60_000),
+      late: true,
+    });
+    if (late.outcome === 'refused') throw new Error('refused');
+    created.add(late.customerId);
+    expect(await replies.reply(late.conversationId)).toEqual({ outcome: 'none' });
+    expect(await conversationOf(late.conversationId)).toMatchObject({
+      attention: 'late_message',
+    });
+
+    await write(phone, 'Алло, вы тут?');
+
+    expect(await replies.reply(late.conversationId)).toEqual({ outcome: 'queued' });
+    expect(calls).toBe(1);
+    expect(await aiMessagesOf(late.conversationId)).toHaveLength(1);
+    expect(await conversationOf(late.conversationId)).toMatchObject({
+      attention: null,
+      aiDueAt: null,
+    });
+    expect(await replies.reply(late.conversationId)).toEqual({ outcome: 'none' });
+  });
+
   it('queues the list of the offers of the pass before its reply, the run pointing to the reply (stage 6, part 5g; stage 10, part 55)', async () => {
     const { conversationId } = await customerWho('Турция, двое, 7 ночей в ноябре');
     const LIST = '№1 Sunny Bay Resort 4*\nBB    Standard Room\n700 USD';

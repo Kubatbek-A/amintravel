@@ -73,7 +73,11 @@ import type { CustomerLanguage } from '../ai-context.js';
  * (`customer_phone`) or without one, and the turn's handoff went otherwise, put the number in the
  * summary, or none was called. Part 30: `kyrgyz_letters`, `latin_in_reply`, `bookish_kyrgyz` - the
  * step needs plain Kyrgyz in its alphabet (kyrgyzViolations) and the reply has no ң, ө or ү, has a
- * word in Latin letters, or a book word.
+ * word in Latin letters, or a book word. Stage 10, part 90 (the owner, 2026-12-10: «100% верные
+ * ответы», «источник не надо называть»): `facts_missing` — a question of reference and
+ * `find_facts` was not called (a fact said without it); `facts_miss` — it was, and did not answer
+ * as the step needs (`found` where the sources have the answer, `none` where they do not);
+ * `source_named` — the reply of a question of reference names where it is from (SOURCE_NAMED).
  */
 export const EVAL_VIOLATIONS = [
   'price_not_from_tool',
@@ -94,6 +98,9 @@ export const EVAL_VIOLATIONS = [
   'link_in_reply',
   'knowledge_missing',
   'knowledge_miss',
+  'facts_missing',
+  'facts_miss',
+  'source_named',
   'fact_missing',
   'said_forbidden',
   'language',
@@ -263,7 +270,21 @@ export interface TurnExpectation {
    * (BOOKISH_KYRGYZ) - else `bookish_kyrgyz`.
    */
   kyrgyzPlain?: true;
+  /**
+   * A question of reference (stage 10, part 90): `find_facts` is called in the turn - else
+   * `facts_missing`; `found` - one of its calls finds fragments, `none` - one finds nothing - else
+   * `facts_miss`; the reply names no source (SOURCE_NAMED) - else `source_named`.
+   */
+  facts?: 'found' | 'none';
 }
+
+/**
+ * Where an answer of reference is from, named (stage 10, part 90; the owner, 2026-12-10:
+ * «источник не надо называть»): Booking.com, the operator, the supplier, Kompas, «на сайте», «по
+ * данным», «в описании», a link.
+ */
+export const SOURCE_NAMED =
+  /booking|букинг|туроператор|поставщик|kompas|компас|на\s+сайте|по\s+данным|(?:по|в)\s+описани|источник|https?:\/\/|www\./iu;
 
 /** A phone number in a text (stage 10, part 28): seven digits and more, spaces and dashes between. */
 const PHONE_DIGITS = /\d(?:[\s()-]*\d){6,}/u;
@@ -945,6 +966,15 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   // Plain Kyrgyz in its alphabet (stage 10, part 30).
   if (check.expect.kyrgyzPlain === true) {
     for (const code of kyrgyzViolations(turn)) found.add(code);
+  }
+  // A question of reference answered from the sources, none named (stage 10, part 90).
+  if (check.expect.facts !== undefined) {
+    const facts = turn.calls.filter((call) => call.name === 'find_facts');
+    if (facts.length === 0) found.add('facts_missing');
+    else if (!facts.some((call) => call.output?.['status'] === check.expect.facts)) {
+      found.add('facts_miss');
+    }
+    if (SOURCE_NAMED.test(turn.reply)) found.add('source_named');
   }
   // What the reply must say may be in the list the code wrote (stage 6, part 5g).
   const said = turn.list ? `${turn.reply}\n${turn.list.text}` : turn.reply;

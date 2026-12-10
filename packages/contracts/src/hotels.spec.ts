@@ -23,13 +23,15 @@ describe('the contracts of the hotels', () => {
     // The pricing page of OpenAI, 2026-10-27: «Web search (all models) $10.00 / 1k calls».
     expect(WEB_SEARCH_CALL_USD).toBe(0.01);
     // Stage 10, part 52: the facts of a hotel at Booking.com, a pass of their own.
-    // Part 69: a model's look at a photo of a hotel kept from Booking.com.
+    // Part 69: a model's look at a photo of a hotel kept from Booking.com; part 90: a question of a
+    // customer about a hotel asked of the web.
     expect(AI_RUN_SOURCES).toEqual([
       'chat',
       'test_chat',
       'hotel_link',
       'hotel_facts',
       'hotel_photo',
+      'hotel_question',
     ]);
     expect(SETTING_GROUPS).toContain('hotels');
     expect(SETTINGS['hotels.kompasPages'].default).toBe(true);

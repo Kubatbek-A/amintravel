@@ -32,6 +32,7 @@ import {
   SALES_GDS_PRICE,
   SALES_CHILD_PLACES_LINES,
   SALES_PHOTOS,
+  SALES_FACTS,
   SALES_INPUTS,
   SALES_INPUTS_LINES,
   SALES_INPUTS_REST_LINES,
@@ -108,8 +109,8 @@ describe('runMigrations', () => {
 
     const result = await runMigrations(url);
 
-    // Stage 10, part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089; part 49: 0090, 0091, 0092; part 51: 0093; part 52: 0094, 0095, 0096; part 54: 0100; part 55: 0105, 0109; part 59: 0106, 0107; part 60: 0108; part 63: 0111; part 56: 0113, 0114; part 57: 0115; part 61: 0117; part 64: 0118; part 69: 0119; part 70: 0120; part 71: 0121; part 72: 0122; part 92: 0124.
-    expect(result).toEqual({ applied: 114 });
+    // Stage 10, part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089; part 49: 0090, 0091, 0092; part 51: 0093; part 52: 0094, 0095, 0096; part 54: 0100; part 55: 0105, 0109; part 59: 0106, 0107; part 60: 0108; part 63: 0111; part 56: 0113, 0114; part 57: 0115; part 61: 0117; part 64: 0118; part 69: 0119; part 70: 0120; part 71: 0121; part 72: 0122; part 90: 0123; part 92: 0124.
+    expect(result).toEqual({ applied: 115 });
     const tables = await query<{ tablename: string }>(
       url,
       "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
@@ -335,8 +336,10 @@ describe('runMigrations', () => {
       { key: 'system.sales', version: 25, active: false },
       // Migration 0121 (stage 10, part 71): the photos of the hotels and the rooms.
       { key: 'system.sales', version: 26, active: false },
+      // Migration 0123 (stage 10, part 90): the answers from the sources.
+      { key: 'system.sales', version: 27, active: false },
       // Migration 0124 (stage 10, part 92): the bed of the only child asked before the search.
-      { key: 'system.sales', version: 27, active: true },
+      { key: 'system.sales', version: 28, active: true },
       { key: 'system.style', version: 1, active: false },
       // Migration 0058: the active text and the language of a reply.
       { key: 'system.style', version: 2, active: false },
@@ -349,7 +352,7 @@ describe('runMigrations', () => {
       // Migration 0078 (stage 10, part 38): the line of the language of the turn.
       { key: 'system.style', version: 6, active: true },
     ]);
-    expect(await appliedRows(url)).toEqual([{ count: '114' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '115' }]);
   });
 
   it('leaves no connection of its own behind', async () => {
@@ -494,7 +497,7 @@ describe('runMigrations', () => {
     const result = await runMigrations(url);
 
     expect(result).toEqual({ applied: 0 });
-    expect(await appliedRows(url)).toEqual([{ count: '114' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '115' }]);
   });
 
   it('serialises two runners started at the same time: one applies, the other finds nothing', async () => {
@@ -525,8 +528,8 @@ describe('runMigrations', () => {
     const results = await Promise.all([first, second]);
 
     expect(order).toEqual(['first locked', 'second locked']);
-    expect(results).toEqual([{ applied: 114 }, { applied: 0 }]);
-    expect(await appliedRows(url)).toEqual([{ count: '114' }]);
+    expect(results).toEqual([{ applied: 115 }, { applied: 0 }]);
+    expect(await appliedRows(url)).toEqual([{ count: '115' }]);
   });
 
   it('brings a catalog of 0053 to the regions of its towns, empty until the next sync (stage 10, part 3)', async () => {
@@ -550,8 +553,8 @@ describe('runMigrations', () => {
     // part 27 (0066).
     // The account of Instagram of part 29 (0067).
     // The texts of Kyrgyz, the handoff and the time of part 30 (0068).
-    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089; part 49: 0090, 0091, 0092; part 51: 0093; part 52: 0094, 0095, 0096; part 54: 0100; part 55: 0105, 0109; part 59: 0106, 0107; part 60: 0108; part 63: 0111; part 56: 0113, 0114; part 57: 0115; part 61: 0117; part 64: 0118; part 69: 0119; part 70: 0120; part 71: 0121; part 72: 0122; part 92: 0124.
-    expect(await runMigrations(url)).toEqual({ applied: 60 });
+    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089; part 49: 0090, 0091, 0092; part 51: 0093; part 52: 0094, 0095, 0096; part 54: 0100; part 55: 0105, 0109; part 59: 0106, 0107; part 60: 0108; part 63: 0111; part 56: 0113, 0114; part 57: 0115; part 61: 0117; part 64: 0118; part 69: 0119; part 70: 0120; part 71: 0121; part 72: 0122; part 90: 0123; part 92: 0124.
+    expect(await runMigrations(url)).toEqual({ applied: 61 });
 
     expect(
       await query(
@@ -579,8 +582,8 @@ describe('runMigrations', () => {
     // of Instagram of part 26 (0065), the other dates of part 27 (0066).
     // The account of Instagram of part 29 (0067).
     // The texts of Kyrgyz, the handoff and the time of part 30 (0068).
-    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089; part 49: 0090, 0091, 0092; part 51: 0093; part 52: 0094, 0095, 0096; part 54: 0100; part 55: 0105, 0109; part 59: 0106, 0107; part 60: 0108; part 63: 0111; part 56: 0113, 0114; part 57: 0115; part 61: 0117; part 64: 0118; part 69: 0119; part 70: 0120; part 71: 0121; part 72: 0122; part 92: 0124.
-    expect(await runMigrations(url)).toEqual({ applied: 59 });
+    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089; part 49: 0090, 0091, 0092; part 51: 0093; part 52: 0094, 0095, 0096; part 54: 0100; part 55: 0105, 0109; part 59: 0106, 0107; part 60: 0108; part 63: 0111; part 56: 0113, 0114; part 57: 0115; part 61: 0117; part 64: 0118; part 69: 0119; part 70: 0120; part 71: 0121; part 72: 0122; part 90: 0123; part 92: 0124.
+    expect(await runMigrations(url)).toEqual({ applied: 60 });
 
     expect(
       await query(
@@ -605,8 +608,8 @@ describe('runMigrations', () => {
     // part 26 (0065), the other dates of part 27 (0066).
     // The account of Instagram of part 29 (0067).
     // The texts of Kyrgyz, the handoff and the time of part 30 (0068).
-    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089; part 49: 0090, 0091, 0092; part 51: 0093; part 52: 0094, 0095, 0096; part 54: 0100; part 55: 0105, 0109; part 59: 0106, 0107; part 60: 0108; part 63: 0111; part 56: 0113, 0114; part 57: 0115; part 61: 0117; part 64: 0118; part 69: 0119; part 70: 0120; part 71: 0121; part 72: 0122; part 92: 0124.
-    expect(await runMigrations(url)).toEqual({ applied: 54 });
+    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089; part 49: 0090, 0091, 0092; part 51: 0093; part 52: 0094, 0095, 0096; part 54: 0100; part 55: 0105, 0109; part 59: 0106, 0107; part 60: 0108; part 63: 0111; part 56: 0113, 0114; part 57: 0115; part 61: 0117; part 64: 0118; part 69: 0119; part 70: 0120; part 71: 0121; part 72: 0122; part 90: 0123; part 92: 0124.
+    expect(await runMigrations(url)).toEqual({ applied: 55 });
     expect(await query(url, 'SELECT name, ai_off FROM customers')).toEqual([
       { name: 'Айгуль', ai_off: false },
     ]);
@@ -651,8 +654,8 @@ describe('runMigrations', () => {
     // Instagram of part 26 (0065), the other dates of part 27 (0066).
     // The account of Instagram of part 29 (0067).
     // The texts of Kyrgyz, the handoff and the time of part 30 (0068).
-    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089; part 49: 0090, 0091, 0092; part 51: 0093; part 52: 0094, 0095, 0096; part 54: 0100; part 55: 0105, 0109; part 59: 0106, 0107; part 60: 0108; part 63: 0111; part 56: 0113, 0114; part 57: 0115; part 61: 0117; part 64: 0118; part 69: 0119; part 70: 0120; part 71: 0121; part 72: 0122; part 92: 0124.
-    expect(await runMigrations(url)).toEqual({ applied: 52 });
+    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089; part 49: 0090, 0091, 0092; part 51: 0093; part 52: 0094, 0095, 0096; part 54: 0100; part 55: 0105, 0109; part 59: 0106, 0107; part 60: 0108; part 63: 0111; part 56: 0113, 0114; part 57: 0115; part 61: 0117; part 64: 0118; part 69: 0119; part 70: 0120; part 71: 0121; part 72: 0122; part 90: 0123; part 92: 0124.
+    expect(await runMigrations(url)).toEqual({ applied: 53 });
     expect(await rows()).toEqual(untouched);
 
     const sql = await readFile(join(MIGRATIONS_FOLDER, '0062_page_rejected.sql'), 'utf8');
@@ -850,8 +853,8 @@ describe('runMigrations', () => {
     // part 25 (0064), the phone of Instagram of part 26 (0065), the other dates of part 27 (0066).
     // The account of Instagram of part 29 (0067).
     // The texts of Kyrgyz, the handoff and the time of part 30 (0068).
-    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089; part 49: 0090, 0091, 0092; part 51: 0093; part 52: 0094, 0095, 0096; part 54: 0100; part 55: 0105, 0109; part 59: 0106, 0107; part 60: 0108; part 63: 0111; part 56: 0113, 0114; part 57: 0115; part 61: 0117; part 64: 0118; part 69: 0119; part 70: 0120; part 71: 0121; part 72: 0122; part 92: 0124.
-    expect(await runMigrations(url)).toEqual({ applied: 63 });
+    // Stage 10, part 31: and 0069; part 32b: 0070; part 32c: 0071; part 34b: 0072; part 34c: 0073; part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089; part 49: 0090, 0091, 0092; part 51: 0093; part 52: 0094, 0095, 0096; part 54: 0100; part 55: 0105, 0109; part 59: 0106, 0107; part 60: 0108; part 63: 0111; part 56: 0113, 0114; part 57: 0115; part 61: 0117; part 64: 0118; part 69: 0119; part 70: 0120; part 71: 0121; part 72: 0122; part 90: 0123; part 92: 0124.
+    expect(await runMigrations(url)).toEqual({ applied: 64 });
 
     const all = await query<{ version: number; active: boolean; content: string }>(
       url,
@@ -867,13 +870,17 @@ describe('runMigrations', () => {
     // the server (its 20th version); taken off the list, the checks below read the versions before.
     // 0124 (part 92): that text, the line of the bed of a child said anew.
     const places = all.pop()!;
-    expect(places).toMatchObject({ version: 31, active: true });
+    expect(places).toMatchObject({ version: 32, active: true });
     expect(places.content).toBe(
       SALES_CHILD_PLACES_LINES.reduce(
         (content, [was, now]) => content.replace(was, now),
         all.at(-1)!.content,
       ),
     );
+    // 0123 (part 90): that text and the block of the answers from the sources.
+    const sources = all.pop()!;
+    expect(sources).toMatchObject({ version: 31, active: false });
+    expect(sources.content).toBe(`${all.at(-1)!.content}\n\n${SALES_FACTS}`);
     // 0121 (part 71): that text and the block of the photos of the hotels and the rooms.
     const photos = all.pop()!;
     expect(photos).toMatchObject({ version: 30, active: false });
@@ -1016,7 +1023,7 @@ describe('runMigrations', () => {
       await query(url, "SELECT kind FROM system_alerts WHERE kind = 'dead_letter'"),
     ).toHaveLength(1);
     await query(url, "INSERT INTO system_alerts (kind, value) VALUES ('model_rate_limited', 3)");
-    expect(await appliedRows(url)).toEqual([{ count: '114' }]);
+    expect(await appliedRows(url)).toEqual([{ count: '115' }]);
   });
 
   it('adds the moved rules once: 0058 run again keeps the versions, an owner’s text is kept (stage 10, part 12)', async () => {
@@ -1094,8 +1101,10 @@ describe('runMigrations', () => {
       'system.sales 25 false',
       // 0121 (stage 10, part 71).
       'system.sales 26 false',
+      // 0123 (stage 10, part 90).
+      'system.sales 27 false',
       // 0124 (stage 10, part 92).
-      'system.sales 27 true',
+      'system.sales 28 true',
       'system.style 1 false',
       'system.style 2 false',
       'system.style 3 false',
@@ -3433,7 +3442,9 @@ describe('runMigrations', () => {
       of0096!.content,
     );
     expect(said).not.toBe(of0096!.content);
-    expect(text!.content).toBe(`${said}\n\n${SALES_GDS_PRICE}\n\n${SALES_PHOTOS}`);
+    expect(text!.content).toBe(
+      `${said}\n\n${SALES_GDS_PRICE}\n\n${SALES_PHOTOS}\n\n${SALES_FACTS}`,
+    );
     expect(text!.content).toContain(owner);
     expect([...text!.content].length).toBeLessThan(20_000);
   });

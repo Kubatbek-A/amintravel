@@ -22,6 +22,7 @@ import {
   initialSearchForm,
   type SearchFormErrors,
   type SearchFormValues,
+  serverErrorsAfter,
   toPanelRequest,
   toSearchQuery,
 } from '../search/search-form-values.js';
@@ -151,8 +152,11 @@ export function SearchPage() {
   const [filters, setFilters] = useState<PanelFilters>(NO_FILTERS);
   const [asked, setAsked] = useState<SearchPanelRequestInput>();
   const [values, setValues] = useState<SearchFormValues>(() => initialSearchForm());
-  const changeValues = (change: Partial<SearchFormValues>) =>
+  const changeValues = (change: Partial<SearchFormValues>) => {
     setValues((current) => ({ ...current, ...change }));
+    // A refusal of the server goes once its field is changed (stage 10, part 91).
+    setServerErrors((current) => serverErrorsAfter(current, change));
+  };
   const progress = useSearchProgress(asked?.progressId, search.isPending);
   // The suppliers a search asks: those still waited for while it runs.
   const options = useSearchOptions(null, null);

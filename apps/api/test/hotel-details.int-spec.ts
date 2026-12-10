@@ -204,6 +204,20 @@ describe('HotelDetails (stage 5, part 6)', () => {
     ]);
   });
 
+  it('`kept` never asks the supplier: what the table has, else unavailable (stage 10, part 90)', async () => {
+    script.answer(DETAILS);
+
+    expect(await service.forOffer(hotel(), 1_000, 'kept')).toEqual({ status: 'unavailable' });
+    expect(script.asked).toEqual([]);
+    await service.forOffer(hotel(), 1_000);
+    await age();
+    expect(await service.forOffer(hotel(), 1_000, 'kept')).toMatchObject({
+      status: 'found',
+      description: 'Первая линия, песчаный пляж.',
+    });
+    expect(script.asked).toEqual(['1001']);
+  });
+
   it('keeps «nothing» as an answer too, and does not ask again for it within the week', async () => {
     script.answer(undefined, { photos: [], skippedPhotos: 2 });
 

@@ -79,8 +79,8 @@ describe('migration 0119_booking_photos', () => {
   });
 
   it('keeps a photo of before as the agency’s own, and the release before still writes what it knew', async () => {
-    // 0119, and 0120 of part 70, 0121 of part 71 and 0122 of part 72 after it.
-    expect(await runMigrations(url)).toEqual({ applied: 5 });
+    // 0119, and 0120 of part 70, 0121 of part 71, 0122 of part 72, 0123 of part 90 and 0124 of part 92 after it.
+    expect(await runMigrations(url)).toEqual({ applied: 6 });
     const { rows } = await client.query(
       'SELECT kind, caption, position, source, room_id, hidden, booking_photo_id, edited_at FROM priority_hotel_photos',
     );
@@ -206,9 +206,9 @@ describe('migration 0119_booking_photos', () => {
       (await client.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table}`)).rows[0]!.n;
     const photos = await count('priority_hotel_photos');
     const reopened = await reopenMigrationsFrom(client, '0119_booking_photos');
-    // 0119, 0120 (part 70), 0121 (part 71) and 0122 (part 72).
-    expect(reopened).toBe(5);
-    expect(await runMigrations(url)).toEqual({ applied: 5 });
+    // 0119, 0120 (part 70), 0121 (part 71), 0122 (part 72), 0123 (part 90) and 0124 (part 92).
+    expect(reopened).toBe(6);
+    expect(await runMigrations(url)).toEqual({ applied: 6 });
     expect(await count('priority_hotel_photos')).toBe(photos);
     expect(await count('priority_hotel_reads')).toBe(1);
 

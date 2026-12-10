@@ -61,16 +61,35 @@ export function boundedList<T extends z.ZodType>(item: T, max: number) {
 /** A name as a person writes it; matched against the catalogs without regard to case. */
 export const SearchNameSchema = z.string().trim().min(1).max(SEARCH_NAME_MAX_LENGTH);
 
-/** Departure dates, both ends included. */
+const IsoDateSchema = z.iso.date();
+
+/** Both ends are dates: the order and the days between say nothing of an end that is not one. */
+const bothDays = (range: { from: unknown; to: unknown }) =>
+  IsoDateSchema.safeParse(range.from).success && IsoDateSchema.safeParse(range.to).success;
+
+/**
+ * Departure dates, both ends included. An end that is not a date is told of alone (stage 10, part
+ * 91: before, a cleared first date was also «too many days»).
+ */
 export const CheckInRangeSchema = z
-  .object({ from: z.iso.date(), to: z.iso.date() })
-  .refine((range) => range.to >= range.from, {
+  .object({ from: IsoDateSchema, to: IsoDateSchema })
+  .refine((range) => !bothDays(range) || range.to >= range.from, {
     path: ['to'],
     message: 'The last date comes before the first',
   })
-  .refine((range) => daysBetween(range.from, range.to) < SEARCH_MAX_CHECK_IN_DAYS, {
-    path: ['to'],
-    message: `At most ${SEARCH_MAX_CHECK_IN_DAYS} days of departure dates`,
+  // `too_big` with the most days, not a custom issue (stage 10, part 91): the form of «Поиск
+  // туров» tells it from the dates in the wrong order by the code of a 400, and names the limit.
+  .superRefine((range, context) => {
+    if (!bothDays(range) || daysBetween(range.from, range.to) < SEARCH_MAX_CHECK_IN_DAYS) return;
+    context.addIssue({
+      code: 'too_big',
+      origin: 'number',
+      maximum: SEARCH_MAX_CHECK_IN_DAYS,
+      inclusive: true,
+      input: range.to,
+      path: ['to'],
+      message: `At most ${SEARCH_MAX_CHECK_IN_DAYS} days of departure dates`,
+    });
   });
 
 const NightsSchema = z.int().min(1).max(SEARCH_MAX_NIGHTS);

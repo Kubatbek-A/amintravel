@@ -1,6 +1,8 @@
 import {
   ChannelsErrorCode,
   type InstagramChannel,
+  type InstagramChannelChange,
+  InstagramChannelChangeSchema,
   type InstagramConnect,
   type InstagramReturnRequest,
   InstagramReturnRequestSchema,
@@ -13,6 +15,7 @@ import {
   HttpCode,
   HttpException,
   HttpStatus,
+  Patch,
   Post,
   Req,
 } from '@nestjs/common';
@@ -103,6 +106,15 @@ export class InstagramChannelController {
   @HttpCode(HttpStatus.OK)
   disconnect(@CurrentAuth() auth: AuthContext): Promise<InstagramChannel> {
     return this.#run(() => this.instagram.disconnect(auth.manager));
+  }
+
+  /** «AI отвечает в Instagram» (stage 10, part 85). */
+  @Patch()
+  change(
+    @Body(new ZodValidationPipe(InstagramChannelChangeSchema)) change: InstagramChannelChange,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<InstagramChannel> {
+    return this.#run(() => this.instagram.change(auth.manager, change));
   }
 
   async #run<T>(work: () => Promise<T>): Promise<T> {

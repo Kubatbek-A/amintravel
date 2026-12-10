@@ -181,7 +181,7 @@ describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
           ? undefined
           : { count: one.count, recent: one.at !== null && Date.now() - one.at.getTime() < 60_000 },
       );
-  const runs = (source: 'hotel_link' | 'hotel_facts' = 'hotel_link') =>
+  const runs = (source: 'hotel_link' | 'hotel_facts' | 'hotel_question' = 'hotel_link') =>
     db
       .select({
         source: aiRuns.source,
@@ -889,6 +889,76 @@ describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
       ['failed', 'incomplete'],
     ]);
     expect(await search().readFacts(job(ids.kompas, '9999'))).toEqual({ outcome: 'no_row' });
+  });
+
+  it('answers a question about the hotel in the web: the quotes the results show under their own address, a pass of its own in the daily limit (stage 10, part 90)', async () => {
+    const { kompas } = await storeOffers();
+    await links().linksFor([kompas], { ensure: true });
+    await withPage();
+    const SITE = 'https://www.sunnybay.example/en/about/';
+    model.script(
+      searchAnswer(
+        {
+          quotes: [
+            { text: 'The resort was fully renovated in 2023.', url: SITE },
+            // Not in the text of the result: made up.
+            { text: 'Free entry to Aqualand for every guest.', url: SITE },
+            // An address the search did not see.
+            { text: 'The resort was fully renovated in 2023.', url: 'https://other.example/' },
+          ],
+        } as never,
+        2,
+        [
+          {
+            url: SITE,
+            title: 'About Sunny Bay Resort',
+            snippet: 'Welcome. The resort was fully  renovated in 2023. Two pools.',
+          },
+        ],
+      ),
+    );
+
+    expect(await search().askWeb(job(ids.kompas, '9001'), 'Когда был ремонт?')).toEqual({
+      outcome: 'found',
+      quotes: [{ text: 'The resort was fully renovated in 2023.', url: SITE }],
+    });
+    const [request] = model.requests;
+    expect(request).toMatchObject({
+      model: BOOKING_SEARCH_MODEL,
+      store: false,
+      tools: [{ type: 'web_search', search_context_size: 'medium' }],
+      include: ['web_search_call.results'],
+    });
+    expect(JSON.stringify(request)).toContain('Когда был ремонт?');
+    expect(JSON.stringify(request)).toContain('Sunny Bay Resort');
+    const [run] = await runs('hotel_question');
+    expect(run).toMatchObject({ source: 'hotel_question', status: 'replied', error: null });
+    expect(run!.cost).toBeCloseTo(
+      aiCostUsd(aiModel(BOOKING_SEARCH_MODEL)!, {
+        inputTokens: 900,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: 40,
+      }) +
+        2 * WEB_SEARCH_CALL_USD,
+      8,
+    );
+
+    // It counts in the daily limit of the searches; switched off with the links; no row — nothing.
+    settings['hotels.bookingDailyLimit'] = 1;
+    expect(await search().askWeb(job(ids.kompas, '9001'), 'А пляж?')).toEqual({
+      outcome: 'limit',
+      quotes: [],
+    });
+    settings['hotels.bookingDailyLimit'] = 50;
+    settings['hotels.bookingLinks'] = false;
+    expect(await search().askWeb(job(ids.kompas, '9001'), 'А пляж?')).toMatchObject({
+      outcome: 'off',
+    });
+    settings['hotels.bookingLinks'] = true;
+    expect(await search().askWeb(job(ids.kompas, '9999'), 'А пляж?')).toMatchObject({
+      outcome: 'no_row',
+    });
   });
 
   it('takes a manager’s link, normalized, or none — and then the worker searches no more', async () => {

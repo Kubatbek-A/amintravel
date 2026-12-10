@@ -3,7 +3,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { holdOf } from '../channels/channel-watch.js';
-import { numberAiOff } from '../channels/whatsapp/whatsapp-accounts.js';
+import { MARKS_THE_CUSTOMER_LIFTS } from '../conversations/ai-turn-schedule.js';
+import { channelAiOff } from '../conversations/channel-ai.js';
 import { ContactPolicy, ruleAddresses } from '../conversations/contact-policy.js';
 import { handToManagers } from '../conversations/conversation-modes.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
@@ -306,14 +307,18 @@ export class AiTurns {
       .from(customers)
       .where(eq(customers.id, conversation.customerId));
     if (customer?.aiOff === true) return { kind: 'skip', reason: 'regular' };
-    // «AI отвечает на этом номере» off in «Каналы» (stage 10, part 54): switched off meanwhile.
-    if (conversation.channel === 'whatsapp' && (await numberAiOff(tx, conversationId))) {
+    // «AI отвечает на этом номере» (stage 10, part 54) or «AI отвечает в Instagram» (part 85) off
+    // in «Каналы»: switched off meanwhile.
+    if ((await channelAiOff(tx, conversationId)) !== null) {
       return { kind: 'skip', reason: 'disabled' };
     }
-    // A mark of a message that came late is lifted by one the customer wrote in time after it
-    // (stage 9, part 3): the turn reads both and answers once. Any other mark waits for a manager.
-    const lifts = conversation.attention === 'late_message';
-    if (conversation.attention !== null && !lifts) return { kind: 'skip', reason: 'attention' };
+    // A mark the customer's next message lifts (MARKS_THE_CUSTOMER_LIFTS: stage 9, part 3 — a
+    // message that came late; stage 10, part 85 — the daily limit, no key, Instagram down): the
+    // turn goes on and lifts it where its cause is checked and gone (#lift); where not, the skip
+    // leaves it as it was (`coalesce`). Any other mark waits for a manager.
+    const mark = conversation.attention;
+    const lifts = mark !== null && MARKS_THE_CUSTOMER_LIFTS.includes(mark);
+    if (mark !== null && !lifts) return { kind: 'skip', reason: 'attention' };
     if (!conditions.enabled) return { kind: 'skip', reason: 'disabled' };
     const identities = await tx
       .select({ kind: customerIdentities.kind, externalId: customerIdentities.externalId })
@@ -350,12 +355,8 @@ export class AiTurns {
     if (now.getTime() > lateAt) {
       return { kind: 'skip', reason: lifts ? 'attention' : 'late' };
     }
-    if (lifts) {
-      await tx
-        .update(conversations)
-        .set({ attention: null, attentionAt: null })
-        .where(eq(conversations.id, conversationId));
-    }
+    // The customer wrote in time after the message that came late: the turn reads both, answers once.
+    if (mark === 'late_message') await this.#lift(tx, conversationId, mark);
     const until = (wait: number) => new Date(Math.min(now.getTime() + wait, lateAt + 1_000));
     // While «Отвечать всем» is on (stage 6, part 5) whether the contact is preexisting was asked
     // when its first message came, before its conversation was made: a preexisting one began as a
@@ -394,14 +395,29 @@ export class AiTurns {
     if (conversation.channel === 'instagram' && conditions.instagramUnavailable === true) {
       return { kind: 'skip', reason: 'channel_down' };
     }
+    if (mark === 'channel_down') await this.#lift(tx, conversationId, mark);
     if (!conditions.keyed) return { kind: 'skip', reason: 'no_key' };
+    if (mark === 'ai_no_key') await this.#lift(tx, conversationId, mark);
     // One reader of the spending at a time — the takes and the transcriptions (stage 5, part 4): two
     // never both find the last cents free. The turns and the transcriptions spend one limit.
     await lockDailyBudget(tx);
     if ((await spentSince(tx, bishkekDayStart(now))) >= conditions.dailyBudgetUsd) {
       return { kind: 'skip', reason: 'budget' };
     }
+    // The limit of today (by Bishkek) is free: the limit of the day it was spent is over.
+    if (mark === 'ai_budget') await this.#lift(tx, conversationId, mark);
     return { kind: 'go', numbers };
+  }
+
+  /**
+   * The cause of a mark the customer's message lifts (MARKS_THE_CUSTOMER_LIFTS) is gone: the
+   * conversation no longer waits for a manager. In the take's transaction.
+   */
+  async #lift(tx: Tx, conversationId: string, mark: ConversationAttention): Promise<void> {
+    await tx
+      .update(conversations)
+      .set({ attention: null, attentionAt: null })
+      .where(and(eq(conversations.id, conversationId), eq(conversations.attention, mark)));
   }
 
   /**

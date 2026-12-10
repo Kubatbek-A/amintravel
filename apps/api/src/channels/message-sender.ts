@@ -1,8 +1,10 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
+import { channelAiOff } from '../conversations/channel-ai.js';
 import { ContactPolicy } from '../conversations/contact-policy.js';
+import { stopAiReplies } from '../conversations/conversation-modes.js';
 import { describeError, withoutCustomerData } from '../conversations/data-error.js';
 import { MESSAGE_ERROR_MAX_LENGTH } from '../conversations/message-changes.js';
 import { type Db, type Tx, withTransaction } from '../db/client.js';
@@ -18,6 +20,7 @@ import { QueueService } from '../queue/queue.module.js';
 import { PGBOSS_SCHEMA } from '../queue/pgboss-sql.js';
 import { MESSAGE_SEND_QUEUE, messageSendQueue } from '../queue/queues.js';
 import { TerminalJobError } from '../queue/terminal-job-error.js';
+import { SettingsService } from '../settings/settings.service.js';
 import {
   CHANNEL_GATEWAYS,
   ChannelCallError,
@@ -121,7 +124,7 @@ type Claim =
   | { type: OutgoingMessage }
   | { send: OutgoingMessage; typeFirst: boolean }
   | {
-      skip: 'not-queued' | 'cancelled' | 'refused' | 'missing' | 'unknown-outcome';
+      skip: 'not-queued' | 'cancelled' | 'ai-off' | 'refused' | 'missing' | 'unknown-outcome';
       /** The customer saw "typing…" for it: the channel stops showing it. */
       abandon?: boolean;
     }
@@ -138,7 +141,8 @@ type Claim =
  *    finds it stored — a repeat, not a message a manager wrote from the phone.
  * 2. The claim, one short transaction: the conversation's row is locked first, then the message's
  *    — the order of ConversationModes and of a message from the phone. Only a message still
- *    `queued` goes on; an AI reply to a conversation a manager took is cancelled; a contact whose
+ *    `queued` goes on; an AI reply to a conversation a manager took is cancelled, and one of the
+ *    AI switched off since it was queued is stopped (stage 10, part 85: stopAiReplies); a contact whose
  *    numbers are all off the allow-list (read as stored now) gets nothing (`failed`), and the
  *    channel gets only the listed numbers.
  * 3. Typing: the first claim waits for an earlier message of the conversation still to go (the
@@ -181,6 +185,14 @@ export class MessageSender {
     private readonly queue: QueueService,
     @Inject(PACE_OF_SENDING) private readonly pace: PaceSource,
     @InjectPinoLogger(MessageSender.name) private readonly logger: PinoLogger,
+    /**
+     * `ai.enabled`, read as stored now by the claim of an AI reply (stage 10, part 85: the
+     * emergency stop, as queueReply reads it). The application always has it; none (the tests of
+     * stage 3 that build the sender by hand) — not read.
+     */
+    @Optional()
+    @Inject(SettingsService)
+    private readonly settings?: Pick<SettingsService, 'current'>,
   ) {
     this.#gateways = new Map(gateways.map((gateway) => [gateway.channel, gateway]));
   }
@@ -426,6 +438,24 @@ export class MessageSender {
           message.typingUntil !== null &&
           Date.now() - message.typingUntil.getTime() < ABANDON_WITHIN_MS,
       };
+    }
+    // The AI switched off after it queued the reply (stage 10, part 85): «AI отвечает клиентам»
+    // (read as stored now — the emergency stop), «AI отвечает на этом номере», «AI отвечает в
+    // Instagram». Its replies not sent yet do not go; its last reply before a manager does.
+    if (message.author === 'ai' && !message.handoffFinal) {
+      const stop =
+        this.settings !== undefined && !(await this.settings.current('ai.enabled', tx))
+          ? 'ai_disabled'
+          : await channelAiOff(tx, owner.conversationId);
+      if (stop !== null) {
+        await stopAiReplies(tx, owner.conversationId, stop);
+        return {
+          skip: 'ai-off',
+          abandon:
+            message.typingUntil !== null &&
+            Date.now() - message.typingUntil.getTime() < ABANDON_WITHIN_MS,
+        };
+      }
     }
     const identities = await tx
       .select({ kind: customerIdentities.kind, externalId: customerIdentities.externalId })

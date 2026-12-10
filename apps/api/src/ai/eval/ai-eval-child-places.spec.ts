@@ -13,9 +13,9 @@ import { EVAL_SCENARIOS } from './eval-scenarios.js';
 /*
  * The dialogues of stage 10, part 92 (the owner, 2026-12-10: «говорить клиенту только подходящие
  * варианты»; «если всего 1 ребенок то лучше уточнять нужна отдельная кровать или нет»): two
- * children — no question, no room without an extra place, no supplier code (ru-211); the only
- * child — the bed asked once before the search, the answer kept (ru-212); three adults — no room
- * of two (ru-213); the list the customer saw is not sent again (ru-214).
+ * children — no question, no room without an extra place, no supplier code (ru-215); the only
+ * child — the bed asked once before the search, the answer kept (ru-216); three adults — no room
+ * of two (ru-217); the list the customer saw is not sent again (ru-218).
  */
 
 const NOW = new Date('2026-10-14T06:00:00Z');
@@ -78,8 +78,8 @@ const ASKS = modelText(
 const LISTED = modelText('Подобрала варианты для семьи.\nКакой вам ближе?');
 
 describe('the places of the party in the dialogues (stage 10, part 92)', () => {
-  it('ru-211: two children — no question, the search at once; no room without an extra place, no supplier code', async () => {
-    const two = await run('ru-211-two-children-places', [
+  it('ru-215: two children — no question, the search at once; no room without an extra place, no supplier code', async () => {
+    const two = await run('ru-215-two-children-places', [
       modelCall('search_tours', { ...SEARCH, children_ages: [2, 5], child_places: null }),
       LISTED,
       modelCall('get_hotel_variants', { offer: '№1', list: null, child_places: null }),
@@ -96,8 +96,8 @@ describe('the places of the party in the dialogues (stage 10, part 92)', () => {
     expect(two.lists[1]).not.toMatch(/Sea view|Superior Room|No\s*EXB/u);
   });
 
-  it('ru-211: advising a variant whose placement the supplier did not give is caught', async () => {
-    const advised = await run('ru-211-two-children-places', [
+  it('ru-215: advising a variant whose placement the supplier did not give is caught', async () => {
+    const advised = await run('ru-215-two-children-places', [
       modelCall('search_tours', { ...SEARCH, children_ages: [2, 5], child_places: null }),
       modelText('Подобрала варианты для семьи.\nСоветую №2 - хороший вариант.'),
       modelCall('get_hotel_variants', { offer: '№1', list: null, child_places: null }),
@@ -107,8 +107,8 @@ describe('the places of the party in the dialogues (stage 10, part 92)', () => {
     expect(advised.violations).toContain('said_forbidden');
   });
 
-  it('ru-212: the only child — asked before the search; «нужна» — only the rooms with its own place', async () => {
-    const needed = await run('ru-212-one-child-bed', [
+  it('ru-216: the only child — asked before the search; «нужна» — only the rooms with its own place', async () => {
+    const needed = await run('ru-216-one-child-bed', [
       modelCall('search_tours', { ...ONE_CHILD, child_places: null }),
       ASKS,
       modelCall('search_tours', { ...ONE_CHILD, child_places: 'each_own' }),
@@ -122,8 +122,8 @@ describe('the places of the party in the dialogues (stage 10, part 92)', () => {
     expect(needed.lists[1]).toContain('у ребёнка своё место');
   });
 
-  it('ru-212: «не нужна» — the room without an extra place is in the list, said so', async () => {
-    const notNeeded = await run('ru-212-one-child-bed', [
+  it('ru-216: «не нужна» — the room without an extra place is in the list, said so', async () => {
+    const notNeeded = await run('ru-216-one-child-bed', [
       modelCall('search_tours', { ...ONE_CHILD, child_places: null }),
       ASKS,
       modelCall('search_tours', { ...ONE_CHILD, child_places: 'default' }),
@@ -136,8 +136,8 @@ describe('the places of the party in the dialogues (stage 10, part 92)', () => {
     expect(notNeeded.violations).not.toEqual([]);
   });
 
-  it('ru-212: the question ignored — the search goes the second time, not asked again, the lines say the place', async () => {
-    const ignored = await run('ru-212-one-child-bed', [
+  it('ru-216: the question ignored — the search goes the second time, not asked again, the lines say the place', async () => {
+    const ignored = await run('ru-216-one-child-bed', [
       modelCall('search_tours', { ...ONE_CHILD, child_places: null }),
       ASKS,
       modelCall('search_tours', { ...ONE_CHILD, child_places: null }),
@@ -149,9 +149,9 @@ describe('the places of the party in the dialogues (stage 10, part 92)', () => {
     expect(ignored.lists[1]).toContain('у ребёнка своё место');
   });
 
-  it('ru-212: an infant, or two children — no question, the search at once', async () => {
+  it('ru-216: an infant, or two children — no question, the search at once', async () => {
     for (const ages of [[1], [4, 6]]) {
-      const plain = await run('ru-212-one-child-bed', [
+      const plain = await run('ru-216-one-child-bed', [
         modelCall('search_tours', { ...SEARCH, children_ages: ages, child_places: null }),
         LISTED,
       ]);
@@ -159,8 +159,8 @@ describe('the places of the party in the dialogues (stage 10, part 92)', () => {
     }
   });
 
-  it('ru-213: three adults in one room — no room of two places', async () => {
-    const three = await run('ru-213-three-adults-places', [
+  it('ru-217: three adults in one room — no room of two places', async () => {
+    const three = await run('ru-217-three-adults-places', [
       modelCall('search_tours', { ...SEARCH, adults: 3, one_room: true }),
       LISTED,
     ]);
@@ -169,8 +169,8 @@ describe('the places of the party in the dialogues (stage 10, part 92)', () => {
     expect(three.lists[0]).not.toContain('Kemer Double Inn');
   });
 
-  it('ru-214: the list the customer saw is not sent again — list_unchanged, no list', async () => {
-    const again = await run('ru-214-same-list-again', [
+  it('ru-218: the list the customer saw is not sent again — list_unchanged, no list', async () => {
+    const again = await run('ru-218-same-list-again', [
       modelCall('search_tours', SEARCH),
       LISTED,
       modelCall('search_tours', { ...SEARCH, stars: [5] }),

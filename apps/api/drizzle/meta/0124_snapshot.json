@@ -1,6 +1,6 @@
 {
   "id": "1d262a23-18eb-49d5-806f-c380f09051f6",
-  "prevId": "640148e7-17a4-437e-915c-a5c077e3e38f",
+  "prevId": "b44a8f2e-4f21-4cda-9000-aed7b0c98653",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -508,7 +508,7 @@
         },
         "ai_runs_source_check": {
           "name": "ai_runs_source_check",
-          "value": "\"ai_runs\".\"source\" in ('chat', 'test_chat', 'hotel_link', 'hotel_facts', 'hotel_photo')"
+          "value": "\"ai_runs\".\"source\" in ('chat', 'test_chat', 'hotel_link', 'hotel_facts', 'hotel_photo', 'hotel_question')"
         },
         "ai_runs_source_conversation_check": {
           "name": "ai_runs_source_conversation_check",

@@ -210,6 +210,8 @@ export const ai = {
     hotelFacts: 'справки отелей',
     // A model's look at a photo of a hotel kept from Booking.com (stage 10, parts 69 and 72).
     hotelPhotos: 'разметка фото отелей',
+    // A customer's question about a hotel answered in the web (stage 10, part 90).
+    hotelQuestions: 'вопросы об отелях',
   },
   // The test chat (stage 6, part 5b).
   eval: {
@@ -288,6 +290,9 @@ export const ai = {
       link_in_reply: 'Ссылка в тексте ответа',
       knowledge_missing: 'Не заглянул в базу знаний',
       knowledge_miss: 'Не нашёл ответ в базе знаний',
+      facts_missing: 'Ответил на справочный вопрос без поиска в источниках',
+      facts_miss: 'Не нашёл ответ в источниках или нашёл лишнее',
+      source_named: 'Назвал клиенту источник сведений',
       fact_missing: 'Не назвал нужное',
       said_forbidden: 'Сказал запрещённое',
       language: 'Не на языке клиента',

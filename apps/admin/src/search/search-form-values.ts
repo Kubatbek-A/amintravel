@@ -6,6 +6,7 @@ import {
   SEARCH_MAX_ADULTS,
   SEARCH_MAX_CHILD_AGE,
   SEARCH_MAX_CHILDREN,
+  SEARCH_MAX_DAYS_AHEAD,
   SEARCH_MAX_NIGHTS,
   type SearchPanelHotelAsk,
   type SearchPanelRequestInput,
@@ -42,15 +43,51 @@ export interface SearchFormValues {
   skippedSuppliers: string[];
 }
 
-/** The fields a refusal can point at; each has one message (`search.invalid.*`). */
+/** The select of the age of a child: `childAge0` is the first (stage 10, part 91). */
+export type ChildAgeField = `childAge${number}`;
+
+/**
+ * The fields a refusal can point at, each input its own (stage 10, part 91: «нет валидаций» — the
+ * error at the field it is about, the age of each child at its own select); `other` — what the
+ * form has no field of.
+ */
 export type SearchFormField =
-  'departure' | 'country' | 'checkIn' | 'nights' | 'adults' | 'children' | 'budget' | 'other';
+  | 'departure'
+  | 'country'
+  | 'checkInFrom'
+  | 'checkInTo'
+  | 'nightsFrom'
+  | 'nightsTo'
+  | 'adults'
+  | 'children'
+  | ChildAgeField
+  | 'budget'
+  | 'other';
+
+/** The fields in the order of the form: the first refused gets the focus. */
+export const SEARCH_FORM_ORDER: readonly SearchFormField[] = [
+  'departure',
+  'country',
+  'checkInFrom',
+  'checkInTo',
+  'nightsFrom',
+  'nightsTo',
+  'adults',
+  'children',
+  ...Array.from({ length: SEARCH_MAX_CHILDREN }, (_, index): ChildAgeField => `childAge${index}`),
+  'budget',
+];
 
 /** The key of a message under `search.invalid`. */
 export type SearchInvalidMessage = keyof Messages['search']['invalid'];
 
 /** The fields refused, each with its message. */
 export type SearchFormErrors = Partial<Record<SearchFormField, SearchInvalidMessage>>;
+
+/** The first field refused, in the order of the form; none — only `other`, or nothing. */
+export function firstErrorField(errors: SearchFormErrors): SearchFormField | undefined {
+  return SEARCH_FORM_ORDER.find((field) => errors[field] !== undefined);
+}
 
 const isoDayFormat = new Intl.DateTimeFormat('en-CA', {
   timeZone: TIME_ZONE,
@@ -101,6 +138,31 @@ export function parseFormDay(text: string): string | null {
     return null;
   }
   return date.toISOString().slice(0, 10);
+}
+
+/** The ISO date `days` later (earlier, when negative). */
+export function plusDays(iso: string, days: number): string {
+  const date = new Date(`${iso}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * A date typed by hand into a field of the dates (stage 10, part 91): a whole one as parseFormDay
+ * reads it, or a day and a month alone (`18.12`, `5/1`) — the nearest such day from `today` on,
+ * this year or a later one (29 February — the next year that has it); null — anything else.
+ */
+export function parseTypedDay(text: string, today: string): string | null {
+  const whole = parseFormDay(text);
+  if (whole !== null) return whole;
+  const short = /^(\d{1,2})[./-](\d{1,2})$/.exec(text.trim());
+  if (short === null) return null;
+  const year = Number(today.slice(0, 4));
+  for (let ahead = 0; ahead <= 8; ahead += 1) {
+    const day = parseFormDay(`${short[1]}.${short[2]}.${year + ahead}`);
+    if (day !== null && day >= today) return day;
+  }
+  return null;
 }
 
 /**
@@ -178,52 +240,130 @@ function integerOf(text: string): number {
   return /^\s*\d+\s*$/.test(text) ? Number(text) : Number.NaN;
 }
 
-/** The field of the form an issue of the request points at (`["checkIn", "to"]` → `checkIn`). */
-function fieldOf(path: readonly PropertyKey[]): SearchFormField {
-  switch (path[0]) {
+/** An issue of the request, of the schema or of the server's 400. */
+interface Issue {
+  path: readonly PropertyKey[];
+  code: string;
+}
+
+/**
+ * The field an issue is about and its message (stage 10, part 91): the codes those the schema of
+ * the request and the server give — `custom` of the last date or the last nights is the order,
+ * `too_big` of the last date the most days (SEARCH_MAX_CHECK_IN_DAYS), `too_small`/`too_big` of
+ * the first one the day passed or too far ahead (the server, SearchService.search, and the form
+ * before it), `invalid_type` of an age — none chosen.
+ */
+function refusalOf(issue: Issue): [SearchFormField, SearchInvalidMessage] {
+  const [head, second] = issue.path;
+  switch (head) {
     case 'departure':
     case 'country':
-    case 'checkIn':
-    case 'nights':
     case 'adults':
-    case 'budget':
-      return path[0];
+      return [head, head];
+    case 'checkIn':
+      if (second === 'to') {
+        return [
+          'checkInTo',
+          issue.code === 'custom'
+            ? 'checkInOrder'
+            : issue.code === 'too_big'
+              ? 'checkInLong'
+              : 'checkInTo',
+        ];
+      }
+      return [
+        'checkInFrom',
+        issue.code === 'too_small'
+          ? 'checkInPassed'
+          : issue.code === 'too_big'
+            ? 'checkInTooFar'
+            : 'checkInFrom',
+      ];
+    case 'nights':
+      return second === 'to'
+        ? ['nightsTo', issue.code === 'custom' ? 'nightsOrder' : 'nightsTo']
+        : ['nightsFrom', 'nightsFrom'];
     case 'childrenAges':
-      return 'children';
+      return typeof second === 'number'
+        ? [`childAge${second}`, issue.code === 'invalid_type' ? 'childAge' : 'childAgeRange']
+        : ['children', 'children'];
+    case 'budget':
+      return ['budget', issue.code === 'too_big' ? 'budgetTooBig' : 'budget'];
     default:
-      return 'other';
+      return ['other', 'other'];
   }
 }
 
 /**
  * The message key of each refused field (under `search.invalid`), from the issues of the schema or
- * of the server's 400. A first date the server refuses (`too_small`: it has passed; `too_big`: too
- * far ahead) has a message of its own.
+ * of the server's 400: the first issue of a field is its message.
  */
-export function formErrorsOf(
-  issues: readonly { path: readonly PropertyKey[]; code: string }[],
-): SearchFormErrors {
+export function formErrorsOf(issues: readonly Issue[]): SearchFormErrors {
   const errors: SearchFormErrors = {};
   for (const issue of issues) {
-    const field = fieldOf(issue.path);
-    if (errors[field] !== undefined) continue;
-    const firstDate = issue.path[0] === 'checkIn' && issue.path[1] === 'from';
-    errors[field] =
-      firstDate && issue.code === 'too_small'
-        ? 'checkInPassed'
-        : firstDate && issue.code === 'too_big'
-          ? 'checkInTooFar'
-          : field;
+    const [field, message] = refusalOf(issue);
+    if (errors[field] === undefined) errors[field] = message;
   }
   return errors;
 }
 
+/** The fields a change of the values touches: their refusals of the server are gone with it. */
+function fieldsChanged(change: Partial<SearchFormValues>): SearchFormField[] {
+  const fields: SearchFormField[] = [];
+  if ('departure' in change) fields.push('departure', 'country');
+  if ('country' in change) fields.push('country');
+  if ('checkInFrom' in change || 'checkInTo' in change) fields.push('checkInFrom', 'checkInTo');
+  if ('nightsFrom' in change || 'nightsTo' in change) fields.push('nightsFrom', 'nightsTo');
+  if ('adults' in change) fields.push('adults');
+  if ('childrenAges' in change) {
+    fields.push('children', ...SEARCH_FORM_ORDER.filter((field) => field.startsWith('childAge')));
+  }
+  if ('budget' in change || 'budgetCurrency' in change) fields.push('budget');
+  return fields;
+}
+
+/**
+ * The refusals of the server left once the form changes (stage 10, part 91): those of the fields
+ * changed go — the field is being fixed — and «other» with any change; the rest stay at their
+ * fields until the next search.
+ */
+export function serverErrorsAfter(
+  errors: SearchFormErrors,
+  change: Partial<SearchFormValues>,
+): SearchFormErrors {
+  const gone = new Set<SearchFormField>([...fieldsChanged(change), 'other']);
+  const left: SearchFormErrors = {};
+  for (const [field, message] of Object.entries(errors) as [
+    SearchFormField,
+    SearchInvalidMessage,
+  ][]) {
+    if (!gone.has(field)) left[field] = message;
+  }
+  return left;
+}
+
+/**
+ * The first date of departure against today, as the server checks it (SearchService.search, stage
+ * 10, part 91 — the form says it before the request): not passed, not further than
+ * SEARCH_MAX_DAYS_AHEAD; nothing of a date that is not one — the schema refuses that.
+ */
+function firstDateIssues(from: string, today: string): Issue[] {
+  if (parseFormDay(from) === null) return [];
+  if (from < today) return [{ path: ['checkIn', 'from'], code: 'too_small' }];
+  if (from > plusDays(today, SEARCH_MAX_DAYS_AHEAD)) {
+    return [{ path: ['checkIn', 'from'], code: 'too_big' }];
+  }
+  return [];
+}
+
 /**
  * The request the form makes, read by the schema the server applies (names trimmed, lists always
- * there); or the fields it refuses. An empty budget is no budget.
+ * there) and the first date checked against `today` as the server does (stage 10, part 91); or
+ * the fields it refuses. An empty budget is no budget.
  */
 export function toSearchQuery(
   values: SearchFormValues,
+  today = bishkekDate(0),
 ): { query: SearchQuery } | { errors: SearchFormErrors } {
   const budget = parseDecimal(budgetText(values.budget));
   const parsed = SearchQuerySchema.safeParse({
@@ -238,7 +378,13 @@ export function toSearchQuery(
     stars: values.stars.map(integerOf),
     ...(budget === undefined ? {} : { budget: { max: budget, currency: values.budgetCurrency } }),
   });
-  return parsed.success ? { query: parsed.data } : { errors: formErrorsOf(parsed.error.issues) };
+  const issues = [
+    ...firstDateIssues(values.checkInFrom, today),
+    ...(parsed.success ? [] : parsed.error.issues),
+  ];
+  return parsed.success && issues.length === 0
+    ? { query: parsed.data }
+    : { errors: formErrorsOf(issues) };
 }
 
 /**

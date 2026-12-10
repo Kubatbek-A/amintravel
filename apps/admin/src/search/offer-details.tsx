@@ -1055,11 +1055,14 @@ function PriceBlock({
   charges,
   lead,
   favourite,
+  booking,
 }: {
   offer: OfferDetails;
   charges?: PanelCharges | null;
   lead?: TourContext['lead'];
   favourite: FavouriteTourContext;
+  /** The page of the hotel at Booking.com (`GET /api/offers/:id/hotel`); null — none known. */
+  booking: string | null;
 }) {
   const { t } = useTranslation();
   // A saved tour (stage 10, part 63): no «в подборку», no heart; the lead after a recheck only.
@@ -1152,6 +1155,22 @@ function PriceBlock({
             <SavedTourLead offer={offer} recheck={recheck.data} lead={lead} total={total} />
           )}
           <SupplierButton offer={offer} before={fresh} />
+          {/* Right under the supplier (stage 10, part 91 — the owner, 2026-12-10: «ссылка кнопка на
+              букинг должна стоять выше (под ссылкой) Под Перейти к поставщику»); the links of
+              «Сведения поставщика» stay. */}
+          {booking !== null && (
+            <Button
+              component="a"
+              href={booking}
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="light"
+              fullWidth
+              rightSection={<IconExternalLink size={16} aria-hidden />}
+            >
+              {t('search.window.openBooking')}
+            </Button>
+          )}
           <CopyTextButton offerIds={[offer.id]} before={fresh} label={t('search.copy.one')} />
           {/* The block of the hotel alone, without the head (stage 10, part 73). */}
           <CopyTextButton
@@ -1445,6 +1464,7 @@ export function OfferCard({ offer, context = {} }: { offer: OfferDetails; contex
     <Box>
       <PriceBlock
         offer={offer}
+        booking={info?.links.booking ?? null}
         {...(context.charges === undefined ? {} : { charges: context.charges })}
         {...(context.lead === undefined ? {} : { lead: context.lead })}
         favourite={{

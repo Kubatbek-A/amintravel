@@ -4,6 +4,7 @@ import * as z from 'zod';
 import { plain } from '../ai/ai-format.js';
 import { MODEL_CLIENT, type ModelClient, type ModelRequest } from '../ai/model-client.js';
 import { type FactsAnswer, FactsAnswerSchema } from './hotel-facts.js';
+import { type WebQuote, WebAnswerSchema } from './web-answer.js';
 import type { ReviewSite, SearchResultPage } from './review-page.js';
 
 /*
@@ -42,6 +43,36 @@ const instructionsFor = (site: ReviewSite): string =>
  */
 const FACTS_INSTRUCTIONS =
   'Search booking.com for the given page of this hotel: by its name with its town, and with words like "beach", "nearby", "airport", "facilities", "rooms". Read only what the search results show of that page of this very hotel (any language version of it), never another hotel\'s page, never your own knowledge. Answer JSON: beachfront — true when the page marks the hotel as beachfront, false when it gives a distance to the beach instead, null when it says neither; beach_distance, center_distance, airport_distance — the distance as the page writes it, the number with its unit ("150 metres from Patong Beach", "Phuket International Airport 22 mi", "15-minute walk"), null when not written; nearby — the places of "What\'s nearby" or "Hotel surroundings" with the distance as written (null when none), 8 at most; amenities — the main facilities as written, 15 at most; rooms — the room types as written, with the size and the view when written (else null); built — the year it was built or renovated as written, null when not written. Copy the words of the page; leave out what it does not say.';
+
+/**
+ * The answer of a customer's question about a hotel in the web (stage 10, part 90): quotes copied
+ * word for word with their addresses — the code keeps only those the results show (checkQuotes).
+ */
+const WEB_INSTRUCTIONS =
+  'Search the web for the answer to the question about this hotel. Look first at the official site of the hotel, then at the official site of the place the question is about (a park, a beach, an attraction), then at other pages about this very hotel. Answer JSON: quotes — at most 3 sentences that answer the question, each copied word for word from the text of a search result you saw (no change, no translation, no summary), with url — the address of that result; an empty list when no result answers it. Never your own knowledge, never a page of another hotel.';
+/** The answer is short; the low reasoning before it fits too. */
+const WEB_MAX_OUTPUT_TOKENS = 2_000;
+const WEB_ANSWER_FORMAT = {
+  type: 'json_schema',
+  name: 'hotel_question',
+  strict: true,
+  schema: {
+    type: 'object',
+    properties: {
+      quotes: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { text: { type: 'string' }, url: { type: 'string' } },
+          required: ['text', 'url'],
+          additionalProperties: false,
+        },
+      },
+    },
+    required: ['quotes'],
+    additionalProperties: false,
+  },
+} as const;
 
 const BOOKING_ANSWER_FORMAT = {
   type: 'json_schema',
@@ -178,6 +209,14 @@ export type BookingFactsOutcome = {
   | { status: 'incomplete' }
 );
 
+/** What the search of an answer gave (stage 10, part 90): the quotes said (data), the results seen. */
+export type WebAnswerOutcome = {
+  usage: ResponseUsage | undefined;
+  searches: number;
+} & (
+  { status: 'answered'; quotes: WebQuote[]; results: SearchResultPage[] } | { status: 'incomplete' }
+);
+
 @Injectable()
 export class BookingLinkFinder {
   constructor(@Inject(MODEL_CLIENT) private readonly model: ModelClient) {}
@@ -280,6 +319,49 @@ export class BookingLinkFinder {
       }
     }
     return { ...base, status: 'answered', answer: answer.data, text, results };
+  }
+
+  /**
+   * The answer of a question about the hotel in the web (stage 10, part 90): one request, the web
+   * search without a limit of the site; in the input — the names and the place of the hotel and the
+   * question in the bot's words, nothing of a customer. Throws ModelError as the client does.
+   */
+  async answer(
+    hotel: BookingSearchHotel,
+    question: string,
+    signal?: AbortSignal,
+  ): Promise<WebAnswerOutcome> {
+    const request: ModelRequest = {
+      model: BOOKING_SEARCH_MODEL,
+      store: false,
+      reasoning: { effort: BOOKING_SEARCH_EFFORT },
+      max_output_tokens: WEB_MAX_OUTPUT_TOKENS,
+      instructions: WEB_INSTRUCTIONS,
+      input: `Вопрос: ${plain(question, 300)}. ${hotelInput(hotel)}`,
+      tools: [{ type: 'web_search', search_context_size: 'medium' }],
+      tool_choice: 'auto',
+      include: ['web_search_call.results'],
+      text: { format: WEB_ANSWER_FORMAT },
+    };
+    const response = await this.model.respond(request, signal);
+    const calls = response.output.filter((item) => item.type === 'web_search_call');
+    const base = { usage: response.usage, searches: calls.length };
+    if (response.status !== 'completed') return { ...base, status: 'incomplete' };
+    const answer = WebAnswerSchema.safeParse(jsonOf(answerText(response.output)));
+    if (!answer.success) return { ...base, status: 'incomplete' };
+    const results: SearchResultPage[] = [];
+    for (const call of calls) {
+      const seen = FactsCallSchema.safeParse(call);
+      if (!seen.success) continue;
+      for (const result of seen.data.results ?? []) {
+        results.push({
+          url: result.url,
+          title: result.title ?? null,
+          snippet: result.snippet?.slice(0, FACTS_SNIPPET_MAX) ?? null,
+        });
+      }
+    }
+    return { ...base, status: 'answered', quotes: answer.data.quotes, results };
   }
 }
 

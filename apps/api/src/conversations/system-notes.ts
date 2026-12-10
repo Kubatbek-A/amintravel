@@ -30,6 +30,25 @@ export function aiNoteText(note: string): string {
 }
 
 /**
+ * The mark of the note `find_facts` leaves when nothing in the sources answers the customer's
+ * question (stage 10, part 90): after the words of `aiNoteText`. The queue «Сегодня» shows a
+ * conversation of the AI with such a note after the last answer of a manager (AiQuestionSource),
+ * and the second one hands the conversation over.
+ */
+export const AI_QUESTION_MARK = 'Вопрос клиента без ответа в источниках: ';
+
+/** The note of a question without an answer (stage 10, part 90). */
+export function aiQuestionText(question: string): string {
+  return aiNoteText(`${AI_QUESTION_MARK}${question}`);
+}
+
+/** How every note of the AI for the manager begins (stage 10, part 90: the queue «Сегодня»). */
+export const AI_NOTE_PREFIX = aiNoteText('');
+
+/** How every note of a question without an answer begins (stage 10, part 90). */
+export const AI_QUESTION_PREFIX = aiQuestionText('');
+
+/**
  * How the AI hands a conversation to a manager (spec, section 7 «Передача менеджеру»): a lead was
  * made (`lead`), the AI called `handoff_to_human` (`asked`), the AI's turn failed twice in a row
  * (`ai_failed`, part 4). Its last reply carries it (OutgoingMessages).
@@ -65,8 +84,16 @@ export type ModeChange =
       managerId: string | null;
     }
   | { reason: 'phone' }
-  /** «AI отвечает на этом номере» is off for the number of the conversation (stage 10, part 54). */
-  | { reason: 'number_ai_off' };
+  /**
+   * «AI отвечает на этом номере» is off for the number of the conversation (stage 10, part 54);
+   * «AI отвечает в Instagram» is off (part 85).
+   */
+  | { reason: 'number_ai_off' | 'instagram_ai_off' }
+  /**
+   * Not a change of who answers (stage 10, part 85): «AI отвечает клиентам» was switched off after
+   * the AI queued its reply, which message.send cancelled (stopAiReplies).
+   */
+  | { reason: 'ai_disabled_reply' };
 
 const TOPICS: Record<HandoffTopic, string> = {
   customer_asked: 'клиент просит менеджера',
@@ -115,6 +142,10 @@ export function noteText(change: ModeChange, managerName: string | null): string
         : `${manager} отметил: AI не отвечает этому клиенту — диалог ведут менеджеры.`;
     case 'number_ai_off':
       return 'AI не отвечает на этом номере WhatsApp — диалог передан менеджерам.';
+    case 'instagram_ai_off':
+      return 'AI не отвечает в Instagram — диалог передан менеджерам.';
+    case 'ai_disabled_reply':
+      return 'AI выключен («AI отвечает клиентам») — его ответ клиенту не отправлен. Ответьте клиенту сами.';
     case 'ai_on':
       return `${manager} снял отметку «AI не отвечает этому клиенту»: диалог остаётся у менеджеров, «Вернуть AI» снова доступна.`;
   }

@@ -247,6 +247,8 @@ describe('the tools of the AI', () => {
       'compare_departures',
       // Stage 10, part 37a.
       'note_for_manager',
+      // Stage 10, part 90.
+      'find_facts',
     ]);
     for (const definition of tools.definitions) {
       expect(definition).toMatchObject({ type: 'function', strict: true });

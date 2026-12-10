@@ -139,8 +139,17 @@ export const InstagramChannelSchema = z.object({
   connectedBy: z.string().max(500).nullable(),
   /** Zernio's reason while the account is not healthy; null otherwise. */
   reason: z.string().max(300).nullable(),
+  /**
+   * «AI отвечает в Instagram» (stage 10, part 85): the setting `instagram.aiEnabled` as stored now.
+   * Off — the AI does not answer Instagram, as «AI отвечает на этом номере» of WhatsApp.
+   */
+  aiEnabled: z.boolean(),
 });
 export type InstagramChannel = z.infer<typeof InstagramChannelSchema>;
+
+/** Body of `PATCH /api/channels/instagram` (stage 10, part 85): «AI отвечает в Instagram». */
+export const InstagramChannelChangeSchema = z.object({ aiEnabled: z.boolean() });
+export type InstagramChannelChange = z.infer<typeof InstagramChannelChangeSchema>;
 
 /**
  * `POST /api/channels/instagram/connect` and `/reconnect`: Instagram's page of consent to go to;

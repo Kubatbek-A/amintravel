@@ -167,6 +167,11 @@ describe('two numbers of WhatsApp in the worker', () => {
   it('sends the reply of the second number’s conversation through the second session', async () => {
     const conversation = await conversationOf(2);
     const before = waha.requests.length;
+    // message.send reads «AI отвечает клиентам» as stored (stage 10, part 85): the AI is on.
+    await db
+      .insert(settings)
+      .values({ key: 'ai.enabled', value: true })
+      .onConflictDoUpdate({ target: settings.key, set: { value: true } });
 
     const outcome = await new OutgoingMessages(
       app.get(DATABASE_POOL),
@@ -463,8 +468,8 @@ describe('migration 0100: two numbers of WhatsApp', () => {
   });
 
   it('after migration 0118: the old keys gone, one id of a message in both numbers, once in each', async () => {
-    // 0118 and the migrations after it (0119, stage 10 part 69; 0120, part 70; 0121, part 71; 0122, part 72; 0124, part 92).
-    expect(await runMigrations(url)).toEqual({ applied: 6 });
+    // 0118 and the migrations after it (0119, stage 10 part 69; 0120, part 70; 0121, part 71; 0122, part 72; 0123, part 90; 0124, part 92).
+    expect(await runMigrations(url)).toEqual({ applied: 7 });
     const { rows: old } = await client.query(
       `SELECT indexname FROM pg_indexes WHERE indexname IN ('channel_events_channel_source_id_key',
         'conversations_customer_id_channel_key', 'messages_channel_external_id_key',

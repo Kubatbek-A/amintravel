@@ -124,6 +124,7 @@ describe('the settings registry', () => {
       'hotels.bookingPhotoNightly': 400,
       'hotels.bookingPhotoFolderMb': 6000,
       'hotels.bookingPhotoAlertPercent': 80,
+      'instagram.aiEnabled': true,
       'instagram.maxReplyAgeMinutes': 120,
       'business.kgsRates': {},
       // Stage 10, part 59: the som rates of Kompas by default.
@@ -277,6 +278,7 @@ describe('the settings registry', () => {
       'hotels.bookingPhotoNightly': { kind: 'integer', min: 0, max: 1000, unit: 'count' },
       'hotels.bookingPhotoFolderMb': { kind: 'integer', min: 100, max: 50000, unit: 'mebibytes' },
       'hotels.bookingPhotoAlertPercent': { kind: 'integer', min: 10, max: 100, unit: 'percent' },
+      'instagram.aiEnabled': { kind: 'switch' },
       'instagram.maxReplyAgeMinutes': { kind: 'integer', min: 5, max: 1440, unit: 'minutes' },
       'business.kgsRates': {
         kind: 'rates',

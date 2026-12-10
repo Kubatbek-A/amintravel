@@ -19,19 +19,9 @@ export const numberNameOfConversation = sql<string | null>`(select a.name from w
   where a.id = ${conversations.account} and ${conversations.channel} = 'whatsapp')`;
 
 /**
- * Whether the AI does not answer on the number of the conversation (stage 10, part 54: «AI отвечает
- * на этом номере» off in «Каналы»). Never for Instagram. Read in the caller's transaction.
+ * Whether the AI answers on a number (stage 10, part 54: «AI отвечает на этом номере» in «Каналы»):
+ * read through `inboundAiOff` and `channelAiOff` (conversations/channel-ai.ts, part 85).
  */
-export async function numberAiOff(executor: Db | Tx, conversationId: string): Promise<boolean> {
-  const [row] = await executor
-    .select({ off: sql<boolean>`not ${whatsappAccounts.aiEnabled}` })
-    .from(conversations)
-    .innerJoin(whatsappAccounts, eq(whatsappAccounts.id, conversations.account))
-    .where(and(eq(conversations.id, conversationId), eq(conversations.channel, 'whatsapp')));
-  return row?.off === true;
-}
-
-/** Whether the AI answers on a number (the store asks before a conversation is made). */
 export async function accountAiEnabled(executor: Db | Tx, account: AccountId): Promise<boolean> {
   const [row] = await executor
     .select({ on: whatsappAccounts.aiEnabled })
