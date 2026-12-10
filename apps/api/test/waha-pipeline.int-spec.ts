@@ -105,6 +105,7 @@ describe('WhatsApp through WAHA in the worker', () => {
     }
     await db.delete(channelEvents).where(inArray(channelEvents.sourceId, sourceIds));
     await db.delete(settings).where(eq(settings.key, 'whatsapp.allowedNumbers'));
+    await db.delete(settings).where(eq(settings.key, 'ai.enabled'));
     await db.delete(whatsappContacts).where(eq(whatsappContacts.number, PHONE));
     await db.delete(whatsappSession).where(eq(whatsappSession.name, 'default'));
     await app.close();
@@ -167,6 +168,11 @@ describe('WhatsApp through WAHA in the worker', () => {
       .innerJoin(customerIdentities, eq(customerIdentities.customerId, conversations.customerId))
       .where(eq(customerIdentities.externalId, PHONE));
     const before = waha.requests.length;
+    // message.send reads «AI отвечает клиентам» as stored (stage 10, part 85): the AI is on.
+    await db
+      .insert(settings)
+      .values({ key: 'ai.enabled', value: true })
+      .onConflictDoUpdate({ target: settings.key, set: { value: true } });
 
     const outcome = await new OutgoingMessages(
       app.get(DATABASE_POOL),

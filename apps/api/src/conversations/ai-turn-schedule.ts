@@ -1,11 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, isNull, ne, notInArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
 import {
   aiTurns,
   type Channel,
+  type ConversationAttention,
   conversations,
   type MessageAuthor,
   messages,
@@ -93,6 +94,22 @@ export const SAID = and(
   isNull(messages.deletedAt),
   notInArray(messages.status, ['cancelled', 'failed']),
 );
+
+/**
+ * The marks for a manager the customer's next message does not wait out (stage 10, part 85 — the
+ * owner, 2026-12-10: the bot went silent after a message that came late, and after the daily
+ * limit, until a manager acted): a message that came late (stage 9, part 3), the daily limit
+ * spent, no key of the model, Instagram's account down. The customer's new message sets the turn
+ * as in a conversation without a mark; the turn lifts the mark once its cause is gone and keeps it
+ * where not (AiTurns). Every other mark — a contact from before the connection, the AI failed —
+ * waits for a manager. A message that came late sets no turn (ConversationsStore).
+ */
+export const MARKS_THE_CUSTOMER_LIFTS: readonly ConversationAttention[] = [
+  'late_message',
+  'ai_budget',
+  'ai_no_key',
+  'channel_down',
+];
 
 /**
  * Whether the AI answers at once when the conversation is given back to it (stage 10, part 14):
@@ -201,7 +218,8 @@ export class AiTurnSchedule {
   /**
    * Sets when the turn is due and queues its job, in the caller's transaction (after the
    * conversation's row is locked). The due time; null when the conversation is not the AI's or
-   * waits for a manager — nothing is written then. `text` — of the customer's new message: after a
+   * waits for a manager (a mark not in MARKS_THE_CUSTOMER_LIFTS, stage 10, part 85) — nothing is
+   * written then. `text` — of the customer's new message: after a
    * fragment the silence is longer (silenceAfter, stage 10, part 34c); a message that comes while
    * the turn waits — the series begun — waits the silence of a series (silenceInSeries, part 49).
    */
@@ -223,7 +241,10 @@ export class AiTurnSchedule {
         and(
           eq(conversations.id, conversationId),
           eq(conversations.mode, 'ai'),
-          isNull(conversations.attention),
+          or(
+            isNull(conversations.attention),
+            inArray(conversations.attention, [...MARKS_THE_CUSTOMER_LIFTS]),
+          ),
         ),
       )
       .returning({ dueAt: conversations.aiDueAt });

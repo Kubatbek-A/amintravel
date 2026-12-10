@@ -1,5 +1,6 @@
 import {
   type InstagramChannel,
+  type InstagramChannelChange,
   InstagramChannelSchema,
   type InstagramConnect,
   InstagramConnectSchema,
@@ -95,6 +96,15 @@ export function finishInstagram(request: InstagramReturnRequest): Promise<Instag
   return apiRequest('/channels/instagram/return', {
     method: 'POST',
     body: request,
+    schema: InstagramChannelSchema,
+  });
+}
+
+/** «AI отвечает в Instagram» (stage 10, part 85). */
+export function changeInstagram(change: InstagramChannelChange): Promise<InstagramChannel> {
+  return apiRequest('/channels/instagram', {
+    method: 'PATCH',
+    body: change,
     schema: InstagramChannelSchema,
   });
 }

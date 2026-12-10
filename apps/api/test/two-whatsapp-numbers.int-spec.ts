@@ -167,6 +167,11 @@ describe('two numbers of WhatsApp in the worker', () => {
   it('sends the reply of the second number’s conversation through the second session', async () => {
     const conversation = await conversationOf(2);
     const before = waha.requests.length;
+    // message.send reads «AI отвечает клиентам» as stored (stage 10, part 85): the AI is on.
+    await db
+      .insert(settings)
+      .values({ key: 'ai.enabled', value: true })
+      .onConflictDoUpdate({ target: settings.key, set: { value: true } });
 
     const outcome = await new OutgoingMessages(
       app.get(DATABASE_POOL),

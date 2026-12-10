@@ -174,6 +174,7 @@ describe('the «Каналы» section', () => {
         connectedAt: null,
         connectedBy: null,
         reason: null,
+        aiEnabled: true,
       },
     });
     const { user } = renderApp('/channels');

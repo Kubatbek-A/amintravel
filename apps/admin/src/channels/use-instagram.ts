@@ -1,6 +1,7 @@
-import type { InstagramReturnRequest } from '@amin/contracts';
+import type { InstagramChannelChange, InstagramReturnRequest } from '@amin/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  changeInstagram,
   connectInstagram,
   disconnectInstagram,
   finishInstagram,
@@ -36,6 +37,17 @@ export function useInstagramReturn() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (request: InstagramReturnRequest) => finishInstagram(request),
+    onSuccess: (state) => {
+      client.setQueryData(INSTAGRAM_KEY, state);
+    },
+  });
+}
+
+/** «AI отвечает в Instagram» (stage 10, part 85): the state after it. */
+export function useInstagramChange() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (change: InstagramChannelChange) => changeInstagram(change),
     onSuccess: (state) => {
       client.setQueryData(INSTAGRAM_KEY, state);
     },

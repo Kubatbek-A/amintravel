@@ -5,7 +5,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vi
 import { AiRunLog } from '../src/ai/ai-run-log.js';
 import { AiTurns, marksForManager, type TakeConditions } from '../src/ai/ai-turns.js';
 import { loadConfig } from '../src/config/config.js';
-import { ContactPolicy } from '../src/conversations/contact-policy.js';
+import { AiTurnSchedule } from '../src/conversations/ai-turn-schedule.js';
+import { ContactPolicy, type ContactIdentity } from '../src/conversations/contact-policy.js';
 import { ConversationsStore } from '../src/conversations/conversations-store.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
 import { aiTurns, conversations, customers } from '../src/db/schema.js';
@@ -13,6 +14,7 @@ import { createBoss } from '../src/queue/pg-boss.js';
 import { QueueService } from '../src/queue/queue.module.js';
 import { AI_REPLY_QUEUE } from '../src/queue/queues.js';
 import { SettingsService } from '../src/settings/settings.service.js';
+import { settingsStub } from './support/worker-test-module.js';
 
 const CONDITIONS: TakeConditions = {
   enabled: true,
@@ -31,6 +33,8 @@ describe('the turn of the AI while Instagram’s account is down (stage 10, part
   let db: Db;
   let turns: AiTurns;
   let store: ConversationsStore;
+  /** The store with the AI's turns: the customer's message sets the turn, due at once. */
+  let scheduled: ConversationsStore;
   const created = new Set<string>();
 
   /** A conversation of Instagram whose customer just wrote, its turn due now. */
@@ -69,13 +73,22 @@ describe('the turn of the AI while Instagram’s account is down (stage 10, part
       new SettingsService({ load: () => Promise.resolve([]) }, { warn: () => undefined }),
       config,
     );
-    turns = new AiTurns(
+    const queue = new QueueService(createBoss({ pool, role: 'web' }));
+    turns = new AiTurns(pool, policy, queue, new AiRunLog(db));
+    store = new ConversationsStore(pool, policy);
+    scheduled = new ConversationsStore(
       pool,
       policy,
-      new QueueService(createBoss({ pool, role: 'web' })),
-      new AiRunLog(db),
+      new AiTurnSchedule(
+        settingsStub({
+          'ai.enabled': true,
+          'pace.silenceSeconds': 0,
+          'pace.seriesSilenceSeconds': 0,
+        }),
+        queue,
+        pool,
+      ),
     );
-    store = new ConversationsStore(pool, policy);
   });
 
   afterEach(async () => {
@@ -110,6 +123,58 @@ describe('the turn of the AI while Instagram’s account is down (stage 10, part
       .where(eq(conversations.id, conversationId));
     expect(conversation).toMatchObject({ attention: 'channel_down', aiDueAt: null });
     expect(conversation!.attentionAt).toBeInstanceOf(Date);
+  });
+
+  it('answers the customer’s next message once the account works again, the mark lifted (stage 10, part 85)', async () => {
+    const identities: ContactIdentity[] = [
+      { kind: 'instagram', externalId: `zernio:conv-${randomUUID()}` },
+      { kind: 'instagram_username', externalId: `client.${randomUUID().slice(0, 8)}` },
+    ];
+    const write = async (text: string) => {
+      const outcome = await scheduled.recordInbound({
+        channel: 'instagram',
+        identities,
+        externalId: `test-ig-down-${randomUUID()}`,
+        type: 'text',
+        text,
+        occurredAt: new Date(),
+      });
+      if (outcome.outcome === 'refused') throw new Error('refused');
+      created.add(outcome.customerId);
+      return outcome.conversationId;
+    };
+    const conversationOf = async (id: string) =>
+      (await db.select().from(conversations).where(eq(conversations.id, id)))[0]!;
+    const takeDue = async (id: string, down: boolean) => {
+      const { aiDueAt } = await conversationOf(id);
+      return turns.take(
+        id,
+        { ...CONDITIONS, instagramUnavailable: down },
+        new Date((aiDueAt ?? new Date()).getTime() + 100),
+      );
+    };
+    const conversationId = await write('Нужен тур в Анталью');
+    expect(await takeDue(conversationId, true)).toEqual({
+      kind: 'skipped',
+      reason: 'channel_down',
+    });
+    const marked = await conversationOf(conversationId);
+
+    // Still down at the next message: the mark stays as it was.
+    await write('Алло?');
+    expect(await takeDue(conversationId, true)).toEqual({
+      kind: 'skipped',
+      reason: 'channel_down',
+    });
+    expect(await conversationOf(conversationId)).toMatchObject({
+      attention: 'channel_down',
+      attentionAt: marked.attentionAt,
+    });
+
+    await write('Вы на связи?');
+
+    expect(await takeDue(conversationId, false)).toMatchObject({ kind: 'taken' });
+    expect(await conversationOf(conversationId)).toMatchObject({ attention: null });
   });
 
   it('answers Instagram as before while its account works', async () => {
