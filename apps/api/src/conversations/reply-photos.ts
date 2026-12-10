@@ -8,4 +8,20 @@
 export interface ReplyPhotos {
   caption: string;
   urls: string[];
+  /**
+   * The caption of each photo when they show different things (stage 10, part 93: the hotel, its
+   * room, its beach), by the place of its url; a photo gets its caption when it differs from the
+   * one before. None — `caption` under the first only.
+   */
+  captions?: string[];
+}
+
+/**
+ * The text of the message of the photo `index` (stage 10, part 93): its own caption when it differs
+ * from the one before; without `captions` — `caption` under the first only, as before.
+ */
+export function photoCaption(photos: ReplyPhotos, index: number): string | null {
+  if (photos.captions === undefined) return index === 0 ? photos.caption : null;
+  const own = photos.captions[index] ?? null;
+  return index > 0 && own === (photos.captions[index - 1] ?? null) ? null : own;
 }

@@ -12,7 +12,7 @@ import {
 } from '../conversations/conversation-modes.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
 import type { ReplyList } from '../conversations/reply-list.js';
-import type { ReplyPhotos } from '../conversations/reply-photos.js';
+import { photoCaption, type ReplyPhotos } from '../conversations/reply-photos.js';
 import { type AiHandoff, addModeNote } from '../conversations/system-notes.js';
 import { announce } from '../db/change-notifications.js';
 import { type Tx, withTransaction } from '../db/client.js';
@@ -358,7 +358,7 @@ export class OutgoingMessages {
           author: 'ai',
           managerId: null,
           type: 'image',
-          text: index === 0 ? photos.caption : null,
+          text: photoCaption(photos, index),
           status: 'queued',
           occurredAt: sql`now()`,
           replyToId: null,

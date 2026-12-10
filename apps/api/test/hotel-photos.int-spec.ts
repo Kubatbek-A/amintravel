@@ -170,6 +170,29 @@ describe('the photos of a hotel to the customer', () => {
     ]);
   });
 
+  it('writes under each photo what it shows when they differ: the hotel, its room (stage 10, part 93)', async () => {
+    const phone = numberOf();
+    const conversationId = await conversationWith(phone);
+
+    await outgoing([phone]).queueReply({
+      conversationId,
+      author: 'ai',
+      text: 'Отправляю фото отеля 😊',
+      photos: {
+        caption: 'Sunny Bay Resort 4*',
+        urls: [PHOTO_1, PHOTO_2],
+        captions: ['Sunny Bay Resort 4*', 'Sunny Bay Resort 4* - Номер: Deluxe'],
+      },
+    });
+
+    const rows = await rowsOf(conversationId);
+    expect(rows.slice(1).map((row) => [row.type, row.text])).toEqual([
+      ['text', 'Отправляю фото отеля 😊'],
+      ['image', 'Sunny Bay Resort 4*'],
+      ['image', 'Sunny Bay Resort 4* - Номер: Deluxe'],
+    ]);
+  });
+
   it('queues the list of the offers first, the reply after it, then the photos, each a message with its own job (stage 6, part 5g; stage 10, part 55)', async () => {
     const phone = numberOf();
     const conversationId = await conversationWith(phone);

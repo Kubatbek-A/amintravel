@@ -26,6 +26,9 @@ import {
 import { bookingRoomMatchName, matchRoom } from '../hotels/room-match.js';
 import { BOOKING_KIND_CAPTIONS } from './booking-photos-ingest.js';
 
+/** The word before the name of the room under its photo (stage 10, part 93). */
+export const ROOM_LABEL = 'Номер';
+
 /** The photos sent at most (HOTEL_PHOTOS_TO_SEND of the channels). */
 const PHOTOS_MAX = 3;
 
@@ -105,6 +108,12 @@ export type PhotoPick =
       status: 'photos';
       urls: string[];
       note: string | null;
+      /**
+       * What each photo shows when they differ (stage 10, part 93; the owner's dialogue of
+       * 2026-12-10 — a photo of the room went under «Фото отеля»): by the place of its url, null —
+       * the hotel itself (the caption of the hotel); none — all of `note`.
+       */
+      labels?: (string | null)[];
       room?: string;
       tourRoom?: boolean;
       example?: HotelRoomCategory;
@@ -169,10 +178,21 @@ export function pickKeptPhotos(kept: KeptPhotos, show: PhotoShow, tour: PhotoTou
       if (!chosen.includes(photo)) chosen.push(photo);
     }
     if (chosen.length === 0) return { status: 'none' };
+    const sent = chosen.slice(0, PHOTOS_MAX);
+    // The room of the tour under its name, a beach or a pool by its kind: not «the hotel».
+    const labels = sent.map((photo) =>
+      tourRoom !== undefined && tourRoom.photos.includes(photo)
+        ? `${ROOM_LABEL}: ${tourRoom.name}`
+        : 'kind' in photo && photo.kind !== 'hotel'
+          ? photo.caption?.trim() ||
+            BOOKING_KIND_CAPTIONS[photo.kind as keyof typeof BOOKING_KIND_CAPTIONS]
+          : null,
+    );
     return {
       status: 'photos',
-      urls: chosen.slice(0, PHOTOS_MAX).map((photo) => photo.url),
+      urls: sent.map((photo) => photo.url),
       note: null,
+      ...(labels.some((label) => label !== null) ? { labels } : {}),
     };
   }
   if (show === 'room') {

@@ -340,6 +340,48 @@ describe('the days of rest the flights of a list take (stage 10, part 6)', () =>
   });
 });
 
+describe('the lines of the flights under a variant (stage 10, part 93)', () => {
+  it('writes the landing back in another city and the days lost under the offers of the tour, and tells the model', async () => {
+    const town = (code: string) => ({ town: null, airport: null, code, terminal: null });
+    const almaty: ListFlights = {
+      ...LATE,
+      flights: {
+        there: [{ ...LATE.flights.there![0]!, departure: { ...town('FRU'), time: '17:35' } }],
+        back: [{ ...LATE.flights.back![0]!, arrival: { ...town('ALA'), time: '13:10' } }],
+      },
+    };
+    const result = await toolsWith(resultsOf(2), almaty).tools.call(
+      'search_tours',
+      JSON.stringify({ ...JSON.parse(HAINAN), departure: 'Бишкек' }),
+      CONTEXT,
+    );
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers.map((offer) => offer['flight_notes'] ?? null)).toEqual([
+      [
+        'обратно прилёт в Алматы',
+        'прилёт в 23:55 - первый день уходит на дорогу',
+        'обратный вылет в 08:00 - последний день уходит на дорогу',
+      ],
+      [
+        'обратно прилёт в Алматы',
+        'прилёт в 23:55 - первый день уходит на дорогу',
+        'обратный вылет в 08:00 - последний день уходит на дорогу',
+      ],
+      null,
+    ]);
+    const text = result.list!.text;
+    expect(text.match(/✈️ обратно прилёт в Алматы/gu)).toHaveLength(2);
+    expect(text.match(/⏰ прилёт в 23:55 - первый день уходит на дорогу/gu)).toHaveLength(2);
+  });
+
+  it('writes nothing of the flights of the day of the customer’s city', async () => {
+    const result = await toolsWith(resultsOf(2), DAY).tools.call('search_tours', HAINAN, CONTEXT);
+    expect(result.list!.text).not.toMatch(/⏰|обратно прилёт/u);
+    const offers = result.output['offers'] as Record<string, unknown>[];
+    expect(offers.some((offer) => 'flight_notes' in offer)).toBe(false);
+  });
+});
+
 describe('the other cities that sell the direction (stage 10, part 6)', () => {
   it('names the cities of the setting the catalog sells it from, and searches none of them', async () => {
     const { tools, searched } = toolsWith(resultsOf(2), undefined, ['Бишкек', 'Алматы', 'Ош']);

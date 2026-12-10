@@ -116,6 +116,12 @@ export interface OfferListInput {
    */
   arrivals?: Readonly<Record<string, string>>;
   /**
+   * The lines of the flights of each offer the customer must see (stage 10, part 93:
+   * flightNoteLines — the departure from another city, the landing back in another, the day lost),
+   * by its id, under the line of the arrival; none — none.
+   */
+  flightNotes?: Readonly<Record<string, readonly string[]>>;
+  /**
    * The ids of the offers whose hotel is on request (stage 10, part 17): ON_REQUEST_LINE under
    * them; when all of a list of several are, ON_REQUEST_ALL_LINE once after the prices.
    */
@@ -859,6 +865,8 @@ export function offerListText(input: OfferListInput): string {
       // Where the tour lands, away from the city of the hotel, and the hotel on request (part 17).
       const arrival = input.arrivals?.[offer.id];
       if (arrival !== undefined) lines.push(arrivalLineText(arrival));
+      // What of its flights the customer must see (stage 10, part 93).
+      lines.push(...(input.flightNotes?.[offer.id] ?? []));
       if (!allOnRequest && input.onRequest?.has(offer.id) === true) lines.push(words.onRequest);
       // Few seats on its flights and few rooms in its hotel (stage 10, part 47).
       lines.push(...placesLines(offer, said, words));
@@ -1188,6 +1196,8 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
       ...(flightOf === '' ? [] : [`✈️ ${flightOf}`]),
       // Where the tour lands (stage 10, part 17).
       ...(arrival === undefined ? [] : [arrivalLineText(arrival)]),
+      // What of its flights the customer must see (stage 10, part 93).
+      ...(input.flightNotes?.[offer.id] ?? []),
       // Its excursion by name, when the head does not name it (stage 10, part 47).
       ...excursionLines(excursions, at, words),
       // The hotel on request (stage 10, part 17).

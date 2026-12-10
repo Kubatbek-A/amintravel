@@ -291,10 +291,16 @@ describe('the photos of a room (stage 6, part 5l; the owner: «фотограф�
 
     const result = await send(toolsWith(FOUND, true, own));
     expect(asked).toEqual([{ channel: true }]);
-    // Part 71: photos of several kinds, the hotel alone in the caption.
+    // Part 71: photos of several kinds, the hotel alone in the caption; part 93: what each shows
+    // under it — the caption kept, else the kind.
     expect(result.photos).toEqual({
       caption: 'Sunny Bay Resort 4*',
       urls: own.slice(0, 3).map((photo) => photo.url),
+      captions: [
+        'Sunny Bay Resort 4* - Песчаный пляж',
+        'Sunny Bay Resort 4* - Пляж',
+        'Sunny Bay Resort 4* - Пляж',
+      ],
     });
     // A hotel the supplier says nothing of: the own photos all the same.
     expect((await send(toolsWith({ status: 'none' }, true, own))).output).toMatchObject({
@@ -352,9 +358,16 @@ describe('the photos of Booking.com by what the customer asks (stage 10, part 71
     const result = await send(toolsWith(FOUND, true, KEPT));
 
     expect(result.output).toMatchObject({ status: 'queued', photos: 3 });
+    // Stage 10, part 93 (the owner's dialogue of 2026-12-10: a photo of the room under «Фото
+    // отеля»): the room of the tour under its name, the beach under its kind.
     expect(result.photos).toEqual({
       caption: 'Sunny Bay Resort 4*',
       urls: [at('hotel-1'), at('std-1'), at('beach-1')],
+      captions: [
+        'Sunny Bay Resort 4*',
+        'Sunny Bay Resort 4* - Номер: Стандартный двухместный номер с 1 кроватью',
+        'Sunny Bay Resort 4* - Пляж',
+      ],
     });
     expect(waits).toEqual([]);
     // No address of Booking.com goes anywhere.
