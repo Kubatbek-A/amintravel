@@ -73,7 +73,9 @@ export interface InboundMessage {
   /**
    * The message came too late for the AI to answer it (older than `whatsapp.maxReplyAgeMinutes`
    * when it is stored: the reconcile found it after an outage). A conversation the AI answers is
-   * marked for a manager (`attention`); the AI answers none of its messages until a manager acts.
+   * marked for a manager (`attention`) and no turn is set; the customer's next message in time
+   * sets one, which answers both (stage 10, part 85: MARKS_THE_CUSTOMER_LIFTS), unless a manager
+   * answered or took the conversation meanwhile.
    */
   late?: boolean;
 }
