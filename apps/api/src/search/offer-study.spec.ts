@@ -223,8 +223,14 @@ describe('the study of the hotels of a family’s list (stage 9, part 6)', () =>
       price: 2496.56,
       raw: { placement: 'TRPL', departureTimes: ['01:40'] },
     });
-    const party = { adults: 2, childrenAges: [5] };
+    // Stage 10, part 92: a child of two adults may sleep with them — a bed of its own is chosen over
+    // the cheaper when the customer asked it (`each_own`).
+    const party = { adults: 2, childrenAges: [5], places: 'each_own' as const };
     const choice = chooseVariant([cheap, family].map(studiedVariant), party)!;
+    expect(
+      chooseVariant([cheap, family].map(studiedVariant), { ...party, places: 'default' })!.chosen
+        .room,
+    ).toBe('STANDARD ROOM');
 
     expect(offerChoiceOf(choice, party, 2)).toEqual<OfferChoice>({
       why: ['child_bed'],

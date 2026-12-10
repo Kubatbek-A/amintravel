@@ -118,7 +118,14 @@ describe('whether a variant holds the party (stage 10, part 92)', () => {
       family: false,
       reason: 'без своего места остаются 2 детей: можно только одному',
     });
+    // One extra bed for two children: the other may sleep with the parents (stage 10, part 75).
     expect(placed('2+2(4-11,99)one exb')).toEqual({
+      fit: 'fits',
+      shared: 1,
+      family: false,
+      reason: 'без своего места не больше одного ребёнка',
+    });
+    expect(placed('2+2(2-11,99)E-BED(2-11,99)NO E-BED')).toEqual({
       fit: 'fits',
       shared: 1,
       family: false,
