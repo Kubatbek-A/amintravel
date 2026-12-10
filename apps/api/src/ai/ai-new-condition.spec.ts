@@ -255,7 +255,7 @@ describe('find_hotel_tours with the airline asked (stage 10, part 34c)', () => {
     });
     const offers = result.output['offers'] as Record<string, unknown>[];
     expect(offers.map((one) => [one['check_in'], one['airline']])).toEqual([
-      [CHECK_IN.from, 'Scat'],
+      [CHECK_IN.from, 'SCAT'],
     ]);
     expect(String(result.output['message'])).toContain('только с');
     expect(String(result.output['message'])).toContain('search_tours с airline');

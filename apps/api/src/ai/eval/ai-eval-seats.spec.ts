@@ -110,7 +110,7 @@ describe('the dialogues of the kind of the flight, the places and the excursion 
       modelText('Да, №1 - чартер.'),
     ]);
 
-    expect(lists[0]).toContain('✈️ Pegasus, регулярный рейс');
+    expect(lists[0]).toContain('✈️ Pegasus Airlines, регулярный рейс');
     expect(sent(requests)).toContain('flight_kinds\\":\\"mixed');
   });
 

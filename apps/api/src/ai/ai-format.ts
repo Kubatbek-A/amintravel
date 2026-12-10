@@ -2,6 +2,7 @@ import type { OfferSummary } from '@amin/contracts';
 import type { FlightKind } from '../search/flight-kind.js';
 import { childBedOf, OWN_BED_FROM_AGE } from '../search/suitable-variant.js';
 import { offerLabel } from './conversation-offers.js';
+import { withoutSupplierWords } from './supplier-words.js';
 
 /**
  * How the children of a room sleep, for the model and the list (stage 10, part 42 — «у ребёнка доп
@@ -191,9 +192,12 @@ export function formerHotelNames(name: string): string[] {
     .filter((former) => former !== '');
 }
 
-/** A room's name as the model and the customer read it: the supplier's words (supplierCase), on one line. */
+/**
+ * A room's name as the model and the customer read it: the supplier's words (supplierCase), on one
+ * line, without its service words (stage 10, part 93: «Except Moldova Market», «B Block»).
+ */
 export function roomForAi(room: string): string {
-  return supplierCase(plain(room));
+  return supplierCase(withoutSupplierWords(plain(room)));
 }
 
 /** The placement of an offer (`offers.raw.placement`, SAMO `htPlace`: «DBL+EXB»); null without one. */

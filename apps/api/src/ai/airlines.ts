@@ -149,8 +149,61 @@ export function knownAirline(said: string): string | undefined {
 }
 
 /**
+ * The codes of the airlines (IATA) a supplier writes in place of a name (stage 10, part 93: «FZ»
+ * beside «FlyDubai» and «flydubai» in one dialogue), as KNOWN_AIRLINES names them.
+ */
+export const AIRLINE_CODES: Readonly<Record<string, string>> = {
+  FZ: 'Flydubai',
+  G9: 'Air Arabia',
+  '3L': 'Air Arabia Abu Dhabi',
+  EK: 'Emirates',
+  EY: 'Etihad Airways',
+  QR: 'Qatar Airways',
+  SV: 'Saudia',
+  XY: 'Flynas',
+  GF: 'Gulf Air',
+  WY: 'Oman Air',
+  OV: 'SalamAir',
+  J9: 'Jazeera Airways',
+  KC: 'Air Astana',
+  FS: 'FlyArystan',
+  DV: 'SCAT',
+  QH: 'Air Manas',
+  HY: 'Uzbekistan Airways',
+  SZ: 'Somon Air',
+  TK: 'Turkish Airlines',
+  PC: 'Pegasus Airlines',
+  VF: 'AJet',
+  XQ: 'SunExpress',
+  SU: 'Aeroflot',
+  S7: 'S7 Airlines',
+  U6: 'Ural Airlines',
+  CZ: 'China Southern Airlines',
+  MU: 'China Eastern Airlines',
+  CA: 'Air China',
+  HU: 'Hainan Airlines',
+  VN: 'Vietnam Airlines',
+  VJ: 'VietJet Air',
+  TG: 'Thai Airways',
+  FD: 'Thai AirAsia',
+  UL: 'SriLankan Airlines',
+  MS: 'Egyptair',
+};
+
+/**
+ * One spelling of an airline in a dialogue (stage 10, part 93 — the owner's dialogue of 2026-12-10:
+ * «FlyDubai», «flydubai» and «FZ» of one airline): its code (AIRLINE_CODES), else the known name
+ * it is (knownAirline: «FLYDUBAI», «Fly Dubai»), else as written.
+ */
+export function canonicalAirline(name: string): string {
+  const said = plain(name, 60).trim();
+  return AIRLINE_CODES[said.toUpperCase()] ?? knownAirline(said) ?? said;
+}
+
+/**
  * The airline of a flight as the customer reads it: the longest known name it begins with
- * («AIR ARABIA PJSC SHARJAH» — Air Arabia), else its own in normal case; undefined — none.
+ * («AIR ARABIA PJSC SHARJAH» — Air Arabia), its code (AIRLINE_CODES), else its own in normal case;
+ * undefined — none.
  */
 export function flightAirline(name: string | null | undefined): string | undefined {
   const said = plain(name ?? '', 60);
@@ -162,7 +215,7 @@ export function flightAirline(name: string | null | undefined): string | undefin
     const begins = words === own || words.startsWith(`${own} `);
     if (begins && (best === undefined || one.length > best.length)) best = one;
   }
-  return best ?? supplierCase(said);
+  return best ?? AIRLINE_CODES[said.toUpperCase()] ?? supplierCase(said);
 }
 
 /**

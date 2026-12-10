@@ -134,11 +134,11 @@ describe('the blocks of the hotels alone (stage 10, part 73)', () => {
 
     expect(text).toBe(belowHead(offerListText(input([WYNDHAM, later], { hotelsOnly: false }))));
     expect(text.split('\n\n')[0]).toBe(
-      [TITLE, ROOM, '📅 10.01.2027-17.01.2027, 8 дней / 7 ночей', '✈️ Scat', '7 696 USD'].join(
+      [TITLE, ROOM, '📅 10.01.2027-17.01.2027, 8 дней / 7 ночей', '✈️ SCAT', '7 696 USD'].join(
         '\n',
       ),
     );
-    expect(text.split('\n\n')[1]).toContain('✈️ Vietjet Air, регулярный рейс');
+    expect(text.split('\n\n')[1]).toContain('✈️ VietJet Air, регулярный рейс');
   });
 
   it('writes the hotel on request and few seats under each, though the head would say them of all', () => {

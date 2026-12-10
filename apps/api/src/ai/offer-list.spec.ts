@@ -179,7 +179,7 @@ describe('the list of the offers a customer gets (stage 6, part 5g)', () => {
         '17.12.2026-24.12.2026',
         'Milana Beach Resort & Spa 4* (Фукуок), вылет из Бишкека',
         link,
-        '✈️ Vietjet Air, чартер',
+        '✈️ VietJet Air, чартер',
         '🍽️ питание - у каждого варианта своё, указано в его строке',
         '📆 8 дней / 7 ночей',
         '👫 2 взрослых, 1 ребёнок (4 года)',

@@ -22,7 +22,8 @@ import {
   roomForAi,
   supplierCase,
 } from './ai-format.js';
-import { knownAirline } from './airlines.js';
+import { canonicalAirline, knownAirline } from './airlines.js';
+import { withoutSupplierWords } from './supplier-words.js';
 import { offerLabel, type ShownOffer } from './conversation-offers.js';
 import { type Excursion, excursionTitle } from './excursions.js';
 import type { OfferCharges } from '../search/offer-charges.js';
@@ -277,8 +278,9 @@ export function airlineOf(tour: string | null | undefined): string | undefined {
     const known = knownAirline(name);
     if (known !== undefined) return known;
   }
-  // A short name of capitals is the airline's own («SCAT»), not the supplier's capitals.
-  return /^[A-Z]{2,5}$/u.test(name) ? name : supplierCase(name);
+  // A short name of capitals is the airline's own («SCAT»), not the supplier's capitals; one
+  // spelling of a known airline in a dialogue (stage 10, part 93: FlyDubai, flydubai, FZ).
+  return canonicalAirline(/^[A-Z]{2,5}$/u.test(name) ? name : supplierCase(name));
 }
 
 /** The tag before the name in brackets: capitals of the supplier, or the kind of the flight. */
@@ -312,7 +314,7 @@ function airlineAfterMark(text: string): string | undefined {
     name = name.replace(FLIGHT_KIND_TAIL, '').trim();
   }
   if (name.length < 2 || !/[A-Za-z]/u.test(name)) return undefined;
-  return knownAirline(name) ?? (/^[A-Z]{2,5}$/u.test(name) ? name : supplierCase(name));
+  return canonicalAirline(/^[A-Z]{2,5}$/u.test(name) ? name : supplierCase(name));
 }
 
 /**
@@ -392,7 +394,8 @@ export function fromCity(city: string): string {
 function hotelTitle(offer: ListedOffer, texts: ListTexts): string {
   const stars = offer.stars === null ? '' : ` ${offer.stars}*`;
   const resort = plain(offer.resortName);
-  return `${hotelNameForAi(offer.hotelName)}${stars}${resort === '' ? '' : ` (${resortWords(resort, texts)})`}`;
+  // Without the service words of the supplier (stage 10, part 93).
+  return `${withoutSupplierWords(hotelNameForAi(offer.hotelName))}${stars}${resort === '' ? '' : ` (${resortWords(resort, texts)})`}`;
 }
 
 /**
