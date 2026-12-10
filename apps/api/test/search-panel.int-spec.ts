@@ -3,6 +3,7 @@ import {
   PanelChargesResponseSchema,
   PanelHotelOptionsResponseSchema,
   SearchErrorCode,
+  SearchRowsResponseSchema,
   type SearchPanelRequestInput,
   type SearchPanelResponse,
   SearchPanelResponseSchema,
@@ -53,6 +54,7 @@ describe('the «Поиск туров» page (stage 10, part 45)', () => {
   let db: Db;
   let ids: SearchSuppliers;
   let manager: SignedInManager;
+  let admin: SignedInManager;
   /** Each test its own dates: no search is another's from the cache. */
   let from = 40;
 
@@ -125,6 +127,7 @@ describe('the «Поиск туров» page (stage 10, part 45)', () => {
       score: 1,
     });
     manager = await signIn(app, { role: 'manager' });
+    admin = await signIn(app, { role: 'admin' });
     answerAll();
   });
 
@@ -150,6 +153,7 @@ describe('the «Поиск туров» page (stage 10, part 45)', () => {
       ['POST', `/searches/${id}/hotel-more`, { hotelKey: 'x' }],
       ['GET', `/search/progress/${id}`, undefined],
       ['GET', '/search/hotels?country=Турция&q=Kompas', undefined],
+      ['GET', `/searches/${id}/rows`, undefined],
     ] as const) {
       const res = await call(method, url, payload, null);
       expect(res.statusCode, `${method} ${url}`).toBe(401);
@@ -416,6 +420,95 @@ describe('the «Поиск туров» page (stage 10, part 45)', () => {
     expect(panel.offers.map((offer) => offer.hotel)).toEqual(
       expect.arrayContaining(['Kompas Page 2', 'Kompas Page 3']),
     );
+  });
+
+  // Stage 10, part 83 (the owner, 2026-12-10: the green rows of Kompas not in «Поиск туров»).
+  it("counts the rows of each supplier's answers and keeps the dropped for the administrator alone", async () => {
+    const row = (
+      hotelKey: string,
+      hotel: string,
+      price: number,
+      fields: Record<string, unknown> = {},
+    ): ScriptedPrice => ({ hotelKey, hotel, price, star: '4*', fields });
+    kompasFake.reply('SearchTour_PRICES', (params) => {
+      const answer = pricesAnswer(params, [
+        row('1001', 'Kompas Five', 900),
+        row('1101', 'Al Maha Regency Hotel Suites*', 1148, { stopSpog: '1' }),
+        row('1102', 'Copthorne Hotel Sharjah*', 1179, { stopSale: 'Y' }),
+        row('1103', 'GSS Palace Hotel*', 1184, { hotelAvailability: 'NNNN' }),
+        row('1104', 'Queen Elizabeth 2 Hotel*', 1199, {
+          freights: { econom: { in: 'N', out: 'Y' } },
+        }),
+        row('1105', 'Al Seef Hotel*', 1200, { townKey: '' }),
+      ]);
+      const page = (answer.json as { SearchTour_PRICES: Record<string, unknown> })
+        .SearchTour_PRICES;
+      return {
+        json: {
+          SearchTour_PRICES: {
+            ...page,
+            searchKey: 'CAT_1$42#dynamic_7',
+            pager: { current: 1, total: 3 },
+          },
+        },
+      };
+    });
+    const found = await search(queryOf({ suppliers: ['kompas'] }));
+    const url = `/searches/${found.searchId}/rows`;
+
+    // The answers of the search and of its page say nothing of the rows.
+    expect(found.suppliers[0]).not.toHaveProperty('rows');
+    const panel = await call('GET', `/searches/${found.searchId}/panel`);
+    expect(panel.json<{ suppliers: object[] }>().suppliers[0]).not.toHaveProperty('rows');
+    // A manager may not read them.
+    const refused = await call('GET', url);
+    expect(refused.statusCode).toBe(403);
+    expect(ApiErrorSchema.parse(refused.json()).code).toBe('FORBIDDEN');
+
+    const res = await call('GET', url, undefined, admin.cookie);
+    expect(res.statusCode).toBe(200);
+    const rows = SearchRowsResponseSchema.parse(res.json());
+    expect(rows.searchId).toBe(found.searchId);
+    const kompas = rows.suppliers.find((one) => one.supplier === 'kompas')!;
+    expect(kompas.report).toMatchObject({
+      rows: 6,
+      kept: 1,
+      reasons: {
+        unreadable: 1,
+        stop_spog: 1,
+        stop_flag: 1,
+        hotel_no_rooms: 1,
+        flight_there_no: 1,
+      },
+      unreadable: { townKey: 1 },
+      oddFlags: { 'stopSale="Y" stopSpog=""': 1 },
+      dynamic: true,
+      pages: { read: 1, total: 3 },
+    });
+    expect(kompas.report!.samples.map((sample) => [sample.hotel, sample.reason])).toEqual([
+      ['Al Seef Hotel*', 'unreadable'],
+      ['Al Maha Regency Hotel Suites*', 'stop_spog'],
+      ['Copthorne Hotel Sharjah*', 'stop_flag'],
+      ['GSS Palace Hotel*', 'hotel_no_rooms'],
+      ['Queen Elizabeth 2 Hotel*', 'flight_there_no'],
+    ]);
+    expect(kompas.report!.samples[1]).toMatchObject({
+      field: null,
+      price: 1148,
+      currency: 'USD',
+      raw: { stopSale: '""', stopSpog: '"1"', hotelAvailability: '"YYYY"' },
+    });
+    // The variant kept has its flags in its details.
+    const shown = await panelOf(found.searchId);
+    expect(shown.offers.map((offer) => offer.hotel)).toEqual(['Kompas Five']);
+    // No search of that id: 404.
+    const missing = await call(
+      'GET',
+      '/searches/0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b/rows',
+      undefined,
+      admin.cookie,
+    );
+    expect(missing.statusCode).toBe(404);
   });
 
   it('answers 404 for the panel of a search that does not exist', async () => {

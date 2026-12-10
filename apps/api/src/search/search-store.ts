@@ -1,8 +1,8 @@
 import {
   type OfferSummary,
   type SearchQuery,
-  type SearchSupplierStatus,
   SETTINGS,
+  type StoredSupplierStatus,
 } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, asc, between, desc, eq, getTableColumns, gt, inArray, sql } from 'drizzle-orm';
@@ -39,7 +39,8 @@ export interface SearchRecord {
   query: SearchQuery;
   queryHash: string;
   partial: boolean;
-  supplierResults: SearchSupplierStatus[];
+  /** With what each supplier's answers held, of the page's search (stage 10, part 83). */
+  supplierResults: StoredSupplierStatus[];
   durationMs: number;
   offers: readonly OfferRecord[];
 }

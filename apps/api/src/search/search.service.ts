@@ -36,7 +36,7 @@ import { SettingsService } from '../settings/settings.service.js';
 import { ConcurrencyLimit } from '../suppliers/concurrency-limit.js';
 import { SupplierError } from '../suppliers/supplier-error.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
-import type { SupplierOffer } from '../suppliers/travel-supplier.js';
+import type { SupplierOffer, SupplierUnreadRow } from '../suppliers/travel-supplier.js';
 import {
   aiScope,
   asksDirection,
@@ -105,12 +105,14 @@ import {
 } from './flight-filter.js';
 import {
   compareOffers,
+  dropReasonOf,
   dropTwinOffers,
   hotelKeyOf,
   keepsOffer,
   missingBudgetRates,
   toOfferRecord,
 } from './search-results.js';
+import { answerStatus, bothRows, RowTally, withRows } from './row-report.js';
 import { isBlockTour } from '../destinations/destination-calendar.js';
 import {
   EMPTY_LOOK_MS,
@@ -310,6 +312,10 @@ interface RequestOutcome {
    * (`current`) of `total`; absent — it counts none, one page.
    */
   pages?: { current: number; total: number };
+  /** The rows of its answers left out as unreadable (stage 10, part 83: RowTally). */
+  unread?: readonly SupplierUnreadRow[];
+  /** An answer had dynamic tours, not asked (stage 10, part 83: a `searchKey`). */
+  dynamic?: boolean;
 }
 
 /**
@@ -835,7 +841,7 @@ export class SearchService {
     // тоже искать Вьетнам у обоих поставщиков»); the main supplier of a country of part 31 is gone.
     const poll = async (): Promise<{
       outcomes: SupplierOutcome[];
-      found: { records: OfferRecord[]; kept: Map<string, number> };
+      found: { records: OfferRecord[]; kept: Map<string, number>; tallies: Map<string, RowTally> };
     }> => {
       const asks: PlanAsks = {
         limit,
@@ -863,7 +869,7 @@ export class SearchService {
     // search starts when its turn comes.
     const tallied = () => tallyRequests(tally, poll);
     const { outcomes, found } = byDays ? await this.#byDaysSearches.run(tallied) : await tallied();
-    const { records, kept } = found;
+    const { records, kept, tallies } = found;
     // The hotel each offer stands for (stage 6, part 5c): its twin at Kompas, or itself; then the
     // twins of the same tour at the other supplier go — the cheapest of each stays.
     const canonical = await this.hotels.canonicalMany(
@@ -970,7 +976,9 @@ export class SearchService {
       query,
       queryHash: hash,
       partial,
-      supplierResults: statuses,
+      // What each supplier's answers held (stage 10, part 83): the page's search keeps it with its
+      // statuses for the administrator; the AI's search — not.
+      supplierResults: options.forAi === true ? statuses : withRows(statuses, tallies),
       durationMs: Math.round(performance.now() - started),
       offers: offersKept,
     });
@@ -1629,7 +1637,9 @@ export class SearchService {
 
   /**
    * The offers of the outcomes of a search it keeps (toOfferRecord, keepsOffer; of a search of one
-   * hotel only its own), cheapest first, and how many of each supplier.
+   * hotel only its own), cheapest first, and how many of each supplier; what each supplier's
+   * answers held, by its code (stage 10, part 83: RowTally — the rows, those kept, those dropped
+   * and why, by the same checks in the same order).
    */
   #recordsOf(
     outcomes: readonly SupplierOutcome[],
@@ -1637,30 +1647,52 @@ export class SearchService {
     query: SearchQuery,
     rates: KgsRates,
     keep?: (record: OfferRecord) => boolean,
-  ): { records: OfferRecord[]; kept: Map<string, number> } {
+  ): { records: OfferRecord[]; kept: Map<string, number>; tallies: Map<string, RowTally> } {
     const records: OfferRecord[] = [];
     const kept = new Map<string, number>();
+    const tallies = new Map<string, RowTally>();
     for (const outcome of outcomes) {
+      const tally = new RowTally();
+      tallies.set(outcome.plan.supplier.code, tally);
+      // The pages of the windows count (stage 10, part 34a); the agency's and the charters' — not.
+      for (const request of outcome.requests) tally.read(request, true);
+      for (const request of [...outcome.agency, ...outcome.charters]) tally.read(request, false);
       // The windows' offers and those of the agency's hotels asked apart (stage 10, part 2) alike,
       // and those of the tours of a charter (part 34b).
       for (const request of [...outcome.requests, ...outcome.agency, ...outcome.charters]) {
         for (const offer of request.offers) {
           // A supplier may answer a search of one hotel with others too: they are not asked for.
           const own = hotelIds.get(outcome.plan);
-          if (own !== undefined && !own.includes(offer.hotelExternalId)) continue;
+          if (own !== undefined && !own.includes(offer.hotelExternalId)) {
+            tally.dropped(offer, 'other_hotel');
+            continue;
+          }
           // The flight the customer asked for (stage 10, part 34b): each offer by its tour.
           const flight = outcome.plan.flight;
-          if (flight !== undefined && !detailsFit(offer.details, flight)) continue;
+          if (flight !== undefined && !detailsFit(offer.details, flight)) {
+            tally.dropped(offer, 'flight_asked');
+            continue;
+          }
           const record = toOfferRecord(offer, outcome.plan.supplier.id, query, rates);
-          if (!keepsOffer(offer, record, query, rates)) continue;
-          if (keep !== undefined && !keep(record)) continue;
+          // keepsOffer, with why not (stage 10, part 83).
+          const reason = dropReasonOf(offer, record, query, rates);
+          if (reason !== undefined) {
+            tally.dropped(offer, reason);
+            continue;
+          }
+          // The meal of a class and above the page asked (stage 10, part 45: fitsMealFrom).
+          if (keep !== undefined && !keep(record)) {
+            tally.dropped(offer, 'meal');
+            continue;
+          }
           records.push(record);
           kept.set(outcome.plan.supplier.id, (kept.get(outcome.plan.supplier.id) ?? 0) + 1);
+          tally.kept();
         }
       }
     }
     records.sort(compareOffers);
-    return { records, kept };
+    return { records, kept, tallies };
   }
 
   /**
@@ -2017,6 +2049,8 @@ export class SearchService {
           ...outcome,
           offers: [...outcome.offers, ...next.offers],
           pages: { current: page, total },
+          // The rows left out and a `searchKey` of both pages (stage 10, part 83).
+          ...bothRows(outcome, next),
         };
         if (next.offers.length === 0) break;
       }
@@ -2041,6 +2075,8 @@ export class SearchService {
     error?: SupplierErrorKind;
     busy?: boolean;
     pages?: { current: number; total: number };
+    unread?: readonly SupplierUnreadRow[];
+    dynamic?: boolean;
   }> {
     try {
       const listing = await plan.adapter.searchOffers(
@@ -2067,10 +2103,14 @@ export class SearchService {
         page,
         { signal: deadline },
       );
-      // The pages the supplier counts (stage 10, part 34a: #more reads the later ones).
-      return listing.pages === undefined
-        ? { offers: listing.items }
-        : { offers: listing.items, pages: listing.pages };
+      // The pages the supplier counts (stage 10, part 34a: #more reads the later ones); the rows
+      // left out and a `searchKey` of the answer (stage 10, part 83: RowTally).
+      return {
+        offers: listing.items,
+        ...(listing.pages === undefined ? {} : { pages: listing.pages }),
+        ...(listing.unread === undefined ? {} : { unread: listing.unread }),
+        ...(listing.dynamic === true ? { dynamic: true } : {}),
+      };
     } catch (error) {
       if (error instanceof SupplierError) {
         // An adapter answers "nothing matches" with no offers; one that throws it is no failure.
@@ -2141,7 +2181,8 @@ export class SearchService {
       partial: search.partial,
       cached,
       searchedAt: search.createdAt.toISOString(),
-      suppliers: search.supplierResults,
+      // Without the rows of the answers (stage 10, part 83): the administrator's alone.
+      suppliers: search.supplierResults.map(answerStatus),
       total: search.resultCount,
       offers: offers.map((offer) =>
         toOfferSummary(
@@ -2689,7 +2730,7 @@ export class SearchService {
       query: search.query,
       queryHash: aiListHash(search.id),
       partial: search.partial,
-      supplierResults: search.supplierResults,
+      supplierResults: search.supplierResults.map(answerStatus),
       durationMs: Math.round(performance.now() - started),
       offers: offers.map(offerRecordOf),
     });

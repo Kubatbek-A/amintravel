@@ -29,6 +29,7 @@ import {
   type SearchPanelResponse,
   type SearchProgressResponse,
   type SearchResponse,
+  type SearchRowsResponse,
   type SupplierLinkResponse,
   parseSupplierPages,
 } from '@amin/contracts';
@@ -193,6 +194,21 @@ export class SearchController {
     @Param('id', new ZodValidationPipe(IdSchema)) id: string,
   ): Promise<SearchPanelResponse> {
     const found = await this.panel.panel(id);
+    if (!found) throw notFound('Search not found', SearchErrorCode.searchNotFound);
+    return found;
+  }
+
+  /**
+   * What each supplier's answers to the search held (stage 10, part 83 — the owner, 2026-12-10: the
+   * green rows of Kompas not in «Поиск туров»): the rows that came, those shown, those dropped and
+   * why, a sample of the dropped. The administrator's alone; a search of the AI keeps none.
+   */
+  @Get('searches/:id/rows')
+  @Roles('admin')
+  async searchRows(
+    @Param('id', new ZodValidationPipe(IdSchema)) id: string,
+  ): Promise<SearchRowsResponse> {
+    const found = await this.panel.rows(id);
     if (!found) throw notFound('Search not found', SearchErrorCode.searchNotFound);
     return found;
   }

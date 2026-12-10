@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { SupplierOffer } from '../suppliers/travel-supplier.js';
 import {
   compareOffers,
+  dropReasonOf,
   keepsOffer,
   kgsRateOf,
   priceInBudgetCurrency,
@@ -227,6 +228,41 @@ describe('what stays in the results', () => {
     expect(
       keepsOffer(OFFER, roubles, { stars: [], budget: { max: 1, currency: 'KGS' } }, RATES),
     ).toBe(true);
+  });
+
+  // Stage 10, part 83: why an offer does not stay, for the report of the rows of a search.
+  it.each([
+    ['nothing: it stays', {}, undefined],
+    ['a stop-sale the adapter names no flag of', { stopSale: true }, 'stop_sale'],
+    ['a stop of the special offer', { stopSale: true, stopBy: 'stop_spog' as const }, 'stop_spog'],
+    [
+      'a stop flag of an unexpected form',
+      { stopSale: true, stopBy: 'stop_flag' as const },
+      'stop_flag',
+    ],
+    ['no rooms', { hotelAvailability: 'no' as const }, 'hotel_no_rooms'],
+    [
+      'no seats there',
+      { flightThere: 'no' as const, flightBack: 'no' as const },
+      'flight_there_no',
+    ],
+    ['no seats back', { flightBack: 'no' as const }, 'flight_back_no'],
+    ['a stop before no rooms', { stopSale: true, hotelAvailability: 'no' as const }, 'stop_sale'],
+  ])('tells why: %s', (_case, change: Partial<SupplierOffer>, reason) => {
+    const offer = { ...OFFER, ...change };
+
+    expect(dropReasonOf(offer, record(change), query, RATES)).toBe(reason);
+    expect(keepsOffer(offer, record(change), query, RATES)).toBe(reason === undefined);
+  });
+
+  it('tells the stars and the budget, after the sale', () => {
+    expect(dropReasonOf(OFFER, record(), { stars: [4] }, RATES)).toBe('stars');
+    expect(
+      dropReasonOf(OFFER, record(), { stars: [], budget: { max: 600, currency: 'USD' } }, RATES),
+    ).toBe('budget');
+    expect(dropReasonOf({ ...OFFER, stopSale: true }, record(), { stars: [4] }, RATES)).toBe(
+      'stop_sale',
+    );
   });
 
   it('converts a price into the currency of a budget through som', () => {
