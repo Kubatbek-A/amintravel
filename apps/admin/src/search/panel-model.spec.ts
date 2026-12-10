@@ -15,6 +15,7 @@ import {
   hasUnreadPages,
   hotelCards,
   NO_FILTERS,
+  partyHiddenCount,
   shownPrice,
   supplierSummary,
   variantKey,
@@ -414,6 +415,11 @@ describe('the variants the party sleeps in (stage 10, part 92)', () => {
     expect(fitsFilters(fit('not'), undefined, NO_FILTERS)).toBe(false);
     // A server before part 92 marks none: all shown.
     expect(fitsFilters(offer(2), undefined, NO_FILTERS)).toBe(true);
+  });
+
+  it('counts the variants the filter hides, none with it off', () => {
+    expect(partyHiddenCount([fit('not'), fit('fits'), fit('unknown')], NO_FILTERS)).toBe(1);
+    expect(partyHiddenCount([fit('not')], { ...NO_FILTERS, partyOnly: false })).toBe(0);
   });
 
   it('shows them all with the filter off', () => {

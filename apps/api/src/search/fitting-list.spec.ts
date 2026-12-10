@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fittingPool, fittingVariants } from './fitting-list.js';
+import { pickChartersFirst } from './offer-pick.js';
 
 /*
  * The candidates of the AI's list a party may be offered (stage 10, part 92 — the owner,
@@ -83,5 +84,44 @@ describe('the candidates a party may be offered (stage 10, part 92)', () => {
       offers: [rows[0], rows[1]],
       notFitting: 0,
     });
+  });
+
+  it('lists the hotels that hold the party before those not known to (stage 10, part 92)', () => {
+    const c = (hotel: string, price: number, placement: string) => ({
+      id: hotel,
+      hotel,
+      room: 'Standard Room',
+      meal: 'BB',
+      stars: 4,
+      price,
+      rated: false,
+      block: false,
+      stored: { room: 'Standard Room', raw: { placement } },
+    });
+    const party = { adults: 2, childrenAges: [5, 8] };
+    const fitting = fittingPool(
+      [
+        c('U1', 100, '2+2(2-5,99)(6-11,99)'),
+        c('U2', 110, '2+2(2-5,99)(6-11,99)'),
+        c('U3', 120, '2+2(2-5,99)(6-11,99)'),
+        c('F1', 300, '2+2(2-11,99)E-BED(2-11,99)NO E-BED'),
+        c('F2', 310, 'TRPL'),
+      ],
+      party,
+      3,
+    );
+    const unknown = new Set(fitting.unknown);
+    const pool = fitting.pool.map((one) =>
+      unknown.has(one.hotel) ? { ...one, placesUnknown: true } : one,
+    );
+    expect(
+      pickChartersFirst(pool, {
+        limit: 3,
+        starsAsked: [],
+        mealAsked: false,
+        agencyPlaces: 0,
+        childrenAges: [5, 8],
+      }).map(({ offer }) => offer.hotel),
+    ).toEqual(['U1', 'F1', 'F2']);
   });
 });

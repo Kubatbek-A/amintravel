@@ -21,6 +21,7 @@ import {
   placeOffers,
   type ShownOffer,
 } from '../conversation-offers.js';
+import { ANY_PARTY, type ChildBedAsk, memoryChildBeds } from '../child-bed-asks.js';
 import type { ActivePrompts } from '../prompts-store.js';
 
 /*
@@ -30,6 +31,9 @@ import type { ActivePrompts } from '../prompts-store.js';
  * one), a lead is only «made». The turn and its tools are the worker's own (AiTurn, AiTools),
  * given this instead of the conversation's tables: nothing of a customer is read or written.
  */
+
+/** An answer of the AI that asks whether the child needs a bed of its own (Russian, Kyrgyz). */
+const ASKS_OF_BED = /кроват|керебет/iu;
 
 /** A lead the test «made»: what the report says of it. */
 export interface SimulatedLead {
@@ -79,6 +83,8 @@ export class TestChatWorld {
   readonly #leads = new Map<string, SimulatedLead & { offerId: string }>();
   /** The showings of this turn: the latest marks its offers' list the current one. */
   #showings = 0;
+  /** The question of the bed of the only child, kept by the tools of this turn (stage 10, part 92). */
+  readonly #childBeds = memoryChildBeds();
 
   private constructor(
     private readonly db: Db,
@@ -124,6 +130,25 @@ export class TestChatWorld {
       return offer === undefined ? [] : [{ ...offer, number: item.number }];
     });
     return new TestChatWorld(db, turnId, request, shown, options);
+  }
+
+  /**
+   * The question of the bed of the only child (stage 10, part 92: ChildBedAsksStore): what the tools
+   * kept in this turn, else asked if the history has an answer of the AI that asks it — the turns of
+   * the test chat share no memory, the history is all of the conversation there is.
+   */
+  async of(conversationId: string): Promise<ChildBedAsk | null> {
+    const kept = await this.#childBeds.of(conversationId);
+    if (kept !== null) return kept;
+    return this.#history.some(
+      (message) => message.author === 'ai' && ASKS_OF_BED.test(message.text ?? ''),
+    )
+      ? { party: ANY_PARTY, state: 'asked' }
+      : null;
+  }
+
+  keep(conversationId: string, ask: ChildBedAsk): Promise<void> {
+    return this.#childBeds.keep(conversationId, ask);
   }
 
   /** The context of the turn (AiContextBuilder.build); undefined for another "conversation". */

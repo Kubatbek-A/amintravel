@@ -1202,7 +1202,7 @@ describe('SearchService', () => {
       expect(lists.has(found.searchId)).toBe(false);
       expect(found.offers.map((offer) => found.picks?.[offer.id])).toEqual([
         'cheapest',
-        'cheapest',
+        'more',
         'more',
         'more',
       ]);
@@ -1321,6 +1321,25 @@ describe('SearchService', () => {
       searchIds.push(none.searchId);
       expect(none.offers).toEqual([]);
       expect(none.noFitting).toEqual({ hotels: 3 });
+      // The study reads each hotel's variants, all `No EXB` (the live case): told too.
+      const studiedNone = await serviceWith(
+        { 'search.studyHotels': 12 },
+        5_000,
+        app.get(SuppliersService),
+        app.get(PriorityHotels),
+        {
+          study: (offers) => Promise.resolve(new Map(offers.map((offer) => [offer.id, [offer]]))),
+        },
+      ).search(
+        { ...family, checkIn: { from: daysFromToday(69), to: daysFromToday(75) } },
+        { forAi: true, pageSize: 5 },
+      );
+      if (studiedNone.kind !== 'results') {
+        throw new Error(`expected results, got ${studiedNone.kind}`);
+      }
+      searchIds.push(studiedNone.searchId);
+      expect(studiedNone.offers).toEqual([]);
+      expect(studiedNone.noFitting).toEqual({ hotels: 3 });
       // The customer asked for cheaper without extra beds: the rooms the supplier sells are listed.
       const without = await service.search(
         { ...family, checkIn: { from: daysFromToday(69), to: daysFromToday(75) } },

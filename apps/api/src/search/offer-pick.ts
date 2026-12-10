@@ -54,6 +54,11 @@ export interface PickCandidate {
    * 9, part 6: `OfferChoice.childBed`); none — not studied.
    */
   childBed?: ChildBed | null;
+  /**
+   * The supplier does not tell whether the party sleeps in it (stage 10, part 92: fittingPool): put
+   * back — listed only when the hotels that hold the party are fewer than the places.
+   */
+  placesUnknown?: boolean;
 }
 
 export interface PickOptions {
@@ -93,7 +98,13 @@ const BLOCK_KEPT_FROM = 5;
  * advises its hotel last, a room without a window, room only while a meal costs at most 10 % more
  * than the cheapest offer and the customer named none, stars below those asked.
  */
-export const PUT_BACK_REASONS = ['agency_last', 'no_window', 'room_only', 'fewer_stars'] as const;
+export const PUT_BACK_REASONS = [
+  'agency_last',
+  'no_window',
+  'room_only',
+  'fewer_stars',
+  'places_unknown',
+] as const;
 export type PutBackReason = (typeof PUT_BACK_REASONS)[number];
 
 /**
@@ -312,6 +323,7 @@ export function putBackOf<T extends PickCandidate>(
     offers.some((offer) => !ROOM_ONLY.test(offer.meal) && offer.price <= cheapest * near);
   const fewestStars = options.starsAsked.length === 0 ? null : Math.min(...options.starsAsked);
   return (offer) => {
+    if (offer.placesUnknown === true) return 'places_unknown';
     if (offer.agency === 'last') return 'agency_last';
     if (NO_WINDOW.test(offer.room)) return 'no_window';
     if (mealNear && ROOM_ONLY.test(offer.meal)) return 'room_only';

@@ -224,4 +224,14 @@ describe('whether a variant holds the party (stage 10, part 92)', () => {
       ]).toEqual([placement, 'fits']);
     }
   });
+
+  it('reads CHD as a place of a child whose bed is not told', () => {
+    expect(
+      partyPlaces({ placement: 'DBL+2CHD', room: 'Standard' }, { adults: 2, childrenAges: [5, 8] })
+        .fit,
+    ).toBe('unknown');
+    expect(
+      partyPlaces({ placement: 'DBL+CHD', room: 'Standard' }, { adults: 2, childrenAges: [5] }),
+    ).toMatchObject({ fit: 'fits', kind: 'maybe_shared' });
+  });
 });

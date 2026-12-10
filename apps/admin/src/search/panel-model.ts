@@ -130,6 +130,11 @@ export function hasPlaces(offer: PanelOffer): boolean {
  */
 export const fitsParty = (offer: PanelOffer): boolean => offer.partyFit?.fit !== 'not';
 
+/** How many variants the filter «Только подходящие составу» hides (stage 10, part 92). */
+export function partyHiddenCount(offers: readonly PanelOffer[], filters: PanelFilters): number {
+  return filters.partyOnly ? offers.filter((offer) => !fitsParty(offer)).length : 0;
+}
+
 /** Whether a variant passes the filters (its hotel's by `hotel`). */
 export function fitsFilters(
   offer: PanelOffer,

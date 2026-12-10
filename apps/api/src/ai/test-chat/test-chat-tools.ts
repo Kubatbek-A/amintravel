@@ -1,5 +1,6 @@
 import type { SearchService } from '../../search/search.service.js';
 import { type AiSearchMethod, AiTools } from '../ai-tools.js';
+import type { ChildBedAsksStore } from '../child-bed-asks.js';
 
 type ToolArgs = ConstructorParameters<typeof AiTools>;
 
@@ -30,7 +31,7 @@ export interface TurnToolDeps {
 }
 
 /** The world of the test (TestChatWorld): the offers it showed, and the leads it only describes. */
-export type TestChatToolWorld = ToolArgs[2] & ToolArgs[4];
+export type TestChatToolWorld = ToolArgs[2] & ToolArgs[4] & ChildBedAsksStore;
 
 /** The options as given, without the conversation. */
 function withoutConversation<T extends { conversationId?: string }>(
@@ -93,5 +94,7 @@ export function testChatTools(deps: TurnToolDeps, world: TestChatToolWorld): AiT
     deps.contents,
     deps.priority,
     deps.finalPrice,
+    // The bed of the only child: the test's own, which the history tells too (TestChatWorld.of).
+    world,
   );
 }
