@@ -84,19 +84,27 @@ export function departureDayWords(
 
 /** One field of a date of departure: `value` and `onChange` — `YYYY-MM-DD`, empty when none. */
 export function DepartureDateInput({
+  id,
   label,
   value,
   onChange,
+  onBlur,
   error,
+  errorMessageId,
   days,
   names,
   onMonth,
   align = 'start',
 }: {
+  id?: string | undefined;
   label: string;
   value: string;
   onChange: (value: string) => void;
+  /** The field is left: its error is told from then on (stage 10, part 91). */
+  onBlur?: (() => void) | undefined;
   error: boolean;
+  /** The id of the error of the pair (stage 10, part 91). */
+  errorMessageId?: string | undefined;
   /** The days with departures or a tour (`YYYY-MM-DD`) and what each is. */
   days: ReadonlyMap<string, DepartureDay>;
   /** The names of the suppliers by their codes, for the tips of the days. */
@@ -123,7 +131,9 @@ export function DepartureDateInput({
   return (
     <DatesProvider settings={CALENDAR}>
       <DateInput
+        id={id}
         aria-label={label}
+        aria-errormessage={errorMessageId}
         value={value === '' ? null : value}
         onChange={(day) => onChange(day ?? '')}
         valueFormat={formDayText}
@@ -143,6 +153,7 @@ export function DepartureDateInput({
         onClick={opened}
         onBlur={() => {
           open.current = false;
+          onBlur?.();
         }}
         nextLabel={t('search.form.nextMonth')}
         previousLabel={t('search.form.previousMonth')}

@@ -16,7 +16,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatDateTime, formatDay } from '../format.js';
 import { OPENED_MONTHS_MAX, firstMonths, nextMonth, shortPrice } from '../search/departure-days.js';
-import { bishkekDate, formDayText } from '../search/search-form-values.js';
+import { bishkekDate, formDayText, plusDays } from '../search/search-form-values.js';
 import { priceText } from '../search/search-text.js';
 import { daysText } from '../search/search-words.js';
 import { type FetchMock, type MockResponse, mockFetch } from '../test/fetch-mock.js';
@@ -1168,20 +1168,71 @@ describe('the «Поиск туров» section', () => {
     expect(screen.getByRole('button', { name: 'Найти туры' })).toBeEnabled();
   });
 
-  it('checks the form before asking the server', async () => {
+  // Stage 10, part 91 (the owner, 2026-12-10: «нет валидаций»): each error at its field, none sent.
+  it('checks the form before asking the server: each error at its field, the focus at the first', async () => {
     const api = signedIn();
     const { user } = renderApp('/search');
     await screen.findByRole('combobox', { name: /^Город вылета/ });
     await user.clear(screen.getByRole('textbox', { name: 'Ночей от' }));
     await user.type(screen.getByRole('textbox', { name: 'Ночей от' }), '12');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Детей' }), '2');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Возраст ребёнка 1' }), '6');
     await user.type(screen.getByRole('textbox', { name: 'Бюджет, не дороже' }), 'много');
 
     await user.click(screen.getByRole('button', { name: 'Найти туры' }));
 
     expect(await screen.findByText('Выберите город вылета')).toBeInTheDocument();
     expect(screen.getByText('Выберите страну')).toBeInTheDocument();
-    expect(screen.getByText('Ночей от 1 до 30, «от» не больше «до»')).toBeInTheDocument();
+    expect(
+      screen.getByText('«От» больше, чем «до»: ночей «до» — не меньше 12'),
+    ).toBeInTheDocument();
     expect(screen.getByText('Бюджет — число больше нуля')).toBeInTheDocument();
+    // The age not chosen: at its own select, the first child's is right.
+    const second = screen.getByRole('combobox', { name: 'Возраст ребёнка 2' });
+    expect(second).toHaveAttribute('aria-invalid', 'true');
+    expect(second).toHaveAccessibleDescription('Укажите возраст');
+    expect(screen.getByRole('combobox', { name: 'Возраст ребёнка 1' })).not.toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    // Of the nights, the last is wrong: it is marked, the message read with it.
+    const nightsTo = screen.getByRole('textbox', { name: 'Ночей до' });
+    expect(nightsTo).toHaveAttribute('aria-invalid', 'true');
+    expect(nightsTo).toHaveAccessibleErrorMessage(
+      '«От» больше, чем «до»: ночей «до» — не меньше 12',
+    );
+    expect(screen.getByRole('textbox', { name: 'Ночей от' })).not.toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    // The focus at the first field refused: the city.
+    expect(screen.getByRole('combobox', { name: /^Город вылета/ })).toHaveFocus();
+    expect(requests(api, 'POST /api/search')).toHaveLength(0);
+
+    // Fixed, the errors go at once, without a new search.
+    await user.clear(nightsTo);
+    await user.type(nightsTo, '14');
+    await user.selectOptions(second, '9');
+    await waitFor(() => expect(nightsTo).not.toHaveAttribute('aria-invalid', 'true'));
+    expect(second).not.toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByText('Укажите возраст')).toBeNull();
+    expect(requests(api, 'POST /api/search')).toHaveLength(0);
+  });
+
+  it('tells the error of a field once it is left, before a search is asked', async () => {
+    const api = signedIn();
+    const { user } = renderApp('/search');
+    const nightsTo = await screen.findByRole('textbox', { name: 'Ночей до' });
+    await user.clear(nightsTo);
+    await user.type(nightsTo, '40');
+    // Not while typing.
+    expect(nightsTo).not.toHaveAttribute('aria-invalid', 'true');
+    await user.tab();
+
+    expect(await screen.findByText('Ночей «до» — число от 1 до 30')).toBeInTheDocument();
+    expect(nightsTo).toHaveAttribute('aria-invalid', 'true');
+    // The city and the country, not touched, say nothing yet.
+    expect(screen.queryByText('Выберите город вылета')).toBeNull();
     expect(requests(api, 'POST /api/search')).toHaveLength(0);
   });
 
@@ -1202,7 +1253,50 @@ describe('the «Поиск туров» section', () => {
     await user.click(screen.getByRole('button', { name: 'Найти туры' }));
 
     expect(await screen.findByText('Первая дата вылета уже прошла')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Вылет с' })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
     expect(requests(api, 'POST /api/search')).toHaveLength(1);
+  });
+
+  it('puts the refusals of the server at their fields, and lets each go once its field changes', async () => {
+    const api = signedIn();
+    api.on('POST', '/search', {
+      status: 400,
+      body: {
+        statusCode: 400,
+        code: 'VALIDATION_FAILED',
+        message: 'Validation failed',
+        issues: [
+          { path: ['checkIn', 'to'], code: 'too_big', message: 'At most 31 days' },
+          { path: ['adults'], code: 'too_big', message: 'Too many' },
+        ],
+      },
+    });
+    const { user } = renderApp('/search');
+    await chooseVietnam(user);
+
+    await user.click(screen.getByRole('button', { name: 'Найти туры' }));
+
+    const last = formDayText(plusDays(bishkekDate(1), 30));
+    expect(
+      await screen.findByText(`Вылет — не больше 31 дней подряд: «по» не позже ${last}`),
+    ).toBeInTheDocument();
+    const to = screen.getByRole('textbox', { name: 'Вылет по' });
+    expect(to).toHaveAttribute('aria-invalid', 'true');
+    expect(to).toHaveAccessibleErrorMessage(
+      `Вылет — не больше 31 дней подряд: «по» не позже ${last}`,
+    );
+    expect(screen.getByRole('combobox', { name: 'Взрослых' })).toHaveAccessibleDescription(
+      'Взрослых от 1 до 9',
+    );
+    // Not lost in a message of the whole form.
+    expect(screen.queryByText('Проверьте поля формы')).toBeNull();
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Взрослых' }), '3');
+    await waitFor(() => expect(screen.queryByText('Взрослых от 1 до 9')).toBeNull());
+    expect(to).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('says when nothing was found', async () => {

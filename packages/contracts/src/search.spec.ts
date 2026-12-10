@@ -120,6 +120,18 @@ describe('SearchQuerySchema', () => {
     ]);
   });
 
+  it('says of a date that is not one only that, not the order nor the days between', () => {
+    expect(issuesOf({ ...QUERY, checkIn: { from: '', to: '2026-11-07' } })).toEqual([
+      { path: ['checkIn', 'from'], code: 'invalid_format' },
+    ]);
+    expect(issuesOf({ ...QUERY, checkIn: { from: '2026-11-01', to: '' } })).toEqual([
+      { path: ['checkIn', 'to'], code: 'invalid_format' },
+    ]);
+    expect(issuesOf({ ...QUERY, nights: { from: Number.NaN, to: 7 } })).toEqual([
+      { path: ['nights', 'from'], code: 'invalid_type' },
+    ]);
+  });
+
   it('refuses a list that is too long by its length alone, without checking every element', () => {
     const issues = issuesOf({ ...QUERY, resorts: Array.from({ length: 10_000 }, () => 42) });
 

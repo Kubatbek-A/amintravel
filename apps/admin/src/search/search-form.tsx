@@ -4,8 +4,12 @@ import {
   MEAL_CLASSES,
   type MealClass,
   SEARCH_MAX_ADULTS,
+  SEARCH_MAX_BUDGET,
+  SEARCH_MAX_CHECK_IN_DAYS,
   SEARCH_MAX_CHILD_AGE,
   SEARCH_MAX_CHILDREN,
+  SEARCH_MAX_DAYS_AHEAD,
+  SEARCH_MAX_NIGHTS,
   SEARCH_MAX_RESORTS,
   type SearchPanelRequestInput,
 } from '@amin/contracts';
@@ -31,7 +35,7 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import { IconChevronDown, IconSearch } from '@tabler/icons-react';
-import { type FormEvent, type ReactNode, useMemo, useState } from 'react';
+import { type FormEvent, type ReactNode, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorMessage } from '../api/error-message.js';
 import { useCurrentManager } from '../auth/session.js';
@@ -53,6 +57,10 @@ import {
   bishkekDate,
   departureAskOf,
   departurePartyOf,
+  firstErrorField,
+  formDayText,
+  parseFormDay,
+  plusDays,
   type SearchFormErrors,
   type SearchFormField,
   type SearchFormValues,
@@ -95,16 +103,24 @@ function FormBlock({ title, children }: { title: string; children: ReactNode }) 
 function PairField({
   label,
   error,
+  errorId,
   children,
   dash = true,
 }: {
   label: string;
   error?: string | undefined;
+  /** The id of the error, the `aria-errormessage` of the two fields (stage 10, part 91). */
+  errorId?: string | undefined;
   children: [ReactNode, ReactNode];
   dash?: boolean;
 }) {
   return (
-    <Input.Wrapper label={label} error={error} labelElement="div">
+    <Input.Wrapper
+      label={label}
+      error={error}
+      labelElement="div"
+      errorProps={errorId === undefined ? undefined : { id: errorId }}
+    >
       <Group gap={6} wrap="nowrap" align="center" mt={4}>
         <Box style={{ flex: 1, minWidth: 0 }}>{children[0]}</Box>
         {dash && (
@@ -117,6 +133,9 @@ function PairField({
     </Input.Wrapper>
   );
 }
+
+/** The largest budget as the message says it: `100 000 000`. */
+const MOST_BUDGET = new Intl.NumberFormat('ru-RU').format(SEARCH_MAX_BUDGET);
 
 /**
  * The search form (stage 10, part 45; part 58 — the task, points 6 and 22): its blocks with their
@@ -149,7 +168,10 @@ export function SearchForm({
 }) {
   const { t } = useTranslation();
   const admin = useCurrentManager().data?.role === 'admin';
-  const [errors, setErrors] = useState<SearchFormErrors>({});
+  const formId = useId();
+  // Whether a search was asked with errors, and the fields left (stage 10, part 91).
+  const [attempted, setAttempted] = useState(false);
+  const [touched, setTouched] = useState<ReadonlySet<SearchFormField>>(new Set());
   const [moreOpen, setMoreOpen] = useState(false);
   const options = useSearchOptions(values.departure, values.country);
   const lists = options.data;
@@ -212,24 +234,62 @@ export function SearchForm({
   // While the lists of a new choice load, the previous ones stay (keepPreviousData): the cities and
   // the meal groups do not depend on the choice, the countries, resorts and stars do — those wait.
   const chosenLists = options.isPlaceholderData ? undefined : lists;
-  const shown = { ...serverErrors, ...errors };
+  // The checks of the form (stage 10, part 91 — the owner, 2026-12-10: «нет валидаций»): the rules
+  // of the request's schema and the server's check of the first date, read again at each change,
+  // so an error goes as soon as the field is right. A field tells its own once it was left (or a
+  // search was asked), the refusals of the server stay at their fields until those change.
+  const checked = toSearchQuery(values, today);
+  const local: SearchFormErrors = 'errors' in checked ? checked.errors : {};
+  const shown: SearchFormErrors = { ...serverErrors };
+  for (const [field, message] of Object.entries(local) as [
+    SearchFormField,
+    NonNullable<SearchFormErrors[SearchFormField]>,
+  ][]) {
+    if (attempted || touched.has(field)) shown[field] = message;
+  }
+  const from = parseFormDay(values.checkInFrom);
+  const messageValues = {
+    example: formDayText(plusDays(today, 7)),
+    first: from === null ? '' : formDayText(from),
+    last: from === null ? '' : formDayText(plusDays(from, SEARCH_MAX_CHECK_IN_DAYS - 1)),
+    days: SEARCH_MAX_CHECK_IN_DAYS,
+    farthest: formDayText(plusDays(today, SEARCH_MAX_DAYS_AHEAD)),
+    nights: SEARCH_MAX_NIGHTS,
+    fewest: values.nightsFrom.trim(),
+    adults: SEARCH_MAX_ADULTS,
+    children: SEARCH_MAX_CHILDREN,
+    age: SEARCH_MAX_CHILD_AGE,
+    most: MOST_BUDGET,
+  };
   const errorOf = (field: SearchFormField) => {
     const key = shown[field];
-    return key === undefined ? undefined : t(`search.invalid.${key}`);
+    return key === undefined ? undefined : t(`search.invalid.${key}`, messageValues);
   };
+  /** The id of a field: the focus goes to the first one refused. */
+  const idOf = (field: SearchFormField) => `${formId}-${field}`;
+  const leave = (field: SearchFormField) => () =>
+    setTouched((before) => (before.has(field) ? before : new Set([...before, field])));
   const set = onChange;
+  // The message of a pair of fields under the two, and which of the two it is about.
+  const checkInError = errorOf('checkInFrom') ?? errorOf('checkInTo');
+  const nightsError = errorOf('nightsFrom') ?? errorOf('nightsTo');
+  const describedBy = (error: string | undefined, pair: string) =>
+    error === undefined ? undefined : `${formId}-${pair}-error`;
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     // One search at a time: the button is off while one runs, and Enter in a field must not start
     // a second one either.
     if (pending) return;
-    const result = toSearchQuery(values);
+    const result = toSearchQuery(values, today);
     if ('errors' in result) {
-      setErrors(result.errors);
+      // Nothing is sent that the server would refuse: every error at its field, the focus at the
+      // first of them.
+      setAttempted(true);
+      const first = firstErrorField(result.errors);
+      if (first !== undefined) document.getElementById(idOf(first))?.focus();
       return;
     }
-    setErrors({});
     onSearch(
       toPanelRequest(
         result.query,
@@ -294,6 +354,7 @@ export function SearchForm({
               required
               nothingFoundMessage={t('search.form.nothingFound')}
               error={errorOf('departure')}
+              id={idOf('departure')}
             />
             <Select
               label={t('search.form.country')}
@@ -310,6 +371,7 @@ export function SearchForm({
               required
               nothingFoundMessage={t('search.form.nothingFound')}
               error={errorOf('country')}
+              id={idOf('country')}
             />
             <MultiSelect
               label={t('search.form.resorts')}
@@ -353,21 +415,31 @@ export function SearchForm({
             <FormBlock title={t('search.form.when')}>
               <Grid gap="sm">
                 <Grid.Col span={{ base: 12, xs: 7 }}>
-                  <PairField label={t('search.form.checkIn')} error={errorOf('checkIn')}>
+                  <PairField
+                    label={t('search.form.checkIn')}
+                    error={checkInError}
+                    errorId={describedBy(checkInError, 'checkIn')}
+                  >
                     <DepartureDateInput
+                      id={idOf('checkInFrom')}
                       label={t('search.form.checkInFrom')}
                       value={values.checkInFrom}
                       onChange={(checkInFrom) => set({ checkInFrom })}
-                      error={errorOf('checkIn') !== undefined}
+                      onBlur={leave('checkInFrom')}
+                      error={errorOf('checkInFrom') !== undefined}
+                      errorMessageId={describedBy(checkInError, 'checkIn')}
                       days={departureDays}
                       names={supplierNames}
                       onMonth={onMonth}
                     />
                     <DepartureDateInput
+                      id={idOf('checkInTo')}
                       label={t('search.form.checkInTo')}
                       value={values.checkInTo}
                       onChange={(checkInTo) => set({ checkInTo })}
-                      error={errorOf('checkIn') !== undefined}
+                      onBlur={leave('checkInTo')}
+                      error={errorOf('checkInTo') !== undefined}
+                      errorMessageId={describedBy(checkInError, 'checkIn')}
                       days={departureDays}
                       names={supplierNames}
                       onMonth={onMonth}
@@ -402,20 +474,30 @@ export function SearchForm({
                   )}
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, xs: 5 }}>
-                  <PairField label={t('search.form.nights')} error={errorOf('nights')}>
+                  <PairField
+                    label={t('search.form.nights')}
+                    error={nightsError}
+                    errorId={describedBy(nightsError, 'nights')}
+                  >
                     <TextInput
+                      id={idOf('nightsFrom')}
                       aria-label={t('search.form.nightsFrom')}
                       inputMode="numeric"
                       value={values.nightsFrom}
                       onChange={(event) => set({ nightsFrom: event.currentTarget.value })}
-                      error={errorOf('nights') !== undefined}
+                      onBlur={leave('nightsFrom')}
+                      error={errorOf('nightsFrom') !== undefined}
+                      aria-errormessage={describedBy(nightsError, 'nights')}
                     />
                     <TextInput
+                      id={idOf('nightsTo')}
                       aria-label={t('search.form.nightsTo')}
                       inputMode="numeric"
                       value={values.nightsTo}
                       onChange={(event) => set({ nightsTo: event.currentTarget.value })}
-                      error={errorOf('nights') !== undefined}
+                      onBlur={leave('nightsTo')}
+                      error={errorOf('nightsTo') !== undefined}
+                      aria-errormessage={describedBy(nightsError, 'nights')}
                     />
                   </PairField>
                 </Grid.Col>
@@ -431,6 +513,7 @@ export function SearchForm({
                   value={values.adults}
                   onChange={(event) => set({ adults: event.currentTarget.value })}
                   error={errorOf('adults')}
+                  id={idOf('adults')}
                 />
                 <NativeSelect
                   label={t('search.form.children')}
@@ -446,6 +529,7 @@ export function SearchForm({
                     });
                   }}
                   error={errorOf('children')}
+                  id={idOf('children')}
                 />
               </SimpleGrid>
               {values.childrenAges.length > 0 && (
@@ -468,6 +552,9 @@ export function SearchForm({
                         childrenAges[index] = event.currentTarget.value;
                         set({ childrenAges });
                       }}
+                      onBlur={leave(`childAge${index}`)}
+                      error={errorOf(`childAge${index}`)}
+                      id={idOf(`childAge${index}`)}
                     />
                   ))}
                 </SimpleGrid>
@@ -514,14 +601,22 @@ export function SearchForm({
                 ))}
               </Group>
             </Checkbox.Group>
-            <PairField label={t('search.form.budget')} error={errorOf('budget')} dash={false}>
+            <PairField
+              label={t('search.form.budget')}
+              error={errorOf('budget')}
+              errorId={describedBy(errorOf('budget'), 'budget')}
+              dash={false}
+            >
               <TextInput
+                id={idOf('budget')}
                 aria-label={t('search.form.budget')}
                 placeholder={t('search.form.budgetAny')}
                 inputMode="decimal"
                 value={values.budget}
                 onChange={(event) => set({ budget: event.currentTarget.value })}
+                onBlur={leave('budget')}
                 error={errorOf('budget') !== undefined}
+                aria-errormessage={describedBy(errorOf('budget'), 'budget')}
               />
               <NativeSelect
                 aria-label={t('search.form.budgetCurrency')}
