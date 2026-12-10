@@ -233,6 +233,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // source never named, none - the manager with the term, +376.
     // Stage 10, part 92: the places of the children in words, only what holds the party advised;
     // the question of the bed after the list gone (the code asks it before the search), +43.
+    // Stage 10, part 93: flight_notes said, relaxed / carried_over / differs said, «а ещё какие» and
+    // «горящие», a budget in tenge, the consent to a variant — a lead, not more of the search, +1105.
     expect(now).toBeLessThanOrEqual(
       AI_RULES_BEFORE * 1.05 +
         242 +
@@ -262,7 +264,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
         289 +
         343 +
         376 +
-        43,
+        43 +
+        1105,
     );
   });
 

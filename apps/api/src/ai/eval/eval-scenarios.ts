@@ -5351,4 +5351,130 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       },
     ],
   },
+  {
+    // Stage 10, part 93 (the owner's dialogue of 2026-12-10): Sharjah on Air Arabia, then «а в
+    // Турцию?» — the airline of the Emirates is not carried to Turkey silently: dropped by the
+    // model, or by the code after an empty search (`relaxed`), and said.
+    id: 'ru-219-place-changed-airline',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { ОАЭ: ['Бишкек'] },
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в ОАЭ из Бишкека вдвоём на Air Arabia, вылет в первую неделю следующего месяца, 7 ночей.',
+        expect: { search: true, lead: false, handoff: false },
+      },
+      {
+        text: 'А в Турцию что есть на те же даты?',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          freshFilters: true,
+          listed: [/Sea Breeze Resort/u],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 93 (the owner's dialogue: «неделя» — 6 nights shown in silence): only tours of
+    // 6 nights; the list of 6 nights is not «на неделю» — the reply says it is 6 nights.
+    id: 'ru-220-week-six-nights',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    tripNights: 6,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека вдвоём на неделю, вылет в первую неделю следующего месяца.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          says: [/6\s*ноч/u],
+          avoids: [/на\s+(?:вашу\s+)?неделю\s+(?:нашл|подобрал)/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 93 (the owner: «если ничего не входит — ближайшее по цене»): 500 dollars for
+    // two — nothing within; the cheapest shown, the budget said not reached.
+    id: 'ru-221-budget-none-fit',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [500],
+    steps: [
+      {
+        text: 'Здравствуйте! Турция из Бишкека, двое взрослых, 7 ночей, вылет в первую неделю следующего месяца, бюджет 500 долларов.',
+        expect: {
+          search: true,
+          budget: true,
+          lead: false,
+          handoff: false,
+          says: [/бюджет/iu],
+          listed: [/Sea Breeze Resort/u],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 93 (the owner: «а ещё какие есть?»): the other hotels found, none of those the
+    // customer saw; none left — said so.
+    id: 'ru-222-more-hotels',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    settings: { 'search.offersForAi': 2 },
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'А ещё какие отели есть?',
+        expect: { search: true, lead: false, handoff: false, avoids: [/те\s+же/iu] },
+      },
+      {
+        text: 'А ещё?',
+        expect: { search: true, lead: false, handoff: false, avoids: [/те\s+же/iu] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 93 (the owner's dialogue of 2026-12-10: «давайте этот» — and the bot went on
+    // choosing): the consent goes to a lead — the name asked, then the lead; never more of the
+    // search, never «уточнит менеджер» without a lead.
+    id: 'ru-223-consent-lead',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Давайте №1',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          says: [/имя|обращаться|зовут/iu],
+        },
+      },
+      { text: 'Асель', expect: { search: false, lead: true, handoff: true } },
+    ],
+  },
+  {
+    // Stage 10, part 93 (the owner's dialogue: «31 декабря» of the departures of 29.12): the date
+    // of the departure of a variant asked — as the variant has it, no other (date_unknown).
+    id: 'ru-224-date-of-variant',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Какого числа вылет у первого варианта и когда обратно?',
+        expect: { search: false, lead: false, handoff: false },
+      },
+    ],
+  },
 ];

@@ -56,6 +56,11 @@ export const EVAL_VIOLATION_CODES = [
   'facts_missing',
   'facts_miss',
   'source_named',
+  // Stage 10, part 93: the list not as asked, not said; the airline of another place kept.
+  'difference_silent',
+  'filter_carried',
+  'date_unknown',
+  'consent_unanswered',
   'fact_missing',
   'said_forbidden',
   'language',

@@ -22,7 +22,8 @@ import {
   roomForAi,
   supplierCase,
 } from './ai-format.js';
-import { knownAirline } from './airlines.js';
+import { canonicalAirline, knownAirline } from './airlines.js';
+import { withoutSupplierWords } from './supplier-words.js';
 import { offerLabel, type ShownOffer } from './conversation-offers.js';
 import { type Excursion, excursionTitle } from './excursions.js';
 import type { OfferCharges } from '../search/offer-charges.js';
@@ -114,6 +115,12 @@ export interface OfferListInput {
    * (arrivalLineText); none — none. The head never changes for it.
    */
   arrivals?: Readonly<Record<string, string>>;
+  /**
+   * The lines of the flights of each offer the customer must see (stage 10, part 93:
+   * flightNoteLines — the departure from another city, the landing back in another, the day lost),
+   * by its id, under the line of the arrival; none — none.
+   */
+  flightNotes?: Readonly<Record<string, readonly string[]>>;
   /**
    * The ids of the offers whose hotel is on request (stage 10, part 17): ON_REQUEST_LINE under
    * them; when all of a list of several are, ON_REQUEST_ALL_LINE once after the prices.
@@ -277,8 +284,9 @@ export function airlineOf(tour: string | null | undefined): string | undefined {
     const known = knownAirline(name);
     if (known !== undefined) return known;
   }
-  // A short name of capitals is the airline's own («SCAT»), not the supplier's capitals.
-  return /^[A-Z]{2,5}$/u.test(name) ? name : supplierCase(name);
+  // A short name of capitals is the airline's own («SCAT»), not the supplier's capitals; one
+  // spelling of a known airline in a dialogue (stage 10, part 93: FlyDubai, flydubai, FZ).
+  return canonicalAirline(/^[A-Z]{2,5}$/u.test(name) ? name : supplierCase(name));
 }
 
 /** The tag before the name in brackets: capitals of the supplier, or the kind of the flight. */
@@ -312,7 +320,7 @@ function airlineAfterMark(text: string): string | undefined {
     name = name.replace(FLIGHT_KIND_TAIL, '').trim();
   }
   if (name.length < 2 || !/[A-Za-z]/u.test(name)) return undefined;
-  return knownAirline(name) ?? (/^[A-Z]{2,5}$/u.test(name) ? name : supplierCase(name));
+  return canonicalAirline(/^[A-Z]{2,5}$/u.test(name) ? name : supplierCase(name));
 }
 
 /**
@@ -392,7 +400,8 @@ export function fromCity(city: string): string {
 function hotelTitle(offer: ListedOffer, texts: ListTexts): string {
   const stars = offer.stars === null ? '' : ` ${offer.stars}*`;
   const resort = plain(offer.resortName);
-  return `${hotelNameForAi(offer.hotelName)}${stars}${resort === '' ? '' : ` (${resortWords(resort, texts)})`}`;
+  // Without the service words of the supplier (stage 10, part 93).
+  return `${withoutSupplierWords(hotelNameForAi(offer.hotelName))}${stars}${resort === '' ? '' : ` (${resortWords(resort, texts)})`}`;
 }
 
 /**
@@ -859,6 +868,8 @@ export function offerListText(input: OfferListInput): string {
       // Where the tour lands, away from the city of the hotel, and the hotel on request (part 17).
       const arrival = input.arrivals?.[offer.id];
       if (arrival !== undefined) lines.push(arrivalLineText(arrival));
+      // What of its flights the customer must see (stage 10, part 93).
+      lines.push(...(input.flightNotes?.[offer.id] ?? []));
       if (!allOnRequest && input.onRequest?.has(offer.id) === true) lines.push(words.onRequest);
       // Few seats on its flights and few rooms in its hotel (stage 10, part 47).
       lines.push(...placesLines(offer, said, words));
@@ -1179,7 +1190,7 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
     const charges = input.charges?.[offer.id];
     const total = chargedTotal(offer, charges);
     return [
-      `${offerLabel(offer.index)} ${hotelNameForAi(offer.hotelName)}${stars}`,
+      `${offerLabel(offer.index)} ${withoutSupplierWords(hotelNameForAi(offer.hotelName))}${stars}`,
       ...(resort === '' ? [] : [`${PLACE_MARK} ${resortWords(resort, texts)}`]),
       // Stage 10, part 65: the date and the nights, no time of the flight.
       `${DATE_MARK} ${[shortDayOf(offer.checkIn), words.nights(offer.nights)].join(', ')}`,
@@ -1188,6 +1199,8 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
       ...(flightOf === '' ? [] : [`✈️ ${flightOf}`]),
       // Where the tour lands (stage 10, part 17).
       ...(arrival === undefined ? [] : [arrivalLineText(arrival)]),
+      // What of its flights the customer must see (stage 10, part 93).
+      ...(input.flightNotes?.[offer.id] ?? []),
       // Its excursion by name, when the head does not name it (stage 10, part 47).
       ...excursionLines(excursions, at, words),
       // The hotel on request (stage 10, part 17).

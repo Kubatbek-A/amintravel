@@ -26,6 +26,15 @@ import {
   type ModelRequest,
   type ModelResponse,
 } from './model-client.js';
+import {
+  asksForContact,
+  CONSENT_TOOLS,
+  consentIn,
+  consentSummary,
+  REWRITE_CONSENT,
+  rewriteDates,
+  unknownDates,
+} from './reply-checks.js';
 
 /**
  * The most a response may write, reasoning included (stage 4 plan, section 3; 2 000 until the
@@ -247,6 +256,12 @@ export class AiTurn {
     let lists: ReplyList[] = [];
     // The answers of the calls of the pass by repeatKey (stage 10, part 49).
     const answers = new Map<string, Pick<ToolCallResult, 'name' | 'input' | 'output'>>();
+    // The tools the pass called, and whether its reply was written again (stage 10, part 93).
+    const called: string[] = [];
+    let rewritten = false;
+    // What the dates of the reply are checked against: the context and the tools' answers, not
+    // the model's own words of the pass (stage 10, part 93).
+    const known: string[] = [JSON.stringify(context.input)];
     // One per pass: the new prices told in it (create_lead).
     const toolContext: ToolContext = {
       conversationId,
@@ -329,6 +344,47 @@ export class AiTurn {
           const text = replyText(response);
           if (text === undefined)
             return await fail(new AiTurnError('empty_reply', 'failed', runId));
+          // The checks of the reply before it goes (stage 10, part 93): a date nothing of the
+          // dialogue has, a consent to a variant without a lead — written again once, while a
+          // request is left; a consent still unanswered goes to a manager.
+          const checked = checkReply(text, {
+            said: context.turnSaid,
+            offersShown: context.offersShown === true,
+            called,
+            handoff: handoff !== null,
+            known: [...known, ...lists.map((list) => list.text)].join('\n'),
+          });
+          if (checked !== undefined) {
+            await this.runs.addToolCall({
+              aiRunId: runId,
+              step,
+              name: REPLY_CHECK,
+              input: {},
+              output: {
+                status: checked.code,
+                ...(checked.dates === undefined ? {} : { dates: checked.dates }),
+                rewritten: !rewritten && !last,
+              },
+              durationMs: 0,
+            });
+            this.logger.warn(
+              { runId, conversationId, code: checked.code, step, rewritten: !rewritten && !last },
+              'AI reply failed a check',
+            );
+            if (!rewritten && !last) {
+              rewritten = true;
+              input.push(...(response.output as unknown as ResponseInputItem[]));
+              input.push({ role: 'developer', content: checked.message });
+              continue;
+            }
+            if (checked.code === 'consent_unanswered') {
+              handoff = {
+                reason: 'asked',
+                topic: 'customer_asked',
+                summary: consentSummary(context.turnSaid ?? ''),
+              };
+            }
+          }
           // The list of a search the model did not choose goes as the code made it (stage 9, part 7).
           const settled = await this.#settle(toolContext, runId, conversationId);
           if (settled !== undefined) lists = addReplyList(lists, settled);
@@ -424,6 +480,7 @@ export class AiTurn {
             ...(result.error === undefined ? {} : { error: result.error }),
             durationMs: performance.now() - callStarted,
           });
+          called.push(result.name);
           if (result.handoff !== undefined && handoff?.reason !== 'lead') handoff = result.handoff;
           if (result.photos !== undefined) photos = result.photos;
           if (result.list !== undefined) lists = addReplyList(lists, result.list);
@@ -440,6 +497,7 @@ export class AiTurn {
               answers.set(key, { name: result.name, input: result.input, output: result.output });
             }
           }
+          known.push(JSON.stringify(result.input), JSON.stringify(result.output));
           input.push({
             type: 'function_call_output',
             call_id: call.call_id,
@@ -521,4 +579,43 @@ function fromModelError(error: ModelError, runId: string): AiTurnError {
     return new AiTurnError('model_rate_limited', 'interrupted', runId, error.retryAfterMs);
   }
   return new AiTurnError(`model_${error.code}`, 'failed', runId);
+}
+
+/** The pseudo-tool of the record of a check of the reply (stage 10, part 93): `tool_calls`. */
+export const REPLY_CHECK = 'reply_check';
+
+/** A reply that failed a check: why, the days unknown, what the model is told. */
+interface ReplyCheckFailed {
+  code: 'dates_unknown' | 'consent_unanswered';
+  dates?: string[];
+  message: string;
+}
+
+/**
+ * The checks of the reply (reply-checks.ts): the customer agreed to a variant shown and the pass
+ * made no lead, no handoff, no note, and the reply asks no name or phone — `consent_unanswered`;
+ * the reply names a day nothing of the dialogue has — `dates_unknown`. Undefined — it passes.
+ */
+export function checkReply(
+  reply: string,
+  pass: {
+    said: string | undefined;
+    offersShown: boolean;
+    called: readonly string[];
+    handoff: boolean;
+    known: string;
+  },
+): ReplyCheckFailed | undefined {
+  if (
+    pass.offersShown &&
+    !pass.handoff &&
+    consentIn(pass.said) &&
+    !pass.called.some((name) => CONSENT_TOOLS.includes(name)) &&
+    !asksForContact(reply)
+  ) {
+    return { code: 'consent_unanswered', message: REWRITE_CONSENT };
+  }
+  const dates = unknownDates(reply, pass.known);
+  if (dates.length > 0) return { code: 'dates_unknown', dates, message: rewriteDates(dates) };
+  return undefined;
 }

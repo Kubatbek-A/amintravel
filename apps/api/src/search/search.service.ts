@@ -157,6 +157,7 @@ import {
 import { SEARCH_DEADLINE, SEARCH_DEADLINE_MS } from './search-deadline.js';
 import { type RequestTally, tallyRequests } from '../suppliers/request-tally.js';
 import {
+  offerHotelKey,
   offerRecordOf,
   type OfferRecord,
   SearchStore,
@@ -276,6 +277,11 @@ export interface SearchOptions {
    * AI's list offers only what holds the party so (fittingPool); none — the owner's rule.
    */
   childPlaces?: ChildPlaces;
+  /**
+   * The hotels the customer saw in the conversation (stage 10, part 93: «а ещё какие есть?» —
+   * `search_tours.more_hotels`), by offerHotelKey: the AI's list is of the others only.
+   */
+  excludeHotels?: ReadonlySet<string>;
   /** What the panel's page asks besides the request (stage 10, part 45: PanelAsk). */
   panel?: PanelAsk;
   /**
@@ -2560,16 +2566,20 @@ export class SearchService {
       heldDays === undefined && !overNewYear
         ? []
         : heldRanks(await this.store.trips(search.id), heldDays ?? null, AI_OFFERS_PER_HOTEL);
-    const candidates = await this.store.aiCandidates(search.id, {
+    // The hotels the customer saw are left out (stage 10, part 93: `excludeHotels`): as many more
+    // candidates are read.
+    const excluded = asked.excludeHotels ?? new Set<string>();
+    const read = await this.store.aiCandidates(search.id, {
       perHotel: AI_OFFERS_PER_HOTEL,
-      max: AI_CANDIDATES_MAX,
+      max: AI_CANDIDATES_MAX + excluded.size * AI_OFFERS_PER_HOTEL,
       score,
       minReviews,
-      alsoHotels: [...marks.keys()],
+      alsoHotels: [...marks.keys()].filter((key) => !excluded.has(key)),
       alsoRanks: held,
     });
-    const keyOf = (offer: StoredOffer) =>
-      offer.hotelKey ?? `${offer.supplierId}:${offer.hotelExternalId}`;
+    const keyOf = offerHotelKey;
+    const candidates =
+      excluded.size === 0 ? read : read.filter((offer) => !excluded.has(keyOf(offer)));
     // The beach of the agency's hotels by Booking.com before the agency's line (stage 10, part 52;
     // the owner: «Линия пляжа - тоже с Booking»): on the beach — the first line; not — not the first.
     const agencyOffers = candidates.filter((offer) => marks.has(keyOf(offer)));

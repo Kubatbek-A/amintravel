@@ -1,6 +1,7 @@
 import type { FlightLeg } from '@amin/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  canonicalAirline,
   flightAirline,
   flightsAirline,
   forgetAirlines,
@@ -83,5 +84,20 @@ describe('the airlines of the tours (stage 10, part 24)', () => {
     expect(airlineOf('VN: Нячанг из Бишкека (Vietnam)')).toBeUndefined();
     expect(airlineOf('KZ: Тур из Бишкека (Almaty)')).toBeUndefined();
     expect(airlineOf('HN: Санья из Бишкека (Hainan Airlines)')).toBe('Hainan Airlines');
+  });
+});
+
+describe('one spelling of an airline in a dialogue (stage 10, part 93)', () => {
+  it('names FlyDubai, flydubai, FLYDUBAI and FZ alike, as KNOWN_AIRLINES does', () => {
+    for (const said of ['FlyDubai', 'flydubai', 'FLYDUBAI', 'Fly Dubai', 'FZ', 'fz']) {
+      expect([said, canonicalAirline(said)]).toEqual([said, 'Flydubai']);
+    }
+    expect(canonicalAirline('Jeju Air')).toBe('Jeju Air');
+    expect(airlineOf('AE: Дубай из Бишкека (BLOCK: FlyDubai)')).toBe('Flydubai');
+    expect(airlineOf('AE: Дубай из Бишкека (BLOCK: FLYDUBAI)')).toBe('Flydubai');
+    expect(airlineOf('AE: Дубай из Бишкека а/к flydubai GDS')).toBe('Flydubai');
+    expect(airlineOf('AE: Дубай из Бишкека (FZ)')).toBeUndefined();
+    expect(flightAirline('FZ')).toBe('Flydubai');
+    expect(flightAirline('FLYDUBAI')).toBe('Flydubai');
   });
 });

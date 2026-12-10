@@ -11,7 +11,7 @@ import { KompasPages } from '../src/hotels/kompas-pages.js';
 import { PriorityHotels } from '../src/priority-hotels/priority-hotels.js';
 import { NO_STUDY } from '../src/search/offer-study.js';
 import { SearchCatalog } from '../src/search/search-catalog.js';
-import { SearchStore } from '../src/search/search-store.js';
+import { offerHotelKey, SearchStore } from '../src/search/search-store.js';
 import {
   type AiSearchResults,
   type SearchLogger,
@@ -199,6 +199,24 @@ describe('the later pages of the AI’s search by days (stage 10, part 34a)', ()
     await search(query, { pageSize: 5 });
     expect(pagesAsked()).toEqual(['1']);
     expect(searchDone()).not.toHaveProperty('pages');
+  });
+
+  it('leaves out of the AI’s list the hotels the customer saw, all found the same (stage 10, part 93: more_hotels)', async () => {
+    const query = queryOn(65, 1);
+    const first = await search(query, { forAi: true, pageSize: 2 });
+    const keys = async (found: AiSearchResults) =>
+      (await app.get(SearchStore).offersByIds(found.offers.map((offer) => offer.id))).map(
+        offerHotelKey,
+      );
+    const seen = new Set(await keys(first));
+    expect(seen.size).toBeGreaterThan(0);
+    expect(seen.size).toBeLessThan(first.total);
+
+    await reset();
+    const more = await search(query, { forAi: true, pageSize: 2, excludeHotels: seen });
+    expect(more.total).toBe(first.total);
+    expect(more.offers.length).toBeGreaterThan(0);
+    expect((await keys(more)).filter((key) => seen.has(key))).toEqual([]);
   });
 
   it('reads the second page of every day before a third, and keeps two requests of the limit', async () => {

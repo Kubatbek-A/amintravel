@@ -157,8 +157,15 @@ describe('an empty search from the customer’s city (stage 10, part 9)', () => 
     expect(result.output['status']).toBe('nothing_found');
     expect(result.output['no_flight_seats']).toEqual(['2026-12-30']);
     expect(result.output['nearest_dates']).toEqual([
-      { check_in: '2027-01-06', nights: 7, price_from: formatMoney(1_187, 'USD') },
+      // Out of the dates asked (stage 10, part 93): said to be another period.
+      {
+        check_in: '2027-01-06',
+        nights: 7,
+        price_from: formatMoney(1_187, 'USD'),
+        other_period: true,
+      },
     ]);
+    expect(result.output['asked']).toEqual({ dates: '30.12–31.12', nights: '7' });
     expect(result.output['other_departure_found']).toEqual({
       city: 'Алматы',
       price_from: formatMoney(1_266, 'USD'),

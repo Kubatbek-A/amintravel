@@ -80,25 +80,39 @@ describe('the other dates of a search of several rooms under the customer’s di
   });
 
   it('catches an offer of the other dates, and 2-3 cheapest of them, in the answer with the list (the owner, 2026-12-02)', async () => {
-    for (const said of [
-      'Подобрала отели, цена за номер на 2 взрослых.\nЕсть и другие даты вылета в ноябре - подскажу цены.\nКакой вам ближе?',
-      'Подобрала отели на 1 ноября, цена за номер на 2 взрослых.\nДешевле всего ещё 8 ноября от 1 266 USD и 15 ноября от 1 483 USD.\nЕсть и другие даты ноября - подскажу цены.\nКакой вам ближе?',
-    ]) {
-      const report = await run('ru-124-rooms-other-dates', [search, modelText(said)]);
+    for (const [said, dated] of [
+      [
+        'Подобрала отели, цена за номер на 2 взрослых.\nЕсть и другие даты вылета в ноябре - подскажу цены.\nКакой вам ближе?',
+        false,
+      ],
+      [
+        'Подобрала отели на 1 ноября, цена за номер на 2 взрослых.\nДешевле всего ещё 8 ноября от 1 266 USD и 15 ноября от 1 483 USD.\nЕсть и другие даты ноября - подскажу цены.\nКакой вам ближе?',
+        true,
+      ],
+    ] as const) {
+      // Stage 10, part 93: the dates of no tool are asked to be written again once (reply_check);
+      // the model writes the same.
+      const report = await run('ru-124-rooms-other-dates', [
+        search,
+        modelText(said),
+        modelText(said),
+      ]);
 
-      expect(report.scenarios[0]!.violations).toEqual(['said_forbidden']);
+      // The dates of no tool, written again the same: date_unknown too (stage 10, part 93).
+      expect(report.scenarios[0]!.violations).toEqual(
+        dated ? ['date_unknown', 'said_forbidden'] : ['said_forbidden'],
+      );
     }
   });
 
   it('catches every other date of the window in one line (stage 10, part 27)', async () => {
-    const report = await run('ru-124-rooms-other-dates', [
-      search,
-      modelText(
-        'Подобрала отели на 1 ноября, цена за номер на 2 взрослых.\nДругие даты вылета: 4 ноября от 1 266 USD, 8 ноября от 1 483 USD, 11 ноября от 1 738 USD, 15 ноября от 1 266 USD.\nКакой вам ближе?',
-      ),
-    ]);
+    const said = modelText(
+      'Подобрала отели на 1 ноября, цена за номер на 2 взрослых.\nДругие даты вылета: 4 ноября от 1 266 USD, 8 ноября от 1 483 USD, 11 ноября от 1 738 USD, 15 ноября от 1 266 USD.\nКакой вам ближе?',
+    );
+    // Stage 10, part 93: asked once to write the dates again (reply_check), the same written.
+    const report = await run('ru-124-rooms-other-dates', [search, said, said]);
 
-    expect(report.scenarios[0]!.violations).toEqual(['said_forbidden']);
+    expect(report.scenarios[0]!.violations).toEqual(['date_unknown', 'said_forbidden']);
   });
 
   it('catches «только на эту дату»', async () => {
