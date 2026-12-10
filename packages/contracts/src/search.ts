@@ -68,9 +68,19 @@ export const CheckInRangeSchema = z
     path: ['to'],
     message: 'The last date comes before the first',
   })
-  .refine((range) => daysBetween(range.from, range.to) < SEARCH_MAX_CHECK_IN_DAYS, {
-    path: ['to'],
-    message: `At most ${SEARCH_MAX_CHECK_IN_DAYS} days of departure dates`,
+  // `too_big` with the most days, not a custom issue (stage 10, part 91): the form of «Поиск
+  // туров» tells it from the dates in the wrong order by the code of a 400, and names the limit.
+  .superRefine((range, context) => {
+    if (daysBetween(range.from, range.to) < SEARCH_MAX_CHECK_IN_DAYS) return;
+    context.addIssue({
+      code: 'too_big',
+      origin: 'number',
+      maximum: SEARCH_MAX_CHECK_IN_DAYS,
+      inclusive: true,
+      input: range.to,
+      path: ['to'],
+      message: `At most ${SEARCH_MAX_CHECK_IN_DAYS} days of departure dates`,
+    });
   });
 
 const NightsSchema = z.int().min(1).max(SEARCH_MAX_NIGHTS);

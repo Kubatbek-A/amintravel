@@ -101,6 +101,25 @@ describe('SearchQuerySchema', () => {
     expect(issuesOf({ ...QUERY, ...change }).map((issue) => issue.path)).toContainEqual(path);
   });
 
+  // Stage 10, part 91: the form of «Поиск туров» tells the two apart by the code of the issue.
+  it('tells dates in the wrong order (custom) from too many dates (too_big, the most days)', () => {
+    expect(issuesOf({ ...QUERY, checkIn: { from: '2026-11-07', to: '2026-11-01' } })).toEqual([
+      { path: ['checkIn', 'to'], code: 'custom' },
+    ]);
+    const long = SearchQuerySchema.safeParse({
+      ...QUERY,
+      checkIn: { from: '2026-11-01', to: '2026-12-02' },
+    });
+    expect(long.error?.issues).toMatchObject([
+      {
+        path: ['checkIn', 'to'],
+        code: 'too_big',
+        maximum: SEARCH_MAX_CHECK_IN_DAYS,
+        message: `At most ${SEARCH_MAX_CHECK_IN_DAYS} days of departure dates`,
+      },
+    ]);
+  });
+
   it('refuses a list that is too long by its length alone, without checking every element', () => {
     const issues = issuesOf({ ...QUERY, resorts: Array.from({ length: 10_000 }, () => 42) });
 
