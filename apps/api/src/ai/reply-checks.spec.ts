@@ -34,7 +34,7 @@ describe('the consent of the customer (stage 10, part 93)', () => {
       'Хорошо, оформляем',
       'Да, этот вариант подходит',
       'давайте №3',
-      'Макул, алабыз',
+      'Алабыз',
     ]) {
       expect([said, consentIn(said)]).toEqual([said, true]);
     }
@@ -53,6 +53,36 @@ describe('the consent of the customer (stage 10, part 93)', () => {
       '',
     ]) {
       expect([said, consentIn(said)]).toEqual([said, false]);
+    }
+  });
+
+  it('reads no consent in a new condition of the search or a Kyrgyz «ок» (final review)', () => {
+    for (const said of [
+      'давайте 7 ночей',
+      'давайте вариант с завтраком',
+      'давайте 5 звезд',
+      'давайте 15 января',
+      'давайте 2 взрослых и ребенок',
+      'давайте это обсудим',
+      'этот вариант на 10 ночей',
+      'ок, давайте вариант подороже',
+      'макул',
+      'Макул, көрсөтүңүз',
+    ]) {
+      expect([said, consentIn(said)]).toEqual([said, false]);
+    }
+  });
+
+  it('reads «бронируйте №2», «давайте второй вариант», «хочу этот» (final review)', () => {
+    for (const said of [
+      'бронируйте №2',
+      'Бронируйте второй',
+      'Давайте второй вариант',
+      'давайте второй',
+      'хочу этот',
+      'давайте 2',
+    ]) {
+      expect([said, consentIn(said)]).toEqual([said, true]);
     }
   });
 

@@ -1190,7 +1190,7 @@ function instagramHotels(input: OfferListInput, offers: readonly ListedOffer[]):
     const charges = input.charges?.[offer.id];
     const total = chargedTotal(offer, charges);
     return [
-      `${offerLabel(offer.index)} ${hotelNameForAi(offer.hotelName)}${stars}`,
+      `${offerLabel(offer.index)} ${withoutSupplierWords(hotelNameForAi(offer.hotelName))}${stars}`,
       ...(resort === '' ? [] : [`${PLACE_MARK} ${resortWords(resort, texts)}`]),
       // Stage 10, part 65: the date and the nights, no time of the flight.
       `${DATE_MARK} ${[shortDayOf(offer.checkIn), words.nights(offer.nights)].join(', ')}`,

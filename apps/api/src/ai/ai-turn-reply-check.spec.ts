@@ -66,8 +66,12 @@ async function pass(context: AiContext, steps: ScriptStep[], maxSteps = 6) {
   const logger: AiTurnLogger = { info: () => undefined, warn: () => undefined };
   const tools = {
     definitions: [],
-    call: (name: string): Promise<ToolCallResult> =>
-      Promise.resolve({ name, input: {}, output: { status: 'ok' } }),
+    call: (name: string, args: string): Promise<ToolCallResult> =>
+      Promise.resolve({
+        name,
+        input: JSON.parse(args || '{}') as Record<string, unknown>,
+        output: { status: 'ok' },
+      }),
   };
   const turn = new AiTurn(
     model,
@@ -93,6 +97,27 @@ describe('the checks of the reply (stage 10, part 93)', () => {
       [REPLY_CHECK, { status: 'dates_unknown', dates: ['12-31'], rewritten: true }],
     ]);
     expect(JSON.stringify(requests[1]!.input)).toContain('31.12');
+  });
+
+  it('reads no consent in a new condition of the search: the reply goes, no manager (final review)', async () => {
+    const { reply, calls } = await pass({ ...CONTEXT, turnSaid: 'Давайте 10 ночей' }, [
+      modelText('Подобрала варианты на 10 ночей.'),
+    ]);
+    expect(reply.handoff).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it('lets the reply name the dates the pass searched: «горящие» from tomorrow (final review)', async () => {
+    const { reply, calls } = await pass({ ...CONTEXT, turnSaid: 'Горящие туры в Турцию есть' }, [
+      modelCall('search_tours', {
+        country: 'Турция',
+        check_in_from: '2026-12-11',
+        check_in_to: '2026-12-25',
+      }),
+      modelText('Смотрю вылеты с 11 по 25 декабря.'),
+    ]);
+    expect(reply.text).toBe('Смотрю вылеты с 11 по 25 декабря.');
+    expect(calls.map((call) => call.name)).toEqual(['search_tours']);
   });
 
   it('lets the second reply go as it is, the check recorded', async () => {

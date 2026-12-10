@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { roomForAi } from './ai-format.js';
+import { type ListedOffer, offerList } from './offer-list.js';
 import { withoutSupplierWords } from './supplier-words.js';
 
 describe('withoutSupplierWords (stage 10, part 93)', () => {
@@ -48,5 +49,37 @@ describe('withoutSupplierWords (stage 10, part 93)', () => {
     expect(roomForAi('King Deluxe Room with Bay View & Yas Theme Park Access B Block')).toBe(
       'King Deluxe Room with Bay View & Yas Theme Park Access',
     );
+  });
+
+  it('takes the service words out of the name of the hotel in the list of Instagram too (final review)', () => {
+    const offer = {
+      id: 'o1',
+      index: 1,
+      hotelName: 'Yas Island Resort B Block',
+      stars: 5,
+      resortName: 'Абу-Даби',
+      room: 'Deluxe Room',
+      meal: 'BB',
+      checkIn: '2026-12-25',
+      nights: 7,
+      adults: 2,
+      childrenAges: [],
+      price: 3000,
+      currency: 'USD',
+      hotelAvailability: 'yes',
+      flightThere: 'yes',
+      flightBack: 'yes',
+      raw: {},
+    } as unknown as ListedOffer;
+    const text = offerList({
+      kind: 'hotels',
+      links: new Map(),
+      place: 'Абу-Даби',
+      departure: 'Бишкек',
+      offers: [offer],
+      channel: 'instagram',
+    })!.text;
+    expect(text).toContain('№1 Yas Island Resort 5★');
+    expect(text).not.toContain('B Block');
   });
 });

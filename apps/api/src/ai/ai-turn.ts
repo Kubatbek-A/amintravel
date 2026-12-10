@@ -497,7 +497,7 @@ export class AiTurn {
               answers.set(key, { name: result.name, input: result.input, output: result.output });
             }
           }
-          known.push(JSON.stringify(result.output));
+          known.push(JSON.stringify(result.input), JSON.stringify(result.output));
           input.push({
             type: 'function_call_output',
             call_id: call.call_id,
