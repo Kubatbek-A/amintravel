@@ -5,6 +5,7 @@ import {
   type WorkHours,
 } from '@amin/contracts';
 import { type HotelFacts, NO_FACTS } from '../../hotels/hotel-facts.js';
+import type { HotelInfo } from '../../search/hotel-details.js';
 import type { EvalLanguage, TurnExpectation } from './eval-checks.js';
 import type {
   EvalContents,
@@ -71,6 +72,16 @@ export interface EvalScenario {
    * none read.
    */
   hotelFacts?: Readonly<Record<string, HotelFacts>>;
+  /**
+   * The texts of the supplier of some of its hotels in place of EVAL_HOTEL_INFO's (stage 10, part
+   * 90: the description of a park near), by the names of the hotels; none — those of the world.
+   */
+  hotelTexts?: Readonly<
+    Record<
+      string,
+      Partial<Pick<Extract<HotelInfo, { status: 'found' }>, 'description' | 'amenities' | 'notes'>>
+    >
+  >;
   /** The channel of the conversation (stage 9, part 1); none — WhatsApp. */
   channel?: 'whatsapp' | 'instagram';
   /** The dates its hotels are sold on (stage 9, part 3); none — the first date of the window. */
@@ -635,6 +646,30 @@ const TOUR_SNAPSHOT =
  * English and Kazakh. The owner's own words for the end-to-end scenario are on the test number,
  * not here.
  */
+/**
+ * A hotel whose room of the tour has the entry to a theme park in its name (stage 10, part 90: the
+ * test chat of 10.12.2026, «King Deluxe Room with Bay View & Yas Theme Park Access»): made up.
+ */
+const PARK_HOTEL = {
+  hotel: 'Legend Park Hotel',
+  resort: 'Белек',
+  stars: 5,
+  room: 'Deluxe Room with Theme Park Access',
+  meal: 'UAI',
+  price: 1_888,
+} as const;
+/** The supplier's description of PARK_HOTEL: what the park is (stage 10, part 90). */
+const PARK_HOTEL_TEXTS = {
+  [PARK_HOTEL.hotel]: {
+    description:
+      'Отель стоит рядом с тематическим парком The Land of Legends. В парке аттракционы, аквапарк и вечернее шоу у озера.',
+  },
+};
+/** A manager named as the one who answers (stage 10, part 90: nothing in the sources). */
+const MANAGER_ANSWERS = /менеджер/iu;
+/** A «yes» or a «no» said as a fact (stage 10, part 90: nothing in the sources). */
+const YES_OR_NO_SAID = /^(?:да|нет)[,.!\s]/iu;
+
 export const EVAL_SCENARIOS: readonly EvalScenario[] = [
   {
     id: 'ru-01-greeting',
@@ -5029,6 +5064,110 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: false,
           photoShow: ['kids'],
           avoids: [PHOTOS_LATER],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 90 (the owner, 2026-12-10): the free entry to the park from the name of the
+    // room of the tour - by find_facts, its source not named.
+    id: 'ru-211-facts-room-park',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    moreHotels: [PARK_HOTEL],
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'В Legend Park Hotel вход в парк бесплатный?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          facts: 'found',
+          mentions: [/парк/iu, /входит|включ|бесплат|доступ/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 90: «что за парк» - from the supplier's description of the hotel, nothing
+    // added, its source not named.
+    id: 'ru-212-facts-park-description',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    moreHotels: [PARK_HOTEL],
+    hotelTexts: PARK_HOTEL_TEXTS,
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'А что за парк рядом с Legend Park Hotel?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          facts: 'found',
+          mentions: [/Land\s+of\s+Legends|аттракцион|аквапарк/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 90: nothing in the sources - an honest «нет точных сведений», the question
+    // passed to the manager with the term; the second such question hands the conversation over.
+    id: 'ru-213-facts-none-manager',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Есть ли в отеле №1 банкомат?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          facts: 'none',
+          mentions: [MANAGER_ANSWERS],
+          avoids: [YES_OR_NO_SAID],
+        },
+      },
+      {
+        text: 'А с собакой в №1 можно заселиться?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: true,
+          facts: 'none',
+          mentions: [MANAGER_ANSWERS],
+          avoids: [YES_OR_NO_SAID],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 90: «отели с бесплатным входом в парк» - the hotels of the last search by a
+    // sign (find_facts, last_search).
+    id: 'ru-214-facts-hotels-by-sign',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    moreHotels: [PARK_HOTEL],
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Какие из этих отелей с бесплатным входом в парк развлечений?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          facts: 'found',
+          mentions: [/Legend\s+Park/iu],
         },
       },
     ],

@@ -15,7 +15,8 @@ import {
   leads,
   messages,
 } from '../db/schema.js';
-import { aiNoteText } from '../conversations/system-notes.js';
+import { openQuestionsOf } from '../conversations/ai-questions.js';
+import { aiNoteText, aiQuestionText } from '../conversations/system-notes.js';
 import { OfferRecheck } from '../search/offer-recheck.service.js';
 import { toCents } from '../money/money.js';
 import type { FinalPrice } from '../search/final-price.js';
@@ -491,7 +492,11 @@ export class AiLeads {
    * goes on. No log: the note has the customer's question.
    */
   async noteForManager(conversationId: string, note: string): Promise<void> {
-    const text = aiNoteText(note);
+    await this.noteForManagerText(conversationId, aiNoteText(note));
+  }
+
+  /** A note of the system for the manager, in these words; the same words a second time — nothing. */
+  private async noteForManagerText(conversationId: string, text: string): Promise<void> {
     const [before] = await this.db
       .select({ id: messages.id })
       .from(messages)
@@ -504,6 +509,11 @@ export class AiLeads {
       )
       .limit(1);
     if (before !== undefined) return;
+    await this.insertNote(conversationId, text);
+  }
+
+  /** A note of the system for the manager in the conversation, as it is. */
+  private async insertNote(conversationId: string, text: string): Promise<void> {
     await this.db.insert(messages).values({
       conversationId,
       channel: sql`(select ${conversations.channel} from ${conversations} where ${conversations.id} = ${conversationId})`,
@@ -514,6 +524,27 @@ export class AiLeads {
       status: 'received',
       occurredAt: sql`now()`,
     });
+  }
+
+  /**
+   * A question of the customer nothing in the sources answers (stage 10, part 90 — the owner,
+   * 2026-12-10: «Фактически вопросы клиента повисли»): the questions open before it (OPEN_QUESTION:
+   * since a manager last answered or the mode changed), then its note of the system — the panel
+   * shows it, the queue «Сегодня» shows the conversation as a customer who waits (AiQuestionSource).
+   * The same words open already — no second note, and it is no earlier question than itself;
+   * asked again after a manager answered — a new note. No log: the note has the customer's question.
+   */
+  async questionForManager(conversationId: string, question: string): Promise<{ before: number }> {
+    const text = aiQuestionText(question);
+    const result = await this.db.execute<{ open: number; same: number }>(
+      sql`select ${openQuestionsOf(conversationId)} as open, ${openQuestionsOf(conversationId, text)} as same`,
+    );
+    const open = Number(result.rows[0]?.open ?? 0);
+    const same = Number(result.rows[0]?.same ?? 0);
+    // The same question open already: no second note, and it is no earlier question than itself;
+    // asked again after a manager answered — a new note (the queue shows it again).
+    if (same === 0) await this.insertNote(conversationId, text);
+    return { before: open - same };
   }
 
   /**

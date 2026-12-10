@@ -1,6 +1,7 @@
 import { type TodayKind, type TodayResponse, TodayResponseSchema } from '@amin/contracts';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
+import { aiNoteText, aiQuestionText } from '../src/conversations/system-notes.js';
 import { conversations, customers, deals, managers, messages } from '../src/db/schema.js';
 import { signIn, type SignedInManager } from './support/auth.js';
 import { DealWorld } from './support/deal-world.js';
@@ -256,6 +257,65 @@ describe('GET /today', () => {
       await update(conversation.id, { lastMessageAt: ago(MINUTE) });
 
       await expect(read()).resolves.toMatchObject({ counts: { customer_waiting: 1 } });
+    });
+  });
+
+  describe('a note of the AI for the manager waits (stage 10, part 90)', () => {
+    const noted = (conversationId: string, occurredAt: Date, text: string) =>
+      world.db.insert(messages).values({
+        conversationId,
+        channel: 'whatsapp',
+        direction: 'out',
+        author: 'system',
+        type: 'text',
+        text,
+        occurredAt,
+        status: 'received',
+      });
+
+    it('is a conversation of the AI with a note for the manager, a question or another, since the first one', async () => {
+      const conversation = await chat();
+      await noted(
+        conversation.id,
+        ago(3 * HOUR),
+        aiQuestionText('Есть ли бесплатный вход в парки?'),
+      );
+      await noted(conversation.id, ago(HOUR), aiQuestionText('Когда обновляли номера?'));
+      // A note of a discount waits too; a note of the system of another kind does not.
+      const other = await chat();
+      await noted(other.id, ago(HOUR), aiNoteText('Клиент просит скидку'));
+      const plain = await chat();
+      await noted(plain.id, ago(HOUR), 'Диалог передан менеджеру');
+
+      const { items, counts } = await read();
+
+      expect(items).toHaveLength(2);
+      expect(items.find((item) => item.conversationId === other.id)).toBeDefined();
+      expect(items.find((item) => item.conversationId === conversation.id)).toMatchObject({
+        kind: 'customer_waiting',
+        conversationId: conversation.id,
+        since: ago(3 * HOUR).toISOString(),
+        attention: null,
+      });
+      expect(counts.customer_waiting).toBe(2);
+    });
+
+    it('ends when a manager answers or the mode changes, and is not one older than the window', async () => {
+      const answered = await chat();
+      await noted(answered.id, ago(3 * HOUR), aiQuestionText('Есть ли бесплатный вход в парки?'));
+      await managerSaid(answered.id, ago(2 * HOUR));
+      // Taken and given back to the AI after it.
+      const taken = await chat({ modeChangedAt: ago(HOUR) });
+      await noted(taken.id, ago(3 * HOUR), aiQuestionText('Есть ли аквапарк?'));
+      const old = await chat();
+      await noted(old.id, ago(8 * DAY), aiQuestionText('Есть ли аквапарк?'));
+
+      await expect(read()).resolves.toMatchObject({ total: 0 });
+
+      // A question after the manager's answer waits again.
+      await noted(answered.id, ago(MINUTE), aiQuestionText('А пляж песчаный?'));
+      const { items } = await read();
+      expect(items.map((item) => item.conversationId)).toEqual([answered.id]);
     });
   });
 

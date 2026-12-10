@@ -253,6 +253,7 @@ export class AiTurn {
       ...(context.channel === undefined ? {} : { channel: context.channel }),
       language: context.language,
       pricesTold: new Set<string>(),
+      questionsNoted: new Set<string>(),
     };
     const fail = async (error: AiTurnError): Promise<never> => {
       error.handoff = handoff;

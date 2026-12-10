@@ -1146,6 +1146,8 @@ export class EvalWorld {
   readonly #agencyNotes = new Map<string, string>();
   /** The hotels `find_hotel_tours` found, by their keys (stage 9, part 1). */
   readonly #hotels = new Map<string, HotelCandidate>();
+  /** The questions for the manager of each conversation (stage 10, part 90). */
+  readonly #questions = new Map<string, number>();
   /** The dialogue whose turn runs: the one the hotel finder answers for (it is given no dialogue). */
   #active: EvalDialogue | undefined;
 
@@ -1854,6 +1856,33 @@ export class EvalWorld {
             },
           }),
     });
+  }
+
+  /**
+   * The hotel of an offer of the dialogues by its supplier and the supplier's id of it (stage 10,
+   * part 90: a dialogue's own texts of a hotel); none — not an offer of theirs.
+   */
+  hotelNameOf(hotel: { supplierId: string; hotelExternalId: string }): string | undefined {
+    for (const offer of this.#offers.values()) {
+      if (
+        offer.supplierId === hotel.supplierId &&
+        offer.hotelExternalId === hotel.hotelExternalId
+      ) {
+        return offer.hotelName;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * A question of a customer the sources have no answer to, for the manager (AiLeads'
+   * `questionForManager`, stage 10, part 90): no manager answers in a test dialogue, so every
+   * question asked before is open.
+   */
+  questionForManager(conversationId: string): Promise<{ before: number }> {
+    const before = this.#questions.get(conversationId) ?? 0;
+    this.#questions.set(conversationId, before + 1);
+    return Promise.resolve({ before });
   }
 
   /** What the agency says of the hotel of an offer (PriorityHotels' `noteFor`, stage 10, part 1). */
