@@ -451,10 +451,13 @@ export function placesForAi(
     { adults: offer.adults, childrenAges: offer.childrenAges, ownBedFrom, places: childPlaces },
   );
   const kids = offer.childrenAges.filter((age) => age >= ownBedFrom).length;
-  const words = kids === 0 ? null : RU_CHOICE_WORDS.places(places.kind, kids > 1);
+  const words =
+    kids === 0
+      ? null
+      : RU_CHOICE_WORDS.places(places.kind === 'not' ? 'shared' : places.kind, kids > 1);
   return {
     ...(words === null ? {} : { places: words }),
-    ...(kids > 0 && places.fit !== 'fits' ? { places_unknown: true as const } : {}),
+    ...(kids > 0 && places.fit === 'unknown' ? { places_unknown: true as const } : {}),
   };
 }
 

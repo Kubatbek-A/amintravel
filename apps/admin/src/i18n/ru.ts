@@ -1194,6 +1194,8 @@ export const ru = {
         budget: 'Без бюджета',
       },
       emptyFiltered: 'Под фильтры ничего не подходит',
+      partyHidden: 'Скрыто вариантов, где состав не разместится: {{count}}',
+      showPartyHidden: 'Показать их',
       truncated: 'Показаны {{shown}} самых дешёвых предложений из {{total}}.',
       showMoreHotels: 'Показать ещё отели ({{count}})',
       findMore: 'Найти больше туров',

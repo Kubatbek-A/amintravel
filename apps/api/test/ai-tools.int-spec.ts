@@ -18,6 +18,7 @@ import {
   customerIdentities,
   customers,
   leads,
+  messages,
   offers,
   searches,
   suppliers,
@@ -876,6 +877,31 @@ describe('the tools of the AI', () => {
       .from(searches)
       .where(eq(searches.conversationId, conversationId));
     expect(stored).toHaveLength(4);
+  });
+
+  it('counts the question of the bed asked only when an answer of the AI went out after it (stage 10, part 92)', async () => {
+    const asks = new ChildBedAsks(db);
+    const conversationId = await newConversation();
+    const answer = (status: 'sent' | 'failed') =>
+      db.insert(messages).values({
+        conversationId,
+        channel: 'whatsapp',
+        direction: 'out',
+        author: 'ai',
+        type: 'text',
+        text: 'Нужна ли ребёнку отдельная кровать?',
+        status,
+        externalId: `test-child-bed-${status}-${conversationId}`,
+        occurredAt: new Date(),
+      });
+
+    await asks.keep(conversationId, { party: '2:6', state: 'asked' });
+    // The turn was restarted (the customer wrote on): no answer went out, the question did not.
+    expect(await asks.of(conversationId)).toBeNull();
+    await answer('failed');
+    expect(await asks.of(conversationId)).toBeNull();
+    await answer('sent');
+    expect(await asks.of(conversationId)).toEqual({ party: '2:6', state: 'asked' });
   });
 
   it('keeps the question of the bed of the only child of a conversation, one row, gone with it (stage 10, part 92)', async () => {

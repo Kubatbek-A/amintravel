@@ -1895,6 +1895,29 @@ const childBedView = (
   const bed = childBedForAi(placement, adults, childrenAges, ownBedFrom);
   return bed === null ? {} : { child_bed: bed };
 };
+/**
+ * Only the offers each party of the rooms sleeps in are put together (stage 10, part 92:
+ * partyPlaces): the rest is left out of `offersOf`.
+ */
+const keepFittingRooms = (
+  offersOf: Map<string, StoredOffer[]>,
+  parties: readonly RoomParty[],
+  ownBedFrom: number,
+): void => {
+  for (const party of parties) {
+    const key = partyKey(party);
+    offersOf.set(
+      key,
+      (offersOf.get(key) ?? []).filter(
+        (offer) =>
+          partyPlaces(
+            { room: offer.room, placement: readOfferRaw(offer.raw).placement ?? null },
+            { adults: party.adults, childrenAges: party.childrenAges, ownBedFrom },
+          ).fit !== 'not',
+      ),
+    );
+  }
+};
 /** An offer as the model reads it; `child_bed` of one room (of several — roomsView's). */
 const shownView = (offer: ShownOffer, ownBedFrom: number = OWN_BED_FROM_AGE) => {
   const placement = readOfferRaw(offer.raw).placement ?? null;
@@ -2292,6 +2315,8 @@ const PUT_BACK_FOR_AI: Record<PutBackReason, string> = {
   no_window: 'номер без окна',
   room_only: 'без питания, а с питанием почти та же цена',
   fewer_stars: 'звёзд меньше, чем просил клиент',
+  places_unknown:
+    'поставщик не сказал, как разместятся дети: брать, только если подходящих не хватает',
 };
 /**
  * A candidate of a list as the model reads it before it chooses (stage 9, part 7): what it reads of
@@ -4408,6 +4433,8 @@ export class AiTools {
       }
     }
     const partial = results.some((one) => one.partial);
+    // Only the rooms each party sleeps in (stage 10, part 92: partyPlaces).
+    keepFittingRooms(offersOf, parties, await settingOf(this.settings, 'search.ownBedFromAge'));
     const combos = combineRooms(
       rooms,
       offersOf,
@@ -5707,6 +5734,8 @@ export class AiTools {
         offersOf.set(partyKey(one), await searchOffers(got.searchId, ROOM_OFFERS_MAX));
       }
       if (roomOnly) return { kind: 'room_only' };
+      // Only the rooms each party sleeps in (stage 10, part 92: partyPlaces).
+      keepFittingRooms(offersOf, parties, ownBedFrom);
       const combos = combineHotelRooms(rooms, offersOf, party, rates, true, ownBedFrom);
       return combos.length === 0 || searchId === undefined
         ? { kind: 'none', partial, notMatched: true }
@@ -6093,7 +6122,15 @@ export class AiTools {
       offersOf.set(partyKey(one), await ask.searchOffers(got.searchId, ROOM_OFFERS_MAX, ask.scope));
     }
     if (ask.rooms === null) {
-      const offers = offersOf.get(partyKey(ask.party)) ?? [];
+      // Only the rooms the party sleeps in (stage 10, part 92): a city's cheapest is of those.
+      const ownBedFrom = await settingOf(this.settings, 'search.ownBedFromAge');
+      const offers = (offersOf.get(partyKey(ask.party)) ?? []).filter(
+        (offer) =>
+          partyPlaces(
+            { room: offer.room, placement: readOfferRaw(offer.raw).placement ?? null },
+            { adults: offer.adults, childrenAges: offer.childrenAges, ownBedFrom },
+          ).fit !== 'not',
+      );
       return offers.length === 0
         ? { city, status: 'nothing_found', ...(partial ? { partial } : {}) }
         : { city, status: 'found', offers, partial, toursDiffer: false };

@@ -180,7 +180,7 @@ const CODE_PLACES: readonly (readonly [RegExp, number])[] = [
 ];
 /** A part of a placement of places counted: `4 PAX`, `ADL(E-BED)`, `2ADL(BUNK-BED)`, `EX.BED`. */
 const COUNTED_PLACES =
-  /^(\d+)?\s*(?:pax|adl|adults?|chd|child)\b|^(\d+)?\s*(?:ex\.?\s*bed|e-?bed|exb|extra\s*bed)/iu;
+  /^(\d+)?\s*(?:pax|adl|adults?)\b|^(\d+)?\s*(?:ex\.?\s*bed|e-?bed|exb|extra\s*bed)/iu;
 
 /** A part of a placement that is an extra bed only: `EX.BED`, `1 EXB`. */
 const EXTRA_PART = /^\d*\s*(?:ex\.?\s*bed|e-?bed|exb|extra\s*bed)/iu;

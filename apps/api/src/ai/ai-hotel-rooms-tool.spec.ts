@@ -40,7 +40,7 @@ const PRICES: Record<string, number[]> = { '2': [3_000, 2_900], '1': [1_500, 1_4
 /** What the search has of the hotel: on the customer's dates, on the nearest ones, or nothing. */
 type Supply = 'dates' | 'near' | 'none';
 
-function world(supply: Supply, soldFromBishkek = true) {
+function world(supply: Supply, soldFromBishkek = true, placement?: string) {
   const searches: { query: SearchQuery; options: SearchOptions }[] = [];
   const bySearch = new Map<string, StoredOffer[]>();
   let listed: StoredOffer[] = [];
@@ -73,7 +73,10 @@ function world(supply: Supply, soldFromBishkek = true) {
     flightThere: 'yes' as const,
     flightBack: 'yes' as const,
     instantConfirmation: null,
-    raw: { tour: 'VN: Фукуок из Бишкека (BLOCK: SCAT)' },
+    raw: {
+      tour: 'VN: Фукуок из Бишкека (BLOCK: SCAT)',
+      ...(placement === undefined ? {} : { placement }),
+    },
     hotelKey: null,
     createdAt: new Date(),
   });
@@ -237,6 +240,15 @@ describe('find_hotel_tours of a company in several rooms (stage 10, part 40)', (
 
     expect(result.output).toMatchObject({ status: 'nothing_found', rooms: 2 });
     expect(String(result.output['message'])).toMatch(/номер/u);
+    expect(result.list).toBeUndefined();
+  });
+
+  it('puts no room together of one the party does not sleep in (stage 10, part 92)', async () => {
+    const { tools } = world('dates', true, '2+2(2-11,99) No EXB');
+
+    const result = await ask(tools);
+
+    expect(result.output).toMatchObject({ status: 'nothing_found', rooms: 2 });
     expect(result.list).toBeUndefined();
   });
 

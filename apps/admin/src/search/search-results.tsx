@@ -61,6 +61,7 @@ import {
   hasUnreadPages,
   type HotelLoad,
   NO_FILTERS,
+  partyHiddenCount,
   PANEL_SORTS,
   type PanelCurrency,
   type PanelFilters,
@@ -898,6 +899,13 @@ export function SearchResultsView({
   );
 
   const nothing = panel.offers.length === 0;
+  // The variants the party does not sleep in are hidden by default: told, and shown on a click.
+  const partyHidden = partyHiddenCount(panel.offers, filters);
+  const showHidden = (
+    <Button variant="light" size="xs" onClick={() => onFilters({ partyOnly: false })}>
+      {t('search.panel.showPartyHidden')}
+    </Button>
+  );
   return (
     <PickedContext.Provider value={pickedState}>
       <Stack gap="sm" data-shot="results">
@@ -941,6 +949,14 @@ export function SearchResultsView({
         {!nothing && !phone && (
           <ListFilters panel={panel} filters={filters} onFilters={onFilters} />
         )}
+        {!nothing && partyHidden > 0 && (
+          <Group gap="xs" align="center">
+            <Text size="sm" c="dimmed">
+              {t('search.panel.partyHidden', { count: partyHidden })}
+            </Text>
+            {showHidden}
+          </Group>
+        )}
         {nothing ? (
           <EmptyState
             title={t('search.panel.empty')}
@@ -963,9 +979,12 @@ export function SearchResultsView({
           <EmptyState
             title={t('search.panel.emptyFiltered')}
             action={
-              <Button variant="light" onClick={() => onFilters(NO_FILTERS)}>
-                {t('search.panel.resetFilters')}
-              </Button>
+              <Group gap="xs" justify="center">
+                <Button variant="light" onClick={() => onFilters(NO_FILTERS)}>
+                  {t('search.panel.resetFilters')}
+                </Button>
+                {partyHidden > 0 && showHidden}
+              </Group>
             }
           />
         ) : (

@@ -2705,7 +2705,11 @@ export class SearchService {
     // Only what holds the party (stage 10, part 92): what does not is never listed; what the
     // supplier says too little of — while fewer hotels than the list holds it. None — told.
     const fitting = fittingPool(studied, party, limit);
-    const pool = fitting.pool;
+    // Not known whether the party sleeps there: listed only when the fitting are fewer (putBackOf).
+    const unknownHotels = new Set(fitting.unknown);
+    const pool = fitting.pool.map((one) =>
+      unknownHotels.has(one.hotel) ? { ...one, placesUnknown: true } : one,
+    );
     const noFitting =
       pool.length === 0 && studied.length > 0 ? { noFitting: { hotels: fitting.hotels } } : {};
     // The cheapest offers beside the list are those the party may be offered too.
@@ -2893,8 +2897,11 @@ export class SearchService {
         .map(studiedVariant);
       const choice = chooseVariant(variants, party);
       if (choice === undefined) return own;
-      // No variant of the hotel holds the party (stage 10, part 92): the hotel is not listed.
-      if (choice.places.fit === 'not') return [];
+      // No variant of the hotel holds the party (stage 10, part 92): kept marked `not` — fittingPool
+      // lists none of it and counts it among the hotels looked at (noFitting).
+      if (choice.places.fit === 'not') {
+        return [{ ...candidateOf(choice.chosen.stored, offer.rated), fit: 'not' as const }];
+      }
       const told = offerChoiceOf(choice, party, variants.length);
       // Whether each child has a bed of its own: a place the model's choice keeps (stage 9, part 7).
       // Stage 10, part 65: no family room of the hotel as a second candidate for a party of four

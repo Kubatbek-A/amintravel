@@ -42,6 +42,7 @@ interface Row {
   price: number;
   hotel?: string;
   checkIn?: string;
+  placement?: string;
 }
 
 let made = 0;
@@ -76,7 +77,10 @@ const offerOf = (searchId: string, row: Row): StoredOffer => {
     flightThere: 'yes',
     flightBack: 'yes',
     instantConfirmation: null,
-    raw: { tour: row.tour },
+    raw: {
+      tour: row.tour,
+      ...(row.placement === undefined ? {} : { placement: row.placement }),
+    },
     hotelKey: hotel === PULLMAN.name ? PULLMAN.key : `${KOMPAS}:h-${hotel}`,
     createdAt: new Date(),
   };
@@ -585,5 +589,55 @@ describe('the tool compare_departures (stage 10, part 35b)', () => {
     expect(definition.name).toBe('compare_departures');
     expect(definition.description).toContain('откуда дешевле');
     expect(definition.description).toContain('Список клиенту не отправляется');
+  });
+
+  it('compares only the rooms the party sleeps in (stage 10, part 92)', async () => {
+    const own = '2+2(2-11,99)E-BED(2-11,99)NO E-BED';
+    const party = { adults: 2, childrenAges: [5, 8] };
+    const { tools } = world([
+      {
+        ...party,
+        departure: 'Алматы',
+        room: 'Standard',
+        tour: ALMATY,
+        price: 900,
+        hotel: 'A',
+        placement: '2+2(2-11,99) No EXB',
+      },
+      {
+        ...party,
+        departure: 'Алматы',
+        room: 'Standard',
+        tour: ALMATY,
+        price: 1200,
+        hotel: 'B',
+        placement: own,
+      },
+      {
+        ...party,
+        departure: 'Бишкек',
+        room: 'Standard',
+        tour: BISHKEK,
+        price: 1000,
+        hotel: 'C',
+        placement: own,
+      },
+    ]);
+
+    const result = await ask(tools, {
+      hotel: null,
+      country: 'Китай',
+      direction: 'Санья бэй',
+      children_ages: [5, 8],
+    });
+
+    expect(result.output).toMatchObject({
+      status: 'compared',
+      departures: [
+        { departure: 'Алматы', price_from: '1 200 USD', hotels: [{ hotel: 'B' }] },
+        { departure: 'Бишкек' },
+      ],
+      cheaper_departure: 'Бишкек',
+    });
   });
 });

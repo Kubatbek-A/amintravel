@@ -12,6 +12,7 @@ import {
   offerList,
   offerListText,
   partyWords,
+  placesForAi,
   PRICE_LINE,
   roomForWords,
 } from './offer-list.js';
@@ -1008,5 +1009,17 @@ describe('the airline of the list (stage 10, part 24: the agency’s task 8)', (
     expect(list.text.split('\n\n')[0]).toBe(
       'Хайнань из Алматы, 2 взрослых, 1 ребёнок (7 лет)\n✈️ чартер',
     );
+  });
+});
+
+describe('how the party sleeps for the model (stage 10, part 92)', () => {
+  it('gives words, not «places_unknown», to a room the customer asked without the bed', () => {
+    expect(
+      placesForAi(
+        { room: 'Standard Room', adults: 2, childrenAges: [5, 8] },
+        '2+2(2-11,99) No EXB',
+        2,
+      ),
+    ).toEqual({ places: 'дети без отдельной кровати' });
   });
 });

@@ -1,10 +1,10 @@
 import { CHILD_PLACES, type ChildPlaces } from '@amin/contracts';
 import { Injectable } from '@nestjs/common';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, gt, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
-import { type ChildBedState, conversationChildBeds } from '../db/schema.js';
+import { type ChildBedState, conversationChildBeds, messages } from '../db/schema.js';
 
 /*
  * The places of the children a search is made for (stage 10, part 92 — the owner, 2026-12-10: «надо
@@ -30,6 +30,9 @@ export const ChildPlacesAsked = z
   .describe(
     'Места детям, как сказал клиент (сейчас или раньше в диалоге): each_own — каждому ребёнку своё место, отдельная кровать нужна; default — один ребёнок может спать с родителями (кровать не нужна, «с нами», «не знаю», «всё равно», «ищите уже»); without_ok — сам просит дешевле, дети без отдельных мест; не говорил — null',
   );
+
+/** The party of a question the history says was asked, of no party in particular (the test chat). */
+export const ANY_PARTY = '*';
 
 /** The state of the question of the bed of the only child of a conversation, of a party. */
 export interface ChildBedAsk {
@@ -81,7 +84,8 @@ export function childBedDecision(
     return { kind: 'search', places: said ?? 'default' };
   }
   const key = partyKey(party.adults, party.childrenAges);
-  const ours = kept?.party === key ? kept.state : null;
+  const ours =
+    kept !== null && (kept.party === key || kept.party === ANY_PARTY) ? kept.state : null;
   if (said !== null) {
     const state = STATE_OF[said];
     return {
@@ -131,10 +135,32 @@ export class ChildBedAsks implements ChildBedAsksStore {
 
   async of(conversationId: string): Promise<ChildBedAsk | null> {
     const [row] = await this.db
-      .select({ party: conversationChildBeds.party, state: conversationChildBeds.state })
+      .select({
+        party: conversationChildBeds.party,
+        state: conversationChildBeds.state,
+        changedAt: conversationChildBeds.changedAt,
+      })
       .from(conversationChildBeds)
       .where(eq(conversationChildBeds.conversationId, conversationId));
-    return row ?? null;
+    if (row === undefined) return null;
+    if (row.state === 'asked') {
+      // The question counts as asked once an answer of the AI went out after it: a turn that was
+      // restarted (the customer wrote on) has sent nothing, and the question is still to be asked.
+      const [sent] = await this.db
+        .select({ id: messages.id })
+        .from(messages)
+        .where(
+          and(
+            eq(messages.conversationId, conversationId),
+            eq(messages.author, 'ai'),
+            notInArray(messages.status, ['failed', 'cancelled']),
+            gt(messages.createdAt, row.changedAt),
+          ),
+        )
+        .limit(1);
+      if (sent === undefined) return null;
+    }
+    return { party: row.party, state: row.state };
   }
 
   async keep(conversationId: string, ask: ChildBedAsk): Promise<void> {
