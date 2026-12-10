@@ -931,6 +931,20 @@ export const ru = {
       needCountry: 'Для поиска нужна страна',
       checkInFrom: 'Вылет с',
       checkInTo: 'Вылет по',
+      // One calendar of the period (stage 10, part 91).
+      rangeCalendar: 'Календарь дат вылета',
+      rangePresets: 'Быстрый выбор периода',
+      rangeAround: '±{{days}} дня от {{day}}',
+      range: {
+        week: 'Эта неделя',
+        month: 'До конца месяца',
+      },
+      rangeNext: 'Весь {{month}}',
+      rangePickFrom: 'Выберите день «с», затем день «по». Прошедшие дни недоступны.',
+      rangePickTo:
+        'Теперь «по»: с {{from}} до {{last}} — не больше {{days}} дней подряд. День раньше «с» начнёт период заново.',
+      rangeClear: 'Очистить даты',
+      rangeDone: 'Готово',
       // The calendar of the dates: the days by the seats of their flights, as Kompas colours its
       // calendar, the price of a tour under the number when known (stage 10, parts 74, 75, 77, 81).
       datePlaceholder: 'дд.мм.гггг',

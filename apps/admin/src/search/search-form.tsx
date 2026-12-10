@@ -35,12 +35,12 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import { IconChevronDown, IconSearch } from '@tabler/icons-react';
-import { type FormEvent, type ReactNode, useId, useMemo, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { errorMessage } from '../api/error-message.js';
 import { useCurrentManager } from '../auth/session.js';
 import { SEARCH_LOOK } from '../theme.js';
-import { DepartureDateInput, DepartureDatesNote } from './departure-dates.js';
+import { DepartureDatesNote, DepartureRangeInput } from './departure-dates.js';
 import {
   OPENED_MONTHS_MAX,
   calendarDaysOf,
@@ -172,6 +172,24 @@ export function SearchForm({
   // Whether a search was asked with errors, and the fields left (stage 10, part 91).
   const [attempted, setAttempted] = useState(false);
   const [touched, setTouched] = useState<ReadonlySet<SearchFormField>>(new Set());
+  // Whether a button of the mouse (or a finger) is down now.
+  const pressed = useRef(false);
+  useEffect(() => {
+    const down = () => {
+      pressed.current = true;
+    };
+    const up = () => {
+      pressed.current = false;
+    };
+    globalThis.addEventListener('pointerdown', down, true);
+    globalThis.addEventListener('pointerup', up, true);
+    globalThis.addEventListener('pointercancel', up, true);
+    return () => {
+      globalThis.removeEventListener('pointerdown', down, true);
+      globalThis.removeEventListener('pointerup', up, true);
+      globalThis.removeEventListener('pointercancel', up, true);
+    };
+  }, []);
   const [moreOpen, setMoreOpen] = useState(false);
   const options = useSearchOptions(values.departure, values.country);
   const lists = options.data;
@@ -267,8 +285,22 @@ export function SearchForm({
   };
   /** The id of a field: the focus goes to the first one refused. */
   const idOf = (field: SearchFormField) => `${formId}-${field}`;
-  const leave = (field: SearchFormField) => () =>
-    setTouched((before) => (before.has(field) ? before : new Set([...before, field])));
+  // A field left tells its errors, and those of its pair: «по» before «с» once «с» is changed. Left
+  // by a press of the mouse — on «Найти туры» —, once it is let go: the message would move the
+  // button from under the mouse before the click.
+  const leave =
+    (...fields: SearchFormField[]) =>
+    () => {
+      const tell = () =>
+        setTouched((before) =>
+          fields.every((field) => before.has(field)) ? before : new Set([...before, ...fields]),
+        );
+      if (!pressed.current) {
+        tell();
+        return;
+      }
+      globalThis.addEventListener('pointerup', () => setTimeout(tell, 0), { once: true });
+    };
   const set = onChange;
   // The message of a pair of fields under the two, and which of the two it is about.
   const checkInError = errorOf('checkInFrom') ?? errorOf('checkInTo');
@@ -415,37 +447,29 @@ export function SearchForm({
             <FormBlock title={t('search.form.when')}>
               <Grid gap="sm">
                 <Grid.Col span={{ base: 12, xs: 7 }}>
-                  <PairField
+                  <Input.Wrapper
                     label={t('search.form.checkIn')}
                     error={checkInError}
-                    errorId={describedBy(checkInError, 'checkIn')}
+                    labelElement="div"
+                    errorProps={{ id: `${formId}-checkIn-error` }}
                   >
-                    <DepartureDateInput
-                      id={idOf('checkInFrom')}
-                      label={t('search.form.checkInFrom')}
-                      value={values.checkInFrom}
-                      onChange={(checkInFrom) => set({ checkInFrom })}
-                      onBlur={leave('checkInFrom')}
-                      error={errorOf('checkInFrom') !== undefined}
+                    <DepartureRangeInput
+                      ids={{ from: idOf('checkInFrom'), to: idOf('checkInTo') }}
+                      from={values.checkInFrom}
+                      to={values.checkInTo}
+                      onChange={(range) => set({ checkInFrom: range.from, checkInTo: range.to })}
+                      onBlur={leave('checkInFrom', 'checkInTo')}
+                      errors={{
+                        from: errorOf('checkInFrom') !== undefined,
+                        to: errorOf('checkInTo') !== undefined,
+                      }}
                       errorMessageId={describedBy(checkInError, 'checkIn')}
+                      today={today}
                       days={departureDays}
                       names={supplierNames}
                       onMonth={onMonth}
                     />
-                    <DepartureDateInput
-                      id={idOf('checkInTo')}
-                      label={t('search.form.checkInTo')}
-                      value={values.checkInTo}
-                      onChange={(checkInTo) => set({ checkInTo })}
-                      onBlur={leave('checkInTo')}
-                      error={errorOf('checkInTo') !== undefined}
-                      errorMessageId={describedBy(checkInError, 'checkIn')}
-                      days={departureDays}
-                      names={supplierNames}
-                      onMonth={onMonth}
-                      align="end"
-                    />
-                  </PairField>
+                  </Input.Wrapper>
                   <DepartureDatesNote
                     chosen={values.departure !== null && values.country !== null}
                     query={departureDates}
@@ -485,7 +509,7 @@ export function SearchForm({
                       inputMode="numeric"
                       value={values.nightsFrom}
                       onChange={(event) => set({ nightsFrom: event.currentTarget.value })}
-                      onBlur={leave('nightsFrom')}
+                      onBlur={leave('nightsFrom', 'nightsTo')}
                       error={errorOf('nightsFrom') !== undefined}
                       aria-errormessage={describedBy(nightsError, 'nights')}
                     />
@@ -495,7 +519,7 @@ export function SearchForm({
                       inputMode="numeric"
                       value={values.nightsTo}
                       onChange={(event) => set({ nightsTo: event.currentTarget.value })}
-                      onBlur={leave('nightsTo')}
+                      onBlur={leave('nightsFrom', 'nightsTo')}
                       error={errorOf('nightsTo') !== undefined}
                       aria-errormessage={describedBy(nightsError, 'nights')}
                     />
