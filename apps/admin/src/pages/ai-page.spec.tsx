@@ -221,6 +221,18 @@ describe('the «AI» section', () => {
             outputTokens: 600,
             costUsd: 0.006,
           },
+          // A customer's question about a hotel answered in the web (stage 10, part 90: its mark).
+          {
+            date: '2026-10-10',
+            model: 'gpt-6-luna',
+            source: 'hotel_question',
+            runs: 2,
+            inputTokens: 3_000,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 0,
+            outputTokens: 300,
+            costUsd: 0.031,
+          },
         ],
       },
     });
@@ -250,11 +262,12 @@ describe('the «AI» section', () => {
       ),
     ).toBeInTheDocument();
     const days = await screen.findByRole('table', { name: 'Расход по дням' });
-    const [row, photos] = within(days).getAllByRole('row', { name: /gpt-6-luna/ });
+    const [row, photos, questions] = within(days).getAllByRole('row', { name: /gpt-6-luna/ });
     expect(within(row!).getByText('72 000')).toBeInTheDocument();
     expect(within(row!).getByText('$0,0435')).toBeInTheDocument();
     expect(within(photos!).getByText('разметка фото отелей')).toBeInTheDocument();
     expect(within(photos!).getByText('$0,006')).toBeInTheDocument();
+    expect(within(questions!).getByText('вопросы об отелях')).toBeInTheDocument();
   });
 
   it('shows the voice messages and the photos of a day apart, in the total', async () => {

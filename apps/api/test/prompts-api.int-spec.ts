@@ -143,10 +143,10 @@ describe('the prompts of the «AI» section', () => {
 
   it('pages the history of a key newest first, without the texts', async () => {
     const store = app.get(PromptsStore);
-    // Six fewer than a page (stage 10, part 49: 0092 is the twenty-first version of the
+    // Seven fewer than a page (stage 10, part 49: 0092 is the twenty-first version of the
     // migrations; part 51: 0093 the twenty-second; part 52: 0095 the twenty-third; 0096 the twenty-fourth;
-    // part 60: 0108 the twenty-fifth; part 71: 0121 the twenty-sixth): the two pages stay of 20.
-    for (let index = 0; index < PROMPT_VERSIONS_PAGE_SIZE - 6; index += 1) {
+    // part 60: 0108 the twenty-fifth; part 71: 0121 the twenty-sixth; part 90: 0123 the twenty-seventh): the two pages stay of 20.
+    for (let index = 0; index < PROMPT_VERSIONS_PAGE_SIZE - 7; index += 1) {
       await store.addVersion('system.sales', `Версия ${index + 2}`, admin.manager.id);
     }
 
@@ -162,10 +162,10 @@ describe('the prompts of the «AI» section', () => {
       // nineteenth.
       // 0089 (part 47): the twentieth; 0092 (part 49): the twenty-first; 0093 (part 51): the
       // twenty-second; 0095 (part 52): the twenty-third; 0096 (part 52): the twenty-fourth; 0108
-      // (part 60): the twenty-fifth; 0121 (part 71): the twenty-sixth.
+      // (part 60): the twenty-fifth; 0121 (part 71): the twenty-sixth; 0123 (part 90): the twenty-seventh.
       Array.from({ length: PROMPT_VERSIONS_PAGE_SIZE }, (_, index) => 40 - index),
     );
-    expect(first.versions[0]).toMatchObject({ active: true, length: 'Версия 15'.length });
+    expect(first.versions[0]).toMatchObject({ active: true, length: 'Версия 14'.length });
     expect(first.versions[0]!.createdBy).toBe(admin.manager.name);
     expect(first.nextBefore).toBe(21);
     // The first version, the second of migration 0050 (stage 9, part 1), the third of 0051 (part 3),

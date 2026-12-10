@@ -229,6 +229,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // Stage 10, part 67: a child without a bed told when asked, advised on request and with a lead, +289.
     // Stage 10, part 71: what to pass in show - the kinds and the categories, the example told as
     // one, none of a kind, +343.
+    // Stage 10, part 90: an informational question - find_facts first, its fragments only, the
+    // source never named, none - the manager with the term, +376.
     expect(now).toBeLessThanOrEqual(
       AI_RULES_BEFORE * 1.05 +
         242 +
@@ -256,7 +258,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
         49 +
         285 +
         289 +
-        343,
+        343 +
+        376,
     );
   });
 

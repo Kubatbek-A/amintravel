@@ -150,6 +150,7 @@ import {
   offersTexts,
   searchMatches,
 } from './find-facts.js';
+import { FACT_SOURCES } from './fact-sources.js';
 import { FACT_FRAGMENTS_MAX, findFragments } from './source-search.js';
 import { ConversationOffers, type ShownOffer } from './conversation-offers.js';
 import { type Excursion, excursionsForAi, excursionsOf } from './excursions.js';
@@ -1144,6 +1145,8 @@ const FACTS_HANDED_OVER =
 const FACTS_UNKNOWN_HOTEL =
   'Такого отеля нет ни в показанных подборках, ни в последнем поиске. Сначала найди его туры (find_hotel_tours), затем спроси снова.';
 const FACTS_NO_SEARCH = 'Подборки в диалоге ещё нет: сначала подбери туры (search_tours).';
+/** How long `find_facts` waits for the web (stage 10, part 90); later — nothing found this time. */
+const FACTS_WEB_WAIT_MS = 40_000;
 
 /**
  * What `note_for_manager` tells the model (stage 10, part 37a): the note is left, the conversation
@@ -2467,7 +2470,7 @@ export class AiTools {
     private readonly variants: Pick<HotelVariants, 'variantsOf'> = NO_HOTEL_VARIANTS,
     @Inject(HotelLinkSearch)
     private readonly linkSearch: Pick<HotelLinkSearch, 'run'> &
-      Partial<Pick<HotelLinkSearch, 'readFacts'>> = NO_LINK_SEARCH,
+      Partial<Pick<HotelLinkSearch, 'readFacts' | 'askWeb'>> = NO_LINK_SEARCH,
     @Inject(DestinationCalendar)
     private readonly destinations: Pick<DestinationCalendar, 'forWindow'> = NO_DESTINATIONS,
     @Inject(HotelFinder)
@@ -5919,7 +5922,53 @@ export class AiTools {
             },
           };
         }
-        return this.#factsUnanswered(input.question, checked, context);
+        // The web (the owner: «то в интернете»): a question of one hotel only, its quotes word for
+        // word under their addresses (HotelLinkSearch.askWeb), waited for FACTS_WEB_WAIT_MS at most.
+        const hotelsAsked = new Set(
+          offers.map((offer) => `${offer.supplierId}:${offer.hotelExternalId}`),
+        );
+        const askWeb = this.linkSearch.askWeb?.bind(this.linkSearch);
+        let web = 'not_asked';
+        if (hotelsAsked.size === 1 && askWeb !== undefined) {
+          const [offer] = offers;
+          const asked = await Promise.race([
+            askWeb(
+              { supplierId: offer!.supplierId, externalId: offer!.hotelExternalId },
+              plain(input.question, 300),
+            ).catch(() => ({ outcome: 'failed', quotes: [] })),
+            new Promise<undefined>((resolve) => {
+              setTimeout(() => resolve(undefined), FACTS_WEB_WAIT_MS).unref();
+            }),
+          ]);
+          web = asked?.outcome ?? 'late';
+          if (asked !== undefined && asked.quotes.length > 0) {
+            return {
+              output: {
+                status: 'found',
+                grounded: true,
+                results: [
+                  {
+                    offer: offer!.label,
+                    hotel: hotelNameForAi(offer!.hotelName),
+                    fragments: asked.quotes.map((quote) => ({
+                      source: 'web',
+                      source_name: FACT_SOURCES.web,
+                      url: quote.url,
+                      text: quote.text,
+                    })),
+                  },
+                ],
+                checked: [...checked, 'web'],
+                message: FACTS_FOUND,
+              },
+            };
+          }
+        }
+        return this.#factsUnanswered(
+          input.question,
+          web === 'not_asked' ? checked : [...checked, 'web'],
+          context,
+        );
       },
     });
   }

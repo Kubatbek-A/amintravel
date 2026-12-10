@@ -27,9 +27,11 @@ import {
   BookingLinkFinder,
   type BookingSearchHotel,
   type BookingSearchOutcome,
+  type WebAnswerOutcome,
 } from './booking-link-finder.js';
 import { countryCodeOf } from './booking-url.js';
 import { bookingPageOf, checkFacts, factsFresh, NO_FACTS } from './hotel-facts.js';
+import { checkQuotes, type WebQuote } from './web-answer.js';
 import {
   pageRating,
   pickReviewPage,
@@ -58,8 +60,11 @@ export interface FactsReadOptions {
   ahead?: boolean;
 }
 
-/** The passes the daily limit of the searches counts (`hotels.bookingDailyLimit`). */
-const LIMITED_SOURCES = ['hotel_link', 'hotel_facts'] as const;
+/**
+ * The passes the daily limit of the searches counts (`hotels.bookingDailyLimit`); stage 10, part
+ * 90: the answers of the customers' questions in the web too.
+ */
+const LIMITED_SOURCES = ['hotel_link', 'hotel_facts', 'hotel_question'] as const;
 /**
  * Why no pass of the search of a link (or of the facts) may start now (HotelLinkSearch; stage 10,
  * part 82 — the block of the reading says it too): the passes of the searches and the reads today
@@ -371,6 +376,90 @@ export class HotelLinkSearch {
       nearby: check.facts.nearby.length,
       amenities: check.facts.amenities.length,
       rooms: check.facts.rooms.length,
+    });
+  }
+
+  /**
+   * The answer of a customer's question about the hotel of `job` in the web (stage 10, part 90 —
+   * the owner, 2026-12-10: «если там нет то в букинге, то в интернете. но без галлюцинаций»): one
+   * pass of its own (`hotel_question`), within the daily limit of the searches and the whole daily
+   * limit of the AI, as a search for a hotel shown to a customer; switched off with
+   * `hotels.bookingLinks`. The quotes the results show word for word under their address only
+   * (checkQuotes). The question is not logged: the customer's words.
+   */
+  async askWeb(
+    job: HotelLinkJob,
+    question: string,
+    signal?: AbortSignal,
+  ): Promise<{ outcome: string; quotes: WebQuote[] }> {
+    const done = (
+      outcome: string,
+      quotes: WebQuote[] = [],
+      fields: Record<string, unknown> = {},
+    ) => {
+      this.logger.info(
+        {
+          supplierId: job.supplierId,
+          hotel: job.externalId,
+          outcome,
+          quotes: quotes.length,
+          ...fields,
+        },
+        'hotel question searched',
+      );
+      return { outcome, quotes };
+    };
+    if (!(await this.settings.get('hotels.bookingLinks'))) return done('off');
+    const [row] = await this.db
+      .select({
+        name: hotelLinks.name,
+        country: hotelLinks.country,
+        resort: hotelLinks.resort,
+        stars: hotelLinks.stars,
+      })
+      .from(hotelLinks)
+      .where(
+        and(eq(hotelLinks.supplierId, job.supplierId), eq(hotelLinks.externalId, job.externalId)),
+      )
+      .limit(1);
+    if (row === undefined) return done('no_row');
+    const limited = await this.#limited(false);
+    if (limited !== undefined) return done(limited);
+    const searched = await this.#hotelOf(job, row);
+    if (typeof searched === 'string') return done(`no_hotel:${searched}`);
+
+    const model = aiModel(BOOKING_SEARCH_MODEL)!;
+    const started = performance.now();
+    const runId = await this.runs.start({
+      turnId: null,
+      conversationId: null,
+      triggerMessageId: null,
+      model: model.id,
+      effort: BOOKING_SEARCH_EFFORT,
+      promptVersions: {},
+      source: 'hotel_question',
+    });
+    let answer: WebAnswerOutcome;
+    try {
+      answer = await this.finder.answer(searched.hotel, question, signal);
+    } catch (error) {
+      const code = error instanceof ModelError ? `model_${error.code}` : 'internal';
+      await this.runs.fail(runId, 'failed', code, performance.now() - started);
+      if (!(error instanceof ModelError)) throw error;
+      return done(`failed:${code}`);
+    }
+    await this.runs.addResponse(runId, model, answer.usage);
+    if (answer.searches > 0) await this.runs.addCost(runId, answer.searches * WEB_SEARCH_CALL_USD);
+    if (answer.status === 'incomplete') {
+      await this.runs.fail(runId, 'failed', 'incomplete', performance.now() - started);
+      return done('failed:incomplete', [], { searches: answer.searches });
+    }
+    await this.runs.replied(runId, performance.now() - started);
+    await this.runs.finish(this.db, runId, 'replied', null);
+    const quotes = checkQuotes(answer.quotes, answer.results);
+    return done(quotes.length > 0 ? 'found' : 'none', quotes, {
+      searches: answer.searches,
+      said: answer.quotes.length,
     });
   }
 

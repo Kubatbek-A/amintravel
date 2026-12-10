@@ -44,6 +44,8 @@ export const AI_RUN_SOURCES = [
   'hotel_link',
   'hotel_facts',
   'hotel_photo',
+  // Stage 10, part 90: the answer of a customer's question about a hotel in the web.
+  'hotel_question',
 ] as const;
 export type AiRunSource = (typeof AI_RUN_SOURCES)[number];
 

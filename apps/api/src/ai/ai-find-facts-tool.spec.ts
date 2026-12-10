@@ -62,13 +62,18 @@ const KOMPAS: HotelInfo = {
   notes: null,
 };
 
-function toolsWith(options: { before?: number; asked?: string[] } = {}) {
+function toolsWith(
+  options: {
+    before?: number;
+    asked?: string[];
+    web?: { outcome: string; quotes: { text: string; url: string }[] };
+    webAsked?: unknown[];
+  } = {},
+) {
   const asked = options.asked ?? [];
   const hotels: Pick<HotelDetails, 'forOffer'> = {
     forOffer: (ref) =>
-      Promise.resolve(
-        ref.hotelExternalId === HILTON.hotelName ? KOMPAS : ({ status: 'none' }),
-      ),
+      Promise.resolve(ref.hotelExternalId === HILTON.hotelName ? KOMPAS : { status: 'none' }),
   };
   const current = [HILTON, CORNICHE];
   return new AiTools(
@@ -95,6 +100,15 @@ function toolsWith(options: { before?: number; asked?: string[] } = {}) {
     { active: unused },
     undefined,
     hotels,
+    undefined,
+    undefined,
+    {
+      run: unused,
+      askWeb: (job, question) => {
+        options.webAsked?.push({ job, question });
+        return Promise.resolve(options.web ?? { outcome: 'none', quotes: [] });
+      },
+    },
   );
 }
 
@@ -155,6 +169,41 @@ describe('the tool find_facts (stage 10, part 90)', () => {
     });
     expect(second.output).toMatchObject({ status: 'none', handed_over: true });
     expect(second.handoff).toMatchObject({ reason: 'asked', topic: 'cannot_help' });
+  });
+
+  it('the web after the suppliers and Booking.com, for one hotel only: its quotes, each with its address', async () => {
+    const webAsked: unknown[] = [];
+    const quote = {
+      text: 'The hotel was fully renovated in 2023.',
+      url: 'https://www.corniche.example/about',
+    };
+    const found = await find(toolsWith({ web: { outcome: 'found', quotes: [quote] }, webAsked }), {
+      offers: ['№2'],
+      question: 'Когда был ремонт?',
+      keywords: ['ремонт', 'renovated'],
+    });
+    expect(webAsked).toEqual([
+      {
+        job: { supplierId: 'supplier-Corniche Garden Hotel', externalId: 'Corniche Garden Hotel' },
+        question: 'Когда был ремонт?',
+      },
+    ]);
+    expect(found.output).toMatchObject({ status: 'found', grounded: true });
+    expect(found.output['results']).toEqual([
+      {
+        offer: '№2',
+        hotel: 'Corniche Garden Hotel',
+        fragments: [{ source: 'web', source_name: 'страница в интернете', ...quote }],
+      },
+    ]);
+    // Found in the data of the supplier — the web is not asked; two hotels — neither.
+    const before = webAsked.length;
+    await find(toolsWith({ webAsked }), { offers: ['№1'] });
+    await find(toolsWith({ webAsked }), { offers: ['№1', '№2'], keywords: ['ремонт'] });
+    expect(webAsked).toHaveLength(before);
+    const none = await find(toolsWith(), { offers: ['№2'], keywords: ['ремонт'] });
+    expect(none.output).toMatchObject({ status: 'none' });
+    expect(none.output['checked']).toContain('web');
   });
 
   it('last_search: the hotels of the last search that have the sign, with their numbers if shown', async () => {
