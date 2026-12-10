@@ -14,6 +14,7 @@ import { AiTools } from './ai-tools.js';
 import { AiTurn } from './ai-turn.js';
 import { AiModule } from './ai.module.js';
 import { ChildBedAsks } from './child-bed-asks.js';
+import { LastSearches } from './last-searches.js';
 import { EvalRunRunner } from './eval/eval-run-runner.js';
 import { ConversationOffers } from './conversation-offers.js';
 import { MODEL_CLIENT, type ModelClient, NoKeyModelClient } from './model-client.js';
@@ -55,6 +56,8 @@ export class AiTurnModule {
         ConversationOffers,
         // Whether the only child needs a bed of its own (stage 10, part 92).
         ChildBedAsks,
+        // The request of the search before (stage 10, part 93).
+        LastSearches,
         AiLeads,
         AiContextBuilder,
         KnowledgeSearch,

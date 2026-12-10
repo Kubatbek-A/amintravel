@@ -354,6 +354,7 @@ describe('the other lengths of a trip (the agency’s task 7, point 4)', () => {
         nights: 7,
         return_date: '2027-01-14',
         price_from: formatMoney(2_540, 'USD'),
+        other_period: true,
       },
     ]);
     expect(asks[0]!.ask).toEqual({

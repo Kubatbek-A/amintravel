@@ -212,12 +212,14 @@ describe('the flight the customer asks for in search_tours (stage 10, part 34b)'
         nights: 7,
         return_date: `${Y}-01-10`,
         price_from: formatMoney(2_900, 'USD'),
+        other_period: true,
       },
       {
         check_in: `${Y}-01-10`,
         nights: 7,
         return_date: `${Y}-01-17`,
         price_from: formatMoney(2_754, 'USD'),
+        other_period: true,
       },
     ]);
     expect(result.output).not.toHaveProperty('nearest_dates');

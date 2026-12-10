@@ -131,7 +131,14 @@ export function offerRecordOf(offer: StoredOffer): OfferRecord {
  */
 export const MIN_RATING_REVIEWS = SETTINGS['search.minReviews'].default;
 
-/** The key of the hotel of an offer: its `hotel_key`, or its own (an offer stored before 5c). */
+/**
+ * The key of the hotel of an offer in code, as hotelKeyOfOffer in SQL (stage 10, part 93: the
+ * hotels the customer saw, left out of «а ещё какие есть?»).
+ */
+export const offerHotelKey = (
+  offer: Pick<StoredOffer, 'hotelKey' | 'supplierId' | 'hotelExternalId'>,
+): string => offer.hotelKey ?? `${offer.supplierId}:${offer.hotelExternalId}`;
+
 const hotelKeyOfOffer = sql<string>`coalesce(${offers.hotelKey}, ${offers.supplierId}::text || ':' || ${offers.hotelExternalId})`;
 
 /**

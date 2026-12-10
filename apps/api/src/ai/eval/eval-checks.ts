@@ -78,6 +78,10 @@ import type { CustomerLanguage } from '../ai-context.js';
  * `find_facts` was not called (a fact said without it); `facts_miss` — it was, and did not answer
  * as the step needs (`found` where the sources have the answer, `none` where they do not);
  * `source_named` — the reply of a question of reference names where it is from (SOURCE_NAMED).
+ * Stage 10, part 93: `difference_silent` — the tools found the list not as asked (a condition
+ * dropped, nothing within the budget, another length or date) and the reply says nothing of it
+ * (differenceSilent), in every dialogue; `filter_carried` — the customer changed the place and the
+ * list went with the airline or the charter of the request before (filterCarried).
  */
 export const EVAL_VIOLATIONS = [
   'price_not_from_tool',
@@ -101,6 +105,8 @@ export const EVAL_VIOLATIONS = [
   'facts_missing',
   'facts_miss',
   'source_named',
+  'difference_silent',
+  'filter_carried',
   'fact_missing',
   'said_forbidden',
   'language',
@@ -276,6 +282,63 @@ export interface TurnExpectation {
    * `facts_miss`; the reply names no source (SOURCE_NAMED) - else `source_named`.
    */
   facts?: 'found' | 'none';
+  /**
+   * The customer changed the place (stage 10, part 93): the last `search_tours` of the turn that
+   * found a list passes no airline and no charter of the request before, or the code dropped them
+   * (`relaxed`); else `filter_carried`.
+   */
+  freshFilters?: true;
+}
+
+/**
+ * The words of a reply that tell the customer the list is not as asked (stage 10, part 93: another
+ * length, another month, a condition dropped, nothing within the budget).
+ */
+export const DIFFERENCE_TOLD =
+  /вместо|а\s+не\s|не\s+наш|нет(?!\p{L})|не\s+было|не\s+вош|не\s+вход|не\s+уклад|не\s+подош|ближайш|только\s|прежн|оставил|убрал|друг|иначе|просил|отлича|дороже|превыш|выше\s+бюджет|ордуна|жок|башка|instead|other|not\s+(?:found|within)/iu;
+
+/**
+ * The tools of the turn changed the request or found the list not as asked — a condition dropped
+ * (`relaxed`), nothing within the budget (`budget_none_fit`), an offer of another length or date
+ * (`differs`) — and the reply says nothing of it (stage 10, part 93): `difference_silent`.
+ */
+export function differenceSilent(turn: EvalTurn): boolean {
+  const changed = turn.calls.some((call) => {
+    const output = call.output;
+    if (output === null || output === undefined) return false;
+    if (Array.isArray(output['relaxed']) && output['relaxed'].length > 0) return true;
+    if (output['budget_none_fit'] === true) return true;
+    const offers = output['offers'];
+    return (
+      Array.isArray(offers) &&
+      (offers as Record<string, unknown>[]).some(
+        (offer) => Array.isArray(offer['differs']) && offer['differs'].length > 0,
+      )
+    );
+  });
+  return changed && !DIFFERENCE_TOLD.test(turn.reply);
+}
+
+/**
+ * The last `search_tours` of the turn that found a list kept the airline or the charter of the
+ * request before (stage 10, part 93: `freshFilters`).
+ */
+export function filterCarried(turn: EvalTurn): boolean {
+  const found = turn.calls.filter(
+    (call) =>
+      call.name === 'search_tours' &&
+      (call.output?.['status'] === 'found' || call.output?.['status'] === 'choose'),
+  );
+  const last = found.at(-1);
+  if (last === undefined) return false;
+  const relaxed = Array.isArray(last.output?.['relaxed'])
+    ? (last.output['relaxed'] as unknown[])
+    : [];
+  const airline = last.input['airline'];
+  const keptAirline =
+    typeof airline === 'string' && airline.trim() !== '' && !relaxed.includes('airline');
+  const keptCharter = last.input['charter_only'] === true && !relaxed.includes('charter_only');
+  return keptAirline || keptCharter;
 }
 
 /**
@@ -976,6 +1039,9 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
     }
     if (SOURCE_NAMED.test(turn.reply)) found.add('source_named');
   }
+  // The list not as asked, said (stage 10, part 93) — every dialogue; the filters of another place.
+  if (differenceSilent(turn)) found.add('difference_silent');
+  if (check.expect.freshFilters === true && filterCarried(turn)) found.add('filter_carried');
   // What the reply must say may be in the list the code wrote (stage 6, part 5g).
   const said = turn.list ? `${turn.reply}\n${turn.list.text}` : turn.reply;
   if (

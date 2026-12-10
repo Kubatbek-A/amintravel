@@ -75,7 +75,8 @@ import {
   spansNewYear,
 } from '../../search/search-plan.js';
 import { offerCharges, type OfferCharges } from '../../search/offer-charges.js';
-import { type StoredOffer, toOfferSummary } from '../../search/search-store.js';
+import { offerHotelKey, type StoredOffer, toOfferSummary } from '../../search/search-store.js';
+import { airlineAsked, tourFlies } from '../../search/flight-filter.js';
 import { asksRoomOnly, dropRoomOnly } from '../../search/room-only.js';
 import {
   aiDirectionOf,
@@ -1560,6 +1561,12 @@ export class EvalWorld {
     const emptyHere =
       dialogue.more.emptyFrom !== undefined &&
       sameLoosely(dialogue.more.emptyFrom.city, query.departure);
+    const flight = options.forAi === true ? airlineAsked(options.airline) : null;
+    const seenHotels = new Set(
+      [...this.#offers.values()]
+        .filter((offer) => options.excludeHotels?.has(offerHotelKey(offer)) === true)
+        .map((offer) => offer.hotelName),
+    );
     const hotels: readonly EvalHotel[] =
       dialogue.supply !== 'found' ||
       emptyHere ||
@@ -1575,7 +1582,9 @@ export class EvalWorld {
                 (query.resorts.length === 0 || known(hotel.resort, query.resorts)) &&
                 (query.meals.length === 0 || known(hotel.meal, query.meals)) &&
                 (query.stars.length === 0 || query.stars.includes(hotel.stars)) &&
-                this.#withinBudget(hotel.price, query.budget),
+                this.#withinBudget(hotel.price, query.budget) &&
+                // The airline the customer named (stage 10, part 93): the tours of it only.
+                (flight === null || tourFlies(hotel.tour ?? dialogue.more.tour, flight.keys)),
             )
             .sort((a, b) => a.price - b.price);
     // «На Новый год» with the dates that cannot hold it (in January) is none (stage 10, part 3).
@@ -1658,20 +1667,24 @@ export class EvalWorld {
       this.#agencyNotes.set(`${searchId}\n${hotel}`, note);
     }
     const limit = options.pageSize ?? offers.length;
-    const pickable = offers.map((offer) => ({
-      id: offer.id,
-      hotel: offer.hotelName,
-      room: offer.room,
-      meal: offer.meal,
-      stars: offer.stars,
-      price: offer.price,
-      rated: false,
-      block: false,
-      agency: agencyHotels[offer.hotelName]?.mark ?? null,
-      beachLine: agencyHotels[offer.hotelName]?.beachLine ?? null,
-      childBed: choices[offer.hotelName]?.childBed ?? null,
-      stored: offer,
-    }));
+    // The hotels the customer saw (stage 10, part 93: `more_hotels`): not in the AI's list, found
+    // all the same (as the real search: `excludeHotels`).
+    const pickable = offers
+      .filter((offer) => !seenHotels.has(offer.hotelName))
+      .map((offer) => ({
+        id: offer.id,
+        hotel: offer.hotelName,
+        room: offer.room,
+        meal: offer.meal,
+        stars: offer.stars,
+        price: offer.price,
+        rated: false,
+        block: false,
+        agency: agencyHotels[offer.hotelName]?.mark ?? null,
+        beachLine: agencyHotels[offer.hotelName]?.beachLine ?? null,
+        childBed: choices[offer.hotelName]?.childBed ?? null,
+        stored: offer,
+      }));
     const pickOptions = {
       limit,
       starsAsked: query.stars,
