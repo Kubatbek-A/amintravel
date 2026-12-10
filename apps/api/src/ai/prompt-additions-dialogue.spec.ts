@@ -23,7 +23,7 @@ describe('the logic of the dialogue in the rules of the sales (stage 10, part 93
 
   it('a lead of a consent, no condition carried in silence, the list not as asked said, the flights, more hotels, the hot tours, the budget', () => {
     for (const words of [
-      'Логика диалога (дополнение к правилам выше).',
+      'Логика диалога.',
       'подбор не продолжай',
       'create_lead',
       'молча не переноси',
@@ -44,7 +44,8 @@ describe('the logic of the dialogue in the rules of the sales (stage 10, part 93
       expect([words, SALES_DIALOGUE.includes(words)]).toEqual([words, true]);
     }
     expect(SALES_DIALOGUE).not.toMatch(/[—–]/u);
-    expect(SALES_DIALOGUE.length).toBeLessThan(1_400);
+    // The text of the server is 18 920 long after 0124 (support/sales-server-v26.txt), of a fresh database 18 755: the block and its two new lines fit in 20 000.
+    expect(SALES_DIALOGUE.length + 2).toBeLessThanOrEqual(20_000 - 18_920);
   });
 
   it('keeps the guarantee in the rules of the code', () => {

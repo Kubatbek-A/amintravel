@@ -83,7 +83,7 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 92: the places of the children in words, only what holds the party advised.
       // part 93: flight_notes, relaxed / carried_over / differs said, more_hotels and «горящие»,
       // a budget in tenge, the consent to a variant — a lead.
-    ).toBe('ee256ee4865d9dc4fd872bb69b3116ab4420165d0d5f856237898261a3934c04');
+    ).toBe('d8d3aff309373ac5f825f8f53d45eaea7e48d1e06b39c05242b9074e4ae22437');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {
