@@ -769,7 +769,9 @@ export function rawText(value: unknown): string {
   } catch {
     text = '?';
   }
-  return text.length > SEARCH_ROW_TEXT_MAX ? `${text.slice(0, SEARCH_ROW_TEXT_MAX - 1)}…` : text;
+  return (
+    text.length > SEARCH_ROW_TEXT_MAX ? `${text.slice(0, SEARCH_ROW_TEXT_MAX - 1)}…` : text
+  ).toWellFormed();
 }
 
 /** The values of SAMO_ROW_FACTS a row has, and the seats of its economy class, as they came. */
@@ -1511,7 +1513,7 @@ import {
         },
       };
     });
-    const found = await search(queryOf({ suppliers: ['kompas'] }));
+    const found = await search(queryOf({ suppliers: ['kompas'] }), admin.cookie);
     const url = `/searches/${found.searchId}/rows`;
 
     // The answers of the search and of its page say nothing of the rows.
@@ -1556,7 +1558,7 @@ import {
       currency: 'USD',
       raw: { stopSale: '""', stopSpog: '"1"', hotelAvailability: '"YYYY"' },
     });
-    // The variant kept has its flags in its details.
+    // The variant kept is shown.
     const shown = await panelOf(found.searchId);
     expect(shown.offers.map((offer) => offer.hotel)).toEqual(['Kompas Five']);
     // No search of that id: 404.
@@ -1620,7 +1622,14 @@ export interface RowsRead {
 /** SAMO's stop flags: a row stopped by one of an unexpected form is counted by their values. */
 const STOP_FLAGS = ['stopSale', 'stopSpog'] as const;
 
-const cut = (text: string): string => text.slice(0, SEARCH_ROW_TEXT_MAX);
+/**
+ * A text the report keeps: SEARCH_ROW_TEXT_MAX at most, without control characters (`jsonb` refuses
+ * `\u0000`) and without half an emoji — either would fail the save of the whole search.
+ */
+export const cut = (text: string): string =>
+  text.slice(0, SEARCH_ROW_TEXT_MAX).replace(/\p{Cc}/gu, ' ').toWellFormed();
+export const cutAll = (raw: Readonly<Record<string, string>>): Record<string, string> =>
+  Object.fromEntries(Object.entries(raw).map(([name, value]) => [name, cut(value)]));
 
 /** A number of a row read as text, when it is one. */
 function numberOf(text: string | undefined): number | null {
@@ -1645,7 +1654,7 @@ export function sampleOf(offer: SupplierOffer, reason: SearchRowReason): SearchR
     price: offer.price,
     currency: cut(offer.currency),
     tour: typeof tour === 'string' ? cut(tour) : null,
-    raw: { ...offer.rowFacts },
+    raw: cutAll(offer.rowFacts ?? {}),
   };
 }
 
@@ -1655,17 +1664,17 @@ export function unreadSampleOf(row: SupplierUnreadRow): SearchRowSample {
   return {
     reason: 'unreadable',
     field: row.field,
-    hotel: row.text.hotel ?? '',
-    category: row.text.category ?? null,
-    resort: row.text.resort ?? '',
-    room: row.text.room ?? '',
-    meal: row.text.meal ?? '',
-    checkIn: row.text.checkIn ?? null,
+    hotel: cut(row.text.hotel ?? ''),
+    category: row.text.category === undefined ? null : cut(row.text.category),
+    resort: cut(row.text.resort ?? ''),
+    room: cut(row.text.room ?? ''),
+    meal: cut(row.text.meal ?? ''),
+    checkIn: row.text.checkIn === undefined ? null : cut(row.text.checkIn),
     nights: nights !== null && Number.isSafeInteger(nights) ? nights : null,
     price: numberOf(row.text.price),
-    currency: row.text.currency ?? null,
-    tour: row.text.tour ?? null,
-    raw: { ...row.facts },
+    currency: row.text.currency === undefined ? null : cut(row.text.currency),
+    tour: row.text.tour === undefined ? null : cut(row.text.tour),
+    raw: cutAll(row.facts),
   };
 }
 
@@ -2021,9 +2030,10 @@ import { answerStatus, bothRows, RowTally, withRows } from './row-report.js';
 
 ```ts
       partial,
-      // What each supplier's answers held (stage 10, part 83): the page's search keeps it with its
-      // statuses for the administrator; the AI's search — not.
-      supplierResults: options.forAi === true ? statuses : withRows(statuses, tallies),
+      // What each supplier's answers held (stage 10, part 83): an administrator's search of the
+      // page keeps it with its statuses; a manager's and the AI's — not.
+      supplierResults:
+        options.withRows === true && options.forAi !== true ? withRows(statuses, tallies) : statuses,
       durationMs: Math.round(performance.now() - started),
       offers: offersKept,
     });
@@ -2722,7 +2732,9 @@ describe('the rows of the answers of the suppliers in «Поиск туров» 
     expect(
       rows.getByText('флаг остановки неожиданного вида — считается остановкой: 1'),
     ).toBeInTheDocument();
-    expect(rows.getByText('из них stopSale="Y" stopSpog="": 1')).toBeInTheDocument();
+    expect(
+      rows.getByText('флаг остановки неожиданного вида stopSale="Y" stopSpog="": 1'),
+    ).toBeInTheDocument();
     expect(rows.getByText('не прочитана, поле townKey: 1')).toBeInTheDocument();
     expect(
       rows.getByText('У поставщика есть динамические туры: мы их не запрашиваем'),
@@ -3063,7 +3075,18 @@ import {
   type SearchRowsResponse,
   type SupplierRowReport,
 } from '@amin/contracts';
-import { Badge, Button, Group, List, Modal, Stack, Table, Text, TextInput } from '@mantine/core';
+import {
+  Badge,
+  Button,
+  Group,
+  List,
+  Modal,
+  Paper,
+  Stack,
+  Table,
+  Text,
+  TextInput,
+} from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
@@ -3135,7 +3158,14 @@ export function SupplierRows({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const reported = rows.suppliers.filter((one): one is Reported => one.report !== null);
-  if (reported.length === 0) return null;
+  // A search a manager ran keeps no rows: the administrator is told how to get them.
+  if (reported.length === 0) {
+    return (
+      <Text size="xs" c="dimmed" mt="sm" role="note">
+        {t('search.panel.rows.none')}
+      </Text>
+    );
+  }
   return (
     <Stack
       gap={6}
@@ -3230,6 +3260,10 @@ function SupplierRowsLine({ supplier, order }: { supplier: Reported; order: read
   );
 }
 
+/** The price of a row as the table shows it. */
+const priceLine = (sample: SearchRowSample): string =>
+  sample.price === null ? '—' : `${PRICE.format(sample.price)} ${sample.currency ?? ''}`.trim();
+
 /** The date and nights of a row as the supplier gave them. */
 function dateLine(sample: SearchRowSample, t: TFunction): string {
   if (sample.checkIn === null) return '—';
@@ -3285,6 +3319,31 @@ function DroppedRowsWindow({
           <Text size="sm" c="dimmed">
             {t('search.panel.rows.nothing')}
           </Text>
+        ) : phone ? (
+          // A table of seven columns does not fit a phone: a card of a row, the reason in it.
+          <Stack gap="xs">
+            {shown.map(({ key, supplier, sample }) => (
+              <Paper key={key} withBorder p="xs" radius="sm">
+                <Group gap={6} wrap="wrap">
+                  <SupplierBadge supplier={supplier} order={order} />
+                  <Text size="xs" fw={600}>
+                    {sample.hotel === '' ? '—' : sample.hotel}
+                  </Text>
+                </Group>
+                <Text size="xs">
+                  {[sample.room, sample.meal].filter((one) => one !== '').join(' / ') || '—'} ·{' '}
+                  {dateLine(sample, t)}
+                </Text>
+                <Text size="xs">{priceLine(sample)}</Text>
+                <Text size="xs" fw={600}>
+                  {reasonText(sample, t)}
+                </Text>
+                <Text size="xs" c="dimmed" ff="monospace" style={{ wordBreak: 'break-all' }}>
+                  {rawLine(sample.raw)}
+                </Text>
+              </Paper>
+            ))}
+          </Stack>
         ) : (
           <Table.ScrollContainer minWidth={960}>
             <Table
@@ -3326,9 +3385,7 @@ function DroppedRowsWindow({
                     </Table.Td>
                     <Table.Td>{dateLine(sample, t)}</Table.Td>
                     <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                      {sample.price === null
-                        ? '—'
-                        : `${PRICE.format(sample.price)} ${sample.currency ?? ''}`.trim()}
+                      {priceLine(sample)}
                     </Table.Td>
                     <Table.Td>{reasonText(sample, t)}</Table.Td>
                     <Table.Td>
@@ -3364,12 +3421,13 @@ function DroppedRowsWindow({
       // What each supplier's answers held (stage 10, part 83): an administrator's.
       rows: {
         title: 'Строки ответов поставщиков',
+        none: 'Отчёт о строках есть только у поиска, который запустил администратор: нажмите «Найти туры» ещё раз',
         counts: 'строк пришло: {{rows}}, показано: {{kept}}, отброшено: {{dropped}}',
         dynamic: 'У поставщика есть динамические туры: мы их не запрашиваем',
         pages: 'Прочитано страниц: {{read}} из {{total}}',
         reasons: 'Почему отброшены',
         reasonCount: '{{reason}}: {{count}}',
-        oddFlag: 'из них {{value}}: {{count}}',
+        oddFlag: 'флаг остановки неожиданного вида {{value}}: {{count}}',
         unreadableField: 'не прочитана, поле {{field}}: {{count}}',
         field: '{{reason}}, поле {{field}}',
         wholeRow: 'строка целиком',
@@ -3722,3 +3780,17 @@ git commit -m "docs: stage 10, part 83 — the rows of the suppliers' answers: w
   - `bash scripts/e2e-smoke.sh` (та же база, собранный сервер): `migrate: "applied":113`, `e2e exit: 0 4 passed`, `web exit: 0`, `error lines: 0`; база остановлена и удалена.
 - Полный `pnpm check` не запускался: интеграционные тесты в этой среде целиком падают на PostgreSQL 16 (часть 65); полный прогон — CI. Живых запросов к поставщикам нет.
 - `apply-step.mjs` в среде нет — применение `apply-plan.mjs` (тот же смысл, что в частях 65, 73–81; вне репозитория).
+
+## Исправление итоговой проверки
+
+Замены итоговой проверки внесены в код ветки и в текст плана (места с `cut`, `unreadSampleOf`, `rawText`, `supplierResults`, `oddFlag`, окно «Отброшенные варианты»). Остальное — по пунктам.
+
+1. **Образцы не должны ронять сохранение поиска.** В `row-report.ts` `cut` — `slice(0, SEARCH_ROW_TEXT_MAX)`, `\p{Cc}` → пробел, `.toWellFormed()` (Node 22 и `lib: es2025` это есть); `cutAll` — для `raw`; все текстовые поля образца и непрочитанной строки — через `cut`. `rawText` в `samo-prices.ts` — `.toWellFormed()`; `details.supplierFlags` собирается из `rowFactsOf` (значения уже прошли `rawText`), отдельной очистки не требует. Тесты: `row-report.spec.ts › keeps no text the database refuses…` и `samo-prices.spec.ts › the text of a value kept for the report of the rows`. Без кода — оба падают (`Tests  2 failed`), с кодом — `Tests  82 passed (82)`.
+2. **Отчёт только у поиска администратора.** `SearchOptions.withRows`: контроллер ставит его в `POST /search` и `hotel-more` при `auth.manager.role === 'admin'`; `supplierResults` — `withRows(…)` только при `withRows` и не `forAi`, иначе голые статусы (учёт `RowTally` считается как раньше — он дёшев). Кэш: для администратора найденный в кэше поиск без `rows` (`hasRows`) не берётся — поставщиков спрашивают заново; сохранённый поиск администратора становится последним в кэше и далее отдаётся всем (менеджеру `rows` вырезаются как прежде). Решение записано здесь: `search.cacheMinutes` не менялся, пропуск кэша — только для администратора и только без отчёта. В админке у администратора при отсутствии отчёта в блоке строка «Отчёт о строках есть только у поиска, который запустил администратор: нажмите «Найти туры» ещё раз». Тесты: `search-panel.int-spec.ts` — поиск менеджера без `rows`, администратора с `rows`, администратор над кэшем менеджера идёт к поставщику (без кода — `expected true to be false`, с кодом `Tests  16 passed (16)`); строка отчёта читается поиском администратора. В `search-api.int-spec.ts › answers a repeated request from the cache` номер поиска больше не сравнивается с первым: администратор прошлого теста спросил поставщиков заново, кэш отдаёт последний.
+3. **Окно на телефоне.** `supplier-rows.tsx`: на телефоне вместо таблицы — карточки (`Paper`), цена тем же `priceLine`, что у таблицы. Тест `search-rows.spec.tsx › lists the dropped rows as cards on a phone…` (телефон — `matchMedia` по `SEARCH_LOOK.phone`). Снимок `83-shots/search-rows-phone-390.png` переснят `shots.ts … search-rows-phone --mock --widths=390` (vite на 5273 уже работал из `apps/admin`).
+4. **Пустой поиск.** `search-results.tsx`: при пустом результате у администратора и свёрнутой сводке блок `SupplierRows` показывается над `EmptyState` на любом экране. Тест `shows the rows of a search that found nothing, on a phone too`.
+5. **Мелочи.** `oddFlag` — «флаг остановки неожиданного вида {{value}}: {{count}}» и ожидание теста; комментарий в `search-panel.int-spec.ts` — «The variant kept is shown.»; README этапа — отчёт только у поиска администратора, владельцу запускать поиск под своей учётной записью.
+
+Без изменений кода админки тесты `search-rows.spec.tsx` — `Tests  4 failed | 2 passed (6)`, с кодом — `Tests  6 passed (6)`.
+
+Проверено: типы `@amin/contracts`, `@amin/api`, `@amin/admin` без ошибок; `pnpm lint` чисто; `pnpm format:check` чисто; `apps/api/src/search`, `apps/api/src/suppliers/samo` — `Test Files  45 passed (45)`, `Tests  775 passed (775)`; `apps/admin/src/search`, `search-page.spec.tsx`, `search-rows.spec.tsx` — `Test Files  10 passed (10)`, `Tests  136 passed (136)`; интеграционные на временном PostgreSQL 16 (`/tmp/pg83`, порт 55432, `uuidv7()` в `template1`): `search-panel` + `search-api` — `Tests  37 passed (37)`, `search`, `search-store`, `search-conversation` — `Tests  69 passed (69)`.

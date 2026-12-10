@@ -15,7 +15,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
-import { hotelMatches, suppliers } from '../src/db/schema.js';
+import { hotelMatches, searches, suppliers } from '../src/db/schema.js';
 import { signIn, type SignedInManager } from './support/auth.js';
 import { createTestApp } from './support/create-test-app.js';
 import { type FakeSamoReply, FakeSamoServer } from './support/fake-samo-server.js';
@@ -81,8 +81,8 @@ describe('the «Поиск туров» page (stage 10, part 45)', () => {
       headers: cookie === null ? {} : { cookie },
       ...(payload === undefined ? {} : { payload }),
     });
-  const search = async (body: SearchPanelRequestInput) => {
-    const res = await call('POST', '/search', body);
+  const search = async (body: SearchPanelRequestInput, cookie: string = manager.cookie) => {
+    const res = await call('POST', '/search', body, cookie);
     expect(res.statusCode).toBe(200);
     const found = SearchResponseSchema.parse(res.json());
     if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
@@ -453,7 +453,7 @@ describe('the «Поиск туров» page (stage 10, part 45)', () => {
         },
       };
     });
-    const found = await search(queryOf({ suppliers: ['kompas'] }));
+    const found = await search(queryOf({ suppliers: ['kompas'] }), admin.cookie);
     const url = `/searches/${found.searchId}/rows`;
 
     // The answers of the search and of its page say nothing of the rows.
@@ -498,7 +498,7 @@ describe('the «Поиск туров» page (stage 10, part 45)', () => {
       currency: 'USD',
       raw: { stopSale: '""', stopSpog: '"1"', hotelAvailability: '"YYYY"' },
     });
-    // The variant kept has its flags in its details.
+    // The variant kept is shown.
     const shown = await panelOf(found.searchId);
     expect(shown.offers.map((offer) => offer.hotel)).toEqual(['Kompas Five']);
     // No search of that id: 404.
@@ -509,6 +509,27 @@ describe('the «Поиск туров» page (stage 10, part 45)', () => {
       admin.cookie,
     );
     expect(missing.statusCode).toBe(404);
+  });
+
+  it("keeps the rows of an administrator's search only, and asks the suppliers again for him", async () => {
+    const body = queryOf({ suppliers: ['kompas'] });
+    const stored = async (searchId: string) => {
+      const [row] = await db.select().from(searches).where(eq(searches.id, searchId));
+      return row!.supplierResults;
+    };
+    // A manager's search keeps no rows in `supplier_results`.
+    const byManager = await search(body);
+    expect((await stored(byManager.searchId)).some((status) => 'rows' in status)).toBe(false);
+    const asked = prices(kompasFake).length;
+    // The administrator who meets that search in the cache is not given it: the suppliers are asked.
+    const byAdmin = await search(body, admin.cookie);
+    expect(byAdmin.searchId).not.toBe(byManager.searchId);
+    expect(prices(kompasFake).length).toBeGreaterThan(asked);
+    expect((await stored(byAdmin.searchId)).some((status) => 'rows' in status)).toBe(true);
+    // The search he made is the cache of the next one, a manager's too.
+    const again = await search(body, admin.cookie);
+    expect(again.searchId).toBe(byAdmin.searchId);
+    expect((await search(body)).searchId).toBe(byAdmin.searchId);
   });
 
   it('answers 404 for the panel of a search that does not exist', async () => {

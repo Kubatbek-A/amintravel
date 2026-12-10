@@ -67,6 +67,7 @@ import {
 } from './panel-model.js';
 import { PickedContext } from './picked.js';
 import { daysText, partyLine } from './search-words.js';
+import { SupplierRows } from './supplier-rows.js';
 import { SupplierSummaryBlock } from './supplier-summary.js';
 import { useHotelMore, usePanelCharges, useSearchPanel, useSearchRows } from './use-search.js';
 
@@ -876,6 +877,12 @@ export function SearchResultsView({
             onClose={() => setSummaryShown(false)}
             rows={admin ? rows.data : undefined}
           />
+        )}
+        {/* Nothing found: the rows of the answers are what tells why (an administrator's). */}
+        {nothing && admin && !summaryShown && rows.data !== undefined && (
+          <Paper withBorder p="sm" component="section">
+            <SupplierRows rows={rows.data} order={order} />
+          </Paper>
         )}
         {!nothing && !phone && (
           <ListFilters panel={panel} filters={filters} onFilters={onFilters} />

@@ -402,7 +402,9 @@ export function rawText(value: unknown): string {
   } catch {
     text = '?';
   }
-  return text.length > SEARCH_ROW_TEXT_MAX ? `${text.slice(0, SEARCH_ROW_TEXT_MAX - 1)}…` : text;
+  return (
+    text.length > SEARCH_ROW_TEXT_MAX ? `${text.slice(0, SEARCH_ROW_TEXT_MAX - 1)}…` : text
+  ).toWellFormed();
 }
 
 /** The values of SAMO_ROW_FACTS a row has, and the seats of its economy class, as they came. */

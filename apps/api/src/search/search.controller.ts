@@ -156,6 +156,7 @@ export class SearchController {
     try {
       return await this.searches.search(queryOf(body), {
         managerId: auth.manager.id,
+        ...(auth.manager.role === 'admin' ? { withRows: true } : {}),
         ...panelOptionsOf(body, this.progress),
       });
     } catch (error) {
@@ -245,6 +246,7 @@ export class SearchController {
     try {
       found = await this.searches.search(hotel.search.query, {
         managerId: auth.manager.id,
+        ...(auth.manager.role === 'admin' ? { withRows: true } : {}),
         hotel: { key: body.hotelKey, at: hotel.at },
         panel: {
           ...(body.mealFrom === undefined ? {} : { mealFrom: body.mealFrom }),

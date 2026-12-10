@@ -112,7 +112,7 @@ import {
   missingBudgetRates,
   toOfferRecord,
 } from './search-results.js';
-import { answerStatus, bothRows, RowTally, withRows } from './row-report.js';
+import { answerStatus, bothRows, hasRows, RowTally, withRows } from './row-report.js';
 import { isBlockTour } from '../destinations/destination-calendar.js';
 import {
   EMPTY_LOOK_MS,
@@ -265,6 +265,13 @@ export interface SearchOptions {
   withRoomOnly?: boolean;
   /** What the panel's page asks besides the request (stage 10, part 45: PanelAsk). */
   panel?: PanelAsk;
+  /**
+   * An administrator searches (stage 10, part 83): the rows of the suppliers' answers are kept
+   * with the search (`supplier_results`, `rows`) — they are read by the administrator alone, and a
+   * manager's or the bot's search would carry up to 100 KB of them per supplier for nothing. A
+   * search of the cache that has none is not reused for an administrator: it asks the suppliers.
+   */
+  withRows?: boolean;
 }
 
 /**
@@ -774,7 +781,10 @@ export class SearchService {
     const cacheMinutes = await this.settings.get('search.cacheMinutes');
     if (cacheMinutes > 0) {
       const earlier = await this.store.findReusable(hash, cacheMinutes * 60_000);
-      if (earlier) return this.#results(earlier, true, pageSize, options);
+      // An administrator's search wants the rows; a search stored without them is asked anew.
+      if (earlier && (options.withRows !== true || hasRows(earlier.supplierResults))) {
+        return this.#results(earlier, true, pageSize, options);
+      }
     }
 
     // The suppliers the page ticked (stage 10, part 45): the others are neither asked nor told.
@@ -976,9 +986,12 @@ export class SearchService {
       query,
       queryHash: hash,
       partial,
-      // What each supplier's answers held (stage 10, part 83): the page's search keeps it with its
-      // statuses for the administrator; the AI's search — not.
-      supplierResults: options.forAi === true ? statuses : withRows(statuses, tallies),
+      // What each supplier's answers held (stage 10, part 83): an administrator's search of the
+      // page keeps it with its statuses; a manager's and the AI's — not.
+      supplierResults:
+        options.withRows === true && options.forAi !== true
+          ? withRows(statuses, tallies)
+          : statuses,
       durationMs: Math.round(performance.now() - started),
       offers: offersKept,
     });

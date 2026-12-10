@@ -1079,12 +1079,13 @@ export const ru = {
       // What each supplier's answers held (stage 10, part 83): an administrator's.
       rows: {
         title: 'Строки ответов поставщиков',
+        none: 'Отчёт о строках есть только у поиска, который запустил администратор: нажмите «Найти туры» ещё раз',
         counts: 'строк пришло: {{rows}}, показано: {{kept}}, отброшено: {{dropped}}',
         dynamic: 'У поставщика есть динамические туры: мы их не запрашиваем',
         pages: 'Прочитано страниц: {{read}} из {{total}}',
         reasons: 'Почему отброшены',
         reasonCount: '{{reason}}: {{count}}',
-        oddFlag: 'из них {{value}}: {{count}}',
+        oddFlag: 'флаг остановки неожиданного вида {{value}}: {{count}}',
         unreadableField: 'не прочитана, поле {{field}}: {{count}}',
         field: '{{reason}}, поле {{field}}',
         wholeRow: 'строка целиком',

@@ -167,6 +167,29 @@ describe("the rows of a supplier's answers to a search (stage 10, part 83)", () 
     expect(tally.report().reasons).toEqual({ budget: SEARCH_ROW_SAMPLES_MAX + 50 });
   });
 
+  it('keeps no text the database refuses: a control character, half an emoji', () => {
+    const tally = new RowTally();
+    tally.read(
+      {
+        offers: [],
+        unread: [
+          {
+            field: 'hotel',
+            text: { hotel: 'A\u0000B', tour: `${'x'.repeat(199)}😀` },
+            facts: { externalInfo: `"${'y'.repeat(198)}😀` },
+          },
+        ],
+      },
+      true,
+    );
+    const [sample] = tally.report().samples;
+    expect(sample!.hotel).toBe('A B');
+    // no lone surrogate
+    const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/;
+    expect(lone.test(sample!.tour!)).toBe(false);
+    expect(lone.test(sample!.raw['externalInfo']!)).toBe(false);
+  });
+
   it('counts the pages of the windows only, a failed window none', () => {
     const tally = new RowTally();
     tally.read({ offers: [], error: 'timeout' }, true);

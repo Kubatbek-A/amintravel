@@ -33,7 +33,17 @@ export interface RowsRead {
 /** SAMO's stop flags: a row stopped by one of an unexpected form is counted by their values. */
 const STOP_FLAGS = ['stopSale', 'stopSpog'] as const;
 
-const cut = (text: string): string => text.slice(0, SEARCH_ROW_TEXT_MAX);
+/**
+ * A text the report keeps: SEARCH_ROW_TEXT_MAX at most, without control characters (`jsonb` refuses
+ * `\u0000`) and without half an emoji — either would fail the save of the whole search.
+ */
+export const cut = (text: string): string =>
+  text
+    .slice(0, SEARCH_ROW_TEXT_MAX)
+    .replace(/\p{Cc}/gu, ' ')
+    .toWellFormed();
+export const cutAll = (raw: Readonly<Record<string, string>>): Record<string, string> =>
+  Object.fromEntries(Object.entries(raw).map(([name, value]) => [name, cut(value)]));
 
 /** A number of a row read as text, when it is one. */
 function numberOf(text: string | undefined): number | null {
@@ -58,7 +68,7 @@ export function sampleOf(offer: SupplierOffer, reason: SearchRowReason): SearchR
     price: offer.price,
     currency: cut(offer.currency),
     tour: typeof tour === 'string' ? cut(tour) : null,
-    raw: { ...offer.rowFacts },
+    raw: cutAll(offer.rowFacts ?? {}),
   };
 }
 
@@ -68,17 +78,17 @@ export function unreadSampleOf(row: SupplierUnreadRow): SearchRowSample {
   return {
     reason: 'unreadable',
     field: row.field,
-    hotel: row.text.hotel ?? '',
-    category: row.text.category ?? null,
-    resort: row.text.resort ?? '',
-    room: row.text.room ?? '',
-    meal: row.text.meal ?? '',
-    checkIn: row.text.checkIn ?? null,
+    hotel: cut(row.text.hotel ?? ''),
+    category: row.text.category === undefined ? null : cut(row.text.category),
+    resort: cut(row.text.resort ?? ''),
+    room: cut(row.text.room ?? ''),
+    meal: cut(row.text.meal ?? ''),
+    checkIn: row.text.checkIn === undefined ? null : cut(row.text.checkIn),
     nights: nights !== null && Number.isSafeInteger(nights) ? nights : null,
     price: numberOf(row.text.price),
-    currency: row.text.currency ?? null,
-    tour: row.text.tour ?? null,
-    raw: { ...row.facts },
+    currency: row.text.currency === undefined ? null : cut(row.text.currency),
+    tour: row.text.tour === undefined ? null : cut(row.text.tour),
+    raw: cutAll(row.facts),
   };
 }
 
@@ -176,6 +186,11 @@ export function withRows(
     const tally = tallies.get(status.supplier);
     return tally === undefined ? status : { ...status, rows: tally.report() };
   });
+}
+
+/** Whether the stored statuses of a search carry the rows of the answers (an administrator's search). */
+export function hasRows(stored: readonly StoredSupplierStatus[]): boolean {
+  return stored.some((status) => status.rows !== undefined);
 }
 
 /** A status as the answers of the search and of its page give it: without its rows. */

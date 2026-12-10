@@ -5,7 +5,18 @@ import {
   type SearchRowsResponse,
   type SupplierRowReport,
 } from '@amin/contracts';
-import { Badge, Button, Group, List, Modal, Stack, Table, Text, TextInput } from '@mantine/core';
+import {
+  Badge,
+  Button,
+  Group,
+  List,
+  Modal,
+  Paper,
+  Stack,
+  Table,
+  Text,
+  TextInput,
+} from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
@@ -77,7 +88,14 @@ export function SupplierRows({
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const reported = rows.suppliers.filter((one): one is Reported => one.report !== null);
-  if (reported.length === 0) return null;
+  // A search a manager ran keeps no rows: the administrator is told how to get them.
+  if (reported.length === 0) {
+    return (
+      <Text size="xs" c="dimmed" mt="sm" role="note">
+        {t('search.panel.rows.none')}
+      </Text>
+    );
+  }
   return (
     <Stack
       gap={6}
@@ -172,6 +190,10 @@ function SupplierRowsLine({ supplier, order }: { supplier: Reported; order: read
   );
 }
 
+/** The price of a row as the table shows it. */
+const priceLine = (sample: SearchRowSample): string =>
+  sample.price === null ? '—' : `${PRICE.format(sample.price)} ${sample.currency ?? ''}`.trim();
+
 /** The date and nights of a row as the supplier gave them. */
 function dateLine(sample: SearchRowSample, t: TFunction): string {
   if (sample.checkIn === null) return '—';
@@ -227,6 +249,31 @@ function DroppedRowsWindow({
           <Text size="sm" c="dimmed">
             {t('search.panel.rows.nothing')}
           </Text>
+        ) : phone ? (
+          // A table of seven columns does not fit a phone: a card of a row, the reason in it.
+          <Stack gap="xs">
+            {shown.map(({ key, supplier, sample }) => (
+              <Paper key={key} withBorder p="xs" radius="sm">
+                <Group gap={6} wrap="wrap">
+                  <SupplierBadge supplier={supplier} order={order} />
+                  <Text size="xs" fw={600}>
+                    {sample.hotel === '' ? '—' : sample.hotel}
+                  </Text>
+                </Group>
+                <Text size="xs">
+                  {[sample.room, sample.meal].filter((one) => one !== '').join(' / ') || '—'} ·{' '}
+                  {dateLine(sample, t)}
+                </Text>
+                <Text size="xs">{priceLine(sample)}</Text>
+                <Text size="xs" fw={600}>
+                  {reasonText(sample, t)}
+                </Text>
+                <Text size="xs" c="dimmed" ff="monospace" style={{ wordBreak: 'break-all' }}>
+                  {rawLine(sample.raw)}
+                </Text>
+              </Paper>
+            ))}
+          </Stack>
         ) : (
           <Table.ScrollContainer minWidth={960}>
             <Table
@@ -267,11 +314,7 @@ function DroppedRowsWindow({
                       {[sample.room, sample.meal].filter((one) => one !== '').join(' / ') || '—'}
                     </Table.Td>
                     <Table.Td>{dateLine(sample, t)}</Table.Td>
-                    <Table.Td style={{ whiteSpace: 'nowrap' }}>
-                      {sample.price === null
-                        ? '—'
-                        : `${PRICE.format(sample.price)} ${sample.currency ?? ''}`.trim()}
-                    </Table.Td>
+                    <Table.Td style={{ whiteSpace: 'nowrap' }}>{priceLine(sample)}</Table.Td>
                     <Table.Td>{reasonText(sample, t)}</Table.Td>
                     <Table.Td>
                       <Text size="xs" c="dimmed" ff="monospace" style={{ wordBreak: 'break-all' }}>

@@ -12,6 +12,7 @@ import {
   hotelAvailabilityOf,
   PricesAnswerSchema,
   PricesPageSchema,
+  rawText,
   recheckParams,
   SAMO_HOTEL_DATES_GROUPING,
   SAMO_DATES_GROUPING,
@@ -867,5 +868,13 @@ describe('a large answer', () => {
     console.info(
       `SearchTour_PRICES, ${PRICES} prices, ${Math.round(text.length / 1024)} KiB: JSON.parse ${best.parseMs.toFixed(1)} ms, schema and offers ${best.readMs.toFixed(1)} ms`,
     );
+  });
+});
+
+describe('the text of a value kept for the report of the rows', () => {
+  it('has no half an emoji after the cut', () => {
+    const text = rawText(`x${'😀'.repeat(150)}`);
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(text)).toBe(false);
+    expect(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text)).toBe(false);
   });
 });

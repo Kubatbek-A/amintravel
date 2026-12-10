@@ -10,6 +10,7 @@ import type {
 import { screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bishkekDate } from '../search/search-form-values.js';
+import { SEARCH_LOOK } from '../theme.js';
 import { type FetchMock, mockFetch } from '../test/fetch-mock.js';
 import { MANAGER, renderApp } from '../test/render-app.js';
 
@@ -205,6 +206,20 @@ function signedIn(who: typeof MANAGER | typeof STAFF): FetchMock {
   return api;
 }
 
+/** A phone: the media query of SEARCH_LOOK.phone matches, no other does. */
+function onPhone(): void {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === SEARCH_LOOK.phone,
+    media: query,
+    onchange: null,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => false,
+  }));
+}
+
 /** Searches Vietnam from Bishkek and waits for the card. */
 async function search(user: ReturnType<typeof renderApp>['user']) {
   await user.click(await screen.findByRole('combobox', { name: /^Город вылета/ }));
@@ -232,7 +247,9 @@ describe('the rows of the answers of the suppliers in «Поиск туров» 
     expect(
       rows.getByText('флаг остановки неожиданного вида — считается остановкой: 1'),
     ).toBeInTheDocument();
-    expect(rows.getByText('из них stopSale="Y" stopSpog="": 1')).toBeInTheDocument();
+    expect(
+      rows.getByText('флаг остановки неожиданного вида stopSale="Y" stopSpog="": 1'),
+    ).toBeInTheDocument();
     expect(rows.getByText('не прочитана, поле townKey: 1')).toBeInTheDocument();
     expect(
       rows.getByText('У поставщика есть динамические туры: мы их не запрашиваем'),
@@ -286,5 +303,64 @@ describe('the rows of the answers of the suppliers in «Поиск туров» 
     expect(
       api.calls().filter((call) => call.route === `GET /api/searches/${SEARCH_ID}/rows`),
     ).toHaveLength(0);
+  });
+
+  it('lists the dropped rows as cards on a phone: no table that hides the reason', async () => {
+    onPhone();
+    signedIn(MANAGER);
+    const { user } = renderApp('/search');
+    await search(user);
+
+    // On a phone the summary is switched on in the drawer of the sorting.
+    await user.click(await screen.findByRole('button', { name: 'Сортировка' }));
+    await user.click(await screen.findByRole('button', { name: 'Сводка по поставщикам' }));
+    await user.keyboard('{Escape}');
+    await user.click(await screen.findByRole('button', { name: 'Отброшенные варианты' }));
+    const window = within(await screen.findByRole('dialog', { name: 'Отброшенные варианты' }));
+    expect(window.queryByRole('table')).toBeNull();
+    expect(window.getAllByText('остановлено спецпредложение (stopSpog)')).toHaveLength(2);
+    expect(window.getAllByText('stopSale="" stopSpog="1"').length).toBeGreaterThan(0);
+  });
+
+  it('shows the rows of a search that found nothing, on a phone too', async () => {
+    onPhone();
+    const api = signedIn(MANAGER);
+    api.on('POST', '/search', {
+      status: 200,
+      body: { ...RESULTS, total: 0, offers: [] },
+    });
+    api.on('GET', `/searches/${SEARCH_ID}/panel`, {
+      status: 200,
+      body: { ...PANEL, offers: [], hotels: [] },
+    });
+    const { user } = renderApp('/search');
+    await user.click(await screen.findByRole('combobox', { name: /^Город вылета/ }));
+    await user.click(await screen.findByRole('option', { name: 'Бишкек' }));
+    await user.click(screen.getByRole('combobox', { name: /^Страна/ }));
+    await user.click(await screen.findByRole('option', { name: 'Вьетнам' }));
+    await user.click(screen.getByRole('button', { name: 'Найти туры' }));
+
+    expect(await screen.findByText('Ничего не найдено')).toBeInTheDocument();
+    const rows = within(await screen.findByRole('group', { name: 'Строки ответов поставщиков' }));
+    expect(rows.getByText('строк пришло: 6, показано: 1, отброшено: 5')).toBeInTheDocument();
+  });
+
+  it('tells an administrator that a search of a manager has no rows, and what to do', async () => {
+    const api = signedIn(MANAGER);
+    api.on('GET', `/searches/${SEARCH_ID}/rows`, {
+      status: 200,
+      body: {
+        ...ROWS,
+        suppliers: ROWS.suppliers.map((one) => ({ ...one, report: null })),
+      },
+    });
+    const { user } = renderApp('/search');
+    await search(user);
+
+    expect(
+      await screen.findByText(
+        'Отчёт о строках есть только у поиска, который запустил администратор: нажмите «Найти туры» ещё раз',
+      ),
+    ).toBeInTheDocument();
   });
 });
