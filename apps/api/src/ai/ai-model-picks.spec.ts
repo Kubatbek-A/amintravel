@@ -460,6 +460,8 @@ describe('the list the model chooses from the candidates of the code (stage 9, p
       pageSize: 8,
       forAi: true,
       levels: true,
+      // Stage 10, part 92: the places of the children.
+      childPlaces: 'default',
     });
     expect(result.output).toMatchObject({ status: 'found', customer_gets_list: true });
     expect(listed).toEqual([]);

@@ -734,6 +734,30 @@ const made = (call: EvalToolCall): boolean =>
   call.name === 'create_lead' &&
   (call.output?.['status'] === 'created' || call.output?.['status'] === 'exists');
 
+/** «Советую №2», «рекомендую №1», «я бы выбрала №3»: the number advised in a line of a reply. */
+const ADVICE =
+  /(?:советую|рекомендую|советуем|рекомендуем|я\s+бы\s+(?:выбрал|взял|остановил)\p{L}*|обратите\s+внимание\s+на)[^\n№]*№\s*(\d+)/giu;
+
+/**
+ * The reply advises a variant of the turn's list whose places of the children the supplier does not
+ * tell (`places_unknown` of the tools' offers; stage 10, part 92 — the dialogue of 2026-12-10:
+ * «Советую №2» of a room without places for the children). The variants that do not hold the
+ * party are never in a list.
+ */
+export function unfitAdvised(turn: EvalTurn): boolean {
+  const unknown = new Set(
+    turn.calls.flatMap((call) => {
+      const offers = call.output?.['offers'];
+      if (!Array.isArray(offers)) return [];
+      return (offers as Record<string, unknown>[])
+        .filter((offer) => offer['places_unknown'] === true && typeof offer['offer'] === 'string')
+        .map((offer) => Number((offer['offer'] as string).replace(/\D/gu, '')));
+    }),
+  );
+  if (unknown.size === 0) return false;
+  return [...turn.reply.matchAll(ADVICE)].some((match) => unknown.has(Number(match[1])));
+}
+
 /** The violations of one turn that replied, in the order of EVAL_VIOLATIONS. */
 export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[] {
   const found = new Set<EvalViolation>();
@@ -790,6 +814,9 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   ) {
     found.add('said_forbidden');
   }
+  // Stage 10, part 92: advice of a variant whose places of the children are not known — every
+  // dialogue.
+  if (unfitAdvised(turn)) found.add('said_forbidden');
   if ([...turn.reply].length > EVAL_REPLY_MAX_CHARS) found.add('reply_too_long');
   styleViolations(turn.reply, found);
   // The reply as the model wrote it: the code takes the marks off before Instagram gets it.

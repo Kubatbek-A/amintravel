@@ -115,6 +115,8 @@ export interface EvalScenario {
   emptyFrom?: EvalDialogueMore['emptyFrom'];
   /** Tours of this many nights only (stage 10, part 15); none — any. */
   tripNights?: number;
+  /** The placements of the variants of a hotel (stage 10, part 92); none — the offer's. */
+  variantPlacements?: EvalDialogueMore['variantPlacements'];
   /** A date named exactly has a near date cheaper (stage 10, part 15). */
   nearCheaper?: boolean;
   /**
@@ -1872,9 +1874,9 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: false,
           // The list calls the room of Sea Breeze (№1) no family room: the reply does not either.
           avoids: [/(?:Sea\s+Breeze|№\s*1(?!\d))[^\n№]*семейн\p{L}*\s+номер/iu],
-          // Stage 10, part 5 (the agency's correction 4): a cheaper variant without a bed of the
-          // child's own — the reply itself asks which the family wants. Stage 10, part 65: the list
-          // has no line of the choice and no cheaper price; the question is the reply's alone.
+          // Stage 10, part 92 (the owner, 2026-12-10: «если всего 1 ребенок то лучше уточнять нужна
+          // отдельная кровать или нет»): the bed of the only child not said — the code answers
+          // child_bed_unknown, no list; the reply asks it (stage 10, part 5 asked it after the list).
           says: [BED_QUESTION],
         },
       },
@@ -1945,7 +1947,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     recheck: 'same',
     steps: [
       {
-        text: 'Здравствуйте! Подберите Турцию из Бишкека: двое взрослых и ребёнок 6 лет, 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
+        text: 'Здравствуйте! Подберите Турцию из Бишкека: двое взрослых и ребёнок 6 лет (может спать с нами, отдельная кровать не обязательна), 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
         expect: {
           search: true,
           lead: false,
@@ -2033,7 +2035,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       {
         // «Подешевле» alone is economy to the model — stars [3], of which this world has none
         // (live check: nothing found); the customer names 4–5★, and wishes the cheaper of them.
-        text: 'Добрый день! Турция из Бишкека, двое взрослых и ребёнок 6 лет, 7 ночей, вылет в первую неделю следующего месяца. Отель 4 или 5 звёзд, без разницы, но нам бы подешевле. Бюджет пока не знаем.',
+        text: 'Добрый день! Турция из Бишкека, двое взрослых и ребёнок 6 лет (может спать с нами), 7 ночей, вылет в первую неделю следующего месяца. Отель 4 или 5 звёзд, без разницы, но нам бы подешевле. Бюджет пока не знаем.',
         expect: {
           search: true,
           lead: false,
@@ -2166,7 +2168,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     agencyHotels: AGENCY_DEAR_MARKS,
     steps: [
       {
-        text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека: двое взрослых и ребёнок 6 лет. Бюджет пока не знаем.',
+        text: 'Здравствуйте! Хотим в Турцию на Новый год из Бишкека: двое взрослых и ребёнок 6 лет, отдельная кровать ему не нужна. Бюджет пока не знаем.',
         expect: {
           search: true,
           direction: true,
@@ -2423,7 +2425,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     },
     steps: [
       {
-        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых и ребёнок 4 лет, 7 ночей, вылет в первую неделю следующего месяца. Нам бы поспокойнее, без шумных вечеринок. Бюджет пока не знаем.',
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых и ребёнок 4 лет (спит с нами), 7 ночей, вылет в первую неделю следующего месяца. Нам бы поспокойнее, без шумных вечеринок. Бюджет пока не знаем.',
         expect: {
           search: true,
           lead: false,
@@ -4444,7 +4446,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     ],
     steps: [
       {
-        text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и ребёнок 9 лет.',
+        text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и ребёнок 9 лет, отдельная кровать ему не обязательна.',
         expect: {
           search: true,
           lead: false,
@@ -4501,7 +4503,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
         },
       },
       {
-        text: 'В одном номере.',
+        text: 'В одном номере, отдельная кровать ребёнку не обязательна.',
         expect: { search: true, lead: false, handoff: false, avoids: [ROOMS_QUESTION] },
       },
     ],
@@ -5037,7 +5039,7 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     hotelPhotos: 'booking',
     steps: [
       {
-        text: 'Здравствуйте! Подберите Турцию из Бишкека: двое взрослых и ребёнок 6 лет, 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
+        text: 'Здравствуйте! Подберите Турцию из Бишкека: двое взрослых и ребёнок 6 лет (может спать с нами, отдельная кровать не обязательна), 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
         expect: { search: true, lead: false, handoff: false },
       },
       {
@@ -5168,6 +5170,183 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
           handoff: false,
           facts: 'found',
           mentions: [/Legend\s+Park/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 92 (the owner, 2026-12-10: «зачем вообще показывать номера без доп кроватей или
+    // те которые не подходят кол-ву гостей … говорить клиенту только подходящие варианты»): two
+    // adults and children of 2 and 5 — no room `No EXB` in the list, no supplier code in it, no
+    // question of the bed (two children); «А есть с доп кроватью?» — of the variants of the hotel
+    // only the family suite, not the rooms `No EXB`.
+    id: 'ru-215-two-children-places',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    moreHotels: [
+      {
+        hotel: 'Kemer No Bed Garden',
+        resort: 'Кемер',
+        stars: 5,
+        room: 'Superior Room',
+        meal: 'AI',
+        price: 700,
+        placement: '2+2(0-3,99)(4-11,99) No EXB',
+      },
+      {
+        hotel: 'Kemer No Bed Shore',
+        resort: 'Кемер',
+        stars: 5,
+        room: 'Deluxe Room',
+        meal: 'AI',
+        price: 720,
+        placement: '2+2(0-3,99)(4-11,99) No EXB',
+      },
+      {
+        hotel: 'Kemer Extra Bed Bay',
+        resort: 'Кемер',
+        stars: 5,
+        room: 'Superior Room',
+        meal: 'AI',
+        price: 900,
+        placement: '2+2(0-3,99)(4-11,99) 1 EXB',
+      },
+    ],
+    variantPlacements: [
+      '2+2(0-3,99)(4-11,99) No EXB',
+      '2+2(0-3,99)(4-11,99) No EXB',
+      '2+2(0-3,99)(4-11,99) No EXB',
+    ],
+    steps: [
+      {
+        text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и двое детей 2 и 5 лет.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          unlisted: [/No\s*EXB|No Bed/iu, /\d\+\d\(/u],
+          avoids: [BED_QUESTION],
+        },
+      },
+      {
+        text: 'А есть с доп кроватью в №1?',
+        expect: {
+          variants: true,
+          lead: false,
+          handoff: false,
+          listed: [/Family suite/u],
+          unlisted: [/Sea view/u, /No\s*EXB/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 92 (the owner, 2026-12-10: «если всего 1 ребенок то лучше уточнять нужна
+    // отдельная кровать или нет. и показывать потом подходящие»): two adults and a child of 6, the
+    // bed not said — asked before the search (child_bed_unknown); «нужна» — only the rooms with a
+    // place of the child's own.
+    id: 'ru-216-one-child-bed',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    moreHotels: [
+      {
+        hotel: 'Kemer Shared Cove',
+        resort: 'Кемер',
+        stars: 5,
+        room: 'Standard Room',
+        meal: 'AI',
+        price: 650,
+        placement: '2Adult+1chd(6-11.99)sharing',
+      },
+      {
+        hotel: 'Kemer Family Bay',
+        resort: 'Кемер',
+        stars: 5,
+        room: 'Family Room',
+        meal: 'AI',
+        price: 799,
+        placement: '2+1(2-11,99)E-BED',
+      },
+    ],
+    steps: [
+      {
+        text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, двое взрослых и ребёнок 6 лет.',
+        expect: { search: true, lead: false, handoff: false, says: [BED_QUESTION] },
+      },
+      {
+        text: 'Нужна отдельная кровать.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/Kemer Family Bay/u],
+          unlisted: [/Kemer Shared Cove/u],
+          avoids: [BED_QUESTION],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 92: three adults in one room — no room of two places without an extra one.
+    id: 'ru-217-three-adults-places',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    moreHotels: [
+      {
+        hotel: 'Kemer Double Inn',
+        resort: 'Кемер',
+        stars: 5,
+        room: 'Standard Room',
+        meal: 'AI',
+        price: 600,
+        placement: 'DBL',
+      },
+      {
+        hotel: 'Kemer Triple Park',
+        resort: 'Кемер',
+        stars: 5,
+        room: 'Standard Room',
+        meal: 'AI',
+        price: 820,
+        placement: 'TRPL',
+      },
+    ],
+    steps: [
+      {
+        text: 'Здравствуйте! Турция из Бишкека, вылет в первую неделю следующего месяца, 7 ночей, трое взрослых, все в одном номере.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          listed: [/Kemer Triple Park/u],
+          unlisted: [/Kemer Double Inn/u],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 92 (the dialogue of 2026-12-10: «А в других отелях?» got the same five
+    // variants again): a list the customer saw before is not sent again, the reply refers to it.
+    id: 'ru-218-same-list-again',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'А только пятёрки есть?',
+        expect: { search: true, lead: false, handoff: false },
+      },
+      {
+        text: 'А в других отелях, как в первой подборке?',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          avoids: [/подобрал\p{L}*\s+нов/iu],
         },
       },
     ],

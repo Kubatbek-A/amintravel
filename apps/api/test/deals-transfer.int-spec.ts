@@ -312,8 +312,8 @@ describe('the transfer of the leads and the conversations into deals', () => {
     // 0055; part 9: 0056; part 10: 0057; part 12: 0058; part 19: 0059; part 20: 0060; part 22:
     // 0061; part 23: 0062; part 24: 0063; part 25: 0064; part 26: 0065; part 27: 0066; part 29:
     // 0067; part 30: 0068; part 31: 0069; part 32b: 0070; part 32c: 0071). part 34b: 0072; part 34c: 0073;
-    // part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089; part 49: 0090, 0091, 0092; part 51: 0093; part 52: 0094, 0095; part 54: 0100; part 55: 0105, 0109; part 59: 0106, 0107; part 60: 0108; part 63: 0111; part 56: 0113, 0114; part 57: 0115; part 61: 0117; part 64: 0118; part 69: 0119; part 70: 0120; part 71: 0121; part 72: 0122; part 90: 0123.
-    expect(await runMigrations(url)).toEqual({ applied: 68 });
+    // part 35a: 0074; part 35b: 0075; part 36: 0076; part 37a: 0077; part 38: 0078; part 39: 0079; part 40: 0080; part 41: 0081; part 42: 0082, 0083; part 46: 0084, 0085, 0086, 0087, 0088; part 47: 0089; part 49: 0090, 0091, 0092; part 51: 0093; part 52: 0094, 0095; part 54: 0100; part 55: 0105, 0109; part 59: 0106, 0107; part 60: 0108; part 63: 0111; part 56: 0113, 0114; part 57: 0115; part 61: 0117; part 64: 0118; part 69: 0119; part 70: 0120; part 71: 0121; part 72: 0122; part 90: 0123; part 92: 0124.
+    expect(await runMigrations(url)).toEqual({ applied: 69 });
 
     await client.query(`SELECT pg_notify('amin_changes', '{"marker":"done"}')`);
     await vi.waitFor(() => expect(announced).toContainEqual({ marker: 'done' }));

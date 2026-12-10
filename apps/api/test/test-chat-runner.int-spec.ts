@@ -388,7 +388,10 @@ describe('the turn of the test chat', () => {
     expect(row.reply).toMatch(/^№2 Hotel 2 \(Кемер\)$/mu);
     expect(row.reply).toContain('AI    STD');
     expect(row.shown).toEqual(shownTwo());
-    expect(searchCalls).toEqual([{ pageSize: 8, forAi: true, levels: true }]);
+    // Stage 10, part 92: the places of the children by the owner's rule.
+    expect(searchCalls).toEqual([
+      { pageSize: 8, forAi: true, levels: true, childPlaces: 'default' },
+    ]);
     expect(row.report?.steps).toBe(2);
     expect(row.report?.tools).toEqual([
       {

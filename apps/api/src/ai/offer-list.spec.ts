@@ -12,6 +12,7 @@ import {
   offerList,
   offerListText,
   partyWords,
+  placesForAi,
   PRICE_LINE,
   roomForWords,
 } from './offer-list.js';
@@ -77,12 +78,12 @@ describe('the list of the offers a customer gets (stage 6, part 5g)', () => {
         PRICE_LINE,
         '',
         '№1 SSAW Boutique Hotel 4* (Дадунхай)',
-        'BB    Deluxe Twin bed Room / DBL+EXB',
+        'BB    Deluxe Twin bed Room / у ребёнка своё место',
         '4 212 USD',
         'https://www.booking.com/hotel/cn/ssaw-boutique-sanya.html',
         '',
         '№2 Tianze Beach Resort 4* (Санья бэй)',
-        'BB    Pool View Garden Room / DBL+EXB',
+        'BB    Pool View Garden Room / у ребёнка своё место',
         '4 209 USD',
         'https://kompastour.com/kg/rus/country/china/hainan/tianze_beach_resort/',
       ].join('\n'),
@@ -185,10 +186,10 @@ describe('the list of the offers a customer gets (stage 6, part 5g)', () => {
         '👫 2 взрослых, 1 ребёнок (4 года)',
         PRICE_LINE,
         '',
-        '№1 BB    Garden Bungalow / 2 ADL + 1 CHD',
+        '№1 BB    Garden Bungalow / ребёнок может спать с родителями',
         '2 296 USD',
         '',
-        '№2 HB    Sea View Bungalow / 2 ADL + 1 CHD EXB',
+        '№2 HB    Sea View Bungalow / у ребёнка своё место',
         '2 355 USD',
       ].join('\n'),
     });
@@ -626,7 +627,7 @@ describe('the block of a hotel without the lines the manager struck (stage 10, p
         PRICE_LINE,
         '',
         '№1 Harman Hotel Sanya 5* (Дадунхай)',
-        'BB    Harbor View Family Room / 3+1(2-8,99)no exb',
+        'BB    Harbor View Family Room / один ребёнок с родителями, у остальных свои места',
         // Stage 10, part 67 (the owner, 2026-12-08: «убери строку про кровать»): no «👪 ребёнок
         // без отдельной кровати» under a hotel — the room, the price, the required extra, the link.
         '5 517 USD',
@@ -634,7 +635,7 @@ describe('the block of a hotel without the lines the manager struck (stage 10, p
         'https://www.booking.com/hotel/cn/san-ya-ha-man-du-jia-jiu-dian.html',
         '',
         '№2 Sheraton Sanya Resort 5* (Ялонг бэй)',
-        'BB    Deluxe Sea View Room King Bed / 2+2(2-5,99)(6-11,99)exb',
+        'BB    Deluxe Sea View Room King Bed / один ребёнок может спать с родителями',
         '6 847 USD',
       ].join('\n'),
     );
@@ -701,7 +702,7 @@ describe('the city of the arrival and the hotel on request under an offer (stage
     // Stage 10, part 32a: the head is three lines shorter; part 65: no line of the beach.
     expect(text.split('\n').slice(8, 12)).toEqual([
       '№1 SSAW Boutique Hotel 4* (Дадунхай)',
-      'BB    Deluxe Twin bed Room / DBL+EXB',
+      'BB    Deluxe Twin bed Room / у ребёнка своё место',
       '✈️ прилёт в Шарджу',
       '🏨 отель под запрос - менеджер подтвердит',
     ]);
@@ -1008,5 +1009,17 @@ describe('the airline of the list (stage 10, part 24: the agency’s task 8)', (
     expect(list.text.split('\n\n')[0]).toBe(
       'Хайнань из Алматы, 2 взрослых, 1 ребёнок (7 лет)\n✈️ чартер',
     );
+  });
+});
+
+describe('how the party sleeps for the model (stage 10, part 92)', () => {
+  it('gives words, not «places_unknown», to a room the customer asked without the bed', () => {
+    expect(
+      placesForAi(
+        { room: 'Standard Room', adults: 2, childrenAges: [5, 8] },
+        '2+2(2-11,99) No EXB',
+        2,
+      ),
+    ).toEqual({ places: 'дети без отдельной кровати' });
   });
 });

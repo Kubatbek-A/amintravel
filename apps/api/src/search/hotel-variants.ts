@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  type ChildPlaces,
   type OfferSummary,
   type SearchQuery,
   type SearchSupplierStatus,
@@ -15,6 +16,7 @@ import { SettingsService } from '../settings/settings.service.js';
 import { SupplierError } from '../suppliers/supplier-error.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
 import type { SupplierOffer } from '../suppliers/travel-supplier.js';
+import { fittingVariants } from './fitting-list.js';
 import { detailsFit, type FlightAsk, flightKey } from './flight-filter.js';
 import { normalizeName } from './search-plan.js';
 import { dropRoomOnly, onlyRoomOnly } from './room-only.js';
@@ -64,6 +66,12 @@ export interface HotelVariantsOptions {
    * family's list (stage 10, part 49: `search.studyCacheMinutes`). 0 — not reused.
    */
   reuseMinutes?: number;
+  /**
+   * Only the variants that hold the party of the search, by the places of its children (stage 10,
+   * part 92: fittingVariants; the dialogue of 2026-12-10 — «А есть с доп кроватью?» answered with
+   * four rooms `No EXB`); none — every variant, as before.
+   */
+  places?: ChildPlaces;
 }
 
 /** The key of the variants of a hotel: one search per supplier, hotel, date, nights and party. */
@@ -100,6 +108,8 @@ export type HotelVariantsResult =
       departure?: string;
       /** Every variant is without a meal (stage 10, part 42): the tool tells it first. */
       onlyRoomOnly?: true;
+      /** How many variants do not hold the party (`HotelVariantsOptions.places`; stage 10, part 92). */
+      notFitting?: number;
     }
   | { kind: 'unknown_offer' }
   | { kind: 'failed'; error: SupplierErrorKind };
@@ -217,7 +227,9 @@ export class HotelVariants {
     const parent = await this.store.findSearch(offer.searchId);
     if (parent === undefined) return { kind: 'unknown_offer' };
     const found = await this.storedVariants(offer, parent, options);
-    return found.kind === 'found' ? this.#results(found.search, found.cached) : found;
+    return found.kind === 'found'
+      ? this.#results(found.search, found.cached, options.places)
+      : found;
   }
 
   /**
@@ -341,9 +353,27 @@ export class HotelVariants {
    * The first `search.hotelVariants` offers of the search of the variants (HOTEL_VARIANTS_FOR_AI by
    * default), with the links of the hotel.
    */
-  async #results(search: Search, cached: boolean): Promise<HotelVariantsResult> {
+  async #results(
+    search: Search,
+    cached: boolean,
+    places: ChildPlaces | undefined,
+  ): Promise<HotelVariantsResult> {
     const count = await settingOf(this.settings, 'search.hotelVariants');
-    const offers = await this.store.page(search.id, 1, count);
+    // Of the party (stage 10, part 92): every variant read, those that hold it kept.
+    const fitting =
+      places === undefined
+        ? undefined
+        : fittingVariants(
+            await this.store.page(search.id, 1, Math.max(count, search.resultCount)),
+            {
+              adults: search.query.adults,
+              childrenAges: search.query.childrenAges,
+              ownBedFrom: await settingOf(this.settings, 'search.ownBedFromAge'),
+              places,
+            },
+            count,
+          );
+    const offers = fitting?.offers ?? (await this.store.page(search.id, 1, count));
     const links = await this.links.linksFor(offers, { ensure: true });
     return {
       kind: 'found',
@@ -352,6 +382,7 @@ export class HotelVariants {
       total: search.resultCount,
       departure: search.query.departure,
       ...(onlyRoomOnly(offers) ? { onlyRoomOnly: true as const } : {}),
+      ...(fitting === undefined ? {} : { notFitting: fitting.notFitting }),
       offers: offers.map((offer) =>
         toOfferSummary(
           offer,

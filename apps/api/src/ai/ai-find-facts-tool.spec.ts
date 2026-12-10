@@ -30,6 +30,8 @@ const offer = (
     room,
     meal: 'BB',
     raw: {},
+    adults: 2,
+    childrenAges: [],
     createdAt: new Date('2026-12-09T10:00:00Z'),
     number: index ?? 0,
     index: index ?? 0,
@@ -69,6 +71,7 @@ function toolsWith(
     web?: { outcome: string; quotes: { text: string; url: string }[] };
     webAsked?: unknown[];
     current?: ShownOffer[];
+    searched?: ShownOffer[];
   } = {},
 ) {
   const asked = options.asked ?? [];
@@ -80,7 +83,10 @@ function toolsWith(
   return new AiTools(
     {
       search: unused,
-      searchOffers: () => Promise.resolve([HILTON, CORNICHE, SAADIYAT, ROTANA] as StoredOffer[]),
+      searchOffers: () =>
+        Promise.resolve(
+          (options.searched ?? [HILTON, CORNICHE, SAADIYAT, ROTANA]) as StoredOffer[],
+        ),
     },
     { options: unused },
     {
@@ -242,6 +248,24 @@ describe('the tool find_facts (stage 10, part 90)', () => {
     const none = await find(toolsWith(), { scope: 'last_search', keywords: ['гольф'] });
     expect(none.output).toMatchObject({ status: 'no_hotels', hotels_checked: 4 });
     expect(none.handoff).toBeUndefined();
+  });
+
+  it('last_search: no hotel by a room the party does not sleep in (stage 10, part 92)', async () => {
+    const family = (one: ShownOffer, placement: string) =>
+      ({ ...one, childrenAges: [3, 6], raw: { placement } }) as ShownOffer;
+    const result = await find(
+      toolsWith({
+        searched: [
+          family(HILTON, '2+2(2-11,99)E-BED(2-11,99)NO E-BED'),
+          family(CORNICHE, 'DBL'),
+          family(SAADIYAT, 'DBL'),
+          family(ROTANA, '2+2(2-11,99) No EXB'),
+        ],
+      }),
+      { scope: 'last_search', keywords: ['theme park access', 'вход в парки'] },
+    );
+    expect(result.output).toMatchObject({ status: 'found', hotels_checked: 1, hotels_matched: 1 });
+    expect(result.output['hotels']).toMatchObject([{ hotel: 'Hilton Abu Dhabi Yas Island' }]);
   });
 
   it('a hotel by its name: shown, else of the last search, else unknown', async () => {

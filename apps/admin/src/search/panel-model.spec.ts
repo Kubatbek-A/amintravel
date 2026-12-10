@@ -11,9 +11,11 @@ import {
   byRoom,
   CARD_CHARGES_MAX,
   chargesToAsk,
+  fitsFilters,
   hasUnreadPages,
   hotelCards,
   NO_FILTERS,
+  partyHiddenCount,
   shownPrice,
   supplierSummary,
   variantKey,
@@ -399,5 +401,28 @@ describe('every variant of one hotel under its card (stage 10, parts 45 and 84)'
     expect(hasUnreadPages(PANEL.suppliers)).toBe(false);
     expect(hasUnreadPages([status('kompas', { pagesUnread: 0 })])).toBe(false);
     expect(hasUnreadPages([status('kompas'), status('crystalbay', { pagesUnread: 2 })])).toBe(true);
+  });
+});
+
+describe('the variants the party sleeps in (stage 10, part 92)', () => {
+  const fit = (value: 'fits' | 'not' | 'unknown') =>
+    offer(1, { partyFit: { fit: value, reason: 'дети без отдельной кровати' } });
+
+  it('hides those the party does not sleep in by default, keeps those not known', () => {
+    expect(NO_FILTERS.partyOnly).toBe(true);
+    expect(fitsFilters(fit('fits'), undefined, NO_FILTERS)).toBe(true);
+    expect(fitsFilters(fit('unknown'), undefined, NO_FILTERS)).toBe(true);
+    expect(fitsFilters(fit('not'), undefined, NO_FILTERS)).toBe(false);
+    // A server before part 92 marks none: all shown.
+    expect(fitsFilters(offer(2), undefined, NO_FILTERS)).toBe(true);
+  });
+
+  it('counts the variants the filter hides, none with it off', () => {
+    expect(partyHiddenCount([fit('not'), fit('fits'), fit('unknown')], NO_FILTERS)).toBe(1);
+    expect(partyHiddenCount([fit('not')], { ...NO_FILTERS, partyOnly: false })).toBe(0);
+  });
+
+  it('shows them all with the filter off', () => {
+    expect(fitsFilters(fit('not'), undefined, { ...NO_FILTERS, partyOnly: false })).toBe(true);
   });
 });

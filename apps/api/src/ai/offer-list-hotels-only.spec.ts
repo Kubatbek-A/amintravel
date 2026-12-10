@@ -48,7 +48,7 @@ const SEA: ListedOffer = {
 };
 
 const TITLE = 'Wyndham Grand Phu Quoc Resort 5* (Ganh Dau)';
-const ROOM = 'BB    Superior Room / 2+2(4-11,99)one exb';
+const ROOM = 'BB    Superior Room / один ребёнок может спать с родителями';
 
 const input = (
   offers: readonly ListedOffer[],
@@ -115,7 +115,7 @@ describe('the blocks of the hotels alone (stage 10, part 73)', () => {
         '7 696 USD',
         '',
         'Sea Star Resort 4* (Duong Dong)',
-        'HB    Deluxe / DBL+EXB',
+        'HB    Deluxe / один ребёнок с родителями, у остальных свои места',
         '5 100 USD',
       ].join('\n'),
     );

@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto';
 import {
   type ApiErrorIssue,
+  type ChildPlaces,
   type KgsRates,
   type MealClass,
   mealClassOf,
   type OfferChoice,
   type OfferPickReason,
   parseDirectionNames,
+  type PartyFit,
   type PriorityHotelMark,
   SEARCH_MAX_DAYS_AHEAD,
   SEARCH_PAGE_SIZE,
@@ -161,7 +163,8 @@ import {
   type StoredOffer,
   toOfferSummary,
 } from './search-store.js';
-import { chooseVariant, needsStudy } from './suitable-variant.js';
+import { chooseVariant, needsStudy, type VariantParty } from './suitable-variant.js';
+import { fittingPool } from './fitting-list.js';
 
 /** The deadline of a search, in a module of its own (stage 9, part 6): HotelVariants reads it too. */
 export { SEARCH_DEADLINE, SEARCH_DEADLINE_MS } from './search-deadline.js';
@@ -268,6 +271,11 @@ export interface SearchOptions {
    * `room_only`): the AI's search keeps them (dropsRoomOnly).
    */
   withRoomOnly?: boolean;
+  /**
+   * What the places of the children must be (stage 10, part 92: `search_tours.child_places`): the
+   * AI's list offers only what holds the party so (fittingPool); none — the owner's rule.
+   */
+  childPlaces?: ChildPlaces;
   /** What the panel's page asks besides the request (stage 10, part 45: PanelAsk). */
   panel?: PanelAsk;
   /**
@@ -438,6 +446,8 @@ const AI_CANDIDATES_MAX = 600;
 interface AiCandidate extends PickCandidate {
   stored: StoredOffer;
   choice?: OfferChoice;
+  /** Whether the variant studied holds the party (stage 10, part 92); none — not studied. */
+  fit?: PartyFit;
 }
 
 /** A candidate of the AI's list (stage 9, part 7): the offer and the link of its hotel for the list. */
@@ -537,6 +547,11 @@ interface ScopeTold {
   mealWidened?: true;
   /** The classes of meal of the rule the list is made by (stage 10, part 4). */
   defaultMeal?: MealClass[];
+  /**
+   * No hotel of the search holds the party (stage 10, part 92: fittingPool): no list; how many
+   * hotels were looked at.
+   */
+  noFitting?: { hotels: number };
 }
 
 /**
@@ -2519,11 +2534,13 @@ export class SearchService {
       this.settings.get('search.studyHotels'),
     ]);
     // The numbers of the choice of the list and the names of the places (stage 10, part 11).
-    const [score, minReviews, mealNear, beforeNewYear] = await Promise.all([
+    const [score, minReviews, mealNear, beforeNewYear, ownBedFrom] = await Promise.all([
       settingOf(this.settings, 'search.preferredScore'),
       settingOf(this.settings, 'search.minReviews'),
       settingOf(this.settings, 'search.mealNearPercent'),
       settingOf(this.settings, 'search.beforeNewYearPercent'),
+      // Who needs a place of their own (stage 10, part 92: fittingPool).
+      settingOf(this.settings, 'search.ownBedFromAge'),
     ]);
     const beforeShare = (100 - beforeNewYear) / 100;
     // «Показать дешевле» (stage 10, part 4): the agency's hotels get no places of their own.
@@ -2653,7 +2670,14 @@ export class SearchService {
         ...(scope.mealTold.length > 0 ? { defaultMeal: [...scope.mealTold] } : {}),
       };
     };
-    const pool =
+    // The party and what it asked of the places of the children (stage 10, part 92).
+    const party: VariantParty = {
+      adults: search.query.adults,
+      childrenAges: search.query.childrenAges,
+      ownBedFrom,
+      ...(asked.childPlaces === undefined ? {} : { places: asked.childPlaces }),
+    };
+    const studied =
       studyHotels > 0 && all.length > 0 && needsStudy(search.query)
         ? await this.#studied(
             search,
@@ -2665,8 +2689,21 @@ export class SearchService {
             mealRules.length === 0 ? undefined : scope.mealRuled,
             // The flight asked (stage 10, part 34b): a variant of another tour is not of this list.
             flightAskOf(asked.charterOnly === true, asked.airline),
+            asked.childPlaces,
           )
         : all;
+    // Only what holds the party (stage 10, part 92): what does not is never listed; what the
+    // supplier says too little of — while fewer hotels than the list holds it. None — told.
+    const fitting = fittingPool(studied, party, limit);
+    // Not known whether the party sleeps there: listed only when the fitting are fewer (putBackOf).
+    const unknownHotels = new Set(fitting.unknown);
+    const pool = fitting.pool.map((one) =>
+      unknownHotels.has(one.hotel) ? { ...one, placesUnknown: true } : one,
+    );
+    const noFitting =
+      pool.length === 0 && studied.length > 0 ? { noFitting: { hotels: fitting.hotels } } : {};
+    // The cheapest offers beside the list are those the party may be offered too.
+    const offerable = fittingPool(all, party, limit).pool;
     if (withCandidates) {
       // Charters first (stage 10, part 34b): the agency's hotels first among them.
       const { list, candidates } = pickCandidatesChartersFirst(
@@ -2674,10 +2711,10 @@ export class SearchService {
         options,
         Math.max(limit, studyHotels),
       );
-      if (pool !== all) {
+      if (studied !== all) {
         this.#tellStudy(
           search.id,
-          pool,
+          studied,
           list.map(({ offer }) => offer.stored.id),
         );
       }
@@ -2699,7 +2736,7 @@ export class SearchService {
         if (one.required !== null) required[id] = one.required;
         if (one.putBack !== null) putBack[id] = one.putBack;
       }
-      const cheaper = cheaperBesides(all, options, list);
+      const cheaper = cheaperBesides(offerable, options, list);
       return {
         offers: list.map(({ offer }) => offer.stored),
         picks,
@@ -2708,7 +2745,7 @@ export class SearchService {
         priceLevels,
         choices,
         ...(cheaper === undefined ? {} : { cheapestOther: cheaper.stored }),
-        told: toldOf(),
+        told: { ...toldOf(), ...noFitting },
         candidates: {
           offers: candidates.map(({ offer }) => offer.stored),
           list: list.map(({ offer }) => offer.stored.id),
@@ -2719,10 +2756,10 @@ export class SearchService {
     }
     // Charters first (stage 10, part 34b): the agency's hotels first among them.
     const picked = pickChartersFirst(pool, options);
-    if (pool !== all) {
+    if (studied !== all) {
       this.#tellStudy(
         search.id,
-        pool,
+        studied,
         picked.map(({ offer }) => offer.stored.id),
       );
     }
@@ -2750,7 +2787,7 @@ export class SearchService {
       if (hit !== undefined && hit.beachLine !== null) beachLines[id] = hit.beachLine;
       if (offer.choice !== undefined) choices[id] = offer.choice;
     });
-    const cheaper = cheaperBesides(all, options, picked);
+    const cheaper = cheaperBesides(offerable, options, picked);
     return {
       offers,
       picks,
@@ -2759,7 +2796,7 @@ export class SearchService {
       priceLevels,
       choices,
       ...(cheaper === undefined ? {} : { cheapestOther: cheaper.stored }),
-      told: toldOf(),
+      told: { ...toldOf(), ...noFitting },
     };
   }
 
@@ -2788,6 +2825,7 @@ export class SearchService {
     conversationId: string | undefined,
     ruled?: ReadonlyMap<string, readonly MealClass[]>,
     flight?: FlightAsk,
+    places?: ChildPlaces,
   ): Promise<AiCandidate[]> {
     // The hotels on a charter studied first (stage 10, part 34b).
     const short = pickChartersFirst(all, shortlist);
@@ -2813,11 +2851,13 @@ export class SearchService {
       settingOf(this.settings, 'search.ownBedFromAge'),
       settingOf(this.settings, 'search.nightFlightUntil'),
     ]);
-    const party = {
+    const party: VariantParty = {
       adults: search.query.adults,
       childrenAges: search.query.childrenAges,
       ownBedFrom,
       nightUntil: nightUntil.time,
+      // What the customer asked of the places of the children (stage 10, part 92).
+      ...(places === undefined ? {} : { places }),
     };
     return short.flatMap(({ offer }) => {
       const own = all.filter((one) => one.hotel === offer.hotel);
@@ -2847,6 +2887,11 @@ export class SearchService {
         .map(studiedVariant);
       const choice = chooseVariant(variants, party);
       if (choice === undefined) return own;
+      // No variant of the hotel holds the party (stage 10, part 92): kept marked `not` — fittingPool
+      // lists none of it and counts it among the hotels looked at (noFitting).
+      if (choice.places.fit === 'not') {
+        return [{ ...candidateOf(choice.chosen.stored, offer.rated), fit: 'not' as const }];
+      }
       const told = offerChoiceOf(choice, party, variants.length);
       // Whether each child has a bed of its own: a place the model's choice keeps (stage 9, part 7).
       // Stage 10, part 65: no family room of the hotel as a second candidate for a party of four
@@ -2856,6 +2901,7 @@ export class SearchService {
           ...candidateOf(choice.chosen.stored, offer.rated),
           choice: told,
           childBed: told.childBed,
+          fit: choice.places.fit,
         },
       ];
     });

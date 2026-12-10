@@ -4,6 +4,7 @@ import {
   type PanelChildBed,
   type PanelHotel,
   type PanelOffer,
+  type PanelPartyFit,
   SEARCH_PANEL_DESCRIPTION_MAX,
   SEARCH_PANEL_MAX_OFFERS,
   SEARCH_PANEL_PHOTOS_MAX,
@@ -29,7 +30,7 @@ import { readOfferRaw } from './offer-details.js';
 import { answerStatus, rowsResponseOf } from './row-report.js';
 import { hotelKeyOf } from './search-results.js';
 import { type StoredOffer, SearchStore, toOfferSummary } from './search-store.js';
-import { childrenWithoutBed, OWN_BED_FROM_AGE } from './suitable-variant.js';
+import { childrenWithoutBed, OWN_BED_FROM_AGE, partyPlaces } from './suitable-variant.js';
 
 /*
  * The offers of a search as the «Поиск туров» page shows them (stage 10, part 45 — the owner,
@@ -90,6 +91,22 @@ export function panelChildBedOf(
 }
 
 /**
+ * Whether the party of an offer sleeps in it, for the column «Номер» of the page (stage 10, part
+ * 92): partyPlaces by the owner's rule, as the bot's list takes it.
+ */
+export function panelPartyFitOf(
+  offer: Pick<StoredOffer, 'room' | 'adults' | 'childrenAges'>,
+  placement: string,
+  ownBedFrom: number = OWN_BED_FROM_AGE,
+): PanelPartyFit {
+  const places = partyPlaces(
+    { room: offer.room, placement: placement === '' ? null : placement },
+    { adults: offer.adults, childrenAges: offer.childrenAges, ownBedFrom },
+  );
+  return { fit: places.fit, reason: places.reason };
+}
+
+/**
  * An offer as the page shows it: the short fields, its hotel, flight, meal and known charges; its
  * placement and how its children sleep (stage 10, part 73).
  */
@@ -111,6 +128,7 @@ export function panelOfferOf(
     charges: charges === undefined ? null : panelChargesOf(charges),
     placement: placement === '' ? null : placement,
     childBed: panelChildBedOf(placement, offer, ownBedFrom),
+    partyFit: panelPartyFitOf(offer, placement, ownBedFrom),
   };
 }
 

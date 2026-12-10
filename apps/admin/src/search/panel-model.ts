@@ -36,6 +36,8 @@ export interface PanelFilters {
   placesOnly: boolean;
   /** Charters (blocks of seats) only. */
   charterOnly: boolean;
+  /** No variant the party does not sleep in (stage 10, part 92): on by default. */
+  partyOnly: boolean;
   /** The agency's hotels only (its list, «Приоритетные отели»). */
   agencyOnly: boolean;
   /** The rating of the guests from this, out of 10; null — any. */
@@ -48,6 +50,7 @@ export const NO_FILTERS: PanelFilters = {
   stars: [],
   placesOnly: false,
   charterOnly: false,
+  partyOnly: true,
   agencyOnly: false,
   ratingFrom: null,
 };
@@ -121,6 +124,17 @@ export function hasPlaces(offer: PanelOffer): boolean {
   );
 }
 
+/**
+ * Whether the party sleeps in a variant (stage 10, part 92): all but those the server marks «не
+ * подходит»; «размещение не указано» stays, marked.
+ */
+export const fitsParty = (offer: PanelOffer): boolean => offer.partyFit?.fit !== 'not';
+
+/** How many variants the filter «Только подходящие составу» hides (stage 10, part 92). */
+export function partyHiddenCount(offers: readonly PanelOffer[], filters: PanelFilters): number {
+  return filters.partyOnly ? offers.filter((offer) => !fitsParty(offer)).length : 0;
+}
+
 /** Whether a variant passes the filters (its hotel's by `hotel`). */
 export function fitsFilters(
   offer: PanelOffer,
@@ -131,6 +145,7 @@ export function fitsFilters(
   if (!mealAtLeast(offer.mealClass, filters.mealFrom)) return false;
   if (filters.placesOnly && !hasPlaces(offer)) return false;
   if (filters.charterOnly && offer.flightKind !== 'charter') return false;
+  if (filters.partyOnly && !fitsParty(offer)) return false;
   const stars = hotel?.stars ?? offer.stars;
   if (filters.stars.length > 0 && (stars === null || !filters.stars.includes(stars))) return false;
   if (filters.agencyOnly && (hotel?.agency ?? null) === null) return false;

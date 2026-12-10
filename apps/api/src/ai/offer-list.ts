@@ -1,10 +1,16 @@
-import { type DirectionName, parseDirectionNames, parseMealWords, SETTINGS } from '@amin/contracts';
+import {
+  type ChildPlaces,
+  type DirectionName,
+  parseDirectionNames,
+  parseMealWords,
+  SETTINGS,
+} from '@amin/contracts';
 import type { ReplyList } from '../conversations/reply-list.js';
 import type { Channel } from '../db/schema.js';
 import { customerPlaceName } from '../search/ai-scope.js';
 import { type FlightKind, isRegularOffer, offerFlightKind } from '../search/flight-kind.js';
 import { readOfferRaw } from '../search/offer-details.js';
-import { childrenWithoutBed } from '../search/suitable-variant.js';
+import { childrenWithoutBed, partyPlaces, type PlacesKind } from '../search/suitable-variant.js';
 import { addDays } from '../search/search-plan.js';
 import {
   childBedForAi,
@@ -152,6 +158,11 @@ export interface OfferListInput {
    * between the blocks.
    */
   hotelsOnly?: boolean;
+  /**
+   * What the customer asked of the places of the children (stage 10, part 92: the words of the line
+   * of a room, partyPlaces); none — the owner's rule.
+   */
+  childPlaces?: ChildPlaces | null;
 }
 
 /** What of the list the settings say (stage 10, part 11). */
@@ -384,13 +395,74 @@ function hotelTitle(offer: ListedOffer, texts: ListTexts): string {
   return `${hotelNameForAi(offer.hotelName)}${stars}${resort === '' ? '' : ` (${resortWords(resort, texts)})`}`;
 }
 
-/** «BB    Deluxe Twin bed Room / DBL+EXB»: the meal, the room and the placement of the supplier. */
-function roomLine(
-  offer: Pick<ListedOffer, 'meal' | 'room'>,
+/**
+ * How the party of an offer sleeps in its room, in the words of the list (stage 10, part 92 — the
+ * owner, 2026-12-10, of «2+2(0-3,99)(4-11,99) No EXB · 👪 дети без отдельной кровати»): with children
+ * the words of partyPlaces instead of the supplier's placement — «семейный номер», «у каждого
+ * ребёнка своё место», «один ребёнок с родителями, у остальных свои места», «размещение детей
+ * уточнит менеджер»; «дети без отдельной кровати» only when the customer asked for it
+ * (`without_ok`); infants only — nothing. A party of adults — the placement as the supplier writes
+ * it (`DBL`, `TRPL`, `DBL+EXB`), as before.
+ */
+function placementLine(
+  offer: Pick<ListedOffer, 'room' | 'adults' | 'childrenAges'>,
   placement: string | undefined,
+  input: Pick<OfferListInput, 'texts' | 'language' | 'childPlaces'>,
+): string | null {
+  if (offer.childrenAges.length === 0) return placementForAi(placement);
+  const ownBedFrom = (input.texts ?? DEFAULT_LIST_TEXTS).ownBedFrom;
+  const places = partyPlaces(
+    { placement: placement ?? null, room: offer.room },
+    {
+      adults: offer.adults,
+      childrenAges: offer.childrenAges,
+      ownBedFrom,
+      places: input.childPlaces ?? 'default',
+    },
+  );
+  const kids = offer.childrenAges.filter((age) => age >= ownBedFrom).length;
+  // The supplier said nothing and the party may share: nothing to say, as before.
+  if (placementForAi(placement) === null && places.kind !== 'unknown') return null;
+  return listWordsOf(input.language).choice.places(places.kind, kids > 1);
+}
+
+/**
+ * How the party of an offer sleeps, for the model (stage 10, part 92): `places` — the words of the
+ * customer's list (placementLine, in Russian); `places_unknown` — the supplier says too little: «размещение
+ * детей уточнит менеджер», never advised. Nothing of a party without a child that needs a place.
+ */
+export function placesForAi(
+  offer: Pick<ListedOffer, 'room' | 'adults' | 'childrenAges'>,
+  placement: string | null | undefined,
+  ownBedFrom: number,
+  childPlaces: ChildPlaces = 'default',
+): { places?: string; places_unknown?: true } {
+  const places = partyPlaces(
+    { placement: placement ?? null, room: offer.room },
+    { adults: offer.adults, childrenAges: offer.childrenAges, ownBedFrom, places: childPlaces },
+  );
+  const kids = offer.childrenAges.filter((age) => age >= ownBedFrom).length;
+  const words =
+    kids === 0
+      ? null
+      : RU_CHOICE_WORDS.places(places.kind === 'not' ? 'shared' : places.kind, kids > 1);
+  return {
+    ...(words === null ? {} : { places: words }),
+    ...(kids > 0 && places.fit === 'unknown' ? { places_unknown: true as const } : {}),
+  };
+}
+
+/**
+ * «BB    Deluxe Twin bed Room / DBL+EXB»: the meal, the room and the placement of the supplier — of
+ * a party with children, how it sleeps in words (placementLine, stage 10, part 92).
+ */
+function roomLine(
+  offer: Pick<ListedOffer, 'meal' | 'room' | 'adults' | 'childrenAges'>,
+  placement: string | undefined,
+  input: Pick<OfferListInput, 'texts' | 'language' | 'childPlaces'>,
 ): string {
   const meal = supplierCase(plain(offer.meal, 40));
-  const stay = [roomForAi(offer.room), placementForAi(placement)]
+  const stay = [roomForAi(offer.room), placementLine(offer, placement, input)]
     .filter((part) => part !== null && part !== '')
     .join(' / ');
   return [meal, stay].filter((part) => part !== '').join(ROOM_GAP);
@@ -415,39 +487,6 @@ function bedWords(
   if (bed === 'own')
     return words.bed(party.childrenAges.filter((age) => age >= ownBedFrom).length > 1);
   return words.shared(childrenWithoutBed(placement, party.childrenAges, ownBedFrom) > 1);
-}
-
-/**
- * «ребёнок без отдельной кровати» of a variant of one room whose placement the list writes (stage
- * 10, part 42: the owner — «с явной пометкой»; a bed of its own the placement and the line of the
- * choice tell); null — the child has one, or it is not known.
- */
-function sharedWords(
-  placement: string | null | undefined,
-  party: { adults: number; childrenAges: readonly number[] },
-  ownBedFrom: number,
-  words: ChoiceWords,
-): string | null {
-  if (childBedForAi(placement, party.adults, party.childrenAges, ownBedFrom) !== 'shared') {
-    return null;
-  }
-  return words.shared(childrenWithoutBed(placement, party.childrenAges, ownBedFrom) > 1);
-}
-
-/**
- * «👪 ребёнок без отдельной кровати» under a variant of a list of one hotel (stage 10, part 42:
- * sharedWords); null — nothing to say. Not under a hotel of a list of hotels since stage 10, part
- * 67 (the owner, 2026-12-08: «убери строку про кровать»): among the variants of one hotel the line
- * tells them apart.
- */
-function bedLine(
-  offer: ListedOffer,
-  placement: string | undefined,
-  texts: ListTexts,
-  words: ListWords,
-): string | null {
-  const said = sharedWords(placement, offer, texts.ownBedFrom, words.choice);
-  return said === null ? null : `${CHOICE_MARK} ${said}`;
 }
 
 /**
@@ -796,16 +835,15 @@ export function offerListText(input: OfferListInput): string {
   const head = lines.length;
 
   for (const [at, offer] of offers.entries()) {
-    const room = roomLine(offer, raws[at]!.placement);
+    const room = roomLine(offer, raws[at]!.placement, input);
     // The rooms of a variant of several rooms (stage 10, part 13): a line each, and their sum;
     // rooms alike — the room of one, as a list of one room (part 18).
     const parts = input.kind === 'hotels' && alike === undefined ? roomsOf(offer.raw) : undefined;
     lines.push('');
     if (input.kind === 'variants') {
+      // How the children sleep is the room's line now (stage 10, part 92: placementLine) — no
+      // «👪 ребёнок без отдельной кровати» under it (stage 10, part 42).
       lines.push(`${offerLabel(offer.index)} ${room}`);
-      // The child without a bed of its own in this placement (stage 10, part 42).
-      const bed = bedLine(offer, raws[at]!.placement, texts, words);
-      if (bed !== null) lines.push(bed);
       // Few seats on its flights and few rooms in its hotel (stage 10, part 47).
       lines.push(...placesLines(offer, said, words));
     } else {
@@ -901,7 +939,7 @@ function hotelDatesText(
   const parts = offers.map((offer) => roomsOf(offer.raw));
   const meals = offers.map((offer) => supplierCase(plain(offer.meal, 40)));
   const rooms = offers.map((offer, at) =>
-    parts[at] === undefined ? roomLine({ ...offer, meal: '' }, raws[at]!.placement) : '',
+    parts[at] === undefined ? roomLine({ ...offer, meal: '' }, raws[at]!.placement, input) : '',
   );
   const oneMeal =
     new Set(
@@ -948,16 +986,11 @@ function hotelDatesText(
     '',
   );
   for (const [at, offer] of offers.entries()) {
-    // The child without a bed of its own on this date (stage 10, part 42); of rooms — each room.
-    const bed =
-      parts[at] === undefined
-        ? sharedWords(raws[at]!.placement, offer, texts.ownBedFrom, words.choice)
-        : null;
+    // How the children sleep on this date is in its room (stage 10, part 92: placementLine).
     const stay = [
       words.nights(offer.nights),
       ...(oneMeal || parts[at] !== undefined ? [] : [meals[at]!]),
       ...(oneRoom || rooms[at] === '' ? [] : [rooms[at]!]),
-      ...(bed === null ? [] : [bed]),
     ].join(', ');
     // The airline of each date when they differ (stage 10, part 24: the agency's task 8).
     const own = airline === undefined ? airlines[at] : undefined;
@@ -1213,12 +1246,6 @@ const allHotelsOnRequest = (
   offers: readonly ListedOffer[],
 ): boolean => offers.length > 1 && offers.every((offer) => input.onRequest?.has(offer.id) === true);
 
-/**
- * The mark of the line of how the children sleep under an offer (stage 9, part 6b; part 42) — under
- * a variant of one hotel only since stage 10, part 67.
- */
-const CHOICE_MARK = '👪';
-
 /*
  * Stage 10, part 65 (the manager's marks of 08.12.2026): the line of a family's choice under a
  * hotel («👪 семейный номер · дешевле в обычном номере - …», choiceLine of stage 9, part 6b) and
@@ -1230,6 +1257,21 @@ const CHOICE_MARK = '👪';
 const RU_CHOICE_WORDS: ChoiceWords = {
   bed: (each) => `у ${each ? 'каждого ребёнка' : 'ребёнка'} своё спальное место`,
   shared: (each) => (each ? 'дети без отдельной кровати' : 'ребёнок без отдельной кровати'),
+  places: (kind, each) => RU_PLACES[kind]?.(each) ?? null,
+};
+
+/** How the party sleeps, in the words of the list (stage 10, part 92: placementLine). */
+const RU_PLACES: Partial<Record<PlacesKind, (each: boolean) => string>> = {
+  own: (each) => (each ? 'у каждого ребёнка своё место' : 'у ребёнка своё место'),
+  one_shared: (each) =>
+    each
+      ? 'один ребёнок с родителями, у остальных свои места'
+      : 'ребёнок с родителями, без доп. кровати',
+  maybe_shared: (each) =>
+    each ? 'один ребёнок может спать с родителями' : 'ребёнок может спать с родителями',
+  shared: (each) => (each ? 'дети без отдельной кровати' : 'ребёнок без отдельной кровати'),
+  family: () => 'семейный номер',
+  unknown: () => 'размещение детей уточнит менеджер',
 };
 
 /**

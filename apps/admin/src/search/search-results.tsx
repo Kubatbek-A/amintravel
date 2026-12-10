@@ -54,12 +54,14 @@ import {
   chargesToAsk,
   hasRatings,
   hasSomPrices,
+  fitsParty,
   type HotelCard,
   hotelCards,
   HOTEL_LOADS_AT_ONCE,
   hasUnreadPages,
   type HotelLoad,
   NO_FILTERS,
+  partyHiddenCount,
   PANEL_SORTS,
   type PanelCurrency,
   type PanelFilters,
@@ -276,6 +278,13 @@ function ListFilters({
             onChange={(event) => onFilters({ placesOnly: event.currentTarget.checked })}
           />
         </Stack>
+        <Checkbox
+          size="xs"
+          label={t('search.form.partyOnly')}
+          description={t('search.form.partyOnlyHint')}
+          checked={filters.partyOnly}
+          onChange={(event) => onFilters({ partyOnly: event.currentTarget.checked })}
+        />
         <Checkbox
           size="xs"
           label={t('search.form.charterOnly')}
@@ -846,6 +855,13 @@ export function SearchResultsView({
       return offer === undefined ? '' : `${offer.adults}|${offer.childrenAges.join(',')}`;
     }),
   );
+  // The variants the party does not sleep in stay out of the client's text (stage 10, part 92).
+  const copied = filters.partyOnly
+    ? picked.filter((id) => {
+        const offer = panel.offers.find((one) => one.id === id);
+        return offer === undefined || fitsParty(offer);
+      })
+    : picked;
   const pickedBar = picked.length > 0 && (
     <Paper
       withBorder
@@ -866,11 +882,11 @@ export function SearchResultsView({
           ) : (
             <>
               <Box miw={200}>
-                <CopyTextButton offerIds={picked} label={t('search.copy.many')} />
+                <CopyTextButton offerIds={copied} label={t('search.copy.many')} />
               </Box>
               {/* The blocks of the hotels alone, without the head (stage 10, part 73). */}
               <Box miw={200}>
-                <CopyTextButton offerIds={picked} label={t('search.copy.hotelMany')} hotelsOnly />
+                <CopyTextButton offerIds={copied} label={t('search.copy.hotelMany')} hotelsOnly />
               </Box>
             </>
           )}
@@ -883,6 +899,13 @@ export function SearchResultsView({
   );
 
   const nothing = panel.offers.length === 0;
+  // The variants the party does not sleep in are hidden by default: told, and shown on a click.
+  const partyHidden = partyHiddenCount(panel.offers, filters);
+  const showHidden = (
+    <Button variant="light" size="xs" onClick={() => onFilters({ partyOnly: false })}>
+      {t('search.panel.showPartyHidden')}
+    </Button>
+  );
   return (
     <PickedContext.Provider value={pickedState}>
       <Stack gap="sm" data-shot="results">
@@ -926,6 +949,14 @@ export function SearchResultsView({
         {!nothing && !phone && (
           <ListFilters panel={panel} filters={filters} onFilters={onFilters} />
         )}
+        {!nothing && partyHidden > 0 && (
+          <Group gap="xs" align="center">
+            <Text size="sm" c="dimmed">
+              {t('search.panel.partyHidden', { count: partyHidden })}
+            </Text>
+            {showHidden}
+          </Group>
+        )}
         {nothing ? (
           <EmptyState
             title={t('search.panel.empty')}
@@ -948,9 +979,12 @@ export function SearchResultsView({
           <EmptyState
             title={t('search.panel.emptyFiltered')}
             action={
-              <Button variant="light" onClick={() => onFilters(NO_FILTERS)}>
-                {t('search.panel.resetFilters')}
-              </Button>
+              <Group gap="xs" justify="center">
+                <Button variant="light" onClick={() => onFilters(NO_FILTERS)}>
+                  {t('search.panel.resetFilters')}
+                </Button>
+                {partyHidden > 0 && showHidden}
+              </Group>
             }
           />
         ) : (

@@ -144,9 +144,22 @@ export interface ScriptedPrice {
 }
 
 /**
+ * The placement a supplier writes of the party of a request (stage 10, part 92: whether a variant
+ * holds the party is read of it): one adult `SNGL` (the fixture's), two `DBL`, three `TRPL`, more
+ * `N PAX`; with children `N+M` and a place of each child that does not tell its bed.
+ */
+export function placementOf(params: Record<string, string>): string {
+  const adults = Number(params['ADULT'] ?? '1');
+  const children = Number(params['CHILD'] ?? '0');
+  if (children > 0) return `${adults}+${children}${'(0-11,99)'.repeat(children)}`;
+  return adults === 1 ? 'SNGL' : adults === 2 ? 'DBL' : adults === 3 ? 'TRPL' : `${adults} PAX`;
+}
+
+/**
  * An answer of `SearchTour_PRICES` to a request: each scripted hotel once, departing on the first
  * date and staying the shortest stay the request asks for, with places everywhere unless the
- * script says otherwise; ids differ per date and nights, as a supplier's would.
+ * script says otherwise; ids differ per date and nights, as a supplier's would. The placement is
+ * the party's (placementOf).
  */
 export function pricesAnswer(
   params: Record<string, string>,
@@ -173,6 +186,7 @@ export function pricesAnswer(
           freights: { econom: { in: 'Y', out: 'Y' } },
           stopSale: '',
           stopSpog: '',
+          htPlace: placementOf(params),
           ...hotel.fields,
         })),
       },

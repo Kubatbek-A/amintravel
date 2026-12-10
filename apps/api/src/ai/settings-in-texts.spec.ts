@@ -80,7 +80,8 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 67: a child without a bed told when asked, advised on request and with a lead, not unasked with a list;
       // part 71: what to pass in show of send_hotel_photos, the example told as one, none of a kind;
       // part 90: a question of reference answered by find_facts only, its source not named.
-    ).toBe('9ee7493d14d0a350ffd1e1e235916de41b8f91faa334313ba0ff48dda20222dd');
+      // part 92: the places of the children in words, only what holds the party advised.
+    ).toBe('a8f6e3f6247953961a02915b028bd82882d894e283fddd3b9dbaec089201b4a9');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {
@@ -166,7 +167,7 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
     expect(mealWords('HB', TEXTS.meals)).toBe('питание HB');
   });
 
-  it('counts the beds of the children from the age of the setting (under a variant of one hotel since stage 10, part 67)', () => {
+  it('counts the places of the children from the age of the setting (the room’s line since stage 10, part 92)', () => {
     const family = offer({
       adults: 2,
       childrenAges: [1],
@@ -180,9 +181,10 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       place: 'Турция',
       departure: 'Бишкек',
     };
-    expect(offerList(input)?.text).not.toContain('👪');
+    // Stage 10, part 92: how the child sleeps is the room's line; an infant needs no place.
+    expect(offerList(input)?.text).toContain('№1 BB    Standard Room\n');
     expect(offerList({ ...input, texts: TEXTS })?.text).toContain(
-      '👪 ребёнок без отдельной кровати',
+      '№1 BB    Standard Room / ребёнок с родителями, без доп. кровати\n',
     );
   });
 

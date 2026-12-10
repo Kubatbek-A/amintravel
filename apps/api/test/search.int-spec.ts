@@ -301,7 +301,8 @@ describe('SearchService', () => {
       [3, 'Kompas Five'],
       [4, 'Crystal Roubles'],
     ]);
-    expect(rows[0]!.raw).toMatchObject({ tour: 'Antalya for online', placement: 'SNGL' });
+    // Stage 10, part 92: the fake writes the placement of the party (placementOf).
+    expect(rows[0]!.raw).toMatchObject({ tour: 'Antalya for online', placement: '2+1(0-11,99)' });
     expect(lines.find((line) => line.message === 'search done')?.fields).toMatchObject({
       searchId: found.searchId,
       partial: false,
@@ -1150,9 +1151,11 @@ describe('SearchService', () => {
       return new Set(stored.map((offer) => offer!.searchId));
     };
 
-    it('lists the variant that gives the child a bed, with why and the cheaper one, as one list of its own', async () => {
+    it('lists the variant that gives the child a bed when the customer asks it, with why and the cheaper one, as one list of its own', async () => {
       answer(kompasFake, familyHotels);
 
+      // Stage 10, part 92: «чтобы у ребёнка была своя кровать» — `each_own`; without it a child of
+      // two adults may sleep with them, and the cheaper room is listed (the next test).
       const found = await serviceWith(
         { 'search.studyHotels': 12, 'search.studyCacheMinutes': 30 },
         5_000,
@@ -1161,7 +1164,7 @@ describe('SearchService', () => {
         study,
       ).search(
         { ...QUERY, checkIn: { from: daysFromToday(57), to: daysFromToday(63) } },
-        { forAi: true, pageSize: 5 },
+        { forAi: true, pageSize: 5, childPlaces: 'each_own' },
       );
 
       if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
@@ -1199,7 +1202,7 @@ describe('SearchService', () => {
       expect(lists.has(found.searchId)).toBe(false);
       expect(found.offers.map((offer) => found.picks?.[offer.id])).toEqual([
         'cheapest',
-        'cheapest',
+        'more',
         'more',
         'more',
       ]);
@@ -1219,6 +1222,136 @@ describe('SearchService', () => {
           variants: 2,
         },
       });
+    });
+
+    it('lists the cheapest variant that holds two adults and a child: the child with the parents (stage 10, part 92)', async () => {
+      answer(kompasFake, familyHotels);
+
+      const found = await serviceWith(
+        { 'search.studyHotels': 12 },
+        5_000,
+        app.get(SuppliersService),
+        app.get(PriorityHotels),
+        study,
+      ).search(
+        { ...QUERY, checkIn: { from: daysFromToday(58), to: daysFromToday(64) } },
+        { forAi: true, pageSize: 5 },
+      );
+
+      if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
+      searchIds.push(found.searchId);
+      searchIds.push(...(await searchesOf(found)));
+      expect(found.offers.map((offer) => [offer.hotel, offer.room, offer.price])).toEqual([
+        ['Kompas Four', 'STD ROOM', 500],
+        ['Crystal Four', 'STD ROOM', 800],
+        ['Kompas Five', 'STD ROOM', 900],
+        ['Crystal Roubles', 'STD ROOM', 60_000],
+      ]);
+      expect(found.choices?.[found.offers[0]!.id]).toMatchObject({
+        why: [],
+        childBed: 'no',
+        minuses: ['no_child_bed'],
+        cheaper: null,
+      });
+      expect(found.noFitting).toBeUndefined();
+    });
+
+    it('lists no room of two children without a place, nor a hotel that has none other; none at all is told (stage 10, part 92)', async () => {
+      // The dialogue of 2026-12-10 (Phu Quoc, 2 + children of 2 and 5): `2+2(0-3,99)(4-11,99) No EXB`.
+      const noExb = '2+2(0-3,99)(4-11,99) No EXB';
+      answer(kompasFake, [
+        { hotelKey: '1001', hotel: 'Kompas Five', price: 900, fields: { htPlace: noExb } },
+        { hotelKey: '1002', hotel: 'Kompas Four', price: 500, fields: { htPlace: noExb } },
+      ]);
+      answer(crystalFake, [
+        { hotelKey: '2001', hotel: 'Crystal Four', price: 800, fields: { htPlace: noExb } },
+      ]);
+      // Kompas Four has a room of one extra bed, dearer.
+      const exb: Pick<OfferStudy, 'study'> = {
+        study: (offers) => {
+          const four = offers.find((offer) => offer.hotelName === 'Kompas Four');
+          if (four === undefined) return Promise.resolve(new Map());
+          const bed = {
+            ...four,
+            id: randomUUID(),
+            searchId: randomUUID(),
+            room: 'SUPERIOR ROOM',
+            price: 650,
+            priceKgs: four.fxRate === null ? null : 650 * four.fxRate,
+            raw: { ...four.raw, placement: '2+2(0-3,99)(4-11,99) 1 EXB' },
+          };
+          return Promise.resolve(new Map([[four.id, [four, bed]]]));
+        },
+      };
+      const service = serviceWith(
+        { 'search.studyHotels': 12 },
+        5_000,
+        app.get(SuppliersService),
+        app.get(PriorityHotels),
+        exb,
+      );
+      const family = {
+        ...QUERY,
+        childrenAges: [2, 5],
+        checkIn: { from: daysFromToday(59), to: daysFromToday(65) },
+      };
+
+      const found = await service.search(family, { forAi: true, pageSize: 5 });
+
+      if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);
+      searchIds.push(found.searchId);
+      searchIds.push(...(await searchesOf(found)));
+      expect(found.offers.map((offer) => [offer.hotel, offer.room, offer.price])).toEqual([
+        ['Kompas Four', 'SUPERIOR ROOM', 650],
+      ]);
+      expect(found.noFitting).toBeUndefined();
+
+      // Without the room of the extra bed: no hotel holds the party — told, nothing listed.
+      const none = await serviceWith(
+        { 'search.studyHotels': 12 },
+        5_000,
+        app.get(SuppliersService),
+        app.get(PriorityHotels),
+        { study: () => Promise.resolve(new Map()) },
+      ).search(
+        { ...family, checkIn: { from: daysFromToday(69), to: daysFromToday(75) } },
+        { forAi: true, pageSize: 5 },
+      );
+      if (none.kind !== 'results') throw new Error(`expected results, got ${none.kind}`);
+      searchIds.push(none.searchId);
+      expect(none.offers).toEqual([]);
+      expect(none.noFitting).toEqual({ hotels: 3 });
+      // The study reads each hotel's variants, all `No EXB` (the live case): told too.
+      const studiedNone = await serviceWith(
+        { 'search.studyHotels': 12 },
+        5_000,
+        app.get(SuppliersService),
+        app.get(PriorityHotels),
+        {
+          study: (offers) => Promise.resolve(new Map(offers.map((offer) => [offer.id, [offer]]))),
+        },
+      ).search(
+        { ...family, checkIn: { from: daysFromToday(69), to: daysFromToday(75) } },
+        { forAi: true, pageSize: 5 },
+      );
+      if (studiedNone.kind !== 'results') {
+        throw new Error(`expected results, got ${studiedNone.kind}`);
+      }
+      searchIds.push(studiedNone.searchId);
+      expect(studiedNone.offers).toEqual([]);
+      expect(studiedNone.noFitting).toEqual({ hotels: 3 });
+      // The customer asked for cheaper without extra beds: the rooms the supplier sells are listed.
+      const without = await service.search(
+        { ...family, checkIn: { from: daysFromToday(69), to: daysFromToday(75) } },
+        { forAi: true, pageSize: 5, childPlaces: 'without_ok' },
+      );
+      if (without.kind !== 'results') throw new Error(`expected results, got ${without.kind}`);
+      searchIds.push(...(await searchesOf(without)));
+      expect(without.offers.map((offer) => [offer.hotel, offer.price])).toEqual([
+        ['Kompas Four', 500],
+        ['Crystal Four', 800],
+        ['Kompas Five', 900],
+      ]);
     });
 
     it('lists the cheapest variant that suits a party of four with one child: no family room as a second candidate (stage 10, part 65)', async () => {
@@ -1261,11 +1394,13 @@ describe('SearchService', () => {
       expect(
         found.offers.map((offer) => [offer.hotel, offer.room, found.picks?.[offer.id]]),
       ).toEqual([
-        ['Kompas Four', 'STD ROOM', 'cheapest'],
-        ['Crystal Four', 'STD ROOM', 'more'],
+        // Stage 10, part 92: Kompas Four's `2+1(0-9,99)NO E-BED` has two places of adults — no
+        // room for three adults; the hotel, not studied, is not listed.
+        ['Crystal Four', 'STD ROOM', 'cheapest'],
         // The owner, 2026-12-08: «надо выбирать самый дешевый из подходящих номеров» — the family
         // room of 950 is not listed over the room of 900 that suits.
         ['Kompas Five', 'STD ROOM', 'more'],
+        ['Crystal Roubles', 'STD ROOM', 'more'],
       ]);
     });
 
@@ -1360,7 +1495,8 @@ describe('SearchService', () => {
 
       const found = await service.search(
         { ...QUERY, checkIn: { from: daysFromToday(68), to: daysFromToday(74) } },
-        { forAi: true, pageSize: 2, candidates: true },
+        // A bed of its own asked (stage 10, part 92): the family room is the variant that holds it.
+        { forAi: true, pageSize: 2, candidates: true, childPlaces: 'each_own' },
       );
 
       if (found.kind !== 'results') throw new Error(`expected results, got ${found.kind}`);

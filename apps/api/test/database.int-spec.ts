@@ -42,6 +42,8 @@ describe('database module', () => {
       'booking_photo_nights',
       'channel_events',
       'channel_watch',
+      // Stage 10, part 92.
+      'conversation_child_beds',
       'conversation_offers',
       'conversations',
       'customer_changes',

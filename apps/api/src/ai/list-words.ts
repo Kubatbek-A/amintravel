@@ -1,4 +1,5 @@
 import type { FlightKind } from '../search/flight-kind.js';
+import type { PlacesKind } from '../search/suitable-variant.js';
 import { plain, supplierCase } from './ai-format.js';
 
 /*
@@ -25,6 +26,12 @@ export interface ChoiceWords {
   bed(each: boolean): string;
   /** «ребёнок без отдельной кровати» (stage 10, part 42); `each` — of more than one child. */
   shared(each: boolean): string;
+  /**
+   * How the party sleeps in the words of the line of a room (stage 10, part 92: instead of the
+   * supplier's placement — `2+2(0-3,99)(4-11,99) No EXB` is not for a customer); `each` — of more
+   * than one child; null — nothing to say (no child needs a place).
+   */
+  places(kind: PlacesKind, each: boolean): string | null;
 }
 
 /** The flights of an offer with few seats (stage 10, part 47): there, back or both. */
@@ -209,6 +216,21 @@ export const KY_PRICE_LINE = '💰 баалар эсептелген учург�
 const KY_CHOICE_WORDS: ChoiceWords = {
   bed: (each) => (each ? 'ар бир балага өзүнчө уктоочу орун' : 'балага өзүнчө уктоочу орун'),
   shared: (each) => (each ? 'балдарга өзүнчө керебет жок' : 'балага өзүнчө керебет жок'),
+  places: (kind, each) => KY_PLACES[kind]?.(each) ?? null,
+};
+
+/** How the party sleeps in Kyrgyz (stage 10, part 92). */
+const KY_PLACES: Partial<Record<PlacesKind, (each: boolean) => string>> = {
+  own: (each) => (each ? 'ар бир балага өзүнчө орун' : 'балага өзүнчө орун'),
+  one_shared: (each) =>
+    each
+      ? 'бир бала ата-энеси менен, калгандарына өзүнчө орун'
+      : 'бала ата-энеси менен, кошумча керебетсиз',
+  maybe_shared: (each) =>
+    each ? 'бир бала ата-энеси менен жатышы мүмкүн' : 'бала ата-энеси менен жатышы мүмкүн',
+  shared: () => 'балдарга өзүнчө керебет жок',
+  family: () => 'үй-бүлөлүк номер',
+  unknown: () => 'балдардын жайгашуусун менеджер тактайт',
 };
 
 /** The words of a list in Kyrgyz (stage 10, part 37b). */

@@ -2375,6 +2375,73 @@ describe('the «Поиск туров» section', () => {
       expect(screen.queryByRole('region', { name: /^В подборке/ })).toBeNull();
     });
 
+    it('hides the variants the party does not sleep in, marks the rest, and copies only those that fit (stage 10, part 92)', async () => {
+      const api = signedIn();
+      answers(api, {
+        ...PANEL,
+        offers: [
+          panelOffer(
+            { ...LOTUS_KOMPAS, childrenAges: [5, 8] },
+            {
+              placement: '2+2(2-11,99)E-BED(2-11,99)NO E-BED',
+              partyFit: {
+                fit: 'fits',
+                reason: 'один ребёнок спит с родителями, у остальных свои места',
+              },
+            },
+          ),
+          panelOffer(
+            { ...LOTUS_CRYSTAL, childrenAges: [5, 8] },
+            {
+              flightKind: 'regular',
+              placement: '2+2(2-11,99) No EXB',
+              partyFit: { fit: 'not', reason: 'дети без отдельной кровати' },
+            },
+          ),
+          {
+            ...PANEL.offers[2]!,
+            childrenAges: [5, 8],
+            partyFit: { fit: 'unknown', reason: 'размещение детей не указано' },
+          },
+        ],
+      });
+      api.on('POST', '/offers/client-text', { status: 200, body: { text: TEXT } });
+      clipboard();
+      const { user } = renderApp('/search');
+      const card = within(await searchVietnam(user));
+      const filters = within(screen.getByRole('group', { name: 'Фильтры результатов' }));
+
+      // On by default: the room without a place for the children is not shown.
+      expect(filters.getByRole('checkbox', { name: /^Только подходящие составу/ })).toBeChecked();
+      expect(card.queryByText('2 100 USD')).toBeNull();
+      // Not known — shown, marked.
+      const star = within(screen.getByRole('article', { name: 'Sea Star' }));
+      await user.click(star.getByRole('button', { name: 'Показать варианты: Sea Star' }));
+      expect(await star.findByText('размещение не указано')).toBeInTheDocument();
+
+      await user.click(filters.getByRole('checkbox', { name: /^Только подходящие составу/ }));
+      await user.click(card.getByRole('button', { name: 'Показать варианты: Ttc Lotus' }));
+      const rows = within(card.getByRole('table', { name: 'Варианты отеля Ttc Lotus' }))
+        .getAllByRole('row')
+        .slice(1);
+      expect(within(rows[0]!).getByText('подходит')).toBeInTheDocument();
+      expect(
+        within(rows[1]!).getByText('не подходит составу: дети без отдельной кровати'),
+      ).toBeInTheDocument();
+      const boxes = card.getAllByRole('checkbox', { name: /^В подборку:/ });
+      await user.click(boxes[0]!);
+      await user.click(boxes[1]!);
+
+      // On again: the text for the customer is of the variant that fits alone.
+      await user.click(filters.getByRole('checkbox', { name: /^Только подходящие составу/ }));
+      const bar = within(screen.getByRole('region', { name: 'В подборке: 2' }));
+      await user.click(bar.getByRole('button', { name: 'Скопировать подборку' }));
+      expect(await bar.findByRole('button', { name: 'Скопировано' })).toBeInTheDocument();
+      expect(requests(api, 'POST /api/offers/client-text')[0]?.body).toEqual({
+        offerIds: [LOTUS_KOMPAS.id],
+      });
+    });
+
     it('copies the hotel alone of the variant by a button of its own beside the template (stage 10, part 73)', async () => {
       const api = prepared();
       texts(api);

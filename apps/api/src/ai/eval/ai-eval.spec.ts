@@ -685,6 +685,8 @@ describe('the test dialogues of the AI (ai-eval)', () => {
           nights_from: nightsFrom,
           nights_to: nightsFrom === 7 ? 7 : 8,
           children_ages: [6],
+          // Stage 10, part 92: «может спать с нами» — the bed of the only child said.
+          child_places: 'default',
           stars,
         })),
       ),
@@ -817,6 +819,8 @@ describe('the test dialogues of the AI (ai-eval)', () => {
             nights_from: nightsFrom,
             nights_to: nightsTo,
             children_ages: [6],
+            // Stage 10, part 92: «кровать не нужна» — the bed of the only child said.
+            child_places: 'default',
             stars,
             destination,
             new_year: true,
@@ -1045,7 +1049,9 @@ describe('the test dialogues of the AI (ai-eval)', () => {
     // Stage 10, part 5: the questions of the bed and of the rooms, the advice, the focus.
     const expectOf = (id: string, at = 0) =>
       EVAL_SCENARIOS.find((found) => found.id === id)!.steps[at]!.expect;
-    const familyOf = (age: number) => turkeyArgs.map((args) => ({ ...args, children_ages: [age] }));
+    // Stage 10, part 92: the bed of the only child said («может спать с нами»).
+    const familyOf = (age: number) =>
+      turkeyArgs.map((args) => ({ ...args, children_ages: [age], child_places: 'default' }));
     /** The replies a pattern does not find (of those it must). */
     const unfound = (pattern: RegExp, replies: string[]) =>
       replies.filter((reply) => !pattern.test(reply));
@@ -1118,21 +1124,22 @@ describe('the test dialogues of the AI (ai-eval)', () => {
       ).toEqual([]);
     });
 
-    it('ru-70, ru-73: the bed of the child is asked in the reply of a list with a cheaper variant without one, not of a list without — whatever the arguments', async () => {
+    it('ru-70, ru-73: the bed of the only child is asked before the search when the customer did not say it (stage 10, part 92), not when they did — whatever the arguments', async () => {
       const asks = modelText(
-        'Подобрала варианты для семьи.\nСоветую №1 - у ребёнка своё спальное место.\nНужна ли ребёнку отдельная кровать или подойдёт вариант без неё - он дешевле?',
+        'Подскажите, ребёнку нужна отдельная кровать или он может спать с вами - так дешевле?',
       );
       const plain = modelText(
         'Подобрала варианты для семьи.\nСоветую №1 - всё включено.\nКакой вам ближе?',
       );
       for (const args of familyOf(5)) {
         const bed = await runWith(only('ru-70-family-child-bed'), [
-          modelCall('search_tours', args),
+          modelCall('search_tours', { ...args, child_places: null }),
           asks,
         ]);
         expect([args, bed.scenarios[0]!.violations]).toEqual([args, []]);
-        // Stage 10, part 65: the list has no line of the choice; the question is the reply's.
-        expect(bed.scenarios[0]!.replies![0]!.list).not.toContain('👪');
+        // No search, no list: the question first (stage 10, part 92: childBedDecision).
+        expect(bed.scenarios[0]!.replies![0]!.calls[0]!.search?.status).toBe('child_bed_unknown');
+        expect(bed.scenarios[0]!.replies![0]!.list ?? null).toBeNull();
         const none = await runWith(only('ru-73-family-not-studied'), [
           modelCall('search_tours', { ...args, children_ages: [6] }),
           plain,
@@ -1140,13 +1147,13 @@ describe('the test dialogues of the AI (ai-eval)', () => {
         expect([args, none.scenarios[0]!.violations]).toEqual([args, []]);
         expect(none.scenarios[0]!.replies![0]!.list).not.toContain('👪');
       }
-      // Not asked where the line is, asked where it is not: both caught.
+      // Not asked where it is to be, asked where the customer said it: both caught.
       const [args] = familyOf(5);
       const silent = await runWith(only('ru-70-family-child-bed'), [
-        modelCall('search_tours', args!),
+        modelCall('search_tours', { ...args!, child_places: null }),
         plain,
       ]);
-      expect(silent.scenarios[0]!.violations).toEqual(['fact_missing']);
+      expect(silent.scenarios[0]!.violations).toContain('fact_missing');
       const asked = await runWith(only('ru-73-family-not-studied'), [
         modelCall('search_tours', { ...args!, children_ages: [6] }),
         asks,
@@ -1475,9 +1482,9 @@ describe('the test dialogues of the AI as written', () => {
     );
     // Stage 10, part 15: 122 dialogues — the limit is 130; part 18: 133 — the limit is 140; part
     // 26: 143 — the limit is 150; part 32a: 151 — the limit is 160; part 34c: 160 — the limit is 180;
-    // part 39: 181 — the limit is 200; part 47: 200 — the limit is 220 (a number of this test: a
-    // run takes up to 500, EvalRunRequest).
-    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(220);
+    // part 39: 181 — the limit is 200; part 47: 200 — the limit is 220; part 92: 223 — the limit is
+    // 240 (a number of this test: a run takes up to 500, EvalRunRequest).
+    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(240);
     expect(EVAL_SCENARIOS.map((found) => found.id)).toEqual(
       expect.arrayContaining([
         'ru-132-airline-of-tour',

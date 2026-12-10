@@ -116,6 +116,8 @@ interface More {
   studied?: Record<string, StoredOffer[]>;
   /** What each search has of the flights (stage 10, part 42: the airline asked of the rooms). */
   flights?: AiSearchResults['flights'];
+  /** The offers of each search by its id, instead of OFFERS (stage 10, part 92). */
+  offers?: Record<string, StoredOffer[]>;
 }
 
 /**
@@ -134,7 +136,7 @@ function world(failing?: number, lead?: AiLeadOutcome, more: More = {}) {
   let listed: StoredOffer[] = [];
   let numbered: readonly string[] = [];
   const results = (query: SearchQuery): AiSearchResults => {
-    const offers = OFFERS[`s${query.adults}`] ?? [];
+    const offers = (more.offers ?? OFFERS)[`s${query.adults}`] ?? [];
     return {
       kind: 'results',
       searchId: `s${query.adults}`,
@@ -186,7 +188,7 @@ function world(failing?: number, lead?: AiLeadOutcome, more: More = {}) {
       },
       searchOffers: (searchId, _limit, scope) => {
         scopes.push(scope);
-        return Promise.resolve(OFFERS[searchId] ?? []);
+        return Promise.resolve((more.offers ?? OFFERS)[searchId] ?? []);
       },
       aiList: (_searchId, offers) => {
         listed = offers.map((offer, at) => ({
@@ -386,6 +388,31 @@ describe('search_tours of rooms with the flight asked, and without a meal (stage
     // Stage 10, part 67: no word of a bed in a list of hotels — the model has child_bed.
     expect(result.list?.text).toContain('Family Suite, AI - ');
     expect(result.list?.text).not.toContain('спальное место');
+  });
+
+  it('puts no room together of one the party does not sleep in (stage 10, part 92)', async () => {
+    const noBed: StoredOffer = {
+      ...stored('v2', 2, 'Sea Hotel', 'Standard', 800),
+      childrenAges: [5, 8],
+      raw: { tour: 'TR: Анталья из Бишкека', placement: '2+2(2-11,99) No EXB' },
+    };
+    const { tools } = world(undefined, undefined, {
+      offers: { s2: [noBed], s1: [stored('a1', 1, 'Sea Hotel', 'Single', 600)] },
+    });
+    const result = await tools.call(
+      'search_tours',
+      JSON.stringify({
+        ...SEARCH,
+        children_ages: [5, 8],
+        rooms: [
+          { adults: 2, children_ages: [5, 8] },
+          { adults: 1, children_ages: [] },
+        ],
+      }),
+      context,
+    );
+
+    expect(result.output).toMatchObject({ status: 'nothing_found', rooms_not_matched: true });
   });
 
   it('tells nothing but the offers without a meal of the rooms, no list', async () => {

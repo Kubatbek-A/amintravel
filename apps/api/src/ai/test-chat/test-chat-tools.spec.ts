@@ -18,6 +18,7 @@ import type {
   SearchOptions,
 } from '../../search/search.service.js';
 import { AI_SEARCH_METHODS, AiTools } from '../ai-tools.js';
+import { childBedDecision } from '../child-bed-asks.js';
 import type { ShownOffer } from '../conversation-offers.js';
 import {
   searchWithoutConversation,
@@ -26,6 +27,7 @@ import {
   type TurnSearch,
   type TurnToolDeps,
 } from './test-chat-tools.js';
+import { TestChatWorld } from './test-chat-world.js';
 
 /*
  * The test chat works as WhatsApp does (stage 10, part 14; the owner, 2026-11-19): its tools are
@@ -174,6 +176,8 @@ function worldOf(offers: readonly StoredOffer[]): TestChatToolWorld {
         })),
       ),
     create: unused,
+    of: () => Promise.resolve(null),
+    keep: () => Promise.resolve(),
   };
 }
 
@@ -238,11 +242,18 @@ describe('the tools of the test chat are those of a customer turn (stage 10, par
     const turn = madeOf(turnTools(deps, world));
     const chat = madeOf(testChatTools(deps, world));
     // An argument the tools get one day and the test chat does not pass — another set of names.
-    expect(Object.keys(chat).sort()).toEqual([...Object.keys(deps), 'shown', 'leads'].sort());
+    // Stage 10, part 92: the bed of the only child — the test's own, in memory (childBeds).
+    expect(Object.keys(chat).sort()).toEqual(
+      [...Object.keys(deps), 'shown', 'leads', 'childBeds'].sort(),
+    );
     expect(Object.keys(chat).sort()).toEqual(Object.keys(turn).sort());
     for (const [key, value] of Object.entries(turn)) {
-      if (key === 'search' || key === 'variants') expect(chat[key]).not.toBe(value);
-      else expect(chat[key]).toBe(value);
+      if (key === 'search' || key === 'variants') {
+        expect(chat[key]).not.toBe(value);
+      } else if (key === 'childBeds') {
+        // The world's own (stage 10, part 92): it outlives the turn through the history.
+        expect(chat[key]).toBe(world);
+      } else expect(chat[key]).toBe(value);
     }
   });
 
@@ -299,5 +310,42 @@ describe('the tools of the test chat are those of a customer turn (stage 10, par
     expect(result.output['status']).toBe('found');
     expect(result.output['offers']).toMatchObject([{ offer: '№1', hotel: 'Abu Dhabi Hotel' }]);
     expect(result.list?.text).toContain('Abu Dhabi Hotel');
+  });
+});
+
+describe('the question of the bed of the only child in the test chat (stage 10, part 92)', () => {
+  const load = (messages: { author: 'customer' | 'ai'; text: string }[]) =>
+    TestChatWorld.load(
+      {} as never,
+      CONVERSATION,
+      { messages: messages.map((message) => ({ ...message, voice: false })), shown: [] },
+      { prompts: { active: unused }, now: () => new Date() },
+    );
+  const decide = async (world: TestChatWorld) =>
+    childBedDecision(
+      { adults: 2, childrenAges: [6], ownBedFrom: 2 },
+      null,
+      await world.of(world.turnId),
+      true,
+    ).kind;
+
+  it('counts the question asked when the history has it: a search without the answer is made', async () => {
+    const asked = await load([
+      { author: 'customer', text: 'Турция, нас двое и ребёнок 6 лет' },
+      { author: 'ai', text: 'Нужна ли ребёнку отдельная кровать?' },
+      { author: 'customer', text: 'в июне' },
+    ]);
+    const fresh = await load([{ author: 'customer', text: 'Турция, нас двое и ребёнок 6 лет' }]);
+
+    expect(await decide(asked)).toBe('search');
+    expect(await decide(fresh)).toBe('ask');
+  });
+
+  it('keeps what the tools keep for the turn', async () => {
+    const world = await load([{ author: 'customer', text: 'Турция' }]);
+
+    await world.keep(world.turnId, { party: '2:6', state: 'needed' });
+
+    expect(await world.of(world.turnId)).toEqual({ party: '2:6', state: 'needed' });
   });
 });

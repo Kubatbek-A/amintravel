@@ -1030,6 +1030,8 @@ export const ru = {
       charterOnly: 'Только чартер',
       placesOnly: 'Только с местами',
       placesOnlyHint: 'без «под запрос» и «нет мест»',
+      partyOnly: 'Только подходящие составу',
+      partyOnlyHint: 'без номеров, где детям не хватает мест',
       agencyOnly: 'Только отели турфирмы',
     },
     // Each at its field (stage 10, part 91); the limits — those of the request's schema
@@ -1192,6 +1194,8 @@ export const ru = {
         budget: 'Без бюджета',
       },
       emptyFiltered: 'Под фильтры ничего не подходит',
+      partyHidden: 'Скрыто вариантов, где состав не разместится: {{count}}',
+      showPartyHidden: 'Показать их',
       truncated: 'Показаны {{shown}} самых дешёвых предложений из {{total}}.',
       showMoreHotels: 'Показать ещё отели ({{count}})',
       findMore: 'Найти больше туров',
@@ -1240,6 +1244,12 @@ export const ru = {
         ownMany: 'у детей свои места',
         sharedOne: 'ребёнок без отдельной кровати',
         sharedMany: 'дети без отдельной кровати',
+      },
+      // Stage 10, part 92: whether the party sleeps in the variant.
+      fit: {
+        fits: 'подходит',
+        not: 'не подходит составу: {{reason}}',
+        unknown: 'размещение не указано',
       },
       colPlaces: 'Места',
       colPrice: 'Цена',

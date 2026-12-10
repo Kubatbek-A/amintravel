@@ -11,6 +11,7 @@ import { EMPTY_LOOK_MS, type EmptyLook } from '../search/empty-look.js';
 import { AI_RULES } from './ai-context.js';
 import { formatMoney } from './ai-format.js';
 import { AiTools } from './ai-tools.js';
+import { NO_FITTING } from './child-bed-asks.js';
 
 /*
  * An empty search from the customer's city (stage 10, part 9: the owner's case of 2026-11-18):
@@ -131,6 +132,8 @@ const HAINAN = JSON.stringify({
   nights_to: 7,
   adults: 1,
   children_ages: [4],
+  // Stage 10, part 92: the bed of the only child said — no question first.
+  child_places: 'default',
   meals: [],
   stars: [],
   budget_max: null,
@@ -238,5 +241,28 @@ describe('an empty search from the customer’s city (stage 10, part 9)', () => 
     expect(AI_RULES).toContain(
       'только тогда другой город называешь сам — вторым предложением, после nearest_dates',
     );
+  });
+});
+
+describe('a search no hotel of which holds the party (stage 10, part 92)', () => {
+  it('tells no_fitting_rooms with what to offer, sends no list, looks into no other city', async () => {
+    const { tools, searched, looked } = toolsWith(
+      { ...resultsOf([]), total: 5, noFitting: { hotels: 4 } } as SearchResults,
+      resultsOf([OFFER]),
+      LOOK,
+    );
+    const input = JSON.stringify({ ...JSON.parse(HAINAN), adults: 2, children_ages: [3, 6] });
+
+    const result = await tools.call('search_tours', input, CONTEXT);
+
+    expect(result.output).toMatchObject({
+      status: 'no_fitting_rooms',
+      hotels_looked: 4,
+      child_places: 'default',
+      message: NO_FITTING,
+    });
+    expect(result.list).toBeUndefined();
+    expect(searched).toHaveLength(1);
+    expect(looked).toEqual([]);
   });
 });

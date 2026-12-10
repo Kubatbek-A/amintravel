@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { HotelVariants, HotelVariantsResult } from '../search/hotel-variants.js';
 import { toOfferSummary } from '../search/search-store.js';
 import { AiTools, ONLY_ROOM_ONLY } from './ai-tools.js';
+import { NO_FITTING_HOTEL } from './child-bed-asks.js';
 import type { ShownOffer } from './conversation-offers.js';
 
 const unused = () => Promise.reject(new Error('not used by this test'));
@@ -158,6 +159,28 @@ describe('get_hotel_variants without a meal (stage 10, part 42)', () => {
   });
 });
 
+describe('get_hotel_variants of a party no variant holds (stage 10, part 92)', () => {
+  it('tells «в этом отеле нет» with what to offer, sends no list; the places asked go to the service', async () => {
+    const asked: Record<string, unknown>[] = [];
+    const tools = toolsWith({ ...FOUND, offers: [], notFitting: 3 }, asked);
+
+    const none = await tools.call(
+      'get_hotel_variants',
+      JSON.stringify({ offer: '№1', list: null, child_places: 'each_own' }),
+      CONTEXT,
+    );
+
+    expect(none.output).toMatchObject({
+      status: 'no_fitting_rooms',
+      child_places: 'each_own',
+      message: NO_FITTING_HOTEL,
+    });
+    expect(none.output['hotel']).toMatchObject({ hotel: OFFER.hotelName });
+    expect(none.list).toBeUndefined();
+    expect(asked.map((one) => one['places'])).toEqual(['each_own']);
+  });
+});
+
 describe('get_hotel_variants with the flight asked (stage 10, part 34c)', () => {
   const flightOf = (airline: string) =>
     JSON.stringify({ offer: '№1', list: null, charter_only: null, airline });
@@ -200,6 +223,7 @@ describe('get_hotel_variants with the flight asked (stage 10, part 34c)', () => 
         offerId: OFFER.id,
         conversationId: CONTEXT.conversationId,
         flight: { charter: false, airline: { name: 'Air Astana', keys: ['airastana'] } },
+        places: 'default',
       },
     ]);
     expect(result.output).toMatchObject({ status: 'found' });
@@ -212,7 +236,10 @@ describe('the tool get_hotel_variants (stage 6, part 5e)', () => {
     const result = await ask(toolsWith(FOUND, asked));
 
     expect(result.error).toBeUndefined();
-    expect(asked).toEqual([{ offerId: OFFER.id, conversationId: CONTEXT.conversationId }]);
+    // Stage 10, part 92: only the variants that hold the party.
+    expect(asked).toEqual([
+      { offerId: OFFER.id, conversationId: CONTEXT.conversationId, places: 'default' },
+    ]);
     expect(result.output).toMatchObject({
       status: 'found',
       hotel: 'Milana Beach Resort & Spa',
@@ -236,7 +263,7 @@ describe('the tool get_hotel_variants (stage 6, part 5e)', () => {
     const lines = result.list!.text.split('\n');
     expect(lines[1]).toBe('Milana Beach Resort & Spa 4* (Фукуок), вылет из Бишкека');
     expect(lines[2]).toBe('https://www.booking.com/hotel/vn/milana.html');
-    expect(lines).toContain('№2 BB    Sea View Bungalow / 2 ADL + 1 CHD');
+    expect(lines).toContain('№2 BB    Sea View Bungalow / ребёнок может спать с родителями');
     expect(result.list!.text.match(/https:/g)).toHaveLength(1);
     expect(result.output).toMatchObject({ customer_gets_list: true });
     expect(result.output['message']).toContain('новая подборка');

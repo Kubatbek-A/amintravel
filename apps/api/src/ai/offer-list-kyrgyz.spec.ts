@@ -72,12 +72,12 @@ describe('the list in Kyrgyz (stage 10, part 37b)', () => {
         KY_PRICE_LINE,
         '',
         '№1 SSAW Boutique Hotel 4* (Дадунхай)',
-        'BB    Deluxe Twin bed Room / DBL+EXB',
+        'BB    Deluxe Twin bed Room / балага өзүнчө орун',
         '4 212 USD',
         'https://www.booking.com/hotel/cn/ssaw-boutique-sanya.html',
         '',
         '№2 Tianze Beach Resort 4* (Санья бэй)',
-        'BB    Pool View Garden Room / DBL+EXB',
+        'BB    Pool View Garden Room / балага өзүнчө орун',
         '4 209 USD',
         'https://kompastour.com/kg/rus/country/china/hainan/tianze_beach_resort/',
       ].join('\n'),
@@ -183,10 +183,10 @@ describe('the list in Kyrgyz (stage 10, part 37b)', () => {
         '👫 2 чоң киши, 1 бала (4 жаш)',
         KY_PRICE_LINE,
         '',
-        '№1 BB    Garden Bungalow / 2 ADL + 1 CHD',
+        '№1 BB    Garden Bungalow / бала ата-энеси менен жатышы мүмкүн',
         '2 296 USD',
         '',
-        '№2 HB    Sea View Bungalow / 2 ADL + 1 CHD EXB',
+        '№2 HB    Sea View Bungalow / балага өзүнчө орун',
         '2 355 USD',
       ].join('\n'),
     });
@@ -272,7 +272,7 @@ describe('the list in Kyrgyz (stage 10, part 37b)', () => {
     expect(blocks[1]).toBe(
       [
         '№1 SSAW Boutique Hotel 4* (Дадунхай)',
-        'BB    Deluxe Twin bed Room / DBL+EXB',
+        'BB    Deluxe Twin bed Room / балага өзүнчө орун',
         '🏨 отель запрос боюнча - менеджер тактап берет',
         '4 212 USD',
       ].join('\n'),
@@ -280,7 +280,7 @@ describe('the list in Kyrgyz (stage 10, part 37b)', () => {
     expect(blocks[2]).toBe(
       [
         '№2 Tianze Beach Resort 4* (Санья бэй)',
-        'BB    Pool View Garden Room / DBL+EXB',
+        'BB    Pool View Garden Room / балага өзүнчө орун',
         '✈️ конуу: Шарджа',
         '4 209 USD',
       ].join('\n'),
