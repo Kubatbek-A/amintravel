@@ -931,6 +931,20 @@ export const ru = {
       needCountry: 'Для поиска нужна страна',
       checkInFrom: 'Вылет с',
       checkInTo: 'Вылет по',
+      // One calendar of the period (stage 10, part 91).
+      rangeCalendar: 'Календарь дат вылета',
+      rangePresets: 'Быстрый выбор периода',
+      rangeAround: '±{{days}} дня от {{day}}',
+      range: {
+        week: 'Эта неделя',
+        month: 'До конца месяца',
+      },
+      rangeNext: 'Весь {{month}}',
+      rangePickFrom: 'Выберите день «с», затем день «по». Прошедшие дни недоступны.',
+      rangePickTo:
+        'Теперь «по»: с {{from}} до {{last}} — не больше {{days}} дней подряд. День раньше «с» начнёт период заново.',
+      rangeClear: 'Очистить даты',
+      rangeDone: 'Готово',
       // The calendar of the dates: the days by the seats of their flights, as Kompas colours its
       // calendar, the price of a tour under the number when known (stage 10, parts 74, 75, 77, 81).
       datePlaceholder: 'дд.мм.гггг',
@@ -1014,16 +1028,26 @@ export const ru = {
       placesOnlyHint: 'без «под запрос» и «нет мест»',
       agencyOnly: 'Только отели турфирмы',
     },
+    // Each at its field (stage 10, part 91); the limits — those of the request's schema
+    // (@amin/contracts: SEARCH_MAX_*), given by the form.
     invalid: {
       departure: 'Выберите город вылета',
       country: 'Выберите страну',
-      checkIn: 'Даты вылета: первая не позже последней, не больше 31 дня',
+      checkInFrom: 'Укажите первую дату вылета — например, {{example}}',
+      checkInTo: 'Укажите последнюю дату вылета — например, {{example}}',
+      checkInOrder: '«По» раньше, чем «с»: выберите дату не раньше {{first}}',
+      checkInLong: 'Вылет — не больше {{days}} дней подряд: «по» не позже {{last}}',
       checkInPassed: 'Первая дата вылета уже прошла',
-      checkInTooFar: 'Первая дата вылета — не дальше чем через 18 месяцев',
-      nights: 'Ночей от 1 до 30, «от» не больше «до»',
-      adults: 'Взрослых от 1 до 9',
-      children: 'Не больше трёх детей от 0 до 17 лет',
+      checkInTooFar: 'Первая дата вылета — не дальше чем через 18 месяцев, до {{farthest}}',
+      nightsFrom: 'Ночей «от» — число от 1 до {{nights}}',
+      nightsTo: 'Ночей «до» — число от 1 до {{nights}}',
+      nightsOrder: '«От» больше, чем «до»: ночей «до» — не меньше {{fewest}}',
+      adults: 'Взрослых от 1 до {{adults}}',
+      children: 'Не больше {{children}} детей',
+      childAge: 'Укажите возраст',
+      childAgeRange: 'Возраст — от 0 до {{age}} лет',
       budget: 'Бюджет — число больше нуля',
+      budgetTooBig: 'Бюджет — не больше {{most}}',
       other: 'Проверьте поля формы',
     },
     unavailable: {
@@ -1294,6 +1318,8 @@ export const ru = {
       hotelNone: 'Сведений об отеле пока нет.',
       hotelAsk: 'Запросить',
       findBooking: 'Найти на Booking',
+      // The page of the hotel at Booking.com under «Перейти к поставщику» (stage 10, part 91).
+      openBooking: 'Открыть на Booking',
       hotelTable: 'Об отеле по разделам',
       section: {
         general: 'Общее и расположение',

@@ -16,7 +16,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatDateTime, formatDay } from '../format.js';
 import { OPENED_MONTHS_MAX, firstMonths, nextMonth, shortPrice } from '../search/departure-days.js';
-import { bishkekDate, formDayText } from '../search/search-form-values.js';
+import { bishkekDate, formDayText, plusDays } from '../search/search-form-values.js';
 import { priceText } from '../search/search-text.js';
 import { daysText } from '../search/search-words.js';
 import { type FetchMock, type MockResponse, mockFetch } from '../test/fetch-mock.js';
@@ -251,9 +251,20 @@ async function openMore(user: ReturnType<typeof renderApp>['user']) {
 
 const summaryBlock = () => within(screen.getByRole('region', { name: 'Поставщики' }));
 
+/**
+ * Today fixed at 3 December 2026 in Bishkek (stage 10, part 91: the days before today cannot be
+ * picked) — the days of the calendar these tests name, the 10th to the 24th of the month of «Вылет
+ * по», are ahead whatever day the tests run on. Only `Date`: the timers run as they do.
+ */
+function onDecemberThird() {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-03T06:00:00Z'));
+}
+
 describe('the «Поиск туров» section', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
   it('is in the menu of a manager without the admin role, and of an administrator', async () => {
@@ -294,6 +305,7 @@ describe('the «Поиск туров» section', () => {
   // (part 77), coloured by the seats alone, as Kompas colours its calendar (part 81 — the owner,
   // 2026-12-09: «почему отличается от компаса? … сделай как у них»).
   it('asks the days with departures and the prices of this month for the conditions of the form, colours the days by the seats, the price under the number when known', async () => {
+    onDecemberThird();
     const api = signedIn();
     // The month the calendar of «Вылет по» opens on: that of its date.
     const month = bishkekDate(7).slice(0, 7);
@@ -448,21 +460,198 @@ describe('the «Поиск туров» section', () => {
     expect(prices().filter((search) => search.includes(`month=${later}&`))).toHaveLength(1);
 
     // Other nights and a child of six: every month asked is asked again once they settle; the
-    // child counts once its age is chosen.
+    // child counts once its age is chosen. Two months side by side (part 91): the last two shown.
     await user.clear(screen.getByRole('textbox', { name: 'Ночей до' }));
     await user.type(screen.getByRole('textbox', { name: 'Ночей до' }), '9');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Детей' }), '1');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Возраст ребёнка 1' }), '6');
     await waitFor(() =>
       expect(prices().at(-1)).toBe(
-        `${vietnam}&month=${later}&adults=2&ages=6&nightsFrom=7&nightsTo=9`,
+        `${vietnam}&month=${nextMonth(later)}&adults=2&ages=6&nightsFrom=7&nightsTo=9`,
       ),
     );
+    expect(prices()).toContain(`${vietnam}&month=${later}&adults=2&ages=6&nightsFrom=7&nightsTo=9`);
     expect(prices()).toContain(`${vietnam}&month=${month}&adults=2&ages=6&nightsFrom=7&nightsTo=9`);
     // The days of the party with the child asked too (part 75).
     expect(requests(api, 'GET /api/search/departure-dates').at(-1)?.search).toBe(
       `${vietnam}&adults=2&children=1`,
     );
+  });
+
+  // Stage 10, part 91 — the owner, 2026-12-10: «Добавь норм контроль датами, календарями в поиске
+  // туров а то сейчас неудобно».
+  describe('the period of departure in one calendar', () => {
+    const calendar = () => document.querySelector<HTMLElement>('[data-dates-dropdown]');
+    const day = (label: string) => screen.getByRole('button', { name: new RegExp(`^${label}`) });
+
+    it('sets «с», then «по», lights the days between, and closes; no day before today', async () => {
+      onDecemberThird();
+      signedIn();
+      const { user } = renderApp('/search');
+      const from = await screen.findByRole('textbox', { name: 'Вылет с' });
+      const to = screen.getByRole('textbox', { name: 'Вылет по' });
+      expect(from).toHaveValue('04.12.2026');
+      expect(to).toHaveValue('10.12.2026');
+
+      await user.click(from);
+      await screen.findByRole('group', { name: 'Быстрый выбор периода' });
+      // Two months side by side; the days before today cannot be picked, today can.
+      expect(day('2 декабря 2026')).toBeDisabled();
+      expect(day('3 декабря 2026')).toBeEnabled();
+      expect(day('15 января 2027')).toBeEnabled();
+      // The period of the form lit.
+      expect(day('4 декабря 2026')).toHaveAttribute('data-selected');
+      expect(day('7 декабря 2026')).toHaveAttribute('data-in-range');
+      expect(day('10 декабря 2026')).toHaveAttribute('data-last-in-range');
+      expect(screen.getByText(/^Выберите день «с», затем день «по»/)).toBeInTheDocument();
+
+      // «с»: «по» kept, it still fits; the calendar stays for «по», with its limit.
+      await user.click(day('8 декабря 2026'));
+      expect(from).toHaveValue('08.12.2026');
+      expect(to).toHaveValue('10.12.2026');
+      expect(calendar()).not.toBeNull();
+      expect(
+        screen.getByText(
+          'Теперь «по»: с 08.12.2026 до 07.01.2027 — не больше 31 дней подряд. День раньше «с» начнёт период заново.',
+        ),
+      ).toBeInTheDocument();
+      expect(day('7 января 2027')).toBeEnabled();
+      expect(day('8 января 2027')).toBeDisabled();
+
+      // «по»: the period is picked, the calendar closes.
+      await user.click(day('20 декабря 2026'));
+      expect(to).toHaveValue('20.12.2026');
+      await waitFor(() => expect(calendar()).toBeNull());
+
+      // From «по», a day before «с» starts the period again: one day, «по» next.
+      await user.click(to);
+      await user.click(await screen.findByRole('button', { name: /^5 декабря 2026/ }));
+      expect(from).toHaveValue('05.12.2026');
+      expect(to).toHaveValue('05.12.2026');
+      expect(calendar()).not.toBeNull();
+      await user.click(day('6 декабря 2026'));
+      expect(to).toHaveValue('06.12.2026');
+      await waitFor(() => expect(calendar()).toBeNull());
+    });
+
+    it('picks a period of one click, clears the dates, and closes by «Готово» or Escape', async () => {
+      onDecemberThird();
+      signedIn();
+      const { user } = renderApp('/search');
+      const from = await screen.findByRole('textbox', { name: 'Вылет с' });
+      const to = screen.getByRole('textbox', { name: 'Вылет по' });
+
+      await user.click(to);
+      await user.click(await screen.findByRole('button', { name: '±3 дня от 04.12' }));
+      // Not before today.
+      expect(from).toHaveValue('03.12.2026');
+      expect(to).toHaveValue('07.12.2026');
+      await waitFor(() => expect(calendar()).toBeNull());
+
+      await user.click(from);
+      await user.click(await screen.findByRole('button', { name: 'Эта неделя' }));
+      expect([from, to].map((field) => (field as HTMLInputElement).value)).toEqual([
+        '03.12.2026',
+        '06.12.2026',
+      ]);
+      await user.click(from);
+      await user.click(await screen.findByRole('button', { name: 'До конца месяца' }));
+      expect((to as HTMLInputElement).value).toBe('31.12.2026');
+      await user.click(from);
+      await user.click(await screen.findByRole('button', { name: 'Весь январь' }));
+      expect([from, to].map((field) => (field as HTMLInputElement).value)).toEqual([
+        '01.01.2027',
+        '31.01.2027',
+      ]);
+
+      await user.click(from);
+      await user.click(await screen.findByRole('button', { name: 'Очистить даты' }));
+      expect(from).toHaveValue('');
+      expect(to).toHaveValue('');
+      expect(calendar()).not.toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Готово' }));
+      await waitFor(() => expect(calendar()).toBeNull());
+      // Cleared, the form says so at the fields and sends nothing.
+      await user.click(screen.getByRole('button', { name: 'Найти туры' }));
+      expect(
+        await screen.findByText('Укажите первую дату вылета — например, 10.12.2026'),
+      ).toBeInTheDocument();
+      expect(from).toHaveAttribute('aria-invalid', 'true');
+      expect(to).toHaveAttribute('aria-invalid', 'true');
+
+      await user.click(from);
+      await screen.findByRole('group', { name: 'Быстрый выбор периода' });
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(calendar()).toBeNull());
+    });
+
+    it('is worked from the keyboard: ↓ to the days, the arrows, Enter, the focus back at the field', async () => {
+      onDecemberThird();
+      signedIn();
+      const { user } = renderApp('/search');
+      const from = await screen.findByRole('textbox', { name: 'Вылет с' });
+      const to = screen.getByRole('textbox', { name: 'Вылет по' });
+      // Tabbing through the form opens nothing.
+      await user.click(screen.getByRole('textbox', { name: 'Ночей от' }));
+      await user.tab({ shift: true });
+      await user.tab({ shift: true });
+      expect(from).toHaveFocus();
+      expect(calendar()).toBeNull();
+
+      await user.keyboard('{ArrowDown}');
+      await waitFor(() => expect(day('4 декабря 2026')).toHaveFocus());
+      await user.keyboard('{ArrowRight}{Enter}');
+      expect(from).toHaveValue('05.12.2026');
+      await user.keyboard('{ArrowDown}{Enter}');
+      expect(to).toHaveValue('12.12.2026');
+      await waitFor(() => expect(calendar()).toBeNull());
+      expect(to).toHaveFocus();
+    });
+
+    it('takes a date typed by hand, whole or a day and a month, and tells what is not a date', async () => {
+      onDecemberThird();
+      const api = signedIn();
+      answers(api);
+      const { user } = renderApp('/search');
+      const from = await screen.findByRole('textbox', { name: 'Вылет с' });
+      const to = screen.getByRole('textbox', { name: 'Вылет по' });
+
+      await user.clear(from);
+      await user.type(from, '18.12');
+      await user.tab();
+      expect(from).toHaveValue('18.12.2026');
+      // «по» now before «с»: said at the field, not corrected silently.
+      expect(
+        await screen.findByText('«По» раньше, чем «с»: выберите дату не раньше 18.12.2026'),
+      ).toBeInTheDocument();
+      expect(to).toHaveAttribute('aria-invalid', 'true');
+
+      // Enter after a day and a month: the date, no search with the one before it.
+      await user.clear(to);
+      await user.type(to, '2.1{Enter}');
+      expect(to).toHaveValue('02.01.2027');
+      expect(requests(api, 'POST /api/search')).toHaveLength(0);
+      await waitFor(() => expect(to).not.toHaveAttribute('aria-invalid', 'true'));
+
+      await user.clear(from);
+      await user.type(from, '31.11');
+      await user.tab();
+      expect(from).toHaveValue('31.11');
+      expect(
+        await screen.findByText('Укажите первую дату вылета — например, 10.12.2026'),
+      ).toBeInTheDocument();
+      expect(from).toHaveAttribute('aria-invalid', 'true');
+
+      // A whole date is the value at once; the search goes with it.
+      await user.clear(from);
+      await user.type(from, '28.12.2026');
+      await chooseVietnam(user);
+      await user.click(screen.getByRole('button', { name: 'Найти туры' }));
+      await screen.findByRole('article', { name: 'Ttc Lotus' });
+      expect(requests(api, 'POST /api/search')[0]!.body).toMatchObject({
+        checkIn: { from: '2026-12-28', to: '2027-01-02' },
+      });
+    });
   });
 
   // Each of these is a heavy request to the suppliers: not again by itself on a return to the tab.
@@ -503,6 +692,7 @@ describe('the «Поиск туров» section', () => {
 
   // Part 81: the colours come with the days of departure, not after the prices of the days.
   it('colours the days by the seats at once, tells the prices once they come, not those of the other conditions while the new load', async () => {
+    onDecemberThird();
     const api = signedIn();
     const month = bishkekDate(7).slice(0, 7);
     api.on('GET', '/search/departure-dates', {
@@ -754,6 +944,7 @@ describe('the «Поиск туров» section', () => {
   // Part 79, cut down in part 81: the owner's photo of 2026-12-09 showed «не продаются 0» where the
   // search found 91 hotels — by date a supplier does not answer a row of every day.
   it('tells an administrator only what each supplier read by date — the rows and those not sold; no day grey or dashed', async () => {
+    onDecemberThird();
     const month = bishkekDate(7).slice(0, 7);
     // As the server of part 81 answers: the counts of part 79 at 0, no days not checked.
     const pricesOf = (url: URL) => ({
@@ -804,13 +995,17 @@ describe('the «Поиск туров» section', () => {
       for (const day of document.querySelectorAll('[data-day]')) {
         expect(DEPARTURE_SEATS).toContain(day.getAttribute('data-day'));
       }
-      const counts = document.querySelector('[data-price-counts]');
+      const counts = () => document.querySelector('[data-price-counts]');
       if (who.role === 'admin') {
-        expect(counts?.textContent).toBe(
-          `Цены дней у поставщиков: ${month.slice(5)}.${month.slice(0, 4)}, Kompas: строк по датам 1, не продаются 0`,
+        // The calendar shows two months side by side (part 91): both read.
+        const later = nextMonth(month);
+        await waitFor(() =>
+          expect(counts()?.textContent).toBe(
+            `Цены дней у поставщиков: ${month.slice(5)}.${month.slice(0, 4)}, Kompas: строк по датам 1, не продаются 0; ${later.slice(5)}.${later.slice(0, 4)}, Kompas: строк по датам 1, не продаются 0`,
+          ),
         );
       } else {
-        expect(counts).toBeNull();
+        expect(counts()).toBeNull();
       }
       unmount();
       vi.unstubAllGlobals();
@@ -1168,20 +1363,71 @@ describe('the «Поиск туров» section', () => {
     expect(screen.getByRole('button', { name: 'Найти туры' })).toBeEnabled();
   });
 
-  it('checks the form before asking the server', async () => {
+  // Stage 10, part 91 (the owner, 2026-12-10: «нет валидаций»): each error at its field, none sent.
+  it('checks the form before asking the server: each error at its field, the focus at the first', async () => {
     const api = signedIn();
     const { user } = renderApp('/search');
     await screen.findByRole('combobox', { name: /^Город вылета/ });
     await user.clear(screen.getByRole('textbox', { name: 'Ночей от' }));
     await user.type(screen.getByRole('textbox', { name: 'Ночей от' }), '12');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Детей' }), '2');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Возраст ребёнка 1' }), '6');
     await user.type(screen.getByRole('textbox', { name: 'Бюджет, не дороже' }), 'много');
 
     await user.click(screen.getByRole('button', { name: 'Найти туры' }));
 
     expect(await screen.findByText('Выберите город вылета')).toBeInTheDocument();
     expect(screen.getByText('Выберите страну')).toBeInTheDocument();
-    expect(screen.getByText('Ночей от 1 до 30, «от» не больше «до»')).toBeInTheDocument();
+    expect(
+      screen.getByText('«От» больше, чем «до»: ночей «до» — не меньше 12'),
+    ).toBeInTheDocument();
     expect(screen.getByText('Бюджет — число больше нуля')).toBeInTheDocument();
+    // The age not chosen: at its own select, the first child's is right.
+    const second = screen.getByRole('combobox', { name: 'Возраст ребёнка 2' });
+    expect(second).toHaveAttribute('aria-invalid', 'true');
+    expect(second).toHaveAccessibleDescription('Укажите возраст');
+    expect(screen.getByRole('combobox', { name: 'Возраст ребёнка 1' })).not.toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    // Of the nights, the last is wrong: it is marked, the message read with it.
+    const nightsTo = screen.getByRole('textbox', { name: 'Ночей до' });
+    expect(nightsTo).toHaveAttribute('aria-invalid', 'true');
+    expect(nightsTo).toHaveAccessibleErrorMessage(
+      '«От» больше, чем «до»: ночей «до» — не меньше 12',
+    );
+    expect(screen.getByRole('textbox', { name: 'Ночей от' })).not.toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
+    // The focus at the first field refused: the city.
+    expect(screen.getByRole('combobox', { name: /^Город вылета/ })).toHaveFocus();
+    expect(requests(api, 'POST /api/search')).toHaveLength(0);
+
+    // Fixed, the errors go at once, without a new search.
+    await user.clear(nightsTo);
+    await user.type(nightsTo, '14');
+    await user.selectOptions(second, '9');
+    await waitFor(() => expect(nightsTo).not.toHaveAttribute('aria-invalid', 'true'));
+    expect(second).not.toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByText('Укажите возраст')).toBeNull();
+    expect(requests(api, 'POST /api/search')).toHaveLength(0);
+  });
+
+  it('tells the error of a field once it is left, before a search is asked', async () => {
+    const api = signedIn();
+    const { user } = renderApp('/search');
+    const nightsTo = await screen.findByRole('textbox', { name: 'Ночей до' });
+    await user.clear(nightsTo);
+    await user.type(nightsTo, '40');
+    // Not while typing.
+    expect(nightsTo).not.toHaveAttribute('aria-invalid', 'true');
+    await user.tab();
+
+    expect(await screen.findByText('Ночей «до» — число от 1 до 30')).toBeInTheDocument();
+    expect(nightsTo).toHaveAttribute('aria-invalid', 'true');
+    // The city and the country, not touched, say nothing yet.
+    expect(screen.queryByText('Выберите город вылета')).toBeNull();
     expect(requests(api, 'POST /api/search')).toHaveLength(0);
   });
 
@@ -1202,7 +1448,50 @@ describe('the «Поиск туров» section', () => {
     await user.click(screen.getByRole('button', { name: 'Найти туры' }));
 
     expect(await screen.findByText('Первая дата вылета уже прошла')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Вылет с' })).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    );
     expect(requests(api, 'POST /api/search')).toHaveLength(1);
+  });
+
+  it('puts the refusals of the server at their fields, and lets each go once its field changes', async () => {
+    const api = signedIn();
+    api.on('POST', '/search', {
+      status: 400,
+      body: {
+        statusCode: 400,
+        code: 'VALIDATION_FAILED',
+        message: 'Validation failed',
+        issues: [
+          { path: ['checkIn', 'to'], code: 'too_big', message: 'At most 31 days' },
+          { path: ['adults'], code: 'too_big', message: 'Too many' },
+        ],
+      },
+    });
+    const { user } = renderApp('/search');
+    await chooseVietnam(user);
+
+    await user.click(screen.getByRole('button', { name: 'Найти туры' }));
+
+    const last = formDayText(plusDays(bishkekDate(1), 30));
+    expect(
+      await screen.findByText(`Вылет — не больше 31 дней подряд: «по» не позже ${last}`),
+    ).toBeInTheDocument();
+    const to = screen.getByRole('textbox', { name: 'Вылет по' });
+    expect(to).toHaveAttribute('aria-invalid', 'true');
+    expect(to).toHaveAccessibleErrorMessage(
+      `Вылет — не больше 31 дней подряд: «по» не позже ${last}`,
+    );
+    expect(screen.getByRole('combobox', { name: 'Взрослых' })).toHaveAccessibleDescription(
+      'Взрослых от 1 до 9',
+    );
+    // Not lost in a message of the whole form.
+    expect(screen.queryByText('Проверьте поля формы')).toBeNull();
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Взрослых' }), '3');
+    await waitFor(() => expect(screen.queryByText('Взрослых от 1 до 9')).toBeNull());
+    expect(to).toHaveAttribute('aria-invalid', 'true');
   });
 
   it('says when nothing was found', async () => {
