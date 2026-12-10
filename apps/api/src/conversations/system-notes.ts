@@ -69,7 +69,12 @@ export type ModeChange =
    * «AI отвечает на этом номере» is off for the number of the conversation (stage 10, part 54);
    * «AI отвечает в Instagram» is off (part 85).
    */
-  | { reason: 'number_ai_off' | 'instagram_ai_off' };
+  | { reason: 'number_ai_off' | 'instagram_ai_off' }
+  /**
+   * Not a change of who answers (stage 10, part 85): «AI отвечает клиентам» was switched off after
+   * the AI queued its reply, which message.send cancelled (stopAiReplies).
+   */
+  | { reason: 'ai_disabled_reply' };
 
 const TOPICS: Record<HandoffTopic, string> = {
   customer_asked: 'клиент просит менеджера',
@@ -120,6 +125,8 @@ export function noteText(change: ModeChange, managerName: string | null): string
       return 'AI не отвечает на этом номере WhatsApp — диалог передан менеджерам.';
     case 'instagram_ai_off':
       return 'AI не отвечает в Instagram — диалог передан менеджерам.';
+    case 'ai_disabled_reply':
+      return 'AI выключен («AI отвечает клиентам») — его ответ клиенту не отправлен. Ответьте клиенту сами.';
     case 'ai_on':
       return `${manager} снял отметку «AI не отвечает этому клиенту»: диалог остаётся у менеджеров, «Вернуть AI» снова доступна.`;
   }

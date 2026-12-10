@@ -3,7 +3,9 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 import { AiRunLog } from '../src/ai/ai-run-log.js';
+import type { PinoLogger } from 'nestjs-pino';
 import { AiTurns, type TakeConditions } from '../src/ai/ai-turns.js';
+import { MessageSender } from '../src/channels/message-sender.js';
 import { OutgoingMessages } from '../src/channels/outgoing-messages.js';
 import { loadConfig } from '../src/config/config.js';
 import { AiTurnSchedule } from '../src/conversations/ai-turn-schedule.js';
@@ -19,6 +21,7 @@ import { createBoss } from '../src/queue/pg-boss.js';
 import { QueueService } from '../src/queue/queue.module.js';
 import { AI_REPLY_QUEUE, MESSAGE_SEND_QUEUE } from '../src/queue/queues.js';
 import { SettingsService } from '../src/settings/settings.service.js';
+import { TestChannel } from './support/test-channel.js';
 import { settingsStub, type TestSettings } from './support/worker-test-module.js';
 
 /** A number of this file: tests of other files never list it. */
@@ -53,6 +56,7 @@ describe('«AI отвечает в Instagram» (stage 10, part 85)', () => {
   let turns: AiTurns;
   let modes: ConversationModes;
   let outgoing: OutgoingMessages;
+  let policy: ContactPolicy;
   const phones: string[] = [];
   const created = new Set<string>();
 
@@ -111,7 +115,7 @@ describe('«AI отвечает в Instagram» (stage 10, part 85)', () => {
     pool = createPool(config, 'amin-test', () => undefined);
     db = createDb(pool);
     queue = new QueueService(createBoss({ pool, role: 'web' }));
-    const policy = new ContactPolicy(
+    policy = new ContactPolicy(
       new SettingsService(
         { load: () => Promise.resolve([{ key: 'whatsapp.allowedNumbers', value: phones }]) },
         { warn: () => undefined },
@@ -198,6 +202,37 @@ describe('«AI отвечает в Instagram» (stage 10, part 85)', () => {
     const returned = await conversationOf(conversationId);
     expect(returned.mode).toBe('ai');
     expect(returned.aiDueAt).not.toBeNull();
+  });
+
+  it('cancels a reply of the AI queued before it was switched off, and hands the conversation to the managers', async () => {
+    const conversationId = await write(fromInstagram(someone(), 'Нужен тур'));
+    const queued = await outgoing.queueReply({
+      conversationId,
+      author: 'ai',
+      text: 'Подберу варианты',
+    });
+    if (queued.outcome !== 'queued') throw new Error(queued.outcome);
+    await switchInstagram(false);
+    const gateway = new TestChannel();
+    Object.defineProperty(gateway, 'channel', { value: 'instagram' });
+
+    await new MessageSender(
+      db,
+      pool,
+      [gateway],
+      policy,
+      queue,
+      { perMinute: 1_000, perContactHour: 1_000, gapMs: 0, gapJitterMs: 0 },
+      { info: () => undefined, warn: () => undefined } as unknown as PinoLogger,
+      settingsStub(ON),
+    ).send(queued.messageId, false);
+
+    const [message] = await db.select().from(messages).where(eq(messages.id, queued.messageId));
+    expect(message!.status).toBe('cancelled');
+    expect(gateway.attempts).toEqual([]);
+    expect(gateway.prepared).toEqual([]);
+    expect(await conversationOf(conversationId)).toMatchObject({ mode: 'human' });
+    expect(await notesOf(conversationId)).toEqual([NOTE]);
   });
 
   it('does not queue a reply of the AI while it is off, but its last reply before a manager', async () => {
