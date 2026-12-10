@@ -1,4 +1,4 @@
-import { aiModel, WEB_SEARCH_CALL_USD } from '@amin/contracts';
+import { aiModel, hotelNameWords, WEB_SEARCH_CALL_USD } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, count, eq, gte, inArray } from 'drizzle-orm';
 import { InjectPinoLogger } from 'nestjs-pino';
@@ -456,7 +456,11 @@ export class HotelLinkSearch {
     }
     await this.runs.replied(runId, performance.now() - started);
     await this.runs.finish(this.db, runId, 'replied', null);
-    const quotes = checkQuotes(answer.quotes, answer.results);
+    const quotes = checkQuotes(
+      answer.quotes,
+      answer.results,
+      hotelNameWords(row.name ?? '').filter((word) => word.length > 3),
+    );
     return done(quotes.length > 0 ? 'found' : 'none', quotes, {
       searches: answer.searches,
       said: answer.quotes.length,

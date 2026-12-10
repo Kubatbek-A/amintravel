@@ -41,11 +41,14 @@ function pageKey(url: string): string | undefined {
 
 /**
  * The quotes the results show word for word (case and spaces aside) under their own address, the
- * address of the result kept; each once, WEB_QUOTES_MAX at most.
+ * address of the result kept; each once, WEB_QUOTES_MAX at most. `hotelWords` (none — any): the
+ * result keeps only if its title or address has one of them — a page of the hotel, not of a
+ * neighbour or of a list.
  */
 export function checkQuotes(
   quotes: readonly WebQuote[],
   results: readonly SearchResultPage[],
+  hotelWords: readonly string[] = [],
 ): WebQuote[] {
   const kept: WebQuote[] = [];
   const seen = new Set<string>();
@@ -58,7 +61,12 @@ export function checkQuotes(
     const said = words(text);
     if (seen.has(said)) continue;
     const result = results.find(
-      (one) => pageKey(one.url) === key && one.snippet != null && words(one.snippet).includes(said),
+      (one) =>
+        pageKey(one.url) === key &&
+        one.snippet != null &&
+        words(one.snippet).includes(said) &&
+        (hotelWords.length === 0 ||
+          hotelWords.some((word) => words(`${one.title ?? ''} ${one.url}`).includes(word))),
     );
     if (result === undefined) continue;
     seen.add(said);

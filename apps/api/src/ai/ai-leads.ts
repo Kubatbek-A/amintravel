@@ -509,6 +509,11 @@ export class AiLeads {
       )
       .limit(1);
     if (before !== undefined) return;
+    await this.insertNote(conversationId, text);
+  }
+
+  /** A note of the system for the manager in the conversation, as it is. */
+  private async insertNote(conversationId: string, text: string): Promise<void> {
     await this.db.insert(messages).values({
       conversationId,
       channel: sql`(select ${conversations.channel} from ${conversations} where ${conversations.id} = ${conversationId})`,
@@ -526,15 +531,20 @@ export class AiLeads {
    * 2026-12-10: «Фактически вопросы клиента повисли»): the questions open before it (OPEN_QUESTION:
    * since a manager last answered or the mode changed), then its note of the system — the panel
    * shows it, the queue «Сегодня» shows the conversation as a customer who waits (AiQuestionSource).
-   * The same words open already — no second note. No log: the note has the customer's question.
+   * The same words open already — no second note, and it is no earlier question than itself;
+   * asked again after a manager answered — a new note. No log: the note has the customer's question.
    */
   async questionForManager(conversationId: string, question: string): Promise<{ before: number }> {
-    const result = await this.db.execute<{ open: number }>(
-      sql`select ${openQuestionsOf(conversationId)} as open`,
+    const text = aiQuestionText(question);
+    const result = await this.db.execute<{ open: number; same: number }>(
+      sql`select ${openQuestionsOf(conversationId)} as open, ${openQuestionsOf(conversationId, text)} as same`,
     );
-    const before = Number(result.rows[0]?.open ?? 0);
-    await this.noteForManagerText(conversationId, aiQuestionText(question));
-    return { before };
+    const open = Number(result.rows[0]?.open ?? 0);
+    const same = Number(result.rows[0]?.same ?? 0);
+    // The same question open already: no second note, and it is no earlier question than itself;
+    // asked again after a manager answered — a new note (the queue shows it again).
+    if (same === 0) await this.insertNote(conversationId, text);
+    return { before: open - same };
   }
 
   /**

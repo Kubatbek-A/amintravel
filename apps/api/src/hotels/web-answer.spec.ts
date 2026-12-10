@@ -64,4 +64,26 @@ describe('the quotes of the web search kept (stage 10, part 90)', () => {
       ['Free parking for guests.', 'Pool open daily.', 'Gym open daily.'].slice(0, WEB_QUOTES_MAX),
     );
   });
+
+  it('drops a quote of a result whose title and address name not the hotel', () => {
+    const results = [
+      {
+        url: 'https://top.example/yas',
+        title: 'Best Yas hotels',
+        snippet: 'Guests enjoy complimentary access to the theme parks.',
+      },
+    ];
+    expect(
+      checkQuotes(
+        [
+          {
+            text: 'Guests enjoy complimentary access to the theme parks.',
+            url: 'https://top.example/yas',
+          },
+        ],
+        results,
+        ['hilton'],
+      ),
+    ).toEqual([]);
+  });
 });

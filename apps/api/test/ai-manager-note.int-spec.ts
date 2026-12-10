@@ -102,6 +102,41 @@ describe('the note of the AI for the manager (stage 10, part 37a)', () => {
     expect(JSON.stringify(turn!.input)).not.toContain('въезда в Китай');
   });
 
+  it('the same question again: no second note and no earlier one; asked again after a manager answered — a new note', async () => {
+    const conversation = await fixtures.conversation();
+    const leads = aiLeads();
+    await expect(leads.questionForManager(conversation.id, 'Есть ли банкомат?')).resolves.toEqual({
+      before: 0,
+    });
+    await expect(leads.questionForManager(conversation.id, 'Есть ли банкомат?')).resolves.toEqual({
+      before: 0,
+    });
+    await db.insert(messages).values({
+      conversationId: conversation.id,
+      channel: 'whatsapp',
+      direction: 'out',
+      author: 'manager',
+      type: 'text',
+      text: 'Банкомат есть в лобби.',
+      status: 'sent',
+      occurredAt: new Date(Date.now() + 1_000),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    await expect(leads.questionForManager(conversation.id, 'Есть ли банкомат?')).resolves.toEqual({
+      before: 0,
+    });
+    const notes = await db
+      .select({ text: messages.text })
+      .from(messages)
+      .where(eq(messages.conversationId, conversation.id))
+      .orderBy(messages.occurredAt, messages.id);
+    expect(notes.map((row) => row.text)).toEqual([
+      aiQuestionText('Есть ли банкомат?'),
+      'Банкомат есть в лобби.',
+      aiQuestionText('Есть ли банкомат?'),
+    ]);
+  });
+
   it('a question the sources did not answer (stage 10, part 90): its note, and how many were open before it since a manager answered', async () => {
     const conversation = await fixtures.conversation();
     const leads = aiLeads();

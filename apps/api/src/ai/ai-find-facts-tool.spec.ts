@@ -68,6 +68,7 @@ function toolsWith(
     asked?: string[];
     web?: { outcome: string; quotes: { text: string; url: string }[] };
     webAsked?: unknown[];
+    current?: ShownOffer[];
   } = {},
 ) {
   const asked = options.asked ?? [];
@@ -75,7 +76,7 @@ function toolsWith(
     forOffer: (ref) =>
       Promise.resolve(ref.hotelExternalId === HILTON.hotelName ? KOMPAS : { status: 'none' }),
   };
-  const current = [HILTON, CORNICHE];
+  const current = options.current ?? [HILTON, CORNICHE];
   return new AiTools(
     {
       search: unused,
@@ -149,6 +150,9 @@ describe('the tool find_facts (stage 10, part 90)', () => {
       },
     ]);
     expect(String(result.output['message'])).toContain('клиенту не называй');
+    expect(String(result.output['message'])).toContain(
+      'условия отмены и оплаты из фрагментов не называй',
+    );
   });
 
   it('nothing anywhere: the question goes to the manager by the code, the term told; the second open one hands over', async () => {
@@ -169,6 +173,24 @@ describe('the tool find_facts (stage 10, part 90)', () => {
     });
     expect(second.output).toMatchObject({ status: 'none', handed_over: true });
     expect(second.handoff).toMatchObject({ reason: 'asked', topic: 'cannot_help' });
+  });
+
+  it('asked again in the same pass in other words: no handoff, the open question is of this pass', async () => {
+    const result = await toolsWith({ before: 1 }).call(
+      'find_facts',
+      JSON.stringify({
+        question: 'Банкомат в отеле есть?',
+        keywords: ['банкомат', 'ATM'],
+        scope: 'offers',
+        offers: ['№2'],
+        list: null,
+        hotel: null,
+      }),
+      { ...CONTEXT, questionsNoted: new Set(['Есть ли в отеле банкомат?']) },
+    );
+    expect(result.output).toMatchObject({ status: 'none', grounded: false });
+    expect(result.output['handed_over']).toBeUndefined();
+    expect(result.handoff).toBeUndefined();
   });
 
   it('the web after the suppliers and Booking.com, for one hotel only: its quotes, each with its address', async () => {
@@ -218,7 +240,7 @@ describe('the tool find_facts (stage 10, part 90)', () => {
     ]);
 
     const none = await find(toolsWith(), { scope: 'last_search', keywords: ['гольф'] });
-    expect(none.output).toMatchObject({ status: 'none', hotels_checked: 4 });
+    expect(none.output).toMatchObject({ status: 'no_hotels', hotels_checked: 4 });
     expect(none.handoff).toBeUndefined();
   });
 
@@ -233,6 +255,22 @@ describe('the tool find_facts (stage 10, part 90)', () => {
     expect(searched.output['results']).toMatchObject([{ offer: null, hotel: 'Yas Rotana' }]);
     const unknown = await find(toolsWith(), { scope: 'hotel', hotel: 'Atlantis' });
     expect(unknown.output).toMatchObject({ status: 'unknown_hotel' });
+  });
+
+  it('a hotel by its name in Cyrillic; two hotels that fit the name — the model asks which', async () => {
+    const cyrillic = await find(toolsWith(), { scope: 'hotel', hotel: 'Хилтон' });
+    expect(cyrillic.output['results']).toMatchObject([
+      { offer: '№1', hotel: 'Hilton Abu Dhabi Yas Island' },
+    ]);
+    const rotana = offer('o5', 'Yas Island Rotana', 'Classic', 3, 3);
+    const two = await find(toolsWith({ current: [HILTON, CORNICHE, rotana] }), {
+      scope: 'hotel',
+      hotel: 'Yas Island',
+    });
+    expect(two.output).toMatchObject({ status: 'ambiguous_hotel' });
+    expect(two.output['hotels']).toEqual(
+      expect.arrayContaining(['Yas Island Rotana', 'Hilton Abu Dhabi Yas Island']),
+    );
   });
 
   it('comes last (the cache of the prompt resets once)', () => {

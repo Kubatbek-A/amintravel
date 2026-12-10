@@ -18,7 +18,11 @@ export const OPEN_NOTE = openNote(AI_NOTE_PREFIX);
 /** A question of the customer the sources did not answer (find_facts), waiting. */
 export const OPEN_QUESTION = openNote(AI_QUESTION_PREFIX);
 
-/** How many questions without an answer the conversation `conversationId` has open (a subquery). */
-export function openQuestionsOf(conversationId: string): SQL<number> {
-  return sql<number>`(select count(*)::int from ${messages} join ${conversations} on ${conversations.id} = ${messages.conversationId} where ${conversations.id} = ${conversationId} and ${OPEN_QUESTION})`;
+/**
+ * How many questions without an answer the conversation `conversationId` has open (a subquery);
+ * `text` — only those in these very words.
+ */
+export function openQuestionsOf(conversationId: string, text?: string): SQL<number> {
+  const same = text === undefined ? sql`` : sql` and ${messages.text} = ${text}`;
+  return sql<number>`(select count(*)::int from ${messages} join ${conversations} on ${conversations.id} = ${messages.conversationId} where ${conversations.id} = ${conversationId} and ${OPEN_QUESTION}${same})`;
 }
