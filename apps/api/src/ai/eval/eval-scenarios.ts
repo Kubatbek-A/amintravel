@@ -5440,4 +5440,41 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       },
     ],
   },
+  {
+    // Stage 10, part 93 (the owner's dialogue of 2026-12-10: «давайте этот» — and the bot went on
+    // choosing): the consent goes to a lead — the name asked, then the lead; never more of the
+    // search, never «уточнит менеджер» without a lead.
+    id: 'ru-223-consent-lead',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Давайте №1',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          says: [/имя|обращаться|зовут/iu],
+        },
+      },
+      { text: 'Асель', expect: { search: false, lead: true, handoff: true } },
+    ],
+  },
+  {
+    // Stage 10, part 93 (the owner's dialogue: «31 декабря» of the departures of 29.12): the date
+    // of the departure of a variant asked — as the variant has it, no other (date_unknown).
+    id: 'ru-224-date-of-variant',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: 'Какого числа вылет у первого варианта и когда обратно?',
+        expect: { search: false, lead: false, handoff: false },
+      },
+    ],
+  },
 ];

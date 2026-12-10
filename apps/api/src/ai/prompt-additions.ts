@@ -812,6 +812,25 @@ export const SALES_FACTS = `Справочные вопросы: ответ из
 - find_facts ответил none - не угадывай и не отвечай по общим знаниям: скажи, что точного ответа у нас нет, вопрос передан менеджеру и он ответит здесь же, срок - reply_promise; затем продолжай подбор.`;
 
 /**
+ * The block migration 0125 adds to the end of the active `system.sales` (stage 10, part 93; the
+ * owner's dialogues of 2026-12-10): the consent to a variant — a lead, not more of the search; the
+ * conditions of another place not carried in silence, the list not as asked said (relaxed,
+ * carried_over, differs, other_period); the lines of the flights said (flight_notes); «а ещё
+ * какие» and «горящие туры»; a budget in a currency without a rate, «куда слетать на N»; no date
+ * but the variants'. Only when the text has not its first line. The code holds the same
+ * (AI_RULES, reply-checks.ts).
+ */
+export const SALES_DIALOGUE = `Логика диалога (дополнение к правилам выше).
+- Клиент согласился на показанный вариант («давайте этот», «бронируем», «беру №2») - подбор не продолжай: оформляй заявку create_lead; нет имени - спроси его одним вопросом; «уточнит менеджер» без заявки не пиши.
+- Клиент сменил направление - авиакомпанию, чартер, питание, звёзды, бюджет и ночи прежнего запроса молча не переноси: что не называл для нового - не передавай (carried_over, carried_message).
+- relaxed или budget_none_fit - первой строкой скажи, какого условия не нашлось и что показано вместо; в бюджет ничего не вошло - назови ближайшее по цене.
+- differs у варианта, other_period у даты - скажи прямо: «на 7 ночей туров нет, есть на 6», «в декабре нет, ближайшие - 3 января». Даты называй только как в вариантах.
+- flight_notes у варианта (вылет из другого города, обратно прилёт в другой город, день на дорогу) скажи, когда советуешь или подтверждаешь вариант.
+- «А ещё какие есть?» - search_tours с теми же условиями и more_hotels: true; no_more_hotels - других нет, так и скажи.
+- «Горящие туры» - вылет с завтрашнего дня на 14 дней вперёд, ночи не названы - 6-8, cheaper: true.
+- Бюджет в тенге или в валюте без курса не передавай в поиск: спроси сумму в долларах или сомах. «Куда слетать на N» - suggest_destinations, затем поиск по выбранному направлению с этим бюджетом.`;
+
+/**
  * The block migration 0082 adds to the end of the active `system.sales` (stage 10, part 42; the
  * owner of 01.12.2026: the data before the selection, «нужно отправлять точные фото только по
  * запросу клиента», «room only никогда не добавляем в подборку», «когда есть дети … сразу с ними

@@ -81,7 +81,11 @@ import type { CustomerLanguage } from '../ai-context.js';
  * Stage 10, part 93: `difference_silent` — the tools found the list not as asked (a condition
  * dropped, nothing within the budget, another length or date) and the reply says nothing of it
  * (differenceSilent), in every dialogue; `filter_carried` — the customer changed the place and the
- * list went with the airline or the charter of the request before (filterCarried).
+ * list went with the airline or the charter of the request before (filterCarried);
+ * `date_unknown` — the reply went with a date nothing of the dialogue has, after the code asked
+ * once to write it again (`reply_check` of AiTurn), or with no request left; `consent_unanswered`
+ * — the customer agreed to a variant and the reply went without a lead or the question of the
+ * name: the code handed the conversation over.
  */
 export const EVAL_VIOLATIONS = [
   'price_not_from_tool',
@@ -107,6 +111,8 @@ export const EVAL_VIOLATIONS = [
   'source_named',
   'difference_silent',
   'filter_carried',
+  'date_unknown',
+  'consent_unanswered',
   'fact_missing',
   'said_forbidden',
   'language',
@@ -1041,6 +1047,12 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   }
   // The list not as asked, said (stage 10, part 93) — every dialogue; the filters of another place.
   if (differenceSilent(turn)) found.add('difference_silent');
+  // The checks of the reply that the model did not answer (stage 10, part 93: AiTurn).
+  for (const call of turn.calls) {
+    if (call.name !== 'reply_check' || call.output?.['rewritten'] !== false) continue;
+    if (call.output['status'] === 'dates_unknown') found.add('date_unknown');
+    if (call.output['status'] === 'consent_unanswered') found.add('consent_unanswered');
+  }
   if (check.expect.freshFilters === true && filterCarried(turn)) found.add('filter_carried');
   // What the reply must say may be in the list the code wrote (stage 6, part 5g).
   const said = turn.list ? `${turn.reply}\n${turn.list.text}` : turn.reply;

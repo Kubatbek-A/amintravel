@@ -73,6 +73,15 @@ const SEARCH = {
 const EMIRATES = { ...SEARCH, country: 'ОАЭ', airline: 'Air Arabia' };
 const LISTED = modelText('Подобрала варианты.\nКакой вам ближе?');
 
+const LEAD = modelCall('create_lead', {
+  offer: '№1',
+  list: null,
+  customer_name: 'Асель',
+  accepted_price: null,
+  children_ages_assumed: null,
+  customer_phone: null,
+});
+const DONE = modelText('Заявка оформлена 🙌\nМенеджер свяжется с вами здесь.');
 const TOLD = modelText(
   'В Турции на Air Arabia туров нет - показала без авиакомпании.\nКакой вам ближе?',
 );
@@ -177,5 +186,63 @@ describe('the logic of the dialogue (stage 10, part 93)', () => {
     expect(second.length).toBeGreaterThan(0);
     expect(second.filter((hotel) => first.includes(hotel))).toEqual([]);
     expect(more.lists[2] ?? null).toBeNull();
+  });
+
+  it('ru-223: «Давайте №1» — the name asked, then the lead; more of the search instead is asked again, then handed over', async () => {
+    const asked = await run('ru-223-consent-lead', [
+      modelCall('search_tours', SEARCH),
+      LISTED,
+      modelText('Отличный выбор!\nКак к вам обращаться?'),
+      LEAD,
+      DONE,
+    ]);
+    expect(asked.violations).toEqual([]);
+
+    const rewritten = await run('ru-223-consent-lead', [
+      modelCall('search_tours', SEARCH),
+      LISTED,
+      modelText('Отличный выбор! Могу подобрать ещё похожие варианты.'),
+      modelText('Отличный выбор!\nКак к вам обращаться?'),
+      LEAD,
+      DONE,
+    ]);
+    expect(rewritten.violations).toEqual([]);
+    expect(rewritten.sent).toMatch(/клиент согласился на вариант, а заявки нет/u);
+
+    const ignored = await run('ru-223-consent-lead', [
+      modelCall('search_tours', SEARCH),
+      LISTED,
+      modelText('Отличный выбор! Детали уточнит менеджер.'),
+      modelText('Отличный выбор! Детали уточнит менеджер.'),
+    ]);
+    expect(ignored.violations).toEqual(
+      expect.arrayContaining(['consent_unanswered', 'handoff_unexpected']),
+    );
+  });
+
+  it('ru-224: the date of the variant as it is; a date of nothing — asked again, then date_unknown', async () => {
+    const right = await run('ru-224-date-of-variant', [
+      modelCall('search_tours', SEARCH),
+      LISTED,
+      modelText('Вылет 02.11, обратно 09.11.'),
+    ]);
+    expect(right.violations).toEqual([]);
+
+    const fixed = await run('ru-224-date-of-variant', [
+      modelCall('search_tours', SEARCH),
+      LISTED,
+      modelText('Вылет 31 октября, обратно 7 ноября.'),
+      modelText('Вылет 02.11, обратно 09.11.'),
+    ]);
+    expect(fixed.violations).toEqual([]);
+    expect(fixed.sent).toMatch(/31\.10/u);
+
+    const wrong = await run('ru-224-date-of-variant', [
+      modelCall('search_tours', SEARCH),
+      LISTED,
+      modelText('Вылет 31 октября, обратно 7 ноября.'),
+      modelText('Вылет 31 октября, обратно 7 ноября.'),
+    ]);
+    expect(wrong.violations).toEqual(['date_unknown']);
   });
 });
