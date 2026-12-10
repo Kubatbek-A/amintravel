@@ -239,10 +239,6 @@ export class InstagramChannelAdmin {
   }
 
   /**
-   * The account disconnected in Zernio (`DELETE`; one Zernio has no more is done) and forgotten:
-   * nothing is sent or taken in. Its customers and conversations stay.
-   */
-  /**
    * «AI отвечает в Instagram» (stage 10, part 85): the setting `instagram.aiEnabled`, written as
    * «Настройки» writes it — under the access lock (an administrator only), with its history — and
    * read as stored by the store of messages, the turn, the modes and message.send, so every process
@@ -273,6 +269,10 @@ export class InstagramChannelAdmin {
     return this.state();
   }
 
+  /**
+   * The account disconnected in Zernio (`DELETE`; one Zernio has no more is done) and forgotten:
+   * nothing is sent or taken in. Its customers and conversations stay.
+   */
   async disconnect(actor: Manager): Promise<InstagramChannel> {
     const client = this.#client();
     await this.#admin(actor, 'disconnect');
