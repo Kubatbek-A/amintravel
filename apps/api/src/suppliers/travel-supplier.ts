@@ -158,6 +158,34 @@ export interface SupplierHotelDetails {
 }
 
 /**
+ * The supplier's own values of a row's fields, as they came, by name (stage 10, part 83: the report
+ * of the rows of a search) — `stopSpog` → `"1"`.
+ */
+export type SupplierRowFacts = Readonly<Record<string, string>>;
+
+/** What of a row left out could be read, as text (stage 10, part 83). */
+export interface SupplierRowText {
+  hotel?: string;
+  category?: string;
+  resort?: string;
+  room?: string;
+  meal?: string;
+  checkIn?: string;
+  nights?: string;
+  price?: string;
+  currency?: string;
+  tour?: string;
+}
+
+/** A row of an answer left out as unreadable (stage 10, part 83). */
+export interface SupplierUnreadRow {
+  /** The first field it failed on (`hotel`); empty — the row itself is not of the form. */
+  field: string;
+  text: SupplierRowText;
+  facts: SupplierRowFacts;
+}
+
+/**
  * A large directory as read: the rows that could be read, and how many could not. A row without a
  * field we need (an id, a name, a hotel's resort) is left out rather than failing the whole
  * directory; too many such rows fail the call (`unknown`): then it is our reading that is wrong.
@@ -173,6 +201,16 @@ export interface SupplierListing<T> {
    * supplier says; absent when it does not say.
    */
   pages?: { current: number; total: number };
+  /**
+   * The rows left out, each with the field it failed on and what of it could be read (stage 10,
+   * part 83: the report of the rows of a search); absent when none, or the list does not keep them.
+   */
+  unread?: SupplierUnreadRow[];
+  /**
+   * The answer says the supplier has dynamic tours, asked apart (SAMO: a `searchKey`,
+   * `DYN_SEPARATE`; stage 10, part 83); absent — not said.
+   */
+  dynamic?: boolean;
 }
 
 /**
@@ -257,6 +295,17 @@ export interface SupplierOffer {
   instantConfirmation?: boolean;
   /** The supplier stopped selling it (stop-sale). */
   stopSale: boolean;
+  /**
+   * Which flag stopped it (stage 10, part 83: the report of the rows of a search): the supplier's
+   * stop-sale (`stop_sale`), its stop of the special offer (`stop_spog`), a flag of an unexpected
+   * form read as stopped (`stop_flag`); absent — not stopped, or the adapter does not say.
+   */
+  stopBy?: 'stop_sale' | 'stop_spog' | 'stop_flag';
+  /**
+   * The supplier's own values of the fields its sale is decided by (stage 10, part 83): for the
+   * report of the rows of a search, never stored with the offer.
+   */
+  rowFacts?: SupplierRowFacts;
   request: SupplierOfferRequest;
   /**
    * What else the supplier said of the offer that is worth keeping with it (`offers.raw`): words,

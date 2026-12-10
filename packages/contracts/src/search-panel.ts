@@ -11,6 +11,7 @@ import {
   SEARCH_MAX_RESORTS,
   SearchNameSchema,
   SearchQuerySchema,
+  type SearchSupplierStatus,
   SearchSupplierStatusSchema,
 } from './search.js';
 
@@ -488,3 +489,107 @@ export const SupplierLinkResponseSchema = z.object({
   choose: z.object({ room: z.string(), meal: z.string() }),
 });
 export type SupplierLinkResponse = z.infer<typeof SupplierLinkResponseSchema>;
+
+/**
+ * Why a row of a supplier's answer to a search is not among its results (stage 10, part 83 — the
+ * owner, 2026-12-10: the green rows of Kompas, «в компасе есть но у нас в админке не
+ * отображаются»): not read (`unreadable`: a field the search needs missing or of another form);
+ * stopped — the supplier's stop-sale (`stop_sale`), its stop of the special offer (`stop_spog`), a
+ * stop flag of an unexpected form read as stopped (`stop_flag`); no rooms in the hotel
+ * (`hotel_no_rooms`); no seats there or back (`flight_there_no`, `flight_back_no`); not the stars
+ * or over the budget asked (`stars`, `budget`); a meal below the class the page asked (`meal`);
+ * another hotel than the one asked (`other_hotel`); not the flight the customer asked the bot for
+ * (`flight_asked`).
+ */
+export const SEARCH_ROW_REASONS = [
+  'unreadable',
+  'stop_sale',
+  'stop_spog',
+  'stop_flag',
+  'hotel_no_rooms',
+  'flight_there_no',
+  'flight_back_no',
+  'stars',
+  'budget',
+  'meal',
+  'other_hotel',
+  'flight_asked',
+] as const;
+export type SearchRowReason = (typeof SEARCH_ROW_REASONS)[number];
+
+/** The rows dropped kept of each supplier of a search at most (stage 10, part 83). */
+export const SEARCH_ROW_SAMPLES_MAX = 200;
+/** The longest text of a row kept: a name, a value as the supplier sent it. */
+export const SEARCH_ROW_TEXT_MAX = 200;
+/** The longest name of a field of a row. */
+export const SEARCH_ROW_FIELD_MAX = 40;
+
+const RowTextSchema = z.string().max(SEARCH_ROW_TEXT_MAX);
+const RowFieldSchema = z.string().max(SEARCH_ROW_FIELD_MAX);
+const RowCountSchema = z.int().min(0);
+
+/**
+ * A row dropped, as the report keeps it: why; the first field an unreadable row failed on (`` — the
+ * row itself; null — a row read); the hotel, the room and meal, the date and nights, the price and
+ * the tour as far as they could be read; the supplier's own values of the fields the sale is
+ * decided by, as it sent them (`stopSpog` → `"1"`).
+ */
+export const SearchRowSampleSchema = z.object({
+  reason: z.enum(SEARCH_ROW_REASONS),
+  field: RowFieldSchema.nullable(),
+  hotel: RowTextSchema,
+  category: RowTextSchema.nullable(),
+  resort: RowTextSchema,
+  room: RowTextSchema,
+  meal: RowTextSchema,
+  checkIn: RowTextSchema.nullable(),
+  nights: z.int().nullable(),
+  price: z.number().nullable(),
+  currency: RowTextSchema.nullable(),
+  tour: RowTextSchema.nullable(),
+  raw: z.record(RowFieldSchema, RowTextSchema),
+});
+export type SearchRowSample = z.infer<typeof SearchRowSampleSchema>;
+
+/**
+ * What one supplier's answers to a search held (stage 10, part 83): the rows (read or not), those
+ * kept, those dropped by why; the unreadable by the first field they failed on; the stops by a flag
+ * of an unexpected form by the text of the stop flags (`stopSale="Y" stopSpog=""`); an answer with
+ * dynamic tours, not asked (a `searchKey`); the pages of the windows read and those the supplier
+ * counts, together; the rows dropped, SEARCH_ROW_SAMPLES_MAX at most, in the order of the answers.
+ */
+export const SupplierRowReportSchema = z.object({
+  rows: RowCountSchema,
+  kept: RowCountSchema,
+  reasons: z.partialRecord(z.enum(SEARCH_ROW_REASONS), RowCountSchema),
+  unreadable: z.record(RowFieldSchema, RowCountSchema),
+  oddFlags: z.record(RowTextSchema, RowCountSchema),
+  dynamic: z.boolean(),
+  pages: z.object({ read: RowCountSchema, total: RowCountSchema }),
+  samples: z.array(SearchRowSampleSchema).max(SEARCH_ROW_SAMPLES_MAX),
+});
+export type SupplierRowReport = z.infer<typeof SupplierRowReportSchema>;
+
+/**
+ * How a supplier took part in a search as it is stored (`searches.supplier_results`): the status
+ * and, of the page's search, what its answers held (stage 10, part 83) — the answers of the search
+ * and of its page leave `rows` out.
+ */
+export type StoredSupplierStatus = SearchSupplierStatus & { rows?: SupplierRowReport };
+
+/**
+ * Response of `GET /api/searches/:id/rows` (stage 10, part 83; the administrator's alone): what each
+ * supplier's answers held; `report` null — none kept (not asked, a search of the AI, a search before
+ * the part).
+ */
+export const SearchRowsResponseSchema = z.object({
+  searchId: z.string(),
+  suppliers: z.array(
+    z.object({
+      supplier: z.string(),
+      name: z.string(),
+      report: SupplierRowReportSchema.nullable(),
+    }),
+  ),
+});
+export type SearchRowsResponse = z.infer<typeof SearchRowsResponseSchema>;

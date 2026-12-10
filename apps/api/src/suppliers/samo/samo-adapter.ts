@@ -25,6 +25,7 @@ import {
   type SupplierResort,
   type SupplierSearchQuery,
   type SupplierTour,
+  type SupplierUnreadRow,
   type TravelSupplier,
 } from '../travel-supplier.js';
 import { samoDecimal, samoList, samoOptional, samoOptionalBoolean } from './samo-codecs.js';
@@ -51,6 +52,7 @@ import {
   SamoOfferRequestSchema,
   searchParams,
   toSupplierOffer,
+  unreadRowOf,
 } from './samo-prices.js';
 import { type SamoParams, type SamoTransport, untilAborted } from './samo-transport.js';
 
@@ -456,13 +458,15 @@ export const SAMO_CURRENCY_TTL_MS = 24 * 60 * 60 * 1000;
 /**
  * Rows of an answer read one by one: an unreadable row is left out and counted; more than
  * `unreadableRowsAllowed` of them fail the call with `unknown`, naming where the first one went
- * wrong (never its values).
+ * wrong (never its values). `map` gets the row as it came too, `skip` each row left out with its
+ * first issue (stage 10, part 83: the prices of a search).
  */
 export function readRows<S extends z.ZodType, T>(
   action: string,
   values: readonly unknown[],
   row: S,
-  map: (value: z.output<S>) => T,
+  map: (value: z.output<S>, raw: unknown) => T,
+  skip?: (raw: unknown, issue: z.core.$ZodIssue | undefined) => void,
 ): SupplierListing<T> {
   const items: T[] = [];
   const problems: string[] = [];
@@ -471,11 +475,12 @@ export function readRows<S extends z.ZodType, T>(
   values.forEach((value, index) => {
     const parsed = row.safeParse(value);
     if (parsed.success) {
-      items.push(map(parsed.data));
+      items.push(map(parsed.data, value));
       return;
     }
     skipped += 1;
     const [issue] = parsed.error.issues;
+    skip?.(value, issue);
     first ??= issue;
     if (problems.length < 3) problems.push(`[${index}]${fieldPath(issue?.path ?? [])}`);
   });
@@ -489,14 +494,25 @@ export function readRows<S extends z.ZodType, T>(
   return { items, skipped, problems };
 }
 
-/** The prices of a `SearchTour_PRICES` answer as offers, read row by row. */
+/**
+ * The prices of a `SearchTour_PRICES` answer as offers, read row by row; the rows left out, each
+ * with the field it failed on and what of it could be read (stage 10, part 83: `unread`).
+ */
 export function readPrices(
   values: readonly unknown[],
   context: SamoPriceContext,
 ): SupplierListing<SupplierOffer> {
-  return readRows('SearchTour_PRICES', values, PriceSchema, (price) =>
-    toSupplierOffer(price, context),
+  const unread: SupplierUnreadRow[] = [];
+  const listing = readRows(
+    'SearchTour_PRICES',
+    values,
+    PriceSchema,
+    (price, raw) => toSupplierOffer(price, context, raw),
+    (raw, issue) => {
+      unread.push(unreadRowOf(raw, issue?.path ?? []));
+    },
   );
+  return unread.length === 0 ? listing : { ...listing, unread };
 }
 
 /**
@@ -643,7 +659,12 @@ export class SamoAdapter implements TravelSupplier {
       childrenAges: query.childrenAges,
       currencyId,
     });
-    return answer.pages ? { ...listing, pages: answer.pages } : listing;
+    return {
+      ...listing,
+      ...(answer.pages === undefined ? {} : { pages: answer.pages }),
+      // The supplier has dynamic tours, not asked (stage 10, part 83).
+      ...(answer.dynamic === true ? { dynamic: true } : {}),
+    };
   }
 
   /**
