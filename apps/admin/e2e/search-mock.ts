@@ -436,6 +436,112 @@ const RESULTS = {
   offers: OFFERS.map(summary),
 };
 
+/** A row dropped of the made-up search (stage 10, part 83). */
+const dropped = (
+  hotel: string,
+  reason: string,
+  fields: Record<string, unknown> = {},
+): Record<string, unknown> => ({
+  reason,
+  field: null,
+  hotel,
+  category: '4*',
+  resort: 'Фукуок',
+  room: 'DELUXE ROOM',
+  meal: 'BB',
+  checkIn: day(0),
+  nights: 9,
+  price: 1_240,
+  currency: 'USD',
+  tour: 'VN: Фукуок из Алматы (BLOCK)',
+  raw: {
+    stopSale: '""',
+    stopSpog: '"1"',
+    hotelAvailability: '"YYYY"',
+    momentConfirm: '""',
+    bron: 'true',
+    color: '"white"',
+    'freights.econom.in': '"Y"',
+    'freights.econom.out': '"Y"',
+  },
+  ...fields,
+});
+
+/**
+ * What each supplier's answers held (stage 10, part 83): Kompas — rows stopped by the special
+ * offer, by a flag of an unexpected form, without rooms, one unreadable, dynamic tours and six pages;
+ * Crystal Bay — one row without seats back.
+ */
+const ROWS = {
+  searchId: SEARCH_ID,
+  suppliers: [
+    {
+      supplier: 'kompas',
+      name: 'Kompas',
+      report: {
+        rows: 13,
+        kept: 7,
+        reasons: { stop_spog: 3, stop_flag: 1, hotel_no_rooms: 1, unreadable: 1 },
+        unreadable: { townKey: 1 },
+        oddFlags: { 'stopSale="Y" stopSpog=""': 1 },
+        dynamic: true,
+        pages: { read: 1, total: 6 },
+        samples: [
+          dropped('Sol by Melia Phu Quoc*', 'stop_spog', { price: 1_148, meal: 'ROOM ONLY' }),
+          dropped('Vinpearl Resort & Spa Phu Quoc*', 'stop_spog', {
+            category: '5*',
+            price: 1_179,
+            room: 'SUPERIOR ROOM',
+          }),
+          dropped('Seashells Phu Quoc Hotel & Spa*', 'stop_spog', { category: '5*', price: 1_184 }),
+          dropped('Lahana Resort Phu Quoc*', 'stop_flag', {
+            category: '3*',
+            price: 1_199,
+            raw: { stopSale: '"Y"', stopSpog: '""', hotelAvailability: '"YYYY"' },
+          }),
+          dropped('Novotel Phu Quoc Resort*', 'hotel_no_rooms', {
+            price: 1_310,
+            raw: { stopSale: '""', stopSpog: '""', hotelAvailability: '"YNNY"' },
+          }),
+          dropped('Ocean Pearl Hotel', 'unreadable', {
+            field: 'townKey',
+            resort: '',
+            category: '3*',
+            price: 1_350,
+            raw: { stopSale: '""', stopSpog: '""' },
+          }),
+        ],
+      },
+    },
+    {
+      supplier: 'crystalbay',
+      name: 'Crystal Bay',
+      report: {
+        rows: 5,
+        kept: 4,
+        reasons: { flight_back_no: 1 },
+        unreadable: {},
+        oddFlags: {},
+        dynamic: false,
+        pages: { read: 1, total: 1 },
+        samples: [
+          dropped('Wyndham Grand Phu Quoc', 'flight_back_no', {
+            category: '5*',
+            price: 1_420,
+            tour: 'VN: Phu Quoc GDS',
+            raw: {
+              stopSale: '""',
+              stopSpog: '""',
+              'freights.econom.in': '"Y"',
+              'freights.econom.out': '"N"',
+            },
+          }),
+        ],
+      },
+    },
+  ],
+};
+
 function details(seed: OfferSeed) {
   const kompas = seed.supplier === 'kompas';
   return {
@@ -769,6 +875,8 @@ export async function installSearchMock(page: Page): Promise<void> {
       if (path.startsWith('/search/progress/')) return json(route, { suppliers });
       if (path === '/search' && method === 'POST') return json(route, RESULTS);
       if (path === `/searches/${SEARCH_ID}/panel`) return json(route, PANEL);
+      // What each supplier's answers held (stage 10, part 83): the mock signs in an administrator.
+      if (path === `/searches/${SEARCH_ID}/rows`) return json(route, ROWS);
       if (path === `/searches/${SEARCH_ID}/charges`) {
         const body = JSON.parse(route.request().postData() ?? '{}') as { offerIds?: string[] };
         return json(route, {
