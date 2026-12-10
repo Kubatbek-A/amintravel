@@ -340,6 +340,50 @@ describe('every variant of a hotel under its card (stage 10, part 84)', () => {
     expect(await third.findByText('Показано вариантов: 1')).toBeInTheDocument();
   });
 
+  it('asks the suppliers anew by «Обновить варианты», not the cache', async () => {
+    const api = signedIn();
+    api.on('POST', `/searches/${SEARCH_ID}/hotel-more`, {
+      status: 200,
+      body: morePanel(AL_MAHA, NINE),
+    });
+    const { user } = renderApp('/search');
+    const card = await search(user);
+    await user.click(card.getByRole('button', open(AL_MAHA_NAME)));
+    expect(await card.findByText('Показано вариантов: 9')).toBeInTheDocument();
+
+    await user.click(card.getByRole('button', { name: 'Обновить варианты' }));
+
+    await waitFor(() => expect(hotelMore(api)).toHaveLength(2));
+    expect(hotelMore(api).map((call) => call.body)).toEqual([
+      { hotelKey: AL_MAHA },
+      { hotelKey: AL_MAHA, fresh: true },
+    ]);
+  });
+
+  it('starts no load waiting once the search is left', async () => {
+    const api = signedIn();
+    const answers: ((reply: MockResponse) => void)[] = [];
+    api.on(
+      'POST',
+      `/searches/${SEARCH_ID}/hotel-more`,
+      () => new Promise<MockResponse>((resolve) => answers.push(resolve)),
+    );
+    const { user, unmount } = renderApp('/search');
+    const first = await search(user);
+    const second = within(screen.getByRole('article', { name: 'Copthorne Hotel Sharjah*' }));
+    const third = within(screen.getByRole('article', { name: 'GSS Palace Hotel*' }));
+    await user.click(first.getByRole('button', open(AL_MAHA_NAME)));
+    await user.click(second.getByRole('button', open('Copthorne Hotel Sharjah*')));
+    await user.click(third.getByRole('button', open('GSS Palace Hotel*')));
+    await waitFor(() => expect(hotelMore(api)).toHaveLength(2));
+
+    unmount();
+    answers[0]!({ status: 200, body: morePanel(AL_MAHA, NINE) });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(hotelMore(api)).toHaveLength(2);
+  });
+
   it('loads nothing more of a search of the hotels named, and tells when the supplier has more', async () => {
     const api = signedIn();
     api.on('GET', '/search/hotel-list', {

@@ -114,7 +114,7 @@ export function getPanelCharges(
 export function searchHotelMore(
   searchId: string,
   hotelKey: string,
-  ask: Pick<SearchPanelRequestInput, 'mealFrom' | 'suppliers'>,
+  ask: Pick<SearchPanelRequestInput, 'mealFrom' | 'suppliers'> & { fresh?: boolean },
 ): Promise<SearchPanelResponse> {
   return apiRequest(`/searches/${encodeURIComponent(searchId)}/hotel-more`, {
     method: 'POST',

@@ -233,16 +233,31 @@ describe('every variant of the hotels named of the page (stage 10, part 84)', ()
 
     const found = await search(queryOn(40, 1), { hotel: named() });
 
-    expect(pagesAsked()).toEqual(['1', '2', '3']);
+    // The three pages and the cheapest of each hotel and date once more (the pages left unread).
+    expect(pagesAsked()).toEqual(['1', '1', '2', '3']);
     expect(found.total).toBe(6);
     expect(found.partial).toBe(false);
     expect(found.suppliers[0]).toMatchObject({
       supplier: 'kompas',
       outcome: 'ok',
-      requests: 3,
+      requests: 4,
       pagesUnread: 2,
     });
     expect(searchDone()).toMatchObject({ pages: [{ supplier: 'kompas', read: 3, unread: 2 }] });
+  });
+
+  it('asks the cheapest of each hotel and date when pages are left unread: no hotel is lost', async () => {
+    const other: ScriptedPrice = { hotelKey: '1002', hotel: 'Cuu Long*', price: 900, star: '3*' };
+    kompasFake.reply('SearchTour_PRICES', (params) =>
+      params['PARTITION_PRICE'] === '160' ? pricesAnswer(params, [other]) : paged(params, 5),
+    );
+
+    const found = await search(queryOn(40, 1), { hotel: named(2) });
+
+    expect(priceRequests().map((one) => one.params['PARTITION_PRICE'])).toContain('160');
+    const offers = await app.get(SearchStore).page(found.searchId, 1, 100);
+    expect(offers.map((offer) => offer.hotelName)).toContain('Cuu Long*');
+    expect(found.suppliers[0]).toMatchObject({ requests: 4, pagesUnread: 2 });
   });
 
   it('stops at the last page the supplier counts', async () => {
@@ -259,12 +274,13 @@ describe('every variant of the hotels named of the page (stage 10, part 84)', ()
 
     const found = await search(queryOn(40, 14), { hotel: named(10) });
 
-    // Two windows of a week, one request each for the ten hotels, three pages each.
+    // Two windows of a week, one request each for the ten hotels, three pages each, and the
+    // cheapest of each hotel and date once more (the pages left unread).
     expect(priceRequests().map((one) => one.params['HOTELS'])).toEqual(
-      Array.from({ length: 6 }, () => '1001,1002,1003,1004,1005,1006,1007,1008,1009,1010'),
+      Array.from({ length: 8 }, () => '1001,1002,1003,1004,1005,1006,1007,1008,1009,1010'),
     );
-    expect(pagesAsked()).toEqual(['1', '1', '2', '2', '3', '3']);
-    expect(found.suppliers[0]).toMatchObject({ requests: 6, pagesUnread: 12 });
+    expect(pagesAsked()).toEqual(['1', '1', '1', '1', '2', '2', '3', '3']);
+    expect(found.suppliers[0]).toMatchObject({ requests: 8, pagesUnread: 12 });
 
     reset();
     kompasFake.reply('SearchTour_PRICES', (params) => paged(params, 9));
@@ -274,8 +290,22 @@ describe('every variant of the hotels named of the page (stage 10, part 84)', ()
       { 'search.maxRequestsPerSearch': 3 },
     );
 
+    // The one request left goes to the cheapest of each hotel and date, not to a page.
     expect(priceRequests()).toHaveLength(3);
-    expect(narrow.suppliers[0]).toMatchObject({ requests: 3, pagesUnread: 15 });
+    expect(narrow.suppliers[0]).toMatchObject({ requests: 3, pagesUnread: 16 });
+  });
+
+  it('asks the suppliers anew when told to, whatever the cache holds («Обновить варианты»)', async () => {
+    const cached = { 'search.cacheMinutes': 5 };
+    const query = queryOn(70, 1);
+
+    await search(query, { hotel: named() }, cached);
+    const first = priceRequests().length;
+    await search(query, { hotel: named() }, cached);
+    expect(priceRequests()).toHaveLength(first);
+
+    await search(query, { hotel: named(), fresh: true }, cached);
+    expect(priceRequests()).toHaveLength(first * 2);
   });
 
   it('leaves the bot’s search of one hotel as it was: the cheapest of each date, the first page', async () => {

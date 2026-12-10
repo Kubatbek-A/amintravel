@@ -192,6 +192,8 @@ export const PanelHotelMoreRequestSchema = z.object({
   hotelKey: z.string().min(1).max(200),
   mealFrom: z.enum(MEAL_CLASSES).optional(),
   suppliers: boundedList(z.string().min(1).max(50), SEARCH_PANEL_SUPPLIERS_MAX).optional(),
+  /** «Обновить варианты» (stage 10, part 84): the suppliers are asked anew, not the cache. */
+  fresh: z.boolean().optional(),
 });
 export type PanelHotelMoreRequest = z.infer<typeof PanelHotelMoreRequestSchema>;
 

@@ -539,16 +539,44 @@ describe('every variant of the hotels named of the page (stage 10, part 84)', ()
 
     const found = await search(queryOn(40, 1), { hotel: named() });
 
-    expect(pagesAsked()).toEqual(['1', '2', '3']);
+    // The three pages and the cheapest of each hotel and date once more (the pages left unread).
+    expect(pagesAsked()).toEqual(['1', '1', '2', '3']);
     expect(found.total).toBe(6);
     expect(found.partial).toBe(false);
     expect(found.suppliers[0]).toMatchObject({
       supplier: 'kompas',
       outcome: 'ok',
-      requests: 3,
+      requests: 4,
       pagesUnread: 2,
     });
     expect(searchDone()).toMatchObject({ pages: [{ supplier: 'kompas', read: 3, unread: 2 }] });
+  });
+
+  it('asks the cheapest of each hotel and date when pages are left unread: no hotel is lost', async () => {
+    const other: ScriptedPrice = { hotelKey: '1002', hotel: 'Cuu Long*', price: 900, star: '3*' };
+    kompasFake.reply('SearchTour_PRICES', (params) =>
+      params['PARTITION_PRICE'] === '160' ? pricesAnswer(params, [other]) : paged(params, 5),
+    );
+
+    const found = await search(queryOn(40, 1), { hotel: named(2) });
+
+    expect(priceRequests().map((one) => one.params['PARTITION_PRICE'])).toContain('160');
+    const offers = await app.get(SearchStore).page(found.searchId, 1, 100);
+    expect(offers.map((offer) => offer.hotelName)).toContain('Cuu Long*');
+    expect(found.suppliers[0]).toMatchObject({ requests: 4, pagesUnread: 2 });
+  });
+
+  it('asks the suppliers anew when told to, whatever the cache holds («Обновить варианты»)', async () => {
+    const cached = { 'search.cacheMinutes': 5 };
+    const query = queryOn(70, 1);
+
+    await search(query, { hotel: named() }, cached);
+    const first = priceRequests().length;
+    await search(query, { hotel: named() }, cached);
+    expect(priceRequests()).toHaveLength(first);
+
+    await search(query, { hotel: named(), fresh: true }, cached);
+    expect(priceRequests()).toHaveLength(first * 2);
   });
 
   it('stops at the last page the supplier counts', async () => {
@@ -565,12 +593,13 @@ describe('every variant of the hotels named of the page (stage 10, part 84)', ()
 
     const found = await search(queryOn(40, 14), { hotel: named(10) });
 
-    // Two windows of a week, one request each for the ten hotels, three pages each.
+    // Two windows of a week, one request each for the ten hotels, three pages each, and the
+    // cheapest of each hotel and date once more (the pages left unread).
     expect(priceRequests().map((one) => one.params['HOTELS'])).toEqual(
-      Array.from({ length: 6 }, () => '1001,1002,1003,1004,1005,1006,1007,1008,1009,1010'),
+      Array.from({ length: 8 }, () => '1001,1002,1003,1004,1005,1006,1007,1008,1009,1010'),
     );
-    expect(pagesAsked()).toEqual(['1', '1', '2', '2', '3', '3']);
-    expect(found.suppliers[0]).toMatchObject({ requests: 6, pagesUnread: 12 });
+    expect(pagesAsked()).toEqual(['1', '1', '1', '1', '2', '2', '3', '3']);
+    expect(found.suppliers[0]).toMatchObject({ requests: 8, pagesUnread: 12 });
 
     reset();
     kompasFake.reply('SearchTour_PRICES', (params) => paged(params, 9));
@@ -580,8 +609,9 @@ describe('every variant of the hotels named of the page (stage 10, part 84)', ()
       { 'search.maxRequestsPerSearch': 3 },
     );
 
+    // The one request left goes to the cheapest of each hotel and date, not to a page.
     expect(priceRequests()).toHaveLength(3);
-    expect(narrow.suppliers[0]).toMatchObject({ requests: 3, pagesUnread: 15 });
+    expect(narrow.suppliers[0]).toMatchObject({ requests: 3, pagesUnread: 16 });
   });
 
   it('leaves the bot’s search of one hotel as it was: the cheapest of each date, the first page', async () => {
@@ -804,8 +834,9 @@ export const PANEL_HOTEL_PAGES = 3;
       left:
         Math.max(0, limit - windowsAsked) +
         (asks.morePages ? PANEL_MORE_PAGES : 0) +
-        // The later pages of the hotels named (stage 10, part 84): PANEL_HOTEL_PAGES of a window.
-        Math.min(asks.hotelPages, windowsAsked * (PANEL_HOTEL_PAGES - 1)),
+        // The later pages of the hotels named (stage 10, part 84): PANEL_HOTEL_PAGES - 1 of a window
+        // and one request of the cheapest of each hotel and date.
+        Math.min(asks.hotelPages, windowsAsked * PANEL_HOTEL_PAGES),
     };
 ```
 
@@ -923,7 +954,8 @@ export const PANEL_HOTEL_PAGES = 3;
    * page 2 to PANEL_HOTEL_PAGES at most of those the supplier counts, of the range the window was
    * last asked, one after another; each takes a request of the spare (none left — no more) and
    * starts before `until` (LATER_PAGES_SHARE of the deadline). A page failed or empty — the window
-   * keeps what it read; the pages beyond are counted unread (pagesOf, `pagesUnread`).
+   * keeps what it read; the pages beyond are counted unread (pagesOf, `pagesUnread`). Pages left
+   * unread — one request more, the cheapest of each hotel and date (a request kept for it).
    */
   async #hotelPages(
     plan: SupplierPlan,
@@ -938,6 +970,10 @@ export const PANEL_HOTEL_PAGES = 3;
     const total = got.error === undefined ? (got.pages?.total ?? 1) : 1;
     const asked = got.narrowed ? (narrowRange(range) ?? range) : range;
     let outcome = got;
+    // A request kept for the cheapest of each hotel and date (below), before the pages take the
+    // spare: a window with pages beyond those read keeps one, or the fix would fail when needed.
+    const kept = total > PANEL_HOTEL_PAGES && spare.left > 0;
+    if (kept) spare.left -= 1;
     for (let page = 2; page <= Math.min(total, PANEL_HOTEL_PAGES); page += 1) {
       if (spare.left === 0 || deadline.aborted || performance.now() >= until) break;
       spare.left -= 1;
@@ -962,6 +998,31 @@ export const PANEL_HOTEL_PAGES = 3;
         ...bothRows(outcome, next),
       };
       if (next.offers.length === 0) break;
+    }
+    // Pages left unread (stage 10, part 84, review): the cheapest of each hotel and date (160) once
+    // more, so no hotel or date of the window is lost behind the cheaper variants of the others.
+    const unread = (outcome.pages?.current ?? 1) < total;
+    if (unread && !deadline.aborted && (kept || spare.left > 0)) {
+      if (!kept) spare.left -= 1;
+      const cheapest = await this.#request(
+        { ...plan, allVariants: false },
+        query,
+        asked,
+        deadline,
+        hotelIds,
+      );
+      outcome = { ...outcome, requests: outcome.requests + 1 };
+      if (cheapest.error === undefined) {
+        const at = (offer: SupplierOffer) => `${offer.hotelExternalId}|${offer.checkIn}`;
+        const seen = new Set(outcome.offers.map(at));
+        outcome = {
+          ...outcome,
+          offers: [...outcome.offers, ...cheapest.offers.filter((offer) => !seen.has(at(offer)))],
+          ...bothRows(outcome, cheapest),
+        };
+      }
+    } else if (kept) {
+      spare.left += 1;
     }
     return outcome;
   }
@@ -1695,9 +1756,10 @@ export function withHotelOffers(
   const added: PanelOffer[] = [];
   for (const offer of offers) {
     const variant = variantKey(offer);
+    // Compared with the search's own variants only: two loaded ones that look alike (two tours of
+    // one name, two programs) are both kept (stage 10, part 84, review).
     if (ids.has(offer.id) || variants.has(variant)) continue;
     ids.add(offer.id);
-    variants.add(variant);
     added.push(offer);
   }
   return {
@@ -1985,6 +2047,13 @@ import {
   const waiting = useRef<string[]>([]);
   const busy = useRef(new Set<string>());
   const running = useRef(0);
+  // The search left (a new one, another page): the loads waiting are not started (stage 10, part 84).
+  useEffect(
+    () => () => {
+      waiting.current = [];
+    },
+    [],
+  );
 ```
 
 #### Правка `apps/admin/src/search/search-results.tsx`
@@ -2520,6 +2589,69 @@ bash scripts/e2e-smoke.sh   # на временной базе
 git add docs
 git commit -m "docs: stage 10, part 84 — every variant of a hotel: the hotels named and the load at the opening of a card"
 ```
+
+## Исправление итоговой проверки
+
+Итоговая проверка части 84 (opus) нашла пять мест; исправлено одинаково в коде ветки и в тексте плана выше (места со старым текстом заменены). Новые проверки сначала падали на старом коде.
+
+1. **Страницы не прочитаны — целые отели и даты пропадали.** Группировка 191 читает 300 самых дешёвых строк окна по всем выбранным отелям сразу: несколько дешёвых отелей занимали все строки, названный дорогой отель исчезал. Если у окна остались непрочитанные страницы, `#hotelPages` делает ещё один запрос — самые дешёвые строки отеля и даты (`allVariants: false`, 160) — и добавляет те строки, которых нет по `hotelExternalId|checkIn`. Запрос под него резервируется из запаса **до** чтения страниц (иначе страницы 2–3 могли израсходовать запас целиком) и возвращается в запас, если страницы дочитаны; запас окна — `min(hotelPages, окна × PANEL_HOTEL_PAGES)`. Диагностика части 83 сходится (пришло = показано + отброшено: добавляются только новые строки), `pages`/`pagesUnread` прежние (запрос — не страница). Худший случай части (10 отелей, 2 недели): 8 запросов вместо 6, не больше 16 при пределе 80; при пределе 3 — последний запрос уходит самым дешёвым, не странице (`pagesUnread: 16`).
+2. **Доплаты раскрытой карточки.** `chargesToAsk` просила их для всех вариантов (на сервере — запрос к поставщику на каждый; вариантов стало до 300). Теперь `CARD_CHARGES_MAX = 20` самых дешёвых вариантов карточки (`card.variants` идут от самого дешёвого) и, первыми, вариант в открытом окне и отмеченные «в подборку» (`also` — пятый, необязательный параметр). У варианта дальше двадцатого, чьи доплаты не запрошены, строка — «доплаты не уточнены» (`search.panel.extrasUnknown`), цена не выдаётся за итоговую; «доплат нет» только после ответа.
+3. **После ухода из поиска очередь подгрузок продолжала слать запросы.** При размонтировании `waiting.current` очищается.
+4. **Слияние подгруженных вариантов между собой.** `variants.add(variant)` убран: подгруженный вариант сравнивается только с вариантами самого поиска (id по-прежнему копятся).
+5. **«Обновить варианты» отдавала кэш.** `PanelHotelMoreRequest.fresh` (необязательный, true только у кнопки «Обновить варианты» — не у первой подгрузки и не у «Повторить») → `SearchOptions.fresh` → чтение кэша не выполняется, запись остаётся.
+
+#### Правка `packages/contracts/src/search-panel.ts`
+
+Было:
+
+```ts
+  suppliers: boundedList(z.string().min(1).max(50), SEARCH_PANEL_SUPPLIERS_MAX).optional(),
+});
+export type PanelHotelMoreRequest
+```
+
+Стало:
+
+```ts
+  suppliers: boundedList(z.string().min(1).max(50), SEARCH_PANEL_SUPPLIERS_MAX).optional(),
+  /** «Обновить варианты» (stage 10, part 84): the suppliers are asked anew, not the cache. */
+  fresh: z.boolean().optional(),
+});
+export type PanelHotelMoreRequest
+```
+
+#### Правка `apps/api/src/search/search.controller.ts`
+
+Было: `hotel: { key: body.hotelKey, at: hotel.at },` перед `panel: {`. Стало: после него строка `...(body.fresh === true ? { fresh: true } : {}),`.
+
+#### Правка `apps/api/src/search/search.service.ts`
+
+В `SearchOptions` после `hotel?: {…};` — `fresh?: boolean;` (с комментарием: поставщиков спрашивают заново, что бы ни хранил `search.cacheMinutes`; ответ всё равно сохраняется). Было `if (cacheMinutes > 0) {` перед `this.store.findReusable(hash, …)`, стало `if (cacheMinutes > 0 && options.fresh !== true) {`.
+
+#### Правка `apps/admin/src/search/panel-model.ts`
+
+Перед `chargesToAsk` — `export const CARD_CHARGES_MAX = 20;` (комментарий: «The variants of an opened card whose extras the page asks (stage 10, part 84): its cheapest.»); `chargesToAsk(cards, opened, asked, max, also: readonly PanelOffer[] = [])`: `also.forEach(add);` первым, затем `for (const card of cards) { if (opened.has(card.hotel.key)) card.variants.slice(0, CARD_CHARGES_MAX).forEach(add); }`, затем лучшие варианты карточек.
+
+#### Правка `apps/admin/src/search/search-results.tsx`
+
+`alsoOffers` — предложения `panel.offers`, у которых `id` равен открытому в окне или входит в `picked`, передаются пятым аргументом `chargesToAsk`; `renewed = useRef(new Set<string>())`, `loadVariants(key, fresh = false)` кладёт ключ в `renewed`, `startLoads` делает `const fresh = renewed.current.delete(key)` и шлёт `form: fresh ? { ...ask, fresh: true } : ask`; `onMore={(fresh) => loadVariants(card.hotel.key, fresh)}`.
+
+#### Правка `apps/admin/src/search/hotel-card.tsx`
+
+`onMore: (fresh: boolean) => void`; «Повторить» — `onMore(false)`, «Обновить варианты» / «Загрузить все варианты» — `onMore(load?.status === 'done' || complete)`; `VariantsTable` получает `unchecked` — `new Set(card.variants.slice(CARD_CHARGES_MAX).map((offer) => offer.id))`, строка доплат — `extrasLine(...) ?? (unchecked.has(offer.id) ? t('search.panel.extrasUnknown') : null)`.
+
+#### Правка `apps/admin/src/api/search.ts`, `apps/admin/src/search/use-search.ts`
+
+Тип `ask`/`form` — `Pick<SearchPanelRequestInput, 'mealFrom' | 'suppliers'> & { fresh?: boolean }`.
+
+#### Выводы (2026-12-10, временный PostgreSQL 16 с `uuidv7()` в `template1`)
+
+- Пункт 1, `search-all-variants.int-spec.ts` на старом коде: `Tests  3 failed | 3 passed (6)` — `expected [ '1', '2', '3' ] to deeply equal [ '1', '1', '2', '3' ]`; `expected [ '191', '191', '191' ] to include '160'`; `expected [ …(6) ] to deeply equal [ …(8) ]`. С кодом: `Tests  7 passed (7)`.
+- Пункт 5, тест кэша на старом коде: `expected [ { …(7) } ] to have a length of 2 but got 1`; с кодом проходит.
+- Пункт 2, `panel-model.spec.ts` до кода: `expected [ …(30) ] to have a length of undefined but got 30` (нет `CARD_CHARGES_MAX`); с кодом проходит.
+- Пункт 4, `panel-model.spec.ts` на старом коде: `expected [ …(5) ] to deeply equal [ …(6) ]`; с кодом проходит.
+- Пункт 3, `search-variants.spec.tsx` без очистки очереди: `expected [ { …(4) }, { …(4) }, { …(4) } ] to have a length of 2 but got 3`; с кодом проходит.
+- Админка: `apps/admin/src/search`, `search-page.spec.tsx`, `search-variants.spec.tsx` — 3 раза подряд `Test Files  10 passed (10)`, `Tests  141 passed (141)`. API: `apps/api/src/search` и `apps/api/src/ai` — 3 раза `Test Files  158 passed (158)`, `Tests  1558 passed (1558)`. Типы `contracts`/`api`/`admin`, `pnpm lint` — без ошибок. Интеграционные `apps/api/test/search*` — 17 из 18 файлов проходят; `search-retention-race.int-spec.ts` падает (2 теста) на этой базе, где `uuidv7()` заменён случайным UUID (порядок идентификаторов не по времени), к части 84 не относится — полный прогон на PostgreSQL 18 — CI.
 
 ## Выводы применения
 

@@ -125,7 +125,7 @@ export function useHotelMore(searchId: string) {
   return useMutation({
     mutationFn: (ask: {
       hotelKey: string;
-      form: Pick<SearchPanelRequestInput, 'mealFrom' | 'suppliers'>;
+      form: Pick<SearchPanelRequestInput, 'mealFrom' | 'suppliers'> & { fresh?: boolean };
     }) => searchHotelMore(searchId, ask.hotelKey, ask.form),
   });
 }

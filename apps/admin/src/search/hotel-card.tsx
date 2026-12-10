@@ -38,6 +38,7 @@ import { CopyTextButton } from './copy-button.js';
 import { AvailabilityBadge, ratingWord } from './offer-marks.js';
 import {
   byRoom,
+  CARD_CHARGES_MAX,
   type ChargesById,
   type HotelCard,
   type HotelLoad,
@@ -331,10 +332,13 @@ function VariantsTable({
   currency,
   order,
   names,
+  unchecked,
   onOpen,
 }: {
   hotel: PanelHotel;
   variants: readonly PanelOffer[];
+  /** The variants whose extras the page does not ask (beyond CARD_CHARGES_MAX of a card). */
+  unchecked: ReadonlySet<string>;
   charges: ChargesById;
   pending: ReadonlySet<string>;
   currency: PanelCurrency;
@@ -351,7 +355,10 @@ function VariantsTable({
       offer,
       main: lines.main,
       sub: lines.sub,
-      extra: extrasLine(price, pending.has(offer.id), t),
+      // A variant whose extras are not asked says so: its price is not the total (part 84).
+      extra:
+        extrasLine(price, pending.has(offer.id), t) ??
+        (unchecked.has(offer.id) ? t('search.panel.extrasUnknown') : null),
       extraColor: price.extra !== null ? SEARCH_LOOK.color.mark : 'dimmed',
       name: `${offer.room}, ${formatDay(offer.checkIn)}, ${lines.main}`,
       supplier: names.get(offer.supplier) ?? offer.supplier,
@@ -546,7 +553,7 @@ export function HotelCardView({
   names: ReadonlyMap<string, string>;
   onOpen: (offerId: string) => void;
   /** Loads every variant of the hotel, the first time or again (stage 10, part 84). */
-  onMore: () => void;
+  onMore: (fresh: boolean) => void;
   /** The load of every variant of the hotel under the card (stage 10, part 84); none — not asked. */
   load: HotelLoad | undefined;
   /** The search has every variant of the hotel already: the form named its hotels. */
@@ -559,6 +566,7 @@ export function HotelCardView({
   const price = priceLines(card.bestPrice, currency, t);
   const extra = extrasLine(card.bestPrice, pending.has(best.id), t);
   const title = hotelTitle(hotel.name);
+  const unchecked = new Set(card.variants.slice(CARD_CHARGES_MAX).map((offer) => offer.id));
   const table = (variants: readonly PanelOffer[]) => (
     <VariantsTable
       hotel={hotel}
@@ -568,6 +576,7 @@ export function HotelCardView({
       currency={currency}
       order={order}
       names={names}
+      unchecked={unchecked}
       onOpen={onOpen}
     />
   );
@@ -786,7 +795,7 @@ export function HotelCardView({
                 <Text size="sm" c="dimmed">
                   {load.failed}
                 </Text>
-                <Button variant="subtle" size="compact-xs" onClick={onMore}>
+                <Button variant="subtle" size="compact-xs" onClick={() => onMore(false)}>
                   {t('search.panel.hotelRetry')}
                 </Button>
               </Group>
@@ -800,7 +809,11 @@ export function HotelCardView({
             )}
             <Group gap="xs">
               {load?.status !== 'loading' && load?.status !== 'failed' && (
-                <Button variant="default" size="xs" onClick={onMore}>
+                <Button
+                  variant="default"
+                  size="xs"
+                  onClick={() => onMore(load?.status === 'done' || complete)}
+                >
                   {load?.status === 'done' || complete
                     ? t('search.panel.hotelMore')
                     : t('search.panel.hotelLoad')}

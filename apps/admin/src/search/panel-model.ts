@@ -308,23 +308,31 @@ export const starsOf = (hotels: readonly PanelHotel[]): number[] =>
     (one, other) => other - one,
   );
 
+/** The variants of an opened card whose extras the page asks (stage 10, part 84): its cheapest. */
+export const CARD_CHARGES_MAX = 20;
+
 /**
- * The offers whose required extras the page asks (stage 10, part 41): the best variant of each card
- * shown and the variants of the cards opened, not asked yet and not stored, `max` at most, in that
- * order.
+ * The offers whose required extras the page asks (stage 10, part 41): `also` — those the manager
+ * opened or marked «в подборку» (part 84) —, the cheapest CARD_CHARGES_MAX variants of the cards
+ * opened (a card lists them from the cheapest) and the best variant of each card shown, not asked
+ * yet and not stored, `max` at most, in that order.
  */
 export function chargesToAsk(
   cards: readonly HotelCard[],
   opened: ReadonlySet<string>,
   asked: ReadonlySet<string>,
   max: number,
+  also: readonly PanelOffer[] = [],
 ): string[] {
   const wanted: string[] = [];
   const add = (offer: PanelOffer) => {
     if (wanted.length >= max || asked.has(offer.id) || offer.charges !== null) return;
     if (!wanted.includes(offer.id)) wanted.push(offer.id);
   };
-  for (const card of cards) if (opened.has(card.hotel.key)) card.variants.forEach(add);
+  also.forEach(add);
+  for (const card of cards) {
+    if (opened.has(card.hotel.key)) card.variants.slice(0, CARD_CHARGES_MAX).forEach(add);
+  }
   for (const card of cards) add(card.best);
   return wanted;
 }
@@ -369,9 +377,10 @@ export function withHotelOffers(
   const added: PanelOffer[] = [];
   for (const offer of offers) {
     const variant = variantKey(offer);
+    // Compared with the search's own variants only: two loaded ones that look alike (two tours of
+    // one name, two programs) are both kept (stage 10, part 84, review).
     if (ids.has(offer.id) || variants.has(variant)) continue;
     ids.add(offer.id);
-    variants.add(variant);
     added.push(offer);
   }
   return {

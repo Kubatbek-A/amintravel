@@ -394,7 +394,15 @@ export function SearchResultsView({
   const [loads, setLoads] = useState<ReadonlyMap<string, HotelLoad>>(new Map());
   const waiting = useRef<string[]>([]);
   const busy = useRef(new Set<string>());
+  const renewed = useRef(new Set<string>());
   const running = useRef(0);
+  // The search left (a new one, another page): the loads waiting are not started (stage 10, part 84).
+  useEffect(
+    () => () => {
+      waiting.current = [];
+    },
+    [],
+  );
 
   const panel = useMemo(() => {
     if (loaded.data === undefined) return undefined;
@@ -445,11 +453,20 @@ export function SearchResultsView({
   // 20 at a time, each asked once.
   // The last ones asked count as asked until their answer is kept (`variables` stays till then).
   const lastAsked = chargesAsk.variables?.offerIds ?? [];
+  // The variant opened in the window and those marked «в подборку» are asked whatever their place
+  // in a card (stage 10, part 84): the cards ask the cheapest CARD_CHARGES_MAX of their variants.
+  const alsoOffers =
+    panel === undefined
+      ? []
+      : panel.offers.filter(
+          (offer) => offer.id === tourWindow?.offerId || picked.includes(offer.id),
+        );
   const wantedNow = chargesToAsk(
     shownCards,
     opened,
     new Set([...asked, ...lastAsked]),
     SEARCH_PANEL_CHARGES_MAX,
+    alsoOffers,
   );
   const wantedKey = wantedNow.join(',');
   const askPending = chargesAsk.isPending;
@@ -624,7 +641,9 @@ export function SearchResultsView({
     while (running.current < HOTEL_LOADS_AT_ONCE && waiting.current.length > 0) {
       const key = waiting.current.shift()!;
       running.current += 1;
-      loadHotel({ hotelKey: key, form: ask })
+      // «Обновить варианты» goes to the suppliers anew, not to the cache (stage 10, part 84).
+      const fresh = renewed.current.delete(key);
+      loadHotel({ hotelKey: key, form: fresh ? { ...ask, fresh: true } : ask })
         .then(
           (found) => {
             setMore((current) => new Map([...current, [key, found]]));
@@ -645,8 +664,9 @@ export function SearchResultsView({
     }
   };
   /** Every variant of the hotel `key` (stage 10, part 84): asked once while it loads or waits. */
-  const loadVariants = (key: string) => {
+  const loadVariants = (key: string, fresh = false) => {
     if (busy.current.has(key)) return;
+    if (fresh) renewed.current.add(key);
     busy.current.add(key);
     waiting.current.push(key);
     setLoad(key, { status: 'loading', failed: null, cut: false });
@@ -677,7 +697,7 @@ export function SearchResultsView({
           card.variants.map((offer) => offer.id),
         )
       }
-      onMore={() => loadVariants(card.hotel.key)}
+      onMore={(fresh) => loadVariants(card.hotel.key, fresh)}
       load={loads.get(card.hotel.key)}
       complete={hotelsNamed}
     />

@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import {
   byResort,
   byRoom,
+  CARD_CHARGES_MAX,
   chargesToAsk,
   hasUnreadPages,
   hotelCards,
@@ -257,6 +258,23 @@ describe('the total with the required extras (stage 10, part 41 on the page)', (
     ]);
     expect(chargesToAsk(cards, new Set(), new Set(), 1)).toEqual([id(4)]);
   });
+
+  it('asks the extras of the cheapest 20 variants of a card opened, not all of 30 (part 84)', () => {
+    const many = {
+      ...PANEL,
+      offers: Array.from({ length: 30 }, (_, at) => offer(at + 1, { price: 1000 + at * 10 })),
+    };
+    const cards = hotelCards(many, NO_FILTERS, 'price');
+
+    const wanted = chargesToAsk(cards, new Set(['k:lotus']), new Set(), 100);
+
+    expect(wanted).toHaveLength(CARD_CHARGES_MAX);
+    expect(wanted).toEqual(Array.from({ length: 20 }, (_, at) => id(at + 1)));
+    // The offers a manager opened or marked are asked whatever their place.
+    expect(chargesToAsk(cards, new Set(), new Set(), 100, [many.offers[25]!]).slice(0, 1)).toEqual([
+      id(26),
+    ]);
+  });
 });
 
 describe('the summary of the suppliers (stage 10, part 45)', () => {
@@ -339,6 +357,24 @@ describe('every variant of one hotel under its card (stage 10, parts 45 and 84)'
     expect(merged.offers.map((one) => one.id)).toEqual([id(1), id(2), id(3), id(4), id(8)]);
     expect(merged.hotels.find((one) => one.key === 'k:lotus')?.rating).toBe(9.1);
     expect(withHotelOffers(PANEL, 'k:lotus', { hotels: [], offers: [] })).toBe(PANEL);
+  });
+
+  it('keeps the loaded variants that look alike: two tours of one name are two offers', () => {
+    const more = {
+      hotels: [hotel('k:lotus')],
+      offers: [
+        offer(7, { price: 2100, room: 'Villa', program: 'Same tour' }),
+        offer(8, { price: 2200, room: 'Villa', program: 'Same tour' }),
+      ],
+    };
+
+    const merged = withHotelOffers(PANEL, 'k:lotus', more);
+
+    expect(merged.offers.map((one) => one.id)).toEqual([
+      ...PANEL.offers.map((o) => o.id),
+      id(7),
+      id(8),
+    ]);
   });
 
   it('tells a variant by its supplier, flight, room, meal, placement, date, nights and party', () => {

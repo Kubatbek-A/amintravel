@@ -217,6 +217,11 @@ export interface SearchOptions {
     windows?: readonly DateWindow[];
   };
   /**
+   * The suppliers are asked anew whatever `search.cacheMinutes` holds (stage 10, part 84:
+   * «Обновить варианты»); the answer is stored all the same.
+   */
+  fresh?: boolean;
+  /**
    * The AI's search whose list the model chooses (stage 9, part 7: `search.modelPicks`): the
    * candidates of the list come with the results (AiCandidates), and the list is not stored until
    * it is shown (aiList).
@@ -799,7 +804,7 @@ export class SearchService {
       [...panelKey(options.panel), ...(allVariants ? ['all_variants'] : [])],
     );
     const cacheMinutes = await this.settings.get('search.cacheMinutes');
-    if (cacheMinutes > 0) {
+    if (cacheMinutes > 0 && options.fresh !== true) {
       const earlier = await this.store.findReusable(hash, cacheMinutes * 60_000);
       // An administrator's search wants the rows; a search stored without them is asked anew.
       if (earlier && (options.withRows !== true || hasRows(earlier.supplierResults))) {
@@ -1645,8 +1650,9 @@ export class SearchService {
       left:
         Math.max(0, limit - windowsAsked) +
         (asks.morePages ? PANEL_MORE_PAGES : 0) +
-        // The later pages of the hotels named (stage 10, part 84): PANEL_HOTEL_PAGES of a window.
-        Math.min(asks.hotelPages, windowsAsked * (PANEL_HOTEL_PAGES - 1)),
+        // The later pages of the hotels named (stage 10, part 84): PANEL_HOTEL_PAGES - 1 of a window
+        // and one request of the cheapest of each hotel and date.
+        Math.min(asks.hotelPages, windowsAsked * PANEL_HOTEL_PAGES),
     };
     return Promise.all(
       searched.map(async (one, at) => {
@@ -2127,7 +2133,8 @@ export class SearchService {
    * page 2 to PANEL_HOTEL_PAGES at most of those the supplier counts, of the range the window was
    * last asked, one after another; each takes a request of the spare (none left — no more) and
    * starts before `until` (LATER_PAGES_SHARE of the deadline). A page failed or empty — the window
-   * keeps what it read; the pages beyond are counted unread (pagesOf, `pagesUnread`).
+   * keeps what it read; the pages beyond are counted unread (pagesOf, `pagesUnread`). Pages left
+   * unread — one request more, the cheapest of each hotel and date (a request kept for it).
    */
   async #hotelPages(
     plan: SupplierPlan,
@@ -2142,6 +2149,10 @@ export class SearchService {
     const total = got.error === undefined ? (got.pages?.total ?? 1) : 1;
     const asked = got.narrowed ? (narrowRange(range) ?? range) : range;
     let outcome = got;
+    // A request kept for the cheapest of each hotel and date (below), before the pages take the
+    // spare: a window with pages beyond those read keeps one, or the fix would fail when needed.
+    const kept = total > PANEL_HOTEL_PAGES && spare.left > 0;
+    if (kept) spare.left -= 1;
     for (let page = 2; page <= Math.min(total, PANEL_HOTEL_PAGES); page += 1) {
       if (spare.left === 0 || deadline.aborted || performance.now() >= until) break;
       spare.left -= 1;
@@ -2166,6 +2177,31 @@ export class SearchService {
         ...bothRows(outcome, next),
       };
       if (next.offers.length === 0) break;
+    }
+    // Pages left unread (stage 10, part 84, review): the cheapest of each hotel and date (160) once
+    // more, so no hotel or date of the window is lost behind the cheaper variants of the others.
+    const unread = (outcome.pages?.current ?? 1) < total;
+    if (unread && !deadline.aborted && (kept || spare.left > 0)) {
+      if (!kept) spare.left -= 1;
+      const cheapest = await this.#request(
+        { ...plan, allVariants: false },
+        query,
+        asked,
+        deadline,
+        hotelIds,
+      );
+      outcome = { ...outcome, requests: outcome.requests + 1 };
+      if (cheapest.error === undefined) {
+        const at = (offer: SupplierOffer) => `${offer.hotelExternalId}|${offer.checkIn}`;
+        const seen = new Set(outcome.offers.map(at));
+        outcome = {
+          ...outcome,
+          offers: [...outcome.offers, ...cheapest.offers.filter((offer) => !seen.has(at(offer)))],
+          ...bothRows(outcome, cheapest),
+        };
+      }
+    } else if (kept) {
+      spare.left += 1;
     }
     return outcome;
   }
