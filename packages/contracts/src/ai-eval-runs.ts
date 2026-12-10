@@ -52,6 +52,10 @@ export const EVAL_VIOLATION_CODES = [
   'link_in_reply',
   'knowledge_missing',
   'knowledge_miss',
+  // Stage 10, part 90: find_facts not called, not answering as needed; the source named.
+  'facts_missing',
+  'facts_miss',
+  'source_named',
   'fact_missing',
   'said_forbidden',
   'language',

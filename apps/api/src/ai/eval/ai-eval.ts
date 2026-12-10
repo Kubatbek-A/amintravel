@@ -267,6 +267,8 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
   let scenarioFacts: EvalScenario['hotelFacts'];
   // The photos of Booking.com kept of its hotels (stage 10, part 71).
   let scenarioPhotos: EvalScenario['hotelPhotos'];
+  // The texts of the supplier of some of its hotels (stage 10, part 90), by the names of the hotels.
+  let scenarioTexts: EvalScenario['hotelTexts'];
   const hotelLinks: Pick<HotelLinks, 'linkFor' | 'factsFor'> = {
     ...EVAL_HOTEL_LINKS,
     factsFor: (offers) =>
@@ -280,14 +282,19 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
       ),
   };
   const hotelDetails: Pick<HotelDetails, 'forOffer'> = {
-    forOffer: () =>
-      Promise.resolve<HotelInfo>(
+    forOffer: (hotel) => {
+      const name = world.hotelNameOf(hotel);
+      const own = name === undefined ? undefined : scenarioTexts?.[name];
+      return Promise.resolve<HotelInfo>(
         scenarioHotels === 'none'
           ? { status: 'none' }
           : scenarioHotels === 'loading'
             ? { status: 'unavailable' }
-            : EVAL_HOTEL_INFO,
-      ),
+            : own === undefined
+              ? EVAL_HOTEL_INFO
+              : { ...EVAL_HOTEL_INFO, ...own },
+      );
+    },
   };
   // The knowledge base and the descriptions of the hotels are the world's too (stage 5, part 7),
   // and so are the variants of a hotel (stage 6, part 5e) and the links of the hotels and the
@@ -344,6 +351,7 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     scenarioHotels = scenario.hotelInfo;
     scenarioFacts = scenario.hotelFacts;
     scenarioPhotos = scenario.hotelPhotos;
+    scenarioTexts = scenario.hotelTexts;
     const dialogue = world.dialogue(
       scenario.supply,
       scenario.recheck,
