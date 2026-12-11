@@ -41,8 +41,11 @@ const SOURCE: Omit<ContextSource, 'history'> = {
   now: at(30),
 };
 /** The turn's message of a context of `history` (newest first). */
-const turnOf = (history: HistoryMessage[]) =>
-  String(assembleContext({ ...SOURCE, history }).input.at(-1)!.content);
+const turnOf = (history: HistoryMessage[]) => {
+  const content = assembleContext({ ...SOURCE, history }).input.at(-1)!.content;
+  if (typeof content !== 'string') throw new Error('the turn is not a text');
+  return content;
+};
 
 describe('a file the system does not read (stage 10, part 95)', () => {
   it('is the text alone beside a text, its mark alone without one', () => {

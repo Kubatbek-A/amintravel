@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { CalendarRoute } from '../destinations/destination-calendar.js';
-import { assembleContext, awayLine, awayOf, type ContextSource } from './ai-context.js';
+import {
+  type AiContext,
+  assembleContext,
+  awayLine,
+  awayOf,
+  type ContextSource,
+} from './ai-context.js';
 import type { ActivePrompts } from './prompts-store.js';
 
 /*
@@ -13,6 +19,12 @@ const NOW = new Date('2026-12-11T06:00:00Z');
 const LINE =
   '- По расписанию туроператоров из Бишкека сейчас нет вылетов в эти направления, а из другого города есть: Турция - из Алматы; ОАЭ - из Алматы. Клиент просит такое направление - одной строкой скажи, откуда туда вылеты, и спрашивай недостающее для подбора; search_tours сам ищет оттуда.';
 const PROMPTS: ActivePrompts = new Map([['system.role', { version: 1, content: 'Роль' }]]);
+/** The turn's message of a context: the last item. */
+const turnOf = (context: AiContext) => {
+  const content = context.input.at(-1)!.content;
+  if (typeof content !== 'string') throw new Error('the turn is not a text');
+  return content;
+};
 const SOURCE: ContextSource = {
   conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12',
   customerId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d13',
@@ -63,8 +75,8 @@ describe('the line of the directions nothing departs to from the customer’s ci
     const context = assembleContext({ ...SOURCE, away });
     const plain = assembleContext(SOURCE);
 
-    expect(String(context.input.at(-1)!.content)).toContain('Турция - из Алматы.');
-    expect(String(plain.input.at(-1)!.content)).not.toContain('По расписанию туроператоров');
+    expect(turnOf(context)).toContain('Турция - из Алматы.');
+    expect(turnOf(plain)).not.toContain('По расписанию туроператоров');
     expect(context.instructions).toBe(plain.instructions);
   });
 
