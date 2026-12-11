@@ -1260,7 +1260,7 @@ const PHONE_IGNORED =
 const PHONE_ASKS = 2;
 /** What create_lead tells the model of Instagram when the phone was never asked (stage 10, part 55). */
 const PHONE_FIRST =
-  'Заявки нет: в Instagram номер клиента неизвестен, а ты его ещё не спрашивал. Попроси номер телефона (WhatsApp) с кодом страны одной строкой с причиной: менеджер свяжется и подтвердит цену. Когда клиент напишет номер, вызови create_lead снова с customer_phone.';
+  'Заявки нет: в Instagram номер клиента неизвестен, а ты его ещё не спрашивал. Попроси номер телефона (WhatsApp) с кодом страны одной строкой с причиной: менеджер свяжется и подтвердит бронь. Когда клиент напишет номер, вызови create_lead снова с customer_phone.';
 /** ... when it was asked once and the customer gave none (stage 10, part 55). */
 const PHONE_AGAIN =
   'Заявки нет: клиент номер не дал. Попроси его второй раз и объясни зачем: без номера менеджер не сможет позвонить и ответит только здесь, в Instagram. Снова откажет или не даст номер - вызови create_lead снова без номера: заявка уйдёт с пометкой для менеджера «Телефон не дал».';

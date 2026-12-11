@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AI_RULES,
   assembleContext,
   type ContextSource,
   type HistoryMessage,
@@ -88,6 +89,18 @@ describe('a file the system does not read (stage 10, part 95)', () => {
     expect(voice('done', 'Хочу в Турцию')).not.toContain(UNREAD_LINE);
     expect(photo('failed', null)).toContain(UNREAD_LINE);
     expect(photo('done', 'Пляж с белым песком')).not.toContain(UNREAD_LINE);
+  });
+
+  it('is a rule of the code: the file not talked of, the first message of any kind greeted with the question how to help', () => {
+    expect(AI_RULES).toContain('- Вложение, которое система не прочитала (пометки [видео], [файл]');
+    expect(AI_RULES).toContain(
+      'не пиши, что его не видно, и не проси пересказать его, прислать скриншот, текст или название тура',
+    );
+    expect(AI_RULES).toContain(
+      'не спрашивай, какое объявление его заинтересовало, — поздоровайся, спроси, чем помочь с подбором',
+    );
+    expect(AI_RULES).not.toContain('попроси коротко написать текстом');
+    expect(AI_RULES).not.toContain('что он хотел показать');
   });
 
   it('tells nothing of a file of a message the AI answered already', () => {

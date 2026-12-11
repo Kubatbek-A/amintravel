@@ -178,6 +178,9 @@ describe('a photo of the customer in the history of a turn', () => {
     expect(AI_RULES).toContain('не наши цены: не называй их ценой тура');
     expect(AI_RULES).toContain('«Документ с личными данными»');
     expect(AI_RULES).toContain('попроси не присылать документы в чат');
-    expect(AI_RULES).toContain('спроси клиента, что он хотел показать');
+    // Stage 10, part 95: without one — a file not read, not talked of.
+    expect(AI_RULES).toContain(
+      'не угадывай, что на нём: это вложение, которое система не прочитала (правило ниже)',
+    );
   });
 });

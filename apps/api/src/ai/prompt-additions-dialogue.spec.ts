@@ -50,6 +50,11 @@ describe('the logic of the dialogue in the rules of the sales (stage 10, part 93
 
   it('keeps the guarantee in the rules of the code', () => {
     expect(AI_RULES).toContain('подбор не продолжай: оформляй заявку');
+    // Stage 10, part 95 (the owner's screenshot: «2» answered with the list in WhatsApp).
+    expect(AI_RULES).toContain(
+      'или выбрал его в ответ на вопрос, какой ближе («2», «второй», название отеля)',
+    );
+    expect(AI_RULES).toContain('прислать подборку в WhatsApp вместо заявки не предлагай');
     expect(AI_RULES).toContain('relaxed или budget_none_fit');
     expect(AI_RULES).toContain('flight_notes');
     expect(AI_RULES).toContain('more_hotels: true');

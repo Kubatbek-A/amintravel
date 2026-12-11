@@ -725,6 +725,14 @@ describe('nothing departs from the customer’s city by the calendar: the city o
     expect(description).toContain(
       'later_departures — ближайшие дни вылета после дат клиента по расписанию туроператоров (city — откуда, цены нет)',
     );
+    // Named, not asked about; an empty search hands nothing to a manager before them.
+    expect(AI_RULES).toContain(
+      'и сам назови, что есть: nearest_dates, other_departure_found, later_departures — даты и цену от, если она есть; разрешения посмотреть их не спрашивай',
+    );
+    expect(AI_RULES).toContain(
+      'раньше этого пустой поиск — не «не смог помочь» и не причина передавать диалог',
+    );
+    expect(AI_RULES).not.toContain('и спроси, что смотреть');
   });
 });
 
