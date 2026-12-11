@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 const DEPLOY = join(import.meta.dirname, '..');
 const compose = readFileSync(join(DEPLOY, 'compose.yaml'), 'utf8');
 const deploySh = readFileSync(join(DEPLOY, 'deploy.sh'), 'utf8');
+const caddyfile = readFileSync(join(DEPLOY, 'caddy', 'Caddyfile'), 'utf8');
+const setupServer = readFileSync(join(DEPLOY, 'setup-server.sh'), 'utf8');
 const migrateTs = readFileSync(
   join(DEPLOY, '..', 'apps', 'api', 'src', 'db', 'migrate.ts'),
   'utf8',
@@ -176,5 +178,14 @@ describe('the runtime of the stack', () => {
         Number(shellValue(`${name}_TIMEOUT`).replace(/^\$\{\w+:-(\d+)\}$/, '$1')),
       ).toBeGreaterThan(0);
     }
+  });
+
+  it('serves HTTP/1.1 and HTTP/2 only: no HTTP/3, UDP 443 neither published nor let through (stage 10, part 96)', () => {
+    // A manager's network lost the admin panel's scripts over QUIC (ERR_QUIC_PROTOCOL_ERROR).
+    const global = caddyfile.slice(0, caddyfile.indexOf('{$DOMAIN} {'));
+    expect(global).toMatch(/^\tservers \{\n(?:\t\t.*\n)*?\t\tprotocols h1 h2\n/m);
+    expect(service('caddy')).toMatch(/^ {6}- '\$\{HTTPS_PORT:-443\}:443'$/m);
+    expect(service('caddy')).not.toMatch(/\/udp/);
+    expect(setupServer).not.toMatch(/443\/udp/);
   });
 });

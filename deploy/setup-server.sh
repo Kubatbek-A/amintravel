@@ -43,11 +43,10 @@ Unattended-Upgrade::Automatic-Reboot-Time "22:30";
 CONF
 dpkg-reconfigure -f noninteractive unattended-upgrades
 
-log "firewall: SSH, HTTP, HTTPS (HTTP/3 too)"
+log "firewall: SSH, HTTP, HTTPS"
 ufw allow OpenSSH
 ufw allow 80/tcp
 ufw allow 443/tcp
-ufw allow 443/udp
 ufw --force enable
 
 if ! swapon --show | grep -q .; then
