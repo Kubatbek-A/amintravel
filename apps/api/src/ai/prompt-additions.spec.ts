@@ -238,6 +238,11 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // Stage 10, part 94: the list of another city by the code, departure_only, the next search
     // from the customer's city, +338.
     // Stage 10, part 94 (final review): departure_only — no other city named to him, +147.
+    // Stage 10, part 95: a file not read not talked of, the first message of any kind; a variant
+    // chosen — a lead; an empty search names what there is, no manager before it, +1140; one
+    // step of an empty search, not a choice of two, +39.
+    // Stage 10, part 95 (final review): the empty search names only what it looked at, a request
+    // is not a booking (the manager checks and makes it), +63.
     expect(now).toBeLessThanOrEqual(
       AI_RULES_BEFORE * 1.05 +
         242 +
@@ -270,7 +275,10 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
         43 +
         1105 +
         338 +
-        147,
+        147 +
+        1140 +
+        39 +
+        63,
     );
   });
 

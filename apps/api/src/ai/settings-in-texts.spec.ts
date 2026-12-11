@@ -86,7 +86,9 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 94: nothing from the customer's city on his dates — the list of another city by the
       // code, said by departure_note; departure_only; the next search from his city again;
       // its final review: departure_only — no other city named to him.
-    ).toBe('f767fc9ef107774a3b599ac4c933c29a66e595616db120cec1975e26c32b66f9');
+      // part 95: a file not read not talked of, the first message of any kind; a variant chosen —
+      // a lead, no list in WhatsApp; an empty search names what there is, no manager before it.
+    ).toBe('c233df32aa1aae6dcd737db7a666ee4d53a3d0b07db426828eddb31aa00c1b0d');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {

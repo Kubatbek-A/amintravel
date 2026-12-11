@@ -61,6 +61,8 @@ export const EVAL_VIOLATION_CODES = [
   'filter_carried',
   'date_unknown',
   'consent_unanswered',
+  // Stage 10, part 95: the reply talks of a file the system did not read.
+  'attachment_told',
   'fact_missing',
   'said_forbidden',
   'language',

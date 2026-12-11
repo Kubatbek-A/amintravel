@@ -1524,6 +1524,10 @@ describe('the test dialogues of the AI as written', () => {
       // English and Kazakh only the model tells (stage 9, part 1): the code reads no language there.
       if (found.language === 'en' || found.language === 'kk') continue;
       found.steps.forEach((step, index) => {
+        // A file alone, nothing said yet (stage 10, part 95: ig-12), tells no language.
+        if (found.steps.slice(0, index + 1).every((one) => (one.text ?? one.voice ?? '') === '')) {
+          return;
+        }
         // What the customer said so far, newest first — the language its turn answers in.
         expect([found.id, index, languageOf(saidBefore(found.steps, index))]).toEqual([
           found.id,
@@ -1545,8 +1549,9 @@ describe('the test dialogues of the AI as written', () => {
       new Set(['found', 'other_dates', 'none', 'several', 'unknown']),
     );
     // Stage 10, part 26: ig-05 and ig-06, the phone of Instagram; part 28: ig-07, at a handoff;
-    // part 32b: ig-08, the list in blocks; part 55: ig-11, the phone before the lead.
-    expect(EVAL_SCENARIOS.filter((found) => found.channel === 'instagram').length).toBe(9);
+    // part 32b: ig-08, the list in blocks; part 55: ig-11, the phone before the lead; part 95:
+    // ig-12, a file alone first, ig-13, the variant chosen led to its lead.
+    expect(EVAL_SCENARIOS.filter((found) => found.channel === 'instagram').length).toBe(11);
     expect(EVAL_SCENARIOS.map((found) => found.id)).toContain('ig-08-list-blocks');
     expect(EVAL_VIOLATIONS).toEqual(
       expect.arrayContaining([

@@ -464,14 +464,15 @@ describe('the tables of the AI and the leads', () => {
               // the fifteenth; 0075 (part 35b): the sixteenth; 0079 (part 39): the seventeenth;
               // 0081 (part 41): the eighteenth; 0082 (part 42): the nineteenth; 0089 (part 47):
               // the twentieth; 0092 (part 49): the twenty-first; 0093 (part 51): the
-              // twenty-second; 0095 (part 52): the twenty-third; 0096 (part 52): the twenty-fourth; 0108 (part 60): the twenty-fifth; 0121 (part 71): the twenty-sixth; 0123 (part 90): the twenty-seventh; 0124 (part 92): the twenty-eighth; 0125 (part 93): the twenty-ninth.
-              'system.sales': 29,
+              // twenty-second; 0095 (part 52): the twenty-third; 0096 (part 52): the twenty-fourth; 0108 (part 60): the twenty-fifth; 0121 (part 71): the twenty-sixth; 0123 (part 90): the twenty-seventh; 0124 (part 92): the twenty-eighth; 0125 (part 93): the twenty-ninth; 0126 (part 95): the thirtieth.
+              'system.sales': 30,
               // 0068 (stage 10, part 30): Kyrgyz, the handoff and the time; 0077 (part 37a): the handoff later, the greeting once; 0078 (part 38): the language line; 0105 (part 55): the term by reply_promise.
-              'system.handoff': 5,
-              'system.style': 6,
-              'system.channel.whatsapp': 5,
+              // 0126 (stage 10, part 95): the handoff, the style, both channels.
+              'system.handoff': 6,
+              'system.style': 7,
+              'system.channel.whatsapp': 6,
               // 0070 (stage 10, part 32b): the look of Instagram; 0109 (part 55): the phone always.
-              'system.channel.instagram': 5,
+              'system.channel.instagram': 6,
               'service.greeting': 4,
               'service.handoff': 3,
               'service.after_lead': 2,

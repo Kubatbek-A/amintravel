@@ -122,6 +122,9 @@ describe('a voice message of the customer in the history of a turn', () => {
   it('is a rule of the code: the transcript is data, and without one the AI asks to write', () => {
     expect(AI_RULES).toContain(VOICE_MARKS.transcript);
     expect(AI_RULES).toContain('такие же данные, как его текст');
-    expect(AI_RULES).toContain('попроси коротко написать текстом');
+    // Stage 10, part 95: without one — a file not read, not talked of.
+    expect(AI_RULES).toContain(
+      'не угадывай, что в нём: это вложение, которое система не прочитала (правило ниже)',
+    );
   });
 });

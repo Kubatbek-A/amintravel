@@ -9,6 +9,7 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 import { EMPTY_LOOK_MS, type EmptyLook, type NearestDate } from '../search/empty-look.js';
 import type { SearchOptions } from '../search/search.service.js';
+import type { CalendarRoute } from '../destinations/destination-calendar.js';
 import { AI_RULES } from './ai-context.js';
 import { formatMoney } from './ai-format.js';
 import { AiTools } from './ai-tools.js';
@@ -95,6 +96,8 @@ function toolsWith(
     near?: NearestDate[];
     /** What Bishkek finds without the budget of the request (stage 10, part 94). */
     bishkekWithoutBudget?: SearchResults;
+    /** The routes of the night's calendar (stage 10, part 95); none — no calendar. */
+    routes?: CalendarRoute[];
   } = {},
 ) {
   const searched: SearchQuery[] = [];
@@ -148,6 +151,15 @@ function toolsWith(
     settingsOf(more.settings),
     { create: unused },
     { active: unused },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    // The night's calendar (stage 10, part 95); none — nothing known of it.
+    more.routes === undefined
+      ? undefined
+      : { forWindow: () => Promise.resolve([]), routesFrom: () => Promise.resolve(more.routes!) },
   );
   return { tools, searched, looked, options };
 }
@@ -583,6 +595,159 @@ describe('nothing from the customer’s city on his dates: the list from the cit
       // The flight asked has its own near dates: no look of any tour.
       expect(looked).toEqual([]);
     }
+  });
+});
+
+/** A route of the night's calendar to China read `daysAgo` days ago (stage 10, part 95). */
+const calendarRoute = (
+  departure: string,
+  dates: string[],
+  daysAgo = 0,
+  country = 'Китай',
+): CalendarRoute => ({
+  departure,
+  country,
+  dates,
+  checkedAt: new Date(Date.now() - daysAgo * 24 * 60 * 60_000),
+});
+/** Nothing departs from Bishkek to China, Almaty has departures (stage 10, part 95). */
+const NONE_FROM_BISHKEK = [
+  calendarRoute('Бишкек', []),
+  calendarRoute('Алматы', ['2099-01-10']),
+  // The city has a day ahead to another country: its read of the night is not an empty one.
+  calendarRoute('Бишкек', ['2099-01-05'], 0, 'Египет'),
+];
+
+describe('nothing departs from the customer’s city by the calendar: the city of the setting at once (stage 10, part 95)', () => {
+  it('searches Almaty at once — no empty search of Bishkek, the reason of the calendar told', async () => {
+    const { tools, searched, looked } = toolsWith(
+      resultsOf([]),
+      resultsOf([OFFER]),
+      LOOK,
+      undefined,
+      { routes: NONE_FROM_BISHKEK },
+    );
+
+    const result = await tools.call('search_tours', HAINAN, CONTEXT);
+
+    expect(result.output).toMatchObject({
+      status: 'found',
+      found: 1,
+      departure_used: 'Алматы',
+      departure_changed: true,
+    });
+    expect(result.output['departure_note']).toBe(
+      'Из Бишкека в это направление вылетов сейчас нет. Варианты найдены с вылетом из Алматы. Скажи об этом клиенту первой строкой. Список уходит клиенту сразу, перед твоим сообщением: не спрашивай, подходит ли вылет, и не жди ответа.',
+    );
+    expect(result.output).not.toHaveProperty('other_departures');
+    expect(result.output).not.toHaveProperty('nearest_dates');
+    expect(result.output).toHaveProperty('offers');
+    // One search, from Almaty, as the model would make it; nothing looked into at Bishkek.
+    expect(searched.map((query) => [query.departure, query.stars])).toEqual([['Алматы', [4, 5]]]);
+    expect(looked).toEqual([]);
+  });
+
+  it('searches Bishkek first as before when the calendar is old, misses a route of Bishkek, Bishkek has a day ahead, or there is no calendar', async () => {
+    for (const routes of [
+      [calendarRoute('Бишкек', [], 4), calendarRoute('Алматы', ['2099-01-10'])],
+      [{ ...calendarRoute('Бишкек', []), dates: null, checkedAt: null }, ...NONE_FROM_BISHKEK],
+      [calendarRoute('Бишкек', ['2099-01-03']), calendarRoute('Алматы', ['2099-01-10'])],
+      [],
+    ]) {
+      const { tools, searched } = toolsWith(resultsOf([]), resultsOf([OFFER]), LOOK, undefined, {
+        routes,
+      });
+
+      const result = await tools.call('search_tours', HAINAN, CONTEXT);
+
+      expect(searched[0]!.departure).toBe('Бишкек');
+      // The list of part 94: Almaty after the empty Bishkek.
+      expect(result.output['departure_used']).toBe('Алматы');
+    }
+  });
+
+  it('keeps to Bishkek when the customer flies only from it', async () => {
+    const { tools, searched } = toolsWith(resultsOf([]), resultsOf([OFFER]), LOOK, undefined, {
+      routes: NONE_FROM_BISHKEK,
+    });
+
+    const result = await tools.call('search_tours', ONLY_HOME, CONTEXT);
+
+    expect(result.output['status']).toBe('nothing_found');
+    expect(searched.every((query) => query.departure === 'Бишкек')).toBe(true);
+  });
+
+  it('searches as before when Almaty has nothing on the dates — and names the days of Almaty the calendar knows after them', async () => {
+    const { tools, searched } = toolsWith(
+      resultsOf([]),
+      resultsOf([]),
+      { noSeats: [], nearest: [] },
+      undefined,
+      {
+        routes: [
+          calendarRoute('Бишкек', []),
+          calendarRoute('Бишкек', ['2099-01-05'], 0, 'Египет'),
+          calendarRoute('Алматы', ['2026-12-31', '2099-01-17', '2099-01-03', '2099-01-10']),
+          calendarRoute('Алматы', ['2099-01-24']),
+        ],
+      },
+    );
+
+    const result = await tools.call('search_tours', HAINAN, CONTEXT);
+
+    expect(result.output['status']).toBe('nothing_found');
+    expect(result.output).not.toHaveProperty('departure_changed');
+    expect(searched.map((query) => query.departure).slice(0, 3)).toEqual([
+      'Алматы',
+      'Алматы',
+      'Бишкек',
+    ]);
+    expect(result.output['later_departures']).toEqual({
+      city: 'Алматы',
+      dates: ['2099-01-03', '2099-01-10', '2099-01-17'],
+    });
+  });
+
+  it('names the days of Bishkek after the dates when nothing is near them, none when the nearest dates are told', async () => {
+    const routes = [
+      calendarRoute('Бишкек', ['2099-02-02', '2099-02-01']),
+      calendarRoute('Алматы', ['2099-01-10']),
+    ];
+    const empty = toolsWith(resultsOf([]), resultsOf([]), { noSeats: [], nearest: [] }, undefined, {
+      routes,
+    });
+    const near = toolsWith(resultsOf([]), resultsOf([]), LOOK, undefined, { routes });
+
+    const nothing = await empty.tools.call('search_tours', HAINAN, CONTEXT);
+    const nearest = await near.tools.call('search_tours', HAINAN, CONTEXT);
+
+    expect(nothing.output['later_departures']).toEqual({
+      city: 'Бишкек',
+      dates: ['2099-02-01', '2099-02-02'],
+    });
+    expect(nearest.output['nearest_dates']).toHaveLength(1);
+    expect(nearest.output).not.toHaveProperty('later_departures');
+  });
+
+  it('tells the model of later_departures in the description', () => {
+    const { tools } = toolsWith(resultsOf([]), undefined, LOOK);
+    const description = tools.definitions.find((one) => one.name === 'search_tours')!.description;
+
+    expect(description).toContain(
+      'later_departures — ближайшие дни вылета после дат клиента по расписанию туроператоров (city — откуда; это дни вылета, не туры: цены и ночей нет — тур на них не обещай): ничего ближе нет — назови их сам одной строкой; клиент выберет день — поиск на него.',
+    );
+    // Named, not asked about; an empty search hands nothing to a manager before them.
+    expect(AI_RULES).toContain(
+      'и сам назови, что есть: nearest_dates, other_departure_found, later_departures — даты и цену от, если она есть; разрешения посмотреть их не спрашивай',
+    );
+    expect(AI_RULES).toContain(
+      'раньше этого пустой поиск — не «не смог помочь» и не причина передавать диалог',
+    );
+    expect(AI_RULES).not.toContain('и спроси, что смотреть');
+    // One step, the likeliest — no choice of two in one question (point 5).
+    expect(AI_RULES).toContain(
+      'и одним вопросом предложи один, самый вероятный шаг (ближайший месяц, другие ночи или направление) или передай менеджеру (handoff_to_human)',
+    );
   });
 });
 

@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { SearchQuery } from '@amin/contracts';
+import { type SearchQuery, type SettingKey, settingDefinition } from '@amin/contracts';
 import { eq, inArray, like } from 'drizzle-orm';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
@@ -209,12 +209,13 @@ describe('the context of a turn', () => {
       // (part 22), 0063 (part 24), 0064 (part 25) and 0066 (part 27).
       // And 0069 (part 31), 0071 (part 32c), 0072 (part 34b), 0073 (part 34c), 0074 (part 35a),
       // 0075 (part 35b), 0079 (part 39), 0081 (part 41), 0082 (part 42), 0089 (part 47), 0092
-      // (part 49), 0093 (part 51), 0095 (part 52), 0108 (part 60), 0121 (part 71), 0123 (part 90), 0124 (part 92), 0125 (part 93).
-      'system.sales': 29,
+      // (part 49), 0093 (part 51), 0095 (part 52), 0108 (part 60), 0121 (part 71), 0123 (part 90), 0124 (part 92), 0125 (part 93), 0126 (part 95).
+      'system.sales': 30,
       // Migration 0068 (stage 10, part 30): Kyrgyz, the handoff and the time; 0077 (part 37a): the handoff later, the greeting once; 0078 (part 38): the language line; 0105 (part 55): the term by reply_promise.
-      'system.handoff': 5,
-      'system.style': 6,
-      'system.channel.whatsapp': 5,
+      // 0126 (stage 10, part 95): the handoff, the style and WhatsApp.
+      'system.handoff': 6,
+      'system.style': 7,
+      'system.channel.whatsapp': 6,
     });
     expect(first!.promptVersions).not.toHaveProperty('system.channel.instagram');
   });
@@ -374,5 +375,39 @@ describe('the context of a turn', () => {
 
   it('gives nothing for a conversation that does not exist', async () => {
     expect(await builder.build(randomUUID(), { historyMessages: 40 })).toBeUndefined();
+  });
+
+  it('tells the turn the directions nothing departs to from the customer’s city by the calendar (stage 10, part 95)', async () => {
+    const asked: string[][] = [];
+    const withCalendar = new AiContextBuilder(
+      db,
+      new PromptsStore(db, pool),
+      shown,
+      { get: (key: SettingKey) => Promise.resolve(settingDefinition(key).default) } as never,
+      {
+        routesFrom: (cities: readonly string[]) => {
+          asked.push([...cities]);
+          return Promise.resolve([
+            { departure: 'Бишкек', country: 'Турция', dates: [], checkedAt: NOW },
+            { departure: 'Алматы', country: 'Турция', dates: ['2099-06-01'], checkedAt: NOW },
+            { departure: 'Бишкек', country: 'Египет', dates: ['2099-06-05'], checkedAt: NOW },
+          ]);
+        },
+      },
+    );
+    const { conversationId } = await conversationWith([
+      { author: 'customer', text: 'Раннее бронирование в Турцию' },
+    ]);
+
+    const turn = turnOf(
+      await withCalendar.build(conversationId, { historyMessages: 40, now: NOW }),
+    );
+    const plain = turnOf(await builder.build(conversationId, { historyMessages: 40, now: NOW }));
+
+    expect(asked).toEqual([['Бишкек', 'Алматы']]);
+    expect(turn).toContain(
+      '- По расписанию туроператоров из Бишкека сейчас нет вылетов в эти направления, а из другого города есть: Турция - из Алматы.',
+    );
+    expect(plain).not.toContain('По расписанию туроператоров');
   });
 });

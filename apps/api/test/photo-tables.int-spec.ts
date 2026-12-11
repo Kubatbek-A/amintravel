@@ -88,13 +88,14 @@ describe('the migration of the descriptions of photos', () => {
     const rows = await whatsappPrompts();
 
     // The fourth version is that of migration 0050 (stage 9, part 1), the fifth of 0064 (stage 10,
-    // part 25: short dashes).
+    // part 25: short dashes), the sixth of 0126 (stage 10, part 95: a file not read).
     expect(rows.map((row) => [row.version, row.active])).toEqual([
       [1, false],
       [2, false],
       [3, false],
       [4, false],
-      [5, true],
+      [5, false],
+      [6, true],
     ]);
     expect(rows[2]!.content).toContain('Голосовые сообщения клиента приходят тебе расшифровкой');
     expect(rows[2]!.content).toContain('фото — коротким описанием того, что на нём');
@@ -140,15 +141,16 @@ describe('the migration of the descriptions of photos', () => {
       [2, false],
       [3, false],
       [4, false],
-      [5, true],
+      [5, false],
+      [6, true],
     ]);
   });
 
   it('leaves the prompt of WhatsApp as an administrator chose it when it runs again', async () => {
     await client.query(
-      "INSERT INTO prompts (key, version, content) VALUES ('system.channel.whatsapp', 6, 'Свой текст')",
+      "INSERT INTO prompts (key, version, content) VALUES ('system.channel.whatsapp', 7, 'Свой текст')",
     );
-    // The administrator went back to the second version after writing the sixth (one active
+    // The administrator went back to the second version after writing the seventh (one active
     // version a key: the others go first).
     await client.query("UPDATE prompts SET active = false WHERE key = 'system.channel.whatsapp'");
     await client.query(
@@ -158,7 +160,8 @@ describe('the migration of the descriptions of photos', () => {
     const reopened = await reopenMigrationsFrom(client, TAG);
 
     expect(await runMigrations(url)).toEqual({ applied: reopened });
-    // 0032 leaves the second as it is; 0064 (stage 10, part 25) gives it short dashes: the seventh.
+    // 0032 leaves the second as it is; 0064 (stage 10, part 25) gives it short dashes: the eighth
+    // (0126 of stage 10, part 95 finds no line of it to replace).
     const rows = await whatsappPrompts();
     expect(rows.map((row) => [row.version, row.active])).toEqual([
       [1, false],
@@ -167,8 +170,9 @@ describe('the migration of the descriptions of photos', () => {
       [4, false],
       [5, false],
       [6, false],
-      [7, true],
+      [7, false],
+      [8, true],
     ]);
-    expect(rows[6]!.content).toBe(rows[1]!.content.replace(/[—–]/gu, '-'));
+    expect(rows[7]!.content).toBe(rows[1]!.content.replace(/[—–]/gu, '-'));
   });
 });
