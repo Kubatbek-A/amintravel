@@ -540,7 +540,7 @@ AssertionError: expected { status: 'nothing_found', …(5) } to match object { s
     .boolean()
     .nullable()
     .describe(
-      'Клиент сказал, что летит только из своего города или не хочет из другого («только из своего города», «из Алматы не хочу», «мне неудобно из Алматы»): true — в этом и следующих поисках, пустой поиск не заменяется списком из другого города; иначе null',
+      'Клиент сказал, что летит только из своего города или не хочет из другого («только из своего города», «из Алматы не хочу», «мне неудобно из Алматы»): true — в этом и следующих поисках, пустой поиск не заменяется списком из другого города; просто названный город («из Бишкека», «вылет из Бишкека») — null; иначе null',
     ),
 });
 ```
@@ -569,7 +569,7 @@ function departureNote(asked: string, city: string, why: 'not_sold' | 'failed'):
  * supplier failed (stage 9, part 3); nothing on the customer's dates — no tours, the flights full,
  * none of the flight asked (stage 10, part 94).
  */
-type DepartureWhy = 'not_sold' | 'failed' | 'empty' | 'no_seats' | 'no_flight';
+type DepartureWhy = 'not_sold' | 'failed' | 'empty' | 'no_seats' | 'no_flight' | 'no_match';
 
 /** The first words of departure_note, after the customer's city. */
 const DEPARTURE_WHY: Readonly<Record<DepartureWhy, string>> = {
@@ -578,6 +578,7 @@ const DEPARTURE_WHY: Readonly<Record<DepartureWhy, string>> = {
   empty: 'на эти даты вылетов нет.',
   no_seats: 'на эти даты мест на рейсе уже нет.',
   no_flight: 'на эти даты нет вылетов с этим перелётом.',
+  no_match: 'на эти даты туров с этими условиями нет.',
 };
 
 /**
@@ -858,16 +859,34 @@ function listable(got: AiSearchResponse | undefined): got is AiSearchResults {
           nothingHere &&
           lengths?.onDates !== true &&
           input.departure_only !== true &&
+          context.stayHome !== true &&
           !sales.fallback
             ? others[0]
             : undefined;
+        // Waited for no longer than the deadline of a search (review of part 94): later — the
+        // answer of the customer's city as before; the search goes on (the cache), the timer is let go.
+        const deadlineMs =
+          switchTo === undefined
+            ? 0
+            : (await settingOf(this.settings, 'search.deadlineSeconds')) * 1_000;
         const fromOther =
           switchTo === undefined
             ? undefined
-            : withStars({ ...query.data, departure: switchTo }).catch(() => {
-                PLACE_LOG.warn('the search from the city of the setting failed; told as before');
-                return undefined;
-              });
+            : (() => {
+                const searching = withStars({ ...query.data, departure: switchTo }).catch(() => {
+                  PLACE_LOG.warn('the search from the city of the setting failed; told as before');
+                  return undefined;
+                });
+                let timer: NodeJS.Timeout | undefined;
+                const late = new Promise<undefined>((resolve) => {
+                  timer = setTimeout(() => {
+                    PLACE_LOG.warn('the search from the city of the setting is late; told as before');
+                    resolve(undefined);
+                  }, deadlineMs);
+                  timer.unref();
+                });
+                return Promise.race([searching, late]).finally(() => clearTimeout(timer));
+              })();
         const flightDates =
           flight !== undefined && nothingHere
             ? await this.#flightDates(asked, found.suppliers, place, flight)
@@ -880,7 +899,9 @@ function listable(got: AiSearchResponse | undefined): got is AiSearchResults {
                 lengths === undefined
                   ? found.suppliers
                   : spentMore(found.suppliers, lengths.requests),
-                switchTo === undefined ? others[0] : undefined,
+                switchTo === undefined && input.departure_only !== true && context.stayHome !== true
+                  ? others[0]
+                  : undefined,
                 searchFor,
                 place,
                 lengths?.onDates !== true,
@@ -898,14 +919,20 @@ function listable(got: AiSearchResponse | undefined): got is AiSearchResults {
             why:
               flight !== undefined
                 ? 'no_flight'
-                : empty['no_flight_seats'] === undefined
-                  ? 'empty'
-                  : 'no_seats',
+                : empty['no_flight_seats'] !== undefined
+                  ? 'no_seats'
+                  : input.meals.length > 0 || input.resorts.length > 0 || input.stars.length > 0
+                    ? 'no_match'
+                    : 'empty',
             nearest:
               empty['nearest_dates'] !== undefined ||
               (flightDates !== undefined && flightDates.length > 0),
           };
-        } else if (switchTo !== undefined) {
+        } else if (
+          switchTo !== undefined &&
+          // He has seen every hotel of that city already: no city without a price is named.
+          !(thereGot?.kind === 'results' && thereGot.total > 0 && thereGot.offers.length === 0)
+        ) {
           Object.assign(empty, otherDepartureFound(switchTo, thereGot));
         }
 ```
@@ -943,7 +970,7 @@ function listable(got: AiSearchResponse | undefined): got is AiSearchResults {
                 ),
               }),
           // The list of another city shown: none named beside it (stage 10, part 94).
-          ...(others.length === 0 || moved !== undefined
+          ...(others.length === 0 || moved !== undefined || input.departure_only === true
             ? {}
             : { other_departures: others.map((city) => plain(city, SEARCH_NAME_MAX_LENGTH)) }),
 ```
@@ -1001,7 +1028,7 @@ git commit -m "feat(ai): nothing from the customer's city on his dates - the lis
     );
     // Stage 10, part 94: the city named by the model only when the customer flies from his only.
     expect(AI_RULES).toContain(
-      'тогда при nothing_found другой город называешь сам — вторым предложением, после nearest_dates',
+      'Иначе при nothing_found другой город называешь сам — вторым предложением, после nearest_dates',
     );
   });
 
@@ -1010,7 +1037,7 @@ git commit -m "feat(ai): nothing from the customer's city on his dates - the lis
     const definition = tools.definitions.find((one) => one.name === 'search_tours')!;
 
     expect(definition.description).toContain(
-      'no_flight_seats, nearest_dates и flight_dates при нём — о городе клиента',
+      'no_flight_seats, nearest_dates и flight_dates при нём — о городе клиента; dates и cheapest_dates — о departure_used',
     );
     expect(definition.description).toContain(
       'следующий поиск — снова из города клиента, если он сам не попросил другой город',
@@ -1025,13 +1052,14 @@ git commit -m "feat(ai): nothing from the customer's city on his dates - the lis
       'из его города на эти даты ничего нет, а из другого есть — код сам показывает список оттуда (departure_changed): скажи по departure_note, разрешения не спрашивай',
     );
     expect(AI_RULES).toContain(
-      'Клиент сказал, что летит только из своего города («только из своего города», «из Алматы не хочу») — departure_only: true в этом и следующих поисках',
+      'Клиент сказал, что летит только из своего города («только из своего города», «из Алматы не хочу»; просто названный город вылета — не это) — departure_only: true в этом и следующих поисках, пока сам не попросит другой город; другой город ему не называй.',
     );
     // «правила» of the description lead to the rule of departure_only.
     expect(AI_RULES).toContain('departure_only: true');
     const properties = (definition.parameters as { properties: Record<string, unknown> })
       .properties;
     expect(JSON.stringify(properties['departure_only'])).toContain('«из Алматы не хочу»');
+    expect(JSON.stringify(properties['departure_only'])).toContain('«вылет из Бишкека»');
   });
 });
 ```
@@ -1083,7 +1111,7 @@ AssertionError: expected 'Правила, которые действуют вс
 Стало:
 
 ```ts
-из его города на эти даты ничего нет, а из другого есть — код сам показывает список оттуда (departure_changed): скажи по departure_note, разрешения не спрашивай; следующий поиск — снова из его города, если он сам не попросил другой. Клиент сказал, что летит только из своего города («только из своего города», «из Алматы не хочу») — departure_only: true в этом и следующих поисках; тогда при nothing_found другой город называешь сам — вторым предложением, после nearest_dates: other_departure_found или other_departures (no_route — как сказано в его message).
+из его города на эти даты ничего нет, а из другого есть — код сам показывает список оттуда (departure_changed): скажи по departure_note, разрешения не спрашивай; следующий поиск — снова из его города, если он сам не попросил другой и не согласился на вылет из departure_used. Клиент сказал, что летит только из своего города («только из своего города», «из Алматы не хочу»; просто названный город вылета — не это) — departure_only: true в этом и следующих поисках, пока сам не попросит другой город; другой город ему не называй. Иначе при nothing_found другой город называешь сам — вторым предложением, после nearest_dates: other_departure_found или other_departures (no_route — как сказано в его message).
 ```
 
 #### Правка `apps/api/src/ai/ai-tools.ts`
@@ -1097,7 +1125,7 @@ departure_changed: true — найдено с вылетом из departure_used
 Стало:
 
 ```ts
-departure_changed: true — найдено с вылетом из departure_used, а не из города клиента: скажи об этом первой строкой по departure_note; no_flight_seats, nearest_dates и flight_dates при нём — о городе клиента; следующий поиск — снова из города клиента, если он сам не попросил другой город. departure_only: true — клиент летит только из своего города (правила): пустой поиск не заменяется списком из другого города.
+departure_changed: true — найдено с вылетом из departure_used, а не из города клиента: скажи об этом первой строкой по departure_note; no_flight_seats, nearest_dates и flight_dates при нём — о городе клиента; dates и cheapest_dates — о departure_used; следующий поиск — снова из города клиента, если он сам не попросил другой город. departure_only: true — клиент летит только из своего города (правила): пустой поиск не заменяется списком из другого города.
 ```
 
 #### Правка `apps/api/src/ai/ai-tools.ts`
@@ -1164,7 +1192,7 @@ other_departure_found — город из other_departures с турами на 
       // a budget in tenge, the consent to a variant — a lead.
       // part 94: nothing from the customer's city on his dates — the list of another city by the
       // code, said by departure_note; departure_only; the next search from his city again.
-    ).toBe('4df63b205c3c81b08bc3dbc43ca478db5635edb861c7148739e6a5d9228ef918');
+    ).toBe('f767fc9ef107774a3b599ac4c933c29a66e595616db120cec1975e26c32b66f9');
 ```
 
 #### Правка `apps/api/src/ai/prompt-additions.spec.ts`
@@ -1181,7 +1209,7 @@ other_departure_found — город из other_departures с турами на 
 ```ts
     // «горящие», a budget in tenge, the consent to a variant — a lead, not more of the search, +1105.
     // Stage 10, part 94: the list of another city by the code, departure_only, the next search
-    // from the customer's city, +338.
+    // from the customer's city, +338; final review: no other city named to him, +147.
     expect(now).toBeLessThanOrEqual(
 ```
 
@@ -1200,7 +1228,8 @@ other_departure_found — город из other_departures с турами на 
 ```ts
         43 +
         1105 +
-        338,
+        338 +
+        147,
     );
 ```
 
@@ -1498,7 +1527,21 @@ git commit -m "test(ai-eval): the list from Almaty when nothing departs from Bis
 
 - Коммиты: задача 1 — `81584611`, задача 2 — `2c27968c`, задача 3 — `04a96a80`, формат теста задачи 1 — `style: format the test of part 94` (`prettier` перенёс цепочку `searched.map(…).filter(…)`; текст плана исправлен так же), задача 4 — документы.
 - Отличие от первого текста задачи 1: проверка списка («из Алматы», `offers` длины 1) перенесена из `ai-empty-search.spec.ts` (подставной `current` там списка не хранит — `offers: []`) в новый тест `ai-tools.spec.ts`; на коде `main` он падает (вывод в шаге 2).
-- Хеш правил и прибавка длины (+338) — из прогонов шага 4 задачи 2.
+- Хеш правил и прибавка длины (+338, после итоговой проверки +485) — из прогонов шага 4 задачи 2.
 - `pnpm typecheck`, `pnpm lint`, `pnpm format:check` — чисто; `pnpm test:unit` — `Test Files  471 passed (471)`, `Tests  4878 passed | 1 skipped (4879)`; `pnpm build` — собран.
 - Интеграционные на PostgreSQL 16 (временная база, `uuidv7()` в `template1`, без `NODE_OPTIONS`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `NODE_PATH`): `ai-tools`, `ai-context`, `search-pages`, `search-api` — `Test Files  4 passed (4)`, `Tests  59 passed (59)`; `ai-turn`, `ai-turn-lead`, `ai-turns`, `test-chat-api`, `test-chat-runner` — `Test Files  5 passed (5)`, `Tests  59 passed (59)`. Остальные интеграционные не запускались (код поиска и базы не менялся) — полный прогон на PostgreSQL 18 делает CI.
 - Не запускалось: живая модель (`ai-eval`), живые запросы к поставщикам.
+
+## Исправление итоговой проверки
+
+Итоговая проверка (opus): выкладывать нельзя — три ошибки, где бот говорит клиенту неправду. Исправлено одним коммитом `fix: review of part 94 — …`; тесты первыми, падали до кода.
+
+1. **Бюджет (или перенесённое условие) и пустой город клиента.** Бюджет всегда в `relaxable`: первый поиск шёл «тихим» (без переключения), второй, «широкий» — без бюджета, и при пустом Бишкеке переключался на Алматы, а обёртка добавляла `relaxed: ['budget']`, `budget_none_fit`, `relaxed_message` — хотя Алматы с бюджетом никто не искал. Теперь: `ToolContext.stayHome` (сбрасывается в `finally`, `context` общий на ход) не даёт «широкому» поиску переключаться (`#searchToursAsIs`: `switchTo` с `context.stayHome !== true`; под ним же не делается и поиск для `other_departure_found` — лишний запрос). Если и «широкий» пуст (`nothing_found`, без `other_lengths`, не `departure_only`) — второй вызов `placed(input, context)` «как просили» (без `quietEmpty`, ответы города клиента из кэша) с переключением: найден список — отдаётся он (`departure_used`, без `relaxed`/`budget_none_fit`); пусто — прежний ответ «широкого» города клиента. Поисков в худшем случае: «тихий» (до 2 со звёздами) + «широкий» (до 2) + «как просили» из города клиента (кэш, 0 новых) + запасной город (до 2). Тесты (`ai-empty-search.spec.ts`): запасной город искался с бюджетом 1500 USD и без `relaxed`/`budget_none_fit` — падал; город клиента пуст с бюджетом, без бюджета есть туры — `relaxed`, `budget_none_fit`, Алматы не спрашивался — проходил; оба города пусты — `nothing_found` без `departure_changed` и `relaxed` — проходил; частичный ответ не переключает — проходил.
+2. **«Из Алматы не хочу».** При `departure_only: true` код больше не ищет запасной город и не отдаёт `other_departure_found`/`other_departures` (`#emptyWhy` получает `undefined`, `other_departures` в голове не отдаётся). В `AI_RULES` — «и не согласился на вылет из departure_used… другой город ему не называй. Иначе при nothing_found другой город называешь сам…»; «просто названный город вылета — не это» (в правилах нет названий городов — `settings-in-texts.spec.ts`); в описании `departure_only`: «просто названный город («из Бишкека», «вылет из Бишкека») — null». Тест «… flies only from his city» ждёт отсутствия обоих полей и поисков только из Бишкека — падал. Хеш правил `f767fc9e…66f9`, прибавка длины +147 (всего +485).
+3. **«Вылетов нет» при вылетах, не подошедших по условиям.** `DepartureWhy` и `DEPARTURE_WHY` получили `no_match: 'на эти даты туров с этими условиями нет.'`; выбор: перелёт → `no_flight`, нет мест → `no_seats`, названные `input.meals`/`input.resorts`/`input.stars` → `no_match`, иначе `empty` (`query.data.stars` не годится: код сам ставит 4–5). Тест на питание, курорт и звёзды — падал.
+4. **Общий срок запасного поиска.** Поиск из запасного города — в гонке с таймером `search.deadlineSeconds` (`unref`, снимается `finally`, поиск не отменяется — его ответ ляжет в кэш); по истечении — прежний ответ города клиента. Тест на фальшивых таймерах (ответ через срок + 1 с) — падал.
+5. В описании `search_tours`: «…— о городе клиента; dates и cheapest_dates — о departure_used».
+6. `more_hotels`: в ветке `else if (switchTo !== undefined)` случай «в запасном городе все отели уже показаны» (`results`, `total > 0`, `offers` пусто) пропускается — `other_departure_found` без цены не отдаётся (отдельного теста нет).
+7. Тест-защита: не переключается при `partial`; «тихий» поиск не переключается — это первый вызов в тестах бюджета (запасной город искался только последним поиском).
+
+**Выводы:** до кода — `ai-empty-search.spec.ts`: `Tests  4 failed | 18 passed (22)` (departure_only, бюджет, питание/курорт/звёзды, срок); после — `src/ai` и `src/search`: `Test Files  176 passed (176)`, `Tests  1718 passed (1718)`. Типы `@amin/api`, `@amin/contracts`, `@amin/admin`, `pnpm lint`, `pnpm format:check` — чисто.

@@ -93,6 +93,8 @@ function toolsWith(
     departures?: string[];
     from?: Readonly<Record<string, SearchResults>>;
     near?: NearestDate[];
+    /** What Bishkek finds without the budget of the request (stage 10, part 94). */
+    bishkekWithoutBudget?: SearchResults;
   } = {},
 ) {
   const searched: SearchQuery[] = [];
@@ -109,6 +111,13 @@ function toolsWith(
         options.push(asked);
         const other = more.from?.[query.departure];
         if (other !== undefined) return Promise.resolve(other);
+        if (
+          query.departure === 'Бишкек' &&
+          query.budget === undefined &&
+          more.bishkekWithoutBudget
+        ) {
+          return Promise.resolve(more.bishkekWithoutBudget);
+        }
         return query.departure === 'Бишкек'
           ? Promise.resolve(bishkek)
           : (slowAlmaty ?? Promise.resolve(almaty ?? bishkek));
@@ -190,12 +199,10 @@ describe('an empty search from the customer’s city (stage 10, part 9)', () => 
       },
     ]);
     expect(result.output['asked']).toEqual({ dates: '30.12–31.12', nights: '7' });
-    expect(result.output['other_departure_found']).toEqual({
-      city: 'Алматы',
-      price_from: formatMoney(1_266, 'USD'),
-    });
-    expect(result.output['other_departures']).toEqual(['Алматы']);
-    expect(searched.map((query) => query.departure)).toEqual(['Бишкек', 'Бишкек', 'Алматы']);
+    // Stage 10, part 94 (review): he flies only from his city — no other city is named or searched.
+    expect(result.output).not.toHaveProperty('other_departure_found');
+    expect(result.output).not.toHaveProperty('other_departures');
+    expect(searched.map((query) => query.departure)).toEqual(['Бишкек', 'Бишкек']);
     // The stars widened found nothing either: the request looked into has none.
     expect(looked).toHaveLength(1);
     expect(looked[0]!.query).toMatchObject({ departure: 'Бишкек', stars: [] });
@@ -271,7 +278,7 @@ describe('an empty search from the customer’s city (stage 10, part 9)', () => 
     );
     // Stage 10, part 94: the city named by the model only when the customer flies from his only.
     expect(AI_RULES).toContain(
-      'тогда при nothing_found другой город называешь сам — вторым предложением, после nearest_dates',
+      'Иначе при nothing_found другой город называешь сам — вторым предложением, после nearest_dates',
     );
   });
 
@@ -280,7 +287,7 @@ describe('an empty search from the customer’s city (stage 10, part 9)', () => 
     const definition = tools.definitions.find((one) => one.name === 'search_tours')!;
 
     expect(definition.description).toContain(
-      'no_flight_seats, nearest_dates и flight_dates при нём — о городе клиента',
+      'no_flight_seats, nearest_dates и flight_dates при нём — о городе клиента; dates и cheapest_dates — о departure_used',
     );
     expect(definition.description).toContain(
       'следующий поиск — снова из города клиента, если он сам не попросил другой город',
@@ -295,13 +302,14 @@ describe('an empty search from the customer’s city (stage 10, part 9)', () => 
       'из его города на эти даты ничего нет, а из другого есть — код сам показывает список оттуда (departure_changed): скажи по departure_note, разрешения не спрашивай',
     );
     expect(AI_RULES).toContain(
-      'Клиент сказал, что летит только из своего города («только из своего города», «из Алматы не хочу») — departure_only: true в этом и следующих поисках',
+      'Клиент сказал, что летит только из своего города («только из своего города», «из Алматы не хочу»; просто названный город вылета — не это) — departure_only: true в этом и следующих поисках, пока сам не попросит другой город; другой город ему не называй.',
     );
     // «правила» of the description lead to the rule of departure_only.
     expect(AI_RULES).toContain('departure_only: true');
     const properties = (definition.parameters as { properties: Record<string, unknown> })
       .properties;
     expect(JSON.stringify(properties['departure_only'])).toContain('«из Алматы не хочу»');
+    expect(JSON.stringify(properties['departure_only'])).toContain('«вылет из Бишкека»');
   });
 });
 
@@ -436,6 +444,115 @@ describe('nothing from the customer’s city on his dates: the list from the cit
       city: 'Алматы',
       price_from: formatMoney(1_266, 'USD'),
     });
+  });
+
+  it('searches Almaty with the budget of the customer when his city has nothing: no «over the budget» of a city never searched (review of part 94)', async () => {
+    const { tools, searched } = toolsWith(resultsOf([]), resultsOf([OFFER]), LOOK);
+    const input = JSON.stringify({
+      ...JSON.parse(HAINAN),
+      budget_max: 1_500,
+      budget_currency: 'USD',
+    });
+
+    const result = await tools.call('search_tours', input, CONTEXT);
+
+    expect(result.output).toMatchObject({
+      status: 'found',
+      departure_used: 'Алматы',
+      departure_changed: true,
+    });
+    expect(result.output).not.toHaveProperty('relaxed');
+    expect(result.output).not.toHaveProperty('budget_none_fit');
+    expect(result.output).not.toHaveProperty('relaxed_message');
+    const fromAlmaty = searched.filter((query) => query.departure === 'Алматы');
+    expect(fromAlmaty.length).toBeGreaterThan(0);
+    for (const query of fromAlmaty) {
+      expect(query.budget).toEqual({ max: 1_500, currency: 'USD' });
+    }
+    // The search without the conditions stayed in Bishkek, and the context is left clean.
+    expect(
+      new Set(searched.filter((query) => query.budget === undefined).map((q) => q.departure)),
+    ).toEqual(new Set(['Бишкек']));
+  });
+
+  it('keeps the old answer when Bishkek has tours without the budget: relaxed, its list, Almaty not asked (review of part 94)', async () => {
+    const { tools, searched } = toolsWith(resultsOf([]), resultsOf([OFFER]), LOOK, undefined, {
+      bishkekWithoutBudget: resultsOf([OFFER]),
+    });
+    const input = JSON.stringify({
+      ...JSON.parse(HAINAN),
+      budget_max: 1_500,
+      budget_currency: 'USD',
+    });
+
+    const result = await tools.call('search_tours', input, CONTEXT);
+
+    expect(result.output).toMatchObject({
+      status: 'found',
+      relaxed: ['budget'],
+      budget_none_fit: true,
+    });
+    expect(result.output).not.toHaveProperty('departure_changed');
+    expect(searched.map((query) => query.departure)).not.toContain('Алматы');
+  });
+
+  it('tells nothing of a change when both cities are empty with a budget (review of part 94)', async () => {
+    const { tools } = toolsWith(resultsOf([]), resultsOf([]), LOOK);
+    const input = JSON.stringify({
+      ...JSON.parse(HAINAN),
+      budget_max: 1_500,
+      budget_currency: 'USD',
+    });
+
+    const result = await tools.call('search_tours', input, CONTEXT);
+
+    expect(result.output['status']).toBe('nothing_found');
+    expect(result.output).not.toHaveProperty('departure_changed');
+    expect(result.output).not.toHaveProperty('relaxed');
+    expect(result.output).not.toHaveProperty('budget_none_fit');
+    expect(result.output['nearest_dates']).toHaveLength(1);
+  });
+
+  it('says the conditions, not the flights, are the reason when the customer named a meal (review of part 94)', async () => {
+    const { tools } = toolsWith(resultsOf([]), resultsOf([OFFER]), { noSeats: [], nearest: [] });
+    const cases = [{ meals: ['AI'] }, { resorts: ['Санья'] }, { stars: [5] }];
+    for (const asked of cases) {
+      const input = JSON.stringify({ ...JSON.parse(HAINAN), ...asked });
+
+      const result = await tools.call('search_tours', input, CONTEXT);
+
+      expect(String(result.output['departure_note'])).toMatch(
+        /^Из Бишкека на эти даты туров с этими условиями нет\. Варианты найдены с вылетом из Алматы\./,
+      );
+    }
+  });
+
+  it('keeps the answer of Bishkek when Almaty is slower than the deadline of the search (review of part 94)', async () => {
+    vi.useFakeTimers();
+    try {
+      const deadlineMs = Number(settingDefinition('search.deadlineSeconds').default) * 1_000;
+      const late = new Promise<SearchResults>((resolve) => {
+        setTimeout(() => resolve(resultsOf([OFFER])), deadlineMs + 1_000);
+      });
+      const { tools } = toolsWith(resultsOf([]), undefined, LOOK, late);
+
+      const pending = tools.call('search_tours', HAINAN, CONTEXT);
+      await vi.advanceTimersByTimeAsync(deadlineMs + 1);
+      const result = await pending;
+
+      expect(result.output['status']).toBe('nothing_found');
+      expect(result.output).not.toHaveProperty('departure_changed');
+      await vi.advanceTimersByTimeAsync(2_000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not switch on a partial answer or in a quiet search (review of part 94)', async () => {
+    const partial = toolsWith(resultsOf([], true), resultsOf([OFFER]), LOOK);
+    const first = await partial.tools.call('search_tours', HAINAN, CONTEXT);
+    expect(first.output).not.toHaveProperty('departure_changed');
+    expect(partial.searched.map((query) => query.departure)).not.toContain('Алматы');
   });
 
   it('keeps the airline and the charter asked in the search from Almaty', async () => {
