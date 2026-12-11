@@ -764,8 +764,9 @@ export const SETTINGS = {
   'search.modelPicks': switchSetting('search', false),
   /**
    * The departure cities the AI searches from when the customer's does not sell the direction, or
-   * every supplier of it failed (stage 9, part 3: Thailand is sold from Almaty, not Bishkek): the
-   * names by commas, the first that sells it is taken; FALLBACK_DEPARTURES_MAX at most.
+   * every supplier of it failed (stage 9, part 3: Thailand is sold from Almaty, not Bishkek), or
+   * nothing departs from it on the customer's dates (stage 10, part 94 — the owner, 2026-12-11):
+   * the names by commas, the first that sells it is taken; FALLBACK_DEPARTURES_MAX at most.
    */
   'search.fallbackDepartures': fallbackDeparturesSetting('search'),
   /**

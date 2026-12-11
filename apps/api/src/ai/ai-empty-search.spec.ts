@@ -269,9 +269,39 @@ describe('an empty search from the customer’s city (stage 10, part 9)', () => 
     expect(AI_RULES).toContain(
       'no_flight_seats — «на рейс <дата> мест уже нет», не «туров не нашлось»',
     );
+    // Stage 10, part 94: the city named by the model only when the customer flies from his only.
     expect(AI_RULES).toContain(
-      'только тогда другой город называешь сам — вторым предложением, после nearest_dates',
+      'тогда при nothing_found другой город называешь сам — вторым предложением, после nearest_dates',
     );
+  });
+
+  it('tells the model of the list from the city of the setting and of departure_only (stage 10, part 94)', () => {
+    const { tools } = toolsWith(resultsOf([]), undefined, LOOK);
+    const definition = tools.definitions.find((one) => one.name === 'search_tours')!;
+
+    expect(definition.description).toContain(
+      'no_flight_seats, nearest_dates и flight_dates при нём — о городе клиента',
+    );
+    expect(definition.description).toContain(
+      'следующий поиск — снова из города клиента, если он сам не попросил другой город',
+    );
+    expect(definition.description).toContain(
+      'departure_only: true — клиент летит только из своего города (правила)',
+    );
+    expect(definition.description).toContain(
+      'other_departure_found — город из other_departures с турами на эти даты и цена от (список оттуда не показан)',
+    );
+    expect(AI_RULES).toContain(
+      'из его города на эти даты ничего нет, а из другого есть — код сам показывает список оттуда (departure_changed): скажи по departure_note, разрешения не спрашивай',
+    );
+    expect(AI_RULES).toContain(
+      'Клиент сказал, что летит только из своего города («только из своего города», «из Алматы не хочу») — departure_only: true в этом и следующих поисках',
+    );
+    // «правила» of the description lead to the rule of departure_only.
+    expect(AI_RULES).toContain('departure_only: true');
+    const properties = (definition.parameters as { properties: Record<string, unknown> })
+      .properties;
+    expect(JSON.stringify(properties['departure_only'])).toContain('«из Алматы не хочу»');
   });
 });
 

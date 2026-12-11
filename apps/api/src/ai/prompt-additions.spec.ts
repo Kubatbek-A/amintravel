@@ -235,6 +235,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // the question of the bed after the list gone (the code asks it before the search), +43.
     // Stage 10, part 93: flight_notes said, relaxed / carried_over / differs said, «а ещё какие» and
     // «горящие», a budget in tenge, the consent to a variant — a lead, not more of the search, +1105.
+    // Stage 10, part 94: the list of another city by the code, departure_only, the next search
+    // from the customer's city, +338.
     expect(now).toBeLessThanOrEqual(
       AI_RULES_BEFORE * 1.05 +
         242 +
@@ -265,7 +267,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
         343 +
         376 +
         43 +
-        1105,
+        1105 +
+        338,
     );
   });
 
