@@ -3376,3 +3376,5 @@ Expected: PASS, типы чисто.
 7. **`awayLine` и стоп-лист:** `withoutStopped` в `assembleContext` убирает направления из `ai.stoppedDestinations`; к строке добавлено «(клиент сказал, что летит только из своего города, - другой город не называй)». Тест в `ai-context-away.spec` падал (2 из 4), после проходит.
 8. **Мелочи:** JSDoc `DIALOGUE_FIXES_LINES` стоит над своим кодом, комментарий 0124 — над `SALES_CHILD_PLACES_LINES`; `CALENDAR_FRESH_MS` — из `CALENDAR_FRESH_DAYS`.
 9. **README этапа:** проверка после выкладки — запросом по тексту, а не по номерам версий; три строки «Переносов».
+
+Счётчики миграций (координатор, после первого прогона CI на PostgreSQL 18): четыре интеграционных теста считают миграции после своей и не знали 0126 — `booking-photos-migration.int-spec.ts` (7 → 8), `deals-transfer.int-spec.ts` (70 → 71), `hotel-tables.int-spec.ts` (76 → 77), `two-whatsapp-numbers.int-spec.ts` (8 → 9); в CI падали `expected { applied: 9 } to deeply equal { applied: 8 }` и подобные. Поправлены числа и перечни в комментариях; поведение не менялось.
