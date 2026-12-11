@@ -6,6 +6,9 @@
 	admin off
 	order rate_limit before reverse_proxy
 	servers {
+		# HTTP/1.1 and HTTP/2 only: over HTTP/3 (QUIC, UDP) a manager's network lost the admin
+		# panel's scripts (ERR_QUIC_PROTOCOL_ERROR, a white page); TCP gets through. No Alt-Svc either.
+		protocols h1 h2
 		timeouts {
 			# A client must send its headers within 10 s and its body within 60 s (the backend's
 			# own limit); a connection idle for 2 minutes is closed.
