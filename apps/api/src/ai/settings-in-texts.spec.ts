@@ -83,7 +83,10 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 92: the places of the children in words, only what holds the party advised.
       // part 93: flight_notes, relaxed / carried_over / differs said, more_hotels and «горящие»,
       // a budget in tenge, the consent to a variant — a lead.
-    ).toBe('d8d3aff309373ac5f825f8f53d45eaea7e48d1e06b39c05242b9074e4ae22437');
+      // part 94: nothing from the customer's city on his dates — the list of another city by the
+      // code, said by departure_note; departure_only; the next search from his city again;
+      // its final review: departure_only — no other city named to him.
+    ).toBe('f767fc9ef107774a3b599ac4c933c29a66e595616db120cec1975e26c32b66f9');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {

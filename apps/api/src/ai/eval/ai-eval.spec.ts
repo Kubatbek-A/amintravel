@@ -1499,6 +1499,8 @@ describe('the test dialogues of the AI as written', () => {
       expect.arrayContaining([
         'ru-97-no-seats',
         'ru-98-empty-almaty',
+        // Stage 10, part 94: nothing from Bishkek on the dates — the list from Almaty.
+        'ru-225-almaty-no-departures',
         'ru-99-budget-not-asked',
         'ru-100-budget-named',
         'ru-101-budget-unknown',

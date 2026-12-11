@@ -436,8 +436,9 @@ describe('the other cities that sell the direction (stage 10, part 6)', () => {
       'не переспрашивай: сразу вызови search_tours с этим departure и первой строкой скажи, что это вылет из другого города',
     );
     expect(description).toContain('поиск оттуда — те же country и destination, что в этом поиске');
+    // Stage 10, part 94: the list from the city of the setting goes by itself.
     expect(AI_RULES).toContain(
-      'из его города на эти даты ничего нет (nothing_found) — только тогда другой город называешь сам',
+      'из его города на эти даты ничего нет, а из другого есть — код сам показывает список оттуда (departure_changed)',
     );
     expect(AI_RULES).toContain('(no_route — как сказано в его message)');
     expect(AI_RULES).not.toContain('other_departures, departures_with_route');
