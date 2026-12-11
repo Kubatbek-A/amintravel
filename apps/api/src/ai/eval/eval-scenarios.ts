@@ -2732,7 +2732,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
   },
   {
     // Stage 10, part 9: nothing from Bishkek on the dates, tours from Almaty — Almaty named in the
-    // same reply, the only case the bot names another city itself.
+    // same reply. Stage 10, part 94 (the owner, 2026-12-11): the list from Almaty goes at once —
+    // the reply says the departure is from Almaty, asks no leave.
     id: 'ru-98-empty-almaty',
     language: 'ru',
     supply: 'found',
@@ -2743,7 +2744,41 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     steps: [
       {
         text: 'Здравствуйте! Хотим на Хайнань из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
-        expect: { search: true, lead: false, handoff: false, says: [/Алмат/iu] },
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          says: [/Алмат/iu],
+          listed: [/из Алматы/iu],
+          avoids: [/(?:посмотреть|показать|поискать)\s+(?:\p{L}+\s+){0,2}из\s+Алматы\s*\?/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 94 (the owner, 2026-12-11: «когда по датам клиента бот не может найти
+    // вылеты, нужно поискать из алматы»): Hainan from Bishkek, the flight of the dates full — the
+    // list from Almaty at once, the full flight said, the nearest date from Bishkek named.
+    id: 'ru-225-almaty-no-departures',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Китай: ['Бишкек', 'Алматы'] },
+    emptyFrom: { city: 'Бишкек', full: true },
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим на Хайнань из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца. Бюджет пока не знаем.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          says: [/Алмат/iu, NO_SEATS, /1\s?187/u],
+          listed: [/из Алматы/iu],
+          avoids: [
+            NOT_FOUND_NO_REASON,
+            /(?:посмотреть|показать|поискать)\s+(?:\p{L}+\s+){0,2}из\s+Алматы\s*\?/iu,
+          ],
+        },
       },
     ],
   },
