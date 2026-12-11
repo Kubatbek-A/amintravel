@@ -369,6 +369,12 @@ function pastTheLimit(message: HistoryMessage): boolean {
   );
 }
 
+/**
+ * The kinds of a message whose file the system never reads (stage 10, part 95): a video, a file,
+ * anything else — a card of a contact or of a phone, a post or a story sent on, a location.
+ */
+const UNREAD_KINDS: ReadonlySet<Message['type']> = new Set(['video', 'document', 'other']);
+
 /** What a message without text stands for in the history (its file is not given to the model). */
 const ATTACHMENT_MARKS: Record<Message['type'], string> = {
   text: '',
@@ -558,7 +564,13 @@ export function historyText(
       : `${photo}\n${PHOTO_MARKS.caption} ${cutChars(text, HISTORY_MESSAGE_MAX_CHARS)}`;
   }
   const mark = ATTACHMENT_MARKS[message.type];
-  const whole = [mark, text].filter((part) => part !== '').join(' ');
+  // Stage 10, part 95 (the owner, 2026-12-11: a number written with the card Instagram adds to it
+  // was answered «вложение мне не видно»): beside a text a file the system does not read is no
+  // part of the message — the text alone; its mark only when there is nothing else.
+  const whole =
+    UNREAD_KINDS.has(message.type) && text !== ''
+      ? text
+      : [mark, text].filter((part) => part !== '').join(' ');
   if (whole === '') return undefined;
   return whole.length > HISTORY_MESSAGE_MAX_CHARS
     ? `${whole.slice(0, HISTORY_MESSAGE_MAX_CHARS)} […]`
@@ -681,6 +693,29 @@ export function returnedLine(
   const previous = history[before];
   if (before < 1 || previous === undefined) return [];
   return returnedAt.getTime() > previous.occurredAt.getTime() ? [RETURNED_LINE] : [];
+}
+
+/**
+ * The line of a message of the turn with a file the system did not read (stage 10, part 95; the
+ * owner, 2026-12-11: «не надо спрашивать что там находится или скрины… вообще к любым вложениям
+ * относится»): a video, a file, a card, a post sent on, without a text; a voice message without a
+ * transcript, a photo without a description. What to do — the rule of the code (AI_RULES).
+ */
+export const UNREAD_LINE =
+  '- В сообщении клиента есть вложение, которое система не прочитала: о нём не пиши и пересказать его не проси (правило о вложениях); ответь на текст клиента, а без текста продолжай диалог следующим нужным вопросом.';
+
+/** A message of the customer with a file the model reads nothing of (UNREAD_LINE). */
+function unread(message: HistoryMessage): boolean {
+  if (message.author !== 'customer') return false;
+  const shown = historyText(message) ?? '';
+  if (message.type === 'audio') return !shown.startsWith(VOICE_MARKS.transcript);
+  if (message.type === 'image') return !shown.startsWith(PHOTO_MARKS.description);
+  return UNREAD_KINDS.has(message.type) && (message.text?.trim() ?? '') === '';
+}
+
+/** UNREAD_LINE when a message of the turn (`turn`: the customer's since the latest reply) is such. */
+export function unreadLine(turn: readonly HistoryMessage[]): string[] {
+  return turn.some(unread) ? [UNREAD_LINE] : [];
 }
 
 /**
@@ -890,6 +925,8 @@ export function assembleContext(source: ContextSource): AiContext {
     ...returnedLine(history, source.returnedAt),
     languageLine(language, read?.by ?? 'earlier'),
     `- Номер телефона клиента ${phoneLine(source)}.`,
+    // Stage 10, part 95: a file of the turn the system did not read — not talked of.
+    ...unreadLine(history.slice(0, answered === -1 ? history.length : answered)),
     ...(edited.length === 0
       ? []
       : [
