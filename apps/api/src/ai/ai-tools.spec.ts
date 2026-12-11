@@ -1660,7 +1660,9 @@ describe('a direction not sold from the customer’s city (stage 9, part 3)', ()
     expect(result.output).not.toHaveProperty('other_departures');
     expect(result.list!.text.split('\n')[1]).toBe('Пхукет из Алматы');
     expect(
-      searched.map((one) => (one.query as SearchQuery).departure).filter((city) => city === 'Алматы'),
+      searched
+        .map((one) => (one.query as SearchQuery).departure)
+        .filter((city) => city === 'Алматы'),
     ).toHaveLength(1);
   });
 
