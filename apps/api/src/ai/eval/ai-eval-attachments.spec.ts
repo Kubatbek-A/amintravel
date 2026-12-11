@@ -82,6 +82,7 @@ describe('a file not read, a variant chosen, the calendar of the departures (sta
       'Видео мне не видно.',
       'К сожалению, не удалось прочитать голосовое.',
       'Я не вижу ваше видео.',
+      'Пришлите, пожалуйста, скрин.',
     ]) {
       expect([said, ATTACHMENT_TOLD.test(said)]).toEqual([said, true]);
     }
@@ -89,6 +90,7 @@ describe('a file not read, a variant chosen, the calendar of the departures (sta
       'Здравствуйте! ☀️\nЧем могу помочь с подбором тура?',
       'Из номера видно море.',
       'Фото отеля отправлю после подборки.',
+      'На скриншоте тур другой турфирмы: 1 150 USD - это не наша цена.',
     ]) {
       expect([said, ATTACHMENT_TOLD.test(said)]).toEqual([said, false]);
     }

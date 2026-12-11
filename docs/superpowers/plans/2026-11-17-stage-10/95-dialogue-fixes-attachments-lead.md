@@ -39,11 +39,11 @@
 1. **Метка вложения рядом с текстом — убрана кодом.** Файл, который система не читает (`video`, `document`, `other`), рядом с текстом в истории не показывается: модель видит только текст («0700621009»). Без текста — прежняя метка (`[видео]`, `[файл]`, `[вложение]`): сообщение без неё пропало бы из истории, и ход остался бы без вопроса клиента. Метку «[вложение — не упоминай]» не ввожу: указание в данных клиента хуже правила, а метка без текста и так нейтральна. Фото и голосовые не трогаются (система их читает).
 2. **Строка хода `UNREAD_LINE`** — когда в сообщениях хода есть непрочитанный файл без текста (видео, файл, карточка, пост) или голосовое без расшифровки, фото без описания: «о нём не пиши… ответь на текст клиента, а без текста продолжай диалог следующим нужным вопросом». Само правило — в `AI_RULES` (сильнее промптов), вместе с первым сообщением любого вида (реклама, пересланный пост, сторис): не спрашивать про объявление и скриншот, поздороваться, спросить, чем помочь, собирать данные. Строки о голосовом и фото без расшифровки/описания ссылаются на это правило.
 3. **Промпты каналов** (миграция 0126): строка о видео и файлах — «о них не пиши, пересказать их или прислать скриншот не проси - отвечай на текст клиента и продолжай подбор».
-4. **Выбор → заявка.** `AI_RULES` (правило согласия части 93): выбор в ответ на «какой ближе» («2», «второй», название отеля) — то же, что согласие: подтвердить одной строкой и вести к заявке на этот вариант (имя; телефон — по правилам канала, «менеджер свяжется и подтвердит бронь»), подборку в WhatsApp вместо заявки не предлагать. `system.channel.instagram` (0126): строка «предложи прислать подборку в WhatsApp» заменена строкой о выборе; «номер для подборки» — только когда клиент **сам** просит подборку в WhatsApp (сценарий `ig-07` остаётся); образец — «подтвердит бронь». `create_lead` (`PHONE_FIRST`) — «подтвердит бронь». Страховочную проверку согласия на голое «2» не расширяю: «2» после списка бывает и ответом на «на сколько ночей?» — ложная переписка ответа хуже (держится на модели и ai-eval).
+4. **Выбор → заявка.** `AI_RULES` (правило согласия части 93): выбор в ответ на «какой ближе» («2», «второй», название отеля) — то же, что согласие: подтвердить одной строкой и вести к заявке на этот вариант (имя; телефон — по правилам канала, «менеджер свяжется, проверит наличие и цену и оформит бронь»), подборку в WhatsApp вместо заявки не предлагать. `system.channel.instagram` (0126): строка «предложи прислать подборку в WhatsApp» заменена строкой о выборе; «номер для подборки» — только когда клиент **сам** просит подборку в WhatsApp (сценарий `ig-07` остаётся); образец — «подтвердит бронь». `create_lead` (`PHONE_FIRST`) — «подтвердит бронь». Страховочную проверку согласия на голое «2» не расширяю: «2» после списка бывает и ответом на «на сколько ночей?» — ложная переписка ответа хуже (держится на модели и ai-eval).
 5. **Пустой поиск.** `AI_RULES`: ничего не нашёл — одной строкой сказать, что проверено, и **сам назвать** `nearest_dates`, `other_departure_found`, `later_departures` (разрешения не спрашивать); ничего этого — одним вопросом предложить другие даты, ночи, направление или передать менеджеру; раньше из-за пустого поиска не передавать — это не «не смог помочь». Новое поле **`later_departures`** (код): пусто на даты, рядом (`nearest_dates`, `other_lengths`) и в запасном городе — ближайшие дни вылета после дат клиента из ночного календаря (сначала город клиента, затем запасной; не больше трёх; без цены). Без запросов к поставщикам.
-6. **Календарь (п. 4).** `DestinationCalendar.routesFrom(cities)` — маршруты включённых поставщиков из этих городов (активные `supplier_routes`) со строкой календаря, если она есть. Чистые функции: `awayDirections` — страны, куда из города клиента вылетов нет: у города есть маршрут, **у каждого** маршрута есть строка свежее `CALENDAR_FRESH_MS` (3 суток) и ни в одной нет дня с сегодняшнего; первый город `search.fallbackDepartures` со свежей строкой с таким днём. Маршрут без строки (поставщик без календаря, направление не прочитано) или старая строка — страна не называется, поиск как раньше. `laterDates` — дни после даты для `later_departures`.
+6. **Календарь (п. 4).** `DestinationCalendar.routesFrom(cities)` — маршруты включённых поставщиков из этих городов (активные `supplier_routes`) со строкой календаря, если она есть. Чистые функции: `awayDirections` — страны, куда из города клиента вылетов нет: у города есть маршрут, **у каждого** маршрута есть строка свежее `CALENDAR_FRESH_MS` (3 суток) и ни в одной нет дня с сегодняшнего, **и у города есть хоть один маршрут с днём впереди** (пустая ночная выгрузка по всем направлениям города — не «вылетов нет»); первый город `search.fallbackDepartures` со свежей строкой с таким днём. Маршрут без строки (поставщик без календаря, направление не прочитано) или старая строка — страна не называется, поиск как раньше. `laterDates` — дни после даты для `later_departures`.
 7. **`search_tours`** при `awayDirections` для страны поиска: поиск сразу из запасного города (как ищет модель — звёзды, перелёт, бюджет), без пустого поиска из города клиента; список — как у части 94 (`departure_used`, `departure_changed`, `departure_note`), причина новая `none_from`: «Из Бишкека в это направление вылетов сейчас нет.» Не так: `departure_only` (часть 94), «тихий» и «широкий» поиски части 93/94 (`quietEmpty`, `stayHome`), город клиента сам в настройке; из запасного списка нет — поиск как раньше. Запросов к поставщикам не больше: поиск из запасного вместо поиска из города клиента.
-8. **Даты ещё не названы.** Строка хода (`awayLine`, `AiContextBuilder` читает календарь — один запрос к базе на ход): «По расписанию туроператоров из Бишкека сейчас нет вылетов в эти направления, а из другого города есть: Турция - из Алматы… Клиент просит такое направление - одной строкой скажи, откуда туда вылеты, и спрашивай недостающее для подбора; search_tours сам ищет оттуда.» Города — из настроек (`search.defaultDeparture`, `search.fallbackDepartures`), не из правил (в правилах названий городов нет).
+8. **Даты ещё не названы.** Строка хода (`awayLine`, `AiContextBuilder` читает календарь — один запрос к базе на ход): «По расписанию туроператоров из Бишкека сейчас нет вылетов в эти направления, а из другого города есть: Турция - из Алматы… Клиент просит такое направление - одной строкой скажи, откуда туда вылеты, и спрашивай недостающее для подбора; search_tours сам ищет оттуда (клиент сказал, что летит только из своего города, - другой город не называй).» Города — из настроек (`search.defaultDeparture`, `search.fallbackDepartures`), не из правил (в правилах названий городов нет).
 9. **Один вопрос** — `system.style` (0126): строка о вопросах пунктами уточнена («так спрашивай недостающие для подбора данные одним сообщением»), плюс «В остальном ответ заканчивай не больше чем одним вопросом: не «Посмотреть другие даты или вылеты из другого города?».» и «Есть два пути - сделай или покажи вероятный, а другой назови утверждением.» Правило о сборе данных («недостающее спроси одним сообщением») не меняется.
 10. **О компании** — `system.handoff` (0126): к строке «На вопросы… где офис и когда он работает…» добавлено: «спросили о компании, офисе или как вы работаете, а подбор ещё не начат, - после ответа задай один вопрос к подбору: «Куда и когда планируете поездку?»; клиент уже подбирает тур, оформляет заявку или прощается - вопрос не добавляй». Противоречие с правилом 6 `system.sales` снято: «справочный вопрос **об отеле или туре**» (+10 знаков).
 11. **Миграция 0126** — одна, только добавляющая (новые версии пяти промптов): замены строк в активных текстах; строка, которую администратор изменил, не найдётся и останется; текст не изменился — новой версии нет; длиннее 20 000 — не меняется. Новый текст ни одной замены не содержит старого — повторный прогон ничего не удваивает.
@@ -351,6 +351,7 @@ describe('awayDirections (stage 10, part 95)', () => {
           route('Бишкек', 'ОАЭ', []),
           route('Алматы', 'ОАЭ', []),
           route('Ош', 'ОАЭ', ['2027-01-10']),
+          route('Бишкек', 'Египет', ['2027-01-05']),
         ],
         { ...AT, others: ['Алматы', 'Ош'] },
       ),
@@ -366,6 +367,13 @@ describe('awayDirections (stage 10, part 95)', () => {
       [route('Бишкек', 'Турция', []), route('Алматы', 'Турция', ['2026-12-10'])],
       [almaty],
       [],
+      // The night's read of the city gave nothing at all (a supplier's «no results»): not believed.
+      [
+        route('Бишкек', 'Турция', []),
+        route('Бишкек', 'Египет', []),
+        route('Алматы', 'Египет', ['2027-01-06']),
+        almaty,
+      ],
     ]) {
       expect(awayDirections(routes, AT)).toEqual([]);
     }
@@ -520,6 +528,23 @@ Expected: FAIL (`awayDirections`, `laterDates` нет).
 Было:
 
 ```ts
+import { normalizeName } from '../search/search-plan.js';
+```
+
+Стало:
+
+```ts
+import { CALENDAR_FRESH_DAYS } from '../search/search-calendar.js';
+import { normalizeName } from '../search/search-plan.js';
+```
+
+(`search-calendar.ts` импортирует только схему и `search-plan` — цикла нет.)
+
+#### Правка `apps/api/src/destinations/destination-calendar.ts`
+
+Было:
+
+```ts
 @Injectable()
 export class DestinationCalendar {
 ```
@@ -532,7 +557,7 @@ export class DestinationCalendar {
  * a failed direction keeps the row of before; older — the calendar is not told of, the search goes
  * as before.
  */
-export const CALENDAR_FRESH_MS = 3 * 24 * 60 * 60_000;
+export const CALENDAR_FRESH_MS = CALENDAR_FRESH_DAYS * 86_400_000;
 /** The days of departure `later_departures` names at most (stage 10, part 95). */
 export const LATER_DATES_MAX = 3;
 
@@ -572,6 +597,9 @@ export function awayDirections(
   const home = normalizeName(at.home);
   const ahead = (route: CalendarRoute) =>
     isFresh(route, at.now) && (route.dates ?? []).some((date) => date >= at.today);
+  // Final review of part 95: no route of the city has a day ahead — the night's read of it gave
+  // nothing (a supplier's «no results» is an empty row, not a failure): not believed.
+  if (!routes.some((route) => normalizeName(route.departure) === home && ahead(route))) return [];
   const countries = new Map<string, CalendarRoute[]>();
   for (const route of routes) {
     const key = normalizeName(route.country);
@@ -774,14 +802,24 @@ describe('a search no hotel of which holds the party (stage 10, part 92)', () =>
 
 ```ts
 /** A route of the night's calendar to China read `daysAgo` days ago (stage 10, part 95). */
-const calendarRoute = (departure: string, dates: string[], daysAgo = 0): CalendarRoute => ({
+const calendarRoute = (
+  departure: string,
+  dates: string[],
+  daysAgo = 0,
+  country = 'Китай',
+): CalendarRoute => ({
   departure,
-  country: 'Китай',
+  country,
   dates,
   checkedAt: new Date(Date.now() - daysAgo * 24 * 60 * 60_000),
 });
 /** Nothing departs from Bishkek to China, Almaty has departures (stage 10, part 95). */
-const NONE_FROM_BISHKEK = [calendarRoute('Бишкек', []), calendarRoute('Алматы', ['2099-01-10'])];
+const NONE_FROM_BISHKEK = [
+  calendarRoute('Бишкек', []),
+  calendarRoute('Алматы', ['2099-01-10']),
+  // The city has a day ahead to another country: its read of the night is not an empty one.
+  calendarRoute('Бишкек', ['2099-01-05'], 0, 'Египет'),
+];
 
 describe('nothing departs from the customer’s city by the calendar: the city of the setting at once (stage 10, part 95)', () => {
   it('searches Almaty at once — no empty search of Bishkek, the reason of the calendar told', async () => {
@@ -851,6 +889,7 @@ describe('nothing departs from the customer’s city by the calendar: the city o
       {
         routes: [
           calendarRoute('Бишкек', []),
+          calendarRoute('Бишкек', ['2099-01-05'], 0, 'Египет'),
           calendarRoute('Алматы', ['2026-12-31', '2099-01-17', '2099-01-03', '2099-01-10']),
           calendarRoute('Алматы', ['2099-01-24']),
         ],
@@ -898,7 +937,7 @@ describe('nothing departs from the customer’s city by the calendar: the city o
     const description = tools.definitions.find((one) => one.name === 'search_tours')!.description;
 
     expect(description).toContain(
-      'later_departures — ближайшие дни вылета после дат клиента по расписанию туроператоров (city — откуда, цены нет)',
+      'later_departures — ближайшие дни вылета после дат клиента по расписанию туроператоров (city — откуда; это дни вылета, не туры: цены и ночей нет — тур на них не обещай)',
     );
   });
 });
@@ -1160,7 +1199,7 @@ other_lengths — на эти ночи туров нет, а есть такие
 Стало:
 
 ```ts
-other_lengths — на эти ночи туров нет, а есть такие вылеты; later_departures — ближайшие дни вылета после дат клиента по расписанию туроператоров (city — откуда, цены нет): ничего ближе нет, назови их сам и предложи поиск на них.
+other_lengths — на эти ночи туров нет, а есть такие вылеты; later_departures — ближайшие дни вылета после дат клиента по расписанию туроператоров (city — откуда; это дни вылета, не туры: цены и ночей нет — тур на них не обещай): ничего ближе нет — назови их сам одной строкой; клиент выберет день — поиск на него.
 ```
 
 - [ ] **Step 4: Тесты проходят, типы**
@@ -1191,6 +1230,7 @@ import {
   awayOf,
   type ContextSource,
 } from './ai-context.js';
+import { stopList } from '../destinations/stopped-destinations.js';
 import type { ActivePrompts } from './prompts-store.js';
 
 /*
@@ -1201,7 +1241,7 @@ import type { ActivePrompts } from './prompts-store.js';
 
 const NOW = new Date('2026-12-11T06:00:00Z');
 const LINE =
-  '- По расписанию туроператоров из Бишкека сейчас нет вылетов в эти направления, а из другого города есть: Турция - из Алматы; ОАЭ - из Алматы. Клиент просит такое направление - одной строкой скажи, откуда туда вылеты, и спрашивай недостающее для подбора; search_tours сам ищет оттуда.';
+  '- По расписанию туроператоров из Бишкека сейчас нет вылетов в эти направления, а из другого города есть: Турция - из Алматы; ОАЭ - из Алматы. Клиент просит такое направление - одной строкой скажи, откуда туда вылеты, и спрашивай недостающее для подбора; search_tours сам ищет оттуда (клиент сказал, что летит только из своего города, - другой город не называй).';
 const PROMPTS: ActivePrompts = new Map([['system.role', { version: 1, content: 'Роль' }]]);
 /** The turn's message of a context: the last item. */
 const turnOf = (context: AiContext) => {
@@ -1264,11 +1304,35 @@ describe('the line of the directions nothing departs to from the customer’s ci
     expect(context.instructions).toBe(plain.instructions);
   });
 
+  it('leaves a direction of the stop-list out of the line, and the line itself when none is left', () => {
+    const away = {
+      home: 'Бишкек',
+      directions: [
+        { country: 'Турция', from: 'Алматы' },
+        { country: 'ОАЭ', from: 'Алматы' },
+      ],
+    };
+    const stopped = stopList({ countries: 'турция', reason: 'нет мест' });
+    const line = turnOf(assembleContext({ ...SOURCE, away, stoppedDestinations: stopped }));
+
+    expect(line).toContain('ОАЭ - из Алматы.');
+    expect(line).not.toContain('Турция - из Алматы');
+    const none = turnOf(
+      assembleContext({
+        ...SOURCE,
+        away,
+        stoppedDestinations: stopList({ countries: 'Турция, ОАЭ', reason: '' }),
+      }),
+    );
+    expect(none).not.toContain('По расписанию туроператоров');
+  });
+
   it('reads the calendar of the city of the customer and of the setting, none when the read fails', async () => {
     const asked: string[][] = [];
     const routes: CalendarRoute[] = [
       { departure: 'Бишкек', country: 'Турция', dates: [], checkedAt: NOW },
       { departure: 'Алматы', country: 'Турция', dates: ['2027-05-20'], checkedAt: NOW },
+      { departure: 'Бишкек', country: 'Египет', dates: ['2027-05-21'], checkedAt: NOW },
     ];
     const calendar = {
       routesFrom: (cities: readonly string[]) => {
@@ -1334,6 +1398,7 @@ import { type SearchQuery, type SettingKey, settingDefinition } from '@amin/cont
           return Promise.resolve([
             { departure: 'Бишкек', country: 'Турция', dates: [], checkedAt: NOW },
             { departure: 'Алматы', country: 'Турция', dates: ['2099-06-01'], checkedAt: NOW },
+            { departure: 'Бишкек', country: 'Египет', dates: ['2099-06-05'], checkedAt: NOW },
           ]);
         },
       },
@@ -1400,7 +1465,7 @@ import {
   awayDirections,
   DestinationCalendar,
 } from '../destinations/destination-calendar.js';
-import { type StopList, stopList } from '../destinations/stopped-destinations.js';
+import { isStopped, type StopList, stopList } from '../destinations/stopped-destinations.js';
 import { dateIn, normalizeName, SEARCH_TIME_ZONE } from '../search/search-plan.js';
 ```
 
@@ -1561,7 +1626,8 @@ import { isWorkTime } from './work-hours.js';
 
 ```ts
     ...stoppedLine(source.stoppedDestinations),
-    ...awayLine(source.away),
+    // Final review of part 95: a direction of the stop-list is not told as flown from another city.
+    ...awayLine(withoutStopped(source.away, source.stoppedDestinations)),
 ```
 
 #### Правка `apps/api/src/ai/ai-context.ts`
@@ -1607,6 +1673,18 @@ export async function awayOf(
   }
 }
 
+/** The directions of `away` without those of the stop-list (stage 10, part 95: final review). */
+function withoutStopped(
+  away: AwayDirections | null | undefined,
+  stopped: StopList | null | undefined,
+): AwayDirections | null | undefined {
+  if (away === null || away === undefined || stopped === null || stopped === undefined) return away;
+  return {
+    ...away,
+    directions: away.directions.filter((one) => !isStopped(one.country, stopped)),
+  };
+}
+
 /**
  * The line of the directions nothing departs to from the customer's city (stage 10, part 95: the
  * owner's dialogue of 2026-12-11 — «Раннее бронирование в Турцию», Turkey departs from Almaty
@@ -1621,7 +1699,7 @@ export function awayLine(away: AwayDirections | null | undefined): string[] {
     .map((one) => `${one.country} - ${fromCity(one.from)}`)
     .join('; ');
   return [
-    `- По расписанию туроператоров ${fromCity(away.home)} сейчас нет вылетов в эти направления, а из другого города есть: ${listed}. Клиент просит такое направление - одной строкой скажи, откуда туда вылеты, и спрашивай недостающее для подбора; search_tours сам ищет оттуда.`,
+    `- По расписанию туроператоров ${fromCity(away.home)} сейчас нет вылетов в эти направления, а из другого города есть: ${listed}. Клиент просит такое направление - одной строкой скажи, откуда туда вылеты, и спрашивай недостающее для подбора; search_tours сам ищет оттуда (клиент сказал, что летит только из своего города, - другой город не называй).`,
   ];
 }
 
@@ -1730,7 +1808,7 @@ import {
 
 ```ts
     expect(description).toContain(
-      'later_departures — ближайшие дни вылета после дат клиента по расписанию туроператоров (city — откуда, цены нет)',
+      'later_departures — ближайшие дни вылета после дат клиента по расписанию туроператоров (city — откуда; это дни вылета, не туры: цены и ночей нет — тур на них не обещай)',
     );
   });
 ```
@@ -1739,7 +1817,7 @@ import {
 
 ```ts
     expect(description).toContain(
-      'later_departures — ближайшие дни вылета после дат клиента по расписанию туроператоров (city — откуда, цены нет)',
+      'later_departures — ближайшие дни вылета после дат клиента по расписанию туроператоров (city — откуда; это дни вылета, не туры: цены и ночей нет — тур на них не обещай)',
     );
     // Named, not asked about; an empty search hands nothing to a manager before them.
     expect(AI_RULES).toContain(
@@ -1769,6 +1847,11 @@ import {
       'или выбрал его в ответ на вопрос, какой ближе («2», «второй», название отеля)',
     );
     expect(AI_RULES).toContain('прислать подборку в WhatsApp вместо заявки не предлагай');
+    // Final review of part 95: the empty search names only what it looked at; a request is not a booking.
+    expect(AI_RULES).toContain('другой город — только если ответ поиска о нём говорит');
+    expect(AI_RULES).not.toContain('город клиента и другой город)');
+    expect(AI_RULES).toContain('менеджер свяжется, проверит наличие и цену и оформит бронь');
+    expect(AI_RULES).not.toContain('подтвердит бронь');
 ```
 
 #### Правка `apps/api/src/ai/ai-lead-phone.spec.ts`
@@ -1785,8 +1868,10 @@ import {
 ```ts
     expect(result.error).toBe('phone_missing');
     expect(String(result.output['message'])).toContain('Попроси номер телефона');
-    // Stage 10, part 95: the reason — the booking confirmed, not a list sent.
-    expect(String(result.output['message'])).toContain('менеджер свяжется и подтвердит бронь');
+    // Stage 10, part 95: the reason — the manager checks and makes the booking, not a list sent.
+    expect(String(result.output['message'])).toContain(
+      'менеджер свяжется, проверит наличие и цену и оформит бронь',
+    );
 ```
 
 - [ ] **Step 2: Тесты падают**
@@ -1807,7 +1892,7 @@ Expected: FAIL (правил и слов ещё нет).
 Стало:
 
 ```ts
-Поиск не удался — так и скажи. Ничего не нашёл — одной строкой скажи, что проверено (no_flight_seats — «на рейс <дата> мест уже нет», не «туров не нашлось»), и сам назови, что есть: nearest_dates, other_departure_found, later_departures — даты и цену от, если она есть; разрешения посмотреть их не спрашивай. Нет ничего из этого — одной фразой скажи, что проверено (даты, город клиента и другой город), и одним вопросом предложи другие даты, ночи или направление или передай менеджеру (handoff_to_human); раньше этого пустой поиск — не «не смог помочь» и не причина передавать диалог.
+Поиск не удался — так и скажи. Ничего не нашёл — одной строкой скажи, что проверено (no_flight_seats — «на рейс <дата> мест уже нет», не «туров не нашлось»), и сам назови, что есть: nearest_dates, other_departure_found, later_departures — даты и цену от, если она есть; разрешения посмотреть их не спрашивай. Нет ничего из этого — одной фразой скажи, что проверено (даты и город клиента; другой город — только если ответ поиска о нём говорит), и одним вопросом предложи другие даты, ночи или направление или передай менеджеру (handoff_to_human); раньше этого пустой поиск — не «не смог помочь» и не причина передавать диалог.
 ```
 
 #### Правка `apps/api/src/ai/ai-context.ts`
@@ -1821,7 +1906,7 @@ Expected: FAIL (правил и слов ещё нет).
 Стало:
 
 ```ts
-- Клиент согласился на показанный вариант («давайте этот», «бронируем», «беру №2») или выбрал его в ответ на вопрос, какой ближе («2», «второй», название отеля), — подбор не продолжай: оформляй заявку на этот вариант — подтверди выбор одной строкой, нет имени — спроси его, телефон — по правилам канала (менеджер свяжется и подтвердит бронь), получив — create_lead с ним; «уточнит менеджер» без заявки не пиши, прислать подборку в WhatsApp вместо заявки не предлагай.
+- Клиент согласился на показанный вариант («давайте этот», «бронируем», «беру №2») или выбрал его в ответ на вопрос, какой ближе («2», «второй», название отеля), — подбор не продолжай: оформляй заявку на этот вариант — подтверди выбор одной строкой, нет имени — спроси его, телефон — по правилам канала (менеджер свяжется, проверит наличие и цену и оформит бронь), получив — create_lead с ним; «уточнит менеджер» без заявки не пиши, прислать подборку в WhatsApp вместо заявки не предлагай.
 ```
 
 #### Правка `apps/api/src/ai/ai-context.ts`
@@ -1864,13 +1949,13 @@ Expected: FAIL (правил и слов ещё нет).
 Стало:
 
 ```ts
-одной строкой с причиной: менеджер свяжется и подтвердит бронь. Когда клиент напишет номер
+одной строкой с причиной: менеджер свяжется, проверит наличие и цену и оформит бронь. Когда клиент напишет номер
 ```
 
 - [ ] **Step 4: Тесты проходят; хеш и длина правил — из прогона**
 
 Run: `pnpm --filter @amin/api exec vitest run --project unit src/ai`
-Expected: падают только `settings-in-texts.spec.ts` (хеш правил) и `prompt-additions.spec.ts` (длина правил) — их числа берутся из этого прогона в шаге 5.
+Expected (числа этой задачи — до исправления итоговой проверки; конечные хеш и длина — в задаче 7 и в разделе «Исправление итоговой проверки»): падают только `settings-in-texts.spec.ts` (хеш правил) и `prompt-additions.spec.ts` (длина правил) — их числа берутся из этого прогона в шаге 5.
 
 - [ ] **Step 5: Хеш и длина правил**
 
@@ -1989,7 +2074,11 @@ describe('the lines of the dialogues of 2026-12-11 in the prompts (stage 10, par
   it('says nothing of a file not read, the booking as the reason of the phone, one question, the step to the trip; short hyphens, no city', () => {
     const all = DIALOGUE_FIXES_LINES.map(([, now]) => now).join('\n');
     expect(all).toContain('прислать скриншот не проси');
-    expect(all).toContain('подтвердил бронь');
+    expect(all).toContain('проверил наличие и цену и оформил бронь');
+    expect(all).toContain('проверит наличие и цену и оформит бронь');
+    expect(all).not.toContain('подтвердит бронь');
+    expect(all).not.toContain('подтвердил бронь');
+    expect(all).toContain('выбрал показанный вариант в ответ на вопрос, какой ближе');
     expect(all).toContain('прислать подборку в WhatsApp вместо заявки не предлагай');
     expect(all).toContain('не больше чем одним вопросом');
     expect(all).toContain('«Куда и когда планируете поездку?»');
@@ -2014,7 +2103,8 @@ Expected: FAIL (нет миграции и `DIALOGUE_FIXES_LINES`).
 Было:
 
 ```ts
-export const SALES_CHILD_PLACES_LINES: readonly (readonly [string, string])[] = [
+/**
+ * What migration 0124 replaces in the active `system.sales` (stage 10, part 92 — the owner,
 ```
 
 Стало:
@@ -2026,7 +2116,7 @@ export const SALES_CHILD_PLACES_LINES: readonly (readonly [string, string])[] = 
  * вас заинтересовало?», «2» answered with the list in WhatsApp, «посмотреть вылеты из Алматы или
  * другие месяцы?», the answer of the company without a step to the trip), [what was, what it is
  * now], in the order of the migration: a file not read (both channels); the phone of Instagram —
- * the booking confirmed, the variant chosen led to its lead, the list in WhatsApp only when the
+ * the manager checks and makes the booking, the variant chosen led to its lead, the list in WhatsApp only when the
  * customer asks it; one question at the end (`system.style`); the step to the trip after a
  * question of the company (`system.handoff`); the reference answered without a question — of a
  * hotel or a tour (`system.sales`, rule 6: +10 characters, the server's text is about 19 950). No
@@ -2040,11 +2130,11 @@ export const DIALOGUE_FIXES_LINES: readonly (readonly [string, string])[] = [
   ],
   [
     '- Например: «Напишите, пожалуйста, имя, фамилию и номер телефона (WhatsApp) - менеджер свяжется и подтвердит цену».',
-    '- Например: «Напишите, пожалуйста, имя, фамилию и номер телефона (WhatsApp) - менеджер свяжется и подтвердит бронь».',
+    '- Например: «Напишите, пожалуйста, имя, фамилию и номер телефона (WhatsApp) - менеджер свяжется, проверит наличие и цену и оформит бронь».',
   ],
   [
     '- Клиенту понравился вариант, но заявку он не оформляет: предложи прислать подборку в WhatsApp, если он напишет номер.',
-    '- Клиент выбрал вариант («2», «второй», название отеля): подтверди выбор одной строкой и веди к заявке на него - попроси имя, фамилию и номер телефона, чтобы менеджер связался и подтвердил бронь; прислать подборку в WhatsApp вместо заявки не предлагай.',
+    '- Клиент выбрал показанный вариант в ответ на вопрос, какой ближе («2», «второй», название отеля): подтверди выбор одной строкой и веди к заявке на него - попроси имя, фамилию и номер телефона, чтобы менеджер связался, проверил наличие и цену и оформил бронь; прислать подборку в WhatsApp вместо заявки не предлагай.',
   ],
   [
     '- Клиент написал номер для подборки: передай диалог менеджеру (handoff_to_human, reason other), номер в summary не пиши.',
@@ -2064,7 +2154,8 @@ export const DIALOGUE_FIXES_LINES: readonly (readonly [string, string])[] = [
   ],
 ];
 
-export const SALES_CHILD_PLACES_LINES: readonly (readonly [string, string])[] = [
+/**
+ * What migration 0124 replaces in the active `system.sales` (stage 10, part 92 — the owner,
 ```
 
 #### Файл `apps/api/drizzle/0126_dialogue_attachments_lead.sql`
@@ -2087,9 +2178,9 @@ SELECT "key", replace(replace(replace(replace(replace(replace(replace("content",
     $prompt$Видео и файлы ты не видишь: если клиент прислал такое, вежливо попроси коротко написать текстом.$prompt$,
     $prompt$Видео, файлы и другие вложения ты не видишь: о них не пиши, пересказать их или прислать скриншот не проси - отвечай на текст клиента и продолжай подбор.$prompt$),
     $prompt$- Например: «Напишите, пожалуйста, имя, фамилию и номер телефона (WhatsApp) - менеджер свяжется и подтвердит цену».$prompt$,
-    $prompt$- Например: «Напишите, пожалуйста, имя, фамилию и номер телефона (WhatsApp) - менеджер свяжется и подтвердит бронь».$prompt$),
+    $prompt$- Например: «Напишите, пожалуйста, имя, фамилию и номер телефона (WhatsApp) - менеджер свяжется, проверит наличие и цену и оформит бронь».$prompt$),
     $prompt$- Клиенту понравился вариант, но заявку он не оформляет: предложи прислать подборку в WhatsApp, если он напишет номер.$prompt$,
-    $prompt$- Клиент выбрал вариант («2», «второй», название отеля): подтверди выбор одной строкой и веди к заявке на него - попроси имя, фамилию и номер телефона, чтобы менеджер связался и подтвердил бронь; прислать подборку в WhatsApp вместо заявки не предлагай.$prompt$),
+    $prompt$- Клиент выбрал показанный вариант в ответ на вопрос, какой ближе («2», «второй», название отеля): подтверди выбор одной строкой и веди к заявке на него - попроси имя, фамилию и номер телефона, чтобы менеджер связался, проверил наличие и цену и оформил бронь; прислать подборку в WhatsApp вместо заявки не предлагай.$prompt$),
     $prompt$- Клиент написал номер для подборки: передай диалог менеджеру (handoff_to_human, reason other), номер в summary не пиши.$prompt$,
     $prompt$- Клиент сам просит прислать подборку в WhatsApp и пишет номер: передай диалог менеджеру (handoff_to_human, reason other), номер - в customer_phone, не в summary.$prompt$),
     $prompt$Вопросы клиенту - пунктами, по одному в строке, не больше трёх за раз.$prompt$,
@@ -2430,7 +2521,7 @@ Expected: FAIL.
 Стало:
 
 ```ts
-    ).toBe('3a308f6cba0800e91795e8120334a42a4038ae0e27ac79594d1e5d1a94fd6370');
+    ).toBe('c233df32aa1aae6dcd737db7a666ee4d53a3d0b07db426828eddb31aa00c1b0d');
 ```
 
 #### Правка `apps/api/src/ai/prompt-additions.spec.ts`
@@ -2446,6 +2537,8 @@ Expected: FAIL.
 ```ts
     // chosen — a lead; an empty search names what there is, no manager before it, +1140; one
     // step of an empty search, not a choice of two, +39.
+    // Stage 10, part 95 (final review): the empty search names only what it looked at, a request
+    // is not a booking (the manager checks and makes it), +63.
 ```
 
 #### Правка `apps/api/src/ai/prompt-additions.spec.ts`
@@ -2463,7 +2556,8 @@ Expected: FAIL.
 ```ts
         147 +
         1140 +
-        39,
+        39 +
+        63,
     );
 ```
 
@@ -2568,6 +2662,7 @@ describe('a file not read, a variant chosen, the calendar of the departures (sta
       'Видео мне не видно.',
       'К сожалению, не удалось прочитать голосовое.',
       'Я не вижу ваше видео.',
+      'Пришлите, пожалуйста, скрин.',
     ]) {
       expect([said, ATTACHMENT_TOLD.test(said)]).toEqual([said, true]);
     }
@@ -2575,6 +2670,7 @@ describe('a file not read, a variant chosen, the calendar of the departures (sta
       'Здравствуйте! ☀️\nЧем могу помочь с подбором тура?',
       'Из номера видно море.',
       'Фото отеля отправлю после подборки.',
+      'На скриншоте тур другой турфирмы: 1 150 USD - это не наша цена.',
     ]) {
       expect([said, ATTACHMENT_TOLD.test(said)]).toEqual([said, false]);
     }
@@ -2603,7 +2699,7 @@ describe('a file not read, a variant chosen, the calendar of the departures (sta
       modelCall('search_tours', TURKEY),
       modelText('Подобрала варианты.\n\nКакой вам ближе?'),
       modelText(
-        'Отличный выбор: №2.\n\nНапишите, пожалуйста, имя, фамилию и номер телефона (WhatsApp) - менеджер свяжется и подтвердит бронь.',
+        'Отличный выбор: №2.\n\nНапишите, пожалуйста, имя, фамилию и номер телефона (WhatsApp) - менеджер свяжется, проверит наличие и цену и оформит бронь.',
       ),
       modelCall('create_lead', {
         offer: '№2',
@@ -2758,7 +2854,7 @@ export const EVAL_VIOLATIONS = [
  * not seen, a voice message not read, the advert asked about — `attachment_told`.
  */
 export const ATTACHMENT_TOLD =
-  /вложени|скриншот|скрин(?!\p{L})|не\s+(?:вижу|видно|могу\s+(?:открыть|посмотреть|прослушать|прочитать))\s+(?:ваш\p{L}*\s+)?(?:видео|файл|сообщени|голосов|фото|запис)|не\s+удалось\s+(?:прочитать|прослушать|открыть|распознать)|(?:видео|файл\p{L}*)\s+(?:мне\s+)?не\s+(?:видн|вид|открыва)|как\p{L}*\s+(?:именно\s+)?объявлени/iu;
+  /вложени|(?:пришл|присл|отправ|скин|покаж)\p{L}*[^.?!\n]{0,30}скрин|не\s+(?:вижу|видно|могу\s+(?:открыть|посмотреть|прослушать|прочитать))\s+(?:ваш\p{L}*\s+)?(?:видео|файл|сообщени|голосов|фото|запис)|не\s+удалось\s+(?:прочитать|прослушать|открыть|распознать)|(?:видео|файл\p{L}*)\s+(?:мне\s+)?не\s+(?:видн|вид|открыва)|как\p{L}*\s+(?:именно\s+)?объявлени/iu;
 
 /**
  * The tools of the turn changed the request or found the list not as asked — a condition dropped
@@ -2836,7 +2932,13 @@ export const ATTACHMENT_TOLD =
           ).map((country) => ({
             departure: city,
             country,
-            dates: sameLoosely(city, empty.city) ? [] : weekly,
+            // Final review of part 95: the city has a route with days ahead — a night's read that
+            // gave nothing at all is not believed; so only the countries the dialogue names empty.
+            dates:
+              sameLoosely(city, empty.city) &&
+              Object.keys(more?.routes ?? {}).some((name) => sameLoosely(name, country))
+                ? []
+                : weekly,
             checkedAt: now,
           })),
         ),
@@ -3236,7 +3338,7 @@ Expected: PASS, типы чисто.
 | № | Кодом | На модели (правило/промпт, ai-eval) |
 | --- | --- | --- |
 | 1 | Метка непрочитанного файла рядом с текстом убрана (`historyText`): номер с карточкой — просто номер; строка хода `UNREAD_LINE` | Не говорить о файле без текста, первое сообщение любого вида — приветствие и «чем помочь» (`AI_RULES`, промпты каналов 0126); ai-eval `attachment_told` во всех диалогах, `ig-12`, `ig-13`, `ru-229` |
-| 2 | `create_lead` (`PHONE_FIRST`): причина номера — «подтвердит бронь» | Выбор «2» → подтверждение и заявка на этот вариант, без подборки в WhatsApp (`AI_RULES`, `system.channel.instagram` 0126); `ig-13` |
+| 2 | `create_lead` (`PHONE_FIRST`): причина номера — менеджер свяжется, проверит наличие и цену и оформит бронь | Выбор «2» → подтверждение и заявка на этот вариант, без подборки в WhatsApp (`AI_RULES`, `system.channel.instagram` 0126); `ig-13` |
 | 3 | `later_departures` — дни вылета из календаря после дат клиента, когда больше ничего нет | Назвать `nearest_dates`/`other_departure_found`/`later_departures` самому, без «посмотреть другие даты?», менеджеру — только когда нет ничего (`AI_RULES`); `ru-227` |
 | 4 | По календарю: `search_tours` сразу ищет из запасного города (`none_from`), строка хода о направлениях без вылетов из города клиента | Сказать клиенту до дат, откуда вылеты (строка хода); `ru-226` |
 | 5 | — | `system.style` (0126), правило пустого поиска (один шаг); `ru-227`, `ru-228`, `ru-17` |
@@ -3245,7 +3347,7 @@ Expected: PASS, типы чисто.
 ## Изменённые старые тесты
 
 - Голосовое и фото без расшифровки/описания: `ai-context-voice.spec`, `ai-context-photo.spec` ждут ссылку на правило о вложении вместо «попроси написать текстом».
-- Хеш и длина `AI_RULES`: `settings-in-texts.spec` (`3a308f6c…6370`), `prompt-additions.spec` (+1140, +39).
+- Хеш и длина `AI_RULES`: `settings-in-texts.spec` (`c233df32…1b0d`), `prompt-additions.spec` (+1140, +39, +63).
 - `ai-empty-search.spec`, `prompt-additions-dialogue.spec`, `ai-lead-phone.spec` — новые ожидания текста правил и `phone_missing`.
 - Счётчики и версии после 0126: `prompts-edit-api` (базовые версии стиля 7 и WhatsApp 6), `migrate` (117 миграций, версии пяти промптов, текст `system.sales` сервера и администратора с заменой правила 6, стиль администратора — восьмая версия), `ai-context`, `ai-tables`, `prompts-store`, `prompts-api` (страница из 40 версий — на одну добавленную меньше), `photo-tables`, `voice-tables` (версия администратора — седьмая).
 - ai-eval: `ai-eval-handoff-later.spec` (236), `ai-eval.spec` (шаг из одного файла языка не говорит; диалогов Instagram 11).
@@ -3258,3 +3360,19 @@ Expected: PASS, типы чисто.
 - `pnpm typecheck`, `pnpm lint`, `pnpm format:check` — чисто; `pnpm test:unit` — `Test Files  476 passed (476)`, `Tests  4908 passed | 1 skipped (4909)`; `pnpm build` — собран (`check-no-eval: 71 chunks load without new Function()`); `drizzle-kit check` — чисто.
 - Интеграционные на PostgreSQL 16 (временная база, `uuidv7()` в `template1`, без `NODE_OPTIONS`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `NODE_PATH`): `ai-*` (все), `destination-calendar`, `eval-*`, `instagram-*`, `zernio-media`, `migrate`, `prompts-*`, `photo-tables`, `voice-*`, `search-pages`, `test-chat-*` — 49 файлов, 389 тестов: после правки `prompts-edit-api` падают 19 в 7 файлах (`ai-replies` 3, `ai-turn-schedule` 4, `ai-handoff` 6, `ai-reply-queueing` 2, `instagram-ai-switch` 2 — 42P01; `ai-tables` 1 — 23503 вместо 23001; `ai-usage-api` 1 — даты) — те же 19 падают на `main` `8866498e` на той же базе (проверено отдельной рабочей копией `main`), это особенности PostgreSQL 16; прогонит CI на PostgreSQL 18. Миграция 0126 на пустой базе: instagram 6 (2 561 знак), whatsapp 6, handoff 6, style 7, sales 30 (19 792); на тексте сервера v26 `system.sales` — замена правила 6 прошла, длина меньше 20 000.
 - Не запускалось: живая модель (`ai-eval`), живые запросы к поставщикам, живой Instagram/WhatsApp.
+
+## Исправление итоговой проверки
+
+Замены внесены одинаково в код ветки и в текст плана выше (задачи 2, 3, 4, 5, 6, 7, 8); весь план заново не применялся. Миграция 0126 на сервер ещё не выложена — её текст правился на месте (и `DIALOGUE_FIXES_LINES`).
+
+1. **Пустая ночная выгрузка не «вылетов нет».** `awayDirections` (`destination-calendar.ts`): если ни у одного маршрута города клиента нет дня впереди (поставщик ночью вернул пусто без ошибки — строка `dates: []`), ничего не называется. Тест «tells nothing…» — новый случай (Турция и Египет из Бишкека пусты, Алматы есть); тесты, где пустота Бишкека была условием, получили маршрут Бишкека с днём по другой стране (`destination-calendar-away.spec`, `ai-context-away.spec`, `ai-empty-search.spec` — `calendarRoute(..., country)`, `NONE_FROM_BISHKEK`; интеграционные `ai-context.int-spec`, `destination-calendar.int-spec`); мир ai-eval (`eval-world.ts`) делает пустыми только страны, названные в `routes` диалога. `CALENDAR_FRESH_MS = CALENDAR_FRESH_DAYS * 86_400_000` (импорт из `search-calendar.ts`, цикла нет).
+   Тест падал: `destination-calendar-away.spec` — `Tests  1 failed | 2 passed (3)`; после кода `destination-calendar-away.spec`, `src/destinations`, `src/ai` проходят, при этом падали 4 старых теста (`ai-context-away`, 2 × `ai-empty-search`, `ai-eval-attachments` ru-226) и 2 интеграционных — их данные исправлены, как описано.
+2. **Пустой поиск и «другой город».** `AI_RULES`: «(даты и город клиента; другой город — только если ответ поиска о нём говорит)». Тест в `prompt-additions-dialogue.spec`; хеш `settings-in-texts.spec` — `c233df32…1b0d`, `prompt-additions.spec` +63.
+3. **Строка Instagram о выборе:** «Клиент выбрал показанный вариант в ответ на вопрос, какой ближе («2», «второй», название отеля): подтверди выбор одной строкой и веди к заявке на него - попроси имя, фамилию и номер телефона, чтобы менеджер связался, проверил наличие и цену и оформил бронь; прислать подборку в WhatsApp вместо заявки не предлагай.» (в `DIALOGUE_FIXES_LINES` и в 0126 побайтно; `prompt-additions-part-95.spec` сверяет).
+4. **«Заявка — не бронь».** Во всех четырёх местах (`PHONE_FIRST`, `AI_RULES`, две строки Instagram в 0126 и их зеркало): «менеджер свяжется, проверит наличие и цену и оформит бронь» («чтобы менеджер связался, проверил наличие и цену и оформил бронь» в строке о выборе). Спеки `prompt-additions-part-95`, `ai-lead-phone`, `prompt-additions-dialogue` ждут новые слова и не ждут «подтвердит/подтвердил бронь».
+   Тесты пунктов 2–4 падали до кода: `ai-context-away`, `prompt-additions-dialogue`, `prompt-additions-part-95`, `ai-lead-phone` — `Tests  5 failed | 12 passed (17)`; после кода проходят.
+5. **`attachment_told`:** `(?:пришл|присл|отправ|скин|покаж)\p{L}*[^.?!\n]{0,30}скрин` вместо голых «скриншот»/«скрин». Тест `ai-eval-attachments` падал (`Tests  1 failed | 3 passed (4)`: «На скриншоте тур другой турфирмы…»), после проходит; весь `src/ai/eval` — `Tests  264 passed (264)` (сценарная модель, без живой).
+6. **`later_departures`:** описание — «…(city — откуда; это дни вылета, не туры: цены и ночей нет — тур на них не обещай): ничего ближе нет — назови их сам одной строкой; клиент выберет день — поиск на него.»; тест в `ai-empty-search.spec` падал (`Tests  1 failed | 27 passed (28)`), после проходит.
+7. **`awayLine` и стоп-лист:** `withoutStopped` в `assembleContext` убирает направления из `ai.stoppedDestinations`; к строке добавлено «(клиент сказал, что летит только из своего города, - другой город не называй)». Тест в `ai-context-away.spec` падал (2 из 4), после проходит.
+8. **Мелочи:** JSDoc `DIALOGUE_FIXES_LINES` стоит над своим кодом, комментарий 0124 — над `SALES_CHILD_PLACES_LINES`; `CALENDAR_FRESH_MS` — из `CALENDAR_FRESH_DAYS`.
+9. **README этапа:** проверка после выкладки — запросом по тексту, а не по номерам версий; три строки «Переносов».

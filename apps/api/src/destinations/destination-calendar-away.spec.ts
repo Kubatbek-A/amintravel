@@ -45,6 +45,7 @@ describe('awayDirections (stage 10, part 95)', () => {
           route('Бишкек', 'ОАЭ', []),
           route('Алматы', 'ОАЭ', []),
           route('Ош', 'ОАЭ', ['2027-01-10']),
+          route('Бишкек', 'Египет', ['2027-01-05']),
         ],
         { ...AT, others: ['Алматы', 'Ош'] },
       ),
@@ -60,6 +61,13 @@ describe('awayDirections (stage 10, part 95)', () => {
       [route('Бишкек', 'Турция', []), route('Алматы', 'Турция', ['2026-12-10'])],
       [almaty],
       [],
+      // The night's read of the city gave nothing at all (a supplier's «no results»): not believed.
+      [
+        route('Бишкек', 'Турция', []),
+        route('Бишкек', 'Египет', []),
+        route('Алматы', 'Египет', ['2027-01-06']),
+        almaty,
+      ],
     ]) {
       expect(awayDirections(routes, AT)).toEqual([]);
     }

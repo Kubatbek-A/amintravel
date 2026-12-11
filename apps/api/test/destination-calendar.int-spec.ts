@@ -298,6 +298,14 @@ describe('DestinationCalendar', () => {
       // Turkey of both suppliers from Bishkek: no day of departure.
       { supplierId: ids.kompas, departureExternalId: '1', countryExternalId: '6', checkedAt },
       { supplierId: ids.crystalbay, departureExternalId: '7', countryExternalId: '60', checkedAt },
+      // Egypt from Bishkek has a day ahead: the night's read of the city is not an empty one.
+      {
+        supplierId: ids.kompas,
+        departureExternalId: '1',
+        countryExternalId: '5',
+        dates: ['2099-06-05'],
+        checkedAt,
+      },
       {
         supplierId: ids.kompas,
         departureExternalId: '3',
@@ -319,7 +327,7 @@ describe('DestinationCalendar', () => {
         .sort(),
     ).toEqual([
       'Алматы:Турция:2099-06-01',
-      'Бишкек:Египет:none',
+      'Бишкек:Египет:2099-06-05',
       'Бишкек:ОАЭ:none',
       'Бишкек:Турция:',
       'Бишкек:Турция:',

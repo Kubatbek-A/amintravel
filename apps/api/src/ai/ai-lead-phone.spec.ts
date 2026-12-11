@@ -128,8 +128,10 @@ describe('the phone of a lead of Instagram, asked always (stage 10, part 55)', (
 
     expect(result.error).toBe('phone_missing');
     expect(String(result.output['message'])).toContain('Попроси номер телефона');
-    // Stage 10, part 95: the reason — the booking confirmed, not a list sent.
-    expect(String(result.output['message'])).toContain('менеджер свяжется и подтвердит бронь');
+    // Stage 10, part 95: the reason — the manager checks and makes the booking, not a list sent.
+    expect(String(result.output['message'])).toContain(
+      'менеджер свяжется, проверит наличие и цену и оформит бронь',
+    );
     expect(asked).toEqual([]);
   });
 

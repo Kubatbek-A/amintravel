@@ -10,6 +10,7 @@ import {
   supplierDepartures,
   supplierRoutes,
 } from '../db/schema.js';
+import { CALENDAR_FRESH_DAYS } from '../search/search-calendar.js';
 import { normalizeName } from '../search/search-plan.js';
 import { SupplierError } from '../suppliers/supplier-error.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
@@ -215,7 +216,7 @@ export function countriesByDeparture(
  * a failed direction keeps the row of before; older — the calendar is not told of, the search goes
  * as before.
  */
-export const CALENDAR_FRESH_MS = 3 * 24 * 60 * 60_000;
+export const CALENDAR_FRESH_MS = CALENDAR_FRESH_DAYS * 86_400_000;
 /** The days of departure `later_departures` names at most (stage 10, part 95). */
 export const LATER_DATES_MAX = 3;
 
@@ -255,6 +256,9 @@ export function awayDirections(
   const home = normalizeName(at.home);
   const ahead = (route: CalendarRoute) =>
     isFresh(route, at.now) && (route.dates ?? []).some((date) => date >= at.today);
+  // Final review of part 95: no route of the city has a day ahead — the night's read of it gave
+  // nothing (a supplier's «no results» is an empty row, not a failure): not believed.
+  if (!routes.some((route) => normalizeName(route.departure) === home && ahead(route))) return [];
   const countries = new Map<string, CalendarRoute[]>();
   for (const route of routes) {
     const key = normalizeName(route.country);

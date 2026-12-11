@@ -390,6 +390,7 @@ describe('the context of a turn', () => {
           return Promise.resolve([
             { departure: 'Бишкек', country: 'Турция', dates: [], checkedAt: NOW },
             { departure: 'Алматы', country: 'Турция', dates: ['2099-06-01'], checkedAt: NOW },
+            { departure: 'Бишкек', country: 'Египет', dates: ['2099-06-05'], checkedAt: NOW },
           ]);
         },
       },

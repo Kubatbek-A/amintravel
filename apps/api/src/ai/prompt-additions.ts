@@ -1110,20 +1110,12 @@ export const INSTAGRAM_PHONE_LINES: readonly (readonly [string, string])[] = [
 ];
 
 /**
- * What migration 0124 replaces in the active `system.sales` (stage 10, part 92 — the owner,
- * 2026-12-10: «если всего 1 ребенок то лучше уточнять нужна отдельная кровать или нет. и показывать
- * потом подходящие»), [what was, what it is now]: the line of 0092 that kept the bed of a child till
- * after the search. The code asks it too (child_bed_unknown); the line keeps the question in the
- * message of the other data. The texts of the migration, word for word
- * (prompt-additions-child-places.spec.ts).
- */
-/**
  * What migration 0126 replaces in the active prompts (stage 10, part 95; the owner's dialogues of
  * 2026-12-11: «вложение мне не видно» of a number with the card of Instagram, «какое объявление
  * вас заинтересовало?», «2» answered with the list in WhatsApp, «посмотреть вылеты из Алматы или
  * другие месяцы?», the answer of the company without a step to the trip), [what was, what it is
  * now], in the order of the migration: a file not read (both channels); the phone of Instagram —
- * the booking confirmed, the variant chosen led to its lead, the list in WhatsApp only when the
+ * the manager checks and makes the booking, the variant chosen led to its lead, the list in WhatsApp only when the
  * customer asks it; one question at the end (`system.style`); the step to the trip after a
  * question of the company (`system.handoff`); the reference answered without a question — of a
  * hotel or a tour (`system.sales`, rule 6: +10 characters, the server's text is about 19 950). No
@@ -1137,11 +1129,11 @@ export const DIALOGUE_FIXES_LINES: readonly (readonly [string, string])[] = [
   ],
   [
     '- Например: «Напишите, пожалуйста, имя, фамилию и номер телефона (WhatsApp) - менеджер свяжется и подтвердит цену».',
-    '- Например: «Напишите, пожалуйста, имя, фамилию и номер телефона (WhatsApp) - менеджер свяжется и подтвердит бронь».',
+    '- Например: «Напишите, пожалуйста, имя, фамилию и номер телефона (WhatsApp) - менеджер свяжется, проверит наличие и цену и оформит бронь».',
   ],
   [
     '- Клиенту понравился вариант, но заявку он не оформляет: предложи прислать подборку в WhatsApp, если он напишет номер.',
-    '- Клиент выбрал вариант («2», «второй», название отеля): подтверди выбор одной строкой и веди к заявке на него - попроси имя, фамилию и номер телефона, чтобы менеджер связался и подтвердил бронь; прислать подборку в WhatsApp вместо заявки не предлагай.',
+    '- Клиент выбрал показанный вариант в ответ на вопрос, какой ближе («2», «второй», название отеля): подтверди выбор одной строкой и веди к заявке на него - попроси имя, фамилию и номер телефона, чтобы менеджер связался, проверил наличие и цену и оформил бронь; прислать подборку в WhatsApp вместо заявки не предлагай.',
   ],
   [
     '- Клиент написал номер для подборки: передай диалог менеджеру (handoff_to_human, reason other), номер в summary не пиши.',
@@ -1161,6 +1153,14 @@ export const DIALOGUE_FIXES_LINES: readonly (readonly [string, string])[] = [
   ],
 ];
 
+/**
+ * What migration 0124 replaces in the active `system.sales` (stage 10, part 92 — the owner,
+ * 2026-12-10: «если всего 1 ребенок то лучше уточнять нужна отдельная кровать или нет. и показывать
+ * потом подходящие»), [what was, what it is now]: the line of 0092 that kept the bed of a child till
+ * after the search. The code asks it too (child_bed_unknown); the line keeps the question in the
+ * message of the other data. The texts of the migration, word for word
+ * (prompt-additions-child-places.spec.ts).
+ */
 export const SALES_CHILD_PLACES_LINES: readonly (readonly [string, string])[] = [
   [
     '- О кровати ребёнку до поиска не спрашивай: место каждому ребёнку код подбирает сам; о кровати отвечай по child_bed, не перепроверяй и не извиняйся.',

@@ -1214,7 +1214,13 @@ export class EvalWorld {
           ).map((country) => ({
             departure: city,
             country,
-            dates: sameLoosely(city, empty.city) ? [] : weekly,
+            // Final review of part 95: the city has a route with days ahead — a night's read that
+            // gave nothing at all is not believed; so only the countries the dialogue names empty.
+            dates:
+              sameLoosely(city, empty.city) &&
+              Object.keys(more?.routes ?? {}).some((name) => sameLoosely(name, country))
+                ? []
+                : weekly,
             checkedAt: now,
           })),
         ),

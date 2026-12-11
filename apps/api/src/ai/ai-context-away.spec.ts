@@ -7,6 +7,7 @@ import {
   awayOf,
   type ContextSource,
 } from './ai-context.js';
+import { stopList } from '../destinations/stopped-destinations.js';
 import type { ActivePrompts } from './prompts-store.js';
 
 /*
@@ -17,7 +18,7 @@ import type { ActivePrompts } from './prompts-store.js';
 
 const NOW = new Date('2026-12-11T06:00:00Z');
 const LINE =
-  '- По расписанию туроператоров из Бишкека сейчас нет вылетов в эти направления, а из другого города есть: Турция - из Алматы; ОАЭ - из Алматы. Клиент просит такое направление - одной строкой скажи, откуда туда вылеты, и спрашивай недостающее для подбора; search_tours сам ищет оттуда.';
+  '- По расписанию туроператоров из Бишкека сейчас нет вылетов в эти направления, а из другого города есть: Турция - из Алматы; ОАЭ - из Алматы. Клиент просит такое направление - одной строкой скажи, откуда туда вылеты, и спрашивай недостающее для подбора; search_tours сам ищет оттуда (клиент сказал, что летит только из своего города, - другой город не называй).';
 const PROMPTS: ActivePrompts = new Map([['system.role', { version: 1, content: 'Роль' }]]);
 /** The turn's message of a context: the last item. */
 const turnOf = (context: AiContext) => {
@@ -80,11 +81,35 @@ describe('the line of the directions nothing departs to from the customer’s ci
     expect(context.instructions).toBe(plain.instructions);
   });
 
+  it('leaves a direction of the stop-list out of the line, and the line itself when none is left', () => {
+    const away = {
+      home: 'Бишкек',
+      directions: [
+        { country: 'Турция', from: 'Алматы' },
+        { country: 'ОАЭ', from: 'Алматы' },
+      ],
+    };
+    const stopped = stopList({ countries: 'турция', reason: 'нет мест' });
+    const line = turnOf(assembleContext({ ...SOURCE, away, stoppedDestinations: stopped }));
+
+    expect(line).toContain('ОАЭ - из Алматы.');
+    expect(line).not.toContain('Турция - из Алматы');
+    const none = turnOf(
+      assembleContext({
+        ...SOURCE,
+        away,
+        stoppedDestinations: stopList({ countries: 'Турция, ОАЭ', reason: '' }),
+      }),
+    );
+    expect(none).not.toContain('По расписанию туроператоров');
+  });
+
   it('reads the calendar of the city of the customer and of the setting, none when the read fails', async () => {
     const asked: string[][] = [];
     const routes: CalendarRoute[] = [
       { departure: 'Бишкек', country: 'Турция', dates: [], checkedAt: NOW },
       { departure: 'Алматы', country: 'Турция', dates: ['2027-05-20'], checkedAt: NOW },
+      { departure: 'Бишкек', country: 'Египет', dates: ['2027-05-21'], checkedAt: NOW },
     ];
     const calendar = {
       routesFrom: (cities: readonly string[]) => {

@@ -42,7 +42,11 @@ describe('the lines of the dialogues of 2026-12-11 in the prompts (stage 10, par
   it('says nothing of a file not read, the booking as the reason of the phone, one question, the step to the trip; short hyphens, no city', () => {
     const all = DIALOGUE_FIXES_LINES.map(([, now]) => now).join('\n');
     expect(all).toContain('прислать скриншот не проси');
-    expect(all).toContain('подтвердил бронь');
+    expect(all).toContain('проверил наличие и цену и оформил бронь');
+    expect(all).toContain('проверит наличие и цену и оформит бронь');
+    expect(all).not.toContain('подтвердит бронь');
+    expect(all).not.toContain('подтвердил бронь');
+    expect(all).toContain('выбрал показанный вариант в ответ на вопрос, какой ближе');
     expect(all).toContain('прислать подборку в WhatsApp вместо заявки не предлагай');
     expect(all).toContain('не больше чем одним вопросом');
     expect(all).toContain('«Куда и когда планируете поездку?»');

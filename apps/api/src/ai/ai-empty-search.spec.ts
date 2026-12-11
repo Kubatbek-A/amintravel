@@ -599,14 +599,24 @@ describe('nothing from the customer’s city on his dates: the list from the cit
 });
 
 /** A route of the night's calendar to China read `daysAgo` days ago (stage 10, part 95). */
-const calendarRoute = (departure: string, dates: string[], daysAgo = 0): CalendarRoute => ({
+const calendarRoute = (
+  departure: string,
+  dates: string[],
+  daysAgo = 0,
+  country = 'Китай',
+): CalendarRoute => ({
   departure,
-  country: 'Китай',
+  country,
   dates,
   checkedAt: new Date(Date.now() - daysAgo * 24 * 60 * 60_000),
 });
 /** Nothing departs from Bishkek to China, Almaty has departures (stage 10, part 95). */
-const NONE_FROM_BISHKEK = [calendarRoute('Бишкек', []), calendarRoute('Алматы', ['2099-01-10'])];
+const NONE_FROM_BISHKEK = [
+  calendarRoute('Бишкек', []),
+  calendarRoute('Алматы', ['2099-01-10']),
+  // The city has a day ahead to another country: its read of the night is not an empty one.
+  calendarRoute('Бишкек', ['2099-01-05'], 0, 'Египет'),
+];
 
 describe('nothing departs from the customer’s city by the calendar: the city of the setting at once (stage 10, part 95)', () => {
   it('searches Almaty at once — no empty search of Bishkek, the reason of the calendar told', async () => {
@@ -676,6 +686,7 @@ describe('nothing departs from the customer’s city by the calendar: the city o
       {
         routes: [
           calendarRoute('Бишкек', []),
+          calendarRoute('Бишкек', ['2099-01-05'], 0, 'Египет'),
           calendarRoute('Алматы', ['2026-12-31', '2099-01-17', '2099-01-03', '2099-01-10']),
           calendarRoute('Алматы', ['2099-01-24']),
         ],
@@ -723,7 +734,7 @@ describe('nothing departs from the customer’s city by the calendar: the city o
     const description = tools.definitions.find((one) => one.name === 'search_tours')!.description;
 
     expect(description).toContain(
-      'later_departures — ближайшие дни вылета после дат клиента по расписанию туроператоров (city — откуда, цены нет)',
+      'later_departures — ближайшие дни вылета после дат клиента по расписанию туроператоров (city — откуда; это дни вылета, не туры: цены и ночей нет — тур на них не обещай): ничего ближе нет — назови их сам одной строкой; клиент выберет день — поиск на него.',
     );
     // Named, not asked about; an empty search hands nothing to a manager before them.
     expect(AI_RULES).toContain(

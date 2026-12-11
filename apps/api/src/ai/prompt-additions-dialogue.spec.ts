@@ -55,6 +55,11 @@ describe('the logic of the dialogue in the rules of the sales (stage 10, part 93
       'или выбрал его в ответ на вопрос, какой ближе («2», «второй», название отеля)',
     );
     expect(AI_RULES).toContain('прислать подборку в WhatsApp вместо заявки не предлагай');
+    // Final review of part 95: the empty search names only what it looked at; a request is not a booking.
+    expect(AI_RULES).toContain('другой город — только если ответ поиска о нём говорит');
+    expect(AI_RULES).not.toContain('город клиента и другой город)');
+    expect(AI_RULES).toContain('менеджер свяжется, проверит наличие и цену и оформит бронь');
+    expect(AI_RULES).not.toContain('подтвердит бронь');
     expect(AI_RULES).toContain('relaxed или budget_none_fit');
     expect(AI_RULES).toContain('flight_notes');
     expect(AI_RULES).toContain('more_hotels: true');
