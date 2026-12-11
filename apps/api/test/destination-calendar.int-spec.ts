@@ -1,10 +1,19 @@
 import type { TestingModule } from '@nestjs/testing';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
-import { destinationCalendar, suppliers } from '../src/db/schema.js';
-import { DestinationCalendar, departuresShown } from '../src/destinations/destination-calendar.js';
+import {
+  destinationCalendar,
+  supplierDepartures,
+  supplierRoutes,
+  suppliers,
+} from '../src/db/schema.js';
+import {
+  awayDirections,
+  DestinationCalendar,
+  departuresShown,
+} from '../src/destinations/destination-calendar.js';
 import { SupplierError } from '../src/suppliers/supplier-error.js';
 import type { SupplierState } from '../src/suppliers/suppliers.service.js';
 import type { SupplierTour, TravelSupplier } from '../src/suppliers/travel-supplier.js';
@@ -271,5 +280,58 @@ describe('DestinationCalendar', () => {
       ['Египет', ['Бишкек']],
       ['Турция', ['Бишкек', 'Алматы']],
     ]);
+  });
+
+  it('gives the routes of the cities with their rows: nothing departs from Bishkek to Turkey, Almaty has departures (stage 10, part 95)', async () => {
+    // Almaty of Kompas sells Turkey (the seed has the city switched off and no route from it).
+    await db
+      .update(supplierDepartures)
+      .set({ active: true })
+      .where(
+        and(eq(supplierDepartures.supplierId, ids.kompas), eq(supplierDepartures.externalId, '3')),
+      );
+    await db
+      .insert(supplierRoutes)
+      .values({ supplierId: ids.kompas, departureExternalId: '3', countryExternalId: '6' });
+    const checkedAt = new Date();
+    await db.insert(destinationCalendar).values([
+      // Turkey of both suppliers from Bishkek: no day of departure.
+      { supplierId: ids.kompas, departureExternalId: '1', countryExternalId: '6', checkedAt },
+      { supplierId: ids.crystalbay, departureExternalId: '7', countryExternalId: '60', checkedAt },
+      {
+        supplierId: ids.kompas,
+        departureExternalId: '3',
+        countryExternalId: '6',
+        dates: ['2099-06-01'],
+        checkedAt,
+      },
+    ]);
+
+    const routes = await calendar().routesFrom(['Бишкек', 'Алматы']);
+
+    // Every route of the cities, those without a row too (Egypt, the Emirates); not Osh.
+    expect(
+      routes
+        .map(
+          (one) =>
+            `${one.departure}:${one.country}:${one.dates === null ? 'none' : one.dates.join(',')}`,
+        )
+        .sort(),
+    ).toEqual([
+      'Алматы:Турция:2099-06-01',
+      'Бишкек:Египет:none',
+      'Бишкек:ОАЭ:none',
+      'Бишкек:Турция:',
+      'Бишкек:Турция:',
+    ]);
+    expect(
+      awayDirections(routes, {
+        home: 'Бишкек',
+        others: ['Алматы'],
+        today: '2026-12-11',
+        now: new Date(),
+      }),
+    ).toEqual([{ country: 'Турция', from: 'Алматы' }]);
+    expect(await calendar().routesFrom([])).toEqual([]);
   });
 });

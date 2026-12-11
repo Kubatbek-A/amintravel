@@ -210,6 +210,95 @@ export function countriesByDeparture(
     .map(([, city]) => city);
 }
 
+/**
+ * How long a row of the night's read is trusted (stage 10, part 95): the read runs every night and
+ * a failed direction keeps the row of before; older — the calendar is not told of, the search goes
+ * as before.
+ */
+export const CALENDAR_FRESH_MS = 3 * 24 * 60 * 60_000;
+/** The days of departure `later_departures` names at most (stage 10, part 95). */
+export const LATER_DATES_MAX = 3;
+
+/** A route of a switched-on supplier from a city to a country and its row of the calendar. */
+export interface CalendarRoute {
+  departure: string;
+  country: string;
+  /** The days of departure of its row; null — the route has none (not read, or no calendar). */
+  dates: readonly string[] | null;
+  checkedAt: Date | null;
+}
+
+/** A country nothing departs to from the customer's city, and the city that has departures. */
+export interface AwayDirection {
+  country: string;
+  from: string;
+}
+
+/** The route has a row of the night's read no older than CALENDAR_FRESH_MS. */
+const isFresh = (route: CalendarRoute, now: Date): boolean =>
+  route.dates !== null &&
+  route.checkedAt !== null &&
+  now.getTime() - route.checkedAt.getTime() <= CALENDAR_FRESH_MS;
+
+/**
+ * The countries nothing departs to from `home` by the night's calendar while a city of `others` has
+ * departures (stage 10, part 95: the owner's dialogue of 2026-12-11 — Turkey from Bishkek): `home`
+ * has a route to the country, every route of it a fresh row and none a day from `today` on; the
+ * first city of `others`, in their order, with a fresh row that has one. A route of `home` without
+ * a row (a supplier without the calendar, a direction not read yet) or with an old one — the
+ * country is not there; nor where `home` sells nothing to it (the search tells that itself).
+ */
+export function awayDirections(
+  routes: readonly CalendarRoute[],
+  at: { home: string; others: readonly string[]; today: string; now: Date },
+): AwayDirection[] {
+  const home = normalizeName(at.home);
+  const ahead = (route: CalendarRoute) =>
+    isFresh(route, at.now) && (route.dates ?? []).some((date) => date >= at.today);
+  const countries = new Map<string, CalendarRoute[]>();
+  for (const route of routes) {
+    const key = normalizeName(route.country);
+    countries.set(key, [...(countries.get(key) ?? []), route]);
+  }
+  const away: AwayDirection[] = [];
+  for (const rows of countries.values()) {
+    const ours = rows.filter((route) => normalizeName(route.departure) === home);
+    if (ours.length === 0 || ours.some((route) => !isFresh(route, at.now) || ahead(route))) {
+      continue;
+    }
+    for (const city of at.others) {
+      const there = rows.find(
+        (route) => normalizeName(route.departure) === normalizeName(city) && ahead(route),
+      );
+      if (there !== undefined && normalizeName(city) !== home) {
+        away.push({ country: there.country, from: there.departure });
+        break;
+      }
+    }
+  }
+  return away;
+}
+
+/**
+ * The first days of departure from `city` to `country` after `after` by the night's calendar
+ * (stage 10, part 95: `later_departures` of an empty search): fresh rows only, in order, each once,
+ * LATER_DATES_MAX at most.
+ */
+export function laterDates(
+  routes: readonly CalendarRoute[],
+  at: { country: string; city: string; after: string; now: Date },
+): string[] {
+  const dates = routes
+    .filter(
+      (route) =>
+        normalizeName(route.country) === normalizeName(at.country) &&
+        normalizeName(route.departure) === normalizeName(at.city) &&
+        isFresh(route, at.now),
+    )
+    .flatMap((route) => (route.dates ?? []).filter((date) => date > at.after));
+  return unique(dates).sort().slice(0, LATER_DATES_MAX);
+}
+
 @Injectable()
 export class DestinationCalendar {
   constructor(
@@ -343,6 +432,53 @@ export class DestinationCalendar {
     }
     this.logger.info({ ...result }, 'destination calendar read');
     return result;
+  }
+
+  /**
+   * The routes of the switched-on suppliers from `cities` (the names of the catalog, active) to
+   * every country, each with its row of the night's read if it has one (stage 10, part 95: the
+   * calendar is told only where it knows every route — awayDirections). One query.
+   */
+  async routesFrom(cities: readonly string[]): Promise<CalendarRoute[]> {
+    if (cities.length === 0) return [];
+    return this.db
+      .select({
+        departure: supplierDepartures.name,
+        country: supplierCountries.name,
+        dates: destinationCalendar.dates,
+        checkedAt: destinationCalendar.checkedAt,
+      })
+      .from(supplierRoutes)
+      .innerJoin(
+        suppliers,
+        and(eq(suppliers.id, supplierRoutes.supplierId), eq(suppliers.enabled, true)),
+      )
+      .innerJoin(
+        supplierDepartures,
+        and(
+          eq(supplierDepartures.supplierId, supplierRoutes.supplierId),
+          eq(supplierDepartures.externalId, supplierRoutes.departureExternalId),
+          eq(supplierDepartures.active, true),
+          inArray(supplierDepartures.name, [...cities]),
+        ),
+      )
+      .innerJoin(
+        supplierCountries,
+        and(
+          eq(supplierCountries.supplierId, supplierRoutes.supplierId),
+          eq(supplierCountries.externalId, supplierRoutes.countryExternalId),
+        ),
+      )
+      .leftJoin(
+        destinationCalendar,
+        and(
+          eq(destinationCalendar.supplierId, supplierRoutes.supplierId),
+          eq(destinationCalendar.departureExternalId, supplierRoutes.departureExternalId),
+          eq(destinationCalendar.countryExternalId, supplierRoutes.countryExternalId),
+        ),
+      )
+      .where(eq(supplierRoutes.active, true))
+      .orderBy(supplierCountries.name, supplierDepartures.name);
   }
 
   /** The countries with departures within a window (destinationsInWindow), of the switched-on suppliers. */
