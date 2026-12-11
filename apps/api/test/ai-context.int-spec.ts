@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { SearchQuery } from '@amin/contracts';
+import { type SearchQuery, type SettingKey, settingDefinition } from '@amin/contracts';
 import { eq, inArray, like } from 'drizzle-orm';
 import type pg from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
@@ -374,5 +374,38 @@ describe('the context of a turn', () => {
 
   it('gives nothing for a conversation that does not exist', async () => {
     expect(await builder.build(randomUUID(), { historyMessages: 40 })).toBeUndefined();
+  });
+
+  it('tells the turn the directions nothing departs to from the customer’s city by the calendar (stage 10, part 95)', async () => {
+    const asked: string[][] = [];
+    const withCalendar = new AiContextBuilder(
+      db,
+      new PromptsStore(db, pool),
+      shown,
+      { get: (key: SettingKey) => Promise.resolve(settingDefinition(key).default) } as never,
+      {
+        routesFrom: (cities: readonly string[]) => {
+          asked.push([...cities]);
+          return Promise.resolve([
+            { departure: 'Бишкек', country: 'Турция', dates: [], checkedAt: NOW },
+            { departure: 'Алматы', country: 'Турция', dates: ['2099-06-01'], checkedAt: NOW },
+          ]);
+        },
+      },
+    );
+    const { conversationId } = await conversationWith([
+      { author: 'customer', text: 'Раннее бронирование в Турцию' },
+    ]);
+
+    const turn = turnOf(
+      await withCalendar.build(conversationId, { historyMessages: 40, now: NOW }),
+    );
+    const plain = turnOf(await builder.build(conversationId, { historyMessages: 40, now: NOW }));
+
+    expect(asked).toEqual([['Бишкек', 'Алматы']]);
+    expect(turn).toContain(
+      '- По расписанию туроператоров из Бишкека сейчас нет вылетов в эти направления, а из другого города есть: Турция - из Алматы.',
+    );
+    expect(plain).not.toContain('По расписанию туроператоров');
   });
 });

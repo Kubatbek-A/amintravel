@@ -1,4 +1,11 @@
-import { handoffCases, parseMealWords, SETTINGS, type WorkHours } from '@amin/contracts';
+import {
+  FALLBACK_DEPARTURES_MAX,
+  fallbackCities,
+  handoffCases,
+  parseMealWords,
+  SETTINGS,
+  type WorkHours,
+} from '@amin/contracts';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, desc, eq, isNull, notInArray, sql } from 'drizzle-orm';
 import type { EasyInputMessage } from 'openai/resources/responses/responses';
@@ -17,7 +24,13 @@ import {
   messages,
   type PromptKey,
 } from '../db/schema.js';
+import {
+  type AwayDirection,
+  awayDirections,
+  DestinationCalendar,
+} from '../destinations/destination-calendar.js';
 import { type StopList, stopList } from '../destinations/stopped-destinations.js';
+import { dateIn, normalizeName, SEARCH_TIME_ZONE } from '../search/search-plan.js';
 import { toOfferSummary } from '../search/search-store.js';
 import { readOfferRaw } from '../search/offer-details.js';
 import { settingOf } from '../settings/setting-value.js';
@@ -28,6 +41,7 @@ import { chargesForContext } from './list-charges.js';
 import { ConversationOffers, type ShownOffer } from './conversation-offers.js';
 import { type ActivePrompts, PromptsStore } from './prompts-store.js';
 import { sameRoomsOf } from './room-search.js';
+import { fromCity } from './offer-list.js';
 import { isWorkTime } from './work-hours.js';
 
 /** What the rules of the code take from the settings (stage 10, part 11). */
@@ -446,6 +460,11 @@ export interface ContextSource {
   /** The directions not sold now (stage 6, part 5l); none — the turn's message says nothing. */
   stoppedDestinations?: StopList | null;
   /**
+   * The directions nothing departs to from the customer's city by the night's calendar (stage 10,
+   * part 95: awayLine); none or null — nothing is told.
+   */
+  away?: AwayDirections | null;
+  /**
    * The latest list of the offers went in part (stage 9, part 3: undeliveredList): the places
    * delivered, №1–№N; 0 — none; null or none — it went whole, or there is none.
    */
@@ -750,6 +769,10 @@ export class AiContextBuilder {
     @Optional()
     @Inject(SettingsService)
     private readonly settings?: Pick<SettingsService, 'get'>,
+    /** The night's calendar (stage 10, part 95: awayLine); none (the tests) — nothing is told. */
+    @Optional()
+    @Inject(DestinationCalendar)
+    private readonly calendar?: Pick<DestinationCalendar, 'routesFrom'>,
   ) {}
 
   /** The context of a turn of the conversation now; undefined when there is no such conversation. */
@@ -777,7 +800,7 @@ export class AiContextBuilder {
       .limit(1);
     if (conversation === undefined) return undefined;
 
-    const [history, prompts, offers, stopped, latest, rules] = await Promise.all([
+    const [history, prompts, offers, stopped, latest, rules, away] = await Promise.all([
       this.db
         .select({
           id: messages.id,
@@ -821,6 +844,8 @@ export class AiContextBuilder {
         .limit(LIST_DELIVERY_MESSAGES),
       // The rules with the values of the settings (stage 10, part 11).
       this.settings === undefined ? undefined : ruleValues(this.settings).then(aiRules),
+      // The directions nothing departs to from the customer's city (stage 10, part 95).
+      this.#away(options.now ?? new Date()),
     ]);
 
     return assembleContext({
@@ -835,12 +860,23 @@ export class AiContextBuilder {
       prompts,
       offers,
       stoppedDestinations: stopped === undefined ? null : stopList(stopped),
+      away,
       undeliveredList: undeliveredList(latest),
       ...(rules === undefined ? {} : { rules }),
       returnedAt: conversation.mode === 'ai' ? conversation.modeChangedAt : null,
       now: options.now ?? new Date(),
       ...(options.workHours === undefined ? {} : { workHours: options.workHours }),
     });
+  }
+
+  /** The directions of the line of the calendar (awayLine) by the settings; none without them. */
+  async #away(now: Date): Promise<AwayDirections | null> {
+    if (this.calendar === undefined || this.settings === undefined) return null;
+    const [home, fallback] = await Promise.all([
+      settingOf(this.settings, 'search.defaultDeparture'),
+      settingOf(this.settings, 'search.fallbackDepartures'),
+    ]);
+    return awayOf(this.calendar, home.city, fallback.cities, now);
   }
 }
 
@@ -944,6 +980,7 @@ export function assembleContext(source: ContextSource): AiContext {
         ]
       : []),
     ...stoppedLine(source.stoppedDestinations),
+    ...awayLine(source.away),
     ...undeliveredLine(source.undeliveredList),
     ...(offers.length === 0 ? questionsLine(history) : []),
     ...(greeting === undefined ? [] : [GREETING_LANGUAGE, '', greeting.content]),
@@ -1114,6 +1151,55 @@ function stoppedLine(stops: StopList | null | undefined): string[] {
     stops.reason === '' ? '' : ` Если спросят почему — одной короткой строкой: ${stops.reason}.`;
   return [
     `- Сейчас не продаём: ${stops.names.join(', ')}. Такие направления не предлагай и не ищи (search_tours ответит destination_stopped), даже если в статьях базы знаний сказано иное. Если клиент просит такое направление — скажи одной короткой строкой, что сейчас его не продаём, без сумм, возраста и условий въезда, и предложи другие направления (suggest_destinations).${reason}`,
+  ];
+}
+
+/** The directions of the line of the calendar (awayLine): the customer's city and them. */
+export interface AwayDirections {
+  home: string;
+  directions: readonly AwayDirection[];
+}
+
+/** The directions the line of the calendar names at most (stage 10, part 95). */
+export const AWAY_SHOWN = 10;
+
+/**
+ * The directions of the line of the calendar (stage 10, part 95): by the night's read, from `home`
+ * — the cities of `fallback` (`search.fallbackDepartures`) the others; a failure of the read — none.
+ */
+export async function awayOf(
+  calendar: Pick<DestinationCalendar, 'routesFrom'>,
+  home: string,
+  fallback: string,
+  now: Date,
+): Promise<AwayDirections | null> {
+  const others = fallbackCities(fallback)
+    .slice(0, FALLBACK_DEPARTURES_MAX)
+    .filter((city) => normalizeName(city) !== normalizeName(home));
+  try {
+    const routes = await calendar.routesFrom([home, ...others]);
+    const today = dateIn(SEARCH_TIME_ZONE, now);
+    return { home, directions: awayDirections(routes, { home, others, today, now }) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The line of the directions nothing departs to from the customer's city (stage 10, part 95: the
+ * owner's dialogue of 2026-12-11 — «Раннее бронирование в Турцию», Turkey departs from Almaty
+ * only): in the turn's message, the cities by the settings, never in the rules; the model says
+ * where the direction departs from before the dates are known, search_tours searches there
+ * itself. None while there is no such direction.
+ */
+export function awayLine(away: AwayDirections | null | undefined): string[] {
+  if (away === null || away === undefined || away.directions.length === 0) return [];
+  const listed = away.directions
+    .slice(0, AWAY_SHOWN)
+    .map((one) => `${one.country} - ${fromCity(one.from)}`)
+    .join('; ');
+  return [
+    `- По расписанию туроператоров ${fromCity(away.home)} сейчас нет вылетов в эти направления, а из другого города есть: ${listed}. Клиент просит такое направление - одной строкой скажи, откуда туда вылеты, и спрашивай недостающее для подбора; search_tours сам ищет оттуда.`,
   ];
 }
 
