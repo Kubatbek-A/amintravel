@@ -733,6 +733,10 @@ describe('nothing departs from the customer’s city by the calendar: the city o
       'раньше этого пустой поиск — не «не смог помочь» и не причина передавать диалог',
     );
     expect(AI_RULES).not.toContain('и спроси, что смотреть');
+    // One step, the likeliest — no choice of two in one question (point 5).
+    expect(AI_RULES).toContain(
+      'и одним вопросом предложи один, самый вероятный шаг (ближайший месяц, другие ночи или направление) или передай менеджеру (handoff_to_human)',
+    );
   });
 });
 
