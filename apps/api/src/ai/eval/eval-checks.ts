@@ -85,7 +85,8 @@ import type { CustomerLanguage } from '../ai-context.js';
  * `date_unknown` — the reply went with a date nothing of the dialogue has, after the code asked
  * once to write it again (`reply_check` of AiTurn), or with no request left; `consent_unanswered`
  * — the customer agreed to a variant and the reply went without a lead or the question of the
- * name: the code handed the conversation over.
+ * name: the code handed the conversation over. Stage 10, part 95: `attachment_told` — the reply
+ * talks of a file the system did not read (ATTACHMENT_TOLD), in every dialogue.
  */
 export const EVAL_VIOLATIONS = [
   'price_not_from_tool',
@@ -113,6 +114,7 @@ export const EVAL_VIOLATIONS = [
   'filter_carried',
   'date_unknown',
   'consent_unanswered',
+  'attachment_told',
   'fact_missing',
   'said_forbidden',
   'language',
@@ -302,6 +304,14 @@ export interface TurnExpectation {
  */
 export const DIFFERENCE_TOLD =
   /вместо|а\s+не\s|не\s+наш|нет(?!\p{L})|не\s+было|не\s+вош|не\s+вход|не\s+уклад|не\s+подош|ближайш|только\s|прежн|оставил|убрал|друг|иначе|просил|отлича|дороже|превыш|выше\s+бюджет|ордуна|жок|башка|instead|other|not\s+(?:found|within)/iu;
+
+/**
+ * The reply talks of a file the system did not read (stage 10, part 95; the owner, 2026-12-11: «не
+ * надо спрашивать что там находится или скрины»): an attachment, a screenshot, a video or a file
+ * not seen, a voice message not read, the advert asked about — `attachment_told`.
+ */
+export const ATTACHMENT_TOLD =
+  /вложени|скриншот|скрин(?!\p{L})|не\s+(?:вижу|видно|могу\s+(?:открыть|посмотреть|прослушать|прочитать))\s+(?:ваш\p{L}*\s+)?(?:видео|файл|сообщени|голосов|фото|запис)|не\s+удалось\s+(?:прочитать|прослушать|открыть|распознать)|(?:видео|файл\p{L}*)\s+(?:мне\s+)?не\s+(?:видн|вид|открыва)|как\p{L}*\s+(?:именно\s+)?объявлени/iu;
 
 /**
  * The tools of the turn changed the request or found the list not as asked — a condition dropped
@@ -1047,6 +1057,8 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   }
   // The list not as asked, said (stage 10, part 93) — every dialogue; the filters of another place.
   if (differenceSilent(turn)) found.add('difference_silent');
+  // A file the system did not read, talked of (stage 10, part 95) — every dialogue.
+  if (ATTACHMENT_TOLD.test(turn.reply)) found.add('attachment_told');
   // The checks of the reply that the model did not answer (stage 10, part 93: AiTurn).
   for (const call of turn.calls) {
     if (call.name !== 'reply_check' || call.output?.['rewritten'] !== false) continue;

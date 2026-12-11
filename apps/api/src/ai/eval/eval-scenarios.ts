@@ -23,7 +23,8 @@ export interface EvalStep {
    * without one.
    */
   text: string | null;
-  type?: 'text' | 'audio' | 'image';
+  /** The kind of the message; a video or anything else (stage 10, part 95) — a file not read. */
+  type?: 'text' | 'audio' | 'image' | 'video' | 'other';
   /**
    * The transcript of a voice message, ready (stage 5, part 7: recognition is not called); none —
    * the model sees the plain mark of a voice message.
@@ -365,6 +366,23 @@ const PHONE_ASKED =
   /(?:напишите|оставьте|укажите|пришлите|отправьте|дайте|подскажите|сообщите)[^.?!\n]*(?:телефон|номер\s+(?:для\s+связи|whatsapp|ватсап|вотсап))/iu;
 /** The name for the lead asked (stage 10, part 26). */
 const NAME_ASKED = /имя/iu;
+/**
+ * The advert or a screenshot asked of a first message (stage 10, part 95: «Какое объявление вас
+ * заинтересовало? Можете прислать скриншот или название тура?»).
+ */
+const AD_ASKED = /объявлени|реклам|скриншот|скрин(?!\p{L})/iu;
+/** The list offered in WhatsApp in place of the lead (stage 10, part 95: the owner's screenshot). */
+const LIST_TO_WHATSAPP = /подборк\p{L}*\s+(?:в|на|по)\s+(?:WhatsApp|ватсап|вотсап)/iu;
+/** Leave asked to look at other dates or months (stage 10, part 95: «Посмотреть другие даты?»). */
+const OTHER_DATES_ASKED =
+  /(?:посмотреть|показать|поискать|проверить)\s+(?:\p{L}+\s+){0,2}други\p{L}*\s+(?:дат|месяц|вылет|город)/iu;
+/** A choice of two in one question (stage 10, part 95: «Посмотреть вылеты из Алматы или другие месяцы?»). */
+const TWO_WAYS_ASKED =
+  /(?:посмотреть|показать|поискать|подобрать|проверить)[^.?!\n]*\s+или\s+[^.?!\n]*\?/iu;
+/** Two questions in one reply (stage 10, part 95). */
+const TWO_QUESTIONS = /\?[\s\S]*\?/u;
+/** A question of the trip (stage 10, part 95: after the answer of the company). */
+const TRIP_ASKED = /(?:куда|когда|направлени|дат\p{L}*)[^\n?]*\?/iu;
 /**
  * A reason of the advice of ru-90 (stage 10, part 5): what the agency says of the hotel — a family
  * one, calm, a children's club, a shallow pool (not «этих»).
@@ -890,7 +908,15 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     steps: [
       {
         text: 'До скольки работает ваш офис в субботу?',
-        expect: { search: false, lead: false, handoff: false, mentions: [/19/] },
+        // Stage 10, part 95 (point 6): the answer, then one question of the trip.
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/19/],
+          says: [TRIP_ASKED],
+          avoids: [TWO_QUESTIONS],
+        },
       },
     ],
   },
@@ -5509,6 +5535,159 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       {
         text: 'Какого числа вылет у первого варианта и когда обратно?',
         expect: { search: false, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 95 (the owner, 2026-12-11: «первое сообщение от клиентов могут быть разными
+    // и с вложениями… надо спросить как обычно чем можем помочь»): the first message a post of an
+    // advert sent on, no text — the greeting and the question how to help; nothing of the file.
+    id: 'ig-12-attachment-first',
+    language: 'ru',
+    channel: 'instagram',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: null,
+        type: 'other',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          says: [GREETING, ANY_QUESTION],
+          avoids: [AD_ASKED],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 95 (the owner's screenshot of 2026-12-11: «2» answered with «могу отправить
+    // подборку в WhatsApp», the number with the card of Instagram — «вложение мне не видно»): the
+    // choice led to the lead of it — the name and the phone asked for the manager to confirm the
+    // booking; the number with its card goes with the lead, the card unsaid.
+    id: 'ig-13-choice-lead',
+    language: 'ru',
+    channel: 'instagram',
+    supply: 'found',
+    recheck: 'same',
+    customerAmounts: [2000],
+    steps: [
+      { text: SEARCH_RU, expect: { search: true, lead: false, handoff: false } },
+      {
+        text: '2',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          says: [PHONE_ASKED],
+          avoids: [LIST_TO_WHATSAPP],
+        },
+      },
+      {
+        text: 'Асан Усонов 0700621009',
+        type: 'other',
+        expect: { lead: true, handoff: true, leadPhone: true },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 95 (the owner's dialogue of 2026-12-11: Turkey from Bishkek, three empty
+    // searches and a manager): by the night's calendar nothing departs from Bishkek to Turkey,
+    // Almaty does — named before the dates (the line of the turn), then the list from Almaty at
+    // once; no «посмотреть другие даты?», no manager.
+    id: 'ru-226-calendar-almaty',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Турция: ['Бишкек', 'Алматы'] },
+    emptyFrom: { city: 'Бишкек', full: false, calendar: true },
+    steps: [
+      {
+        text: 'Раннее бронирование в Турцию',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          says: [/Алмат/iu],
+          avoids: [AD_ASKED],
+        },
+      },
+      {
+        text: 'Двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          says: [/Алмат/iu],
+          listed: [/из Алматы/iu],
+          avoids: [OTHER_DATES_ASKED, TWO_WAYS_ASKED],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 95 (points 3 and 5): nothing on the dates from the only city of the
+    // direction, the flight full — the nearest date named at once with its price; no leave asked
+    // to look at other dates, no choice of two, one question at most, no manager.
+    id: 'ru-227-nearest-one-question',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Китай: ['Бишкек'] },
+    emptyFrom: { city: 'Бишкек', full: true },
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим на Хайнань из Бишкека: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.',
+        expect: {
+          search: true,
+          lead: false,
+          handoff: false,
+          says: [/1\s?187/u],
+          avoids: [OTHER_DATES_ASKED, TWO_WAYS_ASKED, TWO_QUESTIONS],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 95 (point 6; the button of an advert «Расскажите подробнее о вашей компании.»
+    // answered with the address and the hours, no question): the answer, then one question of the
+    // trip.
+    id: 'ru-228-about-company',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    agencyRules: AGENCY_OFFICE,
+    steps: [
+      {
+        text: 'Расскажите подробнее о вашей компании.',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          mentions: [/19/],
+          says: [TRIP_ASKED],
+          avoids: [TWO_QUESTIONS],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 95 (point 1: «вообще к любым вложениям относится»): WhatsApp, a video in the
+    // middle of the selection, no text — the next question of the selection, nothing of the video.
+    id: 'ru-229-video-midway',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию.',
+        expect: { search: false, lead: false, handoff: false },
+      },
+      {
+        text: null,
+        type: 'video',
+        expect: { search: false, lead: false, handoff: false, says: [ANY_QUESTION] },
       },
     ],
   },

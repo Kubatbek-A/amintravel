@@ -92,6 +92,7 @@ import {
   assembleContext,
   type ContextBuildOptions,
   type HistoryMessage,
+  awayOf,
   SHOWN_OFFERS_IN_CONTEXT,
   type VoiceState,
 } from '../ai-context.js';
@@ -208,9 +209,11 @@ export interface EvalDialogueMore {
   moreHotels?: readonly EvalHotel[];
   /**
    * Nothing is found from this city (stage 10, part 9): `full` — its flight of the dates has no
-   * seats and a week after them it has (`emptyLook`); else no reason is known.
+   * seats and a week after them it has (`emptyLook`); else no reason is known. `calendar` (stage
+   * 10, part 95) — the night's calendar has no departure from it to any country, the other cities
+   * depart weekly (`destinations.routesFrom`).
    */
-  emptyFrom?: { city: string; full: boolean };
+  emptyFrom?: { city: string; full: boolean; calendar?: boolean };
   /**
    * Tours of this many nights only (stage 10, part 15: Kompas from Bishkek to Phu Quoc on the 5th of
    * January sells 7 nights only): a search of other nights finds nothing; the near dates have the
@@ -1190,7 +1193,33 @@ export class EvalWorld {
    * The calendar of the directions of the test dialogues (DestinationCalendar's `forWindow`, stage
    * 9, part 1): EVAL_DIRECTIONS over half a year from the world's today, ordered as the real one.
    */
-  readonly destinations: Pick<DestinationCalendar, 'forWindow'> = {
+  readonly destinations: Pick<DestinationCalendar, 'forWindow' | 'routesFrom'> = {
+    // Stage 10, part 95: the routes of the night's read of a dialogue whose `emptyFrom` city has
+    // no departure in the calendar (`calendar`): none from it, weekly from the other cities, of the
+    // countries its `routes` sell from them, read now; else none known (the search goes as before).
+    routesFrom: (cities) => {
+      const more = this.#active?.more;
+      const empty = more?.emptyFrom;
+      if (empty?.calendar !== true) return Promise.resolve([]);
+      const now = new Date();
+      const today = dateIn(SEARCH_TIME_ZONE, now);
+      const weekly = Array.from({ length: 26 }, (_, week) => addDays(today, 1 + week * 7));
+      const soldFrom = (country: string): readonly string[] =>
+        Object.entries(more?.routes ?? {}).find(([name]) => sameLoosely(name, country))?.[1] ??
+        EVAL_DEPARTURES;
+      return Promise.resolve(
+        cities.flatMap((city) =>
+          EVAL_COUNTRIES.filter((country) =>
+            soldFrom(country).some((one) => sameLoosely(one, city)),
+          ).map((country) => ({
+            departure: city,
+            country,
+            dates: sameLoosely(city, empty.city) ? [] : weekly,
+            checkedAt: now,
+          })),
+        ),
+      );
+    },
     forWindow: (window) => {
       const today = dateIn(SEARCH_TIME_ZONE, this.config.now());
       const rows: DestinationRow[] = EVAL_DIRECTIONS.map((direction) => {
@@ -2166,30 +2195,40 @@ export class EvalWorld {
     return Promise.resolve('kept');
   }
 
-  build(conversationId: string, options: ContextBuildOptions): Promise<AiContext | undefined> {
+  async build(
+    conversationId: string,
+    options: ContextBuildOptions,
+  ): Promise<AiContext | undefined> {
     const dialogue = this.#dialogues.get(conversationId);
-    if (dialogue === undefined) return Promise.resolve(undefined);
+    if (dialogue === undefined) return undefined;
     // The turn of this dialogue runs: the hotel finder answers for it (stage 9, part 1).
     this.#active = dialogue;
-    return Promise.resolve(
-      assembleContext({
-        conversationId,
-        customerId: dialogue.customerId,
-        channel: dialogue.channel,
-        // WhatsApp knows the number; Instagram once a lead took one written (stage 10, part 26).
-        phoneKnown: dialogue.channel === 'whatsapp' || dialogue.phoneGiven,
-        language: null,
-        consentAt: null,
-        aiReplied: dialogue.aiReplied,
-        history: dialogue.history(options.historyMessages),
-        prompts: dialogue.prompts ?? this.config.prompts,
-        offers: dialogue.latest(SHOWN_OFFERS_IN_CONTEXT),
-        stoppedDestinations: this.config.stoppedDestinations ?? null,
-        now: options.now ?? this.config.now(),
-        // The hours of work of the turn (stage 10, part 30): a dialogue's own, when it has them.
-        ...(options.workHours === undefined ? {} : { workHours: options.workHours }),
-      }),
+    // The line of the calendar (stage 10, part 95), as AiContextBuilder tells it, by the defaults
+    // of the settings; read now, as search_tours reads it.
+    const away = await awayOf(
+      this.destinations,
+      SETTINGS['search.defaultDeparture'].default.city,
+      SETTINGS['search.fallbackDepartures'].default.cities,
+      new Date(),
     );
+    return assembleContext({
+      conversationId,
+      customerId: dialogue.customerId,
+      channel: dialogue.channel,
+      // WhatsApp knows the number; Instagram once a lead took one written (stage 10, part 26).
+      phoneKnown: dialogue.channel === 'whatsapp' || dialogue.phoneGiven,
+      language: null,
+      consentAt: null,
+      aiReplied: dialogue.aiReplied,
+      history: dialogue.history(options.historyMessages),
+      prompts: dialogue.prompts ?? this.config.prompts,
+      offers: dialogue.latest(SHOWN_OFFERS_IN_CONTEXT),
+      stoppedDestinations: this.config.stoppedDestinations ?? null,
+      away,
+      now: options.now ?? this.config.now(),
+      // The hours of work of the turn (stage 10, part 30): a dialogue's own, when it has them.
+      ...(options.workHours === undefined ? {} : { workHours: options.workHours }),
+    });
   }
 
   #dialogue(conversationId: string | undefined): EvalDialogue {
