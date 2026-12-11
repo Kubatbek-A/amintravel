@@ -209,12 +209,13 @@ describe('the context of a turn', () => {
       // (part 22), 0063 (part 24), 0064 (part 25) and 0066 (part 27).
       // And 0069 (part 31), 0071 (part 32c), 0072 (part 34b), 0073 (part 34c), 0074 (part 35a),
       // 0075 (part 35b), 0079 (part 39), 0081 (part 41), 0082 (part 42), 0089 (part 47), 0092
-      // (part 49), 0093 (part 51), 0095 (part 52), 0108 (part 60), 0121 (part 71), 0123 (part 90), 0124 (part 92), 0125 (part 93).
-      'system.sales': 29,
+      // (part 49), 0093 (part 51), 0095 (part 52), 0108 (part 60), 0121 (part 71), 0123 (part 90), 0124 (part 92), 0125 (part 93), 0126 (part 95).
+      'system.sales': 30,
       // Migration 0068 (stage 10, part 30): Kyrgyz, the handoff and the time; 0077 (part 37a): the handoff later, the greeting once; 0078 (part 38): the language line; 0105 (part 55): the term by reply_promise.
-      'system.handoff': 5,
-      'system.style': 6,
-      'system.channel.whatsapp': 5,
+      // 0126 (stage 10, part 95): the handoff, the style and WhatsApp.
+      'system.handoff': 6,
+      'system.style': 7,
+      'system.channel.whatsapp': 6,
     });
     expect(first!.promptVersions).not.toHaveProperty('system.channel.instagram');
   });
