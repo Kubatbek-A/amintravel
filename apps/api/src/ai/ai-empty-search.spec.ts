@@ -7,7 +7,8 @@ import {
   settingDefinition,
 } from '@amin/contracts';
 import { describe, expect, it, vi } from 'vitest';
-import { EMPTY_LOOK_MS, type EmptyLook } from '../search/empty-look.js';
+import { EMPTY_LOOK_MS, type EmptyLook, type NearestDate } from '../search/empty-look.js';
+import type { SearchOptions } from '../search/search.service.js';
 import { AI_RULES } from './ai-context.js';
 import { formatMoney } from './ai-format.js';
 import { AiTools } from './ai-tools.js';
@@ -19,9 +20,12 @@ import { NO_FITTING } from './child-bed-asks.js';
  */
 
 const unused = () => Promise.reject(new Error('not used by this test'));
-const settings = {
-  get: (key: SettingKey) => Promise.resolve(settingDefinition(key).default),
-} as never;
+/** The settings of a test: these values, the rest their defaults. */
+const settingsOf = (values: Partial<Record<SettingKey, unknown>> = {}) =>
+  ({
+    get: (key: SettingKey) =>
+      Promise.resolve(Object.hasOwn(values, key) ? values[key] : settingDefinition(key).default),
+  }) as never;
 const CONTEXT = { conversationId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d12' };
 
 const status = (outcome: SearchSupplierStatus['outcome']): SearchSupplierStatus => ({
@@ -74,14 +78,25 @@ const LOOK: EmptyLook = {
   nearest: [{ checkIn: '2027-01-06', nights: 7, price: 1_187, currency: 'USD', priceKgs: null }],
 };
 
-/** The tools over a search that finds `bishkek` from Bishkek and `almaty` from Almaty. */
+/**
+ * The tools over a search that finds `bishkek` from Bishkek and `almaty` from Almaty; `more` (stage
+ * 10, part 94) — the settings of the test, the cities the direction is sold from, what other cities
+ * find, the other lengths near the dates.
+ */
 function toolsWith(
   bishkek: SearchResults,
   almaty: SearchResults | undefined,
   look: EmptyLook | 'throws' | undefined,
   slowAlmaty?: Promise<SearchResults>,
+  more: {
+    settings?: Partial<Record<SettingKey, unknown>>;
+    departures?: string[];
+    from?: Readonly<Record<string, SearchResults>>;
+    near?: NearestDate[];
+  } = {},
 ) {
   const searched: SearchQuery[] = [];
+  const options: (SearchOptions | undefined)[] = [];
   const looked: {
     query: SearchQuery;
     suppliers: readonly SearchSupplierStatus[];
@@ -89,13 +104,19 @@ function toolsWith(
   }[] = [];
   const tools = new AiTools(
     {
-      search: (query) => {
+      search: (query, asked) => {
         searched.push(query);
+        options.push(asked);
+        const other = more.from?.[query.departure];
+        if (other !== undefined) return Promise.resolve(other);
         return query.departure === 'Бишкек'
           ? Promise.resolve(bishkek)
           : (slowAlmaty ?? Promise.resolve(almaty ?? bishkek));
       },
-      departuresTo: () => Promise.resolve(['Бишкек', 'Алматы']),
+      departuresTo: () => Promise.resolve(more.departures ?? ['Бишкек', 'Алматы']),
+      ...(more.near === undefined
+        ? {}
+        : { nearDates: () => Promise.resolve({ rows: more.near!, requests: 1 }) }),
       ...(look === undefined
         ? {}
         : {
@@ -115,11 +136,11 @@ function toolsWith(
       find: unused,
       current: () => Promise.resolve([]),
     },
-    settings,
+    settingsOf(more.settings),
     { create: unused },
     { active: unused },
   );
-  return { tools, searched, looked };
+  return { tools, searched, looked, options };
 }
 
 const HAINAN = JSON.stringify({
@@ -147,14 +168,17 @@ const HAINAN = JSON.stringify({
   must_include: null,
   occasion: null,
 });
+/** Hainan, the customer flies only from his city (stage 10, part 94). */
+const ONLY_HOME = JSON.stringify({ ...JSON.parse(HAINAN), departure_only: true });
 
 describe('an empty search from the customer’s city (stage 10, part 9)', () => {
-  it('tells why, the nearest dates with seats and the other city that has tours', async () => {
+  it('tells why, the nearest dates with seats and the other city that has tours — the customer flies only from his city (stage 10, part 94)', async () => {
     const { tools, searched, looked } = toolsWith(resultsOf([]), resultsOf([OFFER]), LOOK);
 
-    const result = await tools.call('search_tours', HAINAN, CONTEXT);
+    const result = await tools.call('search_tours', ONLY_HOME, CONTEXT);
 
     expect(result.output['status']).toBe('nothing_found');
+    expect(result.output).not.toHaveProperty('departure_changed');
     expect(result.output['no_flight_seats']).toEqual(['2026-12-30']);
     expect(result.output['nearest_dates']).toEqual([
       // Out of the dates asked (stage 10, part 93): said to be another period.
@@ -193,7 +217,7 @@ describe('an empty search from the customer’s city (stage 10, part 9)', () => 
       const never = new Promise<SearchResults>(() => undefined);
       const { tools } = toolsWith(resultsOf([]), undefined, LOOK, never);
 
-      const pending = tools.call('search_tours', HAINAN, CONTEXT);
+      const pending = tools.call('search_tours', ONLY_HOME, CONTEXT);
       await vi.advanceTimersByTimeAsync(EMPTY_LOOK_MS + 1);
       const result = await pending;
 
@@ -248,6 +272,170 @@ describe('an empty search from the customer’s city (stage 10, part 9)', () => 
     expect(AI_RULES).toContain(
       'только тогда другой город называешь сам — вторым предложением, после nearest_dates',
     );
+  });
+});
+
+describe('nothing from the customer’s city on his dates: the list from the city of the setting (stage 10, part 94)', () => {
+  it('shows the list from Almaty at once — one search from there, the full flight and the nearest dates of Bishkek kept', async () => {
+    const { tools, searched } = toolsWith(resultsOf([]), resultsOf([OFFER]), LOOK);
+
+    const result = await tools.call('search_tours', HAINAN, CONTEXT);
+
+    expect(result.output).toMatchObject({
+      status: 'found',
+      found: 1,
+      departure_used: 'Алматы',
+      departure_changed: true,
+      no_flight_seats: ['2026-12-30'],
+    });
+    expect(result.output['nearest_dates']).toEqual([
+      {
+        check_in: '2027-01-06',
+        nights: 7,
+        price_from: formatMoney(1_187, 'USD'),
+        other_period: true,
+      },
+    ]);
+    expect(result.output['departure_note']).toBe(
+      'Из Бишкека на эти даты мест на рейсе уже нет. Варианты найдены с вылетом из Алматы. Скажи об этом клиенту первой строкой. Одной строкой после неё назови ближайшие вылеты из Бишкека (nearest_dates, flight_dates): даты и цену от, чтобы клиент мог выбрать. Список уходит клиенту сразу, перед твоим сообщением: не спрашивай, подходит ли вылет, и не жди ответа.',
+    );
+    expect(result.output).not.toHaveProperty('other_departure_found');
+    expect(result.output).not.toHaveProperty('other_departures');
+    expect(result.output).toHaveProperty('offers');
+    // One search from Almaty, as the model would make it: the stars of the request.
+    expect(searched.map((query) => query.departure)).toEqual(['Бишкек', 'Бишкек', 'Алматы']);
+    expect(searched[2]).toMatchObject({ departure: 'Алматы', stars: [4, 5] });
+  });
+
+  it('says there are no departures when no flight is full, and nothing of the nearest dates when none', async () => {
+    const { tools } = toolsWith(resultsOf([]), resultsOf([OFFER]), { noSeats: [], nearest: [] });
+
+    const result = await tools.call('search_tours', HAINAN, CONTEXT);
+
+    expect(result.output['departure_note']).toBe(
+      'Из Бишкека на эти даты вылетов нет. Варианты найдены с вылетом из Алматы. Скажи об этом клиенту первой строкой. Список уходит клиенту сразу, перед твоим сообщением: не спрашивай, подходит ли вылет, и не жди ответа.',
+    );
+    expect(result.output).not.toHaveProperty('nearest_dates');
+    expect(result.output).not.toHaveProperty('no_flight_seats');
+  });
+
+  it('waits for the search from Almaty beyond the limit of the look', async () => {
+    vi.useFakeTimers();
+    try {
+      const late = new Promise<SearchResults>((resolve) => {
+        setTimeout(() => resolve(resultsOf([OFFER])), EMPTY_LOOK_MS + 5_000);
+      });
+      const { tools } = toolsWith(resultsOf([]), undefined, LOOK, late);
+
+      const pending = tools.call('search_tours', HAINAN, CONTEXT);
+      await vi.advanceTimersByTimeAsync(EMPTY_LOOK_MS + 5_001);
+      const result = await pending;
+
+      expect(result.output).toMatchObject({ status: 'found', departure_used: 'Алматы' });
+      expect(result.output['no_flight_seats']).toEqual(['2026-12-30']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the answer of before when Almaty has nothing either', async () => {
+    const { tools, searched } = toolsWith(resultsOf([]), resultsOf([]), LOOK);
+
+    const result = await tools.call('search_tours', HAINAN, CONTEXT);
+
+    expect(result.output['status']).toBe('nothing_found');
+    expect(result.output['no_flight_seats']).toEqual(['2026-12-30']);
+    expect(result.output['nearest_dates']).toHaveLength(1);
+    expect(result.output['other_departures']).toEqual(['Алматы']);
+    expect(result.output).not.toHaveProperty('departure_changed');
+    expect(result.output).not.toHaveProperty('other_departure_found');
+    // From Almaty as from Bishkek: the stars of the request, then any.
+    expect(searched.map((query) => [query.departure, query.stars])).toEqual([
+      ['Бишкек', [4, 5]],
+      ['Бишкек', []],
+      ['Алматы', [4, 5]],
+      ['Алматы', []],
+    ]);
+  });
+
+  it('does not switch a search from a city of the setting: the next city is named as before', async () => {
+    const { tools, searched } = toolsWith(resultsOf([]), resultsOf([]), LOOK, undefined, {
+      settings: { 'search.fallbackDepartures': { cities: 'Алматы, Ташкент' } },
+      departures: ['Бишкек', 'Алматы', 'Ташкент'],
+      from: { Ташкент: resultsOf([OFFER]) },
+    });
+    const input = JSON.stringify({ ...JSON.parse(HAINAN), departure: 'Алматы' });
+
+    const result = await tools.call('search_tours', input, CONTEXT);
+
+    expect(result.output['status']).toBe('nothing_found');
+    expect(result.output).not.toHaveProperty('departure_changed');
+    expect(result.output['other_departures']).toEqual(['Ташкент']);
+    expect(result.output['other_departure_found']).toEqual({
+      city: 'Ташкент',
+      price_from: formatMoney(1_266, 'USD'),
+    });
+    expect(searched.map((query) => query.departure)).toEqual(['Алматы', 'Алматы', 'Ташкент']);
+  });
+
+  it('does not switch when the customer’s city has the dates in other lengths', async () => {
+    const { tools } = toolsWith(resultsOf([]), resultsOf([OFFER]), LOOK, undefined, {
+      near: [{ checkIn: '2026-12-30', nights: 6, price: 1_100, currency: 'USD', priceKgs: null }],
+    });
+
+    const result = await tools.call('search_tours', HAINAN, CONTEXT);
+
+    expect(result.output['status']).toBe('nothing_found');
+    expect(result.output['other_lengths']).toHaveLength(1);
+    expect(result.output).not.toHaveProperty('departure_changed');
+    expect(result.output['other_departure_found']).toEqual({
+      city: 'Алматы',
+      price_from: formatMoney(1_266, 'USD'),
+    });
+  });
+
+  it('names Almaty as before when its answer is no list to show', async () => {
+    const roomOnly = { ...resultsOf([OFFER]), onlyRoomOnly: true } as SearchResults;
+    const { tools } = toolsWith(resultsOf([]), roomOnly, LOOK);
+
+    const result = await tools.call('search_tours', HAINAN, CONTEXT);
+
+    expect(result.output['status']).toBe('nothing_found');
+    expect(result.output).not.toHaveProperty('departure_changed');
+    expect(result.output['other_departure_found']).toEqual({
+      city: 'Алматы',
+      price_from: formatMoney(1_266, 'USD'),
+    });
+  });
+
+  it('keeps the airline and the charter asked in the search from Almaty', async () => {
+    const cases = [
+      [{ airline: 'Air Astana' }, { airline: 'Air Astana' }],
+      [{ charter_only: true }, { charterOnly: true }],
+    ] as const;
+    for (const [asked, option] of cases) {
+      const { tools, searched, options, looked } = toolsWith(
+        resultsOf([]),
+        resultsOf([OFFER]),
+        LOOK,
+      );
+      const input = JSON.stringify({ ...JSON.parse(HAINAN), ...asked });
+
+      const result = await tools.call('search_tours', input, CONTEXT);
+
+      expect(result.output).toMatchObject({
+        status: 'found',
+        departure_used: 'Алматы',
+        departure_changed: true,
+      });
+      expect(String(result.output['departure_note'])).toContain(
+        'Из Бишкека на эти даты нет вылетов с этим перелётом. Варианты найдены с вылетом из Алматы.',
+      );
+      const at = searched.findIndex((query) => query.departure === 'Алматы');
+      expect(options[at]).toMatchObject(option);
+      // The flight asked has its own near dates: no look of any tour.
+      expect(looked).toEqual([]);
+    }
   });
 });
 

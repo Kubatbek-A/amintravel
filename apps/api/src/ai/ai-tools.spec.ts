@@ -1640,6 +1640,30 @@ describe('a direction not sold from the customer’s city (stage 9, part 3)', ()
     expect(String(result.output['departure_note'])).toContain('поставщики сейчас не отвечают');
   });
 
+  it('shows the list of the city of the setting when nothing departs from the customer’s on the dates (stage 10, part 94)', async () => {
+    searched.length = 0;
+    const ok = { ...failed.suppliers[0]!, outcome: 'ok' as const, error: null };
+    const empty: SearchResults = { ...found, total: 0, offers: [], suppliers: [ok] };
+    const result = await toolsFinding(found, {
+      answer: fromAlmaty(empty),
+      departuresTo: ['Бишкек', 'Алматы'],
+    }).call('search_tours', thailand, context);
+
+    expect(result.output).toMatchObject({
+      status: 'found',
+      departure_used: 'Алматы',
+      departure_changed: true,
+    });
+    expect(String(result.output['departure_note'])).toContain(
+      'Из Бишкека на эти даты вылетов нет. Варианты найдены с вылетом из Алматы.',
+    );
+    expect(result.output).not.toHaveProperty('other_departures');
+    expect(result.list!.text.split('\n')[1]).toBe('Пхукет из Алматы');
+    expect(
+      searched.map((one) => (one.query as SearchQuery).departure).filter((city) => city === 'Алматы'),
+    ).toHaveLength(1);
+  });
+
   it('says where it is sold from when no city of the setting sells it, without a manager', async () => {
     const result = await toolsFinding(found, {
       answer: () => unknown as never,
@@ -1970,8 +1994,8 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
     expect(JSON.stringify(properties['direction'])).toContain('«побережье» — не направление');
     expect(JSON.stringify(properties['direction'])).toContain('also_named');
     // Stage 10, part 34b: the charter and the airline asked, last; part 42 — one_room; part 92 —
-    // child_places; part 93 — more_hotels.
-    expect(Object.keys(properties).slice(-10)).toEqual([
+    // child_places; part 93 — more_hotels; part 94 — departure_only.
+    expect(Object.keys(properties).slice(-11)).toEqual([
       'cheaper',
       'rooms',
       'return_date',
@@ -1982,6 +2006,7 @@ describe('the New Year in the trip and the direction of the country (stage 10, p
       'one_room',
       'child_places',
       'more_hotels',
+      'departure_only',
     ]);
   });
 });
