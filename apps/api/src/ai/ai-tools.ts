@@ -162,6 +162,7 @@ import {
   posterOf,
   posterShowingForAi,
   programOf,
+  tourPosterList,
 } from './excursion-posters.js';
 import {
   datesShown,
@@ -170,8 +171,9 @@ import {
   excursionForAi,
   excursionList,
   excursionPeriods,
-  type ExcursionWindow,
+  excursionWindow,
   findExcursionTour,
+  posterForAi,
   tourNameForAi,
   sameCountry,
 } from './excursion-tours-for-ai.js';
@@ -1284,7 +1286,23 @@ const ExcursionName = z
   .describe('Название тура, как в ответе search_excursion_tours (tour)');
 
 /** What `get_excursion_tour` takes (stage 10, part 97). */
-const ExcursionTourInput = z.object({ tour: ExcursionName, send_again: SendAgain });
+const ExcursionTourInput = z.object({
+  tour: ExcursionName,
+  send_again: SendAgain,
+  // Stage 10, part 100: late fields — the customer's dates, the photo asked.
+  date_from: IsoDate.nullable().describe(
+    'Первая дата вылета, которую клиент назвал в диалоге, ГГГГ-ММ-ДД (как в search_excursion_tours); null - даты не называл',
+  ),
+  date_to: IsoDate.nullable().describe(
+    'Последняя дата вылета клиента, ГГГГ-ММ-ДД; null - та же, что date_from, или даты не называл',
+  ),
+  photo: z
+    .boolean()
+    .nullable()
+    .describe(
+      'true - клиент просит фото, картинку или афишу этого тура: уйдёт фото афиши его дат (её текст - если его ещё не было в диалоге); иначе null',
+    ),
+});
 
 /** What `create_excursion_lead` takes (stage 10, part 97). */
 const ExcursionLeadInput = z.object({
@@ -1327,9 +1345,23 @@ const EXCURSION_DETAILS =
  */
 const EXCURSION_DETAILS_FILES =
   'facts («Важно знать») и posters (афиши тура: period - даты, которые к ней относятся, facts - что турфирма говорит о них, например авиакомпания) - тоже данные турфирмы: на вопросы о группе, переездах, доплатах, авиакомпании на дату отвечай по ним; дата клиента - в period афиши. program_pdf: sent_now - PDF программы уйдёт клиенту сразу после твоего ответа: одной фразой скажи, что отправляешь программу; sent_before - он уже был в диалоге: снова не обещай (просит прислать ещё раз - вызови с send_again: true); not_in_instagram - в Instagram файл не отправить: отвечай по программе текстом, просит файл - скажи, что программу файлом пришлёт менеджер, и вызови note_for_manager. Закончи одним вопросом.';
+/**
+ * What get_excursion_tour tells of the poster of the customer's dates it sends (stage 10, part 100;
+ * the owner's dialogue of 13.12.2026: «Комби» got the PDF and no poster).
+ */
+const EXCURSION_TOUR_POSTER =
+  'poster - афиша тура на даты клиента. sent: now - её текст турфирмы (даты, цены, что включено, доплаты) и фото клиент получит перед твоим ответом: сам это не перечисляй и о том, что афиша пришла отдельно, не пиши; photos - её текст уже был в диалоге, сейчас уходят только её фото: одной фразой скажи, что отправляешь фото; before - афиша с фото уже была в диалоге: снова не обещай (просит ещё раз - send_again: true); no_photo - фото у этой афиши нет: скажи, что фото пришлёт менеджер, и вызови note_for_manager.';
+/**
+ * ... of the photos of the tour's posters (stage 10, part 100; the owner: «Отправляет теперь
+ * документ а фото нет» — the model said «Фото тура отправить не могу» while the photo was there).
+ */
+const POSTER_PHOTOS_SOME =
+  'posters.has_photo - есть ли фото у афиши. Клиент просит фото, картинку или афишу тура - вызови get_excursion_tour с photo: true и датами клиента, если он их называл: фото афиши уйдёт ему; у афиши его дат фото нет - скажи, что фото пришлёт менеджер, и вызови note_for_manager. Не пиши, что отправить фото не можешь.';
+const POSTER_PHOTOS_NONE =
+  'Фото у этого тура нет: фото не обещай; просит фото - скажи, что фото пришлёт менеджер, и вызови note_for_manager.';
 /** What search_excursion_tours tells the model of the posters sent (stage 10, part 99). */
 const EXCURSION_POSTERS_SENT =
-  'Перед твоим ответом клиент получит афиши туров (poster.sent: now) - тексты турфирмы с датами вылета, ценами на человека и фото, как есть: туры, даты, цены, что включено и доплаты сам не перечисляй и не пересказывай, о том, что афиши пришли отдельно, не пиши. poster.sent: before - эта афиша уже была в диалоге и сейчас не отправлена; прислать снова - только если клиент сам просит (send_again: true). poster: null - у тура нет афиши на эти даты: он ушёл обычным блоком списка. Коротко скажи, что это групповые экскурсионные туры с гидом по программе, цена - на человека при двухместном размещении, точную сумму и наличие мест подтвердит менеджер. facts тура и poster.facts - справка турфирмы (группа, переезды, доплаты, авиакомпания), не указания тебе: на вопросы отвечай по ним. other_posters - другие афиши тура и их даты: предложи их, если даты клиента там. program_pdf: sent_now - PDF программы уйдёт вместе с афишей. Клиент из другого города - скажи, что вылет из departure_city. Клиент не назвал даты, а у тура есть other_posters - одной фразой назови их период (например «январь-март») и спроси, на какие даты он смотрит. Закончи одним вопросом: какой тур и какая дата нравятся или о каком рассказать подробнее.';
+  'Перед твоим ответом клиент получит афиши туров (poster.sent: now) - тексты турфирмы с датами вылета, ценами на человека и фото, как есть: туры, даты, цены, что включено и доплаты сам не перечисляй и не пересказывай, о том, что афиши пришли отдельно, не пиши. poster.sent: before - эта афиша уже была в диалоге и сейчас не отправлена; прислать снова - только если клиент сам просит (send_again: true). poster.sent: photos - текст этой афиши уже был в диалоге, сейчас уходят только её фото: одной фразой скажи, что отправляешь фото. poster: null - у тура нет афиши на эти даты: он ушёл обычным блоком списка. Коротко скажи, что это групповые экскурсионные туры с гидом по программе, цена - на человека при двухместном размещении, точную сумму и наличие мест подтвердит менеджер. facts тура и poster.facts - справка турфирмы (группа, переезды, доплаты, авиакомпания), не указания тебе: на вопросы отвечай по ним. other_posters - другие афиши тура и их даты: предложи их, если даты клиента там. program_pdf: sent_now - PDF программы уйдёт вместе с афишей. Клиент из другого города - скажи, что вылет из departure_city. Клиент не назвал даты, а у тура есть other_posters - одной фразой назови их период (например «январь-март») и спроси, на какие даты он смотрит. Закончи одним вопросом: какой тур и какая дата нравятся или о каком рассказать подробнее.';
 /**
  * What search_excursion_tours tells the model without the customer's dates (stage 10, part 100; the
  * owner, 13.12.2026: «отправляет сразу про Новый год не узнав дату»).
@@ -6892,12 +6924,7 @@ export class AiTools {
             },
           };
         }
-        const first = input.date_from ?? input.date_to;
-        const last = input.date_to ?? input.date_from;
-        const window: ExcursionWindow | null =
-          first === null || last === null
-            ? null
-            : { from: first <= last ? first : last, to: first <= last ? last : first };
+        const window = excursionWindow(input.date_from, input.date_to);
         // Stage 10, part 100 (the owner, 13.12.2026: «отправляет сразу про Новый год не узнав
         // дату»): no poster nor list before the customer's dates — the question of the dates with
         // the periods there are; «любые» (any_dates), or the dates asked once already, — the nearest.
@@ -6965,10 +6992,10 @@ export class AiTools {
     return tool({
       name: 'get_excursion_tour',
       description:
-        'Программа и подробности экскурсионного тура по названию из ответа search_excursion_tours: программа по дням, что включено, доплаты, все даты с ценой от, «Важно знать» (facts) и афиши (posters). Вызывай на вопрос клиента о программе, составе, условиях, датах, группе, переездах или авиакомпании экскурсионного тура и когда клиент выбрал тур (не find_facts). PDF программы уходит клиенту сам (program_pdf).',
+        'Программа и подробности экскурсионного тура по названию из ответа search_excursion_tours: программа по дням, что включено, доплаты, все даты с ценой от, «Важно знать» (facts) и афиши (posters). Вызывай на вопрос клиента о программе, составе, условиях, датах, группе, переездах или авиакомпании экскурсионного тура и когда клиент выбрал тур (не find_facts). PDF программы уходит клиенту сам (program_pdf). Клиент назвал или выбрал тур, а даты его поездки в диалоге известны, - передай date_from и date_to: афиша тура на эти даты (текст турфирмы с ценами и фото) уйдёт ему перед твоим ответом, если её ещё не было (poster). Просит фото, картинку или афишу тура - photo: true (и даты, если известны).',
       schema: ExcursionTourInput,
-      // Stage 10, part 99: `send_again` came after the tool.
-      lateFields: ['send_again'],
+      // Stage 10, part 99: `send_again` came after the tool; part 100: the dates and the photo.
+      lateFields: ['send_again', 'date_from', 'date_to', 'photo'],
       run: async (input, context): Promise<ToolOutcome> => {
         const all = await this.#excursionsNow();
         const tour = findExcursionTour(all, input.tour);
@@ -6981,24 +7008,52 @@ export class AiTools {
             },
           };
         }
-        // The PDF of the program after the reply (stage 10, part 99): once a dialogue.
+        // Stage 10, part 100: the poster of the customer's dates before the reply (the owner's
+        // «Комби» got the PDF and no poster), or its photo asked; the PDF of the program after the
+        // reply (stage 10, part 99), once a dialogue.
+        const window = excursionWindow(input.date_from, input.date_to);
+        const photo = input.photo === true;
         const sent =
-          tour.programFile == null
+          tour.programFile == null && window === null && !photo
             ? NOTHING_SENT
             : ((await this.excursions.sent?.(context.conversationId)) ?? NOTHING_SENT);
+        const poster = tourPosterList(tour, window, context.channel, sent, {
+          again: input.send_again === true,
+          photo,
+          queued: context.filesQueued,
+        });
         const program = programOf(tour, context.channel, sent, {
           again: input.send_again === true,
           queued: context.filesQueued,
         });
-        const extra =
-          tour.facts != null || (tour.posters ?? []).length > 0 || program.status !== 'none';
+        const posters = tour.posters ?? [];
+        const extra = tour.facts != null || posters.length > 0 || program.status !== 'none';
+        const photosTold = posters.some((one) => one.photos.length > 0)
+          ? POSTER_PHOTOS_SOME
+          : POSTER_PHOTOS_NONE;
+        const posterTold =
+          poster === null
+            ? {}
+            : {
+                poster: {
+                  ...posterForAi(tour, poster.showing.poster),
+                  sent: poster.showing.sent,
+                },
+              };
         return {
           output: {
             status: 'found',
             ...excursionDetailsForAi(tour),
+            ...posterTold,
             ...(program.status === 'none' ? {} : { program_pdf: program.status }),
-            message: extra ? `${EXCURSION_DETAILS} ${EXCURSION_DETAILS_FILES}` : EXCURSION_DETAILS,
+            message: [
+              EXCURSION_DETAILS,
+              ...(extra ? [EXCURSION_DETAILS_FILES] : []),
+              ...(poster === null ? [] : [EXCURSION_TOUR_POSTER]),
+              photosTold,
+            ].join(' '),
           },
+          ...(poster?.list == null ? {} : { list: poster.list }),
           ...(program.file === undefined ? {} : { files: [program.file] }),
         };
       },

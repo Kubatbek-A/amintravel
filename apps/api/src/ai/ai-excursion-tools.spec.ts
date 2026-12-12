@@ -1,6 +1,6 @@
 import { type SettingKey, settingDefinition } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
-import type { ExcursionTourData } from '../excursions/excursion-tours.js';
+import type { ExcursionTourData, SentExcursion } from '../excursions/excursion-tours.js';
 import type { AiExcursionLeadRequest } from './ai-leads.js';
 import { AiTools, type ToolContext } from './ai-tools.js';
 import { CONSENT_TOOLS } from './reply-checks.js';
@@ -38,11 +38,15 @@ const VEK: ExcursionTourData = {
   ],
 };
 
-/** The tools over these tours; the leads of excursion tours kept in `leads`. */
+/**
+ * The tools over these tours; the leads of excursion tours kept in `leads`; what the dialogue was
+ * sent (stage 10, part 100), none — nothing is known.
+ */
 function toolsWith(
   tours: ExcursionTourData[],
   leads: AiExcursionLeadRequest[] = [],
   phone: { known: boolean; asks: number } = { known: true, asks: 0 },
+  sent?: SentExcursion,
 ) {
   return new AiTools(
     { search: () => Promise.reject(new Error('searched')) },
@@ -76,6 +80,7 @@ function toolsWith(
     undefined,
     {
       active: (after) => Promise.resolve(tours.filter((tour) => tour.dates[0]!.departsOn > after)),
+      ...(sent === undefined ? {} : { sent: () => Promise.resolve(sent) }),
     },
   );
 }
@@ -228,12 +233,14 @@ describe('the posters, the PDF and «Важно знать» of the excursion to
         period: '20.12.2099 - 31.12.2099',
         facts: 'Авиакомпания Turkish Airlines',
         dates: [{ date: '26.12.2099', price_from: '499 USD' }],
+        has_photo: true,
       },
       {
         title: 'Январь-март',
         period: '01.01.2100 - 31.03.2100',
         facts: 'Авиакомпания AJet',
         dates: [{ date: '13.02.2100', price_from: '529 USD' }],
+        has_photo: false,
       },
     ]);
   });
@@ -567,6 +574,127 @@ describe('the dates of the customer before the posters (stage 10, part 100)', ()
     expect(details.files).toBeUndefined();
     expect(String(details.output['message'])).toContain(
       'даты клиент ещё не называл - спроси, на какие даты он смотрит',
+    );
+  });
+});
+
+/**
+ * The poster of a tour the customer named, its photo asked (stage 10, part 100; the owner's dialogue
+ * of 13.12.2026: «Комби» with the dates of the dialogue got the PDF and no poster; «Отправь документ
+ * и фото» got «Фото тура отправить не могу» while the photo was uploaded).
+ */
+describe('the poster of a tour named, its photo asked (stage 10, part 100)', () => {
+  const file = (id: string) => `https://amin.example/api/excursion-files/${id}`;
+  const KOMBI_POSTERS: ExcursionTourData = {
+    ...VEK,
+    id: 'kombi',
+    name: 'Бест-комби',
+    arrivalFee: null,
+    dates: [
+      { departsOn: inDays(14), price: 1099, currency: 'USD' },
+      { departsOn: inDays(45), price: 899, currency: 'USD' },
+    ],
+    posters: [
+      {
+        id: 'kombi-ny',
+        title: 'Новогодняя дата',
+        text: '🎄 *БЕСТ КОМБИ НА НОВЫЙ ГОД*',
+        facts: null,
+        startsOn: inDays(10),
+        endsOn: inDays(20),
+        photos: [{ id: 'k-ny', url: file('k-ny'), mimeType: 'image/jpeg' }],
+      },
+      {
+        id: 'kombi-w',
+        title: 'Январь–март',
+        text: '*БЕСТ КОМБИ ЯНВАРЬ-МАРТ*',
+        facts: null,
+        startsOn: inDays(40),
+        endsOn: inDays(60),
+        photos: [{ id: 'k-w', url: file('k-w'), mimeType: 'image/jpeg' }],
+      },
+    ],
+    programFile: { id: 'k-pdf', url: file('k-pdf'), mimeType: 'application/pdf' },
+  };
+
+  it('sends the poster of the tour named for the dates of the dialogue with its photo, the PDF after the reply', async () => {
+    const result = await call(
+      toolsWith([KOMBI_POSTERS]),
+      'get_excursion_tour',
+      { tour: 'Комби', date_from: inDays(45), date_to: inDays(45) },
+      { channel: 'whatsapp', filesQueued: new Set() },
+    );
+
+    expect(result.list?.parts?.[0]).toContain('*БЕСТ КОМБИ ЯНВАРЬ-МАРТ*');
+    expect(result.list?.parts?.[0]).toContain(`📅 ${dayText(inDays(45))} - 899 $`);
+    expect(result.list?.files?.map((one) => one.file.url)).toEqual([file('k-w')]);
+    expect(result.files?.map((one) => one.kind)).toEqual(['document']);
+    expect(result.output).toMatchObject({
+      poster: { title: 'Январь-март', sent: 'now', has_photo: true },
+      program_pdf: 'sent_now',
+    });
+    expect(String(result.output['message'])).toContain('poster - афиша тура на даты клиента');
+  });
+
+  it('sends only the photo of a poster shown before as a text; the photo asked — never «cannot»', async () => {
+    const shownAsText: SentExcursion = {
+      urls: new Set(),
+      texts: [`*БЕСТ КОМБИ ЯНВАРЬ-МАРТ*\n\n🗓️ Даты вылета:\n📅 ${dayText(inDays(45))} - 899 $`],
+    };
+    const again = await call(
+      toolsWith([KOMBI_POSTERS], [], undefined, shownAsText),
+      'get_excursion_tour',
+      { tour: 'Бест-комби', date_from: inDays(45), date_to: null },
+      { channel: 'whatsapp' },
+    );
+    expect(again.output).toMatchObject({ poster: { sent: 'photos' } });
+    expect(again.list?.parts).toEqual([]);
+    expect(again.list?.files?.map((one) => one.file.kind)).toEqual(['image']);
+
+    // The photo asked without dates: the poster of the nearest date, whole (its text never went).
+    const photo = await call(
+      toolsWith([KOMBI_POSTERS]),
+      'get_excursion_tour',
+      { tour: 'Бест-комби', photo: true },
+      { channel: 'whatsapp' },
+    );
+    expect(photo.output).toMatchObject({ poster: { title: 'Новогодняя дата', sent: 'now' } });
+    expect(photo.list?.files?.map((one) => one.file.url)).toEqual([file('k-ny')]);
+    expect(String(photo.output['message'])).toContain('get_excursion_tour с photo: true');
+    expect(String(photo.output['message'])).toContain('Не пиши, что отправить фото не можешь');
+
+    // A poster without a photo: told, nothing goes.
+    const bare = {
+      ...KOMBI_POSTERS,
+      posters: KOMBI_POSTERS.posters!.map((one) => ({ ...one, photos: [] })),
+    };
+    const none = await call(
+      toolsWith([bare]),
+      'get_excursion_tour',
+      { tour: 'Бест-комби', photo: true },
+      { channel: 'whatsapp' },
+    );
+    expect(none.output).toMatchObject({ poster: { sent: 'no_photo', has_photo: false } });
+    expect(none.list).toBeUndefined();
+  });
+
+  it('sends only the photos of the posters a search shows after their texts went without them', async () => {
+    const shownAsText: SentExcursion = {
+      urls: new Set(),
+      texts: ['🎄 *БЕСТ КОМБИ НА НОВЫЙ ГОД*\n\n🗓️ Даты вылета:'],
+    };
+    const result = await call(
+      toolsWith([KOMBI_POSTERS], [], undefined, shownAsText),
+      'search_excursion_tours',
+      { country: 'Турция', date_from: inDays(14), date_to: inDays(14) },
+      { channel: 'whatsapp', filesQueued: new Set() },
+    );
+    const [tour] = result.output['tours'] as Record<string, unknown>[];
+    expect(tour).toMatchObject({ poster: { title: 'Новогодняя дата', sent: 'photos' } });
+    expect(result.list?.parts).toEqual([]);
+    expect(result.list?.files?.map((one) => one.file.kind)).toEqual(['image', 'document']);
+    expect(String(result.output['message'])).toContain(
+      'poster.sent: photos - текст этой афиши уже был в диалоге, сейчас уходят только её фото',
     );
   });
 });

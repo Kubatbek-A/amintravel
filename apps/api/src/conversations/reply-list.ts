@@ -120,7 +120,12 @@ export function joinReplyLists(lists: readonly ReplyList[]): ReplyList | null {
     return own;
   });
   return {
-    kind: lists.some((list) => list.kind === 'hotels') ? 'hotels' : 'variants',
+    // Stage 10, part 100: the posters of a search and of a tour named are the excursion tours still.
+    kind: lists.some((list) => list.kind === 'hotels')
+      ? 'hotels'
+      : lists.every((list) => list.kind === 'excursions')
+        ? 'excursions'
+        : 'variants',
     ...(keys.length === 0 ? {} : { key: keys.join('\n') }),
     text: lists.map((list) => list.text).join('\n\n'),
     count: lists.reduce((sum, list) => sum + list.count, 0),

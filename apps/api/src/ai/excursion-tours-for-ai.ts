@@ -140,6 +140,17 @@ const daysFrom = (from: string, to: string): number =>
   Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
 /**
+ * The customer's window of the departure of the two dates a tool takes, either of them alone a day
+ * (stage 10, part 100: search_excursion_tours and get_excursion_tour); null — none named.
+ */
+export function excursionWindow(from: string | null, to: string | null): ExcursionWindow | null {
+  const first = from ?? to;
+  const last = to ?? from;
+  if (first === null || last === null) return null;
+  return first <= last ? { from: first, to: last } : { from: last, to: first };
+}
+
+/**
  * The dates of a tour a list names (its dates are after today already): those in the customer's
  * window, EXCURSION_DATES_SHOWN at most; none in it — the EXCURSION_DATES_NEAR nearest to it, by
  * day; no window — the first EXCURSION_DATES_SHOWN.
@@ -331,6 +342,8 @@ export function posterForAi(tour: ExcursionTourData, poster: ExcursionPosterData
     period: `${dayOf(poster.startsOn)} - ${dayOf(poster.endsOn)}`,
     facts: poster.facts === null ? null : clientText(poster.facts, tour),
     dates: datesForAi(datesOfPoster(tour, poster)),
+    // Stage 10, part 100: whether a photo of it can go (none — the model promises none).
+    has_photo: poster.photos.length > 0,
   };
 }
 
