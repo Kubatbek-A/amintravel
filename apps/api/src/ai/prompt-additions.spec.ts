@@ -243,6 +243,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // step of an empty search, not a choice of two, +39.
     // Stage 10, part 95 (final review): the empty search names only what it looked at, a request
     // is not a booking (the manager checks and makes it), +63.
+    // Stage 10, part 97: the excursion tours — their tools, the price from with the fee on arrival,
+    // their city, no partner, no files; the price, the search and the lead of them, +1094.
     expect(now).toBeLessThanOrEqual(
       AI_RULES_BEFORE * 1.05 +
         242 +
@@ -278,7 +280,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
         147 +
         1140 +
         39 +
-        63,
+        63 +
+        1094,
     );
   });
 

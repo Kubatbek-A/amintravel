@@ -4,15 +4,23 @@ import { eq, getTableColumns, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { offers, suppliers } from '../../db/schema.js';
 import type { StopList } from '../../destinations/stopped-destinations.js';
+import type { ExcursionToursReader } from '../../excursions/excursion-tours.js';
 import type { StoredOffer } from '../../search/search-store.js';
 import {
   type AiContext,
   assembleContext,
   type ContextBuildOptions,
   type HistoryMessage,
+  excursionCountriesNow,
   SHOWN_OFFERS_IN_CONTEXT,
 } from '../ai-context.js';
-import type { AiLeadOutcome, AiLeadRequest } from '../ai-leads.js';
+import type {
+  AiExcursionLeadOutcome,
+  AiExcursionLeadRequest,
+  AiLeadOutcome,
+  AiLeadRequest,
+} from '../ai-leads.js';
+import { dayOf } from '../offer-list.js';
 import {
   currentPlaced,
   findPlaced,
@@ -48,6 +56,8 @@ export interface TestChatWorldOptions {
   now: () => Date;
   /** The directions not sold now (the setting, as in a real turn: stage 6, part 5l). */
   stoppedDestinations?: StopList;
+  /** The agency's excursion tours (stage 10, part 97), as in a real turn; none — none told. */
+  excursions?: ExcursionToursReader;
 }
 
 /**
@@ -170,6 +180,11 @@ export class TestChatWorld {
       prompts,
       offers: latestPlaced(this.#placed(), SHOWN_OFFERS_IN_CONTEXT),
       stoppedDestinations: this.options.stoppedDestinations ?? null,
+      // The countries of the agency's excursion tours (stage 10, part 97), as a real turn's.
+      excursions: await excursionCountriesNow(
+        this.options.excursions,
+        options.now ?? this.options.now(),
+      ),
       now: options.now ?? this.options.now(),
       // The hours of work of the turn (stage 10, part 30), as a real turn's.
       ...(options.workHours === undefined ? {} : { workHours: options.workHours }),
@@ -237,6 +252,20 @@ export class TestChatWorld {
       customerName: request.customerName,
     });
     return Promise.resolve({ kind: 'created', leadId, ...made });
+  }
+
+  /**
+   * A lead of an excursion tour «made» (AiLeads.createExcursion, stage 10, part 97): nothing is
+   * written; one per tour and date of the test.
+   */
+  createExcursion(request: AiExcursionLeadRequest): Promise<AiExcursionLeadOutcome> {
+    const offer = `«${request.tour.name}», ${dayOf(request.date.departsOn)}`;
+    for (const [leadId, lead] of this.#leads) {
+      if (lead.offer === offer) return Promise.resolve({ kind: 'exists', leadId, status: 'new' });
+    }
+    const leadId = randomUUID();
+    this.#leads.set(leadId, { offerId: '', offer, customerName: request.customerName });
+    return Promise.resolve({ kind: 'created', leadId, status: 'new' });
   }
 
   /** The lead the test «made» under `leadId`; undefined for another. */

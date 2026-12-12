@@ -28,6 +28,8 @@ export interface TurnToolDeps {
   priority: NonNullable<ToolArgs[14]>;
   /** The final price by the draft of a claim (stage 10, part 41). */
   finalPrice: NonNullable<ToolArgs[15]>;
+  /** The agency's excursion tours (stage 10, part 97). */
+  excursions: NonNullable<ToolArgs[18]>;
 }
 
 /** The world of the test (TestChatWorld): the offers it showed, and the leads it only describes. */
@@ -96,5 +98,9 @@ export function testChatTools(deps: TurnToolDeps, world: TestChatToolWorld): AiT
     deps.finalPrice,
     // The bed of the only child: the test's own, which the history tells too (TestChatWorld.of).
     world,
+    // The request before: the test's own memory of the turn (the default).
+    undefined,
+    // The agency's excursion tours (stage 10, part 97): the worker's own; the lead only «made».
+    deps.excursions,
   );
 }

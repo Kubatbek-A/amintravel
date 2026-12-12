@@ -257,6 +257,10 @@ describe("the AI's turn", () => {
       'note_for_manager',
       // Stage 10, part 90.
       'find_facts',
+      // Stage 10, part 97.
+      'search_excursion_tours',
+      'get_excursion_tour',
+      'create_excursion_lead',
     ]);
     expect((request!.input as ResponseInputItem[]).at(-1)).toMatchObject({ role: 'developer' });
     expect(await runOf(reply.runId)).toMatchObject({

@@ -217,6 +217,11 @@ describe('schema constraints', () => {
       'deals_reminder_idx',
       'destination_calendar_direction_key',
       'destination_calendar_pkey',
+      // Migration 0127 (stage 10, part 97): the excursion tours.
+      'excursion_tour_dates_departs_on_idx',
+      'excursion_tour_dates_tour_id_departs_on_pk',
+      'excursion_tours_country_name_key',
+      'excursion_tours_pkey',
       // Stage 10, part 63: «Избранное».
       'favourite_searches_customer_id_idx',
       'favourite_searches_manager_id_idx',
@@ -251,6 +256,8 @@ describe('schema constraints', () => {
       'leads_created_at_idx',
       'leads_customer_id_idx',
       'leads_deal_id_idx',
+      // Migration 0127 (stage 10, part 97): one lead of a conversation, a tour and a date.
+      'leads_excursion_key',
       'leads_offer_id_idx',
       'leads_pkey',
       'leads_status_created_at_idx',

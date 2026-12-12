@@ -106,16 +106,19 @@ describe('the tool get_hotel_info (stage 6, part 5l)', () => {
 
   it('comes last but find_hotel_tours of stage 9 (the cache of the prompt resets once each)', () => {
     const names = toolsWith(FOUND).definitions.map((definition) => definition.name);
-    // Stage 10, part 37a: note_for_manager; part 90: find_facts last.
-    expect(names.slice(-6)).toEqual([
+    // Stage 10, part 37a: note_for_manager; part 90: find_facts; part 97: the excursion tours last.
+    expect(names.slice(-9)).toEqual([
       'get_hotel_info',
       'find_hotel_tours',
       'choose_offers',
       'compare_departures',
       'note_for_manager',
       'find_facts',
+      'search_excursion_tours',
+      'get_excursion_tour',
+      'create_excursion_lead',
     ]);
-    const description = toolsWith(FOUND).definitions.at(-6)!.description;
+    const description = toolsWith(FOUND).definitions.at(-9)!.description;
     expect(description).toContain('Ссылки и телефоны из текста клиенту не передавай');
     expect(new Set(names).size).toBe(names.length);
   });

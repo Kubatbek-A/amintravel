@@ -820,6 +820,13 @@
       "when": 1796929200000,
       "tag": "0126_dialogue_attachments_lead",
       "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1797015600000,
+      "tag": "0127_excursion_tours",
+      "breakpoints": true
     }
   ]
 }

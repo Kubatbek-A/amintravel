@@ -88,7 +88,9 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // its final review: departure_only — no other city named to him.
       // part 95: a file not read not talked of, the first message of any kind; a variant chosen —
       // a lead, no list in WhatsApp; an empty search names what there is, no manager before it.
-    ).toBe('c233df32aa1aae6dcd737db7a666ee4d53a3d0b07db426828eddb31aa00c1b0d');
+      // part 97: the excursion tours — their tools, the price from with the fee on arrival, their
+      // city, no partner, no files.
+    ).toBe('57b880fe0e856dc82c7845a42a2dfcac1614f87a070f8be10f78c83d0754e8c3');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {

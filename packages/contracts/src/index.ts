@@ -17,6 +17,7 @@ export * from './favourites.js';
 export * from './deliveries.js';
 export * from './error-log.js';
 export * from './errors.js';
+export * from './excursions.js';
 export * from './health.js';
 export * from './hotel-names.js';
 export * from './hotels.js';

@@ -63,6 +63,10 @@ const AiKnowledgePage = lazySection(() =>
 const AiHotelsPage = lazySection(() =>
   import('./pages/ai-page.js').then((module) => module.AiHotelsPage),
 );
+/** The agency's excursion tours (stage 10, part 97). */
+const AiExcursionsPage = lazySection(() =>
+  import('./pages/ai-page.js').then((module) => module.AiExcursionsPage),
+);
 const AiTestChatPage = lazySection(() =>
   import('./pages/ai-page.js').then((module) => module.AiTestChatPage),
 );
@@ -133,6 +137,7 @@ export function AppRoutes() {
           <Route path="prompts" element={<AiPromptsPage />} />
           <Route path="knowledge" element={<AiKnowledgePage />} />
           <Route path="hotels" element={<AiHotelsPage />} />
+          <Route path="excursions" element={<AiExcursionsPage />} />
           <Route path="test-chat" element={<AiTestChatPage />} />
           <Route path="eval" element={<AiEvalPage />} />
           <Route path="settings" element={<AiSettingsPage />} />

@@ -13,8 +13,12 @@ import { OfferSummarySchema, RECHECK_STATUSES } from './search.js';
 /** The way of a lead: new → in progress → booked → paid, or cancelled. */
 export const LEAD_STATUSES = ['new', 'in_progress', 'booked', 'paid', 'cancelled'] as const;
 export type LeadStatus = (typeof LEAD_STATUSES)[number];
-/** Who made the lead: the AI (`create_lead`), or a manager by hand. */
-export const LEAD_SOURCES = ['ai', 'manager'] as const;
+/**
+ * Who made the lead: the AI (`create_lead`), a manager by hand, or the AI of an excursion tour of
+ * the agency (stage 10, part 97: `create_excursion_lead` — no offer, its tour and date in the
+ * fields of the lead).
+ */
+export const LEAD_SOURCES = ['ai', 'manager', 'excursion'] as const;
 export type LeadSource = (typeof LEAD_SOURCES)[number];
 
 /**

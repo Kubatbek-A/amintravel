@@ -285,6 +285,76 @@ describe('the leads of the AI', () => {
     if (outcome.kind === 'created') expect(outcome.total).toBe(outcome.price + 350);
   });
 
+  it('makes a lead of an excursion tour: no offer, its tour, date and party; once for a tour and a date (stage 10, part 97)', async () => {
+    recheck = new FakeRecheck();
+    const { conversation, phone } = await shownOffers();
+    const date = { departsOn: '2099-01-02', price: 599, currency: 'USD' as const };
+    const tour = {
+      id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7a01',
+      name: 'Великолепный век',
+      country: 'Турция',
+      route: 'Стамбул - Троя - Айдын - Памуккале - Анталия',
+      departureCity: 'Бишкек',
+      nights: 7,
+      includes: null,
+      arrivalFee: '250-300 $ с взрослого',
+      singleFee: null,
+      program: null,
+      partner: 'Принимающая компания',
+      note: null,
+      dates: [date],
+    };
+    const take = () =>
+      aiLeads().createExcursion({
+        conversationId: conversation.id,
+        tour,
+        date,
+        customerName: ' Айгуль ',
+        adults: 2,
+        childrenAges: [],
+      });
+
+    const [first, again] = await Promise.all([take(), take()]);
+    const other = await aiLeads().createExcursion({
+      conversationId: conversation.id,
+      tour,
+      date: { ...date, departsOn: '2099-01-04' },
+      customerName: 'Айгуль',
+      adults: 2,
+      childrenAges: [],
+    });
+
+    const rows = (await leadsOf(conversation.id)).sort((a, b) =>
+      String(a.checkIn).localeCompare(String(b.checkIn)),
+    );
+    expect(rows).toHaveLength(2);
+    expect([first.kind, again.kind].sort()).toEqual(['created', 'exists']);
+    expect(other.kind).toBe('created');
+    expect(rows[0]).toMatchObject({
+      offerId: null,
+      source: 'excursion',
+      status: 'new',
+      priceAtSearch: 599,
+      priceAtRecheck: null,
+      recheckStatus: 'unconfirmed',
+      currency: 'USD',
+      customerName: 'Айгуль',
+      phone,
+      hotelName: 'Экскурсионный тур «Великолепный век»',
+      resortName: 'Стамбул - Троя - Айдын - Памуккале - Анталия',
+      checkIn: '2099-01-02',
+      nights: 7,
+      adults: 2,
+      childrenAges: [],
+      amount: null,
+    });
+    expect(rows[0]!.note).toContain('Принимающая компания: Принимающая компания.');
+    expect(
+      await db.select().from(leadEvents).where(eq(leadEvents.leadId, rows[0]!.id)),
+    ).toHaveLength(1);
+    expect(recheck.asked).toEqual([]);
+  });
+
   it('makes a lead of an offer at the same price, with the phone of the channel and its first event', async () => {
     recheck = new FakeRecheck();
     recheck.newPrice = 1_001;

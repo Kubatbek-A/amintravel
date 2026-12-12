@@ -167,6 +167,49 @@ describe('the checks of the reply (stage 10, part 93)', () => {
     ).toBeUndefined();
   });
 
+  it('takes a lead of an excursion tour as the answer of a consent; the dates of its tools are known (stage 10, part 97)', () => {
+    const output = {
+      status: 'found',
+      tours: [{ tour: 'Великолепный век', dates: [{ date: '02.01.2027', price_from: '599 USD' }] }],
+    };
+    expect(
+      checkReply('Заявка оформлена, менеджер свяжется.', {
+        said: 'Беру Великолепный век',
+        offersShown: true,
+        called: ['create_excursion_lead'],
+        handoff: true,
+        known: '',
+      }),
+    ).toBeUndefined();
+    expect(
+      checkReply('Великолепный век: вылет 2 января, от 599 USD на человека.', {
+        said: 'Когда ближайший вылет?',
+        offersShown: true,
+        called: ['search_excursion_tours'],
+        handoff: false,
+        known: JSON.stringify(output),
+      }),
+    ).toBeUndefined();
+    expect(
+      checkReply('Великолепный век: вылет 3 января.', {
+        said: 'Когда ближайший вылет?',
+        offersShown: true,
+        called: ['search_excursion_tours'],
+        handoff: false,
+        known: JSON.stringify(output),
+      }),
+    ).toMatchObject({ code: 'dates_unknown', dates: ['01-03'] });
+    expect(
+      checkReply('Отличный выбор!', {
+        said: 'Беру Великолепный век',
+        offersShown: true,
+        called: [],
+        handoff: false,
+        known: '',
+      }),
+    ).toMatchObject({ code: 'consent_unanswered' });
+  });
+
   it('hands the consent over at once when no request is left for a new reply', async () => {
     const { reply } = await pass(CONTEXT, [modelText('Отличный выбор!')], 1);
     expect(reply.handoff).toMatchObject({ reason: 'asked', topic: 'customer_asked' });

@@ -13,6 +13,7 @@ import { CustomersAdminModule } from './customers/customers-admin.module.js';
 import { DatabaseModule } from './db/database.module.js';
 import { DealsAdminModule } from './deals/deals-admin.module.js';
 import { ErrorLogModule } from './error-log/error-log.module.js';
+import { ExcursionsAdminModule } from './excursions/excursions-admin.module.js';
 import { HealthController } from './health/health.controller.js';
 import { ReadinessService } from './health/readiness.service.js';
 import { AllExceptionsFilter } from './http/all-exceptions.filter.js';
@@ -66,6 +67,8 @@ export class WebModule {
         AiAdminModule,
         KnowledgeAdminModule,
         PriorityHotelsAdminModule,
+        // The agency's excursion tours (stage 10, part 97).
+        ExcursionsAdminModule,
         LeadsAdminModule,
         DealsAdminModule,
         CustomersAdminModule,

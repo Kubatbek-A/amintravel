@@ -52,6 +52,8 @@ export const AI_TEXT_VERBOSITY = 'low';
  */
 export const NOT_REPEATED: ReadonlySet<string> = new Set([
   'create_lead',
+  // Stage 10, part 97: the lead of an excursion tour.
+  'create_excursion_lead',
   'handoff_to_human',
   'note_for_manager',
   'send_hotel_photos',
@@ -269,6 +271,8 @@ export class AiTurn {
       language: context.language,
       pricesTold: new Set<string>(),
       questionsNoted: new Set<string>(),
+      // The kind of the rest asked first of a country of excursion tours (stage 10, part 97).
+      ...(context.excursionsAsk === undefined ? {} : { excursionsAsk: context.excursionsAsk }),
     };
     const fail = async (error: AiTurnError): Promise<never> => {
       error.handoff = handoff;

@@ -93,11 +93,20 @@ import {
   type ContextBuildOptions,
   type HistoryMessage,
   awayOf,
+  excursionCountriesNow,
   SHOWN_OFFERS_IN_CONTEXT,
   type VoiceState,
 } from '../ai-context.js';
 import { formatMoney } from '../ai-format.js';
-import { type AiLeadOutcome, type AiLeadRequest, PHONE_ASKED } from '../ai-leads.js';
+import {
+  type AiExcursionLeadOutcome,
+  type AiExcursionLeadRequest,
+  type AiLeadOutcome,
+  type AiLeadRequest,
+  PHONE_ASKED,
+} from '../ai-leads.js';
+import type { ExcursionTourData, ExcursionToursReader } from '../../excursions/excursion-tours.js';
+import { EXCURSION_SAMPLES } from '../../excursions/excursion-samples.js';
 import type { WrittenPhoneOutcome } from '../customer-phone.js';
 import { type RunUsage, type ToolCallRecord, usageOf } from '../ai-run-log.js';
 import type { AiTurnRunLog } from '../ai-turn.js';
@@ -228,6 +237,55 @@ export interface EvalDialogueMore {
   variantPlacements?: readonly string[];
   /** A date named exactly has a near date cheaper, three days after (stage 10, part 15). */
   nearCheaper?: boolean;
+  /** The agency's excursion tours of Turkey (stage 10, part 97: evalExcursions); none — none. */
+  excursions?: boolean;
+}
+
+/** How many days after today the first date of the excursion tours of a dialogue is (part 97). */
+export const EVAL_EXCURSIONS_AFTER_DAYS = 10;
+/** A date of the first tour this many days before today: passed, never named (part 97). */
+export const EVAL_EXCURSION_PAST_DAYS = 3;
+
+/**
+ * The agency's excursion tours of a test dialogue (stage 10, part 97): EXCURSION_SAMPLES moved so
+ * that their first date is EVAL_EXCURSIONS_AFTER_DAYS after `today` (the dialogues run any day),
+ * their spacing kept; the first tour has a date EVAL_EXCURSION_PAST_DAYS before `today` too.
+ */
+export function evalExcursions(today: string): ExcursionTourData[] {
+  const first = EXCURSION_SAMPLES.flatMap((sample) => sample.dates.map(([day]) => day)).sort()[0]!;
+  const shift = Math.round(
+    (Date.parse(addDays(today, EVAL_EXCURSIONS_AFTER_DAYS)) - Date.parse(first)) / 86_400_000,
+  );
+  return EXCURSION_SAMPLES.map((sample, at) => ({
+    id: `019244c8-9f2e-7f1a-8a5b-6d6a5e2c7b0${at + 1}`,
+    name: sample.name,
+    country: sample.country,
+    route: sample.route,
+    departureCity: sample.departureCity,
+    nights: sample.nights,
+    includes: sample.includes,
+    arrivalFee: sample.arrivalFee,
+    singleFee: sample.singleFee,
+    program: sample.program,
+    partner: sample.partner,
+    note: sample.note,
+    dates: [
+      ...(at === 0
+        ? [
+            {
+              departsOn: addDays(today, -EVAL_EXCURSION_PAST_DAYS),
+              price: 449,
+              currency: 'USD' as const,
+            },
+          ]
+        : []),
+      ...sample.dates.map(([day, price]) => ({
+        departsOn: addDays(day, shift),
+        price,
+        currency: 'USD' as const,
+      })),
+    ],
+  }));
 }
 
 /** What the near date of `nearCheaper` is cheaper by (stage 10, part 15): nobody could guess it. */
@@ -1166,6 +1224,8 @@ export class EvalWorld {
   readonly #questions = new Map<string, number>();
   /** The dialogue whose turn runs: the one the hotel finder answers for (it is given no dialogue). */
   #active: EvalDialogue | undefined;
+  /** The day the excursion tours were last read for (stage 10, part 97). */
+  #excursionsDay: string | undefined;
 
   constructor(private readonly config: EvalWorldOptions) {}
 
@@ -2186,6 +2246,51 @@ export class EvalWorld {
     });
   }
 
+  /**
+   * The agency's excursion tours of the dialogue whose turn runs (stage 10, part 97): evalExcursions
+   * of the day they are read for (`after` — the tools read them by the clock, the context by the
+   * world's), with their dates after it; none in a dialogue without them.
+   */
+  readonly excursions: ExcursionToursReader = {
+    active: (after) => {
+      if (this.#active?.more.excursions !== true) return Promise.resolve([]);
+      this.#excursionsDay = after;
+      return Promise.resolve(
+        evalExcursions(after)
+          .map((tour) => ({ ...tour, dates: tour.dates.filter((one) => one.departsOn > after) }))
+          .filter((tour) => tour.dates.length > 0),
+      );
+    },
+  };
+
+  /**
+   * The days of the excursion tours that passed, as a reply or a list writes them (part 97): of the
+   * day they were last read for; none read — of the world's today.
+   */
+  excursionPastDays(): string[] {
+    const today = this.#excursionsDay ?? dateIn(SEARCH_TIME_ZONE, this.config.now());
+    const past = addDays(today, -EVAL_EXCURSION_PAST_DAYS);
+    return [`${past.slice(8)}.${past.slice(5, 7)}.${past.slice(0, 4)}`];
+  }
+
+  /** A lead of an excursion tour (AiLeads.createExcursion, stage 10, part 97): one a tour and date. */
+  createExcursion(request: AiExcursionLeadRequest): Promise<AiExcursionLeadOutcome> {
+    const dialogue = this.#dialogue(request.conversationId);
+    const key = `excursion:${request.tour.id}:${request.date.departsOn}`;
+    const before = dialogue.leadOf(key);
+    if (before !== undefined) {
+      return Promise.resolve({ kind: 'exists', leadId: before.leadId, status: 'new' });
+    }
+    const lead: EvalLead = {
+      leadId: randomUUID(),
+      price: request.date.price,
+      currency: request.date.currency,
+    };
+    dialogue.addLead(key, lead);
+    if (request.phone != null) dialogue.phoneGiven = true;
+    return Promise.resolve({ kind: 'created', leadId: lead.leadId, status: 'new' });
+  }
+
   /** The phone of a lead of Instagram, as AiLeads.phoneAsks tells it (stage 10, part 55). */
   phoneAsks(conversationId: string): Promise<{ known: boolean; asks: number }> {
     const dialogue = this.#dialogue(conversationId);
@@ -2231,6 +2336,8 @@ export class EvalWorld {
       offers: dialogue.latest(SHOWN_OFFERS_IN_CONTEXT),
       stoppedDestinations: this.config.stoppedDestinations ?? null,
       away,
+      // The agency's excursion tours of the dialogue (stage 10, part 97), as AiContextBuilder reads.
+      excursions: await excursionCountriesNow(this.excursions, options.now ?? this.config.now()),
       now: options.now ?? this.config.now(),
       // The hours of work of the turn (stage 10, part 30): a dialogue's own, when it has them.
       ...(options.workHours === undefined ? {} : { workHours: options.workHours }),

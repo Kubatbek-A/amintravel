@@ -2486,7 +2486,8 @@ export type LeadStatus = (typeof LEAD_STATUSES)[number];
 export const LEAD_RECHECK_STATUSES = ['same', 'changed', 'unavailable', 'unconfirmed'] as const;
 export type LeadRecheckStatus = (typeof LEAD_RECHECK_STATUSES)[number];
 /** Who made the lead: the AI (`create_lead`), or a manager by hand. */
-export const LEAD_SOURCES = ['ai', 'manager'] as const;
+/** Stage 10, part 97: `excursion` — a lead of an excursion tour of the agency, by the AI. */
+export const LEAD_SOURCES = ['ai', 'manager', 'excursion'] as const;
 export type LeadSource = (typeof LEAD_SOURCES)[number];
 
 /**
@@ -2590,10 +2591,20 @@ export const leads = pgTable(
     ),
     check('leads_customer_name_check', sql`char_length(${t.customerName}) between 1 and 200`),
     check('leads_phone_check', sql`${t.phone} ~ ${PHONE_NUMBER_SQL}`),
+    // Stage 10, part 97: a lead of an excursion tour has no offer either — its fields say it.
     check(
       'leads_manual_check',
-      sql`(${t.offerId} is not null or ${t.source} = 'manager') and char_length(${t.hotelName}) between 1 and 200 and char_length(${t.resortName}) between 1 and 100 and char_length(${t.tour}) between 1 and 500 and ${t.nights} between 1 and 60 and ${t.amount} >= 0 and ${t.adults} between 1 and ${sql.raw(String(TOURISTS_ADULTS_MAX))} and cardinality(${t.childrenAges}) <= ${sql.raw(String(TOURISTS_CHILDREN_MAX))} and 0 <= all(${t.childrenAges}) and 17 >= all(${t.childrenAges})`,
+      sql`(${t.offerId} is not null or ${t.source} in ('manager', 'excursion')) and char_length(${t.hotelName}) between 1 and 200 and char_length(${t.resortName}) between 1 and 100 and char_length(${t.tour}) between 1 and 500 and ${t.nights} between 1 and 60 and ${t.amount} >= 0 and ${t.adults} between 1 and ${sql.raw(String(TOURISTS_ADULTS_MAX))} and cardinality(${t.childrenAges}) <= ${sql.raw(String(TOURISTS_CHILDREN_MAX))} and 0 <= all(${t.childrenAges}) and 17 >= all(${t.childrenAges})`,
     ),
+    // A lead of an excursion tour: never of an offer, always of its tour and its date.
+    check(
+      'leads_excursion_check',
+      sql`${t.source} <> 'excursion' or (${t.offerId} is null and ${t.hotelName} is not null and ${t.checkIn} is not null)`,
+    ),
+    // One lead of a conversation, a tour and a date: the customer's «беру» twice is one lead.
+    uniqueIndex('leads_excursion_key')
+      .on(t.conversationId, t.hotelName, t.checkIn)
+      .where(sql`${t.source} = 'excursion'`),
   ],
 );
 
@@ -3717,3 +3728,81 @@ export const bookingPhotoNights = pgTable(
   ],
 );
 export type BookingPhotoNightRow = typeof bookingPhotoNights.$inferSelect;
+
+/** The currencies of a price of an excursion tour: `EXCURSION_CURRENCIES` of @amin/contracts. */
+export const EXCURSION_CURRENCIES = ['KGS', 'USD', 'EUR'] as const;
+
+/**
+ * The agency's excursion tours (stage 10, part 97; the owner, 2026-12-12: «давай сделаем отдельный
+ * раздел»): group tours by the cities of a country that no supplier sells by an API, kept by the
+ * managers in the section «Экскурсионные туры»; the AI reads those switched on with dates after
+ * today. `country` — as the search names it («Турция»), compared without case; `partner` — the
+ * receiving company, never told the customer (the owner: «Партнеров не называть»); `note` — for
+ * the managers. One name per country. Nothing of a customer.
+ */
+export const excursionTours = pgTable(
+  'excursion_tours',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    name: text('name').notNull(),
+    country: text('country').notNull(),
+    /** The cities of the tour as the partner writes them: «Стамбул - Троя - … - Анталия». */
+    route: text('route').notNull(),
+    departureCity: text('departure_city').notNull(),
+    nights: smallint('nights').notNull(),
+    /** What the price includes, as the manager writes it. */
+    includes: text('includes'),
+    /** The required extra paid on arrival (tickets, dinners); none — there is none. */
+    arrivalFee: text('arrival_fee'),
+    /** The extra of a single room; none — not known. */
+    singleFee: text('single_fee'),
+    /** The program day by day (a PDF of the partner, 15–23 thousand characters). */
+    program: text('program'),
+    partner: text('partner'),
+    note: text('note'),
+    active: boolean('active').notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex('excursion_tours_country_name_key').on(
+      sql`lower(${t.country})`,
+      sql`lower(${t.name})`,
+    ),
+    check('excursion_tours_nights_check', sql`${t.nights} between 1 and 60`),
+    check(
+      'excursion_tours_texts_check',
+      sql`char_length(${t.name}) between 1 and 200 and char_length(${t.country}) between 1 and 60 and char_length(${t.route}) between 1 and 100 and char_length(${t.departureCity}) between 1 and 60 and char_length(${t.includes}) <= 4000 and char_length(${t.arrivalFee}) <= 500 and char_length(${t.singleFee}) <= 500 and char_length(${t.program}) <= 60000 and char_length(${t.partner}) <= 200 and char_length(${t.note}) <= 2000`,
+    ),
+  ],
+);
+export type ExcursionTourRow = typeof excursionTours.$inferSelect;
+
+/**
+ * The dates of an excursion tour (stage 10, part 97): the day of the departure and the price of a
+ * person in a double room, as the partner's schedule has it. Deleted with the tour.
+ */
+export const excursionTourDates = pgTable(
+  'excursion_tour_dates',
+  {
+    tourId: uuid('tour_id')
+      .notNull()
+      .references(() => excursionTours.id, { onDelete: 'cascade' }),
+    departsOn: date('departs_on', { mode: 'string' }).notNull(),
+    price: numeric('price', { precision: 12, scale: 2, mode: 'number' }).notNull(),
+    currency: text('currency').notNull().default('USD'),
+  },
+  (t) => [
+    primaryKey({ columns: [t.tourId, t.departsOn] }),
+    // The AI reads the dates after today of every tour.
+    index('excursion_tour_dates_departs_on_idx').on(t.departsOn),
+    check('excursion_tour_dates_price_check', sql`${t.price} > 0`),
+    check(
+      'excursion_tour_dates_currency_check',
+      sql`${t.currency} in ${sqlList(EXCURSION_CURRENCIES)}`,
+    ),
+  ],
+);
+export type ExcursionTourDateRow = typeof excursionTourDates.$inferSelect;

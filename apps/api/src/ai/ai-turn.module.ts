@@ -2,6 +2,7 @@ import { type DynamicModule, Module } from '@nestjs/common';
 import type { AppConfig } from '../config/config.js';
 import { APP_CONFIG } from '../config/config.module.js';
 import { DestinationsModule } from '../destinations/destinations.module.js';
+import { ExcursionTours } from '../excursions/excursion-tours.js';
 import { BookingLinkFinder } from '../hotels/booking-link-finder.js';
 import { HotelLinkSearch } from '../hotels/hotel-link-search.js';
 import { HotelsModule } from '../hotels/hotels.module.js';
@@ -58,6 +59,8 @@ export class AiTurnModule {
         ChildBedAsks,
         // The request of the search before (stage 10, part 93).
         LastSearches,
+        // The agency's excursion tours (stage 10, part 97): the tools, the context, the test chat.
+        ExcursionTours,
         AiLeads,
         AiContextBuilder,
         KnowledgeSearch,

@@ -5,6 +5,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { hashPassword } from './auth/password.js';
 import * as schema from './db/schema.js';
+import { EXCURSION_SAMPLES } from './excursions/excursion-samples.js';
 import { searchColumns } from './knowledge/knowledge-store.js';
 import { PGBOSS_SCHEMA } from './queue/pgboss-sql.js';
 import { DEAD_LETTER_QUEUE } from './queue/queues.js';
@@ -1043,6 +1044,36 @@ async function seed(db: Db) {
         createdAt: new Date(now - (versions - v) * DAY),
       });
     }
+  }
+
+  // The agency's excursion tours (stage 10, part 97): the partner's three tours and their dates;
+  // the second one switched off.
+  for (const [at, sample] of EXCURSION_SAMPLES.entries()) {
+    const [tour] = await db
+      .insert(schema.excursionTours)
+      .values({
+        name: sample.name,
+        country: sample.country,
+        route: sample.route,
+        departureCity: sample.departureCity,
+        nights: sample.nights,
+        includes: sample.includes,
+        arrivalFee: sample.arrivalFee,
+        singleFee: sample.singleFee,
+        program: sample.program,
+        partner: sample.partner,
+        note: sample.note,
+        active: at !== 1,
+      })
+      .returning({ id: schema.excursionTours.id });
+    await db.insert(schema.excursionTourDates).values(
+      sample.dates.map(([departsOn, price]) => ({
+        tourId: tour!.id,
+        departsOn,
+        price,
+        currency: 'USD',
+      })),
+    );
   }
 
   // Prompts: a second version of those that have one only.
