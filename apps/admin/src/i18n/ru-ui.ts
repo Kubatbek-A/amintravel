@@ -19,6 +19,7 @@ export const ui = {
     aiPrompts: 'Промпты',
     aiKnowledge: 'База знаний',
     aiHotels: 'Отели турфирмы',
+    aiExcursions: 'Экскурсионные туры',
     aiTestChat: 'Тестовый чат',
     aiEval: 'Проверка',
     aiSettings: 'Настройки AI',

@@ -16,6 +16,10 @@ const KnowledgeTab = lazySection(() =>
 const PriorityHotelsTab = lazySection(() =>
   import('../priority-hotels/priority-hotels-tab.js').then((module) => module.PriorityHotelsTab),
 );
+/** The agency's excursion tours (stage 10, part 97): the same, a file of its own. */
+const ExcursionToursTab = lazySection(() =>
+  import('../excursions/excursion-tours-tab.js').then((module) => module.ExcursionToursTab),
+);
 /** The check of the AI (stage 10, part 10): the same, a file of its own. */
 const EvalTab = lazySection(() => import('../ai/eval-tab.js').then((module) => module.EvalTab));
 /** The test chat (stage 6, part 5b): the same, a file of its own. */
@@ -73,6 +77,18 @@ export function AiHotelsPage() {
     <Page title={t('ui.nav.aiHotels')}>
       <Loading>
         <PriorityHotelsTab />
+      </Loading>
+    </Page>
+  );
+}
+
+/** The agency's excursion tours (stage 10, part 97): the managers keep them. */
+export function AiExcursionsPage() {
+  const { t } = useTranslation();
+  return (
+    <Page title={t('ui.nav.aiExcursions')}>
+      <Loading>
+        <ExcursionToursTab />
       </Loading>
     </Page>
   );

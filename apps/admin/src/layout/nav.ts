@@ -11,6 +11,7 @@ import {
   IconMessageChatbot,
   IconMessages,
   IconPlugConnected,
+  IconRoute,
   IconSearch,
   IconSettings,
   IconSparkles,
@@ -28,6 +29,7 @@ export type NavLabel =
   | 'aiPrompts'
   | 'aiKnowledge'
   | 'aiHotels'
+  | 'aiExcursions'
   | 'aiTestChat'
   | 'aiEval'
   | 'aiSettings'
@@ -88,6 +90,8 @@ export const NAV: readonly NavGroup[] = [
       { to: '/ai/prompts', label: 'aiPrompts', icon: IconSparkles },
       { to: '/ai/knowledge', label: 'aiKnowledge', icon: IconBook2 },
       { to: '/ai/hotels', label: 'aiHotels', icon: IconBuildingSkyscraper, forManagers: true },
+      // Stage 10, part 97: the agency's excursion tours — the managers keep them.
+      { to: '/ai/excursions', label: 'aiExcursions', icon: IconRoute, forManagers: true },
       { to: '/ai/test-chat', label: 'aiTestChat', icon: IconMessageChatbot },
       { to: '/ai/eval', label: 'aiEval', icon: IconChecklist },
       { to: '/ai/settings', label: 'aiSettings', icon: IconAdjustmentsHorizontal },
