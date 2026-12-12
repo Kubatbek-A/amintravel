@@ -245,6 +245,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // is not a booking (the manager checks and makes it), +63.
     // Stage 10, part 97: the excursion tours — their tools, the price from with the fee on arrival,
     // their city, no partner, no files; the price, the search and the lead of them, +1094.
+    // Stage 10, part 100: the files of the tours by the code, promised only when they go; the
+    // photo asked by get_excursion_tour, +301.
     expect(now).toBeLessThanOrEqual(
       AI_RULES_BEFORE * 1.05 +
         242 +
@@ -281,7 +283,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
         1140 +
         39 +
         63 +
-        1094,
+        1094 +
+        301,
     );
   });
 

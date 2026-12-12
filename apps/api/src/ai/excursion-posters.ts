@@ -413,7 +413,8 @@ export function posterShowingForAi(showing: PosterShowing, window: ExcursionWind
             return { ...rest, dates: dates.length };
           }),
         }),
-    ...(showing.program === null ? {} : { program_pdf: showing.program }),
+    // Stage 10, part 100: `none` told too — no PDF promised of a tour that has none.
+    program_pdf: showing.program ?? 'none',
   };
 }
 

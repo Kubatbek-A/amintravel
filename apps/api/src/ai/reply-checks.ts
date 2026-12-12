@@ -125,3 +125,81 @@ export const REWRITE_CONSENT =
 /** The summary of the handoff the code makes of a consent unanswered (the manager reads it). */
 export const consentSummary = (said: string): string =>
   `Клиент согласился на вариант («${said.trim().slice(0, 200)}»), а заявка не оформлена: оформите бронь.`;
+
+/** What of the files goes to the customer with the reply of a pass (stage 10, part 100). */
+export interface FilesGoing {
+  document: boolean;
+  photo: boolean;
+}
+
+/** Nothing goes. */
+export const NOTHING_GOING: FilesGoing = { document: false, photo: false };
+
+/** A kind of a file a reply may promise (stage 10, part 100). */
+export type PromisedFile = keyof FilesGoing;
+
+/**
+ * A verb of sending now or next, of the first person (stage 10, part 100: «Отправляю подробную
+ * программу тура в PDF» while no file went), Russian and Kyrgyz: not of the past («отправляла
+ * выше»), not of another («менеджер пришлёт»), not an infinitive («могу отправить»).
+ */
+const SEND_VERB = String.raw`(?:отправля(?:ю|ем)|высыла(?:ю|ем)|присыла(?:ю|ем)|прикрепля(?:ю|ем)|направля(?:ю|ем)|пересыла(?:ю|ем)|скидыва(?:ю|ем)|прилага(?:ю|ем)|отправлю|отправим|вышлю|вышлем|пришлю|пришл[её]м|прикреплю|прикрепим|направлю|направим|перешлю|перешл[её]м|скину|скинем|приложу|приложим|жөнөтөм|жөнөтөбүз|жиберем|жиберебиз|жөнөтүп\s+жатам|жиберип\s+жатам|тиркейм|тиркеп\s+жатам)(?!\p{L})`;
+/** A file said sent: «программа отправлена», «PDF прикреплён». */
+const SENT_WORD = String.raw`(?:отправлен|выслан|прикреплен|прикреплён|направлен|приложен)\p{L}*`;
+/** Up to three words between the verb and the file, none across a comma, a dot or a dash. */
+const GAP = String.raw`(?:\s+[^\s,;:.!?—–]+){0,3}?\s+`;
+/** The words of a file of each kind. */
+const FILE_WORDS: Readonly<Record<PromisedFile, string>> = {
+  document: String.raw`(?:pdf|пдф|файл|документ|программ)\p{L}*`,
+  photo: String.raw`(?:фото|фотк|снимк|картинк|изображени|сүрөт)\p{L}*`,
+};
+/** The file itself after «вот»: «Вот программа тура в PDF», «вот фото» (not «вот программа:»). */
+const HERE_WORDS: Readonly<Record<PromisedFile, string>> = {
+  document: String.raw`(?:pdf|пдф|файл|документ)\p{L}*`,
+  photo: FILE_WORDS.photo,
+};
+/** A promise of each kind: the verb and the file, the file and the verb, «вот» and the file. */
+const PROMISES = (['document', 'photo'] as const).map(
+  (kind) =>
+    [
+      kind,
+      new RegExp(
+        String.raw`(?<!\p{L})(?:${SEND_VERB}${GAP}${FILE_WORDS[kind]}|${FILE_WORDS[kind]}${GAP}(?:${SEND_VERB}|${SENT_WORD})|вот${GAP}${HERE_WORDS[kind]})`,
+        'iu',
+      ),
+    ] as const,
+);
+/** A promise of the manager, of a request or of a lead to him: not of a file to the customer. */
+const NOT_TO_CUSTOMER = /менеджер|запрос|заявк|вопрос|пометк|просьб/iu;
+/** The promise denied: «не отправляю». */
+const DENIED = /(?<!\p{L})(?:не|нельзя)\s+$/iu;
+
+/**
+ * The kind of a file the reply promises to send now while the pass sends none of it (stage 10,
+ * part 100; the owner's dialogue of 13.12.2026: «Отправляю подробную программу тура в PDF.» — the
+ * tour had no PDF, nothing went): a sentence of a promise (PROMISES) that is not a question
+ * («Хотите, отправлю PDF?»), not denied, not of the manager or a request to him, not of a text
+ * («отправляю программу текстом»). Undefined — none.
+ */
+export function filePromised(reply: string, going: FilesGoing): PromisedFile | undefined {
+  for (const sentence of reply.split(/(?<=[.!?\n])/u)) {
+    const text = sentence.trim();
+    if (text === '' || text.endsWith('?') || /текстом/iu.test(text)) continue;
+    for (const [kind, promise] of PROMISES) {
+      if (going[kind]) continue;
+      const found = promise.exec(text);
+      if (found === null || NOT_TO_CUSTOMER.test(found[0])) continue;
+      if (DENIED.test(text.slice(0, found.index))) continue;
+      return kind;
+    }
+  }
+  return undefined;
+}
+
+/** What the model is told of a file promised that does not go (stage 10, part 100). */
+export const REWRITE_FILE: Readonly<Record<PromisedFile, string>> = {
+  document:
+    'Проверка кода перед отправкой: в ответе ты пишешь, что отправляешь файл (PDF, программу, документ), а в этом ходе клиенту не уходит ни одного файла. Не пиши «отправляю», «высылаю», «прикрепляю». Клиент просит программу экскурсионного тура файлом - вызови get_excursion_tour и смотри program_pdf (уже был в диалоге, а клиент просит снова - с send_again: true): sent_now - файл уйдёт, так и скажи; иначе скажи, что подробную программу файлом пришлёт менеджер, вызови note_for_manager, а по содержанию ответь текстом. Перепиши ответ.',
+  photo:
+    'Проверка кода перед отправкой: в ответе ты пишешь, что отправляешь фото, а в этом ходе клиенту не уходит ни одного фото. Не пиши «отправляю», «высылаю» о фото. Фото отеля - send_hotel_photos; фото экскурсионного тура - get_excursion_tour с photo: true и датами клиента; фото нет - скажи, что фото пришлёт менеджер, и вызови note_for_manager. Перепиши ответ.',
+};

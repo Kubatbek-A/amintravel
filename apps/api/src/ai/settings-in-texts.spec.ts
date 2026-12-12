@@ -90,7 +90,8 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // a lead, no list in WhatsApp; an empty search names what there is, no manager before it.
       // part 97: the excursion tours — their tools, the price from with the fee on arrival, their
       // city, no partner, no files.
-    ).toBe('57b880fe0e856dc82c7845a42a2dfcac1614f87a070f8be10f78c83d0754e8c3');
+      // part 100: the files of the tours by the code, promised only when they go; the photo asked.
+    ).toBe('9ea22314d1587f77e1784e2afe632b16ce7c0676da419e5930fdaafca3b42c8d');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {

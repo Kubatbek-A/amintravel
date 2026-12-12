@@ -698,3 +698,58 @@ describe('the poster of a tour named, its photo asked (stage 10, part 100)', () 
     );
   });
 });
+
+/** No file promised that does not go (stage 10, part 100; the owner's dialogue of 13.12.2026). */
+describe('no file promised that does not go (stage 10, part 100)', () => {
+  it('tells the model of a tour without a PDF that no file goes and the manager sends it', async () => {
+    const details = await call(toolsWith([VEK]), 'get_excursion_tour', {
+      tour: 'Великолепный век',
+    });
+    expect(details.output['program_pdf']).toBe('none');
+    expect(details.files).toBeUndefined();
+    const message = String(details.output['message']);
+    expect(message).toContain('program_pdf: none - PDF программы у этого тура нет');
+    expect(message).toContain(
+      'подробную программу файлом пришлёт менеджер, и вызови note_for_manager',
+    );
+    expect(message).toContain('Фото у этого тура нет: фото не обещай');
+    expect(message.endsWith('Закончи одним вопросом.')).toBe(true);
+  });
+
+  it('tells the model of the posters which PDF does not go now; of a list without posters — no files', async () => {
+    const WITH_POSTER: ExcursionTourData = {
+      ...VEK,
+      posters: [
+        {
+          id: 'p',
+          title: 'Январь–март',
+          text: '*РАСПИСАНИЕ*',
+          facts: null,
+          startsOn: inDays(10),
+          endsOn: inDays(40),
+          photos: [],
+        },
+      ],
+    };
+    const posters = await call(
+      toolsWith([WITH_POSTER, { ...VEK, id: 'other', name: 'Бест-комби' }]),
+      'search_excursion_tours',
+      { country: 'Турция', date_from: inDays(14), date_to: inDays(14) },
+      { channel: 'whatsapp', filesQueued: new Set() },
+    );
+    const [tour] = posters.output['tours'] as Record<string, unknown>[];
+    expect(tour).toMatchObject({ poster: { has_photo: false }, program_pdf: 'none' });
+    const message = String(posters.output['message']);
+    expect(message).toContain('PDF сейчас не уходит: не пиши, что отправляешь его');
+    expect(message).toContain('poster.has_photo: false - фото этой афиши нет');
+
+    const list = await call(toolsWith([VEK]), 'search_excursion_tours', {
+      country: 'Турция',
+      date_from: inDays(14),
+      date_to: inDays(14),
+    });
+    expect(String(list.output['message'])).toContain(
+      'Фото и PDF с этим списком не уходят: не пиши, что отправляешь их.',
+    );
+  });
+});

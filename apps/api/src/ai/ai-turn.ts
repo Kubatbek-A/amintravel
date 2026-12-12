@@ -12,9 +12,10 @@ import {
   refreshReplyLists,
   type ReplyList,
 } from '../conversations/reply-list.js';
-import type { ReplyFile } from '../conversations/reply-files.js';
+import { filesForChannel, type ReplyFile } from '../conversations/reply-files.js';
 import type { ReplyPhotos } from '../conversations/reply-photos.js';
 import type { AiHandoff } from '../conversations/system-notes.js';
+import type { Channel } from '../db/schema.js';
 import { settingOf } from '../settings/setting-value.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { type AiContext, AiContextBuilder, type CustomerLanguage } from './ai-context.js';
@@ -32,7 +33,12 @@ import {
   CONSENT_TOOLS,
   consentIn,
   consentSummary,
+  filePromised,
+  type FilesGoing,
+  NOTHING_GOING,
+  type PromisedFile,
   REWRITE_CONSENT,
+  REWRITE_FILE,
   rewriteDates,
   unknownDates,
 } from './reply-checks.js';
@@ -366,6 +372,13 @@ export class AiTurn {
             called,
             handoff: handoff !== null,
             known: [...known, ...lists.map((list) => list.text)].join('\n'),
+            // Stage 10, part 100: what of the files goes — the photos of a hotel not with a list.
+            going: filesGoing({
+              files,
+              lists,
+              photos: lists.length > 0 || toolContext.choice !== undefined ? null : photos,
+              channel: context.channel,
+            }),
           });
           if (checked !== undefined) {
             await this.runs.addToolCall({
@@ -376,6 +389,7 @@ export class AiTurn {
               output: {
                 status: checked.code,
                 ...(checked.dates === undefined ? {} : { dates: checked.dates }),
+                ...(checked.file === undefined ? {} : { file: checked.file }),
                 rewritten: !rewritten && !last,
               },
               durationMs: 0,
@@ -599,17 +613,43 @@ function fromModelError(error: ModelError, runId: string): AiTurnError {
 /** The pseudo-tool of the record of a check of the reply (stage 10, part 93): `tool_calls`. */
 export const REPLY_CHECK = 'reply_check';
 
-/** A reply that failed a check: why, the days unknown, what the model is told. */
+/** A reply that failed a check: why, the days unknown, the file promised, what the model is told. */
 interface ReplyCheckFailed {
-  code: 'dates_unknown' | 'consent_unanswered';
+  code: 'dates_unknown' | 'consent_unanswered' | 'file_promised';
   dates?: string[];
+  /** Of `file_promised` (stage 10, part 100): the kind of the file promised. */
+  file?: PromisedFile;
   message: string;
+}
+
+/**
+ * The files that go to the customer with the reply of a pass (stage 10, part 100): those of the
+ * reply and of its lists the channel takes (filesForChannel: no document to Instagram; none told —
+ * every one), and the photos of a hotel (none when a list goes: the caller passes null then).
+ */
+export function filesGoing(pass: {
+  files: readonly ReplyFile[];
+  lists: readonly ReplyList[];
+  photos: ReplyPhotos | null;
+  channel: Channel | undefined;
+}): FilesGoing {
+  const all = [
+    ...pass.files,
+    ...pass.lists.flatMap((list) => (list.files ?? []).map((one) => one.file)),
+  ];
+  const sent = pass.channel === undefined ? all : filesForChannel(all, pass.channel);
+  return {
+    document: sent.some((file) => file.kind === 'document'),
+    photo: (pass.photos?.urls.length ?? 0) > 0 || sent.some((file) => file.kind === 'image'),
+  };
 }
 
 /**
  * The checks of the reply (reply-checks.ts): the customer agreed to a variant shown and the pass
  * made no lead, no handoff, no note, and the reply asks no name or phone — `consent_unanswered`;
- * the reply names a day nothing of the dialogue has — `dates_unknown`. Undefined — it passes.
+ * the reply names a day nothing of the dialogue has — `dates_unknown`; the reply promises a file
+ * of a kind the pass sends none of (`going`; none told — nothing goes) — `file_promised` (stage
+ * 10, part 100). Undefined — it passes.
  */
 export function checkReply(
   reply: string,
@@ -619,6 +659,7 @@ export function checkReply(
     called: readonly string[];
     handoff: boolean;
     known: string;
+    going?: FilesGoing;
   },
 ): ReplyCheckFailed | undefined {
   if (
@@ -632,5 +673,7 @@ export function checkReply(
   }
   const dates = unknownDates(reply, pass.known);
   if (dates.length > 0) return { code: 'dates_unknown', dates, message: rewriteDates(dates) };
+  const file = filePromised(reply, pass.going ?? NOTHING_GOING);
+  if (file !== undefined) return { code: 'file_promised', file, message: REWRITE_FILE[file] };
   return undefined;
 }

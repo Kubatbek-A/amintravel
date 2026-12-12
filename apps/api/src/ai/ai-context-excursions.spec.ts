@@ -176,5 +176,10 @@ describe('the excursion tours in the turn (stage 10, part 97)', () => {
     expect(AI_RULES).toContain('обязательную доплату по прилёте (arrival_fee)');
     expect(AI_RULES).toContain('Название принимающей компании или партнёра клиенту не называй');
     expect(AI_RULES).toContain('не умножай на число туристов');
+    // Stage 10, part 100: the files go by the code, and are promised only when they go.
+    expect(AI_RULES).toContain(
+      'пиши, только когда инструмент сказал, что он уходит в этом ходе; иначе - что его пришлёт менеджер (note_for_manager)',
+    );
+    expect(AI_RULES).not.toContain('Файлы и картинки туров не отправляй');
   });
 });
