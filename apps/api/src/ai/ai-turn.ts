@@ -12,6 +12,7 @@ import {
   refreshReplyLists,
   type ReplyList,
 } from '../conversations/reply-list.js';
+import type { ReplyFile } from '../conversations/reply-files.js';
 import type { ReplyPhotos } from '../conversations/reply-photos.js';
 import type { AiHandoff } from '../conversations/system-notes.js';
 import { settingOf } from '../settings/setting-value.js';
@@ -146,6 +147,8 @@ export interface AiTurnReply {
    * one a tool of the pass made; none or null when none.
    */
   list?: ReplyList | null;
+  /** The files to send after the reply (stage 10, part 99: the PDF of a program); none or null. */
+  files?: ReplyFile[] | null;
 }
 
 /**
@@ -256,6 +259,8 @@ export class AiTurn {
     // The lists of the offers to send before the reply (stage 6, part 5g): every call's — two
     // destinations asked at once give two — the later of one destination only (addReplyList).
     let lists: ReplyList[] = [];
+    // The files to send after the reply (stage 10, part 99): every call's, in order.
+    let files: ReplyFile[] = [];
     // The answers of the calls of the pass by repeatKey (stage 10, part 49).
     const answers = new Map<string, Pick<ToolCallResult, 'name' | 'input' | 'output'>>();
     // The tools the pass called, and whether its reply was written again (stage 10, part 93).
@@ -273,6 +278,8 @@ export class AiTurn {
       questionsNoted: new Set<string>(),
       // The kind of the rest asked first of a country of excursion tours (stage 10, part 97).
       ...(context.excursionsAsk === undefined ? {} : { excursionsAsk: context.excursionsAsk }),
+      // The files of the excursion tours queued in the pass (stage 10, part 99).
+      filesQueued: new Set<string>(),
     };
     const fail = async (error: AiTurnError): Promise<never> => {
       error.handoff = handoff;
@@ -417,6 +424,7 @@ export class AiTurn {
             // photos asked before the search of the pass do not go either.
             photos: lists.length > 0 ? null : photos,
             list: joinReplyLists(await refreshReplyLists(lists)),
+            files: files.length === 0 ? null : files,
           };
         }
         if (last) return await fail(new AiTurnError('step_limit', 'failed', runId));
@@ -488,6 +496,7 @@ export class AiTurn {
           if (result.handoff !== undefined && handoff?.reason !== 'lead') handoff = result.handoff;
           if (result.photos !== undefined) photos = result.photos;
           if (result.list !== undefined) lists = addReplyList(lists, result.list);
+          if (result.files !== undefined) files = [...files, ...result.files];
           if (before !== undefined) {
             this.logger.info(
               { runId, conversationId, tool: result.name, step },

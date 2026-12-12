@@ -106,6 +106,177 @@ const TURKEY = {
   occasion: null,
 };
 
+describe('the posters, the PDF and «Важно знать» of the excursion tools (stage 10, part 99)', () => {
+  const POSTER_TOUR = {
+    id: 'poster-tour',
+    name: 'Великолепный век',
+    country: 'Турция',
+    route: 'Стамбул - Анталия',
+    departureCity: 'Бишкек',
+    nights: 7,
+    includes: null,
+    arrivalFee: '300 USD с человека',
+    singleFee: '200 USD',
+    program: 'День 1. Стамбул.',
+    partner: 'Наследие Турции',
+    note: null,
+    facts: 'Группа обычно 30-35 человек. Доплату 300 USD платят гиду наличными по прилёте.',
+    dates: [
+      { departsOn: '2099-12-26', price: 499, currency: 'USD' as const },
+      { departsOn: '2100-02-13', price: 529, currency: 'USD' as const },
+    ],
+    posters: [
+      {
+        id: 'ny',
+        title: 'Новогодняя дата',
+        text: '🎄 *НОВОГОДНЯЯ ДАТА* 🥳\n\n💵Сумма _обязательной доплаты 300$_ в туре',
+        facts: 'Авиакомпания Turkish Airlines',
+        startsOn: '2099-12-20',
+        endsOn: '2099-12-31',
+        photos: [
+          {
+            id: 'ny-1',
+            url: 'https://amin.example/api/excursion-files/ny-1',
+            mimeType: 'image/jpeg',
+          },
+        ],
+      },
+      {
+        id: 'winter',
+        title: 'Январь–март',
+        text: '*РАСПИСАНИЕ НА 2100* 🤩\n\n💵Сумма _обязательной доплаты 300$_ в туре',
+        facts: 'Авиакомпания AJet',
+        startsOn: '2100-01-01',
+        endsOn: '2100-03-31',
+        photos: [],
+      },
+    ],
+    programFile: {
+      id: 'pdf',
+      url: 'https://amin.example/api/excursion-files/pdf',
+      mimeType: 'application/pdf',
+    },
+  };
+
+  /** The tools over POSTER_TOUR; the dialogue was sent the files of `sentUrls`. */
+  const toolsWith = (sentUrls: string[] = []) =>
+    new AiTools(
+      { search: () => Promise.reject(new Error('searched')) },
+      { options: unused },
+      { number: unused, find: unused, current: () => Promise.resolve([]) },
+      settings,
+      { create: unused },
+      { active: () => Promise.resolve(new Map()) },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      {
+        active: () => Promise.resolve([structuredClone(POSTER_TOUR)]),
+        sent: () => Promise.resolve({ urls: new Set(sentUrls), texts: [] }),
+      },
+    );
+
+  it('sends the poster of the dates asked with its photo and the PDF of the one tour; the model reads the poster, not its text', async () => {
+    const tools = toolsWith();
+    const context = {
+      conversationId: 'c1',
+      channel: 'whatsapp' as const,
+      filesQueued: new Set<string>(),
+    };
+    const result = await tools.call(
+      'search_excursion_tours',
+      JSON.stringify({ country: 'Турция', date_from: '2099-12-20', date_to: '2099-12-31' }),
+      context,
+    );
+    expect(result.list?.parts?.[0]).toContain('🎄 *НОВОГОДНЯЯ ДАТА* 🥳');
+    expect(result.list?.parts?.[0]).toContain('📅 26.12.2099 - 499 $');
+    expect(result.list?.files?.map((one) => one.file.kind)).toEqual(['image', 'document']);
+    const [tour] = result.output['tours'] as Record<string, unknown>[];
+    expect(tour).toMatchObject({
+      tour: 'Великолепный век',
+      facts: 'Группа обычно 30-35 человек. Доплату 300 USD платят гиду наличными по прилёте.',
+      poster: { title: 'Новогодняя дата', facts: 'Авиакомпания Turkish Airlines', sent: 'now' },
+      other_posters: [{ title: 'Январь-март', period: '01.01.2100 - 31.03.2100', dates: 1 }],
+      program_pdf: 'sent_now',
+    });
+    expect(JSON.stringify(result.output)).not.toMatch(/НОВОГОДНЯЯ ДАТА|Наследие/u);
+
+    // The details in the same pass: the PDF is queued already, it does not go twice.
+    const details = await tools.call(
+      'get_excursion_tour',
+      JSON.stringify({ tour: 'Великолепный век' }),
+      context,
+    );
+    expect(details.output['program_pdf']).toBe('sent_before');
+    expect(details.files).toBeUndefined();
+    expect(details.output['posters']).toEqual([
+      {
+        title: 'Новогодняя дата',
+        period: '20.12.2099 - 31.12.2099',
+        facts: 'Авиакомпания Turkish Airlines',
+        dates: [{ date: '26.12.2099', price_from: '499 USD' }],
+      },
+      {
+        title: 'Январь-март',
+        period: '01.01.2100 - 31.03.2100',
+        facts: 'Авиакомпания AJet',
+        dates: [{ date: '13.02.2100', price_from: '529 USD' }],
+      },
+    ]);
+  });
+
+  it('sends the PDF with the details once a dialogue, again when asked; never to Instagram', async () => {
+    const first = await toolsWith().call(
+      'get_excursion_tour',
+      JSON.stringify({ tour: 'Великолепный век' }),
+      { conversationId: 'c1', channel: 'whatsapp', filesQueued: new Set() },
+    );
+    expect(first.output['program_pdf']).toBe('sent_now');
+    expect(first.files).toEqual([
+      {
+        kind: 'document',
+        url: 'https://amin.example/api/excursion-files/pdf',
+        mimeType: 'application/pdf',
+        fileName: 'Великолепный век - программа.pdf',
+        caption: 'Программа тура «Великолепный век»',
+      },
+    ]);
+    const sent = toolsWith(['https://amin.example/api/excursion-files/pdf']);
+    const before = await sent.call(
+      'get_excursion_tour',
+      JSON.stringify({ tour: 'Великолепный век' }),
+      {
+        conversationId: 'c1',
+        channel: 'whatsapp',
+      },
+    );
+    expect(before.output['program_pdf']).toBe('sent_before');
+    expect(before.files).toBeUndefined();
+    const again = await sent.call(
+      'get_excursion_tour',
+      JSON.stringify({ tour: 'Великолепный век', send_again: true }),
+      { conversationId: 'c1', channel: 'whatsapp' },
+    );
+    expect(again.files).toHaveLength(1);
+    const instagram = await toolsWith().call(
+      'get_excursion_tour',
+      JSON.stringify({ tour: 'Великолепный век' }),
+      { conversationId: 'c1', channel: 'instagram' },
+    );
+    expect(instagram.output['program_pdf']).toBe('not_in_instagram');
+    expect(instagram.files).toBeUndefined();
+  });
+});
+
 /** The agency's excursion tours in the tools (stage 10, part 97). */
 describe('the tools of the excursion tours', () => {
   it('lists the tours of the country to the customer and gives the model their dates and fees, no partner', async () => {

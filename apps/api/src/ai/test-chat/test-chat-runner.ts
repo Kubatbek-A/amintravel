@@ -13,6 +13,8 @@ import { HotelLinks } from '../../hotels/hotel-links.js';
 import { HotelDetails } from '../../search/hotel-details.js';
 import { HotelFinder, NO_HOTEL_FINDER } from '../../search/hotel-finder.js';
 import { HotelVariants, NO_HOTEL_VARIANTS } from '../../search/hotel-variants.js';
+import { fileMark } from '../../conversations/reply-files.js';
+import { replyListPreview } from '../../conversations/reply-list.js';
 import { ExcursionTours, NO_EXCURSIONS } from '../../excursions/excursion-tours.js';
 import { NO_FINAL_PRICE, OfferFinalPrice } from '../../search/final-price.js';
 import { NO_OFFER_CONTENTS, OfferContents } from '../../search/offer-contents.js';
@@ -198,10 +200,17 @@ export class TestChatRunner {
     // A pass with a reply stays `running` until its reply is queued: here it is given at once.
     if (log.runId !== undefined) await this.runs.finish(this.db, log.runId, 'replied', null);
     // The list of the offers comes before the text, as the customer gets it (stage 6, part 5g;
-    // stage 10, part 55): the panel shows both, and the next turn's history has both.
+    // stage 10, part 55): the panel shows both, and the next turn's history has both. Stage 10,
+    // part 99: the files in their places as marks (what would be sent), the PDF after the reply.
     await finish({
       status: 'done',
-      reply: reply.list ? `${reply.list.text}\n\n${reply.text}` : reply.text,
+      reply: [
+        ...(reply.list ? [replyListPreview(reply.list)] : []),
+        reply.text,
+        ...(reply.files ?? []).map(fileMark),
+      ]
+        .filter((part) => part !== '')
+        .join('\n\n'),
       error: null,
       report: report(reply.language, reply),
     });

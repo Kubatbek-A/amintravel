@@ -4,7 +4,8 @@ import { eq, getTableColumns, inArray } from 'drizzle-orm';
 import type { Db } from '../../db/client.js';
 import { offers, suppliers } from '../../db/schema.js';
 import type { StopList } from '../../destinations/stopped-destinations.js';
-import type { ExcursionToursReader } from '../../excursions/excursion-tours.js';
+import type { ExcursionToursReader, SentExcursion } from '../../excursions/excursion-tours.js';
+import { sentFromTexts } from '../excursion-posters.js';
 import type { StoredOffer } from '../../search/search-store.js';
 import {
   type AiContext,
@@ -159,6 +160,18 @@ export class TestChatWorld {
 
   keep(conversationId: string, ask: ChildBedAsk): Promise<void> {
     return this.#childBeds.keep(conversationId, ask);
+  }
+
+  /**
+   * What the test's history was sent of the excursion tours (stage 10, part 99): the texts of the
+   * AI and the files their marks name — the panel sends back what the turns showed.
+   */
+  excursionsSent(): SentExcursion {
+    return sentFromTexts(
+      this.#history
+        .filter((message) => message.author === 'ai')
+        .map((message) => message.text ?? ''),
+    );
   }
 
   /** The context of the turn (AiContextBuilder.build); undefined for another "conversation". */

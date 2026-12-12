@@ -1,7 +1,7 @@
 import type { ExcursionTourDate } from '@amin/contracts';
 import type { ReplyList } from '../conversations/reply-list.js';
 import type { Channel } from '../db/schema.js';
-import type { ExcursionTourData } from '../excursions/excursion-tours.js';
+import type { ExcursionPosterData, ExcursionTourData } from '../excursions/excursion-tours.js';
 import { normalizeName } from '../search/search-plan.js';
 import { formatMoney } from './ai-format.js';
 import {
@@ -34,6 +34,8 @@ export const EXCURSION_LIST_HEAD = '🗺️ Экскурсионные туры:
 /** The line of the prices of the list: from, of a person, the manager confirms (the owner). */
 export const EXCURSION_PRICE_LINE =
   '💰 Цены от, на человека при двухместном размещении. Точную сумму и наличие мест подтвердит менеджер';
+/** The head of the dates under a poster (stage 10, part 99): the context knows the poster went. */
+export const EXCURSION_POSTER_DATES_HEAD = '🗓️ Даты вылета:';
 
 /** The customer's window of the departure, `YYYY-MM-DD`. */
 export interface ExcursionWindow {
@@ -111,7 +113,7 @@ export const tourNameForAi = (tour: ExcursionTourData): string =>
   shortDashes(withoutPartner(tour.name, tour.partner)).replace(/^[\s\-,;:]+|[\s\-,;:]+$/gu, '');
 
 /** A text of the tour as the customer and the model may read it: no partner, short hyphens. */
-const clientText = (text: string, tour: ExcursionTourData): string =>
+export const clientText = (text: string, tour: ExcursionTourData): string =>
   shortDashes(withoutPartner(text, tour.partner));
 
 /** A text of lines as one line of a list: the lines joined by «; », their marks dropped. */
@@ -223,38 +225,63 @@ export function excursionList(
   shown: readonly ShownExcursion[],
   channel: Channel | undefined,
 ): { list: ReplyList; listed: number } {
-  const head = [`${EXCURSION_LIST_HEAD} ${shortDashes(country)}`, EXCURSION_PRICE_LINE];
-  const key = `excursions:${normalizeName(country)}`;
+  const key = excursionListKey(country);
   if (channel !== 'instagram') {
-    const text = [head.join('\n'), ...shown.map((one) => tourBlock(one, FULL).join('\n'))].join(
-      '\n\n',
-    );
+    const text = [
+      excursionListHead(country),
+      ...shown.map((one) => tourBlock(one, FULL).join('\n')),
+    ].join('\n\n');
     return { list: { kind: 'excursions', key, text, count: shown.length }, listed: shown.length };
   }
   const listed = shown.slice(0, INSTAGRAM_LIST_MAX_PARTS);
-  const parts = listed.map((one, at) => {
-    const before = at === 0 ? `${head.join('\n')}\n\n` : '';
-    for (const size of SHORTER) {
-      const part = `${before}${tourBlock(one, size).join('\n')}`;
-      if (bytesOf(part) <= INSTAGRAM_LIST_PART_MAX_BYTES) return part;
-    }
-    return cutBytes(
-      `${before}${tourBlock(one, SHORTER.at(-1)!).join('\n')}`,
-      INSTAGRAM_LIST_PART_MAX_BYTES,
-    );
-  });
+  const parts = listed.map((one, at) => excursionTourText(one, country, channel, at === 0));
   return {
     list: { kind: 'excursions', key, text: parts.join('\n\n'), parts, count: listed.length },
     listed: listed.length,
   };
 }
 
-/** The customer got a list of the excursion tours in this text (a message of the AI). */
+/** The key of the list of the excursion tours of a country (ReplyList.key). */
+export const excursionListKey = (country: string): string => `excursions:${normalizeName(country)}`;
+
+/** The head of the list: the country, the line of the prices. */
+const excursionListHead = (country: string): string =>
+  [`${EXCURSION_LIST_HEAD} ${shortDashes(country)}`, EXCURSION_PRICE_LINE].join('\n');
+
+/**
+ * The block of one tour of the list as a message of its own (stage 10, part 99: a tour without a
+ * poster beside the posters), the head before it when `head`: WhatsApp's whole; Instagram's
+ * written shorter to fit INSTAGRAM_LIST_PART_MAX_BYTES (fewer dates, «what is included» shorter,
+ * then none), cut at last.
+ */
+export function excursionTourText(
+  one: ShownExcursion,
+  country: string,
+  channel: Channel | undefined,
+  head: boolean,
+): string {
+  const before = head ? `${excursionListHead(country)}\n\n` : '';
+  if (channel !== 'instagram') return `${before}${tourBlock(one, FULL).join('\n')}`;
+  for (const size of SHORTER) {
+    const part = `${before}${tourBlock(one, size).join('\n')}`;
+    if (bytesOf(part) <= INSTAGRAM_LIST_PART_MAX_BYTES) return part;
+  }
+  return cutBytes(
+    `${before}${tourBlock(one, SHORTER.at(-1)!).join('\n')}`,
+    INSTAGRAM_LIST_PART_MAX_BYTES,
+  );
+}
+
+/**
+ * The customer got a list of the excursion tours in this text (a message of the AI): the head of
+ * the list, or the dates of a poster (stage 10, part 99).
+ */
 export const excursionListShown = (text: string | null | undefined): boolean =>
-  (text ?? '').startsWith(EXCURSION_LIST_HEAD);
+  (text ?? '').startsWith(EXCURSION_LIST_HEAD) ||
+  (text ?? '').includes(EXCURSION_POSTER_DATES_HEAD);
 
 /** The dates of a tour as the model reads them: the day as the list writes it, the price from. */
-const datesForAi = (dates: readonly ExcursionTourDate[]) =>
+export const datesForAi = (dates: readonly ExcursionTourDate[]) =>
   dates.map((one) => ({
     date: dayOf(one.departsOn),
     price_from: formatMoney(one.price, one.currency),
@@ -281,6 +308,29 @@ export function excursionForAi(shown: ShownExcursion, window: ExcursionWindow | 
     includes: text(tour.includes),
     arrival_fee: text(tour.arrivalFee),
     single_fee: text(tour.singleFee),
+    // «Важно знать» (stage 10, part 99): data of the agency, the partner cut.
+    ...(tour.facts == null ? {} : { facts: text(tour.facts) }),
+  };
+}
+
+/** The dates of `tour` a poster's period holds. */
+export const datesOfPoster = (
+  tour: ExcursionTourData,
+  poster: Pick<ExcursionPosterData, 'startsOn' | 'endsOn'>,
+): ExcursionTourDate[] =>
+  tour.dates.filter((one) => poster.startsOn <= one.departsOn && one.departsOn <= poster.endsOn);
+
+/**
+ * A poster as the model reads it (stage 10, part 99): its title, its period, what the agency says
+ * of it (the airline), its dates after today with the price from; never its text (the customer
+ * gets it as it is) nor the partner.
+ */
+export function posterForAi(tour: ExcursionTourData, poster: ExcursionPosterData) {
+  return {
+    title: clientText(poster.title, tour),
+    period: `${dayOf(poster.startsOn)} - ${dayOf(poster.endsOn)}`,
+    facts: poster.facts === null ? null : clientText(poster.facts, tour),
+    dates: datesForAi(datesOfPoster(tour, poster)),
   };
 }
 
@@ -307,6 +357,11 @@ export function excursionDetailsForAi(tour: ExcursionTourData) {
     arrival_fee: text(tour.arrivalFee),
     single_fee: text(tour.singleFee),
     program: excursionProgramForAi(tour),
+    // Stage 10, part 99: «Важно знать» and the posters with their dates and facts.
+    ...(tour.facts == null ? {} : { facts: text(tour.facts) }),
+    ...((tour.posters ?? []).length === 0
+      ? {}
+      : { posters: tour.posters!.map((poster) => posterForAi(tour, poster)) }),
   };
 }
 

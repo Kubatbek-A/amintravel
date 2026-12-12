@@ -256,6 +256,8 @@ export class AiReplies implements BeforeApplicationShutdown {
           ...(reply.handoff === null ? {} : { handoff: reply.handoff }),
           ...(reply.photos ? { photos: reply.photos } : {}),
           ...(reply.list ? { list: reply.list } : {}),
+          // Stage 10, part 99: the PDF of a program after the reply.
+          ...(reply.files ? { files: reply.files } : {}),
         },
         {
           ...(answers === null ? {} : { answers }),
@@ -287,6 +289,7 @@ export class AiReplies implements BeforeApplicationShutdown {
             handoff: reply.handoff?.reason ?? null,
             photos: reply.photos?.urls.length ?? 0,
             list: reply.list?.count ?? 0,
+            files: (reply.files?.length ?? 0) + (reply.list?.files?.length ?? 0),
             ms: Math.round(performance.now() - started),
           },
           'AI reply queued',

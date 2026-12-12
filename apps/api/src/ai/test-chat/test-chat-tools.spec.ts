@@ -255,8 +255,14 @@ describe('the tools of the test chat are those of a customer turn (stage 10, par
     );
     expect(Object.keys(chat).sort()).toEqual(Object.keys(turn).sort());
     for (const [key, value] of Object.entries(turn)) {
-      // The request before (stage 10, part 93): the test chat's own memory of the turn.
-      if (key === 'search' || key === 'variants' || key === 'lastSearches') {
+      // The request before (stage 10, part 93): the test chat's own memory of the turn. The
+      // excursion tours (stage 10, part 99): the worker's own, what was sent — the test's history.
+      if (
+        key === 'search' ||
+        key === 'variants' ||
+        key === 'lastSearches' ||
+        key === 'excursions'
+      ) {
         expect(chat[key]).not.toBe(value);
       } else if (key === 'childBeds') {
         // The world's own (stage 10, part 92): it outlives the turn through the history.
