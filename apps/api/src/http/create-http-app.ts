@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { parse as parseQueryString } from 'node:querystring';
+import {
+  EXCURSION_PHOTO_TYPES,
+  EXCURSION_PROGRAM_MAX_BYTES,
+  EXCURSION_PROGRAM_TYPE,
+} from '@amin/contracts';
 import fastifyCookie from '@fastify/cookie';
 import fastifyHelmet from '@fastify/helmet';
 import { RequestMethod } from '@nestjs/common';
@@ -18,6 +23,10 @@ export const API_PREFIX = 'api';
 export const REQUEST_ID_HEADER = 'x-request-id';
 /** Largest request body the API accepts, in bytes (1 MiB). */
 export const BODY_LIMIT_BYTES = 1_048_576;
+/** Largest file a route of `upload` takes (stage 10, part 99): the PDF of a program. */
+export const UPLOAD_LIMIT_BYTES = EXCURSION_PROGRAM_MAX_BYTES;
+/** The kinds of the body of a route of `upload`. */
+export const UPLOAD_TYPES: readonly string[] = [...EXCURSION_PHOTO_TYPES, EXCURSION_PROGRAM_TYPE];
 /**
  * Longest a client may take to send one whole request, headers and body. A request that
  * has not arrived in full by then is answered 408 and its connection is closed. Node.js
@@ -46,6 +55,12 @@ declare module 'fastify' {
      * the parsed JSON.
      */
     rawBody?: boolean;
+    /**
+     * The route takes a file as its body (stage 10, part 99: a photo of a poster, the PDF of a
+     * program): its bytes as a Buffer, UPLOAD_LIMIT_BYTES at most. No other route reads a body of
+     * such a kind (415).
+     */
+    upload?: boolean;
   }
 }
 
@@ -158,6 +173,23 @@ function registerBodyParsers(app: NestFastifyApplication): void {
     { bodyLimit: BODY_LIMIT_BYTES },
     (_request, body, done) => {
       done(null, parseQueryString(body.toString()));
+    },
+  );
+  // A file as the body (stage 10, part 99): only a route marked `upload` reads it.
+  app.useBodyParser<RawServerDefault>(
+    [...UPLOAD_TYPES],
+    { bodyLimit: UPLOAD_LIMIT_BYTES },
+    (request, body, done) => {
+      if (request.routeOptions.config.upload === true) {
+        done(null, body);
+        return;
+      }
+      // `expose`: a client's error the filter answers as it is (415), not as ours (500).
+      const refused = Object.assign(new Error('Unsupported Media Type'), {
+        statusCode: 415,
+        expose: true,
+      });
+      done(refused, undefined);
     },
   );
 }

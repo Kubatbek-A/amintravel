@@ -37,6 +37,8 @@ describe('the excursion tours of the «AI» section', () => {
     arrivalFee: '250-300 $ с взрослого (ужины и входные билеты)',
     partner: 'Принимающая компания',
     program: 'День 1. Прилёт в Стамбул.\r\n\r\n\r\nДень 2. Троя.  ',
+    // Stage 10, part 99: «Важно знать».
+    facts: 'Группа обычно 30-35 человек.  ',
   });
 
   beforeAll(async () => {

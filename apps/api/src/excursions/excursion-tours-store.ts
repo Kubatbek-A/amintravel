@@ -7,7 +7,7 @@ import {
   type ExcursionToursResponse,
   type ExcursionTourSummary,
 } from '@amin/contracts';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { and, asc, count, eq, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
@@ -20,8 +20,11 @@ import {
   type ExcursionTourRow,
   type Manager,
 } from '../db/schema.js';
+import { queueFileRemovals, removeQueuedFiles } from '../files/file-removals.js';
+import { FILE_STORAGE, type FileStorage } from '../files/file-storage.js';
 import { cleanContent, cleanLine } from '../knowledge/knowledge-text.js';
 import { dateIn, SEARCH_TIME_ZONE } from '../search/search-plan.js';
+import { fileKeysOf, postersOf } from './excursion-tour-files.js';
 
 /** The country has a tour of this name already: nothing is written. */
 export class ExcursionTourExistsError extends Error {
@@ -65,8 +68,26 @@ function cleaned(input: ExcursionTourInput) {
     program: textOf(input.program),
     partner: input.partner === null ? null : cleanLine(input.partner) || null,
     note: textOf(input.note),
+    facts: textOf(input.facts),
     active: input.active,
   };
+}
+
+/** The dates after `today` no poster's period holds (stage 10, part 99). */
+export function uncoveredDates(
+  dates: readonly ExcursionTourDate[],
+  posters: readonly Pick<ExcursionTour['posters'][number], 'startsOn' | 'endsOn'>[],
+  today: string,
+): string[] {
+  return dates
+    .filter((one) => one.departsOn > today)
+    .filter(
+      (one) =>
+        !posters.some(
+          (poster) => poster.startsOn <= one.departsOn && one.departsOn <= poster.endsOn,
+        ),
+    )
+    .map((one) => one.departsOn);
 }
 
 /** A date as the API gives it. */
@@ -80,8 +101,13 @@ const dateOf = (row: {
   currency: row.currency as ExcursionTourDate['currency'],
 });
 
-/** The tour of a row and its dates, by day. */
-function tourOf(row: ExcursionTourRow, dates: ExcursionTourDate[], today: string): ExcursionTour {
+/** The tour of a row, its dates by day, its posters and its program (stage 10, part 99). */
+function tourOf(
+  row: ExcursionTourRow,
+  dates: ExcursionTourDate[],
+  today: string,
+  files: Pick<ExcursionTour, 'posters' | 'programFile'> = { posters: [], programFile: null },
+): ExcursionTour {
   return {
     id: row.id,
     name: row.name,
@@ -95,8 +121,12 @@ function tourOf(row: ExcursionTourRow, dates: ExcursionTourDate[], today: string
     program: row.program,
     partner: row.partner,
     note: row.note,
+    facts: row.facts,
     active: row.active,
     dates,
+    posters: files.posters,
+    programFile: files.programFile,
+    uncovered: uncoveredDates(dates, files.posters, today),
     today,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -147,6 +177,8 @@ export class ExcursionToursStore {
     @InjectDb() private readonly db: Db,
     @Inject(DATABASE_POOL) private readonly pool: pg.Pool,
     @InjectPinoLogger(ExcursionToursStore.name) private readonly logger: PinoLogger,
+    // Stage 10, part 99: the files of the posters and of the program go with the tour.
+    @Optional() @Inject(FILE_STORAGE) private readonly storage: FileStorage | null = null,
   ) {}
 
   async list(now = new Date()): Promise<ExcursionToursResponse> {
@@ -178,12 +210,15 @@ export class ExcursionToursStore {
   ): Promise<ExcursionTour | undefined> {
     const [row] = await executor.select().from(excursionTours).where(eq(excursionTours.id, id));
     if (row === undefined) return undefined;
-    const dates = await executor
-      .select()
-      .from(excursionTourDates)
-      .where(eq(excursionTourDates.tourId, id))
-      .orderBy(asc(excursionTourDates.departsOn));
-    return tourOf(row, dates.map(dateOf), dateIn(SEARCH_TIME_ZONE, now));
+    const [dates, files] = await Promise.all([
+      executor
+        .select()
+        .from(excursionTourDates)
+        .where(eq(excursionTourDates.tourId, id))
+        .orderBy(asc(excursionTourDates.departsOn)),
+      postersOf(executor, id),
+    ]);
+    return tourOf(row, dates.map(dateOf), dateIn(SEARCH_TIME_ZONE, now), files);
   }
 
   async create(actor: Manager, input: ExcursionTourInput): Promise<ExcursionTour> {
@@ -213,14 +248,29 @@ export class ExcursionToursStore {
     return this.get(id);
   }
 
-  /** Deletes the tour and its dates; false when there was none. */
+  /**
+   * Deletes the tour, its dates, posters and files (stage 10, part 99: the files queued in the
+   * same transaction, removed after it); false when there was none.
+   */
   async remove(actor: Manager, id: string): Promise<boolean> {
-    const gone = await this.db
-      .delete(excursionTours)
-      .where(eq(excursionTours.id, id))
-      .returning({ id: excursionTours.id });
-    if (gone.length === 0) return false;
-    this.logger.info({ actorId: actor.id, tourId: id }, 'excursion tour deleted');
+    const keys = await withTransaction(this.pool, async (tx) => {
+      const own = await fileKeysOf(tx, { tourId: id });
+      const gone = await tx
+        .delete(excursionTours)
+        .where(eq(excursionTours.id, id))
+        .returning({ id: excursionTours.id });
+      if (gone.length === 0) return undefined;
+      await queueFileRemovals(tx, own);
+      return own;
+    });
+    if (keys === undefined) return false;
+    if (keys.length > 0) {
+      await removeQueuedFiles(this.db, this.storage, { keys }).catch(() => undefined);
+    }
+    this.logger.info(
+      { actorId: actor.id, tourId: id, files: keys.length },
+      'excursion tour deleted',
+    );
     return true;
   }
 
