@@ -12,7 +12,8 @@ import { ExcursionPostersStore } from './excursion-posters-store.js';
  * address (`https://<DOMAIN>/api/excursion-files/…`), as the photos of the hotels
  * (`/api/hotel-photos/…`); the panel shows them by it too. A file of a tour is the agency's offer,
  * no one's data; its id is a random UUID. Served as the kind it was read as at the upload, never
- * sniffed (`nosniff`), running nothing (`sandbox`); a PDF with its name.
+ * sniffed (`nosniff`), running nothing (`sandbox`); a PDF downloaded with its name (a browser
+ * shows no PDF under `sandbox`).
  */
 @Controller('excursion-files')
 export class ExcursionFilesController {
@@ -43,7 +44,7 @@ export class ExcursionFilesController {
       .header(
         'content-disposition',
         file.mimeType === 'application/pdf'
-          ? `inline; filename="program.pdf"; filename*=UTF-8''${name}`
+          ? `attachment; filename="program.pdf"; filename*=UTF-8''${name}`
           : 'inline',
       );
     return new StreamableFile(stream);
