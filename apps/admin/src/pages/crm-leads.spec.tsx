@@ -202,6 +202,33 @@ describe('the leads on the CRM page', () => {
     expect(within(history).getByText(/AI/)).toBeInTheDocument();
   });
 
+  it('opens the card of a lead of an excursion tour: marked so, its price from a person (stage 10, part 97)', async () => {
+    const api = signedIn(STAFF);
+    withCard(api);
+    api.on('GET', `/leads/${LEAD}`, {
+      status: 200,
+      body: details({
+        source: 'excursion',
+        offerId: null,
+        offer: null,
+        hotel: 'Экскурсионный тур «Великолепный век»',
+        resort: 'Стамбул - Троя - Айдын - Памуккале - Анталия',
+        checkIn: '2027-01-02',
+        priceAtSearch: 599,
+        priceAtRecheck: null,
+        recheckStatus: 'unconfirmed',
+        adults: 2,
+        childrenAges: [],
+        tour: 'Экскурсионный тур. Цена от 599 USD на человека при двухместном размещении',
+      }),
+    });
+    renderAt(leadRoute);
+
+    expect(await screen.findByRole('heading', { name: 'Заявка: Айгуль' })).toBeInTheDocument();
+    expect(screen.getByText('Экскурсионный тур (оформил AI)')).toBeInTheDocument();
+    expect(screen.getByText('от 599 USD на человека')).toBeInTheDocument();
+  });
+
   it('opens the card of a lead by the old address of the lead, in the card of its customer', async () => {
     const api = signedIn(STAFF);
     withCard(api);

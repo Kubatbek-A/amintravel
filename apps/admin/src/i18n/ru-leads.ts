@@ -38,6 +38,7 @@ export const leads = {
   sources: {
     ai: 'Оформил AI',
     manager: 'Оформил менеджер',
+    excursion: 'Экскурсионный тур (оформил AI)',
   },
   // The price as found and what the recheck said (RECHECK_STATUSES, @amin/contracts).
   prices: {
@@ -46,6 +47,7 @@ export const leads = {
     unavailable: '{{found}}, при перепроверке тура уже не было',
     unconfirmed: '{{found}}, не подтверждена: поставщик не ответил',
     none: 'Сумма не указана',
+    excursion: 'от {{price}} на человека',
   },
   nights: 'ночей: {{count}}',
   card: {

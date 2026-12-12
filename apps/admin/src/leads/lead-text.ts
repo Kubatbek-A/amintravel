@@ -19,6 +19,10 @@ export const STATUS_COLOR: Record<LeadStatus, string> = {
 export function priceLine(lead: LeadSummary, t: TFunction): string {
   // The sum a manager wrote stands first; a lead by hand has nothing else (stage 10, part 46).
   if (lead.amount !== null) return priceText(lead.amount, lead.currency);
+  // An excursion tour (stage 10, part 97): the price from a person, as the AI named it.
+  if (lead.source === 'excursion') {
+    return t('leads.prices.excursion', { price: priceText(lead.priceAtSearch, lead.currency) });
+  }
   if (lead.offerId === null) return t('leads.prices.none');
   const found = priceText(lead.priceAtSearch, lead.currency);
   switch (lead.recheckStatus) {

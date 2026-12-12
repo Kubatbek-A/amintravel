@@ -1,4 +1,4 @@
-import { LEAD_NOTE_MAX, type RecheckResponse } from '@amin/contracts';
+import { LEAD_NOTE_MAX, type ExcursionTourDate, type RecheckResponse } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import { InjectPinoLogger } from 'nestjs-pino';
@@ -17,6 +17,7 @@ import {
 } from '../db/schema.js';
 import { openQuestionsOf } from '../conversations/ai-questions.js';
 import { aiNoteText, aiQuestionText } from '../conversations/system-notes.js';
+import type { ExcursionTourData } from '../excursions/excursion-tours.js';
 import { OfferRecheck } from '../search/offer-recheck.service.js';
 import { toCents } from '../money/money.js';
 import type { FinalPrice } from '../search/final-price.js';
@@ -25,7 +26,7 @@ import { formatMoney } from './ai-format.js';
 import { chargesNote, finalPriceNote, requiredSum } from './list-charges.js';
 import { ConversationOffers, type ShownOffer } from './conversation-offers.js';
 import { channelPhoneOf, keepWrittenPhone, type WrittenPhoneOutcome } from './customer-phone.js';
-import { partyWords, plural } from './offer-list.js';
+import { dayOf, fromCity, partyWords, plural } from './offer-list.js';
 import { perRoom, type RoomPart, roomsOf, roomsRecheck, sameRoomsOf } from './room-search.js';
 
 /** The line of the note of a lead of Instagram without a phone, asked twice (stage 10, part 55). */
@@ -162,6 +163,87 @@ export function assumedAgesNote(ages: readonly number[]): string {
   return `Возраст детей не уточнён, посчитано как ${said} ${plural(last, 'год', 'года', 'лет')}.`;
 }
 
+/**
+ * What the AI asks for of an excursion tour of the agency (stage 10, part 97: create_excursion_lead):
+ * a lead of the tour and the date the customer chose, of who travels. `phone` and `phoneRefused` —
+ * as of AiLeadRequest.
+ */
+export interface AiExcursionLeadRequest {
+  conversationId: string;
+  tour: ExcursionTourData;
+  date: ExcursionTourDate;
+  customerName: string;
+  adults: number;
+  childrenAges: readonly number[];
+  phone?: string | null;
+  phoneRefused?: boolean;
+}
+
+/**
+ * What became of it: `created`, or `exists` — the lead of the conversation, the tour and the date
+ * was made before; `erased` — the customer's data were erased meanwhile: no lead.
+ */
+export type AiExcursionLeadOutcome =
+  { kind: 'created' | 'exists'; leadId: string; status: LeadStatus } | { kind: 'erased' };
+
+/** The longest hotel, place and tour of a lead (`leads_manual_check`). */
+const LEAD_HOTEL_MAX = 200;
+const LEAD_RESORT_MAX = 100;
+const LEAD_TOUR_MAX = 500;
+
+/** A text cut to `max` characters, «…» at the cut. */
+const cut = (text: string, max: number): string =>
+  [...text].length <= max ? text : `${[...text].slice(0, max - 1).join('')}…`;
+/** A text of the manager as one line, with its full stop. */
+const sentence = (text: string): string => {
+  const line = text.replace(/\s+/gu, ' ').trim();
+  return /[.!?…]$/u.test(line) ? line : `${line}.`;
+};
+
+/**
+ * The fields of a lead of an excursion tour (stage 10, part 97), as a manager's lead has them — the
+ * queue, the card of the deal and `deal.sweep` read them so: the «hotel» — the tour by its name,
+ * the «place» — its route, the date and the nights, who travels; the «tour» — the price from a
+ * person and the required fee on arrival; the note — the city, the country, the fees, the
+ * receiving company and the managers' note (the customer never told the last two). The price of
+ * the search is the price from: no supplier rechecks it, the manager confirms the sum.
+ */
+export function excursionLeadFields(
+  request: Pick<
+    AiExcursionLeadRequest,
+    'tour' | 'date' | 'adults' | 'childrenAges' | 'phoneRefused'
+  >,
+) {
+  const { tour, date } = request;
+  const price = `Цена от ${formatMoney(date.price, date.currency)} на человека при двухместном размещении`;
+  const fee = tour.arrivalFee?.replace(/\s+/gu, ' ').trim();
+  const lines = [
+    `Экскурсионный тур «${tour.name}» (${tour.country}): ${sentence(tour.route)}`,
+    `Вылет ${fromCity(tour.departureCity)} ${dayOf(date.departsOn)}, ${tour.nights} ${plural(tour.nights, 'ночь', 'ночи', 'ночей')}; ${partyWords(request.adults, request.childrenAges)}.`,
+    `${price}: точную сумму и места подтвердить у принимающей компании.`,
+    fee ? `Обязательная доплата по прилёте: ${sentence(fee)}` : undefined,
+    tour.singleFee ? `Доплата за одноместное размещение: ${sentence(tour.singleFee)}` : undefined,
+    tour.partner ? `Принимающая компания: ${sentence(tour.partner)}` : undefined,
+    tour.note ? `Примечание: ${tour.note.trim()}` : undefined,
+    request.phoneRefused === true ? PHONE_REFUSED_NOTE : undefined,
+  ].filter((line): line is string => line !== undefined);
+  return {
+    hotelName: cut(`Экскурсионный тур «${tour.name}»`, LEAD_HOTEL_MAX),
+    resortName: cut(tour.route, LEAD_RESORT_MAX),
+    checkIn: date.departsOn,
+    nights: tour.nights,
+    adults: request.adults,
+    childrenAges: [...request.childrenAges],
+    priceAtSearch: date.price,
+    currency: date.currency,
+    tour: cut(
+      `Экскурсионный тур. ${price}${fee ? `; обязательная доплата по прилёте: ${fee}` : ''}`,
+      LEAD_TOUR_MAX,
+    ),
+    note: lines.join('\n').slice(0, LEAD_NOTE_MAX),
+  };
+}
+
 /** A price as the customer and the model may write it: no spaces, one case. */
 const sameMoney = (a: string, b: string): boolean =>
   a.replace(/\s/g, '').toUpperCase() === b.replace(/\s/g, '').toUpperCase();
@@ -274,6 +356,81 @@ export class AiLeads {
       if (findPgError(error)?.code !== PgErrorCode.foreignKeyViolation) throw error;
       return { kind: 'unavailable' };
     }
+  }
+
+  /**
+   * A lead of an excursion tour of the agency (stage 10, part 97): no offer, no supplier asked —
+   * its tour and date in the fields of the lead (excursionLeadFields), the source `excursion`, the
+   * price «from» unconfirmed. In one short transaction holding the customer's row, as a lead of an
+   * offer (#store): an erased customer gets none; the phone — the channel's, else the number the
+   * customer wrote (#phoneOf). One per conversation, tour and date (`leads_excursion_key`): a lead
+   * made before is given back, two calls at once make one. The log has ids only.
+   */
+  async createExcursion(request: AiExcursionLeadRequest): Promise<AiExcursionLeadOutcome> {
+    const fields = excursionLeadFields(request);
+    const outcome = await withTransaction(
+      this.pool,
+      async (tx): Promise<AiExcursionLeadOutcome> => {
+        const [conversation] = await tx
+          .select({
+            customerId: conversations.customerId,
+            channel: conversations.channel,
+            phone: customers.phone,
+            erasedAt: customers.erasedAt,
+          })
+          .from(conversations)
+          .innerJoin(customers, eq(customers.id, conversations.customerId))
+          .where(eq(conversations.id, request.conversationId))
+          .for(request.phone == null ? 'share' : 'no key update', { of: customers });
+        if (conversation === undefined) throw new Error('the conversation of a lead is gone');
+        if (conversation.erasedAt !== null) return { kind: 'erased' };
+        const channelPhone = await channelPhoneOf(
+          tx,
+          conversation.customerId,
+          conversation.channel,
+        );
+        const phone = await this.#phoneOf(tx, conversation, channelPhone, request.phone);
+        const [lead] = await tx
+          .insert(leads)
+          .values({
+            conversationId: request.conversationId,
+            customerId: conversation.customerId,
+            source: 'excursion',
+            recheckStatus: 'unconfirmed',
+            customerName: request.customerName.trim().slice(0, LEAD_NAME_MAX),
+            phone,
+            ...fields,
+          })
+          .onConflictDoNothing({
+            target: [leads.conversationId, leads.hotelName, leads.checkIn],
+            where: sql`"source" = 'excursion'`,
+          })
+          .returning({ id: leads.id, status: leads.status });
+        if (lead === undefined) {
+          const [before] = await tx
+            .select({ id: leads.id, status: leads.status })
+            .from(leads)
+            .where(
+              and(
+                eq(leads.conversationId, request.conversationId),
+                eq(leads.source, 'excursion'),
+                eq(leads.hotelName, fields.hotelName),
+                eq(leads.checkIn, fields.checkIn),
+              ),
+            );
+          return { kind: 'exists', leadId: before!.id, status: before!.status };
+        }
+        await tx.insert(leadEvents).values({ leadId: lead.id, toStatus: lead.status });
+        return { kind: 'created', leadId: lead.id, status: lead.status };
+      },
+    );
+    if (outcome.kind === 'created') {
+      this.logger.info(
+        { conversationId: request.conversationId, leadId: outcome.leadId, tourId: request.tour.id },
+        'excursion lead created',
+      );
+    }
+    return outcome;
   }
 
   /** Each room's offer of a variant of several rooms rechecked once, as one answer (roomsRecheck). */
