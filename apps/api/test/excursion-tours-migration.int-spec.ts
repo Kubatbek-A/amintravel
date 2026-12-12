@@ -33,7 +33,7 @@ type TourRow = { name: string; dates: number };
 async function tours(client: pg.Client): Promise<TourRow[]> {
   const { rows } = await client.query<TourRow>(
     `SELECT t.name, count(d.departs_on)::int AS dates FROM excursion_tours t
-       LEFT JOIN excursion_tour_dates d ON d.tour_id = t.id GROUP BY t.id, t.name ORDER BY t.name`,
+       LEFT JOIN excursion_tour_dates d ON d.tour_id = t.id GROUP BY t.id, t.name ORDER BY t.name COLLATE "C"`,
   );
   return rows;
 }
