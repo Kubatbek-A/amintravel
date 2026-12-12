@@ -1,5 +1,6 @@
 import {
   type ExcursionDatesInput,
+  type ExcursionPosterInput,
   type ExcursionTour,
   type ExcursionTourInput,
   ExcursionTourSchema,
@@ -54,6 +55,66 @@ export function deleteExcursionDate(id: string, day: string): Promise<ExcursionT
   });
 }
 
+/** A new poster of a tour (stage 10, part 99); the tour as it is then. */
+export function createExcursionPoster(
+  id: string,
+  poster: ExcursionPosterInput,
+): Promise<ExcursionTour> {
+  return apiRequest(`${tourPath(id)}/posters`, {
+    method: 'POST',
+    body: poster,
+    schema: ExcursionTourSchema,
+  });
+}
+
+export function updateExcursionPoster(
+  id: string,
+  posterId: string,
+  poster: ExcursionPosterInput,
+): Promise<ExcursionTour> {
+  return apiRequest(`${tourPath(id)}/posters/${encodeURIComponent(posterId)}`, {
+    method: 'PUT',
+    body: poster,
+    schema: ExcursionTourSchema,
+  });
+}
+
+export function deleteExcursionPoster(id: string, posterId: string): Promise<ExcursionTour> {
+  return apiRequest(`${tourPath(id)}/posters/${encodeURIComponent(posterId)}`, {
+    method: 'DELETE',
+    schema: ExcursionTourSchema,
+  });
+}
+
+/** A photo of a poster, sent as it is; its name in the address. */
+export function uploadPosterPhoto(
+  id: string,
+  posterId: string,
+  file: File,
+): Promise<ExcursionTour> {
+  return apiRequest(
+    `${tourPath(id)}/posters/${encodeURIComponent(posterId)}/photos?name=${encodeURIComponent(file.name)}`,
+    { method: 'POST', body: file, schema: ExcursionTourSchema },
+  );
+}
+
+/** The PDF of the program of a tour, sent as it is; it replaces the one before. */
+export function uploadExcursionProgram(id: string, file: File): Promise<ExcursionTour> {
+  return apiRequest(`${tourPath(id)}/program?name=${encodeURIComponent(file.name)}`, {
+    method: 'PUT',
+    body: file,
+    schema: ExcursionTourSchema,
+  });
+}
+
+/** Deletes a photo of a poster or the PDF of the program. */
+export function deleteExcursionFile(id: string, fileId: string): Promise<ExcursionTour> {
+  return apiRequest(`${tourPath(id)}/files/${encodeURIComponent(fileId)}`, {
+    method: 'DELETE',
+    schema: ExcursionTourSchema,
+  });
+}
+
 /** A tour as the API takes it back. */
 export function inputOf(tour: ExcursionTour): ExcursionTourInput {
   return {
@@ -68,6 +129,7 @@ export function inputOf(tour: ExcursionTour): ExcursionTourInput {
     program: tour.program,
     partner: tour.partner,
     note: tour.note,
+    facts: tour.facts,
     active: tour.active,
   };
 }

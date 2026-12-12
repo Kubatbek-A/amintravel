@@ -1945,6 +1945,7 @@ export const ru = {
       expired: 'Файл удалён по сроку хранения',
       image: 'Фото клиента',
       hotelPhoto: 'Фото отеля',
+      sent: 'Файл: {{name}}',
       audio: 'Голосовое сообщение',
       download: 'Скачать: {{name}}',
       file: 'файл',
