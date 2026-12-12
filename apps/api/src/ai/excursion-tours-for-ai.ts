@@ -1,0 +1,375 @@
+import type { ExcursionTourDate } from '@amin/contracts';
+import type { ReplyList } from '../conversations/reply-list.js';
+import type { Channel } from '../db/schema.js';
+import type { ExcursionTourData } from '../excursions/excursion-tours.js';
+import { normalizeName } from '../search/search-plan.js';
+import { formatMoney } from './ai-format.js';
+import {
+  dayOf,
+  fromCity,
+  INSTAGRAM_LIST_MAX_PARTS,
+  INSTAGRAM_LIST_PART_MAX_BYTES,
+  plural,
+} from './offer-list.js';
+
+/*
+ * The agency's excursion tours for the AI (stage 10, part 97; the owner, 2026-12-12): the list the
+ * customer gets, written by the code in one template as the lists of the hotels are (the model lists
+ * nothing itself); what the model reads of a tour — never the receiving company (the owner:
+ * «Партнеров не называть а только название туров») nor the managers' note; the dates of a tour
+ * shown; the line of the turn naming the countries that have tours, and the question of the kind of
+ * the rest asked first (the owner: «Задавать все кто хочет в турцию»). Pure functions.
+ */
+
+/** The dates of a tour a list names at most. */
+export const EXCURSION_DATES_SHOWN = 6;
+/** The dates nearest to the customer's window a list names when none is in it. */
+export const EXCURSION_DATES_NEAR = 3;
+/** The longest «what is included» of a list. */
+export const EXCURSION_INCLUDES_IN_LIST = 300;
+/** The longest program the model reads (a PDF of the partner is 15–23 thousand characters). */
+export const EXCURSION_PROGRAM_FOR_AI = 24_000;
+/** The head of the list the customer gets: the context knows the list went by it (offersShown). */
+export const EXCURSION_LIST_HEAD = '🗺️ Экскурсионные туры:';
+/** The line of the prices of the list: from, of a person, the manager confirms (the owner). */
+export const EXCURSION_PRICE_LINE =
+  '💰 Цены от, на человека при двухместном размещении. Точную сумму и наличие мест подтвердит менеджер';
+
+/** The customer's window of the departure, `YYYY-MM-DD`. */
+export interface ExcursionWindow {
+  from: string;
+  to: string;
+}
+
+/** A tour of a list: the dates it names, and whether they are in the customer's window. */
+export interface ShownExcursion {
+  tour: ExcursionTourData;
+  dates: ExcursionTourDate[];
+  inWindow: boolean;
+}
+
+/** A country with tours, as the line of the turn names it: its first spelling, its tours. */
+export interface ExcursionCountry {
+  country: string;
+  tours: readonly string[];
+}
+
+/** Two names of a country are one (`normalizeName`: case, spaces, «ё»). */
+export const sameCountry = (a: string, b: string): boolean => normalizeName(a) === normalizeName(b);
+
+/** The key of the name of a tour: without case, quotes and dashes («Бест-комби» — «бест комби»). */
+const tourKey = (name: string): string =>
+  normalizeName(name)
+    .replace(/[«»"'“”„]/gu, '')
+    .replace(/\s*[-–—]\s*/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim();
+
+/** The long and the middle dash of a manager's text as the short hyphen (the owner, part 25). */
+export const shortDashes = (text: string): string => text.replace(/[—–]/gu, '-');
+
+const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+
+/**
+ * The text without the name of the receiving company (the owner: «Партнеров не называть»): in any
+ * case and spacing, with its quotes; the spaces it leaves behind closed up.
+ */
+export function withoutPartner(text: string, partner: string | null): string {
+  const words =
+    partner
+      ?.trim()
+      .split(/\s+/u)
+      .filter((word) => word !== '') ?? [];
+  if (words.length === 0) return text;
+  const name = new RegExp(`[«"“]?${words.map(escaped).join('\\s+')}[»"”]?`, 'giu');
+  return text
+    .replace(name, '')
+    .replace(/[ \t]{2,}/gu, ' ')
+    .replace(/ +([.,;:!?»)])/gu, '$1')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line, at, all) => line !== '' || (at > 0 && all[at - 1] !== ''))
+    .join('\n')
+    .trim();
+}
+
+/** A text of the tour as the customer and the model may read it: no partner, short hyphens. */
+const clientText = (text: string, tour: ExcursionTourData): string =>
+  shortDashes(withoutPartner(text, tour.partner));
+
+/** A text of lines as one line of a list: the lines joined by «; », their marks dropped. */
+function oneLine(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => line.replace(/^\s*(?:[•·*✓✔-]|\d+[.)])\s*/u, '').trim())
+    .filter((line) => line !== '')
+    .map((line) => line.replace(/[;,.]$/u, ''))
+    .join('; ');
+}
+
+/** A text cut to `max` characters, «…» at the cut. */
+const cutChars = (text: string, max: number): string =>
+  [...text].length <= max
+    ? text
+    : `${[...text]
+        .slice(0, max - 1)
+        .join('')
+        .trimEnd()}…`;
+
+/** Days from `from` to `to`, `YYYY-MM-DD`. */
+const daysFrom = (from: string, to: string): number =>
+  Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+
+/**
+ * The dates of a tour a list names (its dates are after today already): those in the customer's
+ * window, EXCURSION_DATES_SHOWN at most; none in it — the EXCURSION_DATES_NEAR nearest to it, by
+ * day; no window — the first EXCURSION_DATES_SHOWN.
+ */
+export function datesShown(
+  dates: readonly ExcursionTourDate[],
+  window: ExcursionWindow | null,
+): { dates: ExcursionTourDate[]; inWindow: boolean } {
+  if (window === null) return { dates: dates.slice(0, EXCURSION_DATES_SHOWN), inWindow: true };
+  const inside = dates.filter((one) => one.departsOn >= window.from && one.departsOn <= window.to);
+  if (inside.length > 0) return { dates: inside.slice(0, EXCURSION_DATES_SHOWN), inWindow: true };
+  const distance = (one: ExcursionTourDate): number =>
+    one.departsOn < window.from
+      ? daysFrom(one.departsOn, window.from)
+      : daysFrom(window.to, one.departsOn);
+  const near = [...dates]
+    .sort((a, b) => distance(a) - distance(b) || a.departsOn.localeCompare(b.departsOn))
+    .slice(0, EXCURSION_DATES_NEAR)
+    .sort((a, b) => a.departsOn.localeCompare(b.departsOn));
+  return { dates: near, inWindow: false };
+}
+
+/** How much of a tour's block a list writes: Instagram's parts take less. */
+interface BlockSize {
+  dates: number;
+  includes: number | null;
+}
+const FULL: BlockSize = { dates: EXCURSION_DATES_SHOWN, includes: EXCURSION_INCLUDES_IN_LIST };
+const SHORTER: readonly BlockSize[] = [
+  FULL,
+  { dates: 4, includes: 120 },
+  { dates: 3, includes: null },
+];
+
+/** The lines of a tour in the list: name, route, city and nights, dates, included, fees. */
+function tourBlock(shown: ShownExcursion, size: BlockSize): string[] {
+  const { tour } = shown;
+  const text = (value: string) => clientText(value, tour);
+  const includes =
+    tour.includes === null || size.includes === null
+      ? null
+      : cutChars(oneLine(text(tour.includes)), size.includes);
+  return [
+    `🚌 ${text(tour.name)}`,
+    `📍 ${text(tour.route)}`,
+    `✈️ Вылет ${fromCity(tour.departureCity)}, ${tour.nights} ${plural(tour.nights, 'ночь', 'ночи', 'ночей')}`,
+    ...shown.dates
+      .slice(0, size.dates)
+      .map((one) => `📅 ${dayOf(one.departsOn)} - от ${formatMoney(one.price, one.currency)}`),
+    ...(includes === null || includes === '' ? [] : [`✅ Включено: ${includes}`]),
+    // The owner: «Про доплаты надо обяз писать» — the fee on arrival with every price told.
+    ...(tour.arrivalFee === null
+      ? []
+      : [`❗ Обязательная доплата по прилёте: ${oneLine(text(tour.arrivalFee))}`]),
+    ...(tour.singleFee === null
+      ? []
+      : [`🛏️ Доплата за одноместное размещение: ${oneLine(text(tour.singleFee))}`]),
+  ];
+}
+
+const bytesOf = (text: string): number => Buffer.byteLength(text, 'utf8');
+
+/** A text cut to `max` bytes at a line, the last line at a character; «…» at the cut. */
+function cutBytes(text: string, max: number): string {
+  if (bytesOf(text) <= max) return text;
+  let out = '';
+  for (const char of text) {
+    if (bytesOf(`${out}${char}…`) > max) break;
+    out += char;
+  }
+  return `${out.trimEnd()}…`;
+}
+
+/**
+ * The list of the excursion tours of a country the customer gets before the reply (ReplyList of
+ * the kind `excursions`): the head — the country and the line of the prices, then a block a tour.
+ * Instagram (stage 9, part 3: a message of 1000 bytes, three at most) — a tour a message, the head
+ * with the first, a block written shorter when it does not fit (fewer dates, «what is included»
+ * shorter, then none), the tours past three left out: `listed` — how many tours the list has.
+ */
+export function excursionList(
+  country: string,
+  shown: readonly ShownExcursion[],
+  channel: Channel | undefined,
+): { list: ReplyList; listed: number } {
+  const head = [`${EXCURSION_LIST_HEAD} ${shortDashes(country)}`, EXCURSION_PRICE_LINE];
+  const key = `excursions:${normalizeName(country)}`;
+  if (channel !== 'instagram') {
+    const text = [head.join('\n'), ...shown.map((one) => tourBlock(one, FULL).join('\n'))].join(
+      '\n\n',
+    );
+    return { list: { kind: 'excursions', key, text, count: shown.length }, listed: shown.length };
+  }
+  const listed = shown.slice(0, INSTAGRAM_LIST_MAX_PARTS);
+  const parts = listed.map((one, at) => {
+    const before = at === 0 ? `${head.join('\n')}\n\n` : '';
+    for (const size of SHORTER) {
+      const part = `${before}${tourBlock(one, size).join('\n')}`;
+      if (bytesOf(part) <= INSTAGRAM_LIST_PART_MAX_BYTES) return part;
+    }
+    return cutBytes(
+      `${before}${tourBlock(one, SHORTER.at(-1)!).join('\n')}`,
+      INSTAGRAM_LIST_PART_MAX_BYTES,
+    );
+  });
+  return {
+    list: { kind: 'excursions', key, text: parts.join('\n\n'), parts, count: listed.length },
+    listed: listed.length,
+  };
+}
+
+/** The customer got a list of the excursion tours in this text (a message of the AI). */
+export const excursionListShown = (text: string | null | undefined): boolean =>
+  (text ?? '').startsWith(EXCURSION_LIST_HEAD);
+
+/** The dates of a tour as the model reads them: the day as the list writes it, the price from. */
+const datesForAi = (dates: readonly ExcursionTourDate[]) =>
+  dates.map((one) => ({
+    date: dayOf(one.departsOn),
+    price_from: formatMoney(one.price, one.currency),
+  }));
+
+/**
+ * A tour of the list as the model reads it (search_excursion_tours): the dates the list names with
+ * the price from; `near_dates_asked` — none in the customer's window, these the nearest; `more_dates`
+ * — dates of the tour the list does not name (get_excursion_tour gives every one); the fees as the
+ * manager wrote them. No partner, no note of the managers.
+ */
+export function excursionForAi(shown: ShownExcursion, window: ExcursionWindow | null) {
+  const { tour } = shown;
+  const text = (value: string | null) => (value === null ? null : clientText(value, tour));
+  const more = tour.dates.length - shown.dates.length;
+  return {
+    tour: text(tour.name),
+    route: text(tour.route),
+    departure_city: tour.departureCity,
+    nights: tour.nights,
+    dates: datesForAi(shown.dates),
+    ...(window !== null && !shown.inWindow ? { near_dates_asked: true } : {}),
+    ...(more > 0 ? { more_dates: more } : {}),
+    includes: text(tour.includes),
+    arrival_fee: text(tour.arrivalFee),
+    single_fee: text(tour.singleFee),
+  };
+}
+
+/** The program of a tour for the model: no partner, short hyphens, EXCURSION_PROGRAM_FOR_AI at most. */
+export function excursionProgramForAi(tour: ExcursionTourData): string | null {
+  if (tour.program === null) return null;
+  return cutChars(clientText(tour.program, tour), EXCURSION_PROGRAM_FOR_AI);
+}
+
+/**
+ * A tour of get_excursion_tour as the model reads it: every date after today with the price from,
+ * what is included, the fees, the program. No partner, no note of the managers.
+ */
+export function excursionDetailsForAi(tour: ExcursionTourData) {
+  const text = (value: string | null) => (value === null ? null : clientText(value, tour));
+  return {
+    tour: text(tour.name),
+    country: tour.country,
+    route: text(tour.route),
+    departure_city: tour.departureCity,
+    nights: tour.nights,
+    dates: datesForAi(tour.dates),
+    includes: text(tour.includes),
+    arrival_fee: text(tour.arrivalFee),
+    single_fee: text(tour.singleFee),
+    program: excursionProgramForAi(tour),
+  };
+}
+
+/**
+ * The tour the model names (its name in the list, in other words): the same name without case,
+ * quotes and dashes; else the only tour whose name holds the words named, or is held by them.
+ */
+export function findExcursionTour(
+  tours: readonly ExcursionTourData[],
+  name: string,
+): ExcursionTourData | undefined {
+  const asked = tourKey(name);
+  if (asked === '') return undefined;
+  const same = tours.find((tour) => tourKey(tour.name) === asked);
+  if (same !== undefined) return same;
+  // «Стамбул» of two tours' names: none of them.
+  const near = tours.filter((tour) => {
+    const own = tourKey(tour.name);
+    return own.includes(asked) || asked.includes(own);
+  });
+  return near.length === 1 ? near[0] : undefined;
+}
+
+/** The countries of the tours with their tours, by the first spelling of each country. */
+export function excursionCountries(tours: readonly ExcursionTourData[]): ExcursionCountry[] {
+  const countries = new Map<string, { country: string; tours: string[] }>();
+  for (const tour of tours) {
+    const key = normalizeName(tour.country);
+    const own = countries.get(key) ?? { country: tour.country, tours: [] };
+    own.tours.push(tour.name);
+    countries.set(key, own);
+  }
+  return [...countries.values()];
+}
+
+/**
+ * The customer named the kind of the rest (the owner: hotel, sea, beach, «всё включено» / an
+ * excursion tour, «по городам»): the question of the kind is not asked.
+ */
+const REST_KIND_SAID =
+  /(?<!\p{L})(?:отел\p{L}*|гостиниц\p{L}*|пляж\p{L}*|мор[еяю]\p{L}*|морск\p{L}*|вс[её]\s+включено|ультра\s+вс[её]|all\s+inclusive|экскурси\p{L}*|по\s+городам|автобусн\p{L}*\s+тур\p{L}*|деңиз\p{L}*|мейманкана\p{L}*|hotel\p{L}*|beach)(?!\p{L})/iu;
+/** A reply of the AI that asked it, or that offered the tours already. */
+const REST_KIND_ASKED = /экскурси/iu;
+
+/**
+ * Whether the kind of the rest is known in the conversation (stage 10, part 97): a message of the
+ * customer names it (REST_KIND_SAID) or a tour of `countries` by its name; or a reply of the AI
+ * asked it (REST_KIND_ASKED: the question names the excursion tour). Asked once — never again.
+ */
+export function restKindKnown(
+  history: readonly { author: string; text: string | null }[],
+  countries: readonly ExcursionCountry[],
+): boolean {
+  const tours = countries.flatMap((one) => one.tours.map(tourKey)).filter((key) => key !== '');
+  return history.some((message) => {
+    const text = message.text ?? '';
+    if (message.author === 'customer') {
+      return REST_KIND_SAID.test(text) || tours.some((key) => tourKey(text).includes(key));
+    }
+    return message.author === 'ai' && REST_KIND_ASKED.test(text);
+  });
+}
+
+/**
+ * The lines of the turn of the excursion tours (stage 10, part 97): the countries that have tours
+ * switched on with dates after today, with their tours, and the tools; `open` — the customer has
+ * not said the kind of the rest: ask it first (the owner: «Задавать все кто хочет в турцию»),
+ * search_tours of such a country answers rest_kind_unknown. None without tours.
+ */
+export function excursionLines(countries: readonly ExcursionCountry[], open: boolean): string[] {
+  if (countries.length === 0) return [];
+  const listed = countries
+    .map((one) => `${one.country} - ${one.tours.map((tour) => `«${tour}»`).join(', ')}`)
+    .join('; ');
+  return [
+    `- Экскурсионные туры турфирмы (группой по городам, с гидом, по программе) есть: ${shortDashes(listed)}. Ищи их только search_excursion_tours, программу и подробности тура - get_excursion_tour, заявку - create_excursion_lead.`,
+    ...(open
+      ? [
+          '- Клиент хочет в одну из этих стран и сам не сказал, какой отдых хочет, - первым делом, до подбора отелей, одним вопросом спроси, что ему интереснее: отдых в отеле на море или экскурсионный тур по городам. Названные даты, город и состав не переспрашивай; search_tours по этой стране до его ответа ничего не ищет (rest_kind_unknown). Хочет в другую страну - этот вопрос не задавай.',
+        ]
+      : []),
+  ];
+}

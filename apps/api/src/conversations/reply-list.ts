@@ -9,7 +9,8 @@
  * many offers it lists (the log says it, never the text).
  */
 export interface ReplyList {
-  kind: 'hotels' | 'variants' | 'hotel_dates';
+  /** Stage 10, part 97: `excursions` — the agency's excursion tours of a country. */
+  kind: 'hotels' | 'variants' | 'hotel_dates' | 'excursions';
   /**
    * What the list is of: its kind and its destination (`hotels:фукуок`). A turn that searched one
    * destination twice sends the later list only; lists without a key are each their own.
