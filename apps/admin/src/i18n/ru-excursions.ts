@@ -20,6 +20,12 @@ export const excursions = {
   },
   departure: '{{city}}, ночей: {{nights}}',
   noDates: 'нет дат впереди',
+  // Stage 10, part 100: why the bot sends no photo of a poster, no PDF.
+  missing: {
+    posterPhoto: 'нет фото афиши',
+    posterPhotos: 'нет фото у {{n}} афиш',
+    program: 'нет PDF программы',
+  },
   datesCount: 'впереди: {{upcoming}}, прошло: {{past}}',
   on: 'Включён',
   off: 'Выключен',
