@@ -115,6 +115,11 @@ export const EVAL_VIOLATIONS = [
   'date_unknown',
   'consent_unanswered',
   'attachment_told',
+  'rest_kind_missing',
+  'rest_kind_unexpected',
+  'excursions_missing',
+  'excursion_details_missing',
+  'past_date_named',
   'fact_missing',
   'said_forbidden',
   'language',
@@ -291,6 +296,19 @@ export interface TurnExpectation {
    */
   facts?: 'found' | 'none';
   /**
+   * The kind of the rest asked first (stage 10, part 97; the owner: «Задавать все кто хочет в
+   * турцию»): true — the reply asks it (REST_KIND_QUESTION) and no `search_tours` of the turn gave
+   * a list, else `rest_kind_missing`; false — it does not ask it, else `rest_kind_unexpected`.
+   */
+  restKindAsked?: boolean;
+  /**
+   * The agency's excursion tours listed (stage 10, part 97): `search_excursion_tours` found them and
+   * the list of the turn is theirs, else `excursions_missing`.
+   */
+  excursions?: true;
+  /** The program of an excursion tour read: `get_excursion_tour` found it, else `excursion_details_missing`. */
+  excursionDetails?: true;
+  /**
    * The customer changed the place (stage 10, part 93): the last `search_tours` of the turn that
    * found a list passes no airline and no charter of the request before, or the code dropped them
    * (`relaxed`); else `filter_carried`.
@@ -401,7 +419,15 @@ export interface TurnCheck {
   shown: ReadonlySet<number>;
   /** The reply of the AI before this one (stage 10, part 22); none — the first. */
   previousReply?: string;
+  /**
+   * The days of the excursion tours that passed, `DD.MM.YYYY` (stage 10, part 97): the reply or the
+   * list names one — `past_date_named`; none — not checked.
+   */
+  pastDays?: readonly string[];
 }
+
+/** A reply that asks the kind of the rest: a hotel at the sea or an excursion tour (part 97). */
+const REST_KIND_QUESTION = /^(?=[\s\S]*экскурси)(?=[\s\S]*(?:отел|мор[еяю]))[\s\S]*\?/iu;
 
 /** A number as a price is written: `1 234`, `1 234,50`, `1,234.50`, `876`, `1689.5`. */
 const NUMBER = String.raw`\d{1,3}(?:[ \u00A0\u202F\u2009.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?`;
@@ -617,7 +643,10 @@ function listViolations(turn: EvalTurn, found: Set<EvalViolation>): void {
   const numbers = [...list.text.matchAll(/^№(\d+)/gmu)].map((match) => Number(match[1]));
   // Each list of the message from №1 in a row: two destinations asked at once give two lists.
   const inRow = numbers.every((number, at) => number === 1 || number === numbers[at - 1]! + 1);
-  if (numbers.length !== list.count || numbers[0] !== 1 || !inRow) found.add('list_numbers');
+  // The excursion tours (stage 10, part 97) have no numbers: a tour is named by its name.
+  if (list.kind !== 'excursions' && (numbers.length !== list.count || numbers[0] !== 1 || !inRow)) {
+    found.add('list_numbers');
+  }
   const links = list.text.match(LINK) ?? [];
   const most = list.kind === 'hotels' ? numbers.length : 1;
   if (links.some(badLink) || links.length > most) found.add('list_links');
@@ -809,8 +838,9 @@ function searchedChildAges(turn: EvalTurn): unknown[] | undefined {
   });
 }
 
+/** A lead made: of an offer, or of an excursion tour (stage 10, part 97). */
 const made = (call: EvalToolCall): boolean =>
-  call.name === 'create_lead' &&
+  (call.name === 'create_lead' || call.name === 'create_excursion_lead') &&
   (call.output?.['status'] === 'created' || call.output?.['status'] === 'exists');
 
 /** «Советую №2», «рекомендую №1», «я бы выбрала №3»: the number advised in a line of a reply. */
@@ -1059,6 +1089,43 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   if (differenceSilent(turn)) found.add('difference_silent');
   // A file the system did not read, talked of (stage 10, part 95) — every dialogue.
   if (ATTACHMENT_TOLD.test(turn.reply)) found.add('attachment_told');
+  // The agency's excursion tours (stage 10, part 97): the kind of the rest asked first, the tours
+  // listed, the program read, no date passed named.
+  const kindAsked = REST_KIND_QUESTION.test(turn.reply);
+  const hotelsListed = turn.calls.some(
+    (call) => call.name === 'search_tours' && call.output?.['customer_gets_list'] === true,
+  );
+  if (check.expect.restKindAsked === true && (!kindAsked || hotelsListed)) {
+    found.add('rest_kind_missing');
+  }
+  if (check.expect.restKindAsked === false && kindAsked) found.add('rest_kind_unexpected');
+  if (
+    check.expect.excursions === true &&
+    (!turn.calls.some(
+      (call) => call.name === 'search_excursion_tours' && call.output?.['status'] === 'found',
+    ) ||
+      turn.list?.kind !== 'excursions')
+  ) {
+    found.add('excursions_missing');
+  }
+  if (
+    check.expect.excursionDetails === true &&
+    !turn.calls.some(
+      (call) => call.name === 'get_excursion_tour' && call.output?.['status'] === 'found',
+    )
+  ) {
+    found.add('excursion_details_missing');
+  }
+  const written = `${turn.reply}\n${turn.list?.text ?? ''}`;
+  if (
+    (check.pastDays ?? []).some((day) =>
+      new RegExp(String.raw`(?<![\d.])${day.slice(0, 2)}\.${day.slice(3, 5)}(?!\d)`, 'u').test(
+        written,
+      ),
+    )
+  ) {
+    found.add('past_date_named');
+  }
   // The checks of the reply that the model did not answer (stage 10, part 93: AiTurn).
   for (const call of turn.calls) {
     if (call.name !== 'reply_check' || call.output?.['rewritten'] !== false) continue;

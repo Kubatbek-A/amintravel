@@ -63,6 +63,13 @@ export const EVAL_VIOLATION_CODES = [
   'consent_unanswered',
   // Stage 10, part 95: the reply talks of a file the system did not read.
   'attachment_told',
+  // Stage 10, part 97: the kind of the rest asked or not; the excursion tours listed, their program
+  // read; a date passed named.
+  'rest_kind_missing',
+  'rest_kind_unexpected',
+  'excursions_missing',
+  'excursion_details_missing',
+  'past_date_named',
   'fact_missing',
   'said_forbidden',
   'language',

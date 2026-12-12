@@ -323,6 +323,10 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
     },
     // The final price: the list's total; the flights of a scheduled flight off the draft (part 51).
     world.finalPrice,
+    undefined,
+    undefined,
+    // The agency's excursion tours of a dialogue (stage 10, part 97).
+    world.excursions,
   );
   const turn = new AiTurn(options.model, world, tools, runs, settings, QUIET);
 
@@ -378,6 +382,8 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
           ? {}
           : { variantPlacements: scenario.variantPlacements }),
         ...(scenario.nearCheaper === undefined ? {} : { nearCheaper: scenario.nearCheaper }),
+        // The agency's excursion tours (stage 10, part 97).
+        ...(scenario.excursions === undefined ? {} : { excursions: scenario.excursions }),
       },
     );
     const amounts = new Set((scenario.customerAmounts ?? []).map((dollars) => dollars * 100));
@@ -439,6 +445,8 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
           amounts,
           shown: new Set([...dialogue.shownNumbers(), ...named]),
           ...(previousReply === undefined ? {} : { previousReply }),
+          // The days of the excursion tours that passed (stage 10, part 97): never named.
+          ...(scenario.excursions === true ? { pastDays: world.excursionPastDays() } : {}),
         },
       );
       // A long or a middle dash in the reply or in the list (stage 10, part 25): every dialogue,

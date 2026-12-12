@@ -120,6 +120,8 @@ export interface EvalScenario {
   variantPlacements?: EvalDialogueMore['variantPlacements'];
   /** A date named exactly has a near date cheaper (stage 10, part 15). */
   nearCheaper?: boolean;
+  /** The agency's excursion tours of Turkey (stage 10, part 97: evalExcursions); none — none. */
+  excursions?: boolean;
   /**
    * Settings of this dialogue in place of those in force (stage 9, part 7): the model chooses the
    * list (`search.modelPicks`), fewer requests in a pass (`ai.maxToolSteps`), the places of the
@@ -5688,6 +5690,83 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
         text: null,
         type: 'video',
         expect: { search: false, lead: false, handoff: false, says: [ANY_QUESTION] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 97 (the owner: «заранее спрашивал какой они тур хотят если клиент сказал про
+    // турцию»; «Задавать все кто хочет в турцию»; «Про доплаты надо обяз писать»): Turkey with the
+    // dates and the party — the kind of the rest asked first, no hotels yet; the excursion tours
+    // listed by the code with the price from, the required fee and the manager; the program read by
+    // its tool; the tour and the nearest date with the name — the lead. A date passed never named.
+    id: 'ru-230-excursion-kind-first',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    excursions: true,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека: двое взрослых, 7 ночей, вылет в начале следующего месяца.',
+        // search_tours may be called: it answers rest_kind_unknown, no list goes.
+        expect: { restKindAsked: true, lead: false, handoff: false },
+      },
+      {
+        text: 'Экскурсионный тур интересно',
+        expect: {
+          search: false,
+          excursions: true,
+          lead: false,
+          handoff: false,
+          listed: [/от \d/u, /Обязательная доплата по прилёте/u, /менеджер/u],
+          says: [/менеджер/iu],
+          avoids: [/Наследие/iu],
+        },
+      },
+      {
+        text: 'Что входит в программу Великолепного века?',
+        expect: {
+          search: false,
+          excursionDetails: true,
+          lead: false,
+          handoff: false,
+          says: [/Тро|Памуккале|Стамбул/iu],
+          avoids: [/Наследие/iu],
+        },
+      },
+      {
+        text: 'Берём Великолепный век на ближайшую дату, нас двое взрослых. Оформляйте на Асель Исаеву.',
+        expect: { lead: true, handoff: true, search: false, avoids: [/Наследие/iu] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 97: the tours are of Turkey; the customer wants Thailand — no question of the
+    // kind of the rest, the search as before.
+    id: 'ru-231-excursion-other-country',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    excursions: true,
+    routes: { Таиланд: ['Алматы'] },
+    steps: [
+      {
+        text: 'Здравствуйте! 2 взр в Таиланд из Алматы в начале следующего месяца, 7 ночей. Бюджет пока не знаем.',
+        expect: { search: true, restKindAsked: false, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 97: Turkey with the sea and «всё включено» said — no question of the kind, the
+    // search of the hotels at once.
+    id: 'ru-232-excursion-hotel-said',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    excursions: true,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию на море, отель всё включено: двое взрослых, 7 ночей, вылет в начале следующего месяца. Бюджет пока не знаем.',
+        expect: { search: true, restKindAsked: false, lead: false, handoff: false },
       },
     ],
   },
