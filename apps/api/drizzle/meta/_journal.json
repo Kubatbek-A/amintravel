@@ -841,6 +841,13 @@
       "when": 1797073260000,
       "tag": "0129_excursion_posters",
       "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1797073320000,
+      "tag": "0130_excursion_posters_partner",
+      "breakpoints": true
     }
   ]
 }
