@@ -827,6 +827,13 @@
       "when": 1797015600000,
       "tag": "0127_excursion_tours",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1797073200000,
+      "tag": "0128_excursion_tours_partner",
+      "breakpoints": true
     }
   ]
 }
