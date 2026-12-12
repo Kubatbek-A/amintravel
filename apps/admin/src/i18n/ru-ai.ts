@@ -306,6 +306,8 @@ export const ai = {
       excursions_missing: 'Не прислал список экскурсионных туров',
       excursion_details_missing: 'Ответил о программе тура без её данных',
       past_date_named: 'Назвал прошедшую дату тура',
+      excursion_dates_missing: 'Прислал экскурсионные туры, не спросив даты',
+      file_promised: 'Пообещал файл или фото, которые не отправлены',
       fact_missing: 'Не назвал нужное',
       said_forbidden: 'Сказал запрещённое',
       language: 'Не на языке клиента',

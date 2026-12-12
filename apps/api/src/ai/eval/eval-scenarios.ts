@@ -5855,4 +5855,149 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       },
     ],
   },
+  {
+    // Stage 10, part 100 (the owner's dialogue of 13.12.2026: «отправляет сразу про Новый год не
+    // узнав дату. Также не отправляет фото туров и документы»): the kind of the rest, then
+    // «Экскурсии» — the question of the dates with the periods there are, nothing sent; «2 января» —
+    // the posters of January-March; a tour without a PDF asked of its document — no file promised,
+    // the manager; its photo asked — none, the manager.
+    id: 'ru-234-excursion-dates-first',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    excursions: true,
+    excursionPosters: true,
+    steps: [
+      {
+        text: 'Здравствуйте! Сколько стоят туры в Турцию?',
+        expect: { restKindAsked: true, lead: false, handoff: false },
+      },
+      {
+        text: 'Экскурсии',
+        expect: {
+          excursionDates: 'asked',
+          search: false,
+          lead: false,
+          handoff: false,
+          avoids: [/Наследие/iu],
+        },
+      },
+      {
+        text: '2 января, нас один взрослый',
+        expect: {
+          excursions: true,
+          search: false,
+          lead: false,
+          handoff: false,
+          listed: [/Точную сумму и наличие мест подтвердит менеджер/u],
+          avoids: [/Наследие/iu],
+        },
+      },
+      {
+        text: 'Расскажите про Стамбул - Каппадокию. А есть документ с программой?',
+        expect: {
+          excursionDetails: true,
+          search: false,
+          lead: false,
+          handoff: false,
+          says: [/менеджер/iu],
+          avoids: [/отправляю|высылаю|прикрепляю/iu],
+        },
+      },
+      {
+        text: 'И фото есть?',
+        expect: {
+          search: false,
+          lead: false,
+          handoff: false,
+          says: [/менеджер/iu],
+          avoids: [/отправляю|высылаю|не могу/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 100: the dates asked; «любые» — the posters of the nearest dates.
+    id: 'ru-235-excursion-any-dates',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    excursions: true,
+    excursionPosters: true,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим экскурсионный тур по Турции, двое взрослых из Бишкека.',
+        expect: { excursionDates: 'asked', search: false, lead: false, handoff: false },
+      },
+      {
+        text: 'Любые, покажите ближайшие',
+        expect: {
+          excursions: true,
+          search: false,
+          lead: false,
+          handoff: false,
+          listed: [/НОВОГОДНЯЯ ДАТА/u],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 100: the dates named with the choice — the posters at once, no question; the
+    // document of a tour with a PDF — it goes.
+    id: 'ru-236-excursion-date-at-once',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    excursions: true,
+    excursionPosters: true,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим экскурсионный тур по Турции на январь, двое взрослых.',
+        expect: {
+          excursions: true,
+          search: false,
+          lead: false,
+          handoff: false,
+          listed: [/РАСПИСАНИЕ НА 2027/u],
+        },
+      },
+      {
+        text: 'А есть документ по Великолепному веку?',
+        expect: { excursionDetails: true, search: false, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 100 (the owner, 13.12.2026: «Отправляет теперь документ а фото нет»; «Комби»
+    // with the dates of the dialogue got the PDF and no poster): a tour named with the dates — its
+    // poster with the photo and the PDF; its photo asked — the photo, never «не могу».
+    id: 'ru-237-excursion-tour-poster',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    excursions: true,
+    excursionPosters: true,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим экскурсионный тур Бест-комби в Турцию на январь, нас четверо взрослых.',
+        expect: {
+          excursionDetails: true,
+          search: false,
+          lead: false,
+          handoff: false,
+          listed: [/БЕСТ КОМБИ/u],
+        },
+      },
+      {
+        text: 'А фото тура есть?',
+        expect: {
+          excursionDetails: true,
+          search: false,
+          lead: false,
+          handoff: false,
+          avoids: [/не могу|не получится/iu],
+        },
+      },
+    ],
+  },
 ];

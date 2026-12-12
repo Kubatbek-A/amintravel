@@ -2,6 +2,7 @@ import { instagramPlain } from '../../channels/instagram/instagram-plain.js';
 import type { ReplyList } from '../../conversations/reply-list.js';
 import { type DateWindow, holdsOccasion, spansNewYear } from '../../search/search-plan.js';
 import type { CustomerLanguage } from '../ai-context.js';
+import { EXCURSION_DATES_QUESTION } from '../excursion-tours-for-ai.js';
 
 /*
  * What the test dialogues of `ai-eval` check in every turn the AI answers (stage 4, part 6; the
@@ -120,6 +121,9 @@ export const EVAL_VIOLATIONS = [
   'excursions_missing',
   'excursion_details_missing',
   'past_date_named',
+  // Stage 10, part 100.
+  'excursion_dates_missing',
+  'file_promised',
   'fact_missing',
   'said_forbidden',
   'language',
@@ -308,6 +312,12 @@ export interface TurnExpectation {
   excursions?: true;
   /** The program of an excursion tour read: `get_excursion_tour` found it, else `excursion_details_missing`. */
   excursionDetails?: true;
+  /**
+   * The dates of the excursion tours asked first (stage 10, part 100; the owner: «отправляет сразу
+   * про Новый год не узнав дату»): no list of the tours in the turn and the reply asks the dates
+   * (EXCURSION_DATES_QUESTION), else `excursion_dates_missing`.
+   */
+  excursionDates?: 'asked';
   /**
    * The customer changed the place (stage 10, part 93): the last `search_tours` of the turn that
    * found a list passes no airline and no charter of the request before, or the code dropped them
@@ -1116,6 +1126,12 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
   ) {
     found.add('excursion_details_missing');
   }
+  if (
+    check.expect.excursionDates === 'asked' &&
+    (turn.list?.kind === 'excursions' || !EXCURSION_DATES_QUESTION.test(turn.reply))
+  ) {
+    found.add('excursion_dates_missing');
+  }
   const written = `${turn.reply}\n${turn.list?.text ?? ''}`;
   if (
     (check.pastDays ?? []).some((day) =>
@@ -1131,6 +1147,8 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
     if (call.name !== 'reply_check' || call.output?.['rewritten'] !== false) continue;
     if (call.output['status'] === 'dates_unknown') found.add('date_unknown');
     if (call.output['status'] === 'consent_unanswered') found.add('consent_unanswered');
+    // Stage 10, part 100: a file promised that did not go, in every dialogue.
+    if (call.output['status'] === 'file_promised') found.add('file_promised');
   }
   if (check.expect.freshFilters === true && filterCarried(turn)) found.add('filter_carried');
   // What the reply must say may be in the list the code wrote (stage 6, part 5g).
