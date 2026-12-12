@@ -111,8 +111,16 @@ export const ExcursionTourInputSchema = z.strictObject({
   program: Text(EXCURSION_PROGRAM_MAX),
   partner: Text(EXCURSION_PARTNER_MAX),
   note: Text(EXCURSION_NOTE_MAX),
-  /** «Важно знать» (stage 10, part 99): what the AI answers by; never a promise beyond it. */
-  facts: Text(EXCURSION_FACTS_MAX),
+  /**
+   * «Важно знать» (stage 10, part 99): what the AI answers by; never a promise beyond it. Absent —
+   * kept as it is (a panel of the release before); null or empty — cleared.
+   */
+  facts: z
+    .string()
+    .max(EXCURSION_FACTS_MAX)
+    .refine((text) => !text.includes('\0'), { message: 'NUL is not allowed' })
+    .nullable()
+    .optional(),
   active: z.boolean().default(true),
 });
 export type ExcursionTourInput = z.infer<typeof ExcursionTourInputSchema>;

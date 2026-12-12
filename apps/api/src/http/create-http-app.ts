@@ -176,9 +176,18 @@ function registerBodyParsers(app: NestFastifyApplication): void {
     },
   );
   // A file as the body (stage 10, part 99): only a route marked `upload` reads it.
+  // Only a route marked `upload` takes a body of UPLOAD_LIMIT_BYTES; every other keeps BODY_LIMIT_BYTES.
+  app
+    .getHttpAdapter()
+    .getInstance()
+    .addHook('onRoute', (route) => {
+      if (route.config?.upload === true) {
+        route.bodyLimit = UPLOAD_LIMIT_BYTES;
+      }
+    });
   app.useBodyParser<RawServerDefault>(
     [...UPLOAD_TYPES],
-    { bodyLimit: UPLOAD_LIMIT_BYTES },
+    { bodyLimit: BODY_LIMIT_BYTES },
     (request, body, done) => {
       if (request.routeOptions.config.upload === true) {
         done(null, body);

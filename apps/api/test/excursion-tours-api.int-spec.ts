@@ -94,6 +94,26 @@ describe('the excursion tours of the «AI» section', () => {
     expect(ApiErrorSchema.parse(again.json()).code).toBe('EXCURSION_TOUR_EXISTS');
   });
 
+  it('keeps «Важно знать» when a save comes without it (a panel of the release before); clears it on null', async () => {
+    const made = await created('Старая вкладка');
+    expect(made.facts).toBe('Группа обычно 30-35 человек.');
+    const withoutFacts: Record<string, unknown> = { ...tour('Старая вкладка') };
+    delete withoutFacts['facts'];
+    const kept = await call('PUT', `/excursion-tours/${made.id}`, { body: withoutFacts });
+    expect(kept.statusCode).toBe(200);
+    expect(ExcursionTourSchema.parse(kept.json()).facts).toBe('Группа обычно 30-35 человек.');
+    const cleared = await call('PUT', `/excursion-tours/${made.id}`, {
+      body: { ...withoutFacts, facts: null },
+    });
+    expect(ExcursionTourSchema.parse(cleared.json()).facts).toBeNull();
+    // A tour created without it has none.
+    const bare = await call('POST', '/excursion-tours', {
+      body: { ...withoutFacts, name: 'Без фактов' },
+    });
+    expect(bare.statusCode).toBe(201);
+    expect(ExcursionTourSchema.parse(bare.json()).facts).toBeNull();
+  });
+
   it('takes a schedule pasted: replaced, then added — a day again gets its new price', async () => {
     const made = await created('Стамбул - Каппадокия');
     const set = async (mode: 'replace' | 'add', dates: [string, number][]) => {

@@ -68,7 +68,7 @@ function cleaned(input: ExcursionTourInput) {
     program: textOf(input.program),
     partner: input.partner === null ? null : cleanLine(input.partner) || null,
     note: textOf(input.note),
-    facts: textOf(input.facts),
+    ...(input.facts === undefined ? {} : { facts: textOf(input.facts) }),
     active: input.active,
   };
 }

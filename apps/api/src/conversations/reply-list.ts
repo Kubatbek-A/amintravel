@@ -86,11 +86,23 @@ export async function refreshReplyLists(
 /**
  * The lists of a turn with `next` (the customer asked for two destinations at once — 2026-11-02,
  * the owner's test: Hainan and Phu Quoc, one list was sent): in the order of the calls; a list of
- * the same key goes away, the later one goes last.
+ * the same key goes away, the later one goes last (the documents it had queued stay with it).
  */
 export function addReplyList(lists: readonly ReplyList[], next: ReplyList): ReplyList[] {
-  const kept = next.key === undefined ? [...lists] : lists.filter((list) => list.key !== next.key);
-  return [...kept, next];
+  if (next.key === undefined) return [...lists, next];
+  const dropped = lists.filter((list) => list.key === next.key);
+  const kept = lists.filter((list) => list.key !== next.key);
+  // Stage 10, part 99: a document the dropped list queued (filesQueued) is not queued again by the
+  // next one — it stays, after the next one's parts.
+  const own = new Set((next.files ?? []).map((one) => one.file.url));
+  const carried = dropped
+    .flatMap((list) => list.files ?? [])
+    .filter((one) => one.file.kind === 'document' && !own.has(one.file.url))
+    .map((one) => ({ after: (next.parts ?? [next.text]).length, file: one.file }));
+  return [
+    ...kept,
+    carried.length === 0 ? next : { ...next, files: [...(next.files ?? []), ...carried] },
+  ];
 }
 
 /**

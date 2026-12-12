@@ -99,6 +99,37 @@ describe('the lists of one turn (stage 6, part 5g: two destinations asked at onc
     expect(lists.map((one) => one.text)).toEqual(['Хайнань', 'Фукуок 4★']);
   });
 
+  it('keeps the PDF the dropped list queued (stage 10, part 99), after the parts of the later list; a photo goes with its list', () => {
+    const first: ReplyList = {
+      kind: 'excursions',
+      key: 'excursions:турция',
+      text: 'Афиша',
+      count: 1,
+      files: [
+        { after: 1, file: PHOTO },
+        { after: 1, file: PDF },
+      ],
+    };
+    const second: ReplyList = {
+      kind: 'excursions',
+      key: 'excursions:турция',
+      text: 'Афиша 1\n\nАфиша 2',
+      parts: ['Афиша 1', 'Афиша 2'],
+      count: 2,
+    };
+    const lists = addReplyList([first], second);
+
+    expect(lists).toHaveLength(1);
+    expect(lists[0]!.files).toEqual([{ after: 2, file: PDF }]);
+    // The later list queued the same document itself: it is not doubled.
+    const again = addReplyList([first], { ...second, files: [{ after: 1, file: PDF }] });
+    expect(again[0]!.files).toEqual([{ after: 1, file: PDF }]);
+    // Nothing queued: nothing carried.
+    expect(addReplyList([{ ...first, files: [{ after: 1, file: PHOTO }] }], second)[0]).toBe(
+      second,
+    );
+  });
+
   it('keeps a list without a key as a list of its own', () => {
     const lists = [
       { kind: 'variants' as const, text: 'Варианты', count: 2 },

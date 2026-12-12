@@ -209,6 +209,10 @@ describe('the posters, the PDF and «Важно знать» of the excursion to
       program_pdf: 'sent_now',
     });
     expect(JSON.stringify(result.output)).not.toMatch(/НОВОГОДНЯЯ ДАТА|Наследие/u);
+    // A customer without dates is told of the other posters by their period (the owner's tours: January-March).
+    expect(String(result.output['message'])).toContain(
+      'Клиент не назвал даты, а у тура есть other_posters - одной фразой назови их период (например «январь-март») и спроси, на какие даты он смотрит.',
+    );
 
     // The details in the same pass: the PDF is queued already, it does not go twice.
     const details = await tools.call(

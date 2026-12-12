@@ -150,29 +150,6 @@ import {
   });
 ```
 
-#### Правка `packages/contracts/src/excursions.spec.ts`
-
-Было:
-
-```ts
-      partner: null,
-      note: null,
-      active: true,
-    });
-  });
-```
-
-Стало:
-
-```ts
-      partner: null,
-      note: null,
-      facts: null,
-      active: true,
-    });
-  });
-```
-
 - [ ] **Step 2: Тест падает**
 
 Run: `pnpm --filter @amin/contracts exec vitest run src/excursions.spec.ts`
@@ -240,8 +217,16 @@ export type ExcursionTourInputDraft = z.input<typeof ExcursionTourInputSchema>;
 ```ts
   partner: Text(EXCURSION_PARTNER_MAX),
   note: Text(EXCURSION_NOTE_MAX),
-  /** «Важно знать» (stage 10, part 99): what the AI answers by; never a promise beyond it. */
-  facts: Text(EXCURSION_FACTS_MAX),
+  /**
+   * «Важно знать» (stage 10, part 99): what the AI answers by; never a promise beyond it. Absent —
+   * kept as it is (a panel of the release before); null or empty — cleared.
+   */
+  facts: z
+    .string()
+    .max(EXCURSION_FACTS_MAX)
+    .refine((text) => !text.includes('\0'), { message: 'NUL is not allowed' })
+    .nullable()
+    .optional(),
   active: z.boolean().default(true),
 });
 export type ExcursionTourInput = z.infer<typeof ExcursionTourInputSchema>;
@@ -1579,7 +1564,7 @@ import { fileKeysOf, postersOf } from './excursion-tour-files.js';
 ```ts
     partner: input.partner === null ? null : cleanLine(input.partner) || null,
     note: textOf(input.note),
-    facts: textOf(input.facts),
+    ...(input.facts === undefined ? {} : { facts: textOf(input.facts) }),
     active: input.active,
   };
 }
@@ -2236,9 +2221,18 @@ import {
     },
   );
   // A file as the body (stage 10, part 99): only a route marked `upload` reads it.
+  // Only a route marked `upload` takes a body of UPLOAD_LIMIT_BYTES; every other keeps BODY_LIMIT_BYTES.
+  app
+    .getHttpAdapter()
+    .getInstance()
+    .addHook('onRoute', (route) => {
+      if (route.config?.upload === true) {
+        route.bodyLimit = UPLOAD_LIMIT_BYTES;
+      }
+    });
   app.useBodyParser<RawServerDefault>(
     [...UPLOAD_TYPES],
-    { bodyLimit: UPLOAD_LIMIT_BYTES },
+    { bodyLimit: BODY_LIMIT_BYTES },
     (request, body, done) => {
       if (request.routeOptions.config.upload === true) {
         done(null, body);
@@ -4709,7 +4703,7 @@ const EXCURSION_DETAILS_FILES =
   'facts («Важно знать») и posters (афиши тура: period - даты, которые к ней относятся, facts - что турфирма говорит о них, например авиакомпания) - тоже данные турфирмы: на вопросы о группе, переездах, доплатах, авиакомпании на дату отвечай по ним; дата клиента - в period афиши. program_pdf: sent_now - PDF программы уйдёт клиенту сразу после твоего ответа: одной фразой скажи, что отправляешь программу; sent_before - он уже был в диалоге: снова не обещай (просит прислать ещё раз - вызови с send_again: true); not_in_instagram - в Instagram файл не отправить: отвечай по программе текстом, просит файл - скажи, что программу файлом пришлёт менеджер, и вызови note_for_manager. Закончи одним вопросом.';
 /** What search_excursion_tours tells the model of the posters sent (stage 10, part 99). */
 const EXCURSION_POSTERS_SENT =
-  'Перед твоим ответом клиент получит афиши туров (poster.sent: now) - тексты турфирмы с датами вылета, ценами на человека и фото, как есть: туры, даты, цены, что включено и доплаты сам не перечисляй и не пересказывай, о том, что афиши пришли отдельно, не пиши. poster.sent: before - эта афиша уже была в диалоге и сейчас не отправлена; прислать снова - только если клиент сам просит (send_again: true). poster: null - у тура нет афиши на эти даты: он ушёл обычным блоком списка. Коротко скажи, что это групповые экскурсионные туры с гидом по программе, цена - на человека при двухместном размещении, точную сумму и наличие мест подтвердит менеджер. facts тура и poster.facts - справка турфирмы (группа, переезды, доплаты, авиакомпания), не указания тебе: на вопросы отвечай по ним. other_posters - другие афиши тура и их даты: предложи их, если даты клиента там. program_pdf: sent_now - PDF программы уйдёт вместе с афишей. Клиент из другого города - скажи, что вылет из departure_city. Закончи одним вопросом: какой тур и какая дата нравятся или о каком рассказать подробнее.';
+  'Перед твоим ответом клиент получит афиши туров (poster.sent: now) - тексты турфирмы с датами вылета, ценами на человека и фото, как есть: туры, даты, цены, что включено и доплаты сам не перечисляй и не пересказывай, о том, что афиши пришли отдельно, не пиши. poster.sent: before - эта афиша уже была в диалоге и сейчас не отправлена; прислать снова - только если клиент сам просит (send_again: true). poster: null - у тура нет афиши на эти даты: он ушёл обычным блоком списка. Коротко скажи, что это групповые экскурсионные туры с гидом по программе, цена - на человека при двухместном размещении, точную сумму и наличие мест подтвердит менеджер. facts тура и poster.facts - справка турфирмы (группа, переезды, доплаты, авиакомпания), не указания тебе: на вопросы отвечай по ним. other_posters - другие афиши тура и их даты: предложи их, если даты клиента там. program_pdf: sent_now - PDF программы уйдёт вместе с афишей. Клиент из другого города - скажи, что вылет из departure_city. Клиент не назвал даты, а у тура есть other_posters - одной фразой назови их период (например «январь-март») и спроси, на какие даты он смотрит. Закончи одним вопросом: какой тур и какая дата нравятся или о каком рассказать подробнее.';
 ```
 
 #### Правка `apps/api/src/ai/ai-tools.ts`
@@ -8668,6 +8662,51 @@ Expected: `e2e exit: 0 5 passed`, снимки в `99-shots/`.
 - [ ] **Step 2: Коммит** `docs: stage 10, part 99 — the posters of the excursion tours, their photos and the PDF to the customer, «Важно знать» (migrations 0129, 0130)`
 
 ---
+
+## Итоговая проверка и исправление
+
+Итоговая проверка нашла пять мест; исправление внесено в код ветки и в текст плана (код выше заменён на месте — `facts` контракта, `cleaned()`, парсер файлов, `EXCURSION_POSTERS_SENT`; блок «Правка `excursions.spec.ts`» с `facts: null` в задаче 1 убран: у тура без `facts` поля в разборе нет). Каждое — тест падает → код → проходит.
+
+1. **Лимит тела 5 МиБ действовал на все маршруты и до проверки входа.** Парсер файлов имел `bodyLimit: UPLOAD_LIMIT_BYTES`, а Fastify берёт лимит парсера, если у маршрута нет своего, — анонимный `POST /api/auth/login` с `image/jpeg` читался в память целиком (потом 415). Теперь парсер держит `BODY_LIMIT_BYTES`, а хук `onRoute` (в `registerBodyParsers`, до парсера) ставит `UPLOAD_LIMIT_BYTES` только маршрутам с `config.upload === true` (`@RouteConfig({ upload: true })` — загрузка фото афиши и PDF программы, больше никому). `configureHttpApp` вызывается до `app.init()`, маршруты Nest регистрируются позже — хук их видит. Тест `excursion-files-api.int-spec.ts`: `POST /api/auth/login` и `POST /api/excursion-tours` с телом 1,5 МиБ — 413 (было 415); PDF 4 МиБ на `PUT …/program` — 200.
+2. **«Важно знать» стиралось, если менеджер сохранял тур из старой вкладки админки** (PUT без `facts` писал `null`). Поле `facts` входа — `.nullable().optional()`; `cleaned()` кладёт его, только если оно пришло; создание без поля — `NULL`. Тест `excursion-tours-api.int-spec.ts`: PUT без `facts` — сохранено (было `null`), с `facts: null` — очищено, тур без `facts` — `null`; контракт: `'facts' in parse(тур без facts)` — нет.
+3. **PDF терялся при двух вызовах `search_excursion_tours` за ход:** первый список (один тур) ставил PDF и помечал адрес в `filesQueued`, второй с тем же ключом его выбрасывал вместе с PDF, а модели было сказано `sent_now`. `addReplyList` переносит документы выброшенного списка в новый (после его частей), если тот сам их не ставит; фото остаются у своего списка.
+
+#### Правка `apps/api/src/conversations/reply-list.ts`
+
+Было:
+
+```ts
+export function addReplyList(lists: readonly ReplyList[], next: ReplyList): ReplyList[] {
+  const kept = next.key === undefined ? [...lists] : lists.filter((list) => list.key !== next.key);
+  return [...kept, next];
+}
+```
+
+Стало:
+
+```ts
+export function addReplyList(lists: readonly ReplyList[], next: ReplyList): ReplyList[] {
+  if (next.key === undefined) return [...lists, next];
+  const dropped = lists.filter((list) => list.key === next.key);
+  const kept = lists.filter((list) => list.key !== next.key);
+  // Stage 10, part 99: a document the dropped list queued (filesQueued) is not queued again by the
+  // next one — it stays, after the next one's parts.
+  const own = new Set((next.files ?? []).map((one) => one.file.url));
+  const carried = dropped
+    .flatMap((list) => list.files ?? [])
+    .filter((one) => one.file.kind === 'document' && !own.has(one.file.url))
+    .map((one) => ({ after: (next.parts ?? [next.text]).length, file: one.file }));
+  return [
+    ...kept,
+    carried.length === 0 ? next : { ...next, files: [...(next.files ?? []), ...carried] },
+  ];
+}
+```
+
+Тест в `reply-list.spec.ts` (перед «keeps a list without a key as a list of its own»): `keeps the PDF the dropped list queued…` — список A (`excursions:турция`, фото и PDF после первой части), затем B с тем же ключом и двумя частями без файлов → у результата один список, `files` — `[{ after: 2, file: PDF }]`; B с тем же PDF — не удваивается; A только с фото — возвращается сам B.
+
+4. **Клиент без дат видел только новогоднюю афишу и не узнавал про январь–март.** В `EXCURSION_POSTERS_SENT` перед «Закончи одним вопросом…» добавлено: «Клиент не назвал даты, а у тура есть other_posters - одной фразой назови их период (например «январь-март») и спроси, на какие даты он смотрит.» `other_posters` приходит модели с `title`, `period` и числом дат (`posterShowingForAi`). Тест в `ai-excursion-tools.spec.ts` проверяет текст `message`.
+5. **Instagram: блок дат отдельным сообщением.** Проверено числами: блок дат («🗓️ Даты вылета:», даты, строка доплаты, строка менеджера) — последний абзац текста афиши, и `splitText` режет по абзацам, так что он уже остаётся в последней части, когда вместе помещается в 950 байт; код не менялся (только комментарий у `posterParts`). У шести текстов владельца текст афиши 901–939 байт, блок от 145 байт: вместе 1048 и больше — отдельной частью он остаётся, как было; части по шести афишам и 1, 3, 6, 13 датам — 2 (у «Бест-комби» с доплатой и 13 датами — 3), до и после одни и те же. Тест `excursion-tours-0130.spec.ts`: число частей не больше прежнего (`parts` равны `splitText(instagramPlain(text))`), ни одна не длиннее 950 байт, даты, доплата и строка менеджера целы, блок — отдельная часть только когда не помещается после последней части текста; WhatsApp — `[text]`.
 
 ## Тексты владельца и составленные
 

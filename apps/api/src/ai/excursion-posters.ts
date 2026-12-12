@@ -123,7 +123,9 @@ export function posterText(
 /**
  * The messages of a poster: WhatsApp's — one, as it is; Instagram's — without the marks
  * (instagramPlain: never a `_` inside a word nor a `5*`) in parts of INSTAGRAM_LIST_PART_MAX_BYTES at
- * most, cut at a paragraph, else a line (splitText): no line of the fee or the price is cut.
+ * most, cut at a paragraph, else a line (splitText): no line of the fee or the price is cut. The
+ * block of the dates (the last paragraph) stays in the last part of the text when both fit, else it
+ * is a part of its own (the owner's posters: the text is 900 bytes and more, so it is).
  */
 export function posterParts(text: string, channel: Channel | undefined): string[] {
   if (channel !== 'instagram') return [text];

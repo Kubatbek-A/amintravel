@@ -90,9 +90,23 @@ describe('the contracts of the excursion tours', () => {
       program: null,
       partner: null,
       note: null,
-      facts: null,
       active: true,
     });
+  });
+
+  it('tells «Важно знать» absent (kept as it is) from none (cleared)', () => {
+    const tour = {
+      name: 'Великолепный век',
+      country: 'Турция',
+      route: 'Стамбул - Анталия',
+      departureCity: 'Бишкек',
+      nights: 7,
+    };
+    expect('facts' in ExcursionTourInputSchema.parse(tour)).toBe(false);
+    expect(ExcursionTourInputSchema.parse({ ...tour, facts: null }).facts).toBeNull();
+    expect(ExcursionTourInputSchema.parse({ ...tour, facts: 'Группа 30 человек' }).facts).toBe(
+      'Группа 30 человек',
+    );
   });
 
   it('refuses a tour without a name, of no nights, or of a program too long', () => {

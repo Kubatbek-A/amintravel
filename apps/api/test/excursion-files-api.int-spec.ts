@@ -303,6 +303,38 @@ describe('the posters and the files of the excursion tours', () => {
     expect((await files()).some((name) => name.endsWith(last.id))).toBe(false);
   });
 
+  it('reads a body of the size of a PDF only on the routes of an upload; any other route stops at 1 MiB, before the sign-in', async () => {
+    const tour = await tourWith('Лимит тела');
+    // An anonymous file to the route of the sign-in: refused by the size (413), not read to the end (415).
+    const login = await upload(
+      'POST',
+      '/auth/login',
+      Buffer.alloc(1.5 * 1024 * 1024),
+      'image/jpeg',
+      null,
+    );
+    expect(login.statusCode).toBe(413);
+    const asPdf = await upload(
+      'POST',
+      '/excursion-tours',
+      Buffer.alloc(1.5 * 1024 * 1024),
+      'application/pdf',
+    );
+    expect(asPdf.statusCode).toBe(413);
+    // The route of an upload still takes the PDF of 4 MiB.
+    const big = Buffer.concat([PDF, Buffer.alloc(4 * 1024 * 1024)]);
+    const program = await upload(
+      'PUT',
+      `/excursion-tours/${tour.id}/program?name=big.pdf`,
+      big,
+      'application/pdf',
+    );
+    expect(program.statusCode).toBe(200);
+    expect(ExcursionTourSchema.parse(program.json()).programFile).toMatchObject({
+      size: big.length,
+    });
+  });
+
   it('answers a stranger 401 and an unknown file 404', async () => {
     expect((await json('GET', '/excursion-tours', undefined, null)).statusCode).toBe(401);
     expect(

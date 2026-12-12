@@ -1,8 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { feeTold, posterParts, posterText } from '../ai/excursion-posters.js';
-import { withoutPartner } from '../ai/excursion-tours-for-ai.js';
+import { instagramPlain } from '../channels/instagram/instagram-plain.js';
+import { splitText } from '../channels/instagram/instagram-text.js';
+import {
+  EXCURSION_POSTER_CLOSE,
+  feeTold,
+  posterParts,
+  posterText,
+} from '../ai/excursion-posters.js';
+import { EXCURSION_POSTER_DATES_HEAD, withoutPartner } from '../ai/excursion-tours-for-ai.js';
 import { INSTAGRAM_LIST_PART_MAX_BYTES } from '../ai/offer-list.js';
 import {
   EXCURSION_FACTS,
@@ -140,5 +147,75 @@ describe('migration 0130: the posters and «Важно знать» of the partn
         );
       }
     }
+  });
+  it('puts the block of the dates in the last part of the poster when they fit in 950 bytes, else in a part of its own; WhatsApp gets the text as it is', () => {
+    const rows: string[] = [];
+    for (const fee of [null, '300 USD с человека (ужины и входные билеты)']) {
+      for (const count of [1, 3, 6, 13]) {
+        const dates = Array.from({ length: count }, (_, at) => ({
+          departsOn: `2027-02-${String(at + 1).padStart(2, '0')}`,
+          price: 1099,
+          currency: 'USD' as const,
+        }));
+        const counts: number[] = [];
+        for (const poster of EXCURSION_POSTER_SAMPLES) {
+          const tour = {
+            name: poster.tour,
+            partner: PARTNER,
+            arrivalFee: fee,
+            dates: [],
+          } as unknown as ExcursionTourData;
+          const text = posterText(tour, { ...poster, id: 'p', photos: [] }, dates);
+          const parts = posterParts(text, 'instagram');
+          // The messages the text made before the block of the dates was glued to the last part.
+          const before = splitText(instagramPlain(text), INSTAGRAM_LIST_PART_MAX_BYTES);
+          expect(parts.length, poster.tour).toBeLessThanOrEqual(before.length);
+          expect(parts).toEqual(before);
+          for (const part of parts) {
+            expect(Buffer.byteLength(part, 'utf8')).toBeLessThanOrEqual(
+              INSTAGRAM_LIST_PART_MAX_BYTES,
+            );
+          }
+          // No line of the block is cut: every date, the fee and the line of the manager are whole.
+          const joined = parts.join('\n');
+          for (const date of dates) {
+            const day = date.departsOn.split('-').reverse().join('.');
+            expect(joined).toContain(`📅 ${day} - 1 099 $`);
+          }
+          expect(joined).toContain(EXCURSION_POSTER_CLOSE);
+          if (fee !== null && !feeTold(poster.text, fee)) {
+            expect(joined).toContain('❗ Обязательная доплата по прилёте: 300 USD');
+          }
+          // The block is a part of its own only when it does not fit after the last part of the text.
+          const body = splitText(
+            instagramPlain(text.slice(0, text.lastIndexOf(`\n\n${EXCURSION_POSTER_DATES_HEAD}`))),
+            INSTAGRAM_LIST_PART_MAX_BYTES,
+          );
+          const tail = instagramPlain(text.slice(text.lastIndexOf(EXCURSION_POSTER_DATES_HEAD)));
+          const head = parts.findIndex((part) => part.includes(EXCURSION_POSTER_DATES_HEAD));
+          const fits =
+            Buffer.byteLength(`${body.at(-1)}\n\n${tail}`, 'utf8') <= INSTAGRAM_LIST_PART_MAX_BYTES;
+          expect(
+            parts[head]!.startsWith(EXCURSION_POSTER_DATES_HEAD),
+            `${poster.tour} ${count}`,
+          ).toBe(!fits);
+          // WhatsApp: one message, the text as it is.
+          expect(posterParts(text, 'whatsapp')).toEqual([text]);
+          counts.push(parts.length);
+        }
+        rows.push(`${fee === null ? 'no fee' : 'fee'}, ${count} dates: ${counts.join(' ')}`);
+      }
+    }
+    // The parts of the six posters of the owner (the veks, the kappas, the kombis; New Year, then winter).
+    expect(rows).toEqual([
+      'no fee, 1 dates: 2 2 2 2 2 2',
+      'no fee, 3 dates: 2 2 2 2 2 2',
+      'no fee, 6 dates: 2 2 2 2 2 2',
+      'no fee, 13 dates: 2 2 2 2 2 2',
+      'fee, 1 dates: 2 2 2 2 2 2',
+      'fee, 3 dates: 2 2 2 2 2 2',
+      'fee, 6 dates: 2 2 2 2 2 2',
+      'fee, 13 dates: 2 2 2 2 3 3',
+    ]);
   });
 });
