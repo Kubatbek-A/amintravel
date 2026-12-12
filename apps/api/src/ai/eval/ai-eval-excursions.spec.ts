@@ -92,7 +92,12 @@ describe('the excursion tours in the dialogues (stage 10, part 97)', () => {
       // A model that searches at once is stopped: the question first.
       modelCall('search_tours', TURKEY),
       modelText(KIND_QUESTION),
-      modelCall('search_excursion_tours', { country: 'Турция', date_from: null, date_to: null }),
+      // The customer named the start of the next month (stage 10, part 100: the dates go to the tool).
+      modelCall('search_excursion_tours', {
+        country: 'Турция',
+        date_from: FIRST.departsOn,
+        date_to: FIRST.departsOn,
+      }),
       modelText(
         'Это групповые туры по городам с гидом.\nЦены от, на человека при двухместном размещении, точную сумму и места подтвердит менеджер.\nКакой тур вам ближе?',
       ),

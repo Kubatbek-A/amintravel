@@ -42,6 +42,7 @@ import { chargesForContext } from './list-charges.js';
 import {
   type ExcursionCountry,
   excursionCountries,
+  excursionDatesAsked,
   excursionLines,
   excursionListShown,
   restKindKnown,
@@ -446,6 +447,12 @@ export interface AiContext {
    * such country, or the kind is known.
    */
   excursionsAsk?: readonly string[];
+  /**
+   * The AI asked the dates of the excursion tours once the customer turned to them (stage 10, part
+   * 100: excursionDatesAsked): search_excursion_tours without dates shows the nearest, it does not
+   * stop at the question again. None — not asked, or no tours.
+   */
+  excursionDatesAsked?: true;
 }
 
 /**
@@ -1053,6 +1060,10 @@ export function assembleContext(source: ContextSource): AiContext {
       .join('\n'),
     offersShown: offers.length > 0 || replies.some((message) => excursionListShown(message.text)),
     ...(kindOpen ? { excursionsAsk: kindAsk } : {}),
+    // Stage 10, part 100: the dates of the tours asked once — no loop.
+    ...(excursions.length > 0 && excursionDatesAsked(history, excursions)
+      ? { excursionDatesAsked: true as const }
+      : {}),
   };
 }
 

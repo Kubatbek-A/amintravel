@@ -278,6 +278,8 @@ export class AiTurn {
       questionsNoted: new Set<string>(),
       // The kind of the rest asked first of a country of excursion tours (stage 10, part 97).
       ...(context.excursionsAsk === undefined ? {} : { excursionsAsk: context.excursionsAsk }),
+      // The dates of the excursion tours asked once (stage 10, part 100).
+      ...(context.excursionDatesAsked === true ? { excursionDatesAsked: true } : {}),
       // The files of the excursion tours queued in the pass (stage 10, part 99).
       filesQueued: new Set<string>(),
     };

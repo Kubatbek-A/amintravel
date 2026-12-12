@@ -430,6 +430,118 @@ export function restKindKnown(
   });
 }
 
+/** The months of the periods, January first (excursionPeriods). */
+const MONTH_NAMES = [
+  'январь',
+  'февраль',
+  'март',
+  'апрель',
+  'май',
+  'июнь',
+  'июль',
+  'август',
+  'сентябрь',
+  'октябрь',
+  'ноябрь',
+  'декабрь',
+] as const;
+
+/**
+ * What the question of the dates names (stage 10, part 100; the owner, 13.12.2026: «отправляет
+ * сразу про Новый год не узнав дату»): each title of a poster of the tours once — the posters of
+ * two tours of one title are one period — with the first and the last of the dates it holds, by
+ * time; the months of every date. No price, no tour.
+ */
+export function excursionPeriods(tours: readonly ExcursionTourData[]): {
+  periods: string[];
+  months: string[];
+} {
+  const titled = new Map<string, { title: string; from: string; to: string }>();
+  const months = new Set<string>();
+  for (const tour of tours) {
+    for (const date of tour.dates) {
+      const day = date.departsOn;
+      months.add(day.slice(0, 7));
+      const poster = (tour.posters ?? []).find((one) => one.startsOn <= day && day <= one.endsOn);
+      if (poster === undefined) continue;
+      const title = clientText(poster.title, tour).trim();
+      const key = tourKey(title);
+      if (key === '') continue;
+      const own = titled.get(key);
+      if (own === undefined) {
+        titled.set(key, { title, from: day, to: day });
+      } else {
+        if (day < own.from) own.from = day;
+        if (day > own.to) own.to = day;
+      }
+    }
+  }
+  return {
+    periods: [...titled.values()]
+      .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0))
+      .map(
+        (one) =>
+          `«${one.title}»: ${one.from === one.to ? dayOf(one.from) : `${dayOf(one.from)} - ${dayOf(one.to)}`}`,
+      ),
+    months: [...months]
+      .sort()
+      .map((month) => `${MONTH_NAMES[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`),
+  };
+}
+
+/** The words of the excursion tours in a message (excursionDatesAsked). */
+const EXCURSION_WORDS =
+  /экскурси|excursion|по\s+городам|шаар\p{L}*\s+боюнча|группов\p{L}*\s+тур|автобусн\p{L}*\s+тур/iu;
+/** The other kind of the rest beside them: the question of the kind of part 97. */
+const SEA_WORDS = /отел|гостиниц|мор[еяю]|пляж|деңиз|мейманкана/iu;
+/** «или» of Russian, «же» of Kyrgyz. */
+const OR_WORD = /(?<!\p{L})(?:или|же)(?!\p{L})/iu;
+
+/**
+ * A question of the dates (stage 10, part 100): «На какие даты вы смотрите?», «Какие даты вам
+ * удобны?», «Когда планируете?», «В каком месяце?», «Кайсы даталарга?», «Качан?».
+ */
+export const EXCURSION_DATES_QUESTION =
+  /(?<!\p{L})(?:(?:на|в|по)\s+как\p{L}*\s+(?:дат|числ|месяц|период)|как\p{L}*\s+(?:дат|месяц|период)\p{L}*\s+(?:вам\s+|вы\s+)?(?:удобн|интересн|подход|смотр|рассматр|планир)|когда\s+(?:вы\s+)?(?:планируете|хотите|собираетесь|удобно)|кайсы\s+(?:дата|күн|ай|мезгил)|качан(?!\p{L}))/iu;
+
+/** A sentence of a message offers both kinds of the rest: the question of the kind (part 97). */
+const asksKind = (text: string): boolean =>
+  text
+    .split(/(?<=[.!?\n])/u)
+    .some(
+      (sentence) =>
+        EXCURSION_WORDS.test(sentence) && SEA_WORDS.test(sentence) && OR_WORD.test(sentence),
+    );
+
+/**
+ * Whether the AI asked the dates of the excursion tours (stage 10, part 100: no loop — asked once,
+ * search_excursion_tours without dates shows the nearest): `history` newest first, as the context
+ * reads it. The dialogue turns to the tours by the customer's words of them or a tour named, or by
+ * the AI's words of them or a list of them (not the question of the kind of the rest, part 97: its
+ * answer «Экскурсии» answers no dates, the dates asked in it too); after that, a reply of the AI
+ * with a «?» and a question of the dates (EXCURSION_DATES_QUESTION). The dates asked of the hotels
+ * before do not count.
+ */
+export function excursionDatesAsked(
+  history: readonly { author: string; text: string | null }[],
+  countries: readonly ExcursionCountry[],
+): boolean {
+  const tours = countries.flatMap((one) => one.tours.map(tourKey)).filter((key) => key !== '');
+  const namesTour = (text: string): boolean => tours.some((key) => tourKey(text).includes(key));
+  let turned = false;
+  for (const message of [...history].reverse()) {
+    const text = message.text ?? '';
+    if (message.author === 'customer') {
+      if (EXCURSION_WORDS.test(text) || namesTour(text)) turned = true;
+      continue;
+    }
+    if (message.author !== 'ai' || asksKind(text)) continue;
+    if (EXCURSION_WORDS.test(text) || excursionListShown(text) || namesTour(text)) turned = true;
+    if (turned && text.includes('?') && EXCURSION_DATES_QUESTION.test(text)) return true;
+  }
+  return false;
+}
+
 /**
  * The lines of the turn of the excursion tours (stage 10, part 97): the countries that have tours
  * switched on with dates after today, with their tours, and the tools; `open` — the customer has

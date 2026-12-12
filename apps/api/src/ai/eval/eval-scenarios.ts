@@ -5832,7 +5832,8 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
     excursionPosters: true,
     steps: [
       {
-        text: 'Здравствуйте! Хотим экскурсионный тур по Турции, что есть?',
+        // Stage 10, part 100: the dates named — the posters at once (without them — the question).
+        text: 'Здравствуйте! Хотим экскурсионный тур по Турции на новогодние даты, что есть?',
         expect: {
           search: false,
           excursions: true,

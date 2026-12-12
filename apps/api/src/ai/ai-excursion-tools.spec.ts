@@ -288,6 +288,8 @@ describe('the tools of the excursion tours', () => {
       country: 'турция',
       date_from: null,
       date_to: null,
+      // Stage 10, part 100: any dates — the nearest (no dates and no «любые» — the question).
+      any_dates: true,
     });
 
     expect(result.output).toMatchObject({
@@ -467,5 +469,104 @@ describe('the tools of the excursion tours', () => {
     ]);
     expect(CONSENT_TOOLS).toContain('create_excursion_lead');
     expect(NOT_REPEATED.has('create_excursion_lead')).toBe(true);
+  });
+});
+
+/**
+ * The dates first, then the posters (stage 10, part 100; the owner, 13.12.2026: «отправляет сразу
+ * про Новый год не узнав дату»).
+ */
+describe('the dates of the customer before the posters (stage 10, part 100)', () => {
+  const WITH_POSTERS: ExcursionTourData = {
+    ...VEK,
+    dates: [
+      { departsOn: inDays(14), price: 499, currency: 'USD' },
+      { departsOn: inDays(45), price: 529, currency: 'USD' },
+    ],
+    posters: [
+      {
+        id: 'near',
+        title: 'Новогодняя дата',
+        text: '🎄 *НОВОГОДНЯЯ ДАТА*',
+        facts: null,
+        startsOn: inDays(10),
+        endsOn: inDays(20),
+        photos: [
+          {
+            id: 'near-1',
+            url: 'https://amin.example/api/excursion-files/near-1',
+            mimeType: 'image/jpeg',
+          },
+        ],
+      },
+      {
+        id: 'far',
+        title: 'Январь–март',
+        text: '*РАСПИСАНИЕ*',
+        facts: null,
+        startsOn: inDays(40),
+        endsOn: inDays(60),
+        photos: [],
+      },
+    ],
+    programFile: null,
+  };
+  const NO_DATES = { country: 'Турция', date_from: null, date_to: null };
+
+  it('sends nothing without the customer’s dates: the question of the dates with the periods there are', async () => {
+    const result = await call(toolsWith([WITH_POSTERS]), 'search_excursion_tours', NO_DATES);
+
+    expect(result.list).toBeUndefined();
+    expect(result.files).toBeUndefined();
+    expect(result.output).toMatchObject({
+      status: 'dates_unknown',
+      country: 'Турция',
+      customer_gets_list: false,
+      periods: [
+        `«Новогодняя дата»: ${dayText(inDays(14))}`,
+        `«Январь-март»: ${dayText(inDays(45))}`,
+      ],
+    });
+    expect(result.output['months']).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^\p{L}+ \d{4}$/u)]),
+    );
+    const message = String(result.output['message']);
+    expect(message).toContain('В вопросе обязательно слова «на какие даты»');
+    expect(message).toContain('any_dates: true');
+    expect(JSON.stringify(result.output)).not.toMatch(/499|529|НОВОГОДНЯЯ|Наследие/u);
+  });
+
+  it('sends the posters of the dates named, of the nearest on «любые», of the nearest once the dates were asked', async () => {
+    const named = await call(toolsWith([WITH_POSTERS]), 'search_excursion_tours', {
+      ...NO_DATES,
+      date_from: inDays(40),
+      date_to: inDays(60),
+    });
+    expect(named.output['status']).toBe('found');
+    expect(named.list?.parts?.[0]).toContain('*РАСПИСАНИЕ*');
+
+    const any = await call(toolsWith([WITH_POSTERS]), 'search_excursion_tours', {
+      ...NO_DATES,
+      any_dates: true,
+    });
+    expect(any.list?.parts?.[0]).toContain('НОВОГОДНЯЯ ДАТА');
+
+    // The question asked once already: no second one, the nearest go (no loop).
+    const asked = await call(toolsWith([WITH_POSTERS]), 'search_excursion_tours', NO_DATES, {
+      excursionDatesAsked: true,
+    });
+    expect(asked.list?.parts?.[0]).toContain('НОВОГОДНЯЯ ДАТА');
+  });
+
+  it('answers of a tour named without dates with its details, no poster; the dates asked', async () => {
+    const details = await call(toolsWith([WITH_POSTERS]), 'get_excursion_tour', {
+      tour: 'Великолепный век',
+    });
+    expect(details.output['status']).toBe('found');
+    expect(details.list).toBeUndefined();
+    expect(details.files).toBeUndefined();
+    expect(String(details.output['message'])).toContain(
+      'даты клиент ещё не называл - спроси, на какие даты он смотрит',
+    );
   });
 });

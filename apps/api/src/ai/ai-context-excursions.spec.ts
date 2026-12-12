@@ -151,6 +151,25 @@ describe('the excursion tours in the turn (stage 10, part 97)', () => {
     expect(assembleContext(SOURCE).offersShown).toBe(false);
   });
 
+  it('tells the tools the dates of the tours were asked once the customer chose them (stage 10, part 100)', () => {
+    const history = [
+      message('customer', 'Бест-комби', 'm5'),
+      message('ai', 'Туры есть на Новый год и в январе-марте. На какие даты вы смотрите?', 'm4'),
+      message('customer', 'Экскурсии', 'm3'),
+      message('ai', 'Вам интереснее отдых в отеле на море или экскурсионный тур по городам?', 'm2'),
+      message('customer', 'Сколько стоят туры в Турцию?', 'm1'),
+    ];
+    expect(assembleContext({ ...SOURCE, history }).excursionDatesAsked).toBe(true);
+    // Only the question of the kind: the dates not asked yet.
+    expect(
+      assembleContext({ ...SOURCE, history: history.slice(2) }).excursionDatesAsked,
+    ).toBeUndefined();
+    // No tours: nothing told.
+    expect(
+      assembleContext({ ...SOURCE, history, excursions: [] }).excursionDatesAsked,
+    ).toBeUndefined();
+  });
+
   it('rules the excursion tools in the code: the price from, the fee always, no partner, no files', () => {
     expect(AI_RULES).toContain('search_excursion_tours');
     expect(AI_RULES).toContain('create_excursion_lead');

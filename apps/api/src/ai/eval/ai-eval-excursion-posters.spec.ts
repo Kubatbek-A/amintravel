@@ -142,7 +142,8 @@ describe('the posters of the excursion tours in the dialogues (stage 10, part 99
 
   it('ig-14: Instagram — the poster without the marks in parts of 950 bytes, the fee whole, no PDF', async () => {
     const told = await run('ig-14-excursion-posters', [
-      modelCall('search_excursion_tours', { country: 'Турция', date_from: null, date_to: null }),
+      // Stage 10, part 100: the customer names the New Year dates — the posters at once.
+      modelCall('search_excursion_tours', DECEMBER),
       modelText(ONE_QUESTION),
       modelCall('get_excursion_tour', { tour: 'Великолепный век' }),
       modelText(
