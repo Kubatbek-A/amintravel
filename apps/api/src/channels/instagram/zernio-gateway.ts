@@ -161,6 +161,10 @@ export class ZernioGateway implements ChannelGateway {
         false,
       );
     }
+    // A file other than a photo never went through Zernio here (stage 10, part 99): not sent.
+    if (message.document !== undefined) {
+      throw new ChannelSendError('Instagram takes no document here: a text or a photo', false);
+    }
     const parts = splitText(message.text);
     if (message.image === undefined && parts.length === 0) {
       throw new ChannelSendError('the message has no text to send', false);

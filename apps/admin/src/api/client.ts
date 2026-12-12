@@ -27,6 +27,7 @@ export class ApiRequestError extends Error {
 
 export interface ApiRequestOptions<TSchema extends z.ZodType | undefined> {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  /** JSON; a file (Blob) goes as it is, its type the content-type (stage 10, part 99). */
   body?: unknown;
   /** Checks the successful response; omit for 204 responses. */
   schema?: TSchema;
@@ -45,13 +46,19 @@ export async function apiRequest<TSchema extends z.ZodType | undefined = undefin
   options: ApiRequestOptions<TSchema> = {},
 ): Promise<Result<TSchema>> {
   const hasBody = options.body !== undefined;
+  const file = options.body instanceof Blob ? options.body : null;
   let response: Response;
   try {
     response = await fetch(`/api${path}`, {
       method: options.method ?? 'GET',
       credentials: 'same-origin',
-      headers: hasBody ? { 'content-type': 'application/json' } : {},
-      body: hasBody ? JSON.stringify(options.body) : undefined,
+      headers:
+        file !== null
+          ? { 'content-type': file.type || 'application/octet-stream' }
+          : hasBody
+            ? { 'content-type': 'application/json' }
+            : {},
+      body: file ?? (hasBody ? JSON.stringify(options.body) : undefined),
       signal: options.signal,
     });
   } catch (error) {

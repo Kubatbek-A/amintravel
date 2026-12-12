@@ -37,11 +37,15 @@ const tour = (overrides: Partial<ExcursionTour> = {}): ExcursionTour => ({
   program: null,
   partner: 'Принимающая компания',
   note: null,
+  facts: null,
   active: true,
   dates: [
     { departsOn: '2026-12-01', price: 450, currency: 'USD' },
     { departsOn: '2026-12-26', price: 499, currency: 'USD' },
   ],
+  posters: [],
+  programFile: null,
+  uncovered: ['2026-12-26'],
   today: '2026-12-12',
   createdAt: AT,
   updatedAt: AT,
@@ -134,7 +138,116 @@ describe('the excursion tours of the «AI» section', () => {
       program: null,
       partner: 'Партнёр',
       note: null,
+      facts: null,
       active: true,
+    });
+  });
+
+  it('keeps «Важно знать» of a tour, its posters with their periods and photos, the PDF; tells the dates without a poster (stage 10, part 99)', async () => {
+    const POSTER = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c8b01';
+    const PHOTO = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c8c01';
+    const withPoster = tour({
+      facts: 'Группа обычно 30-35 человек.',
+      posters: [
+        {
+          id: POSTER,
+          title: 'Новогодняя дата',
+          text: '🎄 *НОВОГОДНЯЯ ДАТА* 🥳',
+          facts: 'Авиакомпания Turkish Airlines',
+          startsOn: '2026-12-20',
+          endsOn: '2026-12-31',
+          photos: [
+            {
+              id: PHOTO,
+              kind: 'photo',
+              fileName: 'афиша.jpg',
+              mimeType: 'image/jpeg',
+              size: 1000,
+              url: `/api/excursion-files/${PHOTO}`,
+            },
+          ],
+        },
+      ],
+      uncovered: ['2027-01-02'],
+    });
+    const api = excursionsManager([summary()], withPoster);
+    api.on('PUT', `/excursion-tours/${ID}`, { status: 200, body: withPoster });
+    api.on('POST', `/excursion-tours/${ID}/posters`, { status: 201, body: withPoster });
+    api.on('POST', `/excursion-tours/${ID}/posters/${POSTER}/photos`, {
+      status: 201,
+      body: withPoster,
+    });
+    api.on('PUT', `/excursion-tours/${ID}/program`, { status: 200, body: withPoster });
+    const { user } = renderApp('/ai/excursions');
+
+    await user.click(await screen.findByText('Великолепный век'));
+    const dialog = await screen.findByRole('dialog', { name: 'Экскурсионный тур' });
+    expect(within(dialog).getByRole('textbox', { name: /Важно знать/u })).toHaveValue(
+      'Группа обычно 30-35 человек.',
+    );
+    // The poster with its period and photo; the date no poster holds is told.
+    const poster = within(dialog).getByRole('region', { name: 'Афиша «Новогодняя дата»' });
+    expect(poster).toHaveTextContent('20 дек. 2026 г. — 31 дек. 2026 г.');
+    expect(within(poster).getByRole('img', { name: 'афиша.jpg' })).toHaveAttribute(
+      'src',
+      `/api/excursion-files/${PHOTO}`,
+    );
+    expect(within(dialog).getByText(/Даты без афиши: 2 янв\. 2027 г\./u)).toBeInTheDocument();
+
+    // A photo uploaded as it is, its name in the address.
+    const photo = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'новая афиша.jpg', {
+      type: 'image/jpeg',
+    });
+    await user.upload(
+      within(poster).getByLabelText('Загрузить фото афиши «Новогодняя дата»'),
+      photo,
+    );
+    await waitFor(() =>
+      expect(sent(api, `POST /api/excursion-tours/${ID}/posters/${POSTER}/photos`)).toHaveLength(1),
+    );
+    const upload = sent(api, `POST /api/excursion-tours/${ID}/posters/${POSTER}/photos`)[0]!;
+    expect(upload.search).toBe(`?name=${encodeURIComponent('новая афиша.jpg')}`);
+    expect(upload.init.body).toBe(photo);
+    expect(upload.init.headers).toEqual({ 'content-type': 'image/jpeg' });
+
+    // A file too large is not sent.
+    const big = new File([new Uint8Array(3 * 1024 * 1024 + 1)], 'big.jpg', { type: 'image/jpeg' });
+    await user.upload(within(poster).getByLabelText('Загрузить фото афиши «Новогодняя дата»'), big);
+    expect(await within(dialog).findByText(/Файл больше 3 МБ/u)).toBeInTheDocument();
+    expect(sent(api, `POST /api/excursion-tours/${ID}/posters/${POSTER}/photos`)).toHaveLength(1);
+
+    // The PDF of the program.
+    const pdf = new File(['%PDF-1.4'], 'программа.pdf', { type: 'application/pdf' });
+    await user.upload(within(dialog).getByLabelText('Загрузить PDF программы'), pdf);
+    await waitFor(() =>
+      expect(sent(api, `PUT /api/excursion-tours/${ID}/program`)).toHaveLength(1),
+    );
+
+    // A new poster: its title, its period, its text.
+    await user.click(within(dialog).getByRole('button', { name: 'Добавить афишу' }));
+    const form = within(dialog).getByRole('form', { name: 'Новая афиша' });
+    await user.type(within(form).getByRole('textbox', { name: /Название афиши/u }), 'Январь-март');
+    await user.type(within(form).getByLabelText(/^С /u), '2027-01-01');
+    await user.type(within(form).getByLabelText(/^По /u), '2027-03-31');
+    await user.click(within(form).getByRole('textbox', { name: /Текст для клиента/u }));
+    await user.paste('*РАСПИСАНИЕ НА 2027* 🤩\n\n_Стамбул ➡️ Анталия_');
+    await user.click(within(form).getByRole('button', { name: 'Сохранить афишу' }));
+    await waitFor(() =>
+      expect(sent(api, `POST /api/excursion-tours/${ID}/posters`)).toHaveLength(1),
+    );
+    expect(sent(api, `POST /api/excursion-tours/${ID}/posters`)[0]!.body).toEqual({
+      title: 'Январь-март',
+      text: '*РАСПИСАНИЕ НА 2027* 🤩\n\n_Стамбул ➡️ Анталия_',
+      facts: null,
+      startsOn: '2027-01-01',
+      endsOn: '2027-03-31',
+    });
+
+    // «Важно знать» goes with the tour.
+    await user.click(within(dialog).getByRole('button', { name: 'Сохранить' }));
+    await waitFor(() => expect(sent(api, `PUT /api/excursion-tours/${ID}`)).toHaveLength(1));
+    expect(sent(api, `PUT /api/excursion-tours/${ID}`)[0]!.body).toMatchObject({
+      facts: 'Группа обычно 30-35 человек.',
     });
   });
 

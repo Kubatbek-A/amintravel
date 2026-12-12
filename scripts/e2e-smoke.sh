@@ -62,7 +62,7 @@ expect migrate "$MIGRATE" "\"applied\":$MIGRATIONS"
 expect "admin served" "$SERVED" 1
 expect page "$PAGE" '200 text/html; charset=utf-8'
 expect "api 404" "$API404" '404 application/json; charset=utf-8'
-expect "e2e exit" "$E2E $PASSED" '0 4 passed'
+expect "e2e exit" "$E2E $PASSED" '0 5 passed'
 expect "web exit" "$WEB_EXIT" 0
 expect "error lines" "$ERRORS" 0
 if [ $FAILED -ne 0 ]; then

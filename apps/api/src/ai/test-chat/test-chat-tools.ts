@@ -32,8 +32,16 @@ export interface TurnToolDeps {
   excursions: NonNullable<ToolArgs[18]>;
 }
 
-/** The world of the test (TestChatWorld): the offers it showed, and the leads it only describes. */
-export type TestChatToolWorld = ToolArgs[2] & ToolArgs[4] & ChildBedAsksStore;
+/**
+ * The world of the test (TestChatWorld): the offers it showed, the leads it only describes; what
+ * its history was sent of the excursion tours (stage 10, part 99: the marks of the files).
+ */
+export type TestChatToolWorld = ToolArgs[2] &
+  ToolArgs[4] &
+  ChildBedAsksStore & { excursionsSent?: () => SentExcursion };
+
+import type { SentExcursion } from '../../excursions/excursion-tours.js';
+import { NOTHING_SENT } from '../excursion-posters.js';
 
 /** The options as given, without the conversation. */
 function withoutConversation<T extends { conversationId?: string }>(
@@ -100,7 +108,11 @@ export function testChatTools(deps: TurnToolDeps, world: TestChatToolWorld): AiT
     world,
     // The request before: the test's own memory of the turn (the default).
     undefined,
-    // The agency's excursion tours (stage 10, part 97): the worker's own; the lead only «made».
-    deps.excursions,
+    // The agency's excursion tours (stage 10, part 97): the worker's own; the lead only «made»;
+    // what was sent — the test's history (stage 10, part 99).
+    {
+      active: (after) => deps.excursions.active(after),
+      sent: () => Promise.resolve(world.excursionsSent?.() ?? NOTHING_SENT),
+    },
   );
 }

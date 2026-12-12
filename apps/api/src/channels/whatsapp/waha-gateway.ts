@@ -149,7 +149,20 @@ export class WahaGateway implements ChannelGateway {
     const client = this.#client(message.account);
     await client.stopTyping(chatId, signal).catch(() => undefined);
     try {
-      if (message.image !== undefined) {
+      if (message.document !== undefined) {
+        // The PDF of a program (stage 10, part 99): by its address, its name, the text as the caption.
+        await client.sendFile(
+          {
+            chatId,
+            id: message.externalId,
+            url: message.document.url,
+            mimeType: message.document.mimeType,
+            fileName: message.document.fileName,
+            caption: message.text,
+          },
+          signal,
+        );
+      } else if (message.image !== undefined) {
         // A photo of a hotel (stage 6, part 5c): by its address, the text as the caption.
         await client.sendImage(
           {

@@ -1,6 +1,7 @@
 import {
   EXCURSION_CITY_MAX,
   EXCURSION_COUNTRY_MAX,
+  EXCURSION_FACTS_MAX,
   EXCURSION_FEE_MAX,
   EXCURSION_INCLUDES_MAX,
   EXCURSION_NAME_MAX,
@@ -18,18 +19,23 @@ import {
   Button,
   Center,
   Checkbox,
+  Divider,
   Group,
   Loader,
   Modal,
   NumberInput,
+  SimpleGrid,
   Stack,
   Textarea,
   TextInput,
 } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
 import type { TFunction } from 'i18next';
 import { type FormEvent, useState } from 'react';
 import { isApiRequestError } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
+import { SEARCH_LOOK } from '../theme.js';
+import { ExcursionTourMedia } from './excursion-media.js';
 import { useExcursionsTranslation } from './excursions-i18n.js';
 import { useExcursionTour, useSaveExcursionTour } from './use-excursions.js';
 
@@ -46,6 +52,7 @@ interface TourForm {
   program: string;
   partner: string;
   note: string;
+  facts: string;
   active: boolean;
 }
 
@@ -62,6 +69,7 @@ function formOf(tour: ExcursionTour | null): TourForm {
     program: tour?.program ?? '',
     partner: tour?.partner ?? '',
     note: tour?.note ?? '',
+    facts: tour?.facts ?? '',
     active: tour?.active ?? true,
   };
 }
@@ -82,6 +90,7 @@ function inputOfForm(form: TourForm): ExcursionTourInput {
     program: textOf(form.program),
     partner: textOf(form.partner),
     note: textOf(form.note),
+    facts: textOf(form.facts),
     active: form.active,
   };
 }
@@ -125,7 +134,7 @@ function TourFields({ tour, onClose }: { tour: ExcursionTour | null; onClose: ()
           error={required(form.name)}
           data-autofocus
         />
-        <Group grow align="flex-start">
+        <SimpleGrid cols={{ base: 1, sm: 3 }}>
           <TextInput
             label={t('form.country')}
             description={t('form.countryHint')}
@@ -149,7 +158,7 @@ function TourFields({ tour, onClose }: { tour: ExcursionTour | null; onClose: ()
             allowDecimal={false}
             onChange={(value) => change('nights', typeof value === 'number' ? value : 1)}
           />
-        </Group>
+        </SimpleGrid>
         <TextInput
           label={t('form.route')}
           description={t('form.routeHint')}
@@ -194,6 +203,16 @@ function TourFields({ tour, onClose }: { tour: ExcursionTour | null; onClose: ()
           maxLength={EXCURSION_PROGRAM_MAX}
           value={form.program}
           onChange={(event) => change('program', event.currentTarget.value)}
+        />
+        <Textarea
+          label={t('form.facts')}
+          description={t('form.factsHint')}
+          autosize
+          minRows={3}
+          maxRows={10}
+          maxLength={EXCURSION_FACTS_MAX}
+          value={form.facts}
+          onChange={(event) => change('facts', event.currentTarget.value)}
         />
         <TextInput
           label={t('form.partner')}
@@ -241,19 +260,26 @@ function TourFields({ tour, onClose }: { tour: ExcursionTour | null; onClose: ()
 export function ExcursionTourDialog({ id, onClose }: { id: string | null; onClose: () => void }) {
   const { t, common } = useExcursionsTranslation();
   const tour = useExcursionTour(id);
+  // Stage 10, part 99: the managers work from their phones — the window takes the whole screen.
+  const phone = useMediaQuery(SEARCH_LOOK.phone) ?? false;
   return (
     <Modal
       opened
       onClose={onClose}
       title={id === null ? t('form.newTitle') : t('form.editTitle')}
       size="xl"
+      fullScreen={phone}
       // A click beside the window must not lose what was typed: Esc and «Отмена» close it.
       closeOnClickOutside={false}
     >
       {id === null ? (
         <TourFields tour={null} onClose={onClose} />
       ) : tour.data !== undefined ? (
-        <TourFields tour={tour.data} onClose={onClose} />
+        <Stack>
+          <TourFields tour={tour.data} onClose={onClose} />
+          <Divider />
+          <ExcursionTourMedia tour={tour.data} />
+        </Stack>
       ) : tour.isError ? (
         <Alert color="red" role="alert">
           {errorMessage(tour.error, common)}

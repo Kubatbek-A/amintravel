@@ -64,6 +64,26 @@ const sentEvent = (text: string) => ({
 const sendError = async (gateway: ZernioGateway, outgoing = message()) =>
   (await gateway.send(outgoing, signal).catch((error: unknown) => error)) as ChannelSendError;
 
+describe('a document through Zernio (stage 10, part 99)', () => {
+  it('sends none: the refusal is lasting, nothing goes', async () => {
+    const { gateway, calls } = gatewayOf();
+    const error = await sendError(
+      gateway,
+      message({
+        text: 'Программа тура',
+        document: {
+          url: 'https://amin.example/api/excursion-files/d1',
+          mimeType: 'application/pdf',
+          fileName: 'программа.pdf',
+        },
+      }),
+    );
+    expect(error).toBeInstanceOf(ChannelSendError);
+    expect(error.message).toMatch(/no document/u);
+    expect(calls).toEqual([]);
+  });
+});
+
 describe('the Zernio gateway', () => {
   it('reads a customer’s message and a reply from the phone', async () => {
     const { gateway } = gatewayOf();

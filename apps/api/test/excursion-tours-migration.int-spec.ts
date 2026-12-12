@@ -109,8 +109,9 @@ describe('migration 0128_excursion_tours_partner', () => {
       'SELECT id, name, updated_at FROM excursion_tours ORDER BY name',
     );
     const reopened = await reopenMigrationsFrom(clean.client, '0128_excursion_tours_partner');
-    expect(reopened).toBe(1);
-    expect(await runMigrations(clean.url)).toEqual({ applied: 1 });
+    // 0128 and the migrations after it (stage 10, part 99: 0129, 0130).
+    expect(reopened).toBe(3);
+    expect(await runMigrations(clean.url)).toEqual({ applied: 3 });
 
     const after = await clean.client.query(
       'SELECT id, name, updated_at FROM excursion_tours ORDER BY name',
@@ -133,7 +134,8 @@ describe('migration 0128_excursion_tours_partner', () => {
       [own],
     );
 
-    expect(await runMigrations(kept.url)).toEqual({ applied: 1 });
+    // 0128, and 0129 and 0130 of part 99.
+    expect(await runMigrations(kept.url)).toEqual({ applied: 3 });
 
     expect(await tours(kept.client)).toEqual([
       { name: 'Бест-комби', dates: 10 },

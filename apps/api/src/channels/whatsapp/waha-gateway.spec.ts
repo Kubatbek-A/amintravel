@@ -356,6 +356,41 @@ describe('the gateway of WhatsApp (WAHA)', () => {
   });
 });
 
+describe('the PDF of the program of an excursion tour (stage 10, part 99)', () => {
+  it('sends a file by its address with its name, the caption and the id given before', async () => {
+    const { gateway, calls } = gatewayOver();
+
+    await gateway.send(
+      {
+        ...MESSAGE,
+        text: 'Программа тура «Великолепный век»',
+        document: {
+          url: 'https://amin.example/api/excursion-files/d1',
+          mimeType: 'application/pdf',
+          fileName: 'Великолепный век - программа.pdf',
+        },
+      },
+      signal,
+    );
+
+    expect(calls).toEqual([
+      ['stopTyping', CHAT],
+      [
+        'sendFile',
+        {
+          chatId: CHAT,
+          id: MESSAGE.externalId,
+          url: 'https://amin.example/api/excursion-files/d1',
+          mimeType: 'application/pdf',
+          fileName: 'Великолепный век - программа.pdf',
+          caption: 'Программа тура «Великолепный век»',
+        },
+      ],
+      ['presence', 'offline'],
+    ]);
+  });
+});
+
 describe('a photo of a hotel (stage 6, part 5c)', () => {
   it('sends an image by its address with the caption and the id given before, after stopping typing', async () => {
     const { gateway, calls } = gatewayOver();

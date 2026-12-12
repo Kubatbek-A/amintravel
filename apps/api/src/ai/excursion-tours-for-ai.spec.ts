@@ -3,6 +3,7 @@ import { INSTAGRAM_LIST_MAX_PARTS, INSTAGRAM_LIST_PART_MAX_BYTES } from './offer
 import type { ExcursionTourData } from '../excursions/excursion-tours.js';
 import {
   datesShown,
+  excursionDetailsForAi,
   EXCURSION_LIST_HEAD,
   excursionCountries,
   excursionForAi,
@@ -17,6 +18,61 @@ import {
 
 const dates = (rows: [string, number][]) =>
   rows.map(([departsOn, price]) => ({ departsOn, price, currency: 'USD' as const }));
+
+describe('«Важно знать» and the posters as the model reads them (stage 10, part 99)', () => {
+  it('gives the facts and each poster with its period, its facts and its dates, the partner cut', () => {
+    const tour: ExcursionTourData = {
+      id: 't',
+      name: 'Великолепный век',
+      country: 'Турция',
+      route: 'Стамбул - Анталия',
+      departureCity: 'Бишкек',
+      nights: 7,
+      includes: null,
+      arrivalFee: '300 USD',
+      singleFee: '200 USD',
+      program: null,
+      partner: 'Наследие Турции',
+      note: 'Только менеджеру',
+      facts: 'Группа обычно 30-35 человек. Принимает «Наследие Турции».',
+      dates: dates([
+        ['2026-12-26', 499],
+        ['2027-02-13', 529],
+      ]),
+      posters: [
+        {
+          id: 'p',
+          title: 'Январь–март',
+          text: 'Афиша',
+          facts: 'Авиакомпания AJet',
+          startsOn: '2027-01-01',
+          endsOn: '2027-03-31',
+          photos: [],
+        },
+      ],
+      programFile: null,
+    };
+    const details = excursionDetailsForAi(tour);
+    expect(details.facts).toBe('Группа обычно 30-35 человек. Принимает.');
+    expect(details.posters).toEqual([
+      {
+        // The long and the middle dash as the short hyphen (the owner, part 25).
+        title: 'Январь-март',
+        period: '01.01.2027 - 31.03.2027',
+        facts: 'Авиакомпания AJet',
+        dates: [{ date: '13.02.2027', price_from: '529 USD' }],
+      },
+    ]);
+    expect(JSON.stringify(details)).not.toMatch(/Наследи|Только менеджеру|Афиша/u);
+    // A tour without them reads as before: no new fields.
+    expect(excursionDetailsForAi({ ...tour, facts: null, posters: [] })).not.toHaveProperty(
+      'facts',
+    );
+    expect(excursionDetailsForAi({ ...tour, facts: null, posters: [] })).not.toHaveProperty(
+      'posters',
+    );
+  });
+});
 
 const INCLUDES =
   'Авиаперелёты (обратно с пересадкой)\nПроживание в отелях 4*/5*\nПитание: завтраки, в последнем отеле всё включено\nТрансфер из аэропорта и обратно\nГид-историк\nМедицинская страховка';

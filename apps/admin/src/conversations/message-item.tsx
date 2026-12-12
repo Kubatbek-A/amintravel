@@ -130,11 +130,19 @@ function ExtractNote({ file }: { file: AttachmentView }) {
  * A file of a message: a picture in place, a voice message to play, anything else to download; under
  * it, what the AI read of it.
  */
-function Attachment({ file }: { file: AttachmentView }) {
+export function MessageAttachment({ file }: { file: AttachmentView }) {
   const { t } = useTranslation();
   if (file.status === 'linked') {
     // A photo of a hotel sent to the customer (stage 6, part 5c): at its address, no file of ours.
     if (file.sourceUrl === undefined || file.sourceUrl === null) return null;
+    // The PDF of the program of an excursion tour (stage 10, part 99): a link with its name.
+    if (!isInlineImage(file.mimeType)) {
+      return (
+        <Anchor href={file.sourceUrl} target="_blank" rel="noreferrer" size="sm">
+          {t('conversations.files.sent', { name: file.fileName ?? t('conversations.files.file') })}
+        </Anchor>
+      );
+    }
     return (
       <Image src={file.sourceUrl} alt={t('conversations.files.hotelPhoto')} maw={320} radius="sm" />
     );
@@ -506,7 +514,7 @@ function AuthoredMessage({
           )
         )}
         {message.attachments.map((file) => (
-          <Attachment key={file.id} file={file} />
+          <MessageAttachment key={file.id} file={file} />
         ))}
         {!editing && (message.text ?? '') === '' && message.attachments.length === 0 && (
           <Text size="sm" c="dimmed" fs="italic">

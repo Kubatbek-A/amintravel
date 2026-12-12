@@ -217,6 +217,14 @@ describe('schema constraints', () => {
       'deals_reminder_idx',
       'destination_calendar_direction_key',
       'destination_calendar_pkey',
+      // Stage 10, part 99 (migration 0129): the posters and the files of the excursion tours.
+      'excursion_files_pkey',
+      'excursion_files_poster_id_idx',
+      'excursion_files_program_key',
+      'excursion_files_storage_key_key',
+      'excursion_files_tour_id_idx',
+      'excursion_posters_pkey',
+      'excursion_posters_tour_id_idx',
       // Migration 0127 (stage 10, part 97): the excursion tours.
       'excursion_tour_dates_departs_on_idx',
       'excursion_tour_dates_tour_id_departs_on_pk',

@@ -107,6 +107,11 @@ import {
 } from '../ai-leads.js';
 import type { ExcursionTourData, ExcursionToursReader } from '../../excursions/excursion-tours.js';
 import { EXCURSION_SAMPLES } from '../../excursions/excursion-samples.js';
+import {
+  EXCURSION_FACTS,
+  EXCURSION_POSTER_SAMPLES,
+} from '../../excursions/excursion-poster-texts.js';
+import { sentFromTexts } from '../excursion-posters.js';
 import type { WrittenPhoneOutcome } from '../customer-phone.js';
 import { type RunUsage, type ToolCallRecord, usageOf } from '../ai-run-log.js';
 import type { AiTurnRunLog } from '../ai-turn.js';
@@ -239,6 +244,8 @@ export interface EvalDialogueMore {
   nearCheaper?: boolean;
   /** The agency's excursion tours of Turkey (stage 10, part 97: evalExcursions); none — none. */
   excursions?: boolean;
+  /** Stage 10, part 99: the tours with their posters, photos, PDFs and «Важно знать». */
+  excursionPosters?: boolean;
 }
 
 /** How many days after today the first date of the excursion tours of a dialogue is (part 97). */
@@ -251,7 +258,7 @@ export const EVAL_EXCURSION_PAST_DAYS = 3;
  * that their first date is EVAL_EXCURSIONS_AFTER_DAYS after `today` (the dialogues run any day),
  * their spacing kept; the first tour has a date EVAL_EXCURSION_PAST_DAYS before `today` too.
  */
-export function evalExcursions(today: string): ExcursionTourData[] {
+export function evalExcursions(today: string, posters = false): ExcursionTourData[] {
   const first = EXCURSION_SAMPLES.flatMap((sample) => sample.dates.map(([day]) => day)).sort()[0]!;
   const shift = Math.round(
     (Date.parse(addDays(today, EVAL_EXCURSIONS_AFTER_DAYS)) - Date.parse(first)) / 86_400_000,
@@ -285,7 +292,70 @@ export function evalExcursions(today: string): ExcursionTourData[] {
         currency: 'USD' as const,
       })),
     ],
+    // Stage 10, part 99: the posters, the files, «Важно знать» and the fees of migration 0128.
+    ...(posters ? evalPosters(sample.name, at, shift) : {}),
   }));
+}
+
+/** Where the files of the excursion tours of the dialogues are (stage 10, part 99): made up. */
+const EVAL_FILES = 'https://amin.example/api/excursion-files';
+
+/** The fees of the tours of migration 0128 (their PDFs): on arrival, of a single room. */
+const EVAL_FEES: Readonly<Record<string, Pick<ExcursionTourData, 'arrivalFee' | 'singleFee'>>> = {
+  'Великолепный век': {
+    arrivalFee:
+      '300 USD с человека, оплачивается гиду в первый день по приезду: ужины и входные билеты',
+    singleFee: '200 USD',
+  },
+  'Стамбул - Каппадокия': {
+    arrivalFee:
+      '300 USD с человека, оплачивается гиду в первый день по приезду: ужины и входные билеты',
+    singleFee: '200 USD',
+  },
+  'Бест-комби': { arrivalFee: null, singleFee: '250 USD' },
+};
+
+/**
+ * The posters of a tour of the dialogues (stage 10, part 99): the owner's of migration 0130 moved as
+ * the dates are, a photo each; «Важно знать» and the fees of the tour's PDF; the PDF of the
+ * program. «Стамбул - Каппадокия» has no poster in the dialogues: its block of part 97 goes beside
+ * the posters.
+ */
+function evalPosters(
+  name: string,
+  at: number,
+  shift: number,
+): Pick<ExcursionTourData, 'facts' | 'posters' | 'programFile' | 'arrivalFee' | 'singleFee'> {
+  const fees = EVAL_FEES[name] ?? { arrivalFee: null, singleFee: null };
+  if (name === 'Стамбул - Каппадокия') {
+    return { ...fees, facts: EXCURSION_FACTS[name] ?? null, posters: [] };
+  }
+  return {
+    ...fees,
+    facts: EXCURSION_FACTS[name] ?? null,
+    posters: EXCURSION_POSTER_SAMPLES.filter((poster) => poster.tour === name).map(
+      (poster, index) => ({
+        id: `eval-poster-${at}-${index}`,
+        title: poster.title,
+        text: poster.text,
+        facts: poster.facts,
+        startsOn: addDays(poster.startsOn, shift),
+        endsOn: addDays(poster.endsOn, shift),
+        photos: [
+          {
+            id: `eval-photo-${at}-${index}`,
+            url: `${EVAL_FILES}/eval-photo-${at}-${index}`,
+            mimeType: 'image/jpeg',
+          },
+        ],
+      }),
+    ),
+    programFile: {
+      id: `eval-program-${at}`,
+      url: `${EVAL_FILES}/eval-program-${at}`,
+      mimeType: 'application/pdf',
+    },
+  };
 }
 
 /** What the near date of `nearCheaper` is cheaper by (stage 10, part 15): nobody could guess it. */
@@ -2256,11 +2326,22 @@ export class EvalWorld {
       if (this.#active?.more.excursions !== true) return Promise.resolve([]);
       this.#excursionsDay = after;
       return Promise.resolve(
-        evalExcursions(after)
+        evalExcursions(after, this.#active.more.excursionPosters === true)
           .map((tour) => ({ ...tour, dates: tour.dates.filter((one) => one.departsOn > after) }))
           .filter((tour) => tour.dates.length > 0),
       );
     },
+    // What the dialogue was sent (stage 10, part 99): the AI's texts and the marks of its files.
+    sent: (conversationId) =>
+      Promise.resolve(
+        sentFromTexts(
+          this.#dialogue(conversationId)
+            .history(1_000)
+            .filter((message) => message.author === 'ai')
+            .reverse()
+            .map((message) => message.text ?? ''),
+        ),
+      ),
   };
 
   /**
