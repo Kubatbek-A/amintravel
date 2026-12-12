@@ -1483,8 +1483,9 @@ describe('the test dialogues of the AI as written', () => {
     // Stage 10, part 15: 122 dialogues — the limit is 130; part 18: 133 — the limit is 140; part
     // 26: 143 — the limit is 150; part 32a: 151 — the limit is 160; part 34c: 160 — the limit is 180;
     // part 39: 181 — the limit is 200; part 47: 200 — the limit is 220; part 92: 223 — the limit is
-    // 240 (a number of this test: a run takes up to 500, EvalRunRequest).
-    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(240);
+    // 240; part 99: 241 — the limit is 260 (a number of this test: a run takes up to 500,
+    // EvalRunRequest).
+    expect(EVAL_SCENARIOS.length).toBeLessThanOrEqual(260);
     expect(EVAL_SCENARIOS.map((found) => found.id)).toEqual(
       expect.arrayContaining([
         'ru-132-airline-of-tour',
@@ -1550,8 +1551,9 @@ describe('the test dialogues of the AI as written', () => {
     );
     // Stage 10, part 26: ig-05 and ig-06, the phone of Instagram; part 28: ig-07, at a handoff;
     // part 32b: ig-08, the list in blocks; part 55: ig-11, the phone before the lead; part 95:
-    // ig-12, a file alone first, ig-13, the variant chosen led to its lead.
-    expect(EVAL_SCENARIOS.filter((found) => found.channel === 'instagram').length).toBe(11);
+    // ig-12, a file alone first, ig-13, the variant chosen led to its lead; part 99: ig-14, the
+    // posters of the excursion tours.
+    expect(EVAL_SCENARIOS.filter((found) => found.channel === 'instagram').length).toBe(12);
     expect(EVAL_SCENARIOS.map((found) => found.id)).toContain('ig-08-list-blocks');
     expect(EVAL_VIOLATIONS).toEqual(
       expect.arrayContaining([

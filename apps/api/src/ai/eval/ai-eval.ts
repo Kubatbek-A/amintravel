@@ -3,6 +3,8 @@ import type { SettingsService } from '../../settings/settings.service.js';
 import { stopList } from '../../destinations/stopped-destinations.js';
 import type { HotelLinks } from '../../hotels/hotel-links.js';
 import type { HotelDetails, HotelInfo } from '../../search/hotel-details.js';
+import { fileMark } from '../../conversations/reply-files.js';
+import { replyListPreview } from '../../conversations/reply-list.js';
 import { AiTools } from '../ai-tools.js';
 import { AiTurn, AiTurnError, type AiTurnLogger, type AiTurnReply } from '../ai-turn.js';
 import type { ModelClient } from '../model-client.js';
@@ -74,6 +76,10 @@ export interface EvalReplyReport {
   reply: string;
   /** The list of the offers the code sent after it; null — none. */
   list: string | null;
+  /** The messages of the list, when it went in more than one (stage 10, part 99). */
+  parts?: string[];
+  /** The files the turn sent — of the list, then after the reply — as marks (fileMark). */
+  files?: string[];
 }
 
 /** A call of a tool in a turn's texts: its arguments as the model sent them, and its outcome. */
@@ -382,8 +388,11 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
           ? {}
           : { variantPlacements: scenario.variantPlacements }),
         ...(scenario.nearCheaper === undefined ? {} : { nearCheaper: scenario.nearCheaper }),
-        // The agency's excursion tours (stage 10, part 97).
+        // The agency's excursion tours (stage 10, part 97); their posters (part 99).
         ...(scenario.excursions === undefined ? {} : { excursions: scenario.excursions }),
+        ...(scenario.excursionPosters === undefined
+          ? {}
+          : { excursionPosters: scenario.excursionPosters }),
       },
     );
     const amounts = new Set((scenario.customerAmounts ?? []).map((dollars) => dollars * 100));
@@ -455,6 +464,11 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
         found.push('long_dash');
       }
       report.violations.push(...found);
+      // The files of the turn (stage 10, part 99): of the list, then after the reply.
+      const sentFiles = [
+        ...(reply.list?.files ?? []).map((one) => one.file),
+        ...(reply.files ?? []),
+      ];
       // The texts of the turn when asked (stage 9, part 6b): what to read where a check failed.
       if (options.replies === 'all' || (options.replies === 'violations' && found.length > 0)) {
         (report.replies ??= []).push({
@@ -464,12 +478,16 @@ export async function runAiEval(options: AiEvalOptions): Promise<EvalReport> {
           calls: replyCalls(calls),
           reply: reply.text,
           list: reply.list?.text ?? null,
+          ...(reply.list?.parts === undefined ? {} : { parts: reply.list.parts }),
+          ...(sentFiles.length === 0 ? {} : { files: sentFiles.map(fileMark) }),
         });
       }
       // The list goes to the customer as a message of its own, before the reply (stage 6, part 5g;
-      // stage 10, part 55).
-      if (reply.list) dialogue.answer(reply.list.text);
+      // stage 10, part 55); its files in their places, the files of the reply after it (stage 10,
+      // part 99: as marks — what the dialogue was sent).
+      if (reply.list) dialogue.answer(replyListPreview(reply.list));
       dialogue.answer(reply.text);
+      for (const file of reply.files ?? []) dialogue.answer(fileMark(file));
       // A reply with a list is not compared: its question of the next step is the sales' rule.
       previousReply = reply.list ? undefined : reply.text;
       // The conversation went to a manager: the AI says nothing more in it.

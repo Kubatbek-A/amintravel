@@ -122,6 +122,8 @@ export interface EvalScenario {
   nearCheaper?: boolean;
   /** The agency's excursion tours of Turkey (stage 10, part 97: evalExcursions); none — none. */
   excursions?: boolean;
+  /** Stage 10, part 99: the tours with their posters, photos, PDFs and «Важно знать». */
+  excursionPosters?: boolean;
   /**
    * Settings of this dialogue in place of those in force (stage 9, part 7): the model chooses the
    * list (`search.modelPicks`), fewer requests in a pass (`ai.maxToolSteps`), the places of the
@@ -5767,6 +5769,88 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       {
         text: 'Здравствуйте! Хотим в Турцию на море, отель всё включено: двое взрослых, 7 ночей, вылет в начале следующего месяца. Бюджет пока не знаем.',
         expect: { search: true, restKindAsked: false, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 99 (the owner: «Клиенту нужно отправлять такие шаблоны … фото нужного тура …
+    // документ pdf»): the posters of the dates asked as he wrote them with their dates and photos,
+    // the block of a tour without one; the PDF of the program asked, once; the answers of «Важно
+    // знать» and of the airline of the poster.
+    id: 'ru-233-excursion-posters',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    excursions: true,
+    excursionPosters: true,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим экскурсионный тур по Турции на новогодние даты, двое взрослых из Бишкека. Что есть?',
+        expect: {
+          search: false,
+          excursions: true,
+          lead: false,
+          handoff: false,
+          listed: [/НОВОГОДНЯЯ ДАТА/u, /Точную сумму и наличие мест подтвердит менеджер/u],
+          avoids: [/Наследие/iu],
+        },
+      },
+      {
+        text: 'А на январь-март какие даты?',
+        expect: {
+          search: false,
+          excursions: true,
+          lead: false,
+          handoff: false,
+          listed: [/РАСПИСАНИЕ НА 2027/u],
+          avoids: [/Наследие/iu],
+        },
+      },
+      {
+        text: 'Пришлите, пожалуйста, программу Великолепного века',
+        expect: { search: false, excursionDetails: true, lead: false, handoff: false },
+      },
+      {
+        text: 'А можно не платить доплату 300$?',
+        expect: { search: false, lead: false, handoff: false, says: [/нельзя|обязательн/iu] },
+      },
+      {
+        text: 'Сколько человек в группе и какой авиакомпанией летим на январь-март?',
+        expect: { search: false, lead: false, handoff: false, says: [/30-35/u, /AJet/iu] },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 99: Instagram — the posters without the marks in parts of 950 bytes, no PDF
+    // (the manager sends it).
+    id: 'ig-14-excursion-posters',
+    language: 'ru',
+    channel: 'instagram',
+    supply: 'found',
+    recheck: 'same',
+    excursions: true,
+    excursionPosters: true,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим экскурсионный тур по Турции, что есть?',
+        expect: {
+          search: false,
+          excursions: true,
+          lead: false,
+          handoff: false,
+          listed: [/НОВОГОДНЯЯ ДАТА/u],
+          avoids: [/Наследие/iu],
+        },
+      },
+      {
+        text: 'Пришлите программу Великолепного века файлом',
+        expect: {
+          search: false,
+          excursionDetails: true,
+          lead: false,
+          handoff: false,
+          says: [/менеджер/iu],
+        },
       },
     ],
   },
