@@ -169,6 +169,38 @@ describe('the tools of the excursion tours', () => {
     expect(unknown.output).toMatchObject({ status: 'unknown_tour', tours: ['Великолепный век'] });
   });
 
+  it('lists the tours without the partner’s name, and finds a tour by the name so listed (the final review)', async () => {
+    const named = { ...VEK, name: 'Наследие Турции - Великолепный век' };
+    const unknown = await call(toolsWith([named]), 'get_excursion_tour', {
+      tour: 'Египетские ночи',
+    });
+    expect(unknown.output).toMatchObject({ status: 'unknown_tour', tours: ['Великолепный век'] });
+
+    const found = await call(toolsWith([named]), 'get_excursion_tour', {
+      tour: 'Великолепный век',
+    });
+    expect(found.output).toMatchObject({ status: 'found', tour: 'Великолепный век' });
+
+    const lead = await call(toolsWith([named]), 'create_excursion_lead', {
+      tour: 'Великолепный век',
+      date: inDays(14),
+      customer_name: 'Асель Исаева',
+      customer_phone: null,
+      adults: 2,
+      children_ages: [],
+    });
+    expect(lead.output).toMatchObject({ status: 'created', tour: 'Великолепный век' });
+    const wrong = await call(toolsWith([named]), 'create_excursion_lead', {
+      tour: 'Египетские ночи',
+      date: inDays(14),
+      customer_name: 'Асель Исаева',
+      customer_phone: null,
+      adults: 2,
+      children_ages: [],
+    });
+    expect(JSON.stringify(wrong.output)).not.toContain('Наследие');
+  });
+
   it('makes the lead of a tour and a date, hands the conversation over; a date not of the tour — none', async () => {
     const leads: AiExcursionLeadRequest[] = [];
     const lead = {

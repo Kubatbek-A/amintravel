@@ -70,18 +70,31 @@ export const shortDashes = (text: string): string => text.replace(/[—–]/gu, 
 
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 
+/** A word of the name of the receiving company in any of its forms («Наследие» — «Наследия»). */
+const partnerWord = (word: string): string => {
+  const letters = [...word];
+  const last = letters.at(-1) ?? '';
+  return letters.length > 4 && /\p{L}/u.test(last)
+    ? `${escaped(letters.slice(0, -1).join(''))}\\p{L}{0,3}`
+    : escaped(word);
+};
+
 /**
  * The text without the name of the receiving company (the owner: «Партнеров не называть»): in any
- * case and spacing, with its quotes; the spaces it leaves behind closed up.
+ * case, form and spacing (a hyphen too), with its quotes, never a piece inside a word; the spaces
+ * it leaves behind closed up.
  */
 export function withoutPartner(text: string, partner: string | null): string {
   const words =
     partner
       ?.trim()
-      .split(/\s+/u)
+      .split(/[\s\-–—]+/u)
       .filter((word) => word !== '') ?? [];
   if (words.length === 0) return text;
-  const name = new RegExp(`[«"“]?${words.map(escaped).join('\\s+')}[»"”]?`, 'giu');
+  const name = new RegExp(
+    `[«"“]?(?<![\\p{L}\\d])${words.map(partnerWord).join('[\\s\\-–—]+')}(?![\\p{L}\\d])[»"”]?`,
+    'giu',
+  );
   return text
     .replace(name, '')
     .replace(/[ \t]{2,}/gu, ' ')
@@ -92,6 +105,10 @@ export function withoutPartner(text: string, partner: string | null): string {
     .join('\n')
     .trim();
 }
+
+/** The name of a tour as the customer and the model read it: no partner, short hyphens. */
+export const tourNameForAi = (tour: ExcursionTourData): string =>
+  shortDashes(withoutPartner(tour.name, tour.partner)).replace(/^[\s\-,;:]+|[\s\-,;:]+$/gu, '');
 
 /** A text of the tour as the customer and the model may read it: no partner, short hyphens. */
 const clientText = (text: string, tour: ExcursionTourData): string =>
@@ -164,7 +181,7 @@ function tourBlock(shown: ShownExcursion, size: BlockSize): string[] {
       ? null
       : cutChars(oneLine(text(tour.includes)), size.includes);
   return [
-    `🚌 ${text(tour.name)}`,
+    `🚌 ${tourNameForAi(tour)}`,
     `📍 ${text(tour.route)}`,
     `✈️ Вылет ${fromCity(tour.departureCity)}, ${tour.nights} ${plural(tour.nights, 'ночь', 'ночи', 'ночей')}`,
     ...shown.dates
@@ -254,7 +271,7 @@ export function excursionForAi(shown: ShownExcursion, window: ExcursionWindow | 
   const text = (value: string | null) => (value === null ? null : clientText(value, tour));
   const more = tour.dates.length - shown.dates.length;
   return {
-    tour: text(tour.name),
+    tour: tourNameForAi(tour),
     route: text(tour.route),
     departure_city: tour.departureCity,
     nights: tour.nights,
@@ -280,7 +297,7 @@ export function excursionProgramForAi(tour: ExcursionTourData): string | null {
 export function excursionDetailsForAi(tour: ExcursionTourData) {
   const text = (value: string | null) => (value === null ? null : clientText(value, tour));
   return {
-    tour: text(tour.name),
+    tour: tourNameForAi(tour),
     country: tour.country,
     route: text(tour.route),
     departure_city: tour.departureCity,
@@ -303,12 +320,16 @@ export function findExcursionTour(
 ): ExcursionTourData | undefined {
   const asked = tourKey(name);
   if (asked === '') return undefined;
-  const same = tours.find((tour) => tourKey(tour.name) === asked);
+  // The name as the model read it (no partner), or as it is stored.
+  const keysOf = (tour: ExcursionTourData): string[] => [
+    tourKey(tour.name),
+    tourKey(tourNameForAi(tour)),
+  ];
+  const same = tours.find((tour) => keysOf(tour).includes(asked));
   if (same !== undefined) return same;
   // «Стамбул» of two tours' names: none of them.
   const near = tours.filter((tour) => {
-    const own = tourKey(tour.name);
-    return own.includes(asked) || asked.includes(own);
+    return keysOf(tour).some((own) => own !== '' && (own.includes(asked) || asked.includes(own)));
   });
   return near.length === 1 ? near[0] : undefined;
 }
@@ -319,7 +340,7 @@ export function excursionCountries(tours: readonly ExcursionTourData[]): Excursi
   for (const tour of tours) {
     const key = normalizeName(tour.country);
     const own = countries.get(key) ?? { country: tour.country, tours: [] };
-    own.tours.push(tour.name);
+    own.tours.push(tourNameForAi(tour));
     countries.set(key, own);
   }
   return [...countries.values()];
@@ -332,7 +353,8 @@ export function excursionCountries(tours: readonly ExcursionTourData[]): Excursi
 const REST_KIND_SAID =
   /(?<!\p{L})(?:отел\p{L}*|гостиниц\p{L}*|пляж\p{L}*|мор[еяю]\p{L}*|морск\p{L}*|вс[её]\s+включено|ультра\s+вс[её]|all\s+inclusive|экскурси\p{L}*|по\s+городам|автобусн\p{L}*\s+тур\p{L}*|деңиз\p{L}*|мейманкана\p{L}*|hotel\p{L}*|beach)(?!\p{L})/iu;
 /** A reply of the AI that asked it, or that offered the tours already. */
-const REST_KIND_ASKED = /экскурси/iu;
+const REST_KIND_ASKED =
+  /экскурси|excursion|по\s+городам|шаар\p{L}*\s+боюнча|тур\p{L}*\s+с\s+гидом|группов\p{L}*\s+тур/iu;
 
 /**
  * Whether the kind of the rest is known in the conversation (stage 10, part 97): a message of the

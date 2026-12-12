@@ -235,6 +235,47 @@ describe('the excursion tours for the AI', () => {
     ).toBe(true);
   });
 
+  it('reads a question of the kind without the word «экскурсия» as asked (the final review)', () => {
+    const countries = excursionCountries([VEK, KOMBI]);
+    const askedBy = (text: string) =>
+      restKindKnown(
+        [
+          { author: 'customer', text: 'Хотим в Турцию' },
+          { author: 'ai', text },
+          { author: 'customer', text: 'первое' },
+        ],
+        countries,
+      );
+    expect(askedBy('Вам интереснее отдых в отеле на море или тур по городам?')).toBe(true);
+    expect(askedBy('Пляжный отдых или групповой тур с гидом по городам?')).toBe(true);
+    expect(askedBy('Деңиз эс алуу же шаарлар боюнча саякат?')).toBe(true);
+    expect(askedBy('Какой у вас бюджет?')).toBe(false);
+  });
+
+  it('takes the partner out in its forms and with its hyphen, never out of the middle of a word (the final review)', () => {
+    expect(
+      withoutPartner('Гид «Наследия Турции» встретит; отдых в Турции', 'Наследие Турции'),
+    ).toBe('Гид встретит; отдых в Турции');
+    expect(withoutPartner('Best Service (Best-Service)', 'Best Service')).toBe('()');
+    expect(withoutPartner('ТурПлюсы', 'ТурПлюс')).toBe('');
+    expect(withoutPartner('Отель ТурПлюсовский', 'ТурПлюс')).toBe('Отель ТурПлюсовский');
+    expect(withoutPartner('Тур от ТурПлюс', 'ТурПлюс')).toBe('Тур от');
+    expect(withoutPartner('Отдых в Турции', 'Наследие Турции')).toBe('Отдых в Турции');
+  });
+
+  it('lists the tours of a country without the partner’s name, and finds a tour by the name so given (the final review)', () => {
+    const named = {
+      ...VEK,
+      name: 'Наследие Турции - Великолепный век',
+      partner: 'Наследие Турции',
+    };
+    const listed = excursionCountries([named])[0]!.tours[0]!;
+    expect(listed).toBe('Великолепный век');
+    expect(listed).not.toContain('Наследие');
+    expect(findExcursionTour([named, KOMBI], listed)?.id).toBe('vek');
+    expect(findExcursionTour([named, KOMBI], 'Наследие Турции - Великолепный век')?.id).toBe('vek');
+  });
+
   it('tells the countries with tours in the turn, and asks the kind first while it is not known', () => {
     const countries = excursionCountries([VEK, KOMBI]);
     const open = excursionLines(countries, true).join('\n');

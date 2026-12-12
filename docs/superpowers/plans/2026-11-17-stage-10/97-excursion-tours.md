@@ -2168,6 +2168,47 @@ describe('the excursion tours for the AI', () => {
     ).toBe(true);
   });
 
+  it('reads a question of the kind without the word «экскурсия» as asked (the final review)', () => {
+    const countries = excursionCountries([VEK, KOMBI]);
+    const askedBy = (text: string) =>
+      restKindKnown(
+        [
+          { author: 'customer', text: 'Хотим в Турцию' },
+          { author: 'ai', text },
+          { author: 'customer', text: 'первое' },
+        ],
+        countries,
+      );
+    expect(askedBy('Вам интереснее отдых в отеле на море или тур по городам?')).toBe(true);
+    expect(askedBy('Пляжный отдых или групповой тур с гидом по городам?')).toBe(true);
+    expect(askedBy('Деңиз эс алуу же шаарлар боюнча саякат?')).toBe(true);
+    expect(askedBy('Какой у вас бюджет?')).toBe(false);
+  });
+
+  it('takes the partner out in its forms and with its hyphen, never out of the middle of a word (the final review)', () => {
+    expect(
+      withoutPartner('Гид «Наследия Турции» встретит; отдых в Турции', 'Наследие Турции'),
+    ).toBe('Гид встретит; отдых в Турции');
+    expect(withoutPartner('Best Service (Best-Service)', 'Best Service')).toBe('()');
+    expect(withoutPartner('ТурПлюсы', 'ТурПлюс')).toBe('');
+    expect(withoutPartner('Отель ТурПлюсовский', 'ТурПлюс')).toBe('Отель ТурПлюсовский');
+    expect(withoutPartner('Тур от ТурПлюс', 'ТурПлюс')).toBe('Тур от');
+    expect(withoutPartner('Отдых в Турции', 'Наследие Турции')).toBe('Отдых в Турции');
+  });
+
+  it('lists the tours of a country without the partner’s name, and finds a tour by the name so given (the final review)', () => {
+    const named = {
+      ...VEK,
+      name: 'Наследие Турции - Великолепный век',
+      partner: 'Наследие Турции',
+    };
+    const listed = excursionCountries([named])[0]!.tours[0]!;
+    expect(listed).toBe('Великолепный век');
+    expect(listed).not.toContain('Наследие');
+    expect(findExcursionTour([named, KOMBI], listed)?.id).toBe('vek');
+    expect(findExcursionTour([named, KOMBI], 'Наследие Турции - Великолепный век')?.id).toBe('vek');
+  });
+
   it('tells the countries with tours in the turn, and asks the kind first while it is not known', () => {
     const countries = excursionCountries([VEK, KOMBI]);
     const open = excursionLines(countries, true).join('\n');
@@ -2282,18 +2323,31 @@ export const shortDashes = (text: string): string => text.replace(/[—–]/gu, 
 
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 
+/** A word of the name of the receiving company in any of its forms («Наследие» — «Наследия»). */
+const partnerWord = (word: string): string => {
+  const letters = [...word];
+  const last = letters.at(-1) ?? '';
+  return letters.length > 4 && /\p{L}/u.test(last)
+    ? `${escaped(letters.slice(0, -1).join(''))}\\p{L}{0,3}`
+    : escaped(word);
+};
+
 /**
  * The text without the name of the receiving company (the owner: «Партнеров не называть»): in any
- * case and spacing, with its quotes; the spaces it leaves behind closed up.
+ * case, form and spacing (a hyphen too), with its quotes, never a piece inside a word; the spaces
+ * it leaves behind closed up.
  */
 export function withoutPartner(text: string, partner: string | null): string {
   const words =
     partner
       ?.trim()
-      .split(/\s+/u)
+      .split(/[\s\-–—]+/u)
       .filter((word) => word !== '') ?? [];
   if (words.length === 0) return text;
-  const name = new RegExp(`[«"“]?${words.map(escaped).join('\\s+')}[»"”]?`, 'giu');
+  const name = new RegExp(
+    `[«"“]?(?<![\\p{L}\\d])${words.map(partnerWord).join('[\\s\\-–—]+')}(?![\\p{L}\\d])[»"”]?`,
+    'giu',
+  );
   return text
     .replace(name, '')
     .replace(/[ \t]{2,}/gu, ' ')
@@ -2304,6 +2358,10 @@ export function withoutPartner(text: string, partner: string | null): string {
     .join('\n')
     .trim();
 }
+
+/** The name of a tour as the customer and the model read it: no partner, short hyphens. */
+export const tourNameForAi = (tour: ExcursionTourData): string =>
+  shortDashes(withoutPartner(tour.name, tour.partner)).replace(/^[\s\-,;:]+|[\s\-,;:]+$/gu, '');
 
 /** A text of the tour as the customer and the model may read it: no partner, short hyphens. */
 const clientText = (text: string, tour: ExcursionTourData): string =>
@@ -2376,7 +2434,7 @@ function tourBlock(shown: ShownExcursion, size: BlockSize): string[] {
       ? null
       : cutChars(oneLine(text(tour.includes)), size.includes);
   return [
-    `🚌 ${text(tour.name)}`,
+    `🚌 ${tourNameForAi(tour)}`,
     `📍 ${text(tour.route)}`,
     `✈️ Вылет ${fromCity(tour.departureCity)}, ${tour.nights} ${plural(tour.nights, 'ночь', 'ночи', 'ночей')}`,
     ...shown.dates
@@ -2466,7 +2524,7 @@ export function excursionForAi(shown: ShownExcursion, window: ExcursionWindow | 
   const text = (value: string | null) => (value === null ? null : clientText(value, tour));
   const more = tour.dates.length - shown.dates.length;
   return {
-    tour: text(tour.name),
+    tour: tourNameForAi(tour),
     route: text(tour.route),
     departure_city: tour.departureCity,
     nights: tour.nights,
@@ -2492,7 +2550,7 @@ export function excursionProgramForAi(tour: ExcursionTourData): string | null {
 export function excursionDetailsForAi(tour: ExcursionTourData) {
   const text = (value: string | null) => (value === null ? null : clientText(value, tour));
   return {
-    tour: text(tour.name),
+    tour: tourNameForAi(tour),
     country: tour.country,
     route: text(tour.route),
     departure_city: tour.departureCity,
@@ -2515,12 +2573,16 @@ export function findExcursionTour(
 ): ExcursionTourData | undefined {
   const asked = tourKey(name);
   if (asked === '') return undefined;
-  const same = tours.find((tour) => tourKey(tour.name) === asked);
+  // The name as the model read it (no partner), or as it is stored.
+  const keysOf = (tour: ExcursionTourData): string[] => [
+    tourKey(tour.name),
+    tourKey(tourNameForAi(tour)),
+  ];
+  const same = tours.find((tour) => keysOf(tour).includes(asked));
   if (same !== undefined) return same;
   // «Стамбул» of two tours' names: none of them.
   const near = tours.filter((tour) => {
-    const own = tourKey(tour.name);
-    return own.includes(asked) || asked.includes(own);
+    return keysOf(tour).some((own) => own !== '' && (own.includes(asked) || asked.includes(own)));
   });
   return near.length === 1 ? near[0] : undefined;
 }
@@ -2531,7 +2593,7 @@ export function excursionCountries(tours: readonly ExcursionTourData[]): Excursi
   for (const tour of tours) {
     const key = normalizeName(tour.country);
     const own = countries.get(key) ?? { country: tour.country, tours: [] };
-    own.tours.push(tour.name);
+    own.tours.push(tourNameForAi(tour));
     countries.set(key, own);
   }
   return [...countries.values()];
@@ -2543,8 +2605,9 @@ export function excursionCountries(tours: readonly ExcursionTourData[]): Excursi
  */
 const REST_KIND_SAID =
   /(?<!\p{L})(?:отел\p{L}*|гостиниц\p{L}*|пляж\p{L}*|мор[еяю]\p{L}*|морск\p{L}*|вс[её]\s+включено|ультра\s+вс[её]|all\s+inclusive|экскурси\p{L}*|по\s+городам|автобусн\p{L}*\s+тур\p{L}*|деңиз\p{L}*|мейманкана\p{L}*|hotel\p{L}*|beach)(?!\p{L})/iu;
-/** A reply of the AI that asked it, or that offered the tours already. */
-const REST_KIND_ASKED = /экскурси/iu;
+/** A reply of the AI that asked it, or that offered the tours already (Russian, Kyrgyz). */
+const REST_KIND_ASKED =
+  /экскурси|excursion|по\s+городам|шаар\p{L}*\s+боюнча|тур\p{L}*\s+с\s+гидом|группов\p{L}*\s+тур/iu;
 
 /**
  * Whether the kind of the rest is known in the conversation (stage 10, part 97): a message of the
@@ -2784,6 +2847,38 @@ describe('the tools of the excursion tours', () => {
     expect(unknown.output).toMatchObject({ status: 'unknown_tour', tours: ['Великолепный век'] });
   });
 
+  it('lists the tours without the partner’s name, and finds a tour by the name so listed (the final review)', async () => {
+    const named = { ...VEK, name: 'Наследие Турции - Великолепный век' };
+    const unknown = await call(toolsWith([named]), 'get_excursion_tour', {
+      tour: 'Египетские ночи',
+    });
+    expect(unknown.output).toMatchObject({ status: 'unknown_tour', tours: ['Великолепный век'] });
+
+    const found = await call(toolsWith([named]), 'get_excursion_tour', {
+      tour: 'Великолепный век',
+    });
+    expect(found.output).toMatchObject({ status: 'found', tour: 'Великолепный век' });
+
+    const lead = await call(toolsWith([named]), 'create_excursion_lead', {
+      tour: 'Великолепный век',
+      date: inDays(14),
+      customer_name: 'Асель Исаева',
+      customer_phone: null,
+      adults: 2,
+      children_ages: [],
+    });
+    expect(lead.output).toMatchObject({ status: 'created', tour: 'Великолепный век' });
+    const wrong = await call(toolsWith([named]), 'create_excursion_lead', {
+      tour: 'Египетские ночи',
+      date: inDays(14),
+      customer_name: 'Асель Исаева',
+      customer_phone: null,
+      adults: 2,
+      children_ages: [],
+    });
+    expect(JSON.stringify(wrong.output)).not.toContain('Наследие');
+  });
+
   it('makes the lead of a tour and a date, hands the conversation over; a date not of the tour — none', async () => {
     const leads: AiExcursionLeadRequest[] = [];
     const lead = {
@@ -2884,6 +2979,7 @@ describe('the tools of the excursion tours', () => {
 ```ts
 import { describe, expect, it } from 'vitest';
 import { AI_RULES, type AiContext, assembleContext, type ContextSource } from './ai-context.js';
+import type { ShownOffer } from './conversation-offers.js';
 import type { ActivePrompts } from './prompts-store.js';
 
 /*
@@ -2922,6 +3018,45 @@ const SOURCE: ContextSource = {
   excursions: [{ country: 'Турция', tours: ['Великолепный век', 'Бест-комби'] }],
 };
 
+/** An offer of a list of hotels the conversation was shown, of the search of `country`. */
+const hotelsShown = (country: string): ShownOffer => ({
+  id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f01',
+  searchId: 'search-1',
+  rank: 1,
+  supplierId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e01',
+  supplierCode: 'kompas',
+  externalOfferId: '0x1',
+  request: {},
+  hotelExternalId: '1001',
+  hotelName: 'Hotel 1',
+  resortExternalId: '50',
+  resortName: 'Кемер',
+  stars: 4,
+  category: '4*',
+  room: 'Standard',
+  meal: 'AI',
+  checkIn: '2026-12-20',
+  nights: 7,
+  adults: 2,
+  childrenAges: [],
+  price: 701,
+  currency: 'USD',
+  priceKgs: null,
+  fxRate: null,
+  hotelAvailability: 'yes',
+  flightThere: 'yes',
+  flightBack: 'yes',
+  instantConfirmation: null,
+  raw: {},
+  hotelKey: null,
+  createdAt: NOW,
+  number: 1,
+  list: 1,
+  index: 1,
+  current: true,
+  searchCountry: country,
+});
+
 describe('the excursion tours in the turn (stage 10, part 97)', () => {
   it('names the countries and their tours, asks the kind first while it is open', () => {
     const context = assembleContext(SOURCE);
@@ -2955,6 +3090,20 @@ describe('the excursion tours in the turn (stage 10, part 97)', () => {
       expect(turnOf(context)).toContain('search_excursion_tours');
       expect(turnOf(context)).not.toContain('rest_kind_unknown');
     }
+  });
+
+  it('does not stop the search of a country the conversation was shown hotels of (the final review)', () => {
+    const history = [
+      message('customer', 'А на другие даты? 25 декабря', 'm3'),
+      message('ai', 'Вот варианты на 20 декабря', 'm2'),
+      message('customer', 'Турция 20.12, двое взрослых', 'm1'),
+    ];
+    const turkey = assembleContext({ ...SOURCE, history, offers: [hotelsShown('Турция')] });
+    const egypt = assembleContext({ ...SOURCE, history, offers: [hotelsShown('Египет')] });
+
+    expect(turkey.excursionsAsk).toBeUndefined();
+    expect(turnOf(turkey)).not.toContain('rest_kind_unknown');
+    expect(egypt.excursionsAsk).toEqual(['Турция']);
   });
 
   it('says nothing of a country without tours: as before', () => {
@@ -3286,6 +3435,7 @@ import {
   excursionList,
   type ExcursionWindow,
   findExcursionTour,
+  tourNameForAi,
   sameCountry,
 } from './excursion-tours-for-ai.js';
 ```
@@ -3387,7 +3537,7 @@ const ExcursionLeadInput = z.object({
 
 /** What search_tours tells the model of a country with excursion tours, the kind not said (part 97). */
 const REST_KIND_ASK =
-  'Поиска не было: у этой страны есть экскурсионные туры турфирмы, а клиент не сказал, какой отдых хочет. Одним вопросом спроси, что ему интереснее: отдых в отеле на море или экскурсионный тур по городам. Названные даты, город и состав не переспрашивай. Ответит «отель», «море» - search_tours с теми же условиями; «экскурсионный» - search_excursion_tours.';
+  'Поиска не было: у этой страны есть экскурсионные туры турфирмы, а клиент не сказал, какой отдых хочет. Одним вопросом спроси, что ему интереснее: отдых в отеле на море или экскурсионный тур по городам. В вопросе обязательно слова «экскурсионный тур». Названные даты, город и состав не переспрашивай. Ответит «отель», «море» - search_tours с теми же условиями; «экскурсионный» - search_excursion_tours.';
 /** What search_excursion_tours tells the model of the list sent (stage 10, part 97). */
 const EXCURSION_LIST_SENT =
   'Список этих туров (маршрут, город вылета, даты с ценой от, что включено, доплаты) клиент получит перед твоим ответом: сам туры, даты и цены не перечисляй и о том, что список пришёл отдельно, не пиши. Коротко скажи, что это групповые экскурсионные туры с гидом по программе; цены в списке - от, на человека при двухместном размещении, точную сумму и наличие мест подтвердит менеджер. Называешь цену тура - называй с ней и обязательную доплату по прилёте (arrival_fee), если она есть. Клиент из другого города - скажи, что вылет из departure_city. Закончи одним вопросом: какой тур и какая дата нравятся или о каком рассказать подробнее.';
@@ -3588,7 +3738,7 @@ const EXCURSION_LEAD_GONE =
           return {
             output: {
               status: 'unknown_tour',
-              tours: all.map((one) => one.name),
+              tours: all.map(tourNameForAi),
               message: EXCURSION_UNKNOWN,
             },
           };
@@ -3629,7 +3779,7 @@ const EXCURSION_LEAD_GONE =
         const tour = findExcursionTour(all, input.tour);
         if (tour === undefined) {
           return failed('unknown_tour', {
-            tours: all.map((one) => one.name),
+            tours: all.map(tourNameForAi),
             message: EXCURSION_UNKNOWN,
           });
         }
@@ -3732,6 +3882,7 @@ import {
   excursionLines,
   excursionListShown,
   restKindKnown,
+  sameCountry,
 } from './excursion-tours-for-ai.js';
 ```
 
@@ -3932,8 +4083,18 @@ import {
   const replies = history.filter((message) => message.author === 'ai');
   const disclaimerSaid = replies.some((message) => PRICE_DISCLAIMER.test(message.text ?? ''));
   // The agency's excursion tours (stage 10, part 97): the kind of the rest asked while not known.
+  // A country the conversation was shown hotels of (a list before the release, «другие даты») is
+  // past the question: its search_tours is never stopped.
   const excursions = source.excursions ?? [];
-  const kindOpen = excursions.length > 0 && !restKindKnown(history, excursions);
+  const hotelsOf = (country: string): boolean =>
+    offers.some(
+      (offer) => offer.searchCountry == null || sameCountry(offer.searchCountry, country),
+    );
+  const kindAsk =
+    excursions.length === 0 || restKindKnown(history, excursions)
+      ? []
+      : excursions.filter((one) => !hotelsOf(one.country)).map((one) => one.country);
+  const kindOpen = kindAsk.length > 0;
 ```
 
 #### Правка `apps/api/src/ai/ai-context.ts`
@@ -3967,7 +4128,7 @@ import {
 
 ```ts
     offersShown: offers.length > 0 || replies.some((message) => excursionListShown(message.text)),
-    ...(kindOpen ? { excursionsAsk: excursions.map((one) => one.country) } : {}),
+    ...(kindOpen ? { excursionsAsk: kindAsk } : {}),
   };
 }
 
@@ -7805,6 +7966,14 @@ git commit -m "test: the counts of the migrations after 0127, the tables, the in
 ```
 
 ---
+
+## Итоговая проверка и исправление
+
+Итоговая проверка (`main..HEAD`) нашла три замечания; исправлены одним коммитом `fix: review of part 97 — …`, каждое — тест падает, код, тест проходит.
+
+1. **Диалог, где отели страны уже показаны, возвращался к вопросу о виде отдыха.** `kindOpen` смотрел только на слова истории: подборка Турции, показанная до выкладки (или слово «на море» вышло из `ai.contextMessages`), и «А на другие даты?» давали `rest_kind_unknown`. Теперь вопрос открыт только для стран `kindAsk` — тех, отелей которых клиенту не показывали (`offers[].searchCountry`; поиск без страны не блокирует); `excursionsAsk = kindAsk`. Тест — в `ai-context-excursions.spec.ts`.
+2. **Бот мог зациклиться, если спросил о виде отдыха без слова «экскурси…».** `REST_KIND_ASKED` теперь узнаёт и «по городам», «групповой тур», «тур с гидом», кыргызское «шаарлар боюнча»; в `REST_KIND_ASK` добавлено «В вопросе обязательно слова «экскурсионный тур».». Тесты — в `excursion-tours-for-ai.spec.ts`.
+3. **Название принимающей компании могло дойти до модели** (решение владельца: «Партнеров не называть а только название туров»). Названия туров в списках `unknown_tour` и в строке хода (`excursionCountries`) идут через `tourNameForAi` (без партнёра, короткие дефисы, без висящих дефисов по краям); `findExcursionTour` находит тур и по очищенному, и по хранимому названию (заявка для менеджера хранит настоящее). `withoutPartner` вырезает склонения слов названия («Наследия Турции») и название через дефис («Best-Service»), и не вырезает кусок внутри слова. Тесты — в `excursion-tours-for-ai.spec.ts` и `ai-excursion-tools.spec.ts`.
 
 ## Итог применения (конец части)
 

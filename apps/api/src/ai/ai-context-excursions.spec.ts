@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AI_RULES, type AiContext, assembleContext, type ContextSource } from './ai-context.js';
+import type { ShownOffer } from './conversation-offers.js';
 import type { ActivePrompts } from './prompts-store.js';
 
 /*
@@ -38,6 +39,45 @@ const SOURCE: ContextSource = {
   excursions: [{ country: 'Турция', tours: ['Великолепный век', 'Бест-комби'] }],
 };
 
+/** An offer of a list of hotels the conversation was shown, of the search of `country`. */
+const hotelsShown = (country: string): ShownOffer => ({
+  id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f01',
+  searchId: 'search-1',
+  rank: 1,
+  supplierId: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7e01',
+  supplierCode: 'kompas',
+  externalOfferId: '0x1',
+  request: {},
+  hotelExternalId: '1001',
+  hotelName: 'Hotel 1',
+  resortExternalId: '50',
+  resortName: 'Кемер',
+  stars: 4,
+  category: '4*',
+  room: 'Standard',
+  meal: 'AI',
+  checkIn: '2026-12-20',
+  nights: 7,
+  adults: 2,
+  childrenAges: [],
+  price: 701,
+  currency: 'USD',
+  priceKgs: null,
+  fxRate: null,
+  hotelAvailability: 'yes',
+  flightThere: 'yes',
+  flightBack: 'yes',
+  instantConfirmation: null,
+  raw: {},
+  hotelKey: null,
+  createdAt: NOW,
+  number: 1,
+  list: 1,
+  index: 1,
+  current: true,
+  searchCountry: country,
+});
+
 describe('the excursion tours in the turn (stage 10, part 97)', () => {
   it('names the countries and their tours, asks the kind first while it is open', () => {
     const context = assembleContext(SOURCE);
@@ -71,6 +111,20 @@ describe('the excursion tours in the turn (stage 10, part 97)', () => {
       expect(turnOf(context)).toContain('search_excursion_tours');
       expect(turnOf(context)).not.toContain('rest_kind_unknown');
     }
+  });
+
+  it('does not stop the search of a country the conversation was shown hotels of (the final review)', () => {
+    const history = [
+      message('customer', 'А на другие даты? 25 декабря', 'm3'),
+      message('ai', 'Вот варианты на 20 декабря', 'm2'),
+      message('customer', 'Турция 20.12, двое взрослых', 'm1'),
+    ];
+    const turkey = assembleContext({ ...SOURCE, history, offers: [hotelsShown('Турция')] });
+    const egypt = assembleContext({ ...SOURCE, history, offers: [hotelsShown('Египет')] });
+
+    expect(turkey.excursionsAsk).toBeUndefined();
+    expect(turnOf(turkey)).not.toContain('rest_kind_unknown');
+    expect(egypt.excursionsAsk).toEqual(['Турция']);
   });
 
   it('says nothing of a country without tours: as before', () => {

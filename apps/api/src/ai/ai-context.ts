@@ -45,6 +45,7 @@ import {
   excursionLines,
   excursionListShown,
   restKindKnown,
+  sameCountry,
 } from './excursion-tours-for-ai.js';
 import { ConversationOffers, type ShownOffer } from './conversation-offers.js';
 import { type ActivePrompts, PromptsStore } from './prompts-store.js';
@@ -983,8 +984,18 @@ export function assembleContext(source: ContextSource): AiContext {
   const replies = history.filter((message) => message.author === 'ai');
   const disclaimerSaid = replies.some((message) => PRICE_DISCLAIMER.test(message.text ?? ''));
   // The agency's excursion tours (stage 10, part 97): the kind of the rest asked while not known.
+  // A country the conversation was shown hotels of (a list before the release, «другие даты») is
+  // past the question: its search_tours is never stopped.
   const excursions = source.excursions ?? [];
-  const kindOpen = excursions.length > 0 && !restKindKnown(history, excursions);
+  const hotelsOf = (country: string): boolean =>
+    offers.some(
+      (offer) => offer.searchCountry == null || sameCountry(offer.searchCountry, country),
+    );
+  const kindAsk =
+    excursions.length === 0 || restKindKnown(history, excursions)
+      ? []
+      : excursions.filter((one) => !hotelsOf(one.country)).map((one) => one.country);
+  const kindOpen = kindAsk.length > 0;
 
   const turn = [
     'Сведения хода (пишет система, не клиент):',
@@ -1041,7 +1052,7 @@ export function assembleContext(source: ContextSource): AiContext {
       .filter((said) => said.trim() !== '')
       .join('\n'),
     offersShown: offers.length > 0 || replies.some((message) => excursionListShown(message.text)),
-    ...(kindOpen ? { excursionsAsk: excursions.map((one) => one.country) } : {}),
+    ...(kindOpen ? { excursionsAsk: kindAsk } : {}),
   };
 }
 
