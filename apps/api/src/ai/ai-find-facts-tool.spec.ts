@@ -297,8 +297,14 @@ describe('the tool find_facts (stage 10, part 90)', () => {
     );
   });
 
-  it('comes last (the cache of the prompt resets once)', () => {
+  it('comes after note_for_manager, before the excursion tours of part 97 (the cache of the prompt resets once each)', () => {
     const names = toolsWith().definitions.map((definition) => definition.name);
-    expect(names.slice(-2)).toEqual(['note_for_manager', 'find_facts']);
+    expect(names.slice(-5)).toEqual([
+      'note_for_manager',
+      'find_facts',
+      'search_excursion_tours',
+      'get_excursion_tour',
+      'create_excursion_lead',
+    ]);
   });
 });

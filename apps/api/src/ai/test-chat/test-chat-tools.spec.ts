@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { type SearchQuery, type SettingKey, settingDefinition } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
+import { NO_EXCURSIONS } from '../../excursions/excursion-tours.js';
 import { NO_DESTINATIONS } from '../../destinations/destination-calendar.js';
 import { NO_LINK_SEARCH } from '../../hotels/hotel-link-search.js';
 import { NO_HOTEL_LINKS } from '../../hotels/hotel-links.js';
@@ -197,6 +198,7 @@ const depsOf = (search: TurnSearch): TurnToolDeps => ({
   contents: NO_OFFER_CONTENTS,
   priority: NO_PRIORITY_HOTELS,
   finalPrice: NO_FINAL_PRICE,
+  excursions: NO_EXCURSIONS,
 });
 
 /** The tools of a customer's turn over these: every argument, as the injection gives them. */
@@ -218,6 +220,10 @@ const turnTools = (deps: TurnToolDeps, world: TestChatToolWorld) =>
     deps.contents,
     deps.priority,
     deps.finalPrice,
+    undefined,
+    undefined,
+    // The agency's excursion tours (stage 10, part 97): the worker's own.
+    deps.excursions,
   );
 
 /** The properties of the tools that hold what they are made of (not their definitions). */

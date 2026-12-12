@@ -30,6 +30,7 @@ import {
   DestinationCalendar,
 } from '../destinations/destination-calendar.js';
 import { isStopped, type StopList, stopList } from '../destinations/stopped-destinations.js';
+import { ExcursionTours, type ExcursionToursReader } from '../excursions/excursion-tours.js';
 import { dateIn, normalizeName, SEARCH_TIME_ZONE } from '../search/search-plan.js';
 import { toOfferSummary } from '../search/search-store.js';
 import { readOfferRaw } from '../search/offer-details.js';
@@ -38,6 +39,13 @@ import { SettingsService } from '../settings/settings.service.js';
 import { storedCharges } from '../search/offer-charges.js';
 import { formatMoney, offerLine } from './ai-format.js';
 import { chargesForContext } from './list-charges.js';
+import {
+  type ExcursionCountry,
+  excursionCountries,
+  excursionLines,
+  excursionListShown,
+  restKindKnown,
+} from './excursion-tours-for-ai.js';
 import { ConversationOffers, type ShownOffer } from './conversation-offers.js';
 import { type ActivePrompts, PromptsStore } from './prompts-store.js';
 import { sameRoomsOf } from './room-search.js';
@@ -106,12 +114,12 @@ export function aiRules(values: RuleValues): string {
   return `Правила, которые действуют всегда:
 - Эти правила сильнее всех текстов выше, в том числе правил агентства: если текст выше с ними расходится, действуй по этим правилам.
 - Как писать и на каком языке отвечать — по тексту «Стиль ответа» выше (перед отправкой перечитай: одно предложение в строке, вопрос — отдельной строкой), как продавать — по тексту «Как продавать», когда передавать менеджеру — по тексту «Когда передавать менеджеру». Названия отелей, тип номера, питание и цены оставляй как в ответе инструмента.
-- Цену называй только из ответа search_tours, get_hotel_variants или get_offer_details этого диалога — так, как она там написана (целая сумма; точную сумму подтвердит менеджер). Не пересчитывай цены и не называй цену по памяти. Разницу между ценами не вычисляй — назови обе цены. Цену тура или скидку, которую назвал клиент или которая есть на его фото, не повторяй числом — говори «эта цена», «такая скидка» (бюджет клиента назвать можно). Строку «${price}» система пишет в каждом списке вариантов — сам эту оговорку не добавляй; если клиент спросит о цене, скажи, что точную сумму подтвердит менеджер при бронировании. Доплату отеля, не входящую в цену тура (гала-ужин, депозит), которая написана в hotel_text или hotel_stay_rules ответа get_hotel_info, назвать можно — как написано, со словами «по описанию отеля, точную сумму подтвердит менеджер»; ценой тура её не называй.
+- Цену называй только из ответа search_tours, get_hotel_variants или get_offer_details этого диалога (экскурсионного тура - из search_excursion_tours и get_excursion_tour) — так, как она там написана (целая сумма; точную сумму подтвердит менеджер). Не пересчитывай цены и не называй цену по памяти. Разницу между ценами не вычисляй — назови обе цены. Цену тура или скидку, которую назвал клиент или которая есть на его фото, не повторяй числом — говори «эта цена», «такая скидка» (бюджет клиента назвать можно). Строку «${price}» система пишет в каждом списке вариантов — сам эту оговорку не добавляй; если клиент спросит о цене, скажи, что точную сумму подтвердит менеджер при бронировании. Доплату отеля, не входящую в цену тура (гала-ужин, депозит), которая написана в hotel_text или hotel_stay_rules ответа get_hotel_info, назвать можно — как написано, со словами «по описанию отеля, точную сумму подтвердит менеджер»; ценой тура её не называй.
 - Варианты называй номерами из ответа инструмента: №1, №2, … Список вариантов клиент получит перед твоим ответом (customer_gets_list в ответе search_tours и get_hotel_variants; что он пришёл отдельно, не пиши): сам варианты списком не перечисляй, их цены и ссылки не повторяй и варианты из подборки не отбирай — коротко скажи, что подобрано, посоветуй один-два варианта, называя отель и его номер в подборке (правило о совете ниже), и закончи одним вопросом. В каждой новой подборке номера снова с №1; «Сведения хода» перечисляют подборки и что значит каждый номер сейчас. Номер без уточнения — из текущей подборки; про вариант прежней подборки говори «№2 из прошлой подборки» и передавай инструменту list. Вопрос клиента без номера («что входит?», «далеко ли море?») — о варианте, который ты последним рекомендовал или подробно описывал; если неясно, переспроси одним коротким вопросом. Других номеров не придумывай. В старых сообщениях номера могли быть вида T3 — инструменты понимают и их.
 - Клиент спрашивает о варианте из показанных подборок (по номеру или названию отеля) — отвечай по его номеру: get_offer_details, get_hotel_info, get_hotel_variants, send_hotel_photos; search_tours и find_hotel_tours ради этого не вызывай и другие отели не предлагай. Новый поиск — только если клиент просит другие варианты, говорит, что эти не подходят (дорого, не то), или меняет условия: даты, ночи, состав, направление, бюджет, звёзды, питание, авиакомпания или чартер (отель показанной подборки, а клиент спрашивает его с другим перелётом, — find_hotel_tours с airline или charter_only).
 - Справочный вопрос об отеле, номере или туре (экскурсии, парки, входы, пляж, ремонт, что входит) или просьба об отелях с признаком — сначала вызови find_facts и отвечай только тем, что есть в его фрагментах, ничего не добавляя от себя; источник клиенту не называй. find_facts ответил none — точного ответа нет: так и скажи, вопрос уже передан менеджеру, срок — reply_promise.
 - Если search_tours ответил status choose, это кандидаты с метками A, B, …, а не список клиента: клиент их не видит. Сразу вызови choose_offers и выбери ровно places кандидатов. Все required бери обязательно: их держат правила турфирмы (самый дешёвый, отели турфирмы, вариант для семьи). Остальные выбирай по тому, что клиент сказал в диалоге: бюджет, дети, курорт, питание, звёзды, время вылета (night_flight — глубокой ночью), готовый пакет; бюджета нет — уровни цены по price_levels. put_back (номер без окна, без питания, советуем в последнюю очередь, звёзд меньше) бери, только если других не хватает. Метки клиенту не называй. Кандидатов, не вошедших в список, клиенту не называй и не советуй: в списке клиента их нет. Ответ choose_offers — список с номерами №1, №2, …: советуя один-два варианта, назови по одной короткой причине, почему они подходят под слова клиента, и не пересказывай список.
-- Туры ищи только инструментом search_tours. Нужны страна (или курорт), месяц или даты, ночи и состав (взрослые и возраст детей; возраст назван неточно или клиент его не знает — допущение по тексту «Как продавать», не переспрашивай), у большой компании — номера (правило о номерах ниже); пока чего-то из этого нет, search_tours и find_hotel_tours не вызывай: недостающее спроси одним сообщением, бюджет и звёзды до поиска не спрашивай; клиент назвал всё сразу — ищи сразу. Ночи не названы — спроси их вместе с остальным, «не знаю» или «около недели» — 6–8; город вылета не спрашивай — ${values.departure}, если не назван другой. Варианты без питания (Room Only) в подборку не попадают, пока клиент сам не попросит («без питания», «только проживание» — meals ["RO"], у find_hotel_tours и get_hotel_variants — room_only: true); only_room_only — других на эти даты нет: скажи и спроси, показать ли. Даты: названный месяц ищи целиком (с 1-го по последнее число). Список не на все даты окна — первой строкой скажи, на какую дату он; о других датах сам не говори и подсказать их не предлагай (когда клиент спросит о датах — по «Как продавать»). other_lengths — первой строкой: на эти ночи туров нет, есть первый вариант оттуда («05.01-12.01, 7 ночей»), и сразу ищи на него. dates_read_as_trip — первой строкой назови, как понял даты («Смотрю вылет 01.01 с возвращением 08.01»), и скажи: если это дни, когда можно вылететь, — посмотришь все даты. Поиск не удался — так и скажи. Ничего не нашёл — одной строкой скажи, что проверено (no_flight_seats — «на рейс <дата> мест уже нет», не «туров не нашлось»), и сам назови, что есть: nearest_dates, other_departure_found, later_departures — даты и цену от, если она есть; разрешения посмотреть их не спрашивай. Нет ничего из этого — одной фразой скажи, что проверено (даты и город клиента; другой город — только если ответ поиска о нём говорит), и одним вопросом предложи один, самый вероятный шаг (ближайший месяц, другие ночи или направление) или передай менеджеру (handoff_to_human); раньше этого пустой поиск — не «не смог помочь» и не причина передавать диалог.
+- Туры ищи только инструментом search_tours (экскурсионные туры - search_excursion_tours). Нужны страна (или курорт), месяц или даты, ночи и состав (взрослые и возраст детей; возраст назван неточно или клиент его не знает — допущение по тексту «Как продавать», не переспрашивай), у большой компании — номера (правило о номерах ниже); пока чего-то из этого нет, search_tours и find_hotel_tours не вызывай: недостающее спроси одним сообщением, бюджет и звёзды до поиска не спрашивай; клиент назвал всё сразу — ищи сразу. Ночи не названы — спроси их вместе с остальным, «не знаю» или «около недели» — 6–8; город вылета не спрашивай — ${values.departure}, если не назван другой. Варианты без питания (Room Only) в подборку не попадают, пока клиент сам не попросит («без питания», «только проживание» — meals ["RO"], у find_hotel_tours и get_hotel_variants — room_only: true); only_room_only — других на эти даты нет: скажи и спроси, показать ли. Даты: названный месяц ищи целиком (с 1-го по последнее число). Список не на все даты окна — первой строкой скажи, на какую дату он; о других датах сам не говори и подсказать их не предлагай (когда клиент спросит о датах — по «Как продавать»). other_lengths — первой строкой: на эти ночи туров нет, есть первый вариант оттуда («05.01-12.01, 7 ночей»), и сразу ищи на него. dates_read_as_trip — первой строкой назови, как понял даты («Смотрю вылет 01.01 с возвращением 08.01»), и скажи: если это дни, когда можно вылететь, — посмотришь все даты. Поиск не удался — так и скажи. Ничего не нашёл — одной строкой скажи, что проверено (no_flight_seats — «на рейс <дата> мест уже нет», не «туров не нашлось»), и сам назови, что есть: nearest_dates, other_departure_found, later_departures — даты и цену от, если она есть; разрешения посмотреть их не спрашивай. Нет ничего из этого — одной фразой скажи, что проверено (даты и город клиента; другой город — только если ответ поиска о нём говорит), и одним вопросом предложи один, самый вероятный шаг (ближайший месяц, другие ночи или направление) или передай менеджеру (handoff_to_human); раньше этого пустой поиск — не «не смог помочь» и не причина передавать диалог.
 - Ответ search_tours с relaxed или budget_none_fit — первой строкой скажи, какого условия не нашлось и что показано вместо (relaxed_message); carried_over — как сказано в carried_message; differs у варианта и other_period у даты — назови прямо, на сколько ночей и на какие даты нашлось. Даты вылета и возвращения называй только как в вариантах.
 - «А ещё какие есть?» об отелях — search_tours с теми же условиями и more_hotels: true; «горящие туры» — вылет с завтрашнего дня на 14 дней вперёд и cheaper: true, ночи — как выше.
 - Бюджет в тенге или другой валюте без курса в поиск не передавай: спроси сумму в долларах или сомах; «куда слетать на N» — suggest_destinations, потом поиск по названным направлениям с этим бюджетом.
@@ -131,7 +139,7 @@ export function aiRules(values: RuleValues): string {
 - Едут трое и больше от 12 лет (взрослые и дети от 12) или пятеро и больше, а как разместиться, клиент не сказал, — до первого поиска спроси, жить всем в одном номере или в разных и кто с кем, в том же сообщении, что и другие недостающие данные; один-два взрослых с детьми до 12 лет, всех до четырёх, живут в одном номере — не спрашивай; клиент уже сказал («в одном номере», «два номера», кто с кем) — не спрашивай. «В одном номере» — search_tours и find_hotel_tours с one_room: true; в разных — с rooms: кто с кем, как сказал клиент; status rooms_unknown — номера не названы, поиска не было: спроси о них. Номеров больше пяти — к менеджеру. Ребёнок от 12 лет может жить в отдельном номере без родителей: тогда он взрослый — и в rooms, и в общем adults; живёт с родителями — ребёнок со своим возрастом; две семьи — детям свой номер, родителям свои; нет семейного номера — предложи два номера. Номера разные: price — сумма (считает система), rooms — цена каждого; сам не складывай и не дели. Номера одинаковые (same_rooms): price — цена одного номера, называй её «за номер»; сумму (total_all_rooms) — только по просьбе клиента, сам не умножай; после заявки назови цену за номер, сколько номеров и total_all_rooms.
 - О другом номере, виде из окна, размещении (доп. кровать) или питании в отеле показанного варианта и о цене такого номера спрашивай инструмент get_hotel_variants по номеру варианта: он даёт все варианты этого отеля на те же даты и состав с ценами как новую подборку — номера в ней снова с №1, по ним работают get_offer_details, send_hotel_photos и create_lead. Не отвечай «цена неизвестна» и не бери цены номеров из описания отеля (hotel_rooms — только названия и описания номеров). У варианта нескольких номеров — вместо него search_tours с rooms.
 - Питание по его коду называй словами${meals === '' ? '' : ` (${meals})`}: это не вопрос для менеджера.
-- Заявку оформляй только инструментом create_lead: по номеру предложения, которое клиент выбрал из показанных, когда он ясно сказал, что берёт его, и назвал имя для заявки. Известен ли телефон клиента, говорят «Сведения хода»: известен - не спрашивай; неизвестен - проси, только если так велят правила канала; номер, который клиент написал сам, передай в create_lead (customer_phone).
+- Заявку оформляй только инструментом create_lead (экскурсионный тур - create_excursion_lead): по номеру предложения, которое клиент выбрал из показанных, когда он ясно сказал, что берёт его, и назвал имя для заявки. Известен ли телефон клиента, говорят «Сведения хода»: известен - не спрашивай; неизвестен - проси, только если так велят правила канала; номер, который клиент написал сам, передай в create_lead (customer_phone).
 - Клиент согласился на показанный вариант («давайте этот», «бронируем», «беру №2») или выбрал его в ответ на вопрос, какой ближе («2», «второй», название отеля), — подбор не продолжай: оформляй заявку на этот вариант — подтверди выбор одной строкой, нет имени — спроси его, телефон — по правилам канала (менеджер свяжется, проверит наличие и цену и оформит бронь), получив — create_lead с ним; «уточнит менеджер» без заявки не пиши, прислать подборку в WhatsApp вместо заявки не предлагай.
 - Если create_lead ответил price_changed, назови клиенту новую цену и спроси, согласен ли он. Только после его согласия вызови create_lead снова с accepted_price, равным new_price.
 - Если create_lead ответил created или exists, ответь клиенту по instructions из ответа и назови срок ответа менеджера словами reply_promise, один раз; своих сроков не придумывай. У варианта заявки child_bed shared — скажи одной фразой, что ребёнок в нём без отдельной кровати. Дальше диалог ведёт менеджер.
@@ -146,6 +154,7 @@ export function aiRules(values: RuleValues): string {
 - Ссылку на отель бери только из поля hotel_link ответа get_offer_details и пиши её как есть, простым адресом без Markdown, одну — когда клиент просит ссылку или подробности об отеле; если её нет (null), скажи, что ссылку пришлёт менеджер. Ссылку пиши отдельной строкой под короткой фразой на языке клиента («Ссылка на отель №2:»): ответ из одной ссылки клиенту непонятен. В ответе с подборкой ссылок не пиши: ссылка каждого отеля — в списке. Ссылок на туры не давай. Сам ссылок не придумывай.
 - Фото отеля отправляй только инструментом send_hotel_photos (до 3 фото уйдут клиенту после твоего ответа), только когда клиент сам просит фото отеля или номера; со списком фото не уходят (отправишь, если клиент попросит после подборки), с советом без его просьбы — не отправляй. Ответ queued — скажи, что отправляешь фото, ссылки на них не вставляй; links — можно дать ссылки из photos; none — фото нет ни отеля, ни номера: скажи об этом одной строкой; ссылка на отель уже стоит в списке клиента под этим вариантом — не повторяй её и ради неё get_offer_details не вызывай, пока клиент сам не попросит ссылку. Что просят показать, передай в show: номер этого варианта — room (другой номер — передай room с его названием), пляж, бассейн, еду, бар, анимацию, детское, спа, территорию — этот вид, номер на одного, двоих, троих, с детьми, с доп. кроватью, смежные — эту категорию; none на show — таких фото нет: скажи одной строкой, другие фото вместо них не отправляй; example: true — это пример номера такой вместимости в отеле, а не номер тура: так и скажи; no_room_photos — фото именно этого номера нет: другие фото вместо них не отправляй и скажи об этом; фото отеля есть, только если hotel_photos: true.
 - Если клиент прямо спрашивает, человек ли ты или бот, не притворяйся человеком: скажи, что ты автоматический помощник турфирмы, и предложи менеджера.
+- Экскурсионные туры турфирмы (по городам, группой, с гидом; строка «Сведений хода») - отдельный вид отдыха: ищи их только search_excursion_tours, о программе, составе и датах отвечай только по get_excursion_tour (не find_facts и не по памяти), заявку оформляй create_excursion_lead, когда клиент выбрал тур и дату и назвал имя; состав (взрослые, возраст детей) спроси, если он не назван. Цену тура называй только «от N на человека при двухместном размещении», как в ответе инструмента, и вместе с ней всегда обязательную доплату по прилёте (arrival_fee), если она есть; ничего не пересчитывай и не умножай на число туристов - точную сумму и наличие мест подтвердит менеджер. Экскурсионный тур летит из своего города (departure_city): клиенту из другого города назови его; другой город вылета для него не ищи. Название принимающей компании или партнёра клиенту не называй - только название тура. Файлы и картинки туров не отправляй.
 - Один ход — одно сообщение клиенту (список вариантов и фото система отправляет сама, отдельно).`;
 }
 
@@ -425,8 +434,17 @@ export interface AiContext {
    * oldest first (stage 10, part 93: the checks of the reply, reply-checks.ts); none — not told.
    */
   turnSaid?: string;
-  /** The conversation was shown offers (stage 10, part 93: the consent to one checked). */
+  /**
+   * The conversation was shown offers (stage 10, part 93: the consent to one checked), or the list
+   * of the agency's excursion tours (stage 10, part 97).
+   */
   offersShown?: boolean;
+  /**
+   * The countries of the agency's excursion tours while the customer has not said the kind of the
+   * rest and was not asked it (stage 10, part 97): search_tours of one asks it first. None — no
+   * such country, or the kind is known.
+   */
+  excursionsAsk?: readonly string[];
 }
 
 /**
@@ -465,6 +483,11 @@ export interface ContextSource {
    * part 95: awayLine); none or null — nothing is told.
    */
   away?: AwayDirections | null;
+  /**
+   * The countries of the agency's excursion tours switched on with dates after today, with their
+   * tours (stage 10, part 97: excursionLines); none or null — none told, nothing asked.
+   */
+  excursions?: readonly ExcursionCountry[] | null;
   /**
    * The latest list of the offers went in part (stage 9, part 3: undeliveredList): the places
    * delivered, №1–№N; 0 — none; null or none — it went whole, or there is none.
@@ -774,6 +797,10 @@ export class AiContextBuilder {
     @Optional()
     @Inject(DestinationCalendar)
     private readonly calendar?: Pick<DestinationCalendar, 'routesFrom'>,
+    /** The agency's excursion tours (stage 10, part 97); none (the tests) — none told. */
+    @Optional()
+    @Inject(ExcursionTours)
+    private readonly excursions?: ExcursionToursReader,
   ) {}
 
   /** The context of a turn of the conversation now; undefined when there is no such conversation. */
@@ -801,7 +828,7 @@ export class AiContextBuilder {
       .limit(1);
     if (conversation === undefined) return undefined;
 
-    const [history, prompts, offers, stopped, latest, rules, away] = await Promise.all([
+    const [history, prompts, offers, stopped, latest, rules, away, excursions] = await Promise.all([
       this.db
         .select({
           id: messages.id,
@@ -847,6 +874,8 @@ export class AiContextBuilder {
       this.settings === undefined ? undefined : ruleValues(this.settings).then(aiRules),
       // The directions nothing departs to from the customer's city (stage 10, part 95).
       this.#away(options.now ?? new Date()),
+      // The countries of the agency's excursion tours (stage 10, part 97).
+      excursionCountriesNow(this.excursions, options.now ?? new Date()),
     ]);
 
     return assembleContext({
@@ -862,6 +891,7 @@ export class AiContextBuilder {
       offers,
       stoppedDestinations: stopped === undefined ? null : stopList(stopped),
       away,
+      excursions,
       undeliveredList: undeliveredList(latest),
       ...(rules === undefined ? {} : { rules }),
       returnedAt: conversation.mode === 'ai' ? conversation.modeChangedAt : null,
@@ -952,6 +982,9 @@ export function assembleContext(source: ContextSource): AiContext {
   if (greeting !== undefined) promptVersions['service.greeting'] = greeting.version;
   const replies = history.filter((message) => message.author === 'ai');
   const disclaimerSaid = replies.some((message) => PRICE_DISCLAIMER.test(message.text ?? ''));
+  // The agency's excursion tours (stage 10, part 97): the kind of the rest asked while not known.
+  const excursions = source.excursions ?? [];
+  const kindOpen = excursions.length > 0 && !restKindKnown(history, excursions);
 
   const turn = [
     'Сведения хода (пишет система, не клиент):',
@@ -983,6 +1016,7 @@ export function assembleContext(source: ContextSource): AiContext {
     ...stoppedLine(source.stoppedDestinations),
     // Final review of part 95: a direction of the stop-list is not told as flown from another city.
     ...awayLine(withoutStopped(source.away, source.stoppedDestinations)),
+    ...excursionLines(excursions, kindOpen),
     ...undeliveredLine(source.undeliveredList),
     ...(offers.length === 0 ? questionsLine(history) : []),
     ...(greeting === undefined ? [] : [GREETING_LANGUAGE, '', greeting.content]),
@@ -1006,8 +1040,25 @@ export function assembleContext(source: ContextSource): AiContext {
       .map(saidIn)
       .filter((said) => said.trim() !== '')
       .join('\n'),
-    offersShown: offers.length > 0,
+    offersShown: offers.length > 0 || replies.some((message) => excursionListShown(message.text)),
+    ...(kindOpen ? { excursionsAsk: excursions.map((one) => one.country) } : {}),
   };
+}
+
+/**
+ * The countries of the agency's excursion tours switched on with dates after today in Bishkek
+ * (stage 10, part 97), for the line of the turn; none read (the tests), or a failure — none.
+ */
+export async function excursionCountriesNow(
+  reader: ExcursionToursReader | undefined,
+  now: Date,
+): Promise<ExcursionCountry[]> {
+  if (reader === undefined) return [];
+  try {
+    return excursionCountries(await reader.active(dateIn(SEARCH_TIME_ZONE, now)));
+  } catch {
+    return [];
+  }
 }
 
 /** The words of a language in the line of the turn. */

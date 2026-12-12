@@ -213,8 +213,10 @@ describe('a tool called again with the same arguments in a pass (stage 10, part 
     );
     expect(repeatKey('search_tours', 'not json')).toBeUndefined();
     expect(repeatKey('search_tours', '[1]')).toBeUndefined();
+    // Stage 10, part 97: the lead of an excursion tour.
     expect([...NOT_REPEATED].sort()).toEqual([
       'choose_offers',
+      'create_excursion_lead',
       'create_lead',
       'handoff_to_human',
       'note_for_manager',

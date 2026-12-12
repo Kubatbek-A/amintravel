@@ -114,11 +114,13 @@ export const CONSENT_TOOLS: readonly string[] = [
   'create_lead',
   'handoff_to_human',
   'note_for_manager',
+  // Stage 10, part 97: the lead of an excursion tour.
+  'create_excursion_lead',
 ];
 
 /** What the model is told when the customer's consent got none of them. */
 export const REWRITE_CONSENT =
-  'Проверка кода перед отправкой: клиент согласился на вариант, а заявки нет. Не продолжай подбор: если знаешь имя (и телефон в Instagram) — вызови create_lead с этим вариантом; не знаешь — одним вопросом спроси имя (и телефон в Instagram); вариант не ясен — уточни номер варианта. Перепиши ответ.';
+  'Проверка кода перед отправкой: клиент согласился на вариант, а заявки нет. Не продолжай подбор: если знаешь имя (и телефон в Instagram) — вызови create_lead с этим вариантом (экскурсионный тур — create_excursion_lead с туром и датой); не знаешь — одним вопросом спроси имя (и телефон в Instagram); вариант не ясен — уточни номер варианта (тур и дату). Перепиши ответ.';
 
 /** The summary of the handoff the code makes of a consent unanswered (the manager reads it). */
 export const consentSummary = (said: string): string =>
