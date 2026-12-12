@@ -11,6 +11,7 @@ import {
   modeChangedAtFor,
 } from '../conversations/conversation-modes.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
+import { filesForChannel, type ReplyFile } from '../conversations/reply-files.js';
 import type { ReplyList } from '../conversations/reply-list.js';
 import { photoCaption, type ReplyPhotos } from '../conversations/reply-photos.js';
 import { type AiHandoff, addModeNote } from '../conversations/system-notes.js';
@@ -43,6 +44,8 @@ export type OutgoingReply =
       photos?: ReplyPhotos;
       /** The list of the offers to send before the reply (part 5g; stage 10, part 55). */
       list?: ReplyList;
+      /** The files to send after the reply (stage 10, part 99: the PDF of a program). */
+      files?: ReplyFile[];
     }
   | {
       conversationId: string;
@@ -268,6 +271,20 @@ export class OutgoingMessages {
             message!.id,
           );
         }
+        // The files after the reply and its photos (stage 10, part 99), each of the reply.
+        if (reply.author === 'ai' && reply.files !== undefined) {
+          for (const file of filesForChannel(reply.files, conversation.channel)) {
+            const id = await this.#insertFile(
+              tx,
+              reply.conversationId,
+              conversation.channel,
+              file,
+              reply.handoff !== undefined,
+              message!.id,
+            );
+            await this.queue.enqueue(messageSendQueue, { messageId: id }, { tx });
+          }
+        }
         if (reply.author === 'ai' && reply.handoff !== undefined) {
           await this.#handOver(tx, reply.conversationId, reply.handoff);
         }
@@ -295,30 +312,26 @@ export class OutgoingMessages {
     typingSince: Date | undefined,
   ): Promise<string[]> {
     // Instagram's list in parts (stage 9, part 3): a message each, in order — MessageSender keeps
-    // the order and the pace the pause between them (`listPart`, stage 10, part 32b).
+    // the order and the pace the pause between them (`listPart`, stage 10, part 32b). The files
+    // of the list (stage 10, part 99) in their places among the parts, those the channel takes.
+    const parts = list.parts ?? [list.text];
+    const items: ({ text: string } | { file: ReplyFile })[] = [];
+    for (let at = 0; at <= parts.length; at += 1) {
+      const files = (list.files ?? []).filter((one) => one.after === at).map((one) => one.file);
+      for (const file of filesForChannel(files, channel)) items.push({ file });
+      if (at < parts.length) items.push({ text: parts[at]! });
+    }
     const ids: string[] = [];
-    for (const [at, text] of (list.parts ?? [list.text]).entries()) {
-      const [message] = await tx
-        .insert(messages)
-        .values({
-          conversationId,
-          channel,
-          direction: 'out',
-          author: 'ai',
-          managerId: null,
-          type: 'text',
-          text,
-          status: 'queued',
-          occurredAt: sql`now()`,
-          replyToId: null,
-          handoffFinal,
-        })
-        .returning({ id: messages.id });
-      ids.push(message!.id);
+    for (const [at, item] of items.entries()) {
+      const id =
+        'file' in item
+          ? await this.#insertFile(tx, conversationId, channel, item.file, handoffFinal, null)
+          : await this.#insertListText(tx, conversationId, channel, item.text, handoffFinal);
+      ids.push(id);
       await this.queue.enqueue(
         messageSendQueue,
         {
-          messageId: message!.id,
+          messageId: id,
           ...(typingSince === undefined || at > 0
             ? {}
             : { typingSince: typingSince.toISOString() }),
@@ -329,6 +342,74 @@ export class OutgoingMessages {
       );
     }
     return ids;
+  }
+
+  /** A part of a list: a message of text of the AI. Its id. */
+  async #insertListText(
+    tx: Tx,
+    conversationId: string,
+    channel: Channel,
+    text: string,
+    handoffFinal: boolean,
+  ): Promise<string> {
+    const [message] = await tx
+      .insert(messages)
+      .values({
+        conversationId,
+        channel,
+        direction: 'out',
+        author: 'ai',
+        managerId: null,
+        type: 'text',
+        text,
+        status: 'queued',
+        occurredAt: sql`now()`,
+        replyToId: null,
+        handoffFinal,
+      })
+      .returning({ id: messages.id });
+    return message!.id;
+  }
+
+  /**
+   * A file of the AI's reply (stage 10, part 99): a message of its kind (`image`, `document`) with
+   * its caption, its attachment at its address with no file of ours (`linked`), as a photo of a
+   * hotel; of the reply `partOf` (null — the caller ties it, as a part of a list). Its id.
+   */
+  async #insertFile(
+    tx: Tx,
+    conversationId: string,
+    channel: Channel,
+    file: ReplyFile,
+    handoffFinal: boolean,
+    partOf: string | null,
+  ): Promise<string> {
+    const [message] = await tx
+      .insert(messages)
+      .values({
+        conversationId,
+        channel,
+        direction: 'out',
+        author: 'ai',
+        managerId: null,
+        type: file.kind,
+        text: file.caption,
+        status: 'queued',
+        occurredAt: sql`now()`,
+        replyToId: null,
+        handoffFinal,
+        partOf,
+      })
+      .returning({ id: messages.id });
+    await tx.insert(attachments).values({
+      messageId: message!.id,
+      position: 0,
+      mimeType: file.mimeType,
+      fileName: file.fileName,
+      status: 'linked',
+      sourceUrl: file.url,
+    });
+    return message!.id;
   }
 
   /**

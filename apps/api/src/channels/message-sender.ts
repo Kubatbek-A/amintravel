@@ -523,10 +523,15 @@ export class MessageSender {
         ? { humanAgent: true }
         : {}),
     };
-    if (message.type === 'image') {
-      // A photo of a hotel (stage 6, part 5c): the address of its attachment goes to the channel.
+    if (message.type === 'image' || message.type === 'document') {
+      // A photo of a hotel (stage 6, part 5c), the photo of a poster or the PDF of a program of an
+      // excursion tour (stage 10, part 99): the address of its attachment goes to the channel.
       const [file] = await tx
-        .select({ sourceUrl: attachments.sourceUrl, mimeType: attachments.mimeType })
+        .select({
+          sourceUrl: attachments.sourceUrl,
+          mimeType: attachments.mimeType,
+          fileName: attachments.fileName,
+        })
         .from(attachments)
         .where(and(eq(attachments.messageId, messageId), eq(attachments.status, 'linked')))
         .orderBy(asc(attachments.position))
@@ -538,7 +543,15 @@ export class MessageSender {
           .where(eq(messages.id, messageId));
         return { skip: 'refused' };
       }
-      outgoing.image = { url: file.sourceUrl, mimeType: file.mimeType ?? 'image/jpeg' };
+      if (message.type === 'image') {
+        outgoing.image = { url: file.sourceUrl, mimeType: file.mimeType ?? 'image/jpeg' };
+      } else {
+        outgoing.document = {
+          url: file.sourceUrl,
+          mimeType: file.mimeType ?? 'application/pdf',
+          fileName: file.fileName ?? 'file.pdf',
+        };
+      }
     }
     let typeFirst = false;
     // Stage 10, part 36: a manager's message waits for no hourly limit; the AI's counts with the

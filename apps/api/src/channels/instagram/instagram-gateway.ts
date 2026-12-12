@@ -101,6 +101,10 @@ export class InstagramGateway implements ChannelGateway {
 
   async send(message: OutgoingMessage, signal: AbortSignal): Promise<void> {
     const person = personOf(message);
+    // A file other than a photo (stage 10, part 99): Meta's way of this project sends none.
+    if (message.document !== undefined) {
+      throw new ChannelSendError('Instagram takes no document here: a text or a photo', false);
+    }
     const parts = splitText(message.text);
     if (message.image === undefined && parts.length === 0) {
       throw new ChannelSendError('the message has no text to send', false);

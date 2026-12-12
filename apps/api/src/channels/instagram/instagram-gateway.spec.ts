@@ -105,6 +105,23 @@ describe('the Instagram gateway', () => {
     expect(calls).toEqual([]);
   });
 
+  it('sends no document (stage 10, part 99): the refusal is lasting, nothing goes', async () => {
+    const { gateway, calls } = gatewayOf();
+    const error = await sendError(
+      gateway,
+      message({
+        text: 'Программа тура',
+        document: {
+          url: 'https://amin.example/api/excursion-files/d1',
+          mimeType: 'application/pdf',
+          fileName: 'программа.pdf',
+        },
+      }),
+    );
+    expect(error.message).toMatch(/no document/u);
+    expect(calls).toEqual([]);
+  });
+
   it('sends a long text in parts, in order, and a photo before its caption', async () => {
     const { gateway, calls } = gatewayOf();
     await gateway.send(message({ text: `${'а'.repeat(400)}\n\n${'б'.repeat(400)}` }), signal);

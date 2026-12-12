@@ -84,6 +84,11 @@ export interface OutgoingMessage {
    */
   image?: { url: string; mimeType: string };
   /**
+   * A file (stage 10, part 99: the PDF of the program of an excursion tour): at a public address the
+   * channel fetches itself, `fileName` — the name the customer sees; `text` is its caption.
+   */
+  document?: { url: string; mimeType: string; fileName: string };
+  /**
    * A manager wrote this message by hand and the customer's last message is more than 24 hours old
    * (MessageSender): Instagram through Zernio sends it with Meta's `HUMAN_AGENT` tag. Never set for
    * what the AI wrote.

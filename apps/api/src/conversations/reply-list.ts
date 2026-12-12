@@ -1,3 +1,5 @@
+import { fileMark, type ReplyFile } from './reply-files.js';
+
 /**
  * The list of the offers an AI reply comes with (stage 6, part 5g; the owner's corrections of
  * 2026-10-28): written by the code from the offers the conversation was shown — the places №1,
@@ -24,6 +26,12 @@ export interface ReplyList {
    * own, cut at the offers only, `text` — the parts joined. None — one message, `text`.
    */
   parts?: string[];
+  /**
+   * The files among the messages of the list (stage 10, part 99: the photo of a poster of an
+   * excursion tour after its text, the PDF of a program), each after `after` of its messages
+   * (`parts`, or `text` as the one); none — none.
+   */
+  files?: { after: number; file: ReplyFile }[];
   /**
    * The list again once the pages with reviews of its hotels, searched meanwhile, are in (stage 6,
    * part 5h): `done` — the searches the tool started; `list` — the list with the links as they are
@@ -85,17 +93,43 @@ export function addReplyList(lists: readonly ReplyList[], next: ReplyList): Repl
   return [...kept, next];
 }
 
-/** The lists of a turn as one message, a blank line between them; null for none. */
+/**
+ * The lists of a turn as one message, a blank line between them; null for none. A list with files
+ * (stage 10, part 99) makes it parts: each file keeps its place after the parts before it.
+ */
 export function joinReplyLists(lists: readonly ReplyList[]): ReplyList | null {
   if (lists.length <= 1) return lists[0] ?? null;
   const keys = lists.map((list) => list.key).filter((key) => key !== undefined);
+  const partsOf = (list: ReplyList) => list.parts ?? [list.text];
+  let before = 0;
+  const files = lists.flatMap((list) => {
+    const own = (list.files ?? []).map((one) => ({ after: one.after + before, file: one.file }));
+    before += partsOf(list).length;
+    return own;
+  });
   return {
     kind: lists.some((list) => list.kind === 'hotels') ? 'hotels' : 'variants',
     ...(keys.length === 0 ? {} : { key: keys.join('\n') }),
     text: lists.map((list) => list.text).join('\n\n'),
     count: lists.reduce((sum, list) => sum + list.count, 0),
-    ...(lists.some((list) => list.parts !== undefined)
-      ? { parts: lists.flatMap((list) => list.parts ?? [list.text]) }
+    ...(lists.some((list) => list.parts !== undefined) || files.length > 0
+      ? { parts: lists.flatMap(partsOf) }
       : {}),
+    ...(files.length === 0 ? {} : { files }),
   };
+}
+
+/**
+ * A list as the test chat shows what the customer would get (stage 10, part 99): its parts, and in
+ * the place of each file its mark (fileMark), a blank line between them.
+ */
+export function replyListPreview(list: ReplyList): string {
+  if (list.files === undefined || list.files.length === 0) return list.text;
+  const parts = list.parts ?? [list.text];
+  const shown: string[] = [];
+  for (let at = 0; at <= parts.length; at += 1) {
+    for (const one of list.files) if (one.after === at) shown.push(fileMark(one.file));
+    if (at < parts.length) shown.push(parts[at]!);
+  }
+  return shown.join('\n\n');
 }

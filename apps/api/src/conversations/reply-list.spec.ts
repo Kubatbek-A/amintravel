@@ -1,5 +1,71 @@
 import { describe, expect, it } from 'vitest';
-import { addReplyList, joinReplyLists, refreshReplyLists, type ReplyList } from './reply-list.js';
+import { fileMark, filesForChannel, type ReplyFile } from './reply-files.js';
+import {
+  addReplyList,
+  joinReplyLists,
+  refreshReplyLists,
+  type ReplyList,
+  replyListPreview,
+} from './reply-list.js';
+
+const PHOTO: ReplyFile = {
+  kind: 'image',
+  url: 'https://amin.example/api/excursion-files/p1',
+  mimeType: 'image/jpeg',
+  fileName: 'Великолепный век - Январь–март.jpg',
+  caption: null,
+};
+const PDF: ReplyFile = {
+  kind: 'document',
+  url: 'https://amin.example/api/excursion-files/d1',
+  mimeType: 'application/pdf',
+  fileName: 'Великолепный век - программа.pdf',
+  caption: 'Программа тура «Великолепный век»',
+};
+
+describe('the files among the messages of a list (stage 10, part 99)', () => {
+  const posters: ReplyList = {
+    kind: 'excursions',
+    key: 'excursions:турция',
+    text: 'Афиша 1\n\nАфиша 2',
+    parts: ['Афиша 1', 'Афиша 2'],
+    count: 2,
+    files: [
+      { after: 1, file: PHOTO },
+      { after: 2, file: PDF },
+    ],
+  };
+
+  it('shows the files in their places for the test chat, the parts between them', () => {
+    expect(replyListPreview(posters)).toBe(
+      [
+        'Афиша 1',
+        '🖼️ Фото «Великолепный век - Январь–март.jpg»: https://amin.example/api/excursion-files/p1',
+        'Афиша 2',
+        '📄 PDF «Великолепный век - программа.pdf»: https://amin.example/api/excursion-files/d1',
+      ].join('\n\n'),
+    );
+    expect(replyListPreview({ kind: 'hotels', text: '№1 Отель', count: 1 })).toBe('№1 Отель');
+    expect(fileMark(PHOTO)).toMatch(/^🖼️ Фото/u);
+  });
+
+  it('keeps the places of the files when lists are joined: after the parts of the lists before', () => {
+    const before: ReplyList = { kind: 'hotels', key: 'hotels:анталия', text: '№1 Отель', count: 1 };
+    const joined = joinReplyLists([before, posters])!;
+    expect(joined.parts).toEqual(['№1 Отель', 'Афиша 1', 'Афиша 2']);
+    expect(joined.files).toEqual([
+      { after: 2, file: PHOTO },
+      { after: 3, file: PDF },
+    ]);
+    // Lists without files are joined as before: no parts made up.
+    expect(joinReplyLists([before, { ...before, key: 'hotels:сиде' }])!.parts).toBeUndefined();
+  });
+
+  it('gives Instagram no document: Zernio sends a text or a photo here', () => {
+    expect(filesForChannel([PHOTO, PDF], 'instagram')).toEqual([PHOTO]);
+    expect(filesForChannel([PHOTO, PDF], 'whatsapp')).toEqual([PHOTO, PDF]);
+  });
+});
 
 const list = (key: string, text: string, count: number): ReplyList => ({
   kind: 'hotels',
