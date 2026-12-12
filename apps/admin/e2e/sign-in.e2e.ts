@@ -178,6 +178,55 @@ test('an administrator opens the sections of stage 4: the leads, the AI and its 
   expect(consoleErrors.filter((text) => !text.includes('status of 401'))).toEqual([]);
 });
 
+test('the window of an excursion tour fits a phone: «Важно знать», the posters of migration 0130, the PDF (stage 10, part 99)', async ({
+  page,
+}) => {
+  test.skip(username === '' || issuedPassword === '', 'E2E_USERNAME and E2E_PASSWORD are not set');
+  const consoleErrors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
+  });
+  await page.goto('/login');
+  await page.getByLabel(/^Имя пользователя/).fill(username);
+  await page.getByLabel(/^Пароль/).fill(chosenPassword);
+  await page.getByRole('button', { name: 'Войти' }).click();
+  await expect(page.getByRole('link', { name: 'Клиенты' })).toBeVisible();
+
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/ai/excursions');
+    await page.getByText('Великолепный век', { exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Экскурсионный тур' });
+    await expect(dialog.getByRole('textbox', { name: /Важно знать/u })).toHaveValue(
+      /Группа обычно 30-35 человек/u,
+    );
+    await expect(dialog.getByRole('region', { name: 'Афиша «Новогодняя дата»' })).toBeVisible();
+    await expect(dialog.getByRole('region', { name: 'Афиша «Январь-март»' })).toBeVisible();
+    await expect(dialog.getByText('PDF программы', { exact: true })).toBeVisible();
+    // The window on the whole screen, nothing of it or of the page wider than the screen.
+    expect(
+      await page.evaluate(() => {
+        const box = document.querySelector('[role="dialog"]')?.getBoundingClientRect();
+        return (
+          box !== undefined &&
+          document.documentElement.scrollWidth <= window.innerWidth &&
+          box.left >= 0 &&
+          box.right <= window.innerWidth
+        );
+      }),
+    ).toBe(true);
+    if (process.env.E2E_SHOTS_DIR !== undefined) {
+      await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/excursion-tour-${width}.png` });
+      await dialog.getByRole('region', { name: 'Афиша «Январь-март»' }).scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: `${process.env.E2E_SHOTS_DIR}/excursion-posters-${width}.png`,
+      });
+    }
+    await page.keyboard.press('Escape');
+  }
+  expect(consoleErrors.filter((text) => !text.includes('status of 401'))).toEqual([]);
+});
+
 test('an unknown API path answers JSON, not the page', async ({ request }) => {
   const res = await request.get('/api/no-such-route');
 
