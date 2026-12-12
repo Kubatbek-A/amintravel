@@ -56,6 +56,8 @@ describe('database module', () => {
       'deals',
       'destination_calendar',
       // Stage 10, part 97.
+      'excursion_files',
+      'excursion_posters',
       'excursion_tour_dates',
       'excursion_tours',
       'favourite_searches',
