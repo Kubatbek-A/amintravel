@@ -1,7 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { EXCURSION_PROGRAM_FOR_AI, withoutPartner } from '../ai/excursion-tours-for-ai.js';
+import {
+  EXCURSION_PROGRAM_FOR_AI,
+  excursionList,
+  withoutPartner,
+  type ShownExcursion,
+} from '../ai/excursion-tours-for-ai.js';
+import { INSTAGRAM_LIST_PART_MAX_BYTES } from '../ai/offer-list.js';
 
 /*
  * The texts of migration 0128 (stage 10, part 98 — the owner: «Внеси все туры и их детали из фото
@@ -122,6 +128,52 @@ describe('migration 0128: the partner’s excursion tours (stage 10, part 98)', 
     for (const [, day, price] of DATES) {
       expect(day >= '2026-12-25' && day <= '2027-03-30').toBe(true);
       expect([499, 529, 599, 899, 1099]).toContain(price);
+    }
+  });
+
+  it('writes the block of each tour with dates whole in an Instagram message: the fees kept, nothing cut, at the worst price', () => {
+    const names = [...MIGRATION.matchAll(/^ {4}\('([^']+)', '([^']+)',$/gmu)].map(
+      (one) => [one[1]!, one[2]!] as const,
+    );
+    expect(names).toHaveLength(4);
+    for (const [at, [name, route]] of names.entries()) {
+      const dates = DATES.filter(([tour]) => tour === name).map(([, day]) => ({
+        id: `${name} ${day}`,
+        departsOn: day,
+        price: 1099,
+        currency: 'USD',
+      }));
+      if (dates.length === 0) continue;
+      const shown = {
+        tour: {
+          id: name,
+          name,
+          country: 'Турция',
+          route,
+          departureCity: 'Бишкек',
+          nights: 7,
+          includes: includes[at]!,
+          arrivalFee: name === 'Бест-комби' ? null : arrival[at > 2 ? at - 1 : at]!,
+          singleFee: single[at]!,
+          program: programs[at]!,
+          partner: PARTNER,
+          note: notes[at]!,
+          dates,
+        },
+        dates: dates.slice(0, 6),
+        inWindow: true,
+      } as unknown as ShownExcursion;
+      const { list } = excursionList('Турция', [shown], 'instagram');
+      for (const part of list.parts!) {
+        expect(Buffer.byteLength(part, 'utf8')).toBeLessThanOrEqual(INSTAGRAM_LIST_PART_MAX_BYTES);
+        // A cut ends with «…» (cutBytes); the blocks written shorter do not.
+        expect(part, name).not.toMatch(/…$/u);
+        expect(part, name).toContain('🛏️ Доплата за одноместное размещение: ');
+        if (shown.tour.arrivalFee !== null) {
+          expect(part, name).toContain('❗ Обязательная доплата по прилёте: 300 USD с человека');
+          expect(part, name).toContain('Иераполис');
+        }
+      }
     }
   });
 });

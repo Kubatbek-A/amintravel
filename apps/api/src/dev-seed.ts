@@ -1065,10 +1065,13 @@ async function seed(db: Db) {
         note: sample.note,
         active: at !== 1,
       })
+      .onConflictDoNothing()
       .returning({ id: schema.excursionTours.id });
+    // Migration 0128 wrote the partner's tour of this name already (stage 10, part 98).
+    if (tour === undefined) continue;
     await db.insert(schema.excursionTourDates).values(
       sample.dates.map(([departsOn, price]) => ({
-        tourId: tour!.id,
+        tourId: tour.id,
         departsOn,
         price,
         currency: 'USD',
