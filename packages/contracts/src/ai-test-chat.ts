@@ -109,6 +109,24 @@ export const TestChatHandoffSchema = z.discriminatedUnion('reason', [
 ]);
 export type TestChatHandoff = z.infer<typeof TestChatHandoffSchema>;
 
+/**
+ * A message the customer would get of the turn, in the order of the channel (stage 10, part 100;
+ * the owner: «можно ли проверять через тестовый чат … Чтобы также работало»): a text as WhatsApp
+ * takes it (its marks `*жирный*`, `_курсив_`), a photo or a document at the address of its file.
+ * Nothing is sent.
+ */
+export const TestChatSentSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('text'), text: z.string() }),
+  z.object({ kind: z.literal('image'), url: z.string(), fileName: z.string() }),
+  z.object({
+    kind: z.literal('document'),
+    url: z.string(),
+    fileName: z.string(),
+    caption: z.string().nullable(),
+  }),
+]);
+export type TestChatSent = z.infer<typeof TestChatSentSchema>;
+
 /** What the turn did: the model, the prompts, the requests, the tokens, the cost, the tools. */
 export const TestChatReportSchema = z.object({
   model: z.string(),
@@ -129,6 +147,11 @@ export const TestChatReportSchema = z.object({
   language: z.enum(['ru', 'ky']).nullable(),
   tools: z.array(TestChatToolSchema),
   handoff: TestChatHandoffSchema.nullable(),
+  /**
+   * The messages of a reply as the customer gets them in WhatsApp (stage 10, part 100); none — a
+   * failed turn, or a turn before it: the panel shows `reply`.
+   */
+  messages: z.array(TestChatSentSchema).optional(),
 });
 export type TestChatReport = z.infer<typeof TestChatReportSchema>;
 

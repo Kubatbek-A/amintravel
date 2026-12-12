@@ -61,6 +61,8 @@ describe('«Важно знать» and the posters as the model reads them (sta
         period: '01.01.2027 - 31.03.2027',
         facts: 'Авиакомпания AJet',
         dates: [{ date: '13.02.2027', price_from: '529 USD' }],
+        // Stage 10, part 100: no photo of it — none promised.
+        has_photo: false,
       },
     ]);
     expect(JSON.stringify(details)).not.toMatch(/Наследи|Только менеджеру|Афиша/u);

@@ -140,6 +140,17 @@ const daysFrom = (from: string, to: string): number =>
   Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
 /**
+ * The customer's window of the departure of the two dates a tool takes, either of them alone a day
+ * (stage 10, part 100: search_excursion_tours and get_excursion_tour); null — none named.
+ */
+export function excursionWindow(from: string | null, to: string | null): ExcursionWindow | null {
+  const first = from ?? to;
+  const last = to ?? from;
+  if (first === null || last === null) return null;
+  return first <= last ? { from: first, to: last } : { from: last, to: first };
+}
+
+/**
  * The dates of a tour a list names (its dates are after today already): those in the customer's
  * window, EXCURSION_DATES_SHOWN at most; none in it — the EXCURSION_DATES_NEAR nearest to it, by
  * day; no window — the first EXCURSION_DATES_SHOWN.
@@ -331,6 +342,8 @@ export function posterForAi(tour: ExcursionTourData, poster: ExcursionPosterData
     period: `${dayOf(poster.startsOn)} - ${dayOf(poster.endsOn)}`,
     facts: poster.facts === null ? null : clientText(poster.facts, tour),
     dates: datesForAi(datesOfPoster(tour, poster)),
+    // Stage 10, part 100: whether a photo of it can go (none — the model promises none).
+    has_photo: poster.photos.length > 0,
   };
 }
 
@@ -428,6 +441,118 @@ export function restKindKnown(
     }
     return message.author === 'ai' && REST_KIND_ASKED.test(text);
   });
+}
+
+/** The months of the periods, January first (excursionPeriods). */
+const MONTH_NAMES = [
+  'январь',
+  'февраль',
+  'март',
+  'апрель',
+  'май',
+  'июнь',
+  'июль',
+  'август',
+  'сентябрь',
+  'октябрь',
+  'ноябрь',
+  'декабрь',
+] as const;
+
+/**
+ * What the question of the dates names (stage 10, part 100; the owner, 13.12.2026: «отправляет
+ * сразу про Новый год не узнав дату»): each title of a poster of the tours once — the posters of
+ * two tours of one title are one period — with the first and the last of the dates it holds, by
+ * time; the months of every date. No price, no tour.
+ */
+export function excursionPeriods(tours: readonly ExcursionTourData[]): {
+  periods: string[];
+  months: string[];
+} {
+  const titled = new Map<string, { title: string; from: string; to: string }>();
+  const months = new Set<string>();
+  for (const tour of tours) {
+    for (const date of tour.dates) {
+      const day = date.departsOn;
+      months.add(day.slice(0, 7));
+      const poster = (tour.posters ?? []).find((one) => one.startsOn <= day && day <= one.endsOn);
+      if (poster === undefined) continue;
+      const title = clientText(poster.title, tour).trim();
+      const key = tourKey(title);
+      if (key === '') continue;
+      const own = titled.get(key);
+      if (own === undefined) {
+        titled.set(key, { title, from: day, to: day });
+      } else {
+        if (day < own.from) own.from = day;
+        if (day > own.to) own.to = day;
+      }
+    }
+  }
+  return {
+    periods: [...titled.values()]
+      .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0))
+      .map(
+        (one) =>
+          `«${one.title}»: ${one.from === one.to ? dayOf(one.from) : `${dayOf(one.from)} - ${dayOf(one.to)}`}`,
+      ),
+    months: [...months]
+      .sort()
+      .map((month) => `${MONTH_NAMES[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`),
+  };
+}
+
+/** The words of the excursion tours in a message (excursionDatesAsked). */
+const EXCURSION_WORDS =
+  /экскурси|excursion|по\s+городам|шаар\p{L}*\s+боюнча|группов\p{L}*\s+тур|автобусн\p{L}*\s+тур/iu;
+/** The other kind of the rest beside them: the question of the kind of part 97. */
+const SEA_WORDS = /отел|гостиниц|мор[еяю]|пляж|деңиз|мейманкана/iu;
+/** «или» of Russian, «же» of Kyrgyz. */
+const OR_WORD = /(?<!\p{L})(?:или|же)(?!\p{L})/iu;
+
+/**
+ * A question of the dates (stage 10, part 100): «На какие даты вы смотрите?», «Какие даты вам
+ * удобны?», «Когда планируете?», «В каком месяце?», «Кайсы даталарга?», «Качан?».
+ */
+export const EXCURSION_DATES_QUESTION =
+  /(?<!\p{L})(?:(?:на|в|по)\s+как\p{L}*\s+(?:дат|числ|месяц|период)|как\p{L}*\s+(?:дат|месяц|период)\p{L}*\s+(?:вам\s+|вы\s+)?(?:удобн|интересн|подход|смотр|рассматр|планир)|когда\s+(?:вы\s+)?(?:планируете|хотите|собираетесь|удобно)|кайсы\s+(?:дата|күн|ай|мезгил)|качан(?!\p{L}))/iu;
+
+/** A sentence of a message offers both kinds of the rest: the question of the kind (part 97). */
+const asksKind = (text: string): boolean =>
+  text
+    .split(/(?<=[.!?\n])/u)
+    .some(
+      (sentence) =>
+        EXCURSION_WORDS.test(sentence) && SEA_WORDS.test(sentence) && OR_WORD.test(sentence),
+    );
+
+/**
+ * Whether the AI asked the dates of the excursion tours (stage 10, part 100: no loop — asked once,
+ * search_excursion_tours without dates shows the nearest): `history` newest first, as the context
+ * reads it. The dialogue turns to the tours by the customer's words of them or a tour named, or by
+ * the AI's words of them or a list of them (not the question of the kind of the rest, part 97: its
+ * answer «Экскурсии» answers no dates, the dates asked in it too); after that, a reply of the AI
+ * with a «?» and a question of the dates (EXCURSION_DATES_QUESTION). The dates asked of the hotels
+ * before do not count.
+ */
+export function excursionDatesAsked(
+  history: readonly { author: string; text: string | null }[],
+  countries: readonly ExcursionCountry[],
+): boolean {
+  const tours = countries.flatMap((one) => one.tours.map(tourKey)).filter((key) => key !== '');
+  const namesTour = (text: string): boolean => tours.some((key) => tourKey(text).includes(key));
+  let turned = false;
+  for (const message of [...history].reverse()) {
+    const text = message.text ?? '';
+    if (message.author === 'customer') {
+      if (EXCURSION_WORDS.test(text) || namesTour(text)) turned = true;
+      continue;
+    }
+    if (message.author !== 'ai' || asksKind(text)) continue;
+    if (EXCURSION_WORDS.test(text) || excursionListShown(text) || namesTour(text)) turned = true;
+    if (turned && text.includes('?') && EXCURSION_DATES_QUESTION.test(text)) return true;
+  }
+  return false;
 }
 
 /**

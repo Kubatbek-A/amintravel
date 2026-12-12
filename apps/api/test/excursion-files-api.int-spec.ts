@@ -1,7 +1,12 @@
 import { access, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ApiErrorSchema, EXCURSION_PHOTO_MAX_BYTES, ExcursionTourSchema } from '@amin/contracts';
+import {
+  ApiErrorSchema,
+  EXCURSION_PHOTO_MAX_BYTES,
+  ExcursionToursResponseSchema,
+  ExcursionTourSchema,
+} from '@amin/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -333,6 +338,45 @@ describe('the posters and the files of the excursion tours', () => {
     expect(ExcursionTourSchema.parse(program.json()).programFile).toMatchObject({
       size: big.length,
     });
+  });
+
+  it('marks in the list the posters without a photo and the tour without its PDF (stage 10, part 100)', async () => {
+    const tour = await tourWith('Без фото и PDF');
+    const inList = async () =>
+      ExcursionToursResponseSchema.parse((await json('GET', '/excursion-tours')).json()).tours.find(
+        (one) => one.id === tour.id,
+      )!;
+    expect(await inList()).toMatchObject({ postersWithoutPhoto: 0, program: false });
+
+    const added = await json(
+      'POST',
+      `/excursion-tours/${tour.id}/posters`,
+      poster('Январь–март', '2100-01-01', '2100-03-31'),
+    );
+    const posterId = ExcursionTourSchema.parse(added.json()).posters[0]!.id;
+    // A poster whose period is over does not count.
+    await json(
+      'POST',
+      `/excursion-tours/${tour.id}/posters`,
+      poster('Прошлый год', '2020-01-01', '2020-03-31'),
+    );
+    expect(await inList()).toMatchObject({ postersWithoutPhoto: 1, program: false });
+
+    const photo = await upload(
+      'POST',
+      `/excursion-tours/${tour.id}/posters/${posterId}/photos`,
+      JPEG,
+      'image/jpeg',
+    );
+    expect(photo.statusCode).toBe(201);
+    const program = await upload(
+      'PUT',
+      `/excursion-tours/${tour.id}/program`,
+      PDF,
+      'application/pdf',
+    );
+    expect(program.statusCode).toBe(200);
+    expect(await inList()).toMatchObject({ postersWithoutPhoto: 0, program: true });
   });
 
   it('answers a stranger 401 and an unknown file 404', async () => {

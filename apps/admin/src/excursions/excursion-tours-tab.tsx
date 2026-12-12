@@ -28,6 +28,26 @@ type Dialog =
   | { kind: 'dates'; tour: ExcursionTourSummary }
   | { kind: 'remove'; tour: ExcursionTourSummary };
 
+/**
+ * What of its files a tour lacks, why the bot sends none (stage 10, part 100; the owner: «не
+ * отправляет фото туров и документы»): «нет фото афиши», «нет PDF программы»; '' — nothing.
+ */
+function missingOf(
+  tour: ExcursionTourSummary,
+  t: ReturnType<typeof useExcursionsTranslation>['t'],
+): string {
+  return [
+    ...(tour.postersWithoutPhoto === 0
+      ? []
+      : [
+          tour.postersWithoutPhoto === 1
+            ? t('missing.posterPhoto')
+            : t('missing.posterPhotos', { n: tour.postersWithoutPhoto }),
+        ]),
+    ...(tour.program ? [] : [t('missing.program')]),
+  ].join(' · ');
+}
+
 /** Deleting a tour with its dates, after a question. */
 function RemoveDialog({ tour, onClose }: { tour: ExcursionTourSummary; onClose: () => void }) {
   const { t, common } = useExcursionsTranslation();
@@ -84,6 +104,11 @@ export function ExcursionToursTab() {
           <Text size="xs" c="dimmed">
             {tour.route}
           </Text>
+          {missingOf(tour, t) !== '' && (
+            <Text size="xs" c="orange">
+              {missingOf(tour, t)}
+            </Text>
+          )}
         </Stack>
       ),
     },

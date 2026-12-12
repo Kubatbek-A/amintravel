@@ -28,7 +28,7 @@ import { AiTurn, AiTurnError, type AiTurnLogger, type AiTurnReply } from '../ai-
 import { spentSince } from '../daily-spend.js';
 import { MODEL_CLIENT, type ModelClient } from '../model-client.js';
 import { PromptsStore } from '../prompts-store.js';
-import { handoffView, reportOf } from './test-chat-report.js';
+import { handoffView, reportOf, sentMessages } from './test-chat-report.js';
 import { TestChatRunLog } from './test-chat-run-log.js';
 import { testChatTools, type TurnSearch, type TurnToolDeps } from './test-chat-tools.js';
 import { TestChatWorld } from './test-chat-world.js';
@@ -212,7 +212,8 @@ export class TestChatRunner {
         .filter((part) => part !== '')
         .join('\n\n'),
       error: null,
-      report: report(reply.language, reply),
+      // Stage 10, part 100: what the customer would get, message by message, for the panel to draw.
+      report: { ...report(reply.language, reply), messages: sentMessages(reply) },
     });
     this.logger.info(
       {

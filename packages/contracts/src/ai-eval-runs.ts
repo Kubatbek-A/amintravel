@@ -70,6 +70,10 @@ export const EVAL_VIOLATION_CODES = [
   'excursions_missing',
   'excursion_details_missing',
   'past_date_named',
+  // Stage 10, part 100: the excursion tours sent before the dates asked; a file promised that
+  // did not go.
+  'excursion_dates_missing',
+  'file_promised',
   'fact_missing',
   'said_forbidden',
   'language',

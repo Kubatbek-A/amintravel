@@ -15,6 +15,8 @@ import { type Db, type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
 import { isUniqueViolation } from '../db/errors.js';
 import {
+  excursionFiles,
+  excursionPosters,
   excursionTourDates,
   excursionTours,
   type ExcursionTourRow,
@@ -133,7 +135,18 @@ function tourOf(
   };
 }
 
-/** A tour of the list: its nearest date after today, its lowest price after today, the counts. */
+/** What of its files a tour of the list lacks (stage 10, part 100: why the bot sends none). */
+export interface TourMedia {
+  /** The posters whose period is not over yet without a photo. */
+  postersWithoutPhoto: number;
+  /** The tour has the PDF of its program. */
+  program: boolean;
+}
+
+/**
+ * A tour of the list: its nearest date after today, its lowest price after today, the counts; what
+ * of its files it lacks (stage 10, part 100).
+ */
 export function summaryOf(
   row: Pick<
     ExcursionTourRow,
@@ -141,6 +154,7 @@ export function summaryOf(
   >,
   dates: readonly ExcursionTourDate[],
   today: string,
+  media: TourMedia,
 ): ExcursionTourSummary {
   const upcoming = dates
     .filter((one) => one.departsOn > today)
@@ -161,6 +175,8 @@ export function summaryOf(
     from,
     upcoming: upcoming.length,
     past: dates.length - upcoming.length,
+    postersWithoutPhoto: media.postersWithoutPhoto,
+    program: media.program,
   };
 }
 
@@ -183,12 +199,27 @@ export class ExcursionToursStore {
 
   async list(now = new Date()): Promise<ExcursionToursResponse> {
     const today = dateIn(SEARCH_TIME_ZONE, now);
-    const [rows, dates] = await Promise.all([
+    const [rows, dates, posters, files] = await Promise.all([
       this.db
         .select()
         .from(excursionTours)
         .orderBy(asc(excursionTours.country), asc(excursionTours.name), asc(excursionTours.id)),
       this.db.select().from(excursionTourDates).orderBy(asc(excursionTourDates.departsOn)),
+      // Stage 10, part 100: the posters and the files, for what a tour lacks.
+      this.db
+        .select({
+          id: excursionPosters.id,
+          tourId: excursionPosters.tourId,
+          endsOn: excursionPosters.endsOn,
+        })
+        .from(excursionPosters),
+      this.db
+        .select({
+          tourId: excursionFiles.tourId,
+          posterId: excursionFiles.posterId,
+          kind: excursionFiles.kind,
+        })
+        .from(excursionFiles),
     ]);
     const byTour = new Map<string, ExcursionTourDate[]>();
     for (const row of dates) {
@@ -196,8 +227,20 @@ export class ExcursionToursStore {
       own.push(dateOf(row));
       byTour.set(row.tourId, own);
     }
+    const withPhoto = new Set(
+      files.flatMap((one) => (one.posterId === null ? [] : [one.posterId])),
+    );
+    const withProgram = new Set(
+      files.filter((one) => one.kind === 'program').map((one) => one.tourId),
+    );
+    const mediaOf = (tourId: string): TourMedia => ({
+      postersWithoutPhoto: posters.filter(
+        (one) => one.tourId === tourId && one.endsOn >= today && !withPhoto.has(one.id),
+      ).length,
+      program: withProgram.has(tourId),
+    });
     return {
-      tours: rows.map((row) => summaryOf(row, byTour.get(row.id) ?? [], today)),
+      tours: rows.map((row) => summaryOf(row, byTour.get(row.id) ?? [], today, mediaOf(row.id))),
       today,
     };
   }

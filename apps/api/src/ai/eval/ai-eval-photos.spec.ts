@@ -112,11 +112,14 @@ describe('the photos of Booking.com in the test dialogues (stage 10, part 71)', 
 
   it('ru-209: a family is shown the room of its tour or a room of the category with children', async () => {
     const family = { adults: 2, children_ages: [6] };
+    // Stage 10, part 100: no photo goes in this dialogue (send_hotel_photos answers unknown_offer —
+    // the family was shown no list): «Отправляю фото» would be written again by the check of the
+    // reply; the kind of the photos asked is what is checked here.
     for (const show of ['room_kids', 'room']) {
       const { report } = await run(
         'ru-209-photos-child-room',
         { show },
-        'Отправляю фото номера, где вы разместитесь втроём.\nОформить заявку?',
+        'Подобрала фото номера, где вы разместитесь втроём.\nОформить заявку?',
         family,
       );
       expect([show, report.violations]).toEqual([show, []]);
@@ -124,7 +127,7 @@ describe('the photos of Booking.com in the test dialogues (stage 10, part 71)', 
     const { report } = await run(
       'ru-209-photos-child-room',
       { show: 'pool' },
-      'Отправляю фото бассейна.\nОформить заявку?',
+      'Подобрала фото бассейна.\nОформить заявку?',
       family,
     );
     expect(report.violations).toEqual(['photo_kind_missing']);

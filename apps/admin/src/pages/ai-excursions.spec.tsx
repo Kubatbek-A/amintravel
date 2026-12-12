@@ -21,6 +21,8 @@ const summary = (overrides: Partial<ExcursionTourSummary> = {}): ExcursionTourSu
   from: { departsOn: '2026-12-26', price: 499, currency: 'USD' },
   upcoming: 7,
   past: 1,
+  postersWithoutPhoto: 0,
+  program: true,
   ...overrides,
 });
 
@@ -96,6 +98,22 @@ describe('the excursion tours of the «AI» section', () => {
     expect(vek).toHaveTextContent('впереди: 7, прошло: 1');
     expect(kombi).toHaveTextContent('нет дат впереди');
     expect(kombi).toHaveTextContent('Выключен');
+  });
+
+  it('marks a tour whose posters have no photo and a tour without the PDF (stage 10, part 100)', async () => {
+    excursionsManager([
+      summary({ postersWithoutPhoto: 1, program: false }),
+      summary({ id: OTHER, name: 'Бест-комби', postersWithoutPhoto: 2 }),
+      summary({ id: '019244c8-9f2e-7f1a-8a5b-6d6a5e2c8a03', name: 'Стамбул - Каппадокия' }),
+    ]);
+    renderApp('/ai/excursions');
+
+    const table = await screen.findByRole('table', { name: 'Экскурсионные туры' });
+    const [, vek, kombi, kappa] = within(table).getAllByRole('row');
+    expect(vek).toHaveTextContent('нет фото афиши · нет PDF программы');
+    expect(kombi).toHaveTextContent('нет фото у 2 афиш');
+    expect(kombi).not.toHaveTextContent('нет PDF программы');
+    expect(kappa).not.toHaveTextContent(/нет фото|нет PDF/u);
   });
 
   it('adds a tour with its texts; the partner is said to be never told the customer', async () => {

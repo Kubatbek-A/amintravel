@@ -7,11 +7,18 @@ import {
   excursionPosterList,
   NOTHING_SENT,
   posterOf,
+  posterSending,
   posterText,
   programOf,
   sentFromTexts,
+  tourPosterList,
 } from './excursion-posters.js';
-import { datesShown, excursionListShown, withoutPartner } from './excursion-tours-for-ai.js';
+import {
+  datesShown,
+  excursionListShown,
+  excursionWindow,
+  withoutPartner,
+} from './excursion-tours-for-ai.js';
 
 /** The owner's template 2 («Великолепный век», January–March), as he sent it. */
 const VEK_WINTER = `*РАСПИСАНИЕ НА 2027* 🤩
@@ -305,5 +312,91 @@ describe('the posters of the excursion tours (stage 10, part 99)', () => {
     });
     expect(asked.showings[0]!.posterSent).toBe('now');
     expect(asked.list!.files!.map((file) => file.file.kind)).toEqual(['image', 'document']);
+  });
+});
+
+/**
+ * A poster by its own files (stage 10, part 100; the owner, 13.12.2026: «Отправляет теперь документ
+ * а фото нет» — the posters were shown as texts before their photos were uploaded).
+ */
+describe('a poster by its own files, its photo asked, the poster of a tour named (stage 10, part 100)', () => {
+  const [NY, WINTER] = VEK.posters!;
+  /** The dialogue got the New Year poster as a text, before its photo was uploaded. */
+  const textOnly = sentFromTexts([posterText(VEK, NY!, [VEK.dates[0]!])]);
+
+  it('sends only the photos of a poster whose text went without them; nothing once its photo went', () => {
+    const made = excursionPosterList('Турция', [shownOf(VEK)], 'whatsapp', textOnly, {
+      again: false,
+      queued: new Set(),
+    });
+    expect(made.showings[0]!.posterSent).toBe('photos');
+    expect(made.list!.parts).toEqual([]);
+    expect(made.list!.files!.map((one) => [one.after, one.file.kind, one.file.fileName])).toEqual([
+      [0, 'image', 'Великолепный век - Новогодняя дата.jpg'],
+      [0, 'document', 'Великолепный век - программа.pdf'],
+    ]);
+
+    const photoToo = sentFromTexts([
+      posterText(VEK, NY!, [VEK.dates[0]!]),
+      `🖼️ Фото «Великолепный век - Новогодняя дата.jpg»: ${url('p-ny')}`,
+    ]);
+    expect(posterSending(VEK, NY!, photoToo, { again: false })).toBe('before');
+    expect(posterSending(VEK, NY!, NOTHING_SENT, { again: false })).toBe('now');
+    // No photo uploaded: the text went — nothing.
+    const kombiText = sentFromTexts([KOMBI.posters![0]!.text]);
+    expect(posterSending(KOMBI, KOMBI.posters![0]!, kombiText, { again: false })).toBe('before');
+  });
+
+  it('sends the photo asked: alone after its text or its photo, the whole poster before them, once a pass', () => {
+    expect(posterSending(VEK, NY!, textOnly, { again: false, photo: true })).toBe('photos');
+    expect(posterSending(VEK, NY!, NOTHING_SENT, { again: false, photo: true })).toBe('now');
+    const photoSent = sentFromTexts([`🖼️ Фото «x.jpg»: ${url('p-ny')}`]);
+    expect(posterSending(VEK, NY!, photoSent, { again: false, photo: true })).toBe('photos');
+    const queued = new Set([url('p-ny')]);
+    expect(posterSending(VEK, NY!, NOTHING_SENT, { again: false, photo: true, queued })).toBe(
+      'before',
+    );
+  });
+
+  it('sends the poster of a tour named for the customer’s dates once; the photo asked without dates — of the nearest', () => {
+    const queued = new Set<string>();
+    const window = excursionWindow('2027-01-02', null);
+    expect(window).toEqual({ from: '2027-01-02', to: '2027-01-02' });
+    const winter = tourPosterList(VEK, window, 'whatsapp', NOTHING_SENT, {
+      again: false,
+      photo: false,
+      queued,
+    });
+    expect(winter!.showing).toMatchObject({ poster: { id: WINTER!.id }, sent: 'now' });
+    expect(winter!.list!.kind).toBe('excursions');
+    expect(winter!.list!.parts![0]).toContain('*РАСПИСАНИЕ НА 2027*');
+    expect(winter!.list!.parts![0]).toContain('📅 02.01.2027 - 599 $');
+    expect(winter!.list!.files!.map((one) => one.file.fileName)).toEqual([
+      'Великолепный век - Январь-март.png',
+    ]);
+    // Asked again in the pass: nothing twice.
+    const twice = tourPosterList(VEK, window, 'whatsapp', NOTHING_SENT, {
+      again: false,
+      photo: false,
+      queued,
+    });
+    expect(twice!.list).toBeNull();
+    expect(twice!.showing.sent).toBe('before');
+
+    expect(
+      tourPosterList(VEK, null, 'whatsapp', NOTHING_SENT, { again: false, photo: false }),
+    ).toBeNull();
+    const nearest = tourPosterList(VEK, null, 'whatsapp', NOTHING_SENT, {
+      again: false,
+      photo: true,
+    });
+    expect(nearest!.showing).toMatchObject({ poster: { id: NY!.id }, sent: 'now' });
+    // A poster without a photo: the photo asked is told missing, nothing goes.
+    const bare = tourPosterList(KOMBI, null, 'whatsapp', NOTHING_SENT, {
+      again: false,
+      photo: true,
+    });
+    expect(bare!.list).toBeNull();
+    expect(bare!.showing.sent).toBe('no_photo');
   });
 });

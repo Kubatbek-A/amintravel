@@ -140,6 +140,18 @@ describe('the lists of one turn (stage 6, part 5g: two destinations asked at onc
     expect(joinReplyLists(lists)?.kind).toBe('variants');
   });
 
+  it('keeps the kind of the excursion tours of a search and of a tour named, joined (stage 10, part 100)', () => {
+    const posters: ReplyList = {
+      kind: 'excursions',
+      key: 'excursions:турция',
+      text: 'Афиша',
+      parts: ['Афиша'],
+      count: 1,
+    };
+    const tour: ReplyList = { ...posters, key: 'excursions:турция:kombi', parts: [] };
+    expect(joinReplyLists([posters, tour])?.kind).toBe('excursions');
+  });
+
   it('is null for no list', () => {
     expect(joinReplyLists([])).toBeNull();
   });

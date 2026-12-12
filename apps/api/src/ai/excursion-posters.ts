@@ -15,6 +15,7 @@ import { formatMoney } from './ai-format.js';
 import {
   clientText,
   datesOfPoster,
+  datesShown,
   EXCURSION_POSTER_DATES_HEAD,
   excursionForAi,
   excursionListKey,
@@ -151,6 +152,69 @@ export function posterSentBefore(
   return own !== '' && comparable(sent.texts.join('\n')).includes(own);
 }
 
+/** What of a poster goes now (stage 10, part 100): posterSending. */
+export type PosterSending = 'now' | 'photos' | 'before';
+
+/** The mark of the text of a poster queued in the pass (filesQueued): it goes once. */
+const posterMark = (poster: ExcursionPosterData): string => `poster:${poster.id}`;
+
+/**
+ * What of a poster goes now (stage 10, part 100; the owner, 13.12.2026: «Отправляет теперь
+ * документ а фото нет» — the posters were shown as texts before their photos were uploaded): `now`
+ * — its text and its photos; `photos` — its photos alone: its text went before without them, or the
+ * customer asks for the photo (`photo`) after its text or its photo went; `before` — nothing: its
+ * photo went (and the text with it), its text went and it has no photo, or the photo asked is
+ * queued in the pass already. A photo is known by its own address — in the dialogue or queued in
+ * the pass; the text by its words in the texts of the AI (posterSentBefore of the poster without
+ * its photos) or by its mark of the pass. `again` — the whole poster.
+ */
+export function posterSending(
+  tour: ExcursionTourData,
+  poster: ExcursionPosterData,
+  sent: SentExcursion,
+  options: { again: boolean; photo?: boolean; queued?: Set<string> | undefined },
+): PosterSending {
+  if (options.again) return 'now';
+  const queued = poster.photos.some((one) => options.queued?.has(one.url) === true);
+  const photoSent = queued || poster.photos.some((one) => sent.urls.has(one.url));
+  const textSent =
+    options.queued?.has(posterMark(poster)) === true ||
+    posterSentBefore(tour, { ...poster, photos: [] }, sent);
+  if (options.photo === true && poster.photos.length > 0) {
+    if (queued) return 'before';
+    return photoSent || textSent ? 'photos' : 'now';
+  }
+  if (photoSent) return 'before';
+  if (!textSent) return 'now';
+  return poster.photos.length === 0 ? 'before' : 'photos';
+}
+
+/** A poster and its photos queued in the pass: neither goes twice. */
+function queuePoster(
+  queued: Set<string> | undefined,
+  poster: ExcursionPosterData,
+  sending: PosterSending,
+): void {
+  if (queued === undefined || sending === 'before') return;
+  if (sending === 'now') queued.add(posterMark(poster));
+  for (const photo of poster.photos) queued.add(photo.url);
+}
+
+/** The messages of a poster as `sending` says: its text in parts (`now`), then its photos. */
+function posterPieces(
+  tour: ExcursionTourData,
+  picked: PickedPoster,
+  channel: Channel | undefined,
+  sending: 'now' | 'photos',
+  parts: string[],
+  files: { after: number; file: ReplyFile }[],
+): void {
+  if (sending === 'now') {
+    parts.push(...posterParts(posterText(tour, picked.poster, picked.dates), channel));
+  }
+  for (const file of photosOf(tour, picked.poster)) files.push({ after: parts.length, file });
+}
+
 /** The photos of a poster as the customer gets them, named by the tour and the poster. */
 function photosOf(tour: ExcursionTourData, poster: ExcursionPosterData): ReplyFile[] {
   return poster.photos.map((photo, at) => {
@@ -207,8 +271,11 @@ export interface PosterShowing {
   shown: ShownExcursion;
   poster: ExcursionPosterData | null;
   posterDates: ExcursionTourDate[];
-  /** `now` — it goes; `before` — the dialogue has it; null — no poster (the block of part 97). */
-  posterSent: 'now' | 'before' | null;
+  /**
+   * `now` — it goes; `photos` — its photos alone, its text went before (stage 10, part 100);
+   * `before` — the dialogue has it; null — no poster (the block of part 97).
+   */
+  posterSent: PosterSending | null;
   /** The PDF of the one tour shown; `not_sent` — more tours shown; null — the tour has none. */
   program: ProgramStatus | 'not_sent' | null;
 }
@@ -236,13 +303,14 @@ export function excursionPosterList(
     if (picked === null) {
       parts.push(excursionTourText(one, country, channel, !headed));
       headed = true;
-    } else if (!options.again && posterSentBefore(one.tour, picked.poster, sent)) {
-      posterSent = 'before';
     } else {
-      parts.push(...posterParts(posterText(one.tour, picked.poster, picked.dates), channel));
-      for (const file of photosOf(one.tour, picked.poster))
-        files.push({ after: parts.length, file });
-      posterSent = 'now';
+      // Stage 10, part 100: a photo by its own file — a poster shown as a text before its photos
+      // were uploaded gets its photos alone.
+      posterSent = posterSending(one.tour, picked.poster, sent, options);
+      if (posterSent !== 'before') {
+        posterPieces(one.tour, picked, channel, posterSent, parts, files);
+        queuePoster(options.queued, picked.poster, posterSent);
+      }
     }
     let program: PosterShowing['program'] = one.tour.programFile == null ? null : 'not_sent';
     if (shown.length === 1 && program !== null) {
@@ -272,6 +340,57 @@ export function excursionPosterList(
   };
 }
 
+/** The poster of one tour get_excursion_tour sends (stage 10, part 100): what became of it. */
+export interface TourPosterShowing {
+  poster: ExcursionPosterData;
+  dates: ExcursionTourDate[];
+  /** As posterSending; `no_photo` — the photo asked, the poster has none: nothing goes. */
+  sent: PosterSending | 'no_photo';
+}
+
+/**
+ * The poster of a tour the customer named or chose (get_excursion_tour, stage 10, part 100: the
+ * owner's «Комби» with the dates of the dialogue got the PDF and no poster): the poster of the
+ * customer's dates — of the first of the tour's dates in the window, else of the nearest to it; no
+ * dates — only when the customer asks for the photo: of the nearest date. What of it goes
+ * (posterSending: the photo by its own file, the text once); `list` — its messages, null — nothing
+ * goes. Null — no dates and no photo asked, or no poster with a text for them.
+ */
+export function tourPosterList(
+  tour: ExcursionTourData,
+  window: ExcursionWindow | null,
+  channel: Channel | undefined,
+  sent: SentExcursion,
+  options: { again: boolean; photo: boolean; queued?: Set<string> | undefined },
+): { list: ReplyList | null; showing: TourPosterShowing } | null {
+  if (window === null && !options.photo) return null;
+  const picked = posterOf({ tour, ...datesShown(tour.dates, window) });
+  if (picked === null) return null;
+  const { poster, dates } = picked;
+  if (options.photo && poster.photos.length === 0) {
+    return { list: null, showing: { poster, dates, sent: 'no_photo' } };
+  }
+  const sending = posterSending(tour, poster, sent, options);
+  const showing: TourPosterShowing = { poster, dates, sent: sending };
+  if (sending === 'before') return { list: null, showing };
+  const parts: string[] = [];
+  const files: { after: number; file: ReplyFile }[] = [];
+  posterPieces(tour, picked, channel, sending, parts, files);
+  queuePoster(options.queued, poster, sending);
+  return {
+    list: {
+      kind: 'excursions',
+      // Its own key: a search of the pass keeps its list (addReplyList drops a list of the same key).
+      key: `${excursionListKey(tour.country)}:${tour.id}`,
+      text: parts.join('\n\n'),
+      parts,
+      count: 1,
+      ...(files.length === 0 ? {} : { files }),
+    },
+    showing,
+  };
+}
+
 /**
  * A tour of a showing as the model reads it (search_excursion_tours): the tour (excursionForAi),
  * its poster — the title, the period, the facts, its dates and whether it went now or before — and
@@ -294,7 +413,8 @@ export function posterShowingForAi(showing: PosterShowing, window: ExcursionWind
             return { ...rest, dates: dates.length };
           }),
         }),
-    ...(showing.program === null ? {} : { program_pdf: showing.program }),
+    // Stage 10, part 100: `none` told too — no PDF promised of a tour that has none.
+    program_pdf: showing.program ?? 'none',
   };
 }
 

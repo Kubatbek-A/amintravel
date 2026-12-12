@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { asksForContact, consentIn, datesIn, unknownDates } from './reply-checks.js';
+import {
+  asksForContact,
+  consentIn,
+  datesIn,
+  filePromised,
+  NOTHING_GOING,
+  unknownDates,
+} from './reply-checks.js';
 
 describe('the dates of a reply (stage 10, part 93)', () => {
   it('reads the days of the numbers, of ISO and of the words, both of a span', () => {
@@ -90,5 +97,62 @@ describe('the consent of the customer (stage 10, part 93)', () => {
     expect(asksForContact('Отлично! Как к вам обращаться?')).toBe(true);
     expect(asksForContact('Напишите, пожалуйста, ваше имя и телефон')).toBe(true);
     expect(asksForContact('Подобрала ещё варианты')).toBe(false);
+  });
+});
+
+/** The owner's dialogue of 13.12.2026: «Отправляю подробную программу тура в PDF» — no PDF went. */
+describe('a file promised that does not go (stage 10, part 100)', () => {
+  it('reads a promise of a document, a PDF, a program sent now — Russian and Kyrgyz', () => {
+    for (const reply of [
+      'Отправляю подробную программу тура в PDF.\n\nПодселение учла.',
+      'Сейчас пришлю программу тура.',
+      'Прикрепляю PDF с программой.',
+      'Высылаю вам документ с программой.',
+      'Направляю программу файлом.',
+      'Вот программа тура в PDF.',
+      'Программа тура отправлена.',
+      'Программаны PDF түрүндө жөнөтөм.',
+    ]) {
+      expect([reply, filePromised(reply, NOTHING_GOING)]).toEqual([reply, 'document']);
+    }
+  });
+
+  it('reads a promise of a photo sent now', () => {
+    for (const reply of [
+      'Отправляю фото тура.',
+      'Сейчас скину фотографии.',
+      'Сүрөттөрдү жиберем.',
+    ]) {
+      expect([reply, filePromised(reply, NOTHING_GOING)]).toEqual([reply, 'photo']);
+    }
+  });
+
+  it('passes the usual replies: a lead or a request to the manager, the manager sends, a list, a question, a negation', () => {
+    for (const reply of [
+      'Отправлю заявку менеджеру, он свяжется с вами.',
+      'Подробную программу файлом пришлёт менеджер.',
+      'Менеджер отправит вам программу в PDF.',
+      'Пришлю подборку отелей.',
+      'Хотите, отправлю программу в PDF?',
+      'Программу файлом сейчас отправить не могу, её пришлёт менеджер.',
+      'Не отправляю файлы в Instagram, программу пришлёт менеджер.',
+      'Отправляю запрос менеджеру на программу.',
+      'Программу я отправляла выше.',
+      'Отправляю программу тура текстом: день 1 - Стамбул.',
+      'В программе Стамбул, Троя и Памуккале.',
+      'Фото скинула вам выше.',
+    ]) {
+      expect([reply, filePromised(reply, NOTHING_GOING)]).toEqual([reply, undefined]);
+    }
+  });
+
+  it('passes the promise of a file that goes in the pass; the other kind is still read', () => {
+    expect(filePromised('Отправляю программу тура в PDF.', { document: true, photo: false })).toBe(
+      undefined,
+    );
+    expect(filePromised('Отправляю фото отеля.', { document: false, photo: true })).toBe(undefined);
+    expect(filePromised('Отправляю фото и программу.', { document: true, photo: false })).toBe(
+      'photo',
+    );
   });
 });

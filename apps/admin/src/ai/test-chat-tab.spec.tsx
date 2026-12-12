@@ -175,6 +175,69 @@ describe('the test chat of the «AI» section', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows the excursion tour as WhatsApp would: the poster with its marks, its photo as a picture, the reply, the PDF as a link (stage 10, part 100)', async () => {
+    const { api, user } = await openTestChat();
+    api.on('POST', '/test-chat/turns', { status: 202, body: { id: TURN_1, status: 'queued' } });
+    const photo = 'https://amin.example/api/excursion-files/p';
+    const pdf = 'https://amin.example/api/excursion-files/pdf';
+    api.on('GET', `/test-chat/turns/${TURN_1}`, {
+      status: 200,
+      body: done(
+        TURN_1,
+        `*БЕСТ КОМБИ* на _январь_\n\n🖼️ Фото «Бест-комби - Январь-март.jpg»: ${photo}\n\nЭто групповой тур.\n\n📄 PDF «Бест-комби - программа.pdf»: ${pdf}`,
+        {
+          report: {
+            ...done(TURN_1, '').report!,
+            messages: [
+              { kind: 'text', text: '*БЕСТ КОМБИ* на _январь_' },
+              { kind: 'image', url: photo, fileName: 'Бест-комби - Январь-март.jpg' },
+              { kind: 'text', text: 'Это групповой тур.' },
+              {
+                kind: 'document',
+                url: pdf,
+                fileName: 'Бест-комби - программа.pdf',
+                caption: 'Программа тура «Бест-комби»',
+              },
+            ],
+          },
+        },
+      ),
+    });
+
+    await user.type(screen.getByRole('textbox', { name: 'Сообщение клиента' }), 'Комби на январь');
+    await user.click(screen.getByRole('button', { name: 'Отправить' }));
+
+    const picture = await screen.findByRole('img', { name: 'Фото «Бест-комби - Январь-март.jpg»' });
+    expect(picture).toHaveAttribute('src', photo);
+    expect(screen.getByText('БЕСТ КОМБИ').tagName).toBe('STRONG');
+    expect(screen.getByText('январь').tagName).toBe('EM');
+    const link = screen.getByRole('link', { name: 'Бест-комби - программа.pdf' });
+    expect(link).toHaveAttribute('href', pdf);
+    expect(screen.getByText('Программа тура «Бест-комби»')).toBeInTheDocument();
+    expect(screen.queryByText(/🖼️ Фото|📄 PDF/u)).toBeNull();
+    // The order of the channel: the poster, its photo, the reply, the PDF.
+    const order = [
+      screen.getByText('БЕСТ КОМБИ'),
+      picture,
+      screen.getByText('Это групповой тур.'),
+      link,
+    ];
+    for (let at = 1; at < order.length; at += 1) {
+      expect(
+        order[at - 1]!.compareDocumentPosition(order[at]!) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+
+    // The next turn's history keeps the reply with the marks of the files.
+    api.on('POST', '/test-chat/turns', { status: 202, body: { id: TURN_2, status: 'queued' } });
+    api.on('GET', `/test-chat/turns/${TURN_2}`, { status: 200, body: done(TURN_2, 'Хорошо.') });
+    await user.type(screen.getByRole('textbox', { name: 'Сообщение клиента' }), 'Спасибо');
+    await user.click(screen.getByRole('button', { name: 'Отправить' }));
+    expect(await screen.findByText('Хорошо.')).toBeInTheDocument();
+    const sent = posts(api)[1]?.body as { messages: { author: string; text: string }[] };
+    expect(sent.messages[1]!.text).toContain(`🖼️ Фото «Бест-комби - Январь-март.jpg»: ${photo}`);
+  });
+
   it('sends the message on Enter, as the button does', async () => {
     const { api, user } = await openTestChat();
     api.on('POST', '/test-chat/turns', { status: 202, body: { id: TURN_1, status: 'queued' } });

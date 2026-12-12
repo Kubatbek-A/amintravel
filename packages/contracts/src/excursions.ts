@@ -218,6 +218,12 @@ export const ExcursionTourSummarySchema = z.object({
   from: ExcursionTourDateSchema.nullable(),
   upcoming: z.int().min(0),
   past: z.int().min(0),
+  /**
+   * Stage 10, part 100 (why the bot sends no file): the posters whose period is not over yet without
+   * a photo; whether the tour has the PDF of its program.
+   */
+  postersWithoutPhoto: z.int().min(0),
+  program: z.boolean(),
 });
 export type ExcursionTourSummary = z.infer<typeof ExcursionTourSummarySchema>;
 

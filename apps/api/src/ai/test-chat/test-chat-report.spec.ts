@@ -1,7 +1,80 @@
 import { TEST_CHAT_HANDOFF_TOPICS } from '@amin/contracts';
 import { describe, expect, it } from 'vitest';
 import { HANDOFF_TOPICS } from '../../conversations/system-notes.js';
-import { handoffView, reportOf, toolSummary, toolView } from './test-chat-report.js';
+import { handoffView, reportOf, sentMessages, toolSummary, toolView } from './test-chat-report.js';
+
+const POSTER_PHOTO = {
+  kind: 'image',
+  url: 'https://amin.example/api/excursion-files/p',
+  mimeType: 'image/jpeg',
+  fileName: 'Бест-комби - Январь-март.jpg',
+  caption: null,
+} as const;
+const PROGRAM = {
+  kind: 'document',
+  url: 'https://amin.example/api/excursion-files/pdf',
+  mimeType: 'application/pdf',
+  fileName: 'Бест-комби - программа.pdf',
+  caption: 'Программа тура «Бест-комби»',
+} as const;
+
+/** What the panel shows of a turn as the customer gets it in WhatsApp (stage 10, part 100). */
+describe('the messages of the test chat as the customer gets them (stage 10, part 100)', () => {
+  it('orders the poster, its photo, the reply and the PDF as WhatsApp gets them', () => {
+    expect(
+      sentMessages({
+        text: 'Это групповой тур с гидом.',
+        list: {
+          kind: 'excursions',
+          text: '*БЕСТ КОМБИ*',
+          parts: ['*БЕСТ КОМБИ*'],
+          count: 1,
+          files: [{ after: 1, file: POSTER_PHOTO }],
+        },
+        files: [PROGRAM],
+        photos: null,
+      }),
+    ).toEqual([
+      { kind: 'text', text: '*БЕСТ КОМБИ*' },
+      { kind: 'image', url: POSTER_PHOTO.url, fileName: POSTER_PHOTO.fileName },
+      { kind: 'text', text: 'Это групповой тур с гидом.' },
+      { kind: 'document', url: PROGRAM.url, fileName: PROGRAM.fileName, caption: PROGRAM.caption },
+    ]);
+  });
+
+  it('shows the photo alone of a poster whose text went, a list of one message, the photos of a hotel after the reply', () => {
+    expect(
+      sentMessages({
+        text: 'Отправляю фото афиши.',
+        list: {
+          kind: 'excursions',
+          text: '',
+          parts: [],
+          count: 1,
+          files: [{ after: 0, file: POSTER_PHOTO }],
+        },
+        files: null,
+        photos: null,
+      }),
+    ).toEqual([
+      { kind: 'image', url: POSTER_PHOTO.url, fileName: POSTER_PHOTO.fileName },
+      { kind: 'text', text: 'Отправляю фото афиши.' },
+    ]);
+    expect(
+      sentMessages({
+        text: 'Вот фото отеля.',
+        list: { kind: 'hotels', text: '№1 Hotel', count: 1 },
+        files: null,
+        photos: { caption: 'Rixos', urls: ['https://a.example/1.jpg', 'https://a.example/2.jpg'] },
+      }),
+    ).toEqual([
+      { kind: 'text', text: '№1 Hotel' },
+      { kind: 'text', text: 'Вот фото отеля.' },
+      { kind: 'image', url: 'https://a.example/1.jpg', fileName: 'photo-1.jpg' },
+      { kind: 'image', url: 'https://a.example/2.jpg', fileName: 'photo-2.jpg' },
+    ]);
+  });
+});
 
 /** The report of a turn of the test chat (stage 6, part 5b): what the panel shows under a reply. */
 describe('the report of the test chat', () => {
