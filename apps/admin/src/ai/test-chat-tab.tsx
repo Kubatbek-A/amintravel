@@ -3,17 +3,20 @@ import {
   TEST_CHAT_TEXT_MAX,
   type TestChatMessage,
   type TestChatReport,
+  type TestChatSent,
   type TestChatTool,
   type TestChatTurn,
   TestChatErrorCode,
 } from '@amin/contracts';
 import {
   Alert,
+  Anchor,
   Badge,
   Box,
   Button,
   Checkbox,
   Group,
+  Image,
   List,
   Loader,
   Paper,
@@ -21,7 +24,7 @@ import {
   Text,
   Textarea,
 } from '@mantine/core';
-import { IconRefresh } from '@tabler/icons-react';
+import { IconFileTypePdf, IconRefresh } from '@tabler/icons-react';
 import { queryOptions, useMutation, useQueries } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { type FormEvent, type KeyboardEvent, useState } from 'react';
@@ -33,6 +36,7 @@ import { sendsOnEnter } from '../conversations/composer-keys.js';
 import { formatDecimal } from '../format.js';
 import { Page } from '../ui/page.js';
 import { dollars } from './ai-text.js';
+import { whatsAppPieces } from './whatsapp-text.js';
 
 /** A turn sent: its id on the server and the message it answers. */
 interface SentTurn {
@@ -207,6 +211,60 @@ function CustomerMessage({ message }: { message: TestChatMessage }) {
   );
 }
 
+/**
+ * A message the customer would get (stage 10, part 100; the owner: «можно ли проверять через
+ * тестовый чат … Чтобы также работало»), as WhatsApp shows it: a text with its marks, a photo as a
+ * picture at the address of its file, a PDF as a link to its file with its name and caption. On a
+ * phone a photo takes the width there is.
+ */
+function SentMessage({ message }: { message: TestChatSent }) {
+  const { t } = useTranslation();
+  if (message.kind === 'image') {
+    return (
+      <Anchor href={message.url} target="_blank" rel="noreferrer" maw={320}>
+        <Image
+          src={message.url}
+          alt={t('ai.testChat.photo', { name: message.fileName })}
+          w="100%"
+          maw={320}
+          radius="sm"
+        />
+      </Anchor>
+    );
+  }
+  if (message.kind === 'document') {
+    return (
+      <Paper withBorder p="xs" maw={320}>
+        <Group gap="xs" wrap="nowrap" align="flex-start">
+          <IconFileTypePdf size={20} aria-hidden />
+          <Stack gap={0} style={{ minWidth: 0 }}>
+            <Anchor
+              href={message.url}
+              download={message.fileName}
+              size="sm"
+              style={{ overflowWrap: 'anywhere' }}
+            >
+              {message.fileName}
+            </Anchor>
+            {message.caption !== null && (
+              <Text size="xs" c="dimmed">
+                {message.caption}
+              </Text>
+            )}
+          </Stack>
+        </Group>
+      </Paper>
+    );
+  }
+  return (
+    <Paper withBorder p="xs">
+      <Text style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+        {whatsAppPieces(message.text)}
+      </Text>
+    </Paper>
+  );
+}
+
 /** What became of a turn: the reply with its report, a failure, or the wait. */
 function TurnOutcome({ turn, error }: { turn: TestChatTurn | undefined; error: unknown }) {
   const { t } = useTranslation();
@@ -239,12 +297,22 @@ function TurnOutcome({ turn, error }: { turn: TestChatTurn | undefined; error: u
       </Stack>
     );
   }
+  // Stage 10, part 100: the messages as the customer gets them; a turn before it — its reply.
+  const sent = turn.report?.messages ?? [];
   return (
     <Paper withBorder p="sm" mr="xl" bg="var(--mantine-color-default-hover)">
       <Text size="sm" fw={500}>
         {t('ai.testChat.ai')}
       </Text>
-      <Text style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{turn.reply}</Text>
+      {sent.length === 0 ? (
+        <Text style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{turn.reply}</Text>
+      ) : (
+        <Stack gap="xs" mt={4}>
+          {sent.map((message, at) => (
+            <SentMessage key={at} message={message} />
+          ))}
+        </Stack>
+      )}
       {turn.report !== null && <Details report={turn.report} />}
     </Paper>
   );

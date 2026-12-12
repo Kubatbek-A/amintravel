@@ -19,6 +19,7 @@ import {
 import { removeOldTestChatTurns } from '../src/ai/test-chat/test-chat-retention.js';
 import { TestChatRunner } from '../src/ai/test-chat/test-chat-runner.js';
 import type { TurnSearch } from '../src/ai/test-chat/test-chat-tools.js';
+import type { ExcursionTourData } from '../src/excursions/excursion-tours.js';
 import { hashPassword } from '../src/auth/password.js';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
@@ -345,6 +346,157 @@ describe('the turn of the test chat', () => {
       .select({ n: count() })
       .from(messages)
       .where(eq(messages.text, row.reply!));
+    expect(stored[0]!.n).toBe(0);
+  });
+
+  it('checks the excursion tours as the customer gets them: the dates asked, the poster, its photo, the reply, the PDF, the photo asked (stage 10, part 100)', async () => {
+    const file = (id: string) => `https://amin.example/api/excursion-files/${id}`;
+    const tour: ExcursionTourData = {
+      id: 'vek',
+      name: 'Великолепный век',
+      country: 'Турция',
+      route: 'Стамбул - Анталия',
+      departureCity: 'Бишкек',
+      nights: 7,
+      includes: null,
+      arrivalFee: '300 USD с человека',
+      singleFee: '200 USD',
+      program: 'День 1. Стамбул.',
+      partner: 'Наследие Турции',
+      note: null,
+      facts: null,
+      dates: [
+        { departsOn: '2099-01-02', price: 599, currency: 'USD' },
+        { departsOn: '2099-12-26', price: 499, currency: 'USD' },
+      ],
+      posters: [
+        {
+          id: 'w',
+          title: 'Январь–март',
+          text: '*РАСПИСАНИЕ НА 2099* 🤩\n\n💵Сумма _обязательной доплаты 300$_ в туре',
+          facts: null,
+          startsOn: '2099-01-01',
+          endsOn: '2099-03-31',
+          photos: [{ id: 'w-1', url: file('w-1'), mimeType: 'image/jpeg' }],
+        },
+        {
+          id: 'ny',
+          title: 'Новогодняя дата',
+          text: '🎄 *НОВОГОДНЯЯ ДАТА* 🥳\n\n💵Сумма _обязательной доплаты 300$_ в туре',
+          facts: null,
+          startsOn: '2099-12-20',
+          endsOn: '2099-12-31',
+          photos: [{ id: 'ny-1', url: file('ny-1'), mimeType: 'image/jpeg' }],
+        },
+      ],
+      programFile: { id: 'pdf', url: file('pdf'), mimeType: 'application/pdf' },
+    };
+    const excursions = new TestChatRunner(
+      db,
+      fakeSearch,
+      fakeOptions,
+      settingsStub(settings),
+      moduleRef.get(PromptsStore),
+      fakeKnowledge,
+      NO_HOTEL_DETAILS,
+      NO_HOTEL_LINKS,
+      model,
+      moduleRef.get(AiRunLog),
+      QUIET,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { active: () => Promise.resolve([structuredClone(tour)]) },
+    );
+    const asked = 'Туры есть на Новый год и в январе-марте. На какие даты вы смотрите?';
+
+    // No dates: nothing sent, the question of the dates.
+    model.script(
+      modelCall('search_excursion_tours', { country: 'Турция', date_from: null, date_to: null }),
+      modelText(asked),
+    );
+    const first = await turnWith({
+      messages: [customer('Хотим экскурсионный тур по Турции')],
+      shown: [],
+    });
+    expect(await excursions.run(first)).toEqual({ outcome: 'done' });
+    const one = await turnRow(first);
+    expect(lastOutput(model.requests.at(-1)!)).toMatchObject({
+      status: 'dates_unknown',
+      periods: ['«Январь-март»: 02.01.2099', '«Новогодняя дата»: 26.12.2099'],
+    });
+    expect(one.reply).toBe(asked);
+    expect(one.report?.messages).toEqual([{ kind: 'text', text: asked }]);
+
+    // The tour named with the date: its poster, its photo, the reply, the PDF — in the order of WhatsApp.
+    const told = 'Это групповой тур с гидом по программе.\nОтправляю программу тура в PDF.';
+    model.script(
+      modelCall('get_excursion_tour', {
+        tour: 'Великолепный век',
+        date_from: '2099-01-02',
+        date_to: '2099-01-02',
+      }),
+      modelText(told),
+    );
+    const history = [customer('Хотим экскурсионный тур по Турции'), ai(asked)];
+    const second = await turnWith({
+      messages: [...history, customer('Великолепный век на 2 января')],
+      shown: [],
+    });
+    expect(await excursions.run(second)).toEqual({ outcome: 'done' });
+    const two = await turnRow(second);
+    const sent = two.report?.messages ?? [];
+    expect(sent.map((one) => one.kind)).toEqual(['text', 'image', 'text', 'document']);
+    const poster = sent[0]?.kind === 'text' ? sent[0].text : '';
+    expect(poster).toContain('*РАСПИСАНИЕ НА 2099* 🤩');
+    expect(poster).toContain('📅 02.01.2099 - 599 $');
+    expect(sent[1]).toEqual({
+      kind: 'image',
+      url: file('w-1'),
+      fileName: 'Великолепный век - Январь-март.jpg',
+    });
+    expect(sent[2]).toEqual({ kind: 'text', text: told });
+    expect(sent[3]).toEqual({
+      kind: 'document',
+      url: file('pdf'),
+      fileName: 'Великолепный век - программа.pdf',
+      caption: 'Программа тура «Великолепный век»',
+    });
+    // The reply keeps the marks of the files: the next turn knows what went.
+    expect(two.reply).toContain(`🖼️ Фото «Великолепный век - Январь-март.jpg»: ${file('w-1')}`);
+    expect(two.reply).toContain(`📄 PDF «Великолепный век - программа.pdf»: ${file('pdf')}`);
+
+    // The photo asked again: the photo alone, the text not twice.
+    model.script(
+      modelCall('get_excursion_tour', {
+        tour: 'Великолепный век',
+        date_from: '2099-01-02',
+        date_to: '2099-01-02',
+        photo: true,
+      }),
+      modelText('Отправляю фото афиши ещё раз.'),
+    );
+    const third = await turnWith({
+      messages: [
+        ...history,
+        customer('Великолепный век на 2 января'),
+        ai(two.reply!),
+        customer('А фото есть?'),
+      ],
+      shown: [],
+    });
+    expect(await excursions.run(third)).toEqual({ outcome: 'done' });
+    const three = await turnRow(third);
+    expect(three.report?.messages).toEqual([
+      { kind: 'image', url: file('w-1'), fileName: 'Великолепный век - Январь-март.jpg' },
+      { kind: 'text', text: 'Отправляю фото афиши ещё раз.' },
+    ]);
+    // Nothing of the test is a message of a customer.
+    const stored = await db.select({ n: count() }).from(messages).where(eq(messages.text, told));
     expect(stored[0]!.n).toBe(0);
   });
 

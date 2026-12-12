@@ -1,5 +1,7 @@
-import type { TestChatHandoff, TestChatReport, TestChatTool } from '@amin/contracts';
+import type { TestChatHandoff, TestChatReport, TestChatSent, TestChatTool } from '@amin/contracts';
+import { filesForChannel, type ReplyFile } from '../../conversations/reply-files.js';
 import type { AiHandoff } from '../../conversations/system-notes.js';
+import type { AiTurnReply } from '../ai-turn.js';
 import type { CustomerLanguage } from '../ai-context.js';
 import type { RunUsage, ToolCallRecord } from '../ai-run-log.js';
 import type { SimulatedLead } from './test-chat-world.js';
@@ -141,6 +143,40 @@ export interface ReportSource {
   durationMs: number;
   language: CustomerLanguage | null;
   handoff: TestChatHandoff | null;
+}
+
+/** A file of a reply as the panel shows it. */
+const sentFile = (file: ReplyFile): TestChatSent =>
+  file.kind === 'image'
+    ? { kind: 'image', url: file.url, fileName: file.fileName }
+    : { kind: 'document', url: file.url, fileName: file.fileName, caption: file.caption };
+
+/**
+ * The messages of a reply as the customer gets them, in the order OutgoingMessages writes them
+ * (stage 10, part 100; the owner: «можно ли проверять через тестовый чат … Чтобы также
+ * работало»): the parts of its list with their files in their places, the reply, the photos of a
+ * hotel, the files after the reply — those WhatsApp takes (the test chat is of WhatsApp).
+ */
+export function sentMessages(
+  reply: Pick<AiTurnReply, 'text' | 'list' | 'files' | 'photos'>,
+): TestChatSent[] {
+  const out: TestChatSent[] = [];
+  const list = reply.list ?? null;
+  if (list !== null) {
+    const parts = list.parts ?? [list.text];
+    for (let at = 0; at <= parts.length; at += 1) {
+      const files = (list.files ?? []).filter((one) => one.after === at).map((one) => one.file);
+      out.push(...filesForChannel(files, 'whatsapp').map(sentFile));
+      const part = parts[at];
+      if (part !== undefined && part !== '') out.push({ kind: 'text', text: part });
+    }
+  }
+  if (reply.text !== '') out.push({ kind: 'text', text: reply.text });
+  for (const [at, url] of (reply.photos?.urls ?? []).entries()) {
+    out.push({ kind: 'image', url, fileName: `photo-${at + 1}.jpg` });
+  }
+  out.push(...filesForChannel(reply.files ?? [], 'whatsapp').map(sentFile));
+  return out;
 }
 
 /** The report of the turn: the record of its pass and what the turn told of itself. */
