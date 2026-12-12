@@ -3762,6 +3762,11 @@ export const excursionTours = pgTable(
     program: text('program'),
     partner: text('partner'),
     note: text('note'),
+    /**
+     * «Важно знать» (stage 10, part 99; the owner: «Чтобы бот знал все это»): the facts the AI
+     * answers by — the group, the travel between the cities, the fees and their rules.
+     */
+    facts: text('facts'),
     active: boolean('active').notNull().default(true),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -3774,7 +3779,7 @@ export const excursionTours = pgTable(
     check('excursion_tours_nights_check', sql`${t.nights} between 1 and 60`),
     check(
       'excursion_tours_texts_check',
-      sql`char_length(${t.name}) between 1 and 200 and char_length(${t.country}) between 1 and 60 and char_length(${t.route}) between 1 and 100 and char_length(${t.departureCity}) between 1 and 60 and char_length(${t.includes}) <= 4000 and char_length(${t.arrivalFee}) <= 500 and char_length(${t.singleFee}) <= 500 and char_length(${t.program}) <= 60000 and char_length(${t.partner}) <= 200 and char_length(${t.note}) <= 2000`,
+      sql`char_length(${t.name}) between 1 and 200 and char_length(${t.country}) between 1 and 60 and char_length(${t.route}) between 1 and 100 and char_length(${t.departureCity}) between 1 and 60 and char_length(${t.includes}) <= 4000 and char_length(${t.arrivalFee}) <= 500 and char_length(${t.singleFee}) <= 500 and char_length(${t.program}) <= 60000 and char_length(${t.partner}) <= 200 and char_length(${t.note}) <= 2000 and char_length(${t.facts}) <= 4000`,
     ),
   ],
 );
@@ -3806,3 +3811,85 @@ export const excursionTourDates = pgTable(
   ],
 );
 export type ExcursionTourDateRow = typeof excursionTourDates.$inferSelect;
+
+/**
+ * The posters of an excursion tour (stage 10, part 99; the owner: «Клиенту нужно отправлять такие
+ * шаблоны»; «новогодняя» and «январь–март» are two of one tour): the title for the managers, the
+ * text the customer gets as it is, what the AI knows of it (`facts`: the airline), the period of the
+ * dates it is of, both days included — a date of the tour is the poster's whose period holds it;
+ * the periods of a tour never overlap (the store refuses). Deleted with the tour.
+ */
+export const excursionPosters = pgTable(
+  'excursion_posters',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    tourId: uuid('tour_id')
+      .notNull()
+      .references(() => excursionTours.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    text: text('text').notNull(),
+    facts: text('facts'),
+    startsOn: date('starts_on', { mode: 'string' }).notNull(),
+    endsOn: date('ends_on', { mode: 'string' }).notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('excursion_posters_tour_id_idx').on(t.tourId, t.startsOn),
+    check('excursion_posters_period_check', sql`${t.startsOn} <= ${t.endsOn}`),
+    check(
+      'excursion_posters_texts_check',
+      sql`char_length(${t.title}) between 1 and 100 and char_length(${t.text}) between 1 and 3000 and char_length(${t.facts}) <= 1000`,
+    ),
+  ],
+);
+export type ExcursionPosterRow = typeof excursionPosters.$inferSelect;
+
+/** The kinds of a file of an excursion tour: `EXCURSION_FILE_KINDS` of @amin/contracts. */
+export const EXCURSION_FILE_KINDS = ['photo', 'program'] as const;
+
+/**
+ * The files of an excursion tour (stage 10, part 99; the owner: «нужно отправлять фото нужного
+ * тура… и также отправить документ pdf»), in the file storage (`excursions/<tour>/<file>`): the
+ * photos of a poster (JPEG, PNG, WebP) and the one PDF of the program of the tour. `file_name` —
+ * as uploaded, for the managers; the customer gets a name of the tour's. Deleted with the tour or
+ * the poster: the store queues their files for removal first.
+ */
+export const excursionFiles = pgTable(
+  'excursion_files',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    tourId: uuid('tour_id')
+      .notNull()
+      .references(() => excursionTours.id, { onDelete: 'cascade' }),
+    posterId: uuid('poster_id').references(() => excursionPosters.id, { onDelete: 'cascade' }),
+    kind: text('kind', { enum: EXCURSION_FILE_KINDS }).notNull(),
+    storageKey: text('storage_key').notNull(),
+    fileName: text('file_name').notNull(),
+    mimeType: text('mime_type').notNull(),
+    size: integer('size').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('excursion_files_storage_key_key').on(t.storageKey),
+    // One program a tour: a new one replaces it.
+    uniqueIndex('excursion_files_program_key')
+      .on(t.tourId)
+      .where(sql`${t.kind} = 'program'`),
+    index('excursion_files_tour_id_idx').on(t.tourId),
+    index('excursion_files_poster_id_idx').on(t.posterId),
+    check(
+      'excursion_files_kind_check',
+      sql`(${t.kind} = 'photo' and ${t.posterId} is not null and ${t.mimeType} in ('image/jpeg', 'image/png', 'image/webp')) or (${t.kind} = 'program' and ${t.posterId} is null and ${t.mimeType} = 'application/pdf')`,
+    ),
+    check(
+      'excursion_files_texts_check',
+      sql`char_length(${t.fileName}) between 1 and 120 and ${t.size} > 0`,
+    ),
+  ],
+);
+export type ExcursionFileRow = typeof excursionFiles.$inferSelect;

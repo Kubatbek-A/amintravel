@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   EXCURSION_CURRENCIES,
   EXCURSION_DATES_MAX,
+  EXCURSION_PHOTO_TYPES,
+  EXCURSION_POSTER_TEXT_MAX,
   ExcursionDatesInputSchema,
+  excursionFilePath,
+  ExcursionPosterInputSchema,
   ExcursionTourErrorCode,
   ExcursionTourInputSchema,
 } from './excursions.js';
@@ -15,7 +19,54 @@ describe('the contracts of the excursion tours', () => {
       notFound: 'EXCURSION_TOUR_NOT_FOUND',
       exists: 'EXCURSION_TOUR_EXISTS',
       tooManyDates: 'EXCURSION_TOUR_TOO_MANY_DATES',
+      posterNotFound: 'EXCURSION_POSTER_NOT_FOUND',
+      posterOverlap: 'EXCURSION_POSTER_OVERLAP',
+      tooManyPosters: 'EXCURSION_TOO_MANY_POSTERS',
+      tooManyPhotos: 'EXCURSION_TOO_MANY_PHOTOS',
+      fileType: 'EXCURSION_FILE_TYPE',
+      fileTooLarge: 'EXCURSION_FILE_TOO_LARGE',
+      fileNotFound: 'EXCURSION_FILE_NOT_FOUND',
+      noStorage: 'EXCURSION_NO_STORAGE',
     });
+    expect(EXCURSION_PHOTO_TYPES).toEqual(['image/jpeg', 'image/png', 'image/webp']);
+    expect(excursionFilePath('0193')).toBe('/api/excursion-files/0193');
+  });
+
+  it('takes a poster with its title trimmed, the text as typed, the facts none by default (stage 10, part 99)', () => {
+    expect(
+      ExcursionPosterInputSchema.parse({
+        title: ' Январь–март ',
+        text: '*РАСПИСАНИЕ НА 2027* 🤩\n\nАктуальные даты',
+        startsOn: '2027-01-01',
+        endsOn: '2027-03-31',
+      }),
+    ).toEqual({
+      title: 'Январь–март',
+      text: '*РАСПИСАНИЕ НА 2027* 🤩\n\nАктуальные даты',
+      facts: null,
+      startsOn: '2027-01-01',
+      endsOn: '2027-03-31',
+    });
+  });
+
+  it('refuses a poster of a period ending before it starts, of no text, or of a text too long', () => {
+    const poster = { title: 'Новогодняя дата', text: 'Текст', startsOn: '2026-12-20' };
+    expect(ExcursionPosterInputSchema.safeParse({ ...poster, endsOn: '2026-12-19' }).success).toBe(
+      false,
+    );
+    expect(ExcursionPosterInputSchema.safeParse({ ...poster, endsOn: '2026-12-20' }).success).toBe(
+      true,
+    );
+    expect(
+      ExcursionPosterInputSchema.safeParse({ ...poster, text: '  ', endsOn: '2026-12-31' }).success,
+    ).toBe(false);
+    expect(
+      ExcursionPosterInputSchema.safeParse({
+        ...poster,
+        text: 'а'.repeat(EXCURSION_POSTER_TEXT_MAX + 1),
+        endsOn: '2026-12-31',
+      }).success,
+    ).toBe(false);
   });
 
   it('takes a tour with its lines trimmed, the texts none by default, switched on', () => {
@@ -39,6 +90,7 @@ describe('the contracts of the excursion tours', () => {
       program: null,
       partner: null,
       note: null,
+      facts: null,
       active: true,
     });
   });

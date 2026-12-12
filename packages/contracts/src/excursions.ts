@@ -30,6 +30,34 @@ export const EXCURSION_PRICE_MAX = 9_999_999_999;
 /** The currencies of a price: those of the budget of a search (USD the default). */
 export const EXCURSION_CURRENCIES = BUDGET_CURRENCIES;
 export type ExcursionCurrency = (typeof EXCURSION_CURRENCIES)[number];
+/** «Важно знать» of a tour (stage 10, part 99): the facts the AI answers by — the group, the fees. */
+export const EXCURSION_FACTS_MAX = 4_000;
+/**
+ * A poster of a tour (stage 10, part 99; the owner: «Клиенту нужно отправлять такие шаблоны»): its
+ * title for the managers, the text the customer gets as it is (the owner's are 700–900 characters),
+ * what the AI knows of it (the airline), the period of the dates it is of.
+ */
+export const EXCURSION_POSTER_TITLE_MAX = 100;
+export const EXCURSION_POSTER_TEXT_MAX = 3_000;
+export const EXCURSION_POSTER_FACTS_MAX = 1_000;
+/** The most posters a tour keeps. */
+export const EXCURSION_POSTERS_MAX = 12;
+/** The most photos of a poster. */
+export const EXCURSION_POSTER_PHOTOS_MAX = 3;
+/** The largest photo of a poster (the owner's are 200–400 KB) and PDF of a program (0.5–0.8 MB). */
+export const EXCURSION_PHOTO_MAX_BYTES = 3 * 1024 * 1024;
+export const EXCURSION_PROGRAM_MAX_BYTES = 5 * 1024 * 1024;
+/** The kinds of a photo of a poster, read from the file's first bytes, and of a program. */
+export const EXCURSION_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const EXCURSION_PROGRAM_TYPE = 'application/pdf';
+/** The longest name of a file kept. */
+export const EXCURSION_FILE_NAME_MAX = 120;
+/** A file of a tour: a photo of a poster, or the program. */
+export const EXCURSION_FILE_KINDS = ['photo', 'program'] as const;
+export type ExcursionFileKind = (typeof EXCURSION_FILE_KINDS)[number];
+/** Where a file of a tour is served (GET, no session: the channels fetch it there too). */
+export const excursionFilePath = (id: string): string => `/api/excursion-files/${id}`;
+
 /** What becomes of the dates a schedule pasted: all replaced by it, or it added (a day — its price). */
 export const EXCURSION_DATES_MODES = ['replace', 'add'] as const;
 export type ExcursionDatesMode = (typeof EXCURSION_DATES_MODES)[number];
@@ -83,10 +111,59 @@ export const ExcursionTourInputSchema = z.strictObject({
   program: Text(EXCURSION_PROGRAM_MAX),
   partner: Text(EXCURSION_PARTNER_MAX),
   note: Text(EXCURSION_NOTE_MAX),
+  /** «Важно знать» (stage 10, part 99): what the AI answers by; never a promise beyond it. */
+  facts: Text(EXCURSION_FACTS_MAX),
   active: z.boolean().default(true),
 });
 export type ExcursionTourInput = z.infer<typeof ExcursionTourInputSchema>;
 export type ExcursionTourInputDraft = z.input<typeof ExcursionTourInputSchema>;
+
+/** A file of a tour as the section shows it: `url` — where it is served (excursionFilePath). */
+export const ExcursionFileSchema = z.object({
+  id: z.uuid(),
+  kind: z.enum(EXCURSION_FILE_KINDS),
+  fileName: z.string(),
+  mimeType: z.string(),
+  size: z.int().min(0),
+  url: z.string(),
+});
+export type ExcursionFile = z.infer<typeof ExcursionFileSchema>;
+
+/** A poster of a tour with its photos (stage 10, part 99). */
+export const ExcursionPosterSchema = z.object({
+  id: z.uuid(),
+  title: z.string(),
+  text: z.string(),
+  facts: z.string().nullable(),
+  startsOn: z.iso.date(),
+  endsOn: z.iso.date(),
+  photos: z.array(ExcursionFileSchema),
+});
+export type ExcursionPoster = z.infer<typeof ExcursionPosterSchema>;
+
+/**
+ * Body of `POST /api/excursion-tours/:id/posters` and `PUT …/posters/:posterId` (stage 10, part 99):
+ * the title for the managers, the text the customer gets as it is (its lines kept; the API cleans
+ * the spaces at their ends), what the AI knows of it, the period its dates are in, both days
+ * included. The periods of the posters of a tour never overlap (409).
+ */
+export const ExcursionPosterInputSchema = z
+  .strictObject({
+    title: Line(EXCURSION_POSTER_TITLE_MAX),
+    text: z
+      .string()
+      .max(EXCURSION_POSTER_TEXT_MAX)
+      .refine((text) => text.trim() !== '', { message: 'The text is empty' })
+      .refine((text) => !text.includes('\0'), { message: 'NUL is not allowed' }),
+    facts: Text(EXCURSION_POSTER_FACTS_MAX),
+    startsOn: Day,
+    endsOn: Day,
+  })
+  .refine((poster) => poster.startsOn <= poster.endsOn, {
+    path: ['endsOn'],
+    message: 'The period ends before it starts',
+  });
+export type ExcursionPosterInput = z.infer<typeof ExcursionPosterInputSchema>;
 
 /** A tour with every date of it, by day; `today` — the day in Bishkek (the dates before it passed). */
 export const ExcursionTourSchema = z.object({
@@ -102,8 +179,14 @@ export const ExcursionTourSchema = z.object({
   program: z.string().nullable(),
   partner: z.string().nullable(),
   note: z.string().nullable(),
+  facts: z.string().nullable(),
   active: z.boolean(),
   dates: z.array(ExcursionTourDateSchema),
+  /** Stage 10, part 99: the posters by their periods, the PDF of the program. */
+  posters: z.array(ExcursionPosterSchema),
+  programFile: ExcursionFileSchema.nullable(),
+  /** The dates after today no poster's period holds: the customer gets them without a poster. */
+  uncovered: z.array(z.iso.date()),
   today: z.iso.date(),
   createdAt: Iso,
   updatedAt: Iso,
@@ -161,4 +244,20 @@ export const ExcursionTourErrorCode = {
   exists: 'EXCURSION_TOUR_EXISTS',
   /** 400: the tour would keep more than EXCURSION_DATES_MAX dates. */
   tooManyDates: 'EXCURSION_TOUR_TOO_MANY_DATES',
+  /** 404: the tour has no such poster (stage 10, part 99). */
+  posterNotFound: 'EXCURSION_POSTER_NOT_FOUND',
+  /** 409: the period overlaps another poster's of the tour. */
+  posterOverlap: 'EXCURSION_POSTER_OVERLAP',
+  /** 400: the tour would keep more than EXCURSION_POSTERS_MAX posters. */
+  tooManyPosters: 'EXCURSION_TOO_MANY_POSTERS',
+  /** 400: the poster would keep more than EXCURSION_POSTER_PHOTOS_MAX photos. */
+  tooManyPhotos: 'EXCURSION_TOO_MANY_PHOTOS',
+  /** 415: not a JPEG, PNG or WebP (a photo), not a PDF (a program), by its first bytes. */
+  fileType: 'EXCURSION_FILE_TYPE',
+  /** 413: larger than EXCURSION_PHOTO_MAX_BYTES or EXCURSION_PROGRAM_MAX_BYTES. */
+  fileTooLarge: 'EXCURSION_FILE_TOO_LARGE',
+  /** 404: the tour has no such file. */
+  fileNotFound: 'EXCURSION_FILE_NOT_FOUND',
+  /** 503: the server keeps no files (MEDIA_DIR unset). */
+  noStorage: 'EXCURSION_NO_STORAGE',
 } as const;
