@@ -158,11 +158,13 @@ export interface OfferListInput {
   /**
    * The blocks of the hotels alone (stage 10, part 73 — the owner, 2026-12-08: «кнопка для
    * копирования только именно инфо про отель без шаблонного текста сверху»), of a list of hotels:
-   * no head, no number «№», no link. What the head says once of every offer (the dates, the
-   * airline, what is included, the party, the line of the prices) is not written; what the list
-   * writes under an offer — as it does; the hotel on request and few seats on the flight — under
-   * each, though all have them; rooms alike — the rooms of each variant and their sum. A blank line
-   * between the blocks.
+   * no head, no number «№». What the head says once of every offer (the dates, the airline, what
+   * is included, the party, the line of the prices) is not written; what the list writes under an
+   * offer — as it does; the hotel on request and few seats on the flight — under each, though all
+   * have them; rooms alike — the rooms of each variant and their sum. A blank line between the
+   * blocks. The link of the hotel is the last line of its block, as in the list (stage 10, part 101
+   * — the owner, 2026-12-14: «когда мы копируем только отель надо след строкой добавлять ссылку на
+   * отель»), once a hotel: the variants of one hotel (the same link) — under the last of them.
    */
   hotelsOnly?: boolean;
   /**
@@ -842,6 +844,8 @@ export function offerListText(input: OfferListInput): string {
   if (said.fewAll !== undefined) lines.push(words.seatsFew(said.fewAll));
   // Where the blocks of the offers start (stage 10, part 73: the blocks alone are what follows).
   const head = lines.length;
+  // The link of the hotel of each offer, as the customer gets it (under its block).
+  const hotelLinks = offers.map((offer) => customerLink(input.links.get(offer.id)));
 
   for (const [at, offer] of offers.entries()) {
     const room = roomLine(offer, raws[at]!.placement, input);
@@ -910,10 +914,11 @@ export function offerListText(input: OfferListInput): string {
         : roomsTotal(parts.length, { price: total, currency: offer.currency }, words),
       ...chargeLines(charges, words, alike?.count ?? 1),
     );
-    // No link in the blocks alone (stage 10, part 73: the manager's message has none).
-    if (input.kind === 'hotels' && !only) {
-      const link = customerLink(input.links.get(offer.id));
-      if (link !== null) lines.push(link);
+    // The link of the hotel, the last line of the block. In the blocks alone (stage 10, part 101:
+    // «след строкой добавлять ссылку на отель») once a hotel — under the last of its variants.
+    const link = hotelLinks[at] ?? null;
+    if (input.kind === 'hotels' && link !== null) {
+      if (!only || hotelLinks.indexOf(link, at + 1) < 0) lines.push(link);
     }
   }
   // The blocks alone: after the head and the blank line before the first of them.
