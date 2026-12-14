@@ -20,7 +20,8 @@ import { type ListTexts, listTextsOf, offerListText } from './offer-list.js';
  * the hotels on request, the texts of the settings —, so the text of the page and the list of the
  * bot never part. In the order of the totals; one variant — without its number «№1». Stage 10,
  * part 73 («Скопировать только отель»): the blocks of the hotels of the same list alone
- * (`hotelsOnly`) — no head, no number, no link.
+ * (`hotelsOnly`) — no head, no number; the link of the hotel under its block, once a hotel (stage
+ * 10, part 101). The links are rows of the base, read while the flights are: no search of a link.
  */
 
 /** Why the variants make no one text. */
@@ -64,7 +65,8 @@ export class OfferClientText {
   /**
    * The text of stored offers of one party and departure, `query` — the request of their search
    * (stage 10, part 63: the snapshots of saved tours whose search is gone too); `hotelsOnly` — the
-   * blocks of their hotels alone (stage 10, part 73): no head, no number, no link.
+   * blocks of their hotels alone (stage 10, part 73): no head, no number; the link of each hotel
+   * under its block (stage 10, part 101).
    */
   async textOf(
     stored: readonly StoredOffer[],
@@ -80,9 +82,12 @@ export class OfferClientText {
         index: at + 1,
         current: true,
       }));
-    const facts = await this.contents.listFacts(placed(stored), LIST_FLIGHTS_WAIT_MS, {
-      ask: true,
-    });
+    // The links of the hotels while the flights and the packages are read (stage 10, part 101):
+    // rows of the base alone — no `ensure`, no search of a link —, so the answer is not longer.
+    const [facts, links] = await Promise.all([
+      this.contents.listFacts(placed(stored), LIST_FLIGHTS_WAIT_MS, { ask: true }),
+      this.links.linksFor(stored),
+    ]);
     const { flightsOf, includes, charges, excursions } = offerFacts(facts);
     const worth = (offer: StoredOffer): number => {
       const total = chargedTotal(offer, charges[offer.id]);
@@ -92,15 +97,13 @@ export class OfferClientText {
     };
     const listed = placed([...stored].sort((one, other) => worth(one) - worth(other)));
     const airlines = listAirlines(listed, flightsOf);
-    // The blocks alone have no link (stage 10, part 73): none is read.
-    const links = hotelsOnly ? undefined : await this.links.linksFor(listed);
     const onRequest = new Set(
       listed.filter((offer) => offer.hotelAvailability === 'request').map((offer) => offer.id),
     );
     const text = offerListText({
       kind: 'hotels',
       offers: listed,
-      links: new Map(listed.map((offer) => [offer.id, links?.get(offer.id)?.hotel ?? null])),
+      links: new Map(listed.map((offer) => [offer.id, links.get(offer.id)?.hotel ?? null])),
       ...(Object.keys(charges).length === 0 ? {} : { charges }),
       ...(Object.keys(airlines).length === 0 ? {} : { airlines }),
       ...(Object.keys(includes).length === 0 ? {} : { includes }),

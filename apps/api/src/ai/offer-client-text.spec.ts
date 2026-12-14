@@ -51,6 +51,7 @@ function service(
   offers: readonly StoredOffer[],
   facts: ListFacts = { groups: [], items: new Map() },
   links: ReadonlyMap<string, string | null> = new Map(),
+  calls: string[] = [],
 ) {
   return new OfferClientText(
     {
@@ -70,14 +71,23 @@ function service(
           },
         } as never),
     },
-    { listFacts: () => Promise.resolve(facts) },
     {
-      linksFor: (list) =>
-        Promise.resolve(
+      listFacts: async () => {
+        calls.push('facts');
+        await Promise.resolve();
+        calls.push('facts read');
+        return facts;
+      },
+    },
+    {
+      linksFor: (list, options) => {
+        calls.push(`links ${list.length}${options?.ensure === true ? ' ensure' : ''}`);
+        return Promise.resolve(
           new Map(
             list.map((offer) => [offer.id, { hotel: links.get(offer.id) ?? null, tour: null }]),
           ),
-        ),
+        );
+      },
     },
     { get: () => Promise.resolve(undefined as never) },
   );
@@ -183,15 +193,14 @@ describe('the text of variants for the customer (stage 10, part 58)', () => {
 });
 
 describe('the blocks of the hotels alone (stage 10, part 73)', () => {
-  it('is the block of the hotel of the variant of the list of the bot: no head, no number, no link', async () => {
+  it('is the block of the hotel of the variant of the list of the bot: no head, no number', async () => {
     const one = stored('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f11');
-    const link = 'https://www.booking.com/hotel/vn/cuu-long.html';
-    const text = (await service([one], undefined, new Map([[one.id, link]])).text([one.id], true))!;
+    const text = (await service([one]).text([one.id], true))!;
 
     expect(text).toBe(botList([one], { hotelsOnly: true }));
     expect(text.split('\n')).toHaveLength(3);
     expect(text.startsWith('Cuu Long Hotel Phu Quoc 3* (Фукуок)\n')).toBe(true);
-    expect(text).not.toMatch(/№|booking\.com|Алматы|💰/u);
+    expect(text).not.toMatch(/№|https:|Алматы|💰/u);
   });
 
   it('writes the blocks of several variants by their totals, a blank line between', async () => {
@@ -214,5 +223,116 @@ describe('the blocks of the hotels alone (stage 10, part 73)', () => {
     await expect(service([]).textOf([one], undefined, true)).resolves.toBe(
       botList([one], { hotelsOnly: true, place: null, departure: null }),
     );
+  });
+});
+
+describe('the link of the hotel under its block alone (stage 10, part 101)', () => {
+  const BOOKING = 'https://www.booking.com/hotel/vn/cuu-long.html';
+  const LOTUS = 'https://www.booking.com/hotel/vn/ttc-lotus.html';
+  const KOMPAS_PAGE = 'https://kompastour.com/kg/rus/country/vietnam/phu-quoc/cuu-long-hotel/';
+
+  it('writes the link of Booking.com as the next line under the block', async () => {
+    const one = stored('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f21');
+    const text = (await service([one], undefined, new Map([[one.id, BOOKING]])).text(
+      [one.id],
+      true,
+    ))!;
+
+    expect(text).toBe(botList([one], { hotelsOnly: true, links: new Map([[one.id, BOOKING]]) }));
+    expect(text.split('\n')).toHaveLength(4);
+    expect(text.split('\n')[3]).toBe(BOOKING);
+    expect(text).not.toMatch(/№|Алматы|💰/u);
+  });
+
+  it('writes the page at Kompas that HotelLinks gives when Booking.com has none', async () => {
+    const one = stored('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f22');
+    const text = (await service([one], undefined, new Map([[one.id, KOMPAS_PAGE]])).text(
+      [one.id],
+      true,
+    ))!;
+
+    expect(text.split('\n').at(-1)).toBe(KOMPAS_PAGE);
+  });
+
+  it('writes no line of a hotel with no link', async () => {
+    const one = stored('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f23');
+    const text = (await service([one]).text([one.id], true))!;
+
+    expect(text.split('\n')).toHaveLength(3);
+    expect(text).not.toContain('https://');
+  });
+
+  it('writes the link of each of two hotels under its own block', async () => {
+    const dear = stored('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f24', {
+      hotelName: 'TTC Lotus',
+      hotelExternalId: '30001',
+      price: 1909,
+      priceKgs: 167_037.5,
+    });
+    const cheap = stored('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f25');
+    const links = new Map([
+      [cheap.id, BOOKING],
+      [dear.id, LOTUS],
+    ]);
+    const text = (await service([dear, cheap], undefined, links).text([dear.id, cheap.id], true))!;
+
+    const [first, second] = text.split('\n\n');
+    expect(first!.startsWith('Cuu Long Hotel Phu Quoc 3* (Фукуок)\n')).toBe(true);
+    expect(first!.split('\n').at(-1)).toBe(BOOKING);
+    expect(second!.startsWith('TTC Lotus 3* (Фукуок)\n')).toBe(true);
+    expect(second!.split('\n').at(-1)).toBe(LOTUS);
+  });
+
+  it('writes the link once under two variants of one hotel', async () => {
+    const superior = stored('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f26', {
+      room: 'SUPERIOR ROOM',
+      price: 1400,
+      priceKgs: 122_500,
+    });
+    const twin = stored('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f27');
+    const links = new Map([
+      [twin.id, BOOKING],
+      [superior.id, BOOKING],
+    ]);
+    const text = (await service([superior, twin], undefined, links).text(
+      [superior.id, twin.id],
+      true,
+    ))!;
+
+    expect(text.split(BOOKING)).toHaveLength(2);
+    expect(text.endsWith(`\n${BOOKING}`)).toBe(true);
+    expect(text.split('\n\n')[0]!.split('\n').at(-1)).toMatch(/USD$/u);
+  });
+
+  it('writes the link of a saved tour whose search is gone', async () => {
+    const one = stored('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f28');
+    const text = await service([], undefined, new Map([[one.id, BOOKING]])).textOf(
+      [one],
+      undefined,
+      true,
+    );
+
+    expect(text.split('\n').at(-1)).toBe(BOOKING);
+  });
+
+  it('reads the links from the base alone, while the flights are read: no search of a link', async () => {
+    const one = stored('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f29');
+    const calls: string[] = [];
+    await service([one], undefined, new Map([[one.id, BOOKING]]), calls).text([one.id], true);
+
+    // Not after the flights and the packages: the time of the answer does not grow.
+    expect(calls).toEqual(['facts', 'links 1', 'facts read']);
+  });
+
+  it('leaves the text of the template as it was: the head, the link under the hotel', async () => {
+    const one = stored('019244c8-9f2e-7f1a-8a5b-6d6a5e2c7f30');
+    const calls: string[] = [];
+    const text = await service([one], undefined, new Map([[one.id, BOOKING]]), calls).text([
+      one.id,
+    ]);
+
+    expect(text).toBe(withoutNumber(botList([one], { links: new Map([[one.id, BOOKING]]) })));
+    expect(text).toContain('из Алматы');
+    expect(calls).toEqual(['facts', 'links 1', 'facts read']);
   });
 });
