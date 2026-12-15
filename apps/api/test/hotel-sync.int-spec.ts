@@ -30,6 +30,8 @@ describe('the daily sync of the hotels (hotel.sync, stage 6, part 5c)', () => {
   let server: Server;
   let site: string;
   let serveSitemap: boolean;
+  /** The requests the site of Kompas got in a test. */
+  let requests: number;
   let logs: { fields: Record<string, unknown>; message: string }[];
 
   const logger = {
@@ -67,6 +69,7 @@ describe('the daily sync of the hotels (hotel.sync, stage 6, part 5c)', () => {
       crystalbay: rows.find((row) => row.code === 'crystalbay')!.id,
     };
     server = createServer((request, response) => {
+      requests += 1;
       if (request.url === '/kg/rus/sitemap/' && serveSitemap) {
         response.writeHead(200, { 'content-type': 'text/xml;charset=UTF-8' });
         response.end(SITEMAP);
@@ -93,6 +96,7 @@ describe('the daily sync of the hotels (hotel.sync, stage 6, part 5c)', () => {
   beforeEach(async () => {
     logs = [];
     serveSitemap = true;
+    requests = 0;
     await db.delete(hotelMatches);
     await db.delete(hotelLinks);
     await seedSearchCatalog(db, ids);
@@ -135,6 +139,7 @@ describe('the daily sync of the hotels (hotel.sync, stage 6, part 5c)', () => {
     expect(result).toMatchObject({
       sitemapPages: 4,
       sitemapFailed: false,
+      sitemapSkipped: false,
       pagesSet: 1,
       pagesAmbiguous: 1,
       matching: { matched: 1 },
@@ -179,5 +184,22 @@ describe('the daily sync of the hotels (hotel.sync, stage 6, part 5c)', () => {
 
     expect(result).toMatchObject({ sitemapFailed: true, pagesSet: 0, matching: { matched: 1 } });
     expect(logs.some((log) => log.message === 'hotel site map not read')).toBe(true);
+  });
+
+  it('asks nothing of the site of Kompas without the site map (the nightly syncs off, stage 10, part 108) and matches the hotels', async () => {
+    const result = await sync().run(undefined, false);
+
+    expect(requests).toBe(0);
+    expect(result).toMatchObject({
+      sitemapPages: 0,
+      sitemapFailed: false,
+      sitemapSkipped: true,
+      hotelsWithoutPage: 0,
+      pagesSet: 0,
+      matching: { matched: 1 },
+    });
+    expect(await db.select().from(hotelLinks).where(eq(hotelLinks.supplierId, ids.kompas))).toEqual(
+      [],
+    );
   });
 });

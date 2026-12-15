@@ -20,6 +20,8 @@ export interface HotelSyncResult {
   /** Pages of hotels in the site map; 0 when it was not read. */
   sitemapPages: number;
   sitemapFailed: boolean;
+  /** Not asked: the nightly syncs at the suppliers are off (stage 10, part 108). */
+  sitemapSkipped: boolean;
   /** Hotels of Kompas without a page before the run. */
   hotelsWithoutPage: number;
   /** Hotels that got their page: the one page whose name is the hotel's. */
@@ -56,16 +58,21 @@ export class HotelSync {
     @InjectPinoLogger(HotelSync.name) private readonly logger: HotelSyncLogger,
   ) {}
 
-  async run(signal?: AbortSignal): Promise<HotelSyncResult> {
+  /**
+   * `sitemap`: false — the site map of Kompas is not asked (stage 10, part 108: the nightly syncs at
+   * the suppliers are off); the matching, of our own tables, runs all the same.
+   */
+  async run(signal?: AbortSignal, sitemap = true): Promise<HotelSyncResult> {
     const result: HotelSyncResult = {
       sitemapPages: 0,
       sitemapFailed: false,
+      sitemapSkipped: !sitemap,
       hotelsWithoutPage: 0,
       pagesSet: 0,
       pagesAmbiguous: 0,
       matching: { ...NO_MATCH_RUN },
     };
-    const kompas = await this.suppliers.findByCode(HOTEL_PAGES_SUPPLIER);
+    const kompas = sitemap ? await this.suppliers.findByCode(HOTEL_PAGES_SUPPLIER) : undefined;
     if (kompas !== undefined) {
       try {
         const map = await this.pages.sitemap(signal);

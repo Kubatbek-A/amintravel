@@ -8,7 +8,7 @@ import { CatalogJobs } from '../src/catalog/catalog-jobs.js';
 import { loadConfig } from '../src/config/config.js';
 import { createDb, createPool, type Db } from '../src/db/client.js';
 import { DATABASE, DATABASE_POOL } from '../src/db/database.module.js';
-import { suppliers } from '../src/db/schema.js';
+import { settings, suppliers } from '../src/db/schema.js';
 import { QUEUE, QueueService } from '../src/queue/queue.module.js';
 import { createBoss } from '../src/queue/pg-boss.js';
 import {
@@ -18,7 +18,10 @@ import {
   CATALOG_SYNC_QUEUE,
   catalogSyncAllQueue,
   DEAD_LETTER_QUEUE,
+  DESTINATION_SYNC_QUEUE,
+  destinationSyncQueue,
 } from '../src/queue/queues.js';
+import { SettingsService } from '../src/settings/settings.service.js';
 import { createWorkerApp } from '../src/worker/create-worker-app.js';
 import { createTestApp } from './support/create-test-app.js';
 import { FakeSamoServer } from './support/fake-samo-server.js';
@@ -76,8 +79,11 @@ describe('catalog sync jobs', () => {
     fake.reset();
     // Jobs of one test must not be taken for the next one's (exclusive policy) or by later files.
     await db.execute(
-      sql`DELETE FROM pgboss.job WHERE name IN ('catalog.sync', 'catalog.sync-all', 'dead-letter')`,
+      sql`DELETE FROM pgboss.job WHERE name IN ('catalog.sync', 'catalog.sync-all', 'destination.sync', 'dead-letter')`,
     );
+    // The nightly syncs back to their default (off, stage 10, part 108).
+    await db.delete(settings).where(eq(settings.key, 'suppliers.nightlySync'));
+    app.get(SettingsService).invalidate();
     await db
       .update(suppliers)
       .set({ enabled: true })
@@ -235,7 +241,49 @@ describe('catalog sync jobs', () => {
     });
   });
 
-  it('runs the daily job from its queue, on the schedule it writes', async () => {
+  it('asks nothing of the suppliers at night while the nightly syncs are off, their default (stage 10, part 108)', async () => {
+    serveSyntheticCatalog(fake, SHAPE);
+    const queue = app.get(QueueService);
+
+    const all = await queue.enqueue(catalogSyncAllQueue, {});
+    const destinations = await queue.enqueue(destinationSyncQueue, {});
+
+    const nightly = async (name: string, id: string) => (await boss.findJobs(name, { id }))[0];
+    await vi.waitFor(
+      async () => {
+        expect((await nightly(CATALOG_SYNC_ALL_QUEUE, all!))?.state).toBe('completed');
+        expect((await nightly(DESTINATION_SYNC_QUEUE, destinations!))?.state).toBe('completed');
+      },
+      { timeout: 10_000, interval: 100 },
+    );
+    expect((await nightly(CATALOG_SYNC_ALL_QUEUE, all!))?.output).toEqual({
+      skipped: 'nightly_syncs_off',
+    });
+    expect((await nightly(DESTINATION_SYNC_QUEUE, destinations!))?.output).toEqual({
+      skipped: 'nightly_syncs_off',
+    });
+    expect(await boss.findJobs(CATALOG_SYNC_QUEUE)).toEqual([]);
+    expect(fake.requests).toEqual([]);
+    expect(capture.entries().map((entry) => entry['msg'])).toEqual(
+      expect.arrayContaining([
+        'catalog.sync-all skipped: nightly syncs are off',
+        'destination.sync skipped: nightly syncs are off',
+      ]),
+    );
+
+    // The button «Обновить каталог» of «Поставщики» syncs all the same.
+    const id = await jobs.requestSync(kompasId);
+    await waitForState(id!, 'completed');
+    expect(fake.requests.length).toBeGreaterThan(0);
+    expect((await kompas()).lastSyncOutcome).toBe('ok');
+  });
+
+  it('runs the daily job from its queue, on the schedule it writes, while the nightly syncs are on', async () => {
+    await db
+      .insert(settings)
+      .values({ key: 'suppliers.nightlySync', value: true })
+      .onConflictDoUpdate({ target: settings.key, set: { value: true } });
+    app.get(SettingsService).invalidate();
     serveSyntheticCatalog(fake, SHAPE);
 
     await app.get(QueueService).enqueue(catalogSyncAllQueue, {});

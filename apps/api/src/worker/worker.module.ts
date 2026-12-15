@@ -106,6 +106,7 @@ import {
   jobHandler,
   JobRunner,
 } from './job-runner.js';
+import { NightlySupplierSyncs } from './nightly-supplier-syncs.js';
 
 export interface WorkerModuleOptions {
   /** Where log lines are written. Omit for stdout; integration tests pass an in-memory stream. */
@@ -172,15 +173,18 @@ function appJobHandlers(
   kgsRates: KgsRateUpdater,
   bookingNight: BookingNight,
   followUpSweep: FollowUpSweep,
+  nightly: NightlySupplierSyncs,
 ): JobHandler[] {
   return [
     jobHandler(cleanupQueue, async () => {
       await cleanup.run();
     }),
     jobHandler(catalogSyncQueue, (job) => catalog.runSync(job)),
-    jobHandler(catalogSyncAllQueue, async () => {
-      await catalog.requestAll();
-    }),
+    // Stage 10, part 108: the nightly jobs that ask the suppliers run while `suppliers.nightlySync`
+    // is on (NightlySupplierSyncs); a sync asked in «Поставщики» (`catalog.sync` above) always.
+    jobHandler(catalogSyncAllQueue, () =>
+      nightly.run(catalogSyncAllQueue.name, () => catalog.requestAll()),
+    ),
     jobHandler(webhookProcessQueue, (job) =>
       channels.events.process(job.data.eventId, isLastAttempt(job)),
     ),
@@ -229,10 +233,13 @@ function appJobHandlers(
     jobHandler(hotelPageQueue, (job) => hotels.readPage(job.data)),
     // The search of the link of a hotel at Booking.com (stage 6, part 5c); its outcome is the output.
     jobHandler(hotelLinkQueue, (job) => hotels.searchLink(job.data, job.signal)),
-    // The daily sync of the hotels (stage 6, part 5c); its counts are the job's output.
+    // The daily sync of the hotels (stage 6, part 5c); its counts are the job's output. Kompas is
+    // asked only while the nightly syncs are on (stage 10, part 108: HotelJobs).
     jobHandler(hotelSyncQueue, (job) => hotels.sync(job.signal)),
     // The tours and days of departure of the directions (stage 6, part 5k); its counts are the output.
-    jobHandler(destinationSyncQueue, (job) => destinations.sync(job.signal)),
+    jobHandler(destinationSyncQueue, (job) =>
+      nightly.run(destinationSyncQueue.name, () => destinations.sync(job.signal)),
+    ),
     // The som rates of Kompas (stage 10, part 59); the outcome is the job's output.
     jobHandler(kgsRatesQueue, (job) => kgsRates.daily(new Date(), job.signal)),
     // The night of the photos of Booking.com (stage 10, part 70); its numbers are the job's output.
@@ -335,6 +342,8 @@ export class WorkerModule {
         HotelSync,
         HotelJobs,
         KgsRateStart,
+        // The nightly jobs of the suppliers, while `suppliers.nightlySync` is on (stage 10, part 108).
+        NightlySupplierSyncs,
         {
           provide: JOB_HANDLERS,
           inject: [
@@ -359,6 +368,7 @@ export class WorkerModule {
             KgsRateUpdater,
             BookingNight,
             FollowUpSweep,
+            NightlySupplierSyncs,
           ],
           useFactory: (
             cleanup: CleanupService,
@@ -382,6 +392,7 @@ export class WorkerModule {
             kgsRates: KgsRateUpdater,
             bookingNight: BookingNight,
             followUpSweep: FollowUpSweep,
+            nightly: NightlySupplierSyncs,
           ): JobHandler[] => [
             ...appJobHandlers(
               cleanup,
@@ -408,6 +419,7 @@ export class WorkerModule {
               kgsRates,
               bookingNight,
               followUpSweep,
+              nightly,
             ),
             ...(options.extraJobHandlers ?? []),
           ],

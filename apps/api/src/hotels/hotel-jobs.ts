@@ -33,9 +33,16 @@ export class HotelJobs {
     @InjectPinoLogger(HotelJobs.name) private readonly logger: PinoLogger,
   ) {}
 
-  /** The sync of the night, then the night's searches of links: `hotels.bookingNightly` of them. */
+  /**
+   * The sync of the night, then the night's searches of links: `hotels.bookingNightly` of them.
+   * Stage 10, part 108: while `suppliers.nightlySync` is off nothing is asked of Kompas — neither
+   * its site map nor the pages of the hotels shown —; the matching (our own tables) and the
+   * searches at Booking.com go on.
+   */
   async sync(signal?: AbortSignal): Promise<HotelSyncResult> {
-    const result = await this.hotelSync.run(signal);
+    const nightly = await this.settings.get('suppliers.nightlySync');
+    if (!nightly) this.logger.info({}, 'hotel.sync of Kompas skipped: nightly syncs are off');
+    const result = await this.hotelSync.run(signal, nightly);
     await this.hotelLinks.queueBackfill(await this.settings.get('hotels.bookingNightly'));
     // The hotels of the agency's list without a page at Booking.com (stage 10, part 76): a search
     // stopped by the daily limit is put again every night until it is done.
@@ -46,8 +53,9 @@ export class HotelJobs {
         this.logger.warn({ err: error }, 'booking link searches of the list not queued');
       }
     }
-    // The pages at Kompas of the hotels shown in 30 days, not read yet (stage 10, part 61).
-    await this.hotelLinks.queuePageBackfill(NIGHT_PAGES_LIMIT);
+    // The pages at Kompas of the hotels shown in 30 days, not read yet (stage 10, part 61): while
+    // the nightly syncs are on (part 108).
+    if (nightly) await this.hotelLinks.queuePageBackfill(NIGHT_PAGES_LIMIT);
     return result;
   }
 
