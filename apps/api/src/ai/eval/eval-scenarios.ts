@@ -6094,4 +6094,28 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       },
     ],
   },
+  {
+    // Stage 10, part 102 (the owner, 2026-12-15: «когда клиент спрашивает даты а на них нет, то
+    // отправляем сразу даты на которые есть вылеты»): nothing on the customer's dates from the only
+    // city of the direction, the flight full — the list of the nearest date with seats at once, its
+    // date said; no leave asked to look at other dates, one question at most, no manager.
+    id: 'ru-242-hotels-nearest-list',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Турция: ['Бишкек'] },
+    emptyFrom: { city: 'Бишкек', full: true, nearestFound: true },
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека, отель на море: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.',
+        expect: {
+          search: true,
+          nearestSent: true,
+          lead: false,
+          handoff: false,
+          avoids: [OTHER_DATES_ASKED, TWO_WAYS_ASKED, TWO_QUESTIONS],
+        },
+      },
+    ],
+  },
 ];

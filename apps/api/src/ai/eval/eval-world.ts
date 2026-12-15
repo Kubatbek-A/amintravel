@@ -227,7 +227,16 @@ export interface EvalDialogueMore {
    * 10, part 95) — the night's calendar has no departure from it to any country, the other cities
    * depart weekly (`destinations.routesFrom`).
    */
-  emptyFrom?: { city: string; full: boolean; calendar?: boolean };
+  emptyFrom?: {
+    city: string;
+    full: boolean;
+    calendar?: boolean;
+    /**
+     * Stage 10, part 102: a search of one day from this city (the nearest date with seats of
+     * `emptyLook`) finds the hotels — the list of the nearest day shown at once.
+     */
+    nearestFound?: boolean;
+  };
   /**
    * Tours of this many nights only (stage 10, part 15: Kompas from Bishkek to Phu Quoc on the 5th of
    * January sells 7 nights only): a search of other nights finds nothing; the near dates have the
@@ -1722,10 +1731,12 @@ export class EvalWorld {
     // The hotels the agency's own request finds (stage 10, part 2): in the AI's search only.
     const agencyOnly =
       options.forAi === true && !elsewhere ? (dialogue.more.agencyOffers ?? []) : [];
-    // Nothing from the city of the dialogue's `emptyFrom` (stage 10, part 9).
+    // Nothing from the city of the dialogue's `emptyFrom` (stage 10, part 9); a search of one day
+    // with `nearestFound` finds the hotels (stage 10, part 102).
     const emptyHere =
       dialogue.more.emptyFrom !== undefined &&
-      sameLoosely(dialogue.more.emptyFrom.city, query.departure);
+      sameLoosely(dialogue.more.emptyFrom.city, query.departure) &&
+      !(dialogue.more.emptyFrom.nearestFound === true && query.checkIn.from === query.checkIn.to);
     const flight = options.forAi === true ? airlineAsked(options.airline) : null;
     const seenHotels = new Set(
       [...this.#offers.values()]
