@@ -104,8 +104,9 @@ const WAITING_KINDS: ReadonlySet<Ranked['kind']> = new Set(['customer_waiting', 
 /**
  * «Аналитика» (stage 10, part 105): the numbers of a period and the customers behind each. All the
  * queries of a page read one snapshot (`repeatable read`); JIT is off for them — a query of the
- * messages of a month crosses its threshold and pays more for the compilation than it saves. Who
- * waits for an answer now is the queue «Нужно действие» itself (TodayReader, scope `all`).
+ * messages of a month crosses its threshold and pays more for the compilation than it saves — and
+ * their sorts get 64 MB (`work_mem`) instead of spilling to disk. Who waits for an answer now is the
+ * queue «Нужно действие» itself (TodayReader, scope `all`).
  */
 @Injectable()
 export class AnalyticsReader {
@@ -264,6 +265,8 @@ export class AnalyticsReader {
       withTransaction(this.pool, async (tx: Tx) => {
         await tx.execute(sql`set transaction isolation level repeatable read, read only`);
         await tx.execute(sql`set local jit = off`);
+        // The answers of a quarter sort a few hundred thousand messages: in memory, not on disk.
+        await tx.execute(sql`set local work_mem = '64MB'`);
         return work(async <R>(query: SQL) => (await tx.execute(query)).rows as R[]);
       }),
     );
