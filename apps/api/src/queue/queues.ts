@@ -74,7 +74,11 @@ export const cleanupQueue = defineQueue<Record<string, never>>(CLEANUP_QUEUE, {}
 
 /** Syncs one supplier's catalog (spec, section 10): daily and when an administrator asks. */
 export const CATALOG_SYNC_QUEUE = 'catalog.sync';
-/** Daily: puts a `catalog.sync` job in the queue for every enabled, configured supplier. */
+/**
+ * Daily: puts a `catalog.sync` job in the queue for every enabled, configured supplier — while the
+ * nightly syncs at the suppliers are on (`suppliers.nightlySync`, stage 10, part 108: off by
+ * default; the job then asks nothing, NightlySupplierSyncs). Its schedule stays either way.
+ */
 export const CATALOG_SYNC_ALL_QUEUE = 'catalog.sync-all';
 /**
  * 22:00 UTC: 04:00 in Bishkek, 01:00 in Moscow — the night of the managers and of the suppliers'
@@ -429,7 +433,8 @@ export const aiEvalRunQueue = defineQueue<AiEvalRunJob>(AI_EVAL_RUN_QUEUE, {
  * the site map of Kompas gives the pages of the hotels of its catalog that have none yet, then the
  * hotels of the other suppliers are matched with the hotels of Kompas (HotelSync). One waits or
  * runs at a time (`exclusive`, HOTEL_SYNC_KEY); no retry — the next day is the retry; half an hour
- * at most (the site map is 3 MB, the catalogs some ten thousand rows).
+ * at most (the site map is 3 MB, the catalogs some ten thousand rows). Stage 10, part 108: Kompas
+ * is asked only while `suppliers.nightlySync` is on (HotelJobs).
  */
 export const HOTEL_SYNC_QUEUE = 'hotel.sync';
 export const HOTEL_SYNC_CRON = '30 23 * * *';
@@ -446,7 +451,8 @@ export const hotelSyncQueue = defineQueue<Record<string, never>>(HOTEL_SYNC_QUEU
  * hotels) — the tours and the days of departure of every direction from the agency's departure
  * cities (stage 6, part 5k: DestinationCalendar). One at a time (`exclusive`); no retry — the next
  * night is the retry; an hour and a half at most (some 50 directions, three requests each, 5–15 s
- * a request at Kompas, one at a time).
+ * a request at Kompas, one at a time). Stage 10, part 108: only while `suppliers.nightlySync` is on
+ * (NightlySupplierSyncs).
  */
 export const DESTINATION_SYNC_QUEUE = 'destination.sync';
 export const DESTINATION_SYNC_CRON = '30 0 * * *';

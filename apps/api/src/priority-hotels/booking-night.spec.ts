@@ -73,6 +73,8 @@ function setUp(options: {
   failedFails?: string[];
   /** The reading is switched off by an administrator after this many openings. */
   switchOffAfterOpens?: number;
+  /** «Запросы к Booking.com» (stage 10, part 108); on unless said. */
+  requests?: boolean;
 }) {
   const opened: string[] = [];
   const slept: number[] = [];
@@ -164,7 +166,8 @@ function setUp(options: {
       resolve: (kind) => at(() => alerts.delete(kind)),
     },
     {
-      current: () => at(() => state.on),
+      current: (key: string) =>
+        at(() => (key === 'hotels.bookingRequests' ? (options.requests ?? true) : state.on)),
       invalidate: () => undefined,
     },
     {
@@ -437,6 +440,21 @@ describe('the night of the photos of Booking.com', () => {
     expect(run.recorded).toEqual([]);
     expect(run.state.swept).toBe(0);
     expect(run.lines).toHaveLength(1);
+  });
+
+  it('opens nothing while «Запросы к Booking.com» is off: one line, the folder watched (stage 10, part 108)', async () => {
+    const run = setUp({
+      pages: pagesOf(DUBAI),
+      requests: false,
+      folder: { usedBytes: 1000, limitBytes: 1000, alert: true },
+    });
+
+    expect(await run.night.run()).toEqual({ outcome: 'requests_off' });
+    expect(run.opened).toEqual([]);
+    expect(run.recorded).toEqual([]);
+    expect(run.state.swept).toBe(0);
+    expect(run.lines).toEqual(['booking.photos skipped: booking requests are off']);
+    expect(run.alerts.get('hotel_photos_folder')).toEqual({ code: 'full', value: 100 });
   });
 
   it('raises the alert of the folder at its share, full at its limit, and closes it below', async () => {

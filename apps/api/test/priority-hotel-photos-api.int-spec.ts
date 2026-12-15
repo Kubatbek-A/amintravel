@@ -125,6 +125,8 @@ describe('the photos of the agency hotels', () => {
       .values({ country: 'Турция', name: 'Photo Test Palace' })
       .returning();
     hotelId = hotel!.id;
+    // Stage 10, part 108: the requests to Booking.com on, as before it; a test of its own.
+    await db.insert(settings).values({ key: 'hotels.bookingRequests', value: true });
   });
 
   afterAll(async () => {
@@ -664,6 +666,38 @@ describe('the photos of the agency hotels', () => {
       ).job,
     ).toBeNull();
     await db.delete(settings).where(eq(settings.key, 'hotels.bookingPhotos'));
+  });
+
+  it('asks Booking.com nothing at an administrator’s word while «Запросы к Booking.com» is off (stage 10, part 108)', async () => {
+    await db
+      .update(settings)
+      .set({ value: false })
+      .where(eq(settings.key, 'hotels.bookingRequests'));
+    await db.execute(sql`DELETE FROM pgboss.job WHERE name IN ('booking.photos', 'hotel.link')`);
+    try {
+      const run = await call('POST', '/hotel-photos/reading/run', { as: admin });
+      expect(HotelPhotoReadingRunSchema.parse(run.json())).toEqual({ status: 'off' });
+      const links = await call('POST', '/hotel-photos/reading/links', { as: admin });
+      expect(HotelPhotoLinksRunSchema.parse(links.json())).toMatchObject({
+        status: 'off',
+        queued: 0,
+        reading: null,
+      });
+      const reading = HotelPhotoReadingSchema.parse(
+        (await call('GET', '/hotel-photos/reading', { as: admin })).json(),
+      );
+      expect(reading.enabled).toBe(false);
+      expect(reading.linkSearch!.stopped).toBe('off');
+      const jobs = await db.execute<{ count: number }>(
+        sql`SELECT count(*)::int AS count FROM pgboss.job WHERE name IN ('booking.photos', 'hotel.link')`,
+      );
+      expect(jobs.rows[0]!.count).toBe(0);
+    } finally {
+      await db
+        .update(settings)
+        .set({ value: true })
+        .where(eq(settings.key, 'hotels.bookingRequests'));
+    }
   });
 
   it('searches the pages at Booking.com of the hotels of the list at an administrator’s word, the reading an hour later; the numbers in the reading (stage 10, part 76)', async () => {

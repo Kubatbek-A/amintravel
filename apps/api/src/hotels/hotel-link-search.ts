@@ -29,6 +29,7 @@ import {
   type BookingSearchOutcome,
   type WebAnswerOutcome,
 } from './booking-link-finder.js';
+import { bookingOn } from './booking-requests.js';
 import { countryCodeOf } from './booking-url.js';
 import { bookingPageOf, checkFacts, factsFresh, NO_FACTS } from './hotel-facts.js';
 import { checkQuotes, type WebQuote } from './web-answer.js';
@@ -127,6 +128,15 @@ export class HotelLinkSearch {
     @InjectPinoLogger(HotelLinkSearch.name) private readonly logger: HotelLinkSearchLogger,
   ) {}
 
+  /**
+   * `hotels.bookingLinks`, under «Запросы к Booking.com» (stage 10, part 108): the searches of the
+   * pages and the reads of their facts, both at Booking.com. The question in the web (askWeb) is
+   * not a request to Booking.com: `hotels.bookingLinks` alone, as before.
+   */
+  #linksOn(): Promise<boolean> {
+    return bookingOn((key) => this.settings.get(key), 'hotels.bookingLinks');
+  }
+
   /** The passes running in this process, by `hotelJobKey`: a hotel is searched once at a time. */
   readonly #running = new Map<string, Promise<{ outcome: string }>>();
   /** The reads of the facts running in this process, by `hotelJobKey` (stage 10, part 52). */
@@ -171,7 +181,8 @@ export class HotelLinkSearch {
       );
       return { outcome };
     };
-    if (!(await this.settings.get('hotels.bookingLinks'))) return done('off');
+    // Stage 10, part 108: and «Запросы к Booking.com».
+    if (!(await this.#linksOn())) return done('off');
     const [row] = await this.db
       .select({
         status: hotelLinks.bookingStatus,
@@ -275,7 +286,7 @@ export class HotelLinkSearch {
       );
       return { outcome };
     };
-    if (!(await this.settings.get('hotels.bookingLinks'))) return done('off');
+    if (!(await this.#linksOn())) return done('off');
     // The page first (stage 6, part 5h): a hotel still to be searched is searched now.
     await this.run(job, signal);
     const [row] = await this.db

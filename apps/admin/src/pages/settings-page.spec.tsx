@@ -148,6 +148,7 @@ describe('the «Настройки» section', () => {
       'Бизнес',
       'CRM',
       'Поиск',
+      'Поставщики',
       'Отели',
       'WhatsApp',
       'Instagram',
@@ -186,6 +187,19 @@ describe('the «Настройки» section', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows «Запросы к Booking.com» first in «Отели», off, with what stops (stage 10, part 108)', async () => {
+    signedInAdmin();
+    renderApp('/settings/hotels');
+    const label = 'Запросы к Booking.com: фото, ссылки и сведения об отелях';
+    const row = await waitFor(() => settingRow('Отели', label));
+    expect(within(row).getByRole('switch', { name: label })).not.toBeChecked();
+    expect(
+      within(row).getByText(/Уже найденные ссылки, рейтинги, сведения и фото остаются/),
+    ).toBeInTheDocument();
+    const rows = within(screen.getByRole('table', { name: 'Отели' })).getAllByRole('row');
+    expect(rows[1]).toBe(row);
+  });
+
   it('opens the group of the address, and an old link to a group of the AI on «Настройки AI»', async () => {
     signedInAdmin();
     const view = renderApp('/settings/crm');
@@ -196,6 +210,35 @@ describe('the «Настройки» section', () => {
 
     renderApp('/settings/pace');
     expect(await screen.findByRole('heading', { name: 'Настройки AI' })).toBeInTheDocument();
+  });
+
+  it('switches the nightly updates at the suppliers on in «Поставщики»: off until an administrator does (stage 10, part 108)', async () => {
+    const api = signedInAdmin();
+    api.on('PUT', '/settings/suppliers.nightlySync', {
+      status: 200,
+      body: {
+        setting: view('suppliers.nightlySync', { value: true, overridden: true }),
+        changed: true,
+      },
+    });
+    const { user } = renderApp('/settings/suppliers');
+    const label = 'Ночные обновления у поставщиков: каталоги, отели, календарь вылетов';
+    const row = await waitFor(() => settingRow('Поставщики', label));
+    expect(
+      within(row).getByText(/каталог, новые отели и календарь вылетов не обновляются/),
+    ).toBeInTheDocument();
+    expect(within(row).getByText(/«Поставщики» → «Обновить каталог»/)).toBeInTheDocument();
+    const toggle = within(row).getByRole('switch', { name: label });
+    expect(toggle).not.toBeChecked();
+
+    await user.click(toggle);
+
+    await waitFor(() => {
+      expect(requests(api, 'PUT /api/settings/suppliers.nightlySync')).toHaveLength(1);
+    });
+    expect(requests(api, 'PUT /api/settings/suppliers.nightlySync')[0]?.body).toEqual({
+      value: true,
+    });
   });
 
   it('finds a setting by its name in any group and leads to it', async () => {

@@ -29,6 +29,7 @@ import type { StoredOffer } from '../search/search-store.js';
 import { settingOf } from '../settings/setting-value.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
+import { bookingOn } from './booking-requests.js';
 import { BadBookingUrlError, normalizeBookingUrl } from './booking-url.js';
 import { factsFresh, type HotelFacts, readStoredFacts } from './hotel-facts.js';
 import { HOTEL_PAGES_SUPPLIER, HotelMatches, hotelRefKey } from './hotel-matches.js';
@@ -125,6 +126,11 @@ export class HotelLinks {
     @InjectPinoLogger(HotelLinks.name) private readonly logger: HotelLinksLogger,
   ) {}
 
+  /** `hotels.bookingLinks`, under «Запросы к Booking.com» (stage 10, part 108). */
+  #linksOn(): Promise<boolean> {
+    return bookingOn((key) => this.settings.get(key), 'hotels.bookingLinks');
+  }
+
   /** The links of one offer. */
   async linkFor(offer: StoredOffer, options: LinksOptions = {}): Promise<OfferLinks> {
     const found = await this.linksFor([offer], options);
@@ -156,7 +162,7 @@ export class HotelLinks {
    * `hotels.bookingLinks` is off.
    */
   async pendingSearches(offers: readonly StoredOffer[]): Promise<HotelLinkJob[]> {
-    if (offers.length === 0 || !(await this.settings.get('hotels.bookingLinks'))) return [];
+    if (offers.length === 0 || !(await this.#linksOn())) return [];
     const jobs = new Map<string, HotelLinkJob>();
     for (const links of (await this.#resolve(offers, {})).values()) {
       const row = links.row;
@@ -175,7 +181,7 @@ export class HotelLinks {
    * them as it stops any (HotelLinkSearch). Returns how many were queued.
    */
   async queueBackfill(limit: number, now: Date = new Date()): Promise<number> {
-    if (limit <= 0 || !(await this.settings.get('hotels.bookingLinks'))) return 0;
+    if (limit <= 0 || !(await this.#linksOn())) return 0;
     const since = new Date(now.getTime() - NIGHT_SHOWN_DAYS * DAY_MS);
     const rows = await this.db
       .select({ supplierId: hotelLinks.supplierId, externalId: hotelLinks.externalId })
@@ -281,7 +287,7 @@ export class HotelLinks {
     offers: readonly StoredOffer[],
     now: Date = new Date(),
   ): Promise<HotelLinkJob[]> {
-    if (offers.length === 0 || !(await this.settings.get('hotels.bookingLinks'))) return [];
+    if (offers.length === 0 || !(await this.#linksOn())) return [];
     const jobs = new Map<string, HotelLinkJob>();
     for (const { row, facts } of (await this.#factsOf(offers)).values()) {
       if (row === undefined) continue;
@@ -540,7 +546,7 @@ export class HotelLinks {
         .where(inArray(hotelLinks.id, shown));
     }
     await this.#queuePages([...rows.values()]);
-    if (!(await this.settings.get('hotels.bookingLinks'))) return;
+    if (!(await this.#linksOn())) return;
     const pending = [...rows.values()].filter((row) => row.bookingStatus === 'pending');
     for (const row of pending) {
       const job = { supplierId: row.supplierId, externalId: row.externalId };
