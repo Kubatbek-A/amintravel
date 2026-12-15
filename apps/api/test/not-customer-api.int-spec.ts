@@ -5,11 +5,14 @@ import {
   CustomerCardSchema,
 } from '@amin/contracts';
 import { and, asc, eq } from 'drizzle-orm';
+import type { PinoLogger } from 'nestjs-pino';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { noteText } from '../src/conversations/system-notes.js';
-import { conversations, customers, deals, messages } from '../src/db/schema.js';
+import { conversations, customers, deals, leads, messages } from '../src/db/schema.js';
+import { DealSweep } from '../src/deals/deal-sweep.service.js';
 import type { SignedInManager } from './support/auth.js';
 import { DealWorld } from './support/deal-world.js';
+import { settingsStub } from './support/worker-test-module.js';
 
 /*
  * «Не клиент» (stage 10, part 106): a manager or an administrator marks a contact who is not a
@@ -154,6 +157,31 @@ describe('PUT and DELETE /customers/:id/not-customer', () => {
     expect(other.notCustomer).toMatchObject({ kind: 'other', note: 'двоюродный брат' });
     expect(other.changes[0]).toMatchObject({ before: 'personal', after: 'other' });
     expect(await notesOf(chat.id)).toHaveLength(2);
+  });
+
+  it('cancels the living leads no deal holds yet; after «Это клиент» the sweep opens no deal from them', async () => {
+    const deal = await world.deal('lead', ['new']);
+    const leadId = deal.leadIds[0]!;
+    await world.db.update(leads).set({ dealId: null }).where(eq(leads.id, leadId));
+    await world.db.delete(deals).where(eq(deals.id, deal.id));
+
+    expect((await mark(deal.customerId, { kind: 'partner' })).statusCode).toBe(200);
+
+    expect(await world.lead(leadId)).toMatchObject({ status: 'cancelled', dealId: null });
+    expect(await world.leadEvents(leadId)).toMatchObject([
+      { fromStatus: 'new', toStatus: 'cancelled', managerId: world.manager.manager.id },
+    ]);
+    await unmark(deal.customerId);
+    const logger = { warn: () => undefined, info: () => undefined } as unknown as PinoLogger;
+    const outcome = await new DealSweep(world.db, world.pool, settingsStub({}), logger).run();
+    expect(outcome.failed).toBe(0);
+    // The lead is cancelled and the sweep leaves it alone: it opens no deal and holds none.
+    expect(await world.lead(leadId)).toMatchObject({ status: 'cancelled', dealId: null });
+    const opened = await world.db
+      .select({ stage: deals.stage })
+      .from(deals)
+      .where(eq(deals.customerId, deal.customerId));
+    expect(opened).toEqual([]);
   });
 
   it('takes the mark away with «Это клиент»; the deal it closed stays closed', async () => {

@@ -22,7 +22,7 @@
 
 1. **Данные.** У клиента четыре поля: `not_customer` (вид: `partner`, `staff`, `personal`, `spam`, `other`; пусто — клиент), `not_customer_note` (необязательный комментарий до 200 знаков — к любому виду, в окне подсказка «например: водитель трансфера»), `not_customer_at`, `not_customer_by` (менеджер; `ON DELETE SET NULL`). Ограничения: вид из списка; вид и время вместе; комментарий только при виде. Служебная причина закрытия сделки `not_customer` (в `DEAL_SERVICE_LOST_REASONS`: менеджеру не предлагается, «Почему отказались» её не показывает, обращения и воронка такую сделку не считают — `REAL_DEAL`). История клиента — поле `notCustomer` (до/после — код вида). Миграция `0132_not_customer` только добавляет столбцы и расширяет три ограничения; старый код новых столбцов не читает, сделок с `not_customer` не пишет — совместима на время выкладки.
 2. **Кто ставит.** Менеджер и администратор: `PUT /customers/:id/not-customer` (`{ kind, note? }`) и `DELETE /customers/:id/not-customer` («Это клиент») в `CustomersController` (`@Roles('manager', 'admin')`, `SameOriginGuard` глобальный); оба отвечают карточкой клиента. Удалённому клиенту — отказ (`DEAL_CUSTOMER_ERASED`, как прочие изменения).
-3. **Что делает отметка** (одна транзакция; клиент `FOR UPDATE`, как удаление данных: ручная сделка, заявка, `deal.sweep` берут клиента `FOR KEY SHARE` и ждут её, затем видят отметку): открытая сделка закрывается `lost` с причиной `not_customer` (событие `lost` от менеджера, без комментария), её заявки «Новая» и «В работе» отменяются (`cancelLivingLeads`, в истории заявки — менеджер). **Бронь и оплата — отказ:** открытая сделка на «Бронь», «Оплата», «В поездке», оплаченная заявка открытой сделки или забронированная заявка клиента — `409 CUSTOMER_NOT_CUSTOMER_BOOKED` («У контакта бронь или оплата — … Сначала закройте сделку или отмените бронь»): деньги и брони решает менеджер, не отметка. Запись в истории клиента. Затем по каждому диалогу — короткая транзакция: диалог AI уходит менеджерам (`handToManagers`, без «ответственного»: спам не закрепляется за менеджером), пометка «Ждёт менеджера» снимается, служебная заметка «Менеджер … отметил контакт: не клиент (вид) — бот не отвечает, сделки не открываются». Повторное нажатие с тем же видом и словами ничего не пишет, но доделывает диалоги.
+3. **Что делает отметка** (одна транзакция; клиент `FOR UPDATE`, как удаление данных: ручная сделка, заявка, `deal.sweep` берут клиента `FOR KEY SHARE` и ждут её, затем видят отметку): открытая сделка закрывается `lost` с причиной `not_customer` (событие `lost` от менеджера, без комментария), её заявки «Новая» и «В работе» отменяются (`cancelLivingLeads`, в истории заявки — менеджер); так же — живые заявки клиента, ещё не привязанные к сделке (`deal_id` пуст), иначе `deal.sweep` после «Это клиент» открыл бы из них сделку; поэтому шаг 1 `deal.sweep` не берёт отменённые заявки (`l.status <> 'cancelled'`). **Бронь и оплата — отказ:** открытая сделка на «Бронь», «Оплата», «В поездке», оплаченная заявка открытой сделки или забронированная заявка клиента — `409 CUSTOMER_NOT_CUSTOMER_BOOKED` («У контакта бронь или оплата — … Сначала закройте сделку или отмените бронь»): деньги и брони решает менеджер, не отметка. Запись в истории клиента. Затем по каждому диалогу — короткая транзакция: диалог AI уходит менеджерам (`handToManagers`, без «ответственного»: спам не закрепляется за менеджером), пометка «Ждёт менеджера» снимается, служебная заметка «Менеджер … отметил контакт: не клиент (вид) — бот не отвечает, сделки не открываются». Повторное нажатие с тем же видом и словами ничего не пишет, но доделывает диалоги.
 4. **Где его больше нет** (условие `not_customer is null` у уже соединённого клиента — дешёвое): оба запроса очереди (`today-rows.ts`: все восемь источников, счётчик меню и вкладка «Нужно действие», «ждут» аналитики), `filtersOf` CRM (все вкладки, счётчики вкладок и стадий), `waitsForHolder` («Без ответственного» — меню, вкладка, фильтр «Диалогов»), `GET /customers`, `GET /deals`, `deal.sweep` (шаги 1 и 2 и проверка в транзакции), аналитика — `LIVE` (все запросы, за всё время, включая списки за цифрами) и `REAL_DEAL` (сделка, закрытая отметкой, — не обращение и после снятия отметки).
 5. **Бот.** Как «AI не отвечает»: ход AI пропускается (`#gate`, причина `not_customer`; если диалог ещё у AI — уходит менеджерам с заметкой без имени), ответ AI не уходит (`OutgoingMessages`), новое сообщение не ставит ход: новый диалог такого контакта — `human`, диалог AI уходит менеджерам с заметкой «Контакт отмечен «Не клиент» — бот не отвечает, диалог у менеджеров.»; «Вернуть AI» — отказ `409 CONVERSATION_NOT_CUSTOMER`, кнопка в шапке выключена с подсказкой. Сделка по новому сообщению не открывается (п. 4), дела в очереди не появляется. Вручную «Новая сделка», «Новая заявка» по клиенту и «Вернуть в работу» — отказ `409 DEAL_NOT_CUSTOMER` («сначала нажмите «Это клиент»»).
 6. **«Диалоги».** Переписка остаётся, писать можно. В обычных списках («Открытые», «Мои», «Закрытые») такие диалоги **показываются** с серым бейджем «Не клиент · вид»; «Ждут менеджера» и «Без ответственного» их не включают; новый фильтр «Не клиенты» — только они (`not_customers`). Счётчик непрочитанных «Диалогов» в меню их считает: это переписка, а не CRM.
@@ -863,11 +863,14 @@ import {
   CustomerCardSchema,
 } from '@amin/contracts';
 import { and, asc, eq } from 'drizzle-orm';
+import type { PinoLogger } from 'nestjs-pino';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { noteText } from '../src/conversations/system-notes.js';
-import { conversations, customers, deals, messages } from '../src/db/schema.js';
+import { conversations, customers, deals, leads, messages } from '../src/db/schema.js';
+import { DealSweep } from '../src/deals/deal-sweep.service.js';
 import type { SignedInManager } from './support/auth.js';
 import { DealWorld } from './support/deal-world.js';
+import { settingsStub } from './support/worker-test-module.js';
 
 /*
  * «Не клиент» (stage 10, part 106): a manager or an administrator marks a contact who is not a
@@ -1012,6 +1015,31 @@ describe('PUT and DELETE /customers/:id/not-customer', () => {
     expect(other.notCustomer).toMatchObject({ kind: 'other', note: 'двоюродный брат' });
     expect(other.changes[0]).toMatchObject({ before: 'personal', after: 'other' });
     expect(await notesOf(chat.id)).toHaveLength(2);
+  });
+
+  it('cancels the living leads no deal holds yet; after «Это клиент» the sweep opens no deal from them', async () => {
+    const deal = await world.deal('lead', ['new']);
+    const leadId = deal.leadIds[0]!;
+    await world.db.update(leads).set({ dealId: null }).where(eq(leads.id, leadId));
+    await world.db.delete(deals).where(eq(deals.id, deal.id));
+
+    expect((await mark(deal.customerId, { kind: 'partner' })).statusCode).toBe(200);
+
+    expect(await world.lead(leadId)).toMatchObject({ status: 'cancelled', dealId: null });
+    expect(await world.leadEvents(leadId)).toMatchObject([
+      { fromStatus: 'new', toStatus: 'cancelled', managerId: world.manager.manager.id },
+    ]);
+    await unmark(deal.customerId);
+    const logger = { warn: () => undefined, info: () => undefined } as unknown as PinoLogger;
+    const outcome = await new DealSweep(world.db, world.pool, settingsStub({}), logger).run();
+    expect(outcome.failed).toBe(0);
+    // The lead is cancelled and the sweep leaves it alone: it opens no deal and holds none.
+    expect(await world.lead(leadId)).toMatchObject({ status: 'cancelled', dealId: null });
+    const opened = await world.db
+      .select({ stage: deals.stage })
+      .from(deals)
+      .where(eq(deals.customerId, deal.customerId));
+    expect(opened).toEqual([]);
   });
 
   it('takes the mark away with «Это клиент»; the deal it closed stays closed', async () => {
@@ -1400,7 +1428,7 @@ export const AI_OFF_NOTES: readonly string[] = [
 ```ts
 import type { NotCustomerMark } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { handToManagers } from '../conversations/conversation-modes.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
@@ -1408,7 +1436,15 @@ import { addModeNote, type ModeChange } from '../conversations/system-notes.js';
 import { announce } from '../db/change-notifications.js';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
-import { conversations, customers, DEAL_IS_OPEN, dealEvents, deals, leads } from '../db/schema.js';
+import {
+  conversations,
+  customers,
+  DEAL_IS_OPEN,
+  dealEvents,
+  deals,
+  leadEvents,
+  leads,
+} from '../db/schema.js';
 import {
   cancelLivingLeads,
   leadsOfDeal,
@@ -1559,6 +1595,29 @@ export class NotCustomers {
         managerId,
         fromStage: open.stage,
         toStage: 'lost',
+      });
+    }
+    // The living leads no deal holds yet (deal.sweep links them later): cancelled as well — the
+    // window says «Заявки «Новая» и «В работе» отменятся»; after «Это клиент» none opens a deal.
+    const unlinked = await tx
+      .select({ id: leads.id, status: leads.status })
+      .from(leads)
+      .where(
+        and(
+          eq(leads.customerId, customerId),
+          isNull(leads.dealId),
+          inArray(leads.status, ['new', 'in_progress']),
+        ),
+      )
+      .for('update');
+    for (const lead of unlinked) {
+      await tx.update(leads).set({ status: 'cancelled' }).where(eq(leads.id, lead.id));
+      await tx.insert(leadEvents).values({
+        leadId: lead.id,
+        managerId,
+        fromStatus: lead.status,
+        toStatus: 'cancelled',
+        comment: null,
       });
     }
     await tx
@@ -2545,7 +2604,8 @@ export function leadsWithoutDeal(limit: number): SQL {
 ```ts
 /**
  * The leads no deal holds; the erased customers' are left out of the query, and of the limit (К2),
- * and those marked «Не клиент» (stage 10, part 106): their lead waits for «Это клиент».
+ * and those marked «Не клиент» (stage 10, part 106): their lead waits for «Это клиент». A cancelled
+ * lead is no fact for a deal (the mark cancels the leads no deal holds yet): it opens none.
  */
 export function leadsWithoutDeal(limit: number): SQL {
   return sql`select l.id, l.customer_id as "customerId", l.conversation_id as "conversationId",
@@ -2553,7 +2613,8 @@ export function leadsWithoutDeal(limit: number): SQL {
     from leads l
     join customers c on c.id = l.customer_id
     join conversations v on v.id = l.conversation_id
-    where l.deal_id is null and c.erased_at is null and c.not_customer is null
+    where l.deal_id is null and l.status <> 'cancelled' and c.erased_at is null
+      and c.not_customer is null
 ```
 
 #### Правка `apps/api/src/deals/deal-sweep.service.ts`
@@ -5438,6 +5499,7 @@ Expected: PASS.
 Применено один раз к `claude/determined-mendel-z48lat` от `main` `d8415bdc`, по задаче на коммит: задача 1 — `807355dd`, 2 — `aa00714a`, 3 — `717ee2c2`, 4 — `93d820f1`, 5 — `b65153e0`, 6 — `62c406c2`, 7 — коммит документов. Интеграционные — на временном PostgreSQL 16 (`/tmp/pg106`, порт 55506, стаб `uuidv7()`; `RETURNING old.mode` на время прогонов местно заменялся подзапросом — в коммиты не попал, `git diff` по `conversation-modes.ts` чист).
 
 - **Задача 1.** Падали: контракты — `Cannot find module './not-customer.js'`, `DEAL_SERVICE_LOST_REASONS` без `not_customer` (`1 failed | 2 passed`); миграция — 5 из 5: `{ applied: 0 }` вместо `{ applied: 1 }`, `42703` (нет столбца), `23514` (`deals_lost_reason_check`), `No migration 0132_not_customer`, `NOT_CUSTOMER_KINDS is not iterable`. После кода: контракты (3 файла) — `Tests 19 passed`; интеграционные 13 файлов (миграция, все счётчики, `deals-tables`, `customer-profile`, `schema`) — `Test Files 13 passed`, `Tests 177 passed`. `drizzle-kit generate` в копии папки выдал ровно операторы файла 0132 (без `IF NOT EXISTS`); снимок `0132_snapshot.json` (`id` `e238431b-596b-449d-bd3a-2027149c25d0`, `prevId` — снимок 0131); повторный `generate` в свежей копии — «No schema changes, nothing to migrate»; `drizzle-kit check` — «Everything's fine». Команда снимка в плане поправлена при применении (drizzle-kit берёт `out` относительно папки запуска; из копии убирается сам файл 0132). Prettier перенёс импорт в `not-customer.spec.ts` (блок плана синхронизирован).
+- **Задача 2, исправление проверки (заявки без сделки).** Тест «cancels the living leads no deal holds yet» падал: `expected 'new' to be 'cancelled'` (`status`), после кода отметки — `expected [ { stage: 'lead' } ] to deeply equal []`: шаг 1 `deal.sweep` брал и отменённую заявку без сделки и открывал сделку «Заявка»; после `l.status <> 'cancelled'` в `leadsWithoutDeal` — `Tests 13 passed (13)` (`not-customer-api`), вместе с `customer-merge-api`, `deal-sweep*`, `deals*` — без новых падений (`not-customer-bot` падает и без правки: `old.mode` на PostgreSQL 16).
 - **Задача 2.** Падали 12 из 12: маршрута нет (`404` вместо `200`/`409`/`401`), карточка без `notCustomer` (ZodError), `DEAL_OPEN_EXISTS` вместо `DEAL_NOT_CUSTOMER`. После кода — `Tests 12 passed`. Соседние файлы: `customers-api` проверяет полный список ключей карточки — в план добавлена правка этого теста (`notCustomer`, у клиента `null`), затем `34 passed`; остальные 9 (`customer-profile`, `deals-manual`, `leads-manual`, `deal-changes-api`, `customer-erase-api`, `system-notes`, `today`, `regular-customers`, `lead-deal-links`) прошли. Prettier: импорт в `not-customers.ts`, строка в тесте (синхронизировано).
 - **Задача 3.** До отметки все девять клиентов (по одному на источник очереди) — в очереди, во вкладке «Нужно действие» и в списке; после отметки падали 3 из 3: `expected 9 to be +0` (очередь), «Завершённые» `expected true to be false`, `deal.sweep` открыл сделку отмеченному. После кода: 12 файлов (`not-customer-crm`, `today`, `today-ai-idle`, `today-speed`, `crm-api`, `customer-holder`, `customers-api`, `deals-api`, `deals-speed`, `deal-sweep`, `deal-sweep-speed`, `not-customer-api`) — `Tests 245 passed`. Линтер: `response.json() as unknown` → `response.json<unknown>()` (и в плане).
 - **Задача 4.** Падали 7 из 10 тестов «Аналитики»: брони 3→4, новые клиенты 4→5, WhatsApp 2→3, обращения 3→6, заявки 3→6, оплаты 2→3, воронка, бот `{ count: 4, medianSeconds: 45 }` вместо `{ count: 3, medianSeconds: 60 }`, по менеджеру, спрос, списки `[ 'I', 'N', 'A' ]` вместо `[ 'I', 'A' ]`. После кода `analytics-api` + `analytics-speed` — `Tests 11 passed`.

@@ -1,6 +1,6 @@
 import type { NotCustomerMark } from '@amin/contracts';
 import { Inject, Injectable } from '@nestjs/common';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type pg from 'pg';
 import { handToManagers } from '../conversations/conversation-modes.js';
 import { withoutCustomerData } from '../conversations/data-error.js';
@@ -8,7 +8,15 @@ import { addModeNote, type ModeChange } from '../conversations/system-notes.js';
 import { announce } from '../db/change-notifications.js';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
-import { conversations, customers, DEAL_IS_OPEN, dealEvents, deals, leads } from '../db/schema.js';
+import {
+  conversations,
+  customers,
+  DEAL_IS_OPEN,
+  dealEvents,
+  deals,
+  leadEvents,
+  leads,
+} from '../db/schema.js';
 import {
   cancelLivingLeads,
   leadsOfDeal,
@@ -159,6 +167,29 @@ export class NotCustomers {
         managerId,
         fromStage: open.stage,
         toStage: 'lost',
+      });
+    }
+    // The living leads no deal holds yet (deal.sweep links them later): cancelled as well — the
+    // window says «Заявки «Новая» и «В работе» отменятся»; after «Это клиент» none opens a deal.
+    const unlinked = await tx
+      .select({ id: leads.id, status: leads.status })
+      .from(leads)
+      .where(
+        and(
+          eq(leads.customerId, customerId),
+          isNull(leads.dealId),
+          inArray(leads.status, ['new', 'in_progress']),
+        ),
+      )
+      .for('update');
+    for (const lead of unlinked) {
+      await tx.update(leads).set({ status: 'cancelled' }).where(eq(leads.id, lead.id));
+      await tx.insert(leadEvents).values({
+        leadId: lead.id,
+        managerId,
+        fromStatus: lead.status,
+        toStatus: 'cancelled',
+        comment: null,
       });
     }
     await tx

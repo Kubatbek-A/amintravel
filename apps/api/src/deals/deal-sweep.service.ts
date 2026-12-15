@@ -48,7 +48,8 @@ const dateOf = (ms: number | null): Date | null => (ms === null ? null : new Dat
 
 /**
  * The leads no deal holds; the erased customers' are left out of the query, and of the limit (К2),
- * and those marked «Не клиент» (stage 10, part 106): their lead waits for «Это клиент».
+ * and those marked «Не клиент» (stage 10, part 106): their lead waits for «Это клиент». A cancelled
+ * lead is no fact for a deal (the mark cancels the leads no deal holds yet): it opens none.
  */
 export function leadsWithoutDeal(limit: number): SQL {
   return sql`select l.id, l.customer_id as "customerId", l.conversation_id as "conversationId",
@@ -56,7 +57,8 @@ export function leadsWithoutDeal(limit: number): SQL {
     from leads l
     join customers c on c.id = l.customer_id
     join conversations v on v.id = l.conversation_id
-    where l.deal_id is null and c.erased_at is null and c.not_customer is null
+    where l.deal_id is null and l.status <> 'cancelled' and c.erased_at is null
+      and c.not_customer is null
     order by l.created_at, l.id
     limit ${limit}`;
 }
