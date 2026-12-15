@@ -53,11 +53,19 @@ export const deals = {
       deal_stuck: 'Застряли',
       payment_due: 'Оплата брони',
     },
+    // Who waits for whom (stage 10, part 103), by TodayItem.cause.
     reasons: {
-      waiting: 'Ждёт ответа {{time}}',
-      handedOver: 'AI передал, никто не взял: {{time}}',
-      stuck: 'Нет движения {{time}}',
-      noDueDate: 'Бронь без срока оплаты {{time}}',
+      waiting: 'Клиент написал, нет ответа · {{time}}',
+      question: 'Бот ждёт ответа менеджера: {{question}} · {{time}}',
+      questionAny: 'Бот ждёт ответа менеджера · {{time}}',
+      failed: 'Ответ клиенту не ушёл · {{time}}',
+      // A mark of the AI, or why it will not answer (conversations.attention: «Клиент ждёт: …»).
+      marked: '{{mark}} · {{time}}',
+      handedOver: 'Передан менеджеру, ответа ещё нет · {{time}}',
+      aiOff: 'Бот выключен для клиента, ответа ещё нет · {{time}}',
+      stuck: 'Нет движения · {{time}}',
+      noDueDate: 'Бронь без срока оплаты · {{time}}',
+      noDueDateAny: 'Бронь без срока оплаты',
       dueToday: 'Срок оплаты сегодня',
       dueTomorrow: 'Срок оплаты завтра',
       dueIn: 'Срок оплаты через {{days}}',
@@ -526,7 +534,7 @@ export const deals = {
     table: 'Клиенты',
     columns: {
       customer: 'Клиент',
-      stage: 'Этап',
+      stage: 'Стадия',
       trip: 'Тур или запрос',
       holder: 'Ответственный',
       todo: 'Что сделать',
@@ -534,7 +542,7 @@ export const deals = {
       lead: 'Заявка',
       tags: 'Метки',
     },
-    noDeal: 'Без этапа',
+    noDeal: 'Без стадии',
     archived: 'В архиве',
     leadMore: 'ещё {{count}}',
     leadPrice: 'Заявка: {{price}}',
@@ -560,7 +568,7 @@ export const deals = {
       'Здесь появляются клиенты, которые ждут ответа, переданные AI, напоминания, застрявшие клиенты и брони, которые пора оплатить.',
     emptyFiltered: 'Измените фильтры или сбросьте их.',
     add: 'Добавить клиента',
-    noDealColumn: 'Без этапа',
+    noDealColumn: 'Без стадии',
     card: {
       title: 'Клиент',
       close: 'Закрыть карточку',
@@ -591,8 +599,7 @@ export const deals = {
       noPast: 'Прошлых обращений нет.',
       show: 'Показать',
       hide: 'Скрыть',
-      noDeal:
-        'Этапа работы ещё нет: он появится, когда клиент напишет, или нажмите «Новая сделка».',
+      noDeal: 'Сделки ещё нет: она появится, когда клиент напишет, или нажмите «Новая сделка».',
     },
   },
   board: {

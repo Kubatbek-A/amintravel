@@ -33,7 +33,7 @@ describe('the address of the CRM page, change after change', () => {
   });
 
   // Changed: the table of the CRM page has no column «Сумма» (the amount is under «Тур или запрос»);
-  // the header pressed is «Этап», the order the same kind of change.
+  // the header pressed is «Стадия» (stage 10, part 103), the order the same kind of change.
   it('orders the list with one press of a header, right after a field', async () => {
     const api = signedIn(STAFF);
     withCrm(api);
@@ -41,7 +41,7 @@ describe('the address of the CRM page, change after change', () => {
     const table = await screen.findByRole('table', { name: 'Клиенты' });
     await user.type(screen.getByRole('textbox', { name: 'Поиск' }), 'Айгуль');
 
-    await user.click(within(table).getByRole('button', { name: 'Этап' }));
+    await user.click(within(table).getByRole('button', { name: 'Стадия' }));
 
     await waitFor(() => expect(addressNow().get('sort')).toBe('stage'));
     expect(addressNow().get('q')).toBe('Айгуль');
@@ -63,7 +63,7 @@ describe('the address of the CRM page, change after change', () => {
     const table = await screen.findByRole('table', { name: 'Клиенты' });
     await screen.findByRole('button', { name: 'Показать ещё' });
 
-    await user.click(within(table).getByRole('button', { name: 'Этап' }));
+    await user.click(within(table).getByRole('button', { name: 'Стадия' }));
 
     await waitFor(() => expect(lastRows(api).get('sort')).toBe('stage'));
     expect(screen.getByRole('table', { name: 'Клиенты' })).toBeInTheDocument();

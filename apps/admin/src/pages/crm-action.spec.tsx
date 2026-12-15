@@ -53,7 +53,7 @@ describe('the CRM page: the tab «Нужно действие»', () => {
     renderAt('/');
 
     const row = within(await table()).getByRole('row', { name: /Айгуль/ });
-    expect(row).toHaveTextContent('Ждёт ответа 12 мин');
+    expect(row).toHaveTextContent('Клиент написал, нет ответа · 12 мин');
     expect(row).toHaveTextContent('Заявка');
     // The channel is a column of the windows from 1400 px: hidden on the test's narrower one.
     expect(within(row).getByRole('link', { name: 'Instagram', hidden: true })).toBeInTheDocument();
@@ -64,6 +64,46 @@ describe('the CRM page: the tab «Нужно действие»', () => {
       'true',
     );
     expect(lastRows(api).get('tab')).toBe('action');
+  });
+
+  it('says «Передан менеджеру» once for a customer nobody holds, and the holder without its label (stage 10, part 103)', async () => {
+    const api = signedIn(STAFF);
+    withCrm(api, [
+      caseRow({
+        action: action({ kind: 'handed_over', cause: 'handed_over', since: since(120) }),
+        unheld: { reason: 'handoff', since: since(120), overdue: false },
+      }),
+    ]);
+
+    renderAt('/');
+
+    const row = within(await table()).getByRole('row', { name: /Айгуль/ });
+    expect(row).toHaveTextContent('Передан менеджеру, ответа ещё нет · 2 ч');
+    expect(row).not.toHaveTextContent('Передан менеджеру ·');
+    expect(within(row).getByText('Никто')).toBeInTheDocument();
+    expect(row).not.toHaveTextContent('Ответственный:');
+  });
+
+  it('shows a payment under the senior case, and a lead nobody took (stage 10, part 103)', async () => {
+    const api = signedIn(STAFF);
+    withCrm(api, [
+      caseRow({
+        action: action({
+          cause: 'ai_question',
+          question: 'Есть ли аквапарк?',
+          paymentDueOn: '2020-01-01',
+          also: ['payment_due'],
+        }),
+        unheld: { reason: 'lead', since: since(30), overdue: false },
+      }),
+    ]);
+
+    renderAt('/');
+
+    const row = within(await table()).getByRole('row', { name: /Айгуль/ });
+    expect(row).toHaveTextContent('Бот ждёт ответа менеджера: Есть ли аквапарк? · 12 мин');
+    expect(row).toHaveTextContent('Оплата просрочена на');
+    expect(row).toHaveTextContent('Заявка ·');
   });
 
   it('shows the title and a loader, not an empty page, while the queue is read', async () => {
@@ -211,9 +251,9 @@ describe('the CRM page: the tab «Нужно действие»', () => {
     renderAt('/');
 
     const row = within(await table()).getByRole('row', { name: /Айгуль/ });
-    // Changed: «Сделки ещё нет» is «Без этапа»; a click opens the card (its chat), the link of the
-    // channel leads to the conversation.
-    expect(row).toHaveTextContent('Без этапа');
+    // Changed: «Сделки ещё нет» is «Без стадии» (stage 10, part 103: «Стадия», as «Сделки»); a click
+    // opens the card (its chat), the link of the channel leads to the conversation.
+    expect(row).toHaveTextContent('Без стадии');
     expect(within(row).getByRole('link', { name: 'WhatsApp', hidden: true })).toHaveAttribute(
       'href',
       `/conversations/${conversation().id}`,

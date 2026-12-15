@@ -61,7 +61,7 @@ describe('the «Диалоги» section', () => {
     expect(within(second as HTMLElement).getByText('AI: Фото')).toBeInTheDocument();
     for (const badge of [
       'Отвечает менеджер',
-      'Ждёт менеджера',
+      'Клиент ждёт: сообщение пришло поздно',
       'Ответственный: Анна',
       'Номер не в списке',
     ]) {

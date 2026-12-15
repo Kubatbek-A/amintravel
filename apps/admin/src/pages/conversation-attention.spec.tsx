@@ -33,6 +33,6 @@ describe('the mark of a conversation that waits for a manager', () => {
     expect(
       await screen.findByText(/AI не ответил: дневной предел расхода исчерпан/),
     ).toBeInTheDocument();
-    expect(screen.getByText('Ждёт менеджера: дневной предел AI')).toBeInTheDocument();
+    expect(screen.getByText('Клиент ждёт: дневной предел бота')).toBeInTheDocument();
   });
 });

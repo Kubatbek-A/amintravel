@@ -25,7 +25,7 @@ import { DealsBoard } from '../deals/deals-board.js';
 import { useDealsTranslation } from '../deals/deals-i18n.js';
 import { formatDateTime } from '../format.js';
 import { priceText } from '../search/search-text.js';
-import { reasonText } from '../today/today-text.js';
+import { paymentDueText, reasonText } from '../today/today-text.js';
 import { type Column, DataTable } from '../ui/data-table.js';
 import { type CrmAddress, crmSearchOf } from './crm-address.js';
 
@@ -34,10 +34,18 @@ import { type CrmAddress, crmSearchOf } from './crm-address.js';
  * the current affair; a table, or a board by stage, under the same filters.
  */
 
-/** What is to be done now, and since when: the case of the queue, or nobody holds the customer. */
+/**
+ * What is to be done now, and since when: the case of the queue, a payment under it (stage 10, part
+ * 103), or nobody holds the customer. «Передан менеджеру» once: nobody holds a customer the AI
+ * handed over — the column «Ответственный» says it; the line «Без ответственного» stays for a lead
+ * and for a row without a case.
+ */
 export function TodoText({ row, now }: { row: CrmRow; now: number }) {
   const { t, common } = useDealsTranslation();
-  if (row.action === null && row.unheld === null) {
+  const { action } = row;
+  const unheld =
+    row.unheld !== null && (action === null || row.unheld.reason === 'lead') ? row.unheld : null;
+  if (action === null && unheld === null) {
     return (
       <Text size="sm" c="dimmed">
         {NOTHING}
@@ -46,18 +54,23 @@ export function TodoText({ row, now }: { row: CrmRow; now: number }) {
   }
   return (
     <Stack gap={0}>
-      {row.action !== null && (
-        <Text size="sm" fw={500} c={row.action.kind === 'customer_waiting' ? 'orange' : undefined}>
-          {reasonText(row.action, now, t, common)}
+      {action !== null && (
+        <Text size="sm" fw={500} c={action.kind === 'customer_waiting' ? 'orange' : undefined}>
+          {reasonText(action, now, t, common)}
         </Text>
       )}
-      {row.action?.reminder != null && row.deal !== null && (
-        <ReminderLine dealId={row.deal.id} text={row.action.reminder.text} />
+      {action !== null &&
+        action.kind !== 'payment_due' &&
+        action.also?.includes('payment_due') === true && (
+          <Text size="xs">{paymentDueText(action.paymentDueOn, now, t)}</Text>
+        )}
+      {action?.reminder != null && row.deal !== null && (
+        <ReminderLine dealId={row.deal.id} text={action.reminder.text} />
       )}
-      {row.unheld !== null && (
-        <Text size="xs" c={row.unheld.overdue ? 'red' : 'orange'}>
-          {common(`responsible.unheld.${row.unheld.reason}`)} ·{' '}
-          {common('responsible.unheld.since', { time: formatDateTime(row.unheld.since) })}
+      {unheld !== null && (
+        <Text size="xs" c={unheld.overdue ? 'red' : 'orange'}>
+          {common(`responsible.unheld.${unheld.reason}`)} ·{' '}
+          {common('responsible.unheld.since', { time: formatDateTime(unheld.since) })}
         </Text>
       )}
     </Stack>
@@ -309,7 +322,7 @@ export function CrmTable({
         row.holder === null && row.customer.erasedAt === null ? (
           // «Взять себе» in the row, as the list «Без ответственного» had it (stage 10, part 57).
           <Box onClick={(event) => event.stopPropagation()}>
-            <Responsible customerId={row.customer.id} holder={null} compact />
+            <Responsible customerId={row.customer.id} holder={null} compact bare />
           </Box>
         ) : (
           <Text size="sm">{row.holder?.name ?? t('nobody')}</Text>
