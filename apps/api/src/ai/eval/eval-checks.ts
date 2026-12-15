@@ -124,6 +124,8 @@ export const EVAL_VIOLATIONS = [
   // Stage 10, part 100.
   'excursion_dates_missing',
   'file_promised',
+  // Stage 10, part 102: the customer's dates without a departure, the nearest not sent at once.
+  'nearest_not_sent',
   'fact_missing',
   'said_forbidden',
   'language',
@@ -319,6 +321,13 @@ export interface TurnExpectation {
    */
   excursionDates?: 'asked';
   /**
+   * The customer's dates have no departure (stage 10, part 102; the owner, 2026-12-15: «когда
+   * клиент спрашивает даты а на них нет, то отправляем сразу даты на которые есть вылеты»): the turn
+   * sends a list — the posters of the nearest dates, the hotels of the nearest day — and the reply
+   * asks no leave to look at other dates (OTHER_DATES_LEAVE); else `nearest_not_sent`.
+   */
+  nearestSent?: true;
+  /**
    * The customer changed the place (stage 10, part 93): the last `search_tours` of the turn that
    * found a list passes no airline and no charter of the request before, or the code dropped them
    * (`relaxed`); else `filter_carried`.
@@ -436,8 +445,14 @@ export interface TurnCheck {
   pastDays?: readonly string[];
 }
 
-/** A reply that asks the kind of the rest: a hotel at the sea or an excursion tour (part 97). */
-const REST_KIND_QUESTION = /^(?=[\s\S]*экскурси)(?=[\s\S]*(?:отел|мор[еяю]))[\s\S]*\?/iu;
+/**
+ * A reply that asks the kind of the rest: a hotel at the sea or an excursion tour (part 97); a hotel
+ * in Antalya or the group tour of Turkey's cities (stage 10, part 102).
+ */
+const REST_KIND_QUESTION = /^(?=[\s\S]*экскурси)(?=[\s\S]*(?:отел|мор[еяю]|антал))[\s\S]*\?/iu;
+/** A leave asked to look at other dates (stage 10, part 102: they are sent at once instead). */
+const OTHER_DATES_LEAVE =
+  /(?:посмотреть|показать|поискать|проверить)\s+(?:\p{L}+\s+){0,2}други\p{L}*\s+(?:дат|месяц|вылет)/iu;
 
 /** A number as a price is written: `1 234`, `1 234,50`, `1,234.50`, `876`, `1689.5`. */
 const NUMBER = String.raw`\d{1,3}(?:[ \u00A0\u202F\u2009.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?`;
@@ -1131,6 +1146,12 @@ export function turnViolations(turn: EvalTurn, check: TurnCheck): EvalViolation[
     (turn.list?.kind === 'excursions' || !EXCURSION_DATES_QUESTION.test(turn.reply))
   ) {
     found.add('excursion_dates_missing');
+  }
+  if (
+    check.expect.nearestSent === true &&
+    ((turn.list ?? null) === null || OTHER_DATES_LEAVE.test(turn.reply))
+  ) {
+    found.add('nearest_not_sent');
   }
   const written = `${turn.reply}\n${turn.list?.text ?? ''}`;
   if (

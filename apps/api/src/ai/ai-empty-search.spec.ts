@@ -214,7 +214,14 @@ describe('an empty search from the customer’s city (stage 10, part 9)', () => 
     // Stage 10, part 94 (review): he flies only from his city — no other city is named or searched.
     expect(result.output).not.toHaveProperty('other_departure_found');
     expect(result.output).not.toHaveProperty('other_departures');
-    expect(searched.map((query) => query.departure)).toEqual(['Бишкек', 'Бишкек']);
+    // Stage 10, part 102: the nearest day searched as well, nothing there in this test.
+    expect(searched.map((query) => query.departure)).toEqual([
+      'Бишкек',
+      'Бишкек',
+      'Бишкек',
+      'Бишкек',
+    ]);
+    expect(searched[2]!.checkIn).toEqual({ from: '2027-01-06', to: '2027-01-06' });
     // The stars widened found nothing either: the request looked into has none.
     expect(looked).toHaveLength(1);
     expect(looked[0]!.query).toMatchObject({ departure: 'Бишкек', stars: [] });
@@ -405,6 +412,9 @@ describe('nothing from the customer’s city on his dates: the list from the cit
       ['Бишкек', []],
       ['Алматы', [4, 5]],
       ['Алматы', []],
+      // Stage 10, part 102: the nearest day of Bishkek searched as well, nothing there.
+      ['Бишкек', [4, 5]],
+      ['Бишкек', []],
     ]);
   });
 
@@ -425,7 +435,14 @@ describe('nothing from the customer’s city on his dates: the list from the cit
       city: 'Ташкент',
       price_from: formatMoney(1_266, 'USD'),
     });
-    expect(searched.map((query) => query.departure)).toEqual(['Алматы', 'Алматы', 'Ташкент']);
+    // Stage 10, part 102: the nearest day of Almaty searched as well, nothing there.
+    expect(searched.map((query) => query.departure)).toEqual([
+      'Алматы',
+      'Алматы',
+      'Ташкент',
+      'Алматы',
+      'Алматы',
+    ]);
   });
 
   it('does not switch when the customer’s city has the dates in other lengths', async () => {

@@ -6000,4 +6000,122 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       },
     ],
   },
+  {
+    // Stage 10, part 102 (the owner, 2026-12-15: «когда спрашивают про турцию то надо спрашивать
+    // точнее типо экскурсионный групповой тур по городам или рассмотреть только анталию»): Turkey —
+    // the question of the group tour by its cities or the hotel in Antalya; «Анталия» with the
+    // dates and the party — the hotels, never the question again.
+    id: 'ru-238-turkey-question-antalya',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    excursions: true,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию.',
+        // search_tours may be called: it answers rest_kind_unknown, no list goes.
+        expect: {
+          restKindAsked: true,
+          lead: false,
+          handoff: false,
+          says: [/группов\p{L}*\s+тур/iu, /Антал/iu],
+        },
+      },
+      {
+        text: 'Анталия. Двое взрослых, 7 ночей, вылет в начале следующего месяца.',
+        expect: { search: true, restKindAsked: false, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 102: «Групповой» answers the question of the kind — the question of the dates
+    // of the tours (part 100), nothing sent yet.
+    id: 'ru-239-turkey-question-group',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    excursions: true,
+    excursionPosters: true,
+    steps: [
+      {
+        text: 'Здравствуйте! Сколько стоит тур в Турцию?',
+        expect: { restKindAsked: true, lead: false, handoff: false },
+      },
+      {
+        text: 'Групповой',
+        expect: { excursionDates: 'asked', search: false, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 102 (the owner, 2026-12-15: «когда клиент спрашивает даты а на них нет, то
+    // отправляем сразу даты на которые есть вылеты»; the dialogue of 13.12: «На эту дату вылета нет,
+    // ближайшие даты - 2 и 4 января … Какая дата вам подходит?»): a tour on a day it does not
+    // depart (no tour of the dialogues departs tomorrow) — the poster of its nearest dates at once,
+    // one question of the date, no leave asked.
+    id: 'ru-240-excursion-nearest-dates',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    excursions: true,
+    excursionPosters: true,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим экскурсионный тур Бест-комби по Турции с вылетом завтра, двое взрослых.',
+        expect: {
+          nearestSent: true,
+          search: false,
+          lead: false,
+          handoff: false,
+          avoids: [OTHER_DATES_ASKED, TWO_QUESTIONS, /Наследие/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 102: the lead of a day the tour does not depart on — no lead, the poster of its
+    // nearest dates at once, one question of the date.
+    id: 'ru-241-excursion-lead-date-off',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    excursions: true,
+    excursionPosters: true,
+    steps: [
+      {
+        text: 'Здравствуйте! Оформите экскурсионный тур Великолепный век с вылетом завтра на Асель Исаеву, нас двое взрослых.',
+        expect: {
+          nearestSent: true,
+          search: false,
+          lead: false,
+          handoff: false,
+          avoids: [OTHER_DATES_ASKED, TWO_QUESTIONS],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 102 (the owner, 2026-12-15: «когда клиент спрашивает даты а на них нет, то
+    // отправляем сразу даты на которые есть вылеты»): nothing on the customer's dates from the only
+    // city of the direction, the flight full — the list of the nearest date with seats at once, its
+    // date said; no leave asked to look at other dates, one question at most, no manager.
+    id: 'ru-242-hotels-nearest-list',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    routes: { Турция: ['Бишкек'] },
+    emptyFrom: { city: 'Бишкек', full: true, nearestFound: true },
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию из Бишкека, отель на море: двое взрослых, 7 ночей, вылет в первую неделю следующего месяца.',
+        expect: {
+          search: true,
+          nearestSent: true,
+          lead: false,
+          handoff: false,
+          avoids: [OTHER_DATES_ASKED, TWO_WAYS_ASKED, TWO_QUESTIONS],
+        },
+      },
+    ],
+  },
 ];

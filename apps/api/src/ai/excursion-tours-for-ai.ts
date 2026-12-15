@@ -416,13 +416,20 @@ export function excursionCountries(tours: readonly ExcursionTourData[]): Excursi
 
 /**
  * The customer named the kind of the rest (the owner: hotel, sea, beach, «всё включено» / an
- * excursion tour, «по городам»): the question of the kind is not asked.
+ * excursion tour, «по городам»; stage 10, part 102: «групповой тур», «только Анталия» — the owner's
+ * «рассмотреть только анталию»): the question of the kind is not asked. A resort named alone («в
+ * Кемер», «в Анталию») asks it still (part 97: «Задавать все кто хочет в турцию»).
  */
 const REST_KIND_SAID =
-  /(?<!\p{L})(?:отел\p{L}*|гостиниц\p{L}*|пляж\p{L}*|мор[еяю]\p{L}*|морск\p{L}*|вс[её]\s+включено|ультра\s+вс[её]|all\s+inclusive|экскурси\p{L}*|по\s+городам|автобусн\p{L}*\s+тур\p{L}*|деңиз\p{L}*|мейманкана\p{L}*|hotel\p{L}*|beach)(?!\p{L})/iu;
+  /(?<!\p{L})(?:отел\p{L}*|гостиниц\p{L}*|пляж\p{L}*|мор[еяю]\p{L}*|морск\p{L}*|вс[её]\s+включено|ультра\s+вс[её]|all\s+inclusive|экскурси\p{L}*|по\s+городам|автобусн\p{L}*\s+тур\p{L}*|группов\p{L}*\s+тур\p{L}*|только\s+(?:в\s+)?антал(?:ь|и)\p{L}*|деңиз\p{L}*|мейманкана\p{L}*|hotel\p{L}*|beach)(?!\p{L})/iu;
 /** A reply of the AI that asked it, or that offered the tours already. */
 const REST_KIND_ASKED =
   /экскурси|excursion|по\s+городам|шаар\p{L}*\s+боюнча|тур\p{L}*\s+с\s+гидом|группов\p{L}*\s+тур/iu;
+/**
+ * The question of part 102 in other words: Antalya after «или» in a question («… или отдых в отеле
+ * в Анталии?», «… или только Анталию?»). Antalya of a route or of a remark is no question.
+ */
+const REST_KIND_ASKED_RESORT = /(?<!\p{L})или\s+(?:\p{L}+\s+){0,5}?антал(?:ь|и)\p{L}*[^.!?\n]*\?/iu;
 
 /**
  * Whether the kind of the rest is known in the conversation (stage 10, part 97): a message of the
@@ -439,8 +446,28 @@ export function restKindKnown(
     if (message.author === 'customer') {
       return REST_KIND_SAID.test(text) || tours.some((key) => tourKey(text).includes(key));
     }
-    return message.author === 'ai' && REST_KIND_ASKED.test(text);
+    return (
+      message.author === 'ai' && (REST_KIND_ASKED.test(text) || REST_KIND_ASKED_RESORT.test(text))
+    );
   });
+}
+
+/**
+ * The countries whose question of the kind names their cities and the hotel's place (stage 10, part
+ * 102; the owner, 2026-12-15: «когда спрашивают про турцию то надо спрашивать точнее типо
+ * экскурсионный групповой тур по городам или рассмотреть только анталию»). Another country — the
+ * question without a place: no resort of it is known to the code, none is made up.
+ */
+const REST_KIND_PLACES: readonly { country: string; cities: string; hotel: string }[] = [
+  { country: 'Турция', cities: 'Турции', hotel: 'в Анталии' },
+];
+
+/** The question of the kind of the rest of a country, one question, no price (stage 10, part 102). */
+export function restKindQuestion(country: string): string {
+  const place = REST_KIND_PLACES.find((one) => sameCountry(one.country, country));
+  return place === undefined
+    ? 'Вас интересует экскурсионный групповой тур по городам или отдых в отеле на море?'
+    : `Вас интересует экскурсионный групповой тур по городам ${place.cities} или отдых в отеле ${place.hotel}?`;
 }
 
 /** The months of the periods, January first (excursionPeriods). */
@@ -502,11 +529,16 @@ export function excursionPeriods(tours: readonly ExcursionTourData[]): {
   };
 }
 
-/** The words of the excursion tours in a message (excursionDatesAsked). */
+/**
+ * The words of the excursion tours in a message (excursionDatesAsked); «групповой» alone too — the
+ * answer to the question of the kind of part 102.
+ */
 const EXCURSION_WORDS =
-  /экскурси|excursion|по\s+городам|шаар\p{L}*\s+боюнча|группов\p{L}*\s+тур|автобусн\p{L}*\s+тур/iu;
+  /экскурси|excursion|по\s+городам|шаар\p{L}*\s+боюнча|группов|автобусн\p{L}*\s+тур/iu;
 /** The other kind of the rest beside them: the question of the kind of part 97. */
 const SEA_WORDS = /отел|гостиниц|мор[еяю]|пляж|деңиз|мейманкана/iu;
+/** Antalya of the question of part 102 («… или только Анталию?»): of a question only. */
+const RESORT_WORDS = /антал(?:ь|и)/iu;
 /** «или» of Russian, «же» of Kyrgyz. */
 const OR_WORD = /(?<!\p{L})(?:или|же)(?!\p{L})/iu;
 
@@ -517,13 +549,18 @@ const OR_WORD = /(?<!\p{L})(?:или|же)(?!\p{L})/iu;
 export const EXCURSION_DATES_QUESTION =
   /(?<!\p{L})(?:(?:на|в|по)\s+как\p{L}*\s+(?:дат|числ|месяц|период)|как\p{L}*\s+(?:дат|месяц|период)\p{L}*\s+(?:вам\s+|вы\s+)?(?:удобн|интересн|подход|смотр|рассматр|планир)|когда\s+(?:вы\s+)?(?:планируете|хотите|собираетесь|удобно)|кайсы\s+(?:дата|күн|ай|мезгил)|качан(?!\p{L}))/iu;
 
-/** A sentence of a message offers both kinds of the rest: the question of the kind (part 97). */
+/**
+ * A sentence of a message offers both kinds of the rest: the question of the kind (part 97); its
+ * hotel Antalya in a question (part 102: «Групповой тур по городам или только Анталию?»).
+ */
 const asksKind = (text: string): boolean =>
   text
     .split(/(?<=[.!?\n])/u)
     .some(
       (sentence) =>
-        EXCURSION_WORDS.test(sentence) && SEA_WORDS.test(sentence) && OR_WORD.test(sentence),
+        EXCURSION_WORDS.test(sentence) &&
+        OR_WORD.test(sentence) &&
+        (SEA_WORDS.test(sentence) || (RESORT_WORDS.test(sentence) && sentence.includes('?'))),
     );
 
 /**
@@ -556,22 +593,35 @@ export function excursionDatesAsked(
 }
 
 /**
+ * What the hotels of Antalya are (stage 10, part 102: the owner's «рассмотреть только анталию»): the
+ * country searched without a direction — the code asks the resort of the coast (choose_direction);
+ * a resort or a city named — it, never Antalya pressed.
+ */
+const ANTALYA_HOTELS =
+  '- Турция: клиент выбрал отдых в отеле в Анталии и курорт не назвал - search_tours по Турции без direction и resorts: код сам предложит курорты (choose_direction); в этом вопросе называй курорты побережья Анталии из directions (Кемер, Белек, Сиде, Аланья, Анталия), Стамбул не предлагай. Назвал курорт - direction с ним. Сам назвал другой курорт или город Турции (Бодрум, Мармарис, Стамбул) - ищи его, Анталию не навязывай.';
+
+/**
  * The lines of the turn of the excursion tours (stage 10, part 97): the countries that have tours
  * switched on with dates after today, with their tours, and the tools; `open` — the customer has
- * not said the kind of the rest: ask it first (the owner: «Задавать все кто хочет в турцию»),
- * search_tours of such a country answers rest_kind_unknown. None without tours.
+ * not said the kind of the rest: ask it first (the owner: «Задавать все кто хочет в турцию»), in the
+ * words of the country (stage 10, part 102: restKindQuestion), search_tours of such a country
+ * answers rest_kind_unknown; the hotels of Antalya when Turkey has tours. None without tours.
  */
 export function excursionLines(countries: readonly ExcursionCountry[], open: boolean): string[] {
   if (countries.length === 0) return [];
   const listed = countries
     .map((one) => `${one.country} - ${one.tours.map((tour) => `«${tour}»`).join(', ')}`)
     .join('; ');
+  const questions = countries
+    .map((one) => `${shortDashes(one.country)} - «${restKindQuestion(one.country)}»`)
+    .join('; ');
   return [
     `- Экскурсионные туры турфирмы (группой по городам, с гидом, по программе) есть: ${shortDashes(listed)}. Ищи их только search_excursion_tours, программу и подробности тура - get_excursion_tour, заявку - create_excursion_lead.`,
     ...(open
       ? [
-          '- Клиент хочет в одну из этих стран и сам не сказал, какой отдых хочет, - первым делом, до подбора отелей, одним вопросом спроси, что ему интереснее: отдых в отеле на море или экскурсионный тур по городам. Названные даты, город и состав не переспрашивай; search_tours по этой стране до его ответа ничего не ищет (rest_kind_unknown). Хочет в другую страну - этот вопрос не задавай.',
+          `- Клиент хочет в одну из этих стран и сам не сказал, какой отдых хочет, - первым делом, до подбора отелей, спроси одним вопросом, без цен: ${questions}. Сам назвал курорт или город этой страны (Кемер, Бодрум, Стамбул) - в вопросе вместо Анталии назови его. Названные даты, город и состав не переспрашивай; search_tours по этой стране до его ответа ничего не ищет (rest_kind_unknown). Ответ «экскурсионный», «групповой», «по городам», «первое», «1» - экскурсионный тур (search_excursion_tours); «отдых», «отель», «море», «Анталия», «второе», «2» - отдых в отеле (search_tours). Хочет в другую страну - этот вопрос не задавай.`,
         ]
       : []),
+    ...(countries.some((one) => sameCountry(one.country, 'Турция')) ? [ANTALYA_HOTELS] : []),
   ];
 }

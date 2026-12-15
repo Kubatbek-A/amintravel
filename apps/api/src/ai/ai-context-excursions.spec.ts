@@ -83,7 +83,10 @@ describe('the excursion tours in the turn (stage 10, part 97)', () => {
     const context = assembleContext(SOURCE);
 
     expect(turnOf(context)).toContain('Турция - «Великолепный век», «Бест-комби»');
-    expect(turnOf(context)).toContain('отдых в отеле на море или экскурсионный тур по городам');
+    // Stage 10, part 102: the question of Turkey.
+    expect(turnOf(context)).toContain(
+      'Вас интересует экскурсионный групповой тур по городам Турции или отдых в отеле в Анталии?',
+    );
     expect(context.excursionsAsk).toEqual(['Турция']);
     expect(context.instructions).not.toContain('Великолепный век');
   });
