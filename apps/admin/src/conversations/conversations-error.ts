@@ -23,6 +23,9 @@ export function conversationsErrorMessage(error: unknown, t: TFunction): string 
   if (isApiRequestError(error, ConversationsErrorCode.aiOff)) {
     return t('conversations.errors.aiOff');
   }
+  if (isApiRequestError(error, ConversationsErrorCode.notCustomer)) {
+    return t('conversations.errors.notCustomer');
+  }
   if (isApiRequestError(error, 'NOT_FOUND')) return t('conversations.errors.notFound');
   return errorMessage(error, t);
 }

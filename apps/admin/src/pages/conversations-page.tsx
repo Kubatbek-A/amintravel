@@ -316,20 +316,23 @@ export function ConversationsPage() {
           ]}
           w={200}
         />
-        <SegmentedControl
-          aria-label={t('conversations.filter')}
-          value={filter}
-          onChange={(value) =>
-            write((next) => {
-              if (value === 'open') next.delete('filter');
-              else next.set('filter', value);
-            })
-          }
-          data={CONVERSATION_FILTERS.map((value) => ({
-            value,
-            label: t(`conversations.filters.${value}`),
-          }))}
-        />
+        {/* Six lists (stage 10, part 106: «Не клиенты»): on a phone the row scrolls sideways. */}
+        <Box style={{ maxWidth: '100%', overflowX: 'auto' }}>
+          <SegmentedControl
+            aria-label={t('conversations.filter')}
+            value={filter}
+            onChange={(value) =>
+              write((next) => {
+                if (value === 'open') next.delete('filter');
+                else next.set('filter', value);
+              })
+            }
+            data={CONVERSATION_FILTERS.map((value) => ({
+              value,
+              label: t(`conversations.filters.${value}`),
+            }))}
+          />
+        </Box>
       </Group>
       <ListState
         query={list}

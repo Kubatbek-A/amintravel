@@ -31,6 +31,7 @@ const DEAL_ERRORS = [
   'noteNotFound',
   'noteForbidden',
   'merged',
+  'notCustomer',
 ] as const satisfies readonly (keyof typeof DealErrorCode)[];
 
 /** The text for a refused change of a deal, or of its lead, by the API's code. */

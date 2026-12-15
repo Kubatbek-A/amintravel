@@ -25,6 +25,7 @@ import {
   type DealNoteCreate,
   type DealNoteView,
   DealNoteViewSchema,
+  type NotCustomerMarkInput,
 } from '@amin/contracts';
 import { apiRequest } from './client.js';
 
@@ -76,6 +77,23 @@ export function updateCustomer(id: string, change: CustomerUpdateInput): Promise
   return apiRequest(customerPath(id), {
     method: 'PATCH',
     body: change,
+    schema: CustomerCardSchema,
+  });
+}
+
+/** «Не клиент» (stage 10, part 106): answers with the card as it is after the mark. */
+export function markNotCustomer(id: string, body: NotCustomerMarkInput): Promise<CustomerCard> {
+  return apiRequest(`${customerPath(id)}/not-customer`, {
+    method: 'PUT',
+    body,
+    schema: CustomerCardSchema,
+  });
+}
+
+/** «Это клиент» (stage 10, part 106): the mark goes; answers with the card. */
+export function unmarkNotCustomer(id: string): Promise<CustomerCard> {
+  return apiRequest(`${customerPath(id)}/not-customer`, {
+    method: 'DELETE',
     schema: CustomerCardSchema,
   });
 }

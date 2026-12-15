@@ -35,6 +35,7 @@ import {
   IconFileText,
   IconMessages,
   IconSearch,
+  IconUserOff,
 } from '@tabler/icons-react';
 import { Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router';
@@ -47,6 +48,7 @@ import { CustomerAiOffSwitch } from '../customers/customer-ai-off.js';
 import { CustomerHistory } from '../customers/customer-history.js';
 import { CustomerProfile } from '../customers/customer-profile.js';
 import { CustomerNotes } from '../customers/customer-sections.js';
+import { NotCustomerDialog, NotCustomerNotice } from '../customers/not-customer.js';
 import { Responsible } from '../customers/responsible.js';
 import { useCustomer, useUpdateCustomer } from '../customers/use-customer.js';
 import { DealControls } from '../deals/deal-controls.js';
@@ -343,6 +345,8 @@ export function CustomerPanel({
   const [creatingDeal, setCreatingDeal] = useState(false);
   const [merging, setMerging] = useState(false);
   const [merged, setMerged] = useState(false);
+  // «Не клиент» (stage 10, part 106): its window.
+  const [marking, setMarking] = useState(false);
   const tabs = CARD_TABS.filter((item) => besideChat === undefined || item !== 'chat');
   const tab: CardTab = tabs.includes(asked) ? asked : tabs[0]!;
   const movedTo = card !== undefined && card.customer.id !== customerId ? card.customer.id : null;
@@ -372,6 +376,8 @@ export function CustomerPanel({
   const erased = card.customer.erasedAt !== null;
   const openDeal = card.deals.find((item) => item.closedAt === null) ?? null;
   const latestChat = card.conversations[0];
+  // «Не клиент» (stage 10, part 106): no deal and no lead for such a contact.
+  const mark = card.notCustomer ?? null;
 
   return (
     <Box style={FILL} data-customer-card={card.customer.id}>
@@ -416,6 +422,13 @@ export function CustomerPanel({
                 {card.archivedAt !== null && (
                   <Badge size="sm" color="yellow" variant="light">
                     {t('crm.archived')}
+                  </Badge>
+                )}
+                {mark !== null && (
+                  <Badge size="sm" color="gray" variant="filled">
+                    {common('notCustomer.badge', {
+                      kind: common(`notCustomer.kinds.${mark.kind}`),
+                    })}
                   </Badge>
                 )}
               </Group>
@@ -463,6 +476,15 @@ export function CustomerPanel({
         </Group>
         {merged && <Alert color="green">{t('customer.merge.done')}</Alert>}
         {erased && <Alert color="gray">{t('customer.erased')}</Alert>}
+        {!erased && mark !== null && (
+          <NotCustomerNotice
+            customerId={card.customer.id}
+            kind={mark.kind}
+            note={mark.note}
+            by={mark.by?.name ?? null}
+            at={mark.at}
+          />
+        )}
         {erased && card.source !== null && (
           <Text size="sm">
             {t('customer.profile.source')}: {t(`sources.${card.source}`)}
@@ -494,14 +516,16 @@ export function CustomerPanel({
             >
               {t('crm.card.search')}
             </Button>
-            <Button
-              size="xs"
-              variant="light"
-              leftSection={<IconFileText size={14} aria-hidden />}
-              onClick={() => setCreatingLead(true)}
-            >
-              {t('crm.card.newLead')}
-            </Button>
+            {mark === null && (
+              <Button
+                size="xs"
+                variant="light"
+                leftSection={<IconFileText size={14} aria-hidden />}
+                onClick={() => setCreatingLead(true)}
+              >
+                {t('crm.card.newLead')}
+              </Button>
+            )}
             {openDeal !== null && (
               <Button
                 size="xs"
@@ -512,7 +536,7 @@ export function CustomerPanel({
                 {t('crm.card.reminder')}
               </Button>
             )}
-            {openDeal === null && (
+            {openDeal === null && mark === null && (
               <Button
                 size="xs"
                 variant="light"
@@ -531,6 +555,17 @@ export function CustomerPanel({
                 leftSection={<IconMessages size={14} aria-hidden />}
               >
                 {t('crm.card.openChat')}
+              </Button>
+            )}
+            {mark === null && (
+              <Button
+                size="xs"
+                variant="subtle"
+                color="gray"
+                leftSection={<IconUserOff size={14} aria-hidden />}
+                onClick={() => setMarking(true)}
+              >
+                {common('notCustomer.open')}
               </Button>
             )}
           </Group>
@@ -635,6 +670,9 @@ export function CustomerPanel({
             onMerged={() => setMerged(true)}
           />
         </Suspense>
+      )}
+      {marking && (
+        <NotCustomerDialog customerId={card.customer.id} onClose={() => setMarking(false)} />
       )}
     </Box>
   );

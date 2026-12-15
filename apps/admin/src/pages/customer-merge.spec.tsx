@@ -101,6 +101,20 @@ describe('the merge of two customers', () => {
     ).toBe(false);
   });
 
+  it('warns that the mark «Не клиент» goes when only one of the two has it (stage 10, part 106)', async () => {
+    const api = signedIn(MANAGER);
+    withMerge(api, previewOf({ notCustomerDropped: true }));
+    const { user } = renderAt(page);
+
+    const dialog = await chooseOther(user);
+
+    expect(
+      await within(dialog).findByText(
+        'Отметка «Не клиент» будет снята: она есть только у одной из записей, а объединённая запись — клиент.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('warns that the term of payment of a booked deal that closes may not move', async () => {
     const api = signedIn(MANAGER);
     withMerge(

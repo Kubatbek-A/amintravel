@@ -53,6 +53,12 @@ export function ConversationBadges({
           {t('conversations.regular')}
         </Badge>
       )}
+      {/* «Не клиент» with its kind (stage 10, part 106): grey, in the list and the chat. */}
+      {conversation.notCustomer != null && (
+        <Badge variant="filled" color="gray">
+          {t('notCustomer.badge', { kind: t(`notCustomer.kinds.${conversation.notCustomer}`) })}
+        </Badge>
+      )}
     </Group>
   );
 }
