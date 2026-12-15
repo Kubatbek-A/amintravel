@@ -181,12 +181,18 @@ describe('GET /analytics', () => {
     });
   };
 
-  const search = async (of: Person | null, country: string, found: number, time: string) => {
+  const search = async (
+    of: Person | null,
+    country: string,
+    found: number,
+    time: string,
+    partial = false,
+  ) => {
     await world.db.insert(searches).values({
       conversationId: of?.conversationId ?? null,
       query: { ...QUERY, country },
       queryHash: `analytics-${country}-${time}`,
-      partial: false,
+      partial,
       resultCount: found,
       supplierResults: [],
       durationMs: 10,
@@ -349,6 +355,16 @@ describe('GET /analytics', () => {
     // J: 1 December in Bishkek — out of November.
     await person('J', '2026-11-30T18:00:00Z', 'whatsapp');
 
+    // K: written in the period, but the contact had a chat from before the connection — not new.
+    const k = await person('K', '2026-11-09T00:00:00Z', 'whatsapp');
+    await world.db
+      .update(conversations)
+      .set({ preexisting: true })
+      .where(eq(conversations.id, k.conversationId!));
+
+    // A search a supplier failed in (partial) found nothing by its fault, not the bot's.
+    await search(a, 'Египет', 0, '2026-11-04T00:00:00Z', true);
+
     // A search of the panel: no conversation, not the bot's.
     await search(null, 'Египет', 0, '2026-11-10T00:00:00Z');
 
@@ -393,7 +409,7 @@ describe('GET /analytics', () => {
       compareTo: '2026-10-31',
     });
     expect(overview.summary).toEqual({
-      // A, B, E, F; C — the last second of October; D erased; J — 1 December.
+      // A, B, E, F; C — the last second of October; D erased; J — 1 December; K had a chat before.
       customers: { current: 4, previous: 2 },
       customersWhatsapp: { current: 2, previous: 1 },
       customersInstagram: { current: 1, previous: 1 },

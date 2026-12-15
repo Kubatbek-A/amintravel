@@ -53,13 +53,15 @@ const FIRST_CHANNEL = sql`(select v.channel from conversations v where v.custome
 
 /**
  * «Новые клиенты»: the customers added in the period — the first message, a manager by hand; of a
- * channel — whose first conversation is of it.
+ * channel — whose first conversation is of it. A contact that had a chat with the firm in WhatsApp
+ * before the connection (`preexisting`) is an old one, not new.
  */
 export function newCustomers(days: Days, channel?: 'whatsapp' | 'instagram'): SQL {
   const ofChannel = channel === undefined ? sql`` : sql` and ${FIRST_CHANNEL} = ${channel}`;
   return sql`select c.id as customer_id, null::uuid as deal_id, c.created_at as at, null::numeric as amount, null::text as currency
     from customers c
-    where ${LIVE} and ${inDays(sql`c.created_at`, days)}${ofChannel}`;
+    where ${LIVE} and ${inDays(sql`c.created_at`, days)}${ofChannel}
+      and not exists (select 1 from conversations p where p.customer_id = c.id and p.preexisting)`;
 }
 
 /**
@@ -150,6 +152,7 @@ export function openOf(holder: string): SQL {
  * The searches of the bot in the period by conversation and country: the best number of offers any
  * of them found (`best`; 0 — nothing). The searches of the panel and of the test chat have no
  * conversation; a search the cache gave back is the first conversation's (searches.conversation_id).
+ * A partial search (a supplier failed) is not counted: it found nothing by the supplier's fault.
  */
 export function searchesOf(days: Days): SQL {
   return sql`select v.customer_id, null::uuid as deal_id, min(s.created_at) as at, null::numeric as amount, null::text as currency,
@@ -157,7 +160,7 @@ export function searchesOf(days: Days): SQL {
     from searches s
     join conversations v on v.id = s.conversation_id
     join customers c on c.id = v.customer_id
-    where ${LIVE} and ${inDays(sql`s.created_at`, days)}
+    where ${LIVE} and not s.partial and ${inDays(sql`s.created_at`, days)}
     group by s.conversation_id, v.customer_id, s.query->>'country'`;
 }
 

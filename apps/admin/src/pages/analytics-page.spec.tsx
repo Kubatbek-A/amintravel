@@ -1,5 +1,5 @@
 import { type AnalyticsOverview, analyticsRange } from '@amin/contracts';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bishkekToday } from '../analytics/analytics-text.js';
 import { formatDay } from '../format.js';
@@ -13,8 +13,11 @@ const CUSTOMER = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d20';
 function overview(range: ReturnType<typeof analyticsRange>): AnalyticsOverview {
   return {
     range,
-    // The last day of the period: the period before began before it.
-    dealsSince: `${range.to}T00:00:00.000Z`,
+    // The last day of the period in Bishkek (UTC+6: the evening of the day before in UTC): the
+    // period before began before it.
+    dealsSince: new Date(
+      new Date(`${range.to}T00:00:00.000Z`).getTime() - 4 * 3_600_000,
+    ).toISOString(),
     searchesSince: '2026-11-15T00:00:00.000Z',
     summary: {
       customers: { current: 28, previous: 25 },
@@ -170,6 +173,25 @@ describe('the «Аналитика» page', () => {
         name: 'Борис: Ждут ответа дольше часа: 2 — показать клиентов',
       }),
     ).toBeInTheDocument();
+  });
+
+  it('does not read the numbers again when the tab is back within five minutes', async () => {
+    const api = signedIn(MANAGER);
+    renderApp('/analytics');
+    await screen.findByRole('region', { name: 'Итог периода' });
+    const reads = () => api.calls().filter((call) => call.route === 'GET /api/analytics').length;
+    expect(reads()).toBe(1);
+
+    // The tab is left and come back to: fresh numbers stay.
+    const state = vi.spyOn(document, 'visibilityState', 'get');
+    for (const value of ['hidden', 'visible'] as const) {
+      state.mockReturnValue(value);
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+      });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(reads()).toBe(1);
   });
 
   it('tells what each number counts, and that earlier stages are incomplete', async () => {

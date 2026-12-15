@@ -8,6 +8,9 @@ export function useAnalytics(range: AnalyticsRange | null) {
     queryKey: ['analytics', range],
     queryFn: ({ signal }) => getAnalytics(range!, signal),
     enabled: range !== null,
+    // The numbers of a period are heavy to count: coming back to the tab (the default refetch on
+    // focus) asks again only when they are older than five minutes.
+    staleTime: 5 * 60_000,
     // The page keeps the numbers of the period before while the next ones come.
     placeholderData: keepPreviousData,
   });

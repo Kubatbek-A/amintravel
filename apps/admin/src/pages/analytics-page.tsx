@@ -89,8 +89,10 @@ export function AnalyticsPage() {
 
   const data = overview.data;
   const dealsDay =
-    data?.dealsSince === null || data === undefined ? null : data.dealsSince.slice(0, 10);
-  const searchesDay = data === undefined ? null : data.searchesSince.slice(0, 10);
+    data?.dealsSince === null || data === undefined
+      ? null
+      : bishkekToday(new Date(data.dealsSince));
+  const searchesDay = data === undefined ? null : bishkekToday(new Date(data.searchesSince));
 
   return (
     <Page title={t('title')}>

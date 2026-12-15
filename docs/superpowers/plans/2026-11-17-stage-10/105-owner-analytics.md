@@ -752,12 +752,18 @@ describe('GET /analytics', () => {
     });
   };
 
-  const search = async (of: Person | null, country: string, found: number, time: string) => {
+  const search = async (
+    of: Person | null,
+    country: string,
+    found: number,
+    time: string,
+    partial = false,
+  ) => {
     await world.db.insert(searches).values({
       conversationId: of?.conversationId ?? null,
       query: { ...QUERY, country },
       queryHash: `analytics-${country}-${time}`,
-      partial: false,
+      partial,
       resultCount: found,
       supplierResults: [],
       durationMs: 10,
@@ -920,6 +926,16 @@ describe('GET /analytics', () => {
     // J: 1 December in Bishkek — out of November.
     await person('J', '2026-11-30T18:00:00Z', 'whatsapp');
 
+    // K: written in the period, but the contact had a chat from before the connection — not new.
+    const k = await person('K', '2026-11-09T00:00:00Z', 'whatsapp');
+    await world.db
+      .update(conversations)
+      .set({ preexisting: true })
+      .where(eq(conversations.id, k.conversationId!));
+
+    // A search a supplier failed in (partial) found nothing by its fault, not the bot's.
+    await search(a, 'Египет', 0, '2026-11-04T00:00:00Z', true);
+
     // A search of the panel: no conversation, not the bot's.
     await search(null, 'Египет', 0, '2026-11-10T00:00:00Z');
 
@@ -964,7 +980,7 @@ describe('GET /analytics', () => {
       compareTo: '2026-10-31',
     });
     expect(overview.summary).toEqual({
-      // A, B, E, F; C — the last second of October; D erased; J — 1 December.
+      // A, B, E, F; C — the last second of October; D erased; J — 1 December; K had a chat before.
       customers: { current: 4, previous: 2 },
       customersWhatsapp: { current: 2, previous: 1 },
       customersInstagram: { current: 1, previous: 1 },
@@ -1181,13 +1197,15 @@ const FIRST_CHANNEL = sql`(select v.channel from conversations v where v.custome
 
 /**
  * «Новые клиенты»: the customers added in the period — the first message, a manager by hand; of a
- * channel — whose first conversation is of it.
+ * channel — whose first conversation is of it. A contact that had a chat with the firm in WhatsApp
+ * before the connection (`preexisting`) is an old one, not new.
  */
 export function newCustomers(days: Days, channel?: 'whatsapp' | 'instagram'): SQL {
   const ofChannel = channel === undefined ? sql`` : sql` and ${FIRST_CHANNEL} = ${channel}`;
   return sql`select c.id as customer_id, null::uuid as deal_id, c.created_at as at, null::numeric as amount, null::text as currency
     from customers c
-    where ${LIVE} and ${inDays(sql`c.created_at`, days)}${ofChannel}`;
+    where ${LIVE} and ${inDays(sql`c.created_at`, days)}${ofChannel}
+      and not exists (select 1 from conversations p where p.customer_id = c.id and p.preexisting)`;
 }
 
 /**
@@ -1277,6 +1295,7 @@ export function openOf(holder: string): SQL {
  * The searches of the bot in the period by conversation and country: the best number of offers any
  * of them found (`best`; 0 — nothing). The searches of the panel and of the test chat have no
  * conversation; a search the cache gave back is the first conversation's (searches.conversation_id).
+ * A partial search (a supplier failed) is not counted: it found nothing by the supplier's fault.
  */
 export function searchesOf(days: Days): SQL {
   return sql`select v.customer_id, null::uuid as deal_id, min(s.created_at) as at, null::numeric as amount, null::text as currency,
@@ -1284,7 +1303,7 @@ export function searchesOf(days: Days): SQL {
     from searches s
     join conversations v on v.id = s.conversation_id
     join customers c on c.id = v.customer_id
-    where ${LIVE} and ${inDays(sql`s.created_at`, days)}
+    where ${LIVE} and not s.partial and ${inDays(sql`s.created_at`, days)}
     group by s.conversation_id, v.customer_id, s.query->>'country'`;
 }
 
@@ -2464,7 +2483,7 @@ describe('the words of «Аналитика»', () => {
 
 ```tsx
 import { type AnalyticsOverview, analyticsRange } from '@amin/contracts';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bishkekToday } from '../analytics/analytics-text.js';
 import { formatDay } from '../format.js';
@@ -2478,8 +2497,11 @@ const CUSTOMER = '019244c8-9f2e-7f1a-8a5b-6d6a5e2c7d20';
 function overview(range: ReturnType<typeof analyticsRange>): AnalyticsOverview {
   return {
     range,
-    // The last day of the period: the period before began before it.
-    dealsSince: `${range.to}T00:00:00.000Z`,
+    // The last day of the period in Bishkek (UTC+6: the evening of the day before in UTC): the
+    // period before began before it.
+    dealsSince: new Date(
+      new Date(`${range.to}T00:00:00.000Z`).getTime() - 4 * 3_600_000,
+    ).toISOString(),
     searchesSince: '2026-11-15T00:00:00.000Z',
     summary: {
       customers: { current: 28, previous: 25 },
@@ -2635,6 +2657,25 @@ describe('the «Аналитика» page', () => {
         name: 'Борис: Ждут ответа дольше часа: 2 — показать клиентов',
       }),
     ).toBeInTheDocument();
+  });
+
+  it('does not read the numbers again when the tab is back within five minutes', async () => {
+    const api = signedIn(MANAGER);
+    renderApp('/analytics');
+    await screen.findByRole('region', { name: 'Итог периода' });
+    const reads = () => api.calls().filter((call) => call.route === 'GET /api/analytics').length;
+    expect(reads()).toBe(1);
+
+    // The tab is left and come back to: fresh numbers stay.
+    const state = vi.spyOn(document, 'visibilityState', 'get');
+    for (const value of ['hidden', 'visible'] as const) {
+      state.mockReturnValue(value);
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+      });
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(reads()).toBe(1);
   });
 
   it('tells what each number counts, and that earlier stages are incomplete', async () => {
@@ -2880,7 +2921,7 @@ export const analytics = {
     noMonth: 'без дат: {{count}}',
     kinds: 'Экскурсионные туры и отдых в отеле',
     excursion: 'Экскурсионные туры',
-    hotel: 'Отдых в отеле',
+    hotel: 'Отели и заявки вручную',
     empty: 'Где бот ничего не нашёл',
     emptyOf: 'из {{searched}}',
     noEmpty: 'Пустых поисков за период нет.',
@@ -2903,7 +2944,7 @@ export const analytics = {
   },
   hints: {
     customers:
-      'Клиенты, которые впервые написали (или добавлены менеджером вручную) в этот период. Удалённые не считаются.',
+      'Клиенты, которые впервые написали (или добавлены менеджером вручную) в этот период. Контакты, переписывавшиеся с турфирмой в WhatsApp до подключения, и удалённые не считаются.',
     customersWhatsapp: 'Новые клиенты, чей первый диалог — в WhatsApp.',
     customersInstagram: 'Новые клиенты, чей первый диалог — в Instagram.',
     deals:
@@ -2927,7 +2968,8 @@ export const analytics = {
       'По ответственному клиента сейчас. «В работе» — открытые сделки сейчас; «Оплат» — оплаты периода; «До оплаты» — сколько обращений периода уже оплачено; «Время ответа» — медиана ответов менеджера из админки; «Ждут» — как в очереди «Нужно действие», дольше часа сейчас.',
     destinations: 'Направления обращений этого периода — как записаны в сделке.',
     months: 'Месяц начала поездки в обращениях этого периода.',
-    kinds: 'Заявки периода: на экскурсионные туры турфирмы и на отдых в отеле.',
+    kinds:
+      'Заявки периода: экскурсионные туры, оформленные ботом, и остальные — на отели и все заявки менеджеров вручную.',
     empty:
       'Страны, где поиски бота в диалоге за период не нашли ни одного тура (нет мест, нет вылетов): сколько таких диалогов из всех, где бот искал эту страну.',
   },
@@ -3129,6 +3171,9 @@ export function useAnalytics(range: AnalyticsRange | null) {
     queryKey: ['analytics', range],
     queryFn: ({ signal }) => getAnalytics(range!, signal),
     enabled: range !== null,
+    // The numbers of a period are heavy to count: coming back to the tab (the default refetch on
+    // focus) asks again only when they are older than five minutes.
+    staleTime: 5 * 60_000,
     // The page keeps the numbers of the period before while the next ones come.
     placeholderData: keepPreviousData,
   });
@@ -3917,8 +3962,10 @@ export function AnalyticsPage() {
 
   const data = overview.data;
   const dealsDay =
-    data?.dealsSince === null || data === undefined ? null : data.dealsSince.slice(0, 10);
-  const searchesDay = data === undefined ? null : data.searchesSince.slice(0, 10);
+    data?.dealsSince === null || data === undefined
+      ? null
+      : bishkekToday(new Date(data.dealsSince));
+  const searchesDay = data === undefined ? null : bishkekToday(new Date(data.searchesSince));
 
   return (
     <Page title={t('title')}>
@@ -4210,6 +4257,14 @@ Expected: `105-shots/analytics-390.png`, `analytics-1280.png` (вся стран
 git add apps/admin/src/analytics/analytics-blocks.tsx docs/superpowers/plans/2026-11-17-stage-10/105-shots
 git commit -m "fix: the number of a tile of «Аналитика» as wide as itself; the screenshots on a phone and in a window (stage 10, part 105)"
 ```
+
+## Итоговая проверка и исправление
+
+- «Новые клиенты» не считали контакты WhatsApp, которые переписывались с турфирмой до подключения (`conversations.preexisting`): клиент K (9 ноября, WhatsApp, `preexisting`) давал 5 и 3 вместо 4 и 2 и попадал в список; в `newCustomers` добавлено `not exists (… p.preexisting)`, подсказка уточнена.
+- «Где бот ничего не нашёл» считало частичные поиски (сбой поставщика): поиск `partial` с нулём давал 3 из 3 вместо 2 из 2; в `searchesOf` добавлено `not s.partial`; помощник `search` теста получил параметр `partial`.
+- Тексты: «Отели и заявки вручную», подсказка «Заявки периода: экскурсионные туры, оформленные ботом, и остальные — на отели и все заявки менеджеров вручную.»
+- `useAnalytics`: `staleTime: 5 * 60_000` — возврат на вкладку (`refetchOnWindowFocus: true` по умолчанию) не перечитывает страницу раньше чем через 5 минут; тест падал (2 чтения вместо 1), проходит. Ограничение одновременных расчётов на сервере — в «Переносы».
+- Дата «Стадии сделок записываются с …» и граница поисков — по Бишкеку (`bishkekToday(new Date(...))`), не срезом UTC: `…T20:00:00Z` показывает следующий день; тест страницы падал, проходит.
 
 ## Замеры
 
