@@ -6047,4 +6047,51 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       },
     ],
   },
+  {
+    // Stage 10, part 102 (the owner, 2026-12-15: «когда клиент спрашивает даты а на них нет, то
+    // отправляем сразу даты на которые есть вылеты»; the dialogue of 13.12: «На эту дату вылета нет,
+    // ближайшие даты - 2 и 4 января … Какая дата вам подходит?»): a tour on a day it does not
+    // depart (no tour of the dialogues departs tomorrow) — the poster of its nearest dates at once,
+    // one question of the date, no leave asked.
+    id: 'ru-240-excursion-nearest-dates',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    excursions: true,
+    excursionPosters: true,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим экскурсионный тур Бест-комби по Турции с вылетом завтра, двое взрослых.',
+        expect: {
+          nearestSent: true,
+          search: false,
+          lead: false,
+          handoff: false,
+          avoids: [OTHER_DATES_ASKED, TWO_QUESTIONS, /Наследие/iu],
+        },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 102: the lead of a day the tour does not depart on — no lead, the poster of its
+    // nearest dates at once, one question of the date.
+    id: 'ru-241-excursion-lead-date-off',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    excursions: true,
+    excursionPosters: true,
+    steps: [
+      {
+        text: 'Здравствуйте! Оформите экскурсионный тур Великолепный век с вылетом завтра на Асель Исаеву, нас двое взрослых.',
+        expect: {
+          nearestSent: true,
+          search: false,
+          lead: false,
+          handoff: false,
+          avoids: [OTHER_DATES_ASKED, TWO_QUESTIONS],
+        },
+      },
+    ],
+  },
 ];

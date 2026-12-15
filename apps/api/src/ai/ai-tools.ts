@@ -151,6 +151,7 @@ import {
 } from './ai-format.js';
 import { AiLeads, LEAD_NAME_MAX } from './ai-leads.js';
 import {
+  type ExcursionTourData,
   ExcursionTours,
   type ExcursionToursReader,
   NO_EXCURSIONS,
@@ -164,8 +165,10 @@ import {
   programOf,
   type ProgramStatus,
   tourPosterList,
+  type TourPosterShowing,
 } from './excursion-posters.js';
 import {
+  datesForAi,
   datesShown,
   excursionCountries,
   excursionDetailsForAi,
@@ -1337,9 +1340,16 @@ const restKindAsk = (country: string): string =>
 /** What search_excursion_tours tells the model of the list sent (stage 10, part 97). */
 const EXCURSION_LIST_SENT =
   'Список этих туров (маршрут, город вылета, даты с ценой от, что включено, доплаты) клиент получит перед твоим ответом: сам туры, даты и цены не перечисляй и о том, что список пришёл отдельно, не пиши. Коротко скажи, что это групповые экскурсионные туры с гидом по программе; цены в списке - от, на человека при двухместном размещении, точную сумму и наличие мест подтвердит менеджер. Называешь цену тура - называй с ней и обязательную доплату по прилёте (arrival_fee), если она есть. Клиент из другого города - скажи, что вылет из departure_city. Закончи одним вопросом: какой тур и какая дата нравятся или о каком рассказать подробнее. Фото и PDF с этим списком не уходят: не пиши, что отправляешь их.';
-/** ... when no tour departs within the customer's dates (stage 10, part 97). */
+/**
+ * ... when no tour departs within the customer's dates (stage 10, part 97): the nearest go at once
+ * (stage 10, part 102; the owner, 2026-12-15: «когда клиент спрашивает даты а на них нет, то
+ * отправляем сразу даты на которые есть вылеты») — no leave asked, one question of the date.
+ */
 const EXCURSION_NOT_ON_DATES =
-  'На даты клиента у этих туров вылетов нет (dates_asked_none): первой строкой скажи это и что в списке ближайшие даты.';
+  'На даты клиента у этих туров вылетов нет (dates_asked_none): клиент уже получает ближайшие даты с вылетами (афиши или список перед твоим ответом). Первой фразой скажи, что на его даты вылетов нет и что ближайшие даты - в афишах (в списке); сами даты и цены не перечисляй, не спрашивай, показать ли другие даты. Закончи одним вопросом: какая дата подходит.';
+/** ... when the posters of the nearest dates went before: none goes now (stage 10, part 102). */
+const EXCURSION_NEAREST_BEFORE =
+  'Афиши этих ближайших дат уже были в диалоге и сейчас снова не отправлены (poster.sent: before): ближайшие даты назови сам одной строкой из dates туров с ценой от.';
 const EXCURSIONS_NONE =
   'У этой страны сейчас нет экскурсионных туров с датами впереди: не обещай их и не придумывай. Предложи отдых в отеле (search_tours) или менеджера. countries - страны, где экскурсионные туры есть.';
 const EXCURSION_DETAILS =
@@ -1391,7 +1401,17 @@ const EXCURSION_DATES_ASK =
 const EXCURSION_UNKNOWN =
   'Такого экскурсионного тура с датами впереди нет: tours - туры, которые есть. Уточни у клиента, какой тур он имеет в виду; заявки нет.';
 const EXCURSION_DATE_UNKNOWN =
-  'У этого тура нет вылета в эту дату (прошла или нет в расписании): dates - его даты. Назови клиенту ближайшие и спроси, какая подходит; заявки нет.';
+  'Заявки нет: у этого тура нет вылета в эту дату (прошла или нет в расписании); dates - все его даты.';
+/**
+ * What get_excursion_tour and create_excursion_lead tell of the customer's dates the tour does not
+ * depart on (stage 10, part 102): the poster of the nearest went now (`now`) — they are in it; else
+ * (it went before, its photo alone, no poster) the model names nearest_dates; one question of the
+ * date, no leave asked to show others.
+ */
+const nearestDatesTold = (sent: TourPosterShowing['sent'] | null): string =>
+  sent === 'now'
+    ? 'nearest_dates - ближайшие даты тура с вылетами: афиша с ними и ценами уходит клиенту перед твоим ответом. Одной фразой скажи, что на его дату вылета нет и ближайшие даты - в афише; сами даты и цены не перечисляй. Закончи одним вопросом: какая дата подходит; не спрашивай, показать ли другие даты.'
+    : 'nearest_dates - ближайшие даты тура с вылетами. Одной фразой скажи, что на его дату вылета нет, и одной строкой назови nearest_dates с ценой от. Закончи одним вопросом: какая дата подходит; не спрашивай, показать ли другие даты.';
 const EXCURSION_LEAD_DONE =
   'Заявка на экскурсионный тур оформлена, диалог переходит к менеджеру. Ответь клиенту по instructions: тур, дата, цена от price_from на человека при двухместном размещении и обязательная доплата arrival_fee (если она есть) - точную сумму и наличие мест подтвердит менеджер; срок ответа менеджера - reply_promise, один раз. Отвечай на языке клиента: instructions и reply_promise написаны по-русски - переведи их, если клиент пишет на другом языке.';
 const EXCURSION_LEAD_GONE =
@@ -6985,7 +7005,12 @@ export class AiTools {
               ...(noneOnDates ? { dates_asked_none: true } : {}),
               customer_gets_list: posters.list !== null,
               message: noneOnDates
-                ? `${EXCURSION_POSTERS_SENT} ${EXCURSION_NOT_ON_DATES}`
+                ? [
+                    EXCURSION_POSTERS_SENT,
+                    EXCURSION_NOT_ON_DATES,
+                    // Stage 10, part 102: the posters of the nearest went before — named.
+                    ...(posters.list === null ? [EXCURSION_NEAREST_BEFORE] : []),
+                  ].join(' ')
                 : EXCURSION_POSTERS_SENT,
             },
             ...(posters.list === null ? {} : { list: posters.list }),
@@ -7036,6 +7061,12 @@ export class AiTools {
         // «Комби» got the PDF and no poster), or its photo asked; the PDF of the program after the
         // reply (stage 10, part 99), once a dialogue.
         const window = excursionWindow(input.date_from, input.date_to);
+        // Stage 10, part 102 (the owner, 2026-12-15: «когда клиент спрашивает даты а на них нет, то
+        // отправляем сразу даты на которые есть вылеты»): no date of the tour in the customer's
+        // window — its nearest (datesShown); the poster of the nearest goes at once (tourPosterList
+        // takes it), the model is told so.
+        const near = window === null ? null : datesShown(tour.dates, window);
+        const nearest = near === null || near.inWindow ? null : near.dates;
         const photo = input.photo === true;
         const sent =
           tour.programFile == null && window === null && !photo
@@ -7069,6 +7100,10 @@ export class AiTools {
             status: 'found',
             ...excursionDetailsForAi(tour),
             ...posterTold,
+            // Stage 10, part 102: the customer's dates have none of the tour — its nearest.
+            ...(nearest === null
+              ? {}
+              : { dates_asked_none: true, nearest_dates: datesForAi(nearest) }),
             // Stage 10, part 100: `none` told too — no PDF promised of a tour that has none.
             program_pdf: program.status,
             message: [
@@ -7077,6 +7112,7 @@ export class AiTools {
               ...(poster === null ? [] : [EXCURSION_TOUR_POSTER]),
               PROGRAM_PDF_TOLD[program.status],
               photosTold,
+              ...(nearest === null ? [] : [nearestDatesTold(poster?.showing.sent ?? null)]),
               EXCURSION_DETAILS_END,
             ].join(' '),
           },
@@ -7121,12 +7157,7 @@ export class AiTools {
           });
         }
         const date = tour.dates.find((one) => one.departsOn === input.date);
-        if (date === undefined) {
-          return failed('unknown_date', {
-            dates: excursionDetailsForAi(tour).dates,
-            message: EXCURSION_DATE_UNKNOWN,
-          });
-        }
+        if (date === undefined) return this.#excursionDateUnknown(tour, input.date, context);
         if (this.leads.createExcursion === undefined) return failed('unavailable');
         const outcome = await this.leads.createExcursion({
           conversationId: context.conversationId,
@@ -7176,6 +7207,38 @@ export class AiTools {
         };
       },
     });
+  }
+
+  /**
+   * create_excursion_lead of a day the tour does not depart on (stage 10, part 102; the owner,
+   * 2026-12-15: «отправляем сразу даты на которые есть вылеты»): no lead; the poster of the dates
+   * nearest to it goes at once, unless the dialogue has it (then the model names nearest_dates).
+   */
+  async #excursionDateUnknown(
+    tour: ExcursionTourData,
+    day: string,
+    context: ToolContext,
+  ): Promise<ToolOutcome> {
+    const window = { from: day, to: day };
+    const sent = (await this.excursions.sent?.(context.conversationId)) ?? NOTHING_SENT;
+    const poster = tourPosterList(tour, window, context.channel, sent, {
+      again: false,
+      photo: false,
+      queued: context.filesQueued,
+    });
+    return {
+      ...failed('unknown_date', {
+        dates: excursionDetailsForAi(tour).dates,
+        nearest_dates: datesForAi(datesShown(tour.dates, window).dates),
+        ...(poster === null
+          ? {}
+          : {
+              poster: { ...posterForAi(tour, poster.showing.poster), sent: poster.showing.sent },
+            }),
+        message: `${EXCURSION_DATE_UNKNOWN} ${nearestDatesTold(poster?.showing.sent ?? null)}`,
+      }),
+      ...(poster?.list == null ? {} : { list: poster.list }),
+    };
   }
 
   /**

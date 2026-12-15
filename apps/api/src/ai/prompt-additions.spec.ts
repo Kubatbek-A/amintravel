@@ -247,6 +247,7 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // their city, no partner, no files; the price, the search and the lead of them, +1094.
     // Stage 10, part 100: the files of the tours by the code, promised only when they go; the
     // photo asked by get_excursion_tour, +301.
+    // Stage 10, part 102: the nearest dates of the excursion tours sent at once, one question, +291.
     expect(now).toBeLessThanOrEqual(
       AI_RULES_BEFORE * 1.05 +
         242 +
@@ -284,7 +285,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
         39 +
         63 +
         1094 +
-        301,
+        301 +
+        291,
     );
   });
 

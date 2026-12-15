@@ -91,7 +91,8 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 97: the excursion tours — their tools, the price from with the fee on arrival, their
       // city, no partner, no files.
       // part 100: the files of the tours by the code, promised only when they go; the photo asked.
-    ).toBe('9ea22314d1587f77e1784e2afe632b16ce7c0676da419e5930fdaafca3b42c8d');
+      // part 102: the nearest dates of the excursion tours sent at once, one question of the date.
+    ).toBe('b5444c61a2306391709a87e35f9ae13a1589c2dd7cb58be9dfb7317f15efdbf9');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {

@@ -74,6 +74,8 @@ export const EVAL_VIOLATION_CODES = [
   // did not go.
   'excursion_dates_missing',
   'file_promised',
+  // Stage 10, part 102: the customer's dates without a departure, the nearest not sent at once.
+  'nearest_not_sent',
   'fact_missing',
   'said_forbidden',
   'language',
