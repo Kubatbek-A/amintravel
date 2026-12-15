@@ -109,6 +109,12 @@ export type ModeChange =
    */
   | { reason: 'ai_disabled_reply' };
 
+/**
+ * How the note of `handoff_to_human` begins (stage 10, part 105: «Аналитика» counts the customers the
+ * bot handed over by it).
+ */
+export const AI_HANDED_PREFIX = 'AI передал диалог менеджеру: ';
+
 const TOPICS: Record<HandoffTopic, string> = {
   customer_asked: 'клиент просит менеджера',
   cannot_help: 'AI не может помочь',
@@ -138,7 +144,7 @@ export function noteText(change: ModeChange, managerName: string | null): string
         change.phone === undefined
           ? ''
           : `\nТелефон из диалога: ${formatPhoneNumber(change.phone.number)} (${PHONE_NOT_KEPT[change.phone.kept]})`;
-      return `AI передал диалог менеджеру: ${TOPICS[change.topic]}.${summary === '' ? '' : `\nКратко: ${summary}`}${phone}`;
+      return `${AI_HANDED_PREFIX}${TOPICS[change.topic]}.${summary === '' ? '' : `\nКратко: ${summary}`}${phone}`;
     }
     case 'ai_failed':
       return 'AI дважды не смог ответить — диалог передан менеджеру.';
@@ -192,6 +198,13 @@ export const AI_OFF_NOTES: readonly string[] = [
   noteText({ reason: 'number_ai_off' }, null),
   noteText({ reason: 'instagram_ai_off' }, null),
 ];
+
+/**
+ * The note of a conversation the bot handed over as its turn failed twice (stage 10, part 105:
+ * «Бот передал менеджеру» with the notes beginning with AI_HANDED_PREFIX; a hand-over after a lead
+ * is the bot's lead, not among them).
+ */
+export const AI_FAILED_NOTE = noteText({ reason: 'ai_failed' }, null);
 
 /**
  * Writes the note of the system of a change of who answers the conversation (spec, section 7: every

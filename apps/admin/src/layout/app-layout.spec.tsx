@@ -61,6 +61,8 @@ describe('the frame of the panel', () => {
       '/conversations',
       '/search',
       '/favourites',
+      // Stage 10, part 105: «Аналитика», the administrators' only.
+      '/analytics',
       '/ai/prompts',
       '/ai/knowledge',
       '/ai/hotels',

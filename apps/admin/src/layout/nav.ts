@@ -11,6 +11,7 @@ import {
   IconMessageChatbot,
   IconMessages,
   IconPlugConnected,
+  IconReportAnalytics,
   IconRoute,
   IconSearch,
   IconSettings,
@@ -26,6 +27,7 @@ export type NavLabel =
   | 'customers'
   | 'search'
   | 'favourites'
+  | 'analytics'
   | 'aiPrompts'
   | 'aiKnowledge'
   | 'aiHotels'
@@ -56,6 +58,11 @@ export interface NavItem {
    * (stage 10, part 61: «Отели турфирмы» — the photos of the hotels).
    */
   forManagers?: true;
+  /**
+   * Of the group «Работа», the administrators' only (stage 10, part 105: «Аналитика» — the numbers
+   * of the customers and of the managers' work).
+   */
+  adminOnly?: true;
 }
 
 export interface NavGroup {
@@ -81,6 +88,7 @@ export const NAV: readonly NavGroup[] = [
       { to: '/conversations', label: 'conversations', icon: IconMessages, badge: 'unread' },
       { to: '/search', label: 'search', icon: IconSearch },
       { to: '/favourites', label: 'favourites', icon: IconHeart },
+      { to: '/analytics', label: 'analytics', icon: IconReportAnalytics, adminOnly: true },
     ],
   },
   {
@@ -122,7 +130,9 @@ export function navFor(role: ManagerRole | undefined): readonly NavGroup[] {
     group.items.filter((item) => item.forManagers === true),
   );
   return own.map((group) =>
-    group.key === 'work' ? { ...group, items: [...group.items, ...opened] } : group,
+    group.key === 'work'
+      ? { ...group, items: [...group.items.filter((item) => item.adminOnly !== true), ...opened] }
+      : group,
   );
 }
 
