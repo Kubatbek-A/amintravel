@@ -75,6 +75,12 @@ export const deals = {
     },
     reminder: 'Напоминание: {{text}}',
     reminderDone: 'Готово',
+    // The buttons of a row of the queue (stage 10, part 103).
+    actions: {
+      noAnswer: 'Ответ не нужен',
+      dismissQuestion: 'Снять вопрос',
+      silent: 'Молчит — закрыть',
+    },
     time: {
       now: 'меньше минуты',
       minutes: '{{count}} мин',

@@ -2064,7 +2064,11 @@ export const ru = {
         'return-to-ai': 'Вернуть AI',
         close: 'Закрыть диалог',
         read: 'Отметить прочитанным',
+        // Stage 10, part 103: the bot's questions need no answer.
+        'dismiss-questions': 'Снять вопрос',
       },
+      // The action «close» beside «⋯» (stage 10, part 103).
+      noAnswer: 'Ответ не нужен',
       // Under «Вернуть AI» (stage 10, part 14): ConversationSummary.aiAnswersOnReturn.
       returnHint: {
         now: 'Если вернуть AI, он сразу ответит на последние сообщения клиента.',

@@ -4,6 +4,7 @@ import {
   type CrmTab,
   LEAD_STATUSES,
   TODAY_KINDS,
+  type TodayScope,
   UNHELD_LEAD_MINUTES,
 } from '@amin/contracts';
 import {
@@ -23,12 +24,14 @@ import { IconPlus, IconUserPlus, IconX } from '@tabler/icons-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { errorMessage } from '../api/error-message.js';
+import { useCurrentManager } from '../auth/session.js';
 import {
+  type CardState,
   type CardTab,
   cardOf,
   type CrmAddress,
-  crmAddressOf,
-  crmSearchOf,
+  crmAddressOf as addressWithDefault,
+  crmSearchOf as searchWithDefault,
   isFiltered,
   viewOfTab,
 } from '../crm/crm-address.js';
@@ -94,6 +97,13 @@ function useOldCard(params: URLSearchParams, setParams: ReturnType<typeof useSea
  */
 export function CrmPage() {
   const { t, common } = useDealsTranslation();
+  // An administrator (the owner) sees everybody's cases by default, a manager their own and
+  // nobody's (stage 10, part 103); the address names only a scope chosen against it.
+  const me = useCurrentManager();
+  const defaultScope: TodayScope = me.data?.role === 'admin' ? 'all' : 'mine_or_none';
+  const crmAddressOf = (from: URLSearchParams) => addressWithDefault(from, defaultScope);
+  const crmSearchOf = (address: CrmAddress, card?: Partial<CardState>) =>
+    searchWithDefault(address, card, defaultScope);
   const [params, setParams] = useSearchParams();
   const address = crmAddressOf(params);
   const card = cardOf(params);
@@ -471,6 +481,10 @@ export function CrmPage() {
       </ListState>
       <CustomerDrawer
         customerId={card.customer}
+        // The chat where the customer of the case waits (stage 10, part 103).
+        firstChat={
+          card.customer === null ? null : (byId.get(card.customer)?.action?.conversationId ?? null)
+        }
         tab={card.card}
         lead={card.lead}
         onTab={(tab) => changeCard({ card: tab, lead: null })}

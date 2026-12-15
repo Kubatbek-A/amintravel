@@ -5,6 +5,7 @@ import {
   LEAD_STATUSES,
   type LeadStatus,
   TODAY_KINDS,
+  TODAY_SCOPES,
   type TodayKind,
   type TodayScope,
 } from '@amin/contracts';
@@ -34,8 +35,15 @@ const TAB_DEFAULT: CrmTab = 'action';
 
 export const viewOfTab = (tab: CrmTab): 'open' | 'closed' => (tab === 'closed' ? 'closed' : 'open');
 
-/** Reads the address; what is empty or wrong is dropped, as on «Сделки». */
-export function crmAddressOf(params: URLSearchParams): CrmAddress {
+/**
+ * Reads the address; what is empty or wrong is dropped, as on «Сделки». `defaultScope` — the scope
+ * without one in the address: everybody's for an administrator (stage 10, part 103), the manager's
+ * own and nobody's for a manager.
+ */
+export function crmAddressOf(
+  params: URLSearchParams,
+  defaultScope: TodayScope = 'mine_or_none',
+): CrmAddress {
   const tab = CRM_TABS.find((value) => value === params.get('tab')) ?? TAB_DEFAULT;
   const deals = addressOf(params);
   const stages = params.getAll('stages');
@@ -46,7 +54,7 @@ export function crmAddressOf(params: URLSearchParams): CrmAddress {
     // Every holder by default: the tabs «Мои» and «Без ответственного» narrow it.
     assignee: params.get('assignee') === null ? ASSIGNEE_ALL : deals.assignee,
     tab,
-    scope: params.get('scope') === 'all' ? 'all' : 'mine_or_none',
+    scope: TODAY_SCOPES.find((value) => value === params.get('scope')) ?? defaultScope,
     kind: TODAY_KINDS.find((value) => value === params.get('kind')),
     leadStatus: LEAD_STATUSES.find((value) => value === params.get('leadStatus')),
   };
@@ -88,11 +96,17 @@ export function cardOf(params: URLSearchParams): CardState {
   };
 }
 
-/** The address of the page: no empty value and no default. */
-export function crmSearchOf(address: CrmAddress, card?: Partial<CardState>): URLSearchParams {
+/** The address of the page: no empty value and no default (the scope — of `defaultScope`). */
+export function crmSearchOf(
+  address: CrmAddress,
+  card?: Partial<CardState>,
+  defaultScope: TodayScope = 'mine_or_none',
+): URLSearchParams {
   const params = new URLSearchParams();
   if (address.tab !== TAB_DEFAULT) params.set('tab', address.tab);
-  if (address.tab === 'action' && address.scope === 'all') params.set('scope', 'all');
+  if (address.tab === 'action' && address.scope !== defaultScope) {
+    params.set('scope', address.scope);
+  }
   if (address.tab === 'action') put(params, 'kind', address.kind);
   for (const [name, value] of filterParams(address)) params.append(name, value);
   if (address.sort !== 'moved') params.set('sort', address.sort);

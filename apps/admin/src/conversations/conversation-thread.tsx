@@ -404,7 +404,13 @@ export function ConversationThread({
             </Group>
           </Stack>
         </Group>
-        <Group gap="xs" wrap="nowrap" ml="auto" style={{ flexShrink: 0 }}>
+        <Group
+          gap="xs"
+          wrap="wrap"
+          justify="flex-end"
+          ml="auto"
+          style={{ flexShrink: 0, maxWidth: '100%' }}
+        >
           {actions
             .filter((name) => name !== 'close')
             .map((name) => (
@@ -418,6 +424,28 @@ export function ConversationThread({
                 {t(`conversations.conversation.actions.${name}`)}
               </Button>
             ))}
+          {/*
+            Beside «⋯» (stage 10, part 103): the bot's questions need no answer; the conversation
+            needs none — «Закрыть диалог» of the menu, the customer's next message opens it again.
+          */}
+          {current.aiQuestion === true && (
+            <Button
+              variant="default"
+              loading={action.isPending && action.variables === 'dismiss-questions'}
+              onClick={() => action.mutate('dismiss-questions')}
+            >
+              {t('conversations.conversation.actions.dismiss-questions')}
+            </Button>
+          )}
+          {actions.includes('close') && (
+            <Button
+              variant="default"
+              loading={action.isPending && action.variables === 'close'}
+              onClick={() => action.mutate('close')}
+            >
+              {t('conversations.conversation.noAnswer')}
+            </Button>
+          )}
           {menu}
         </Group>
       </Group>

@@ -18,7 +18,7 @@ import {
   setCustomerName,
   startRefresh,
 } from '../api/conversations.js';
-import { customerCardKey } from '../deals/deals-keys.js';
+import { customerCardKey, todayKey } from '../deals/deals-keys.js';
 
 /**
  * Cache keys of the «Диалоги» section: the lists (by filter), one conversation, its messages. The
@@ -170,6 +170,10 @@ export function useConversationAction(id: string) {
       client.setQueryData(conversationKey(id), conversation);
       void client.invalidateQueries({ queryKey: conversationListsKey() });
       if (action !== 'read') void client.invalidateQueries({ queryKey: messagesKey(id) });
+      // The queue at once, not at the pace of the live updates (stage 10, part 103).
+      if (action === 'close' || action === 'dismiss-questions') {
+        void client.invalidateQueries({ queryKey: todayKey() });
+      }
     },
   });
 }
