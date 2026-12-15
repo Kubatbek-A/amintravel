@@ -52,10 +52,11 @@ describe('what system.watch reads', () => {
   let answer = 200;
   let publicUrl: string;
 
-  const readings = (options: Partial<SystemWatchOptions> = {}, lost?: number) =>
+  const readings = (options: Partial<SystemWatchOptions> = {}, lost?: number, nightly = true) =>
     new SystemReadings(
       db,
-      settingsStub({ 'ai.dailyBudgetUsd': 5 }),
+      // Stage 10, part 108: the catalogs are watched while the nightly syncs are on.
+      settingsStub({ 'ai.dailyBudgetUsd': 5, 'suppliers.nightlySync': nightly }),
       {
         whatsapp: true,
         suppliers: [1, 2],
@@ -280,6 +281,17 @@ describe('what system.watch reads', () => {
         .set({ lastSyncAt: ago(60 * MINUTE) })
         .where(sql`${suppliers.code} = 'kompas'`);
     }
+  });
+
+  it('calls no catalog stale while the nightly syncs at the suppliers are off (stage 10, part 108)', async () => {
+    const read = await readings({}, undefined, false).read(NOW);
+
+    expect(read.suppliers).toEqual({
+      authErrors: 2,
+      authSupplier: 'kompas',
+      staleCatalogs: 0,
+      staleSupplier: null,
+    });
   });
 
   it('watches only what is configured here: no WAHA, no supplier, no disk, no status, no domain', async () => {

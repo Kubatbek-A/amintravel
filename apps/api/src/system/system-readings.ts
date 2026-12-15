@@ -281,8 +281,11 @@ export class SystemReadings {
     const hour = new Date(now.getTime() - HOUR).toISOString();
     const stale = new Date(now.getTime() - CATALOG_STALE_MS).toISOString();
     const configured = [...this.options.suppliers];
+    // Stage 10, part 108: while the nightly syncs at the suppliers are off no catalog is synced at
+    // night, and none is called stale (`catalog_stale`).
+    const nightly = await this.settings.get('suppliers.nightlySync');
     const watched =
-      configured.length === 0
+      configured.length === 0 || !nightly
         ? sql`false`
         : sql`${suppliers.enabled} and ${suppliers.envIndex} in ${configured}
             and coalesce(${suppliers.lastSyncAt}, ${suppliers.createdAt}) < ${stale}::timestamptz`;
