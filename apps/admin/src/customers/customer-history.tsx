@@ -3,20 +3,29 @@ import {
   type CustomerCard,
   type CustomerChangeView,
   formatPhoneNumber,
+  NOT_CUSTOMER_KINDS,
 } from '@amin/contracts';
 import { Paper, Stack, Text } from '@mantine/core';
 import type { TFunction } from 'i18next';
 import { useDealsTranslation } from '../deals/deals-i18n.js';
 import { formatDateTime, formatDay } from '../format.js';
 
-/** A value of the history as a manager reads it: a number with `+`, a source by its name. */
+/**
+ * A value of the history as a manager reads it: a number with `+`, a source by its name, the kind
+ * of «Не клиент» by its name (stage 10, part 106: `common` — the texts of the panel).
+ */
 function valueText(
   change: CustomerChangeView,
   value: string | null,
   t: TFunction<'deals'>,
+  common: TFunction,
 ): string {
   if (value === null) return t('customer.history.emptyValue');
   switch (change.field) {
+    case 'notCustomer': {
+      const kind = NOT_CUSTOMER_KINDS.find((code) => code === value);
+      return kind === undefined ? value : common(`notCustomer.kinds.${kind}`);
+    }
     case 'phones':
       return value
         .split(', ')
@@ -42,6 +51,7 @@ function valueText(
 function lineOf(
   change: CustomerChangeView,
   t: TFunction<'deals'>,
+  common: TFunction,
 ): { title: string; rest: string[] } {
   if (change.field === 'created') return { title: t('customer.history.created'), rest: [] };
   // The customer in the archive wrote again: the system took them out of it.
@@ -66,8 +76,8 @@ function lineOf(
   return {
     title: t(`customer.history.fields.${change.field}`),
     rest: [
-      t('customer.history.was', { value: valueText(change, change.before, t) }),
-      t('customer.history.now', { value: valueText(change, change.after, t) }),
+      t('customer.history.was', { value: valueText(change, change.before, t, common) }),
+      t('customer.history.now', { value: valueText(change, change.after, t, common) }),
     ],
   };
 }
@@ -77,12 +87,12 @@ function lineOf(
  * newest first. The texts are the managers' and the customer's: shown here, never logged.
  */
 export function CustomerHistory({ card }: { card: CustomerCard }) {
-  const { t } = useDealsTranslation();
+  const { t, common } = useDealsTranslation();
   if (card.changes.length === 0) return <Text c="dimmed">{t('customer.history.empty')}</Text>;
   return (
     <Stack gap="xs" component="ul" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
       {card.changes.map((change) => {
-        const line = lineOf(change, t);
+        const line = lineOf(change, t, common);
         return (
           <Paper key={change.id} component="li" withBorder p="xs">
             <Text size="xs" c="dimmed">

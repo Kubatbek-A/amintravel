@@ -319,6 +319,8 @@ export const CUSTOMER_CHANGE_FIELDS = [
   'archived',
   'aiOff',
   'manager',
+  // «Не клиент» (stage 10, part 106): the kind before and after; null — a customer.
+  'notCustomer',
 ] as const;
 export type CustomerChangeField = (typeof CUSTOMER_CHANGE_FIELDS)[number];
 

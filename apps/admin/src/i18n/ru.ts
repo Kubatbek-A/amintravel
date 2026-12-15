@@ -1808,6 +1808,17 @@ export const ru = {
       open: 'Открыть',
     },
   },
+  // «Не клиент» (stage 10, part 106): a contact of «Диалоги» who is not a customer.
+  notCustomer: {
+    // By the kind (NOT_CUSTOMER_KINDS, @amin/contracts).
+    kinds: {
+      partner: 'Партнёр / поставщик',
+      staff: 'Сотрудник',
+      personal: 'Личный контакт',
+      spam: 'Спам',
+      other: 'Другое',
+    },
+  },
   conversations: {
     title: 'Диалоги',
     intro: 'Переписка с клиентами в WhatsApp и Instagram. Список обновляется сам.',

@@ -116,6 +116,8 @@ export const deals = {
     other: 'Другое',
     customer_erased: 'Клиент удалён',
     merged: 'Объединена с другой',
+    // Stage 10, part 106: the contact was marked «Не клиент».
+    not_customer: 'Не клиент',
   },
   // Who made the last move when no manager is named (DEAL_EVENT_ACTORS, @amin/contracts).
   actors: {
@@ -329,6 +331,7 @@ export const deals = {
         archived: 'В архиве',
         aiOff: 'AI не отвечает',
         manager: 'Ответственный',
+        notCustomer: 'Не клиент',
       },
     },
     // «AI не отвечает этому клиенту» (stage 10, part 20): CustomerCard.aiOff.

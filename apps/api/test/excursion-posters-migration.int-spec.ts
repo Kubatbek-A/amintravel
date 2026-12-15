@@ -111,9 +111,9 @@ describe('migration 0130_excursion_posters_partner', () => {
     const tours = await clean.client.query(
       'SELECT id, updated_at FROM excursion_tours ORDER BY id',
     );
-    expect(await reopenMigrationsFrom(clean.client, '0130_excursion_posters_partner')).toBe(2);
-    // 0130 and 0131 of part 104.
-    expect(await runMigrations(clean.url)).toEqual({ applied: 2 });
+    expect(await reopenMigrationsFrom(clean.client, '0130_excursion_posters_partner')).toBe(3);
+    // 0130, 0131 of part 104 and 0132 of part 106.
+    expect(await runMigrations(clean.url)).toEqual({ applied: 3 });
 
     expect(
       (await clean.client.query('SELECT id, updated_at FROM excursion_posters ORDER BY id')).rows,
@@ -143,7 +143,7 @@ describe('migration 0130_excursion_posters_partner', () => {
       await id('Бест-комби'),
     ]);
 
-    expect(await runMigrations(kept.url)).toEqual({ applied: 2 });
+    expect(await runMigrations(kept.url)).toEqual({ applied: 3 });
 
     expect((await posters(kept.client)).map((row) => [row.name, row.title])).toEqual([
       ['Великолепный век', 'Моя афиша'],
