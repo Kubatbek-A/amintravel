@@ -260,8 +260,11 @@ export class ConversationsController {
   /** The conversation is done; the customer's next message opens it again. */
   @Post(':id/close')
   @HttpCode(HttpStatus.OK)
-  async close(@Param('id', idPipe) id: string): Promise<ConversationSummary> {
-    return this.#after(id, await this.modes.close(id));
+  async close(
+    @Param('id', idPipe) id: string,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<ConversationSummary> {
+    return this.#after(id, await this.modes.close(id, auth.manager.id));
   }
 
   /**

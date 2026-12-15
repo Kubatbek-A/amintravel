@@ -256,6 +256,11 @@ export class ConversationModes {
       withTransaction(this.pool, async (tx) => {
         // The conversation first, then the customer: the order of a reply to the customer
         // (`queueReply`), so the two never wait for each other.
+        // A note of the AI for the manager waits: the customer waits still (stage 10, part 103).
+        const counted = await tx.execute<{ open: number }>(
+          sql`select ${openNotesOf(conversationId)} as open`,
+        );
+        const questions = Number(counted.rows[0]?.open ?? 0) > 0;
         const changed = await this.#change(tx, conversationId, { mode: 'human', ...ACTED });
         const claimed =
           changed.outcome === 'missing'
@@ -264,7 +269,13 @@ export class ConversationModes {
         const { before } = changed;
         if (changed.outcome === 'missing') return { outcome: changed.outcome, cancelled: 0 };
         const outcome = claimed ? 'changed' : changed.outcome;
-        if (before === 'ai') await addModeNote(tx, conversationId, { reason: 'taken', managerId });
+        if (before === 'ai') {
+          await addModeNote(tx, conversationId, {
+            reason: 'taken',
+            managerId,
+            ...(questions ? { questions: true } : {}),
+          });
+        }
         return { outcome, cancelled: await cancelQueuedAiReplies(tx, conversationId) };
       }),
     );
@@ -305,7 +316,7 @@ export class ConversationModes {
    * before a manager too: the AI does not answer a closed conversation (stage 4, part 4). The
    * customer's next message opens it again.
    */
-  async close(conversationId: string): Promise<ModeOutcome> {
+  async close(conversationId: string, managerId: string | null = null): Promise<ModeOutcome> {
     return withoutCustomerData('change a conversation', () =>
       withTransaction(this.pool, async (tx) => {
         const { outcome } = await this.#change(tx, conversationId, {
@@ -313,7 +324,23 @@ export class ConversationModes {
           unreadCount: 0,
           ...ACTED,
         });
-        if (outcome !== 'missing') await cancelQueuedAiReplies(tx, conversationId);
+        if (outcome === 'missing') return outcome;
+        await cancelQueuedAiReplies(tx, conversationId);
+        // «Ответ не нужен» answers the AI's notes too (stage 10, part 103): the customer's next
+        // message opens the conversation without them.
+        const counted = await tx.execute<{ open: number }>(
+          sql`select ${openNotesOf(conversationId)} as open`,
+        );
+        if (Number(counted.rows[0]?.open ?? 0) > 0) {
+          const [manager] =
+            managerId === null
+              ? []
+              : await tx
+                  .select({ name: managers.name })
+                  .from(managers)
+                  .where(eq(managers.id, managerId));
+          await addNote(tx, conversationId, questionsDismissedText(manager?.name ?? null));
+        }
         return outcome;
       }),
     );

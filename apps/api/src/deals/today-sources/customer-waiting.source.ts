@@ -18,7 +18,7 @@ import {
  * older than the last reply leaves `last_message_at` at the reply, yet it was stored after the
  * latest reply of a manager or the AI that went or goes.
  */
-const CAME_AFTER_REPLY = sql`exists (select 1 from messages l where l.conversation_id = ${conversations.id} and l.author = 'customer' and l.created_at > (select max(o.created_at) from messages o where o.conversation_id = ${conversations.id} and o.direction = 'out' and o.author in ('manager', 'ai') and o.status not in ('failed', 'cancelled')))`;
+const CAME_AFTER_REPLY = sql`${conversations.channel} = 'instagram' and exists (select 1 from messages l where l.conversation_id = ${conversations.id} and l.author = 'customer' and ${withinWindow(sql`l.occurred_at`)} and l.created_at > (select max(o.created_at) from messages o where o.conversation_id = ${conversations.id} and o.direction = 'out' and o.author in ('manager', 'ai') and o.status not in ('failed', 'cancelled')))`;
 
 /**
  * A manager has the conversation and the customer's word is unanswered — its last word of the

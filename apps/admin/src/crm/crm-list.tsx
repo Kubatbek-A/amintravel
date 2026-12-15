@@ -14,7 +14,7 @@ import {
 } from '@mantine/core';
 import { IconBell } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Link } from 'react-router';
 import { Responsible } from '../customers/responsible.js';
 import { dealErrorMessage } from '../deals/deals-error.js';
@@ -98,6 +98,7 @@ function CaseActions({ row }: { row: CrmRow }) {
     action.kind === 'deal_stuck' &&
     deal !== null &&
     deal.closedAt === null &&
+    deal.stage !== 'booked' &&
     deal.customer.erasedAt === null;
   if (!ofChat && !silent) return null;
   return (
@@ -144,27 +145,49 @@ function ChatButtons({ conversationId, question }: { conversationId: string; que
   );
 }
 
-/** «Молчит — закрыть»: the deal closes with the reason «Молчит»; the queue reads itself again. */
+/**
+ * «Молчит — закрыть»: asked once more (a tap on a phone is easily a wrong one; the leads of the deal
+ * are cancelled with it), then the deal closes with the reason «Молчит»; the queue reads itself again.
+ */
 function SilentButton({ dealId }: { dealId: string }) {
   const { t, common } = useDealsTranslation();
   const lose = useLoseDeal(dealId);
   const client = useQueryClient();
+  const [asked, setAsked] = useState(false);
   return (
     <>
-      <Button
-        size="compact-xs"
-        variant="light"
-        color="gray"
-        loading={lose.isPending}
-        onClick={() =>
-          lose.mutate(
-            { reason: 'silent' },
-            { onSuccess: () => void client.invalidateQueries({ queryKey: todayKey() }) },
-          )
-        }
-      >
-        {t('today.actions.silent')}
-      </Button>
+      {asked ? (
+        <>
+          <Text size="xs">{t('today.actions.silentAsk')}</Text>
+          <Button
+            size="compact-xs"
+            variant="light"
+            color="red"
+            loading={lose.isPending}
+            onClick={() =>
+              lose.mutate(
+                { reason: 'silent' },
+                { onSuccess: () => void client.invalidateQueries({ queryKey: todayKey() }) },
+              )
+            }
+          >
+            {t('today.actions.silentYes')}
+          </Button>
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            color="gray"
+            disabled={lose.isPending}
+            onClick={() => setAsked(false)}
+          >
+            {t('today.actions.silentNo')}
+          </Button>
+        </>
+      ) : (
+        <Button size="compact-xs" variant="light" color="gray" onClick={() => setAsked(true)}>
+          {t('today.actions.silent')}
+        </Button>
+      )}
       {lose.error && (
         <Text size="xs" c="red" role="alert">
           {dealErrorMessage(lose.error, t, common)}

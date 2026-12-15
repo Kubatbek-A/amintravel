@@ -301,6 +301,7 @@ describe('GET /today', () => {
 
     it('is a word come late after the reply, older than it: a message of Instagram (stage 10, part 103)', async () => {
       const conversation = await chat({
+        channel: 'instagram',
         mode: 'human',
         lastCustomerMessageAt: ago(20 * MINUTE),
         lastMessageAt: ago(10 * MINUTE),
@@ -1030,6 +1031,84 @@ describe('GET /today', () => {
       expect(items).toHaveLength(200);
       expect(total).toBe(205);
       expect(counts.customer_waiting).toBe(205);
+    });
+  });
+
+  describe('what a manager did to a case of a bot question or a handover (stage 10, part 103)', () => {
+    const aiSaid = (conversationId: string, occurredAt: Date) =>
+      world.db.insert(messages).values({
+        conversationId,
+        channel: 'whatsapp',
+        direction: 'out',
+        author: 'ai',
+        type: 'text',
+        text: 'передам менеджеру',
+        occurredAt,
+        status: 'sent',
+      });
+    /** The customer asked, the bot noted a question for the manager and said it would pass it on. */
+    const asked = async () => {
+      const conversation = await chat({
+        lastCustomerMessageAt: ago(2 * HOUR),
+        lastMessageAt: ago(2 * HOUR - MINUTE),
+      });
+      await said(conversation.id, 'customer', ago(2 * HOUR));
+      await systemNote(
+        conversation.id,
+        ago(2 * HOUR - 30_000),
+        aiQuestionText('Есть ли аквапарк?'),
+      );
+      await aiSaid(conversation.id, ago(2 * HOUR - MINUTE));
+      return conversation;
+    };
+
+    it('«Взять» without an answer leaves the customer in the queue as «Передан менеджеру»', async () => {
+      const conversation = await asked();
+
+      const taken = await world.call('POST', `/conversations/${conversation.id}/takeover`);
+
+      expect(taken.statusCode).toBe(200);
+      const { items } = await read('?scope=all');
+      expect(items).toMatchObject([{ kind: 'handed_over', conversationId: conversation.id }]);
+    });
+
+    it("«Ответ не нужен» answers the question for good: the customer's next word, answered by the bot, is no case", async () => {
+      const conversation = await asked();
+
+      const closed = await world.call('POST', `/conversations/${conversation.id}/close`);
+
+      expect(closed.statusCode).toBe(200);
+      await said(conversation.id, 'customer', ago(10 * MINUTE));
+      await aiSaid(conversation.id, ago(9 * MINUTE));
+      await update(conversation.id, {
+        status: 'open',
+        lastCustomerMessageAt: ago(10 * MINUTE),
+        lastMessageAt: ago(9 * MINUTE),
+      });
+      await expect(read('?scope=all')).resolves.toMatchObject({ total: 0 });
+    });
+
+    it('clearing «AI не отвечает этому клиенту» is no action on the handover of the AI', async () => {
+      const conversation = await chat({
+        mode: 'human',
+        modeChangedAt: ago(2 * HOUR),
+        lastCustomerMessageAt: ago(2 * HOUR),
+        lastMessageAt: ago(2 * HOUR - MINUTE),
+      });
+      await systemNote(
+        conversation.id,
+        ago(2 * HOUR),
+        'AI передал диалог менеджеру: клиент просит менеджера.',
+      );
+      await systemNote(
+        conversation.id,
+        ago(HOUR),
+        noteText({ reason: 'ai_on', managerId: null }, 'Анна'),
+      );
+
+      const { items } = await read('?scope=all');
+
+      expect(items).toMatchObject([{ kind: 'handed_over', cause: 'handed_over' }]);
     });
   });
 });

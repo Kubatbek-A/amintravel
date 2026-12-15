@@ -169,6 +169,6 @@ export function waitsForHolder(): SQL {
   // Written out with the names of the tables: drizzle leaves them out of a query of one table,
   // and an unnamed `id` in a subquery is the subquery's own.
   return sql.raw(
-    `("customers"."manager_id" is null and "customers"."erased_at" is null and "customers"."archived_at" is null and (exists (select 1 from "leads" "l" where "l"."customer_id" = "customers"."id" and "l"."status" in ('new', 'in_progress', 'booked')) or exists (select 1 from "conversations" "v" where "v"."customer_id" = "customers"."id" and ${HANDED_CONVERSATION})))`,
+    `("customers"."manager_id" is null and "customers"."erased_at" is null and "customers"."archived_at" is null and (exists (select 1 from "leads" "l" where "l"."customer_id" = "customers"."id" and "l"."status" in ('new', 'in_progress', 'booked')) or "customers"."id" in (select "v"."customer_id" from "conversations" "v" where ${HANDED_CONVERSATION})))`,
   );
 }

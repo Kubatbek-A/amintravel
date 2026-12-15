@@ -194,6 +194,11 @@ describe('the CRM page: the tab «Нужно действие»', () => {
     const row = within(await table()).getByRole('row', { name: /Айгуль/ });
 
     await user.click(within(row).getByRole('button', { name: 'Молчит — закрыть' }));
+    // Asked once more: nothing is closed yet.
+    expect(
+      api.calls().find((call) => call.route === `POST /api/deals/${DEAL}/lose`),
+    ).toBeUndefined();
+    await user.click(within(row).getByRole('button', { name: 'Да, закрыть' }));
 
     await waitFor(() =>
       expect(
@@ -201,6 +206,20 @@ describe('the CRM page: the tab «Нужно действие»', () => {
       ).toEqual({ reason: 'silent' }),
     );
     expect(addressNow().has('customer')).toBe(false);
+  });
+
+  it('offers no «Молчит — закрыть» for a booked deal (stage 10, part 103)', async () => {
+    const api = signedIn(STAFF);
+    withCrm(api, [
+      caseRow({
+        deal: dealSummary({ stage: 'booked' }),
+        action: action({ kind: 'deal_stuck', since: since(3 * 24 * 60) }),
+      }),
+    ]);
+    renderAt('/');
+    const row = within(await table()).getByRole('row', { name: /Айгуль/ });
+
+    expect(within(row).queryByRole('button', { name: 'Молчит — закрыть' })).toBeNull();
   });
 
   it('opens the card on the chat where the customer waits (stage 10, part 103)', async () => {

@@ -1,7 +1,12 @@
 import type { TodayCause } from '@amin/contracts';
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { AI_OFF_NOTES, MANAGER_NOTE_PREFIX } from '../../conversations/system-notes.js';
+import {
+  AI_OFF_NOTES,
+  AI_ON_MARK,
+  MANAGER_NOTE_PREFIX,
+  TAKEN_WITH_QUESTIONS,
+} from '../../conversations/system-notes.js';
 import type { Db } from '../../db/client.js';
 import { InjectDb } from '../../db/database.module.js';
 import { conversations, messages } from '../../db/schema.js';
@@ -21,7 +26,7 @@ const NOTE_SINCE_CHANGE = sql`${messages.conversationId} = ${conversations.id} a
  * A manager changed it himself (stage 10, part 103): took the conversation («Взять»), set or cleared
  * «AI не отвечает этому клиенту» — no hand-over of the AI.
  */
-const BY_MANAGER = sql`exists (select 1 from ${messages} where ${NOTE_SINCE_CHANGE} and starts_with(${messages.text}, ${MANAGER_NOTE_PREFIX}))`;
+const BY_MANAGER = sql`exists (select 1 from ${messages} where ${NOTE_SINCE_CHANGE} and starts_with(${messages.text}, ${MANAGER_NOTE_PREFIX}) and right(${messages.text}, ${TAKEN_WITH_QUESTIONS.length}::int) <> ${TAKEN_WITH_QUESTIONS} and strpos(${messages.text}, ${AI_ON_MARK}) = 0)`;
 
 /** It went to the managers as the AI does not answer the customer, the number or Instagram. */
 const AI_OFF = sql`exists (select 1 from ${messages} where ${NOTE_SINCE_CHANGE} and ${messages.text} in (${sql.join(

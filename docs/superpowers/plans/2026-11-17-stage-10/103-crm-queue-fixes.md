@@ -27,12 +27,12 @@
    - «Бот ждёт ответа менеджера: <вопрос> · 3 ч» (`ai_question`; без текста — «Бот ждёт ответа менеджера · 3 ч»);
    - «Ответ клиенту не ушёл · 3 ч» (`reply_failed`);
    - «Передан менеджеру, ответа ещё нет · 2 ч» (`handed_over`);
-   - «Бот выключен для клиента, ответа ещё нет · 2 ч» (`ai_off`);
+   - «Бот здесь не отвечает, ответа ещё нет · 2 ч» (`ai_off`);
    - пометки AI и `ai_idle` — «<пометка> · 3 ч», пометки в одном стиле «Клиент ждёт: …»: «Клиент ждёт: сообщение пришло поздно», «Клиент ждёт: у бота нет ключа», «Клиент ждёт: дневной предел бота», «Клиент ждёт: контакт был до подключения», «Клиент ждёт: бот не смог ответить», «Клиент ждёт: Instagram отключён», «Клиент ждёт: бот выключен», «Клиент ждёт: контакт вне списка, ответить из админки нельзя»;
    - «Застряли», «Оплата», «Напоминание» — как были, только с « · » перед временем у «Нет движения» и «Бронь без срока оплаты» (один вид строки).
    Счётчик вида `customer_waiting` по-прежнему «Клиент ждёт», `handed_over` — «Передан менеджеру».
 3. **Срок дел.** `CASE_WINDOW_DAYS` = 7 (те же 7 дней, что окно `AI_IDLE_WINDOW_DAYS` частей 66 и 90 — он теперь от него и берётся; отдельной настройки не заводится, чтобы окна дел AI и менеджера не разошлись): «Клиент написал, нет ответа» — пока последнее слово клиента моложе 7 дней; «Передан менеджеру» — пока передаче меньше 7 дней; «Ответ клиенту не ушёл» — пока последнему слову клиента меньше 7 дней. После срока дело уходит из этих видов, и по открытой сделке действует «Застряли» по своим порогам (`crm.stuckDaysEarly` 5 дней, `crm.stuckDaysLate` 2 дня — к 7 дням они уже прошли).
-4. **«Взять» и «Передан менеджеру».** Дело «Передан» — только когда диалог отдал AI: после смены режима нет заметки о действии менеджера (заметки системы, начинающиеся с «Менеджер»: «Менеджер … взял диалог.», «… отметил: AI не отвечает этому клиенту…», «… снял отметку…»). Ушёл менеджерам потому, что AI здесь не отвечает (заметки `ai_off` без менеджера, `number_ai_off`, `instagram_ai_off`) — дело остаётся, с текстом «Бот выключен для клиента, ответа ещё нет». Взятый диалог с неотвеченным словом клиента остаётся «Клиент написал, нет ответа». **«Взять себе»** по делу «Передан»: назначение ответственного убирает клиента из «Без ответственного» (это и было «никто не взял»), а дело «Передан менеджеру, ответа ещё нет» остаётся до ответа клиенту, «Ответ не нужен» или 7 дней — новый текст не говорит «никто не взял».
+4. **«Взять» и «Передан менеджеру».** Дело «Передан» — только когда диалог отдал AI: после смены режима нет заметки о действии менеджера (заметки системы, начинающиеся с «Менеджер»: «Менеджер … взял диалог.», «… отметил: AI не отвечает этому клиенту…», «… снял отметку…»). Ушёл менеджерам потому, что AI здесь не отвечает (заметки `ai_off` без менеджера, `number_ai_off`, `instagram_ai_off`) — дело остаётся, с текстом «Бот здесь не отвечает, ответа ещё нет». Взятый диалог с неотвеченным словом клиента остаётся «Клиент написал, нет ответа». **«Взять себе»** по делу «Передан»: назначение ответственного убирает клиента из «Без ответственного» (это и было «никто не взял»), а дело «Передан менеджеру, ответа ещё нет» остаётся до ответа клиенту, «Ответ не нужен» или 7 дней — новый текст не говорит «никто не взял».
 5. **Ответ с телефона** очищает `attention`/`attention_at`, как ответ из админки (только сообщение новее смены режима — то, которое передаёт диалог менеджеру; старое сообщение сверки пометку не трогает). Фильтр «Ждут менеджера» — пометка в режиме AI открытого диалога, как в очереди. Instagram-эхо и сообщения Zernio, которые в базу не пишутся, — как были (их не учитывает и очередь).
 6. **Ведут только с телефона.** Вариант «исключать диалоги, где ответил менеджер»: клиент без ответственного ждёт менеджера по диалогу, только если после последнего слова клиента не было ушедшего сообщения менеджера (с телефона в том числе). Написал снова — снова «Без ответственного», пока ему не ответят. Своей причины «Отвечают с телефона» нет: менеджер с телефона неизвестен, назначить некого, а дело ему не нужно — ответ уже ушёл.
 7. **Время ожидания** — от первого сообщения клиента после последнего ушедшего (или уходящего) ответа менеджера или AI (`WAITS_SINCE`); нет такого (слово опоздало) — от последнего слова клиента. Так у «Клиент написал», «Ответ не ушёл» и `ai_idle`; очередь сортируется по нему. Тест части 62 переписан на это.
@@ -306,6 +306,7 @@ import { aiNoteText, aiQuestionText, noteText } from '../src/conversations/syste
 
     it('is a word come late after the reply, older than it: a message of Instagram (stage 10, part 103)', async () => {
       const conversation = await chat({
+        channel: 'instagram',
         mode: 'human',
         lastCustomerMessageAt: ago(20 * MINUTE),
         lastMessageAt: ago(10 * MINUTE),
@@ -626,9 +627,18 @@ export const CrmActionSchema = z.object({
 export const MANAGER_NOTE_PREFIX = 'Менеджер';
 
 /**
+ * The end of the note of «Взять» while a note of the AI for the manager waited (stage 10, part 103):
+ * the conversation stays «Передан менеджеру» until a manager answers.
+ */
+export const TAKEN_WITH_QUESTIONS = ' Вопрос бота ещё без ответа.';
+
+/** The words of the note of a manager who cleared «AI не отвечает этому клиенту»: no change of the mode. */
+export const AI_ON_MARK = 'снял отметку «AI не отвечает этому клиенту»';
+
+/**
  * The notes of a conversation gone to the managers because the AI does not answer there — the
  * customer (by the list of the regular customers, a merge, a turn), the number of WhatsApp,
- * Instagram (stage 10, part 103: «Бот выключен для клиента, ответа ещё нет»).
+ * Instagram (stage 10, part 103: «Бот здесь не отвечает, ответа ещё нет»).
  */
 export const AI_OFF_NOTES: readonly string[] = [
   noteText({ reason: 'ai_off', managerId: null }, null),
@@ -842,7 +852,7 @@ import {
  * older than the last reply leaves `last_message_at` at the reply, yet it was stored after the
  * latest reply of a manager or the AI that went or goes.
  */
-const CAME_AFTER_REPLY = sql`exists (select 1 from messages l where l.conversation_id = ${conversations.id} and l.author = 'customer' and l.created_at > (select max(o.created_at) from messages o where o.conversation_id = ${conversations.id} and o.direction = 'out' and o.author in ('manager', 'ai') and o.status not in ('failed', 'cancelled')))`;
+const CAME_AFTER_REPLY = sql`${conversations.channel} = 'instagram' and exists (select 1 from messages l where l.conversation_id = ${conversations.id} and l.author = 'customer' and ${withinWindow(sql`l.occurred_at`)} and l.created_at > (select max(o.created_at) from messages o where o.conversation_id = ${conversations.id} and o.direction = 'out' and o.author in ('manager', 'ai') and o.status not in ('failed', 'cancelled')))`;
 
 /**
  * A manager has the conversation and the customer's word is unanswered — its last word of the
@@ -995,7 +1005,12 @@ export class FailedReplySource implements TodaySource {
 import type { TodayCause } from '@amin/contracts';
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
-import { AI_OFF_NOTES, MANAGER_NOTE_PREFIX } from '../../conversations/system-notes.js';
+import {
+  AI_OFF_NOTES,
+  AI_ON_MARK,
+  MANAGER_NOTE_PREFIX,
+  TAKEN_WITH_QUESTIONS,
+} from '../../conversations/system-notes.js';
 import type { Db } from '../../db/client.js';
 import { InjectDb } from '../../db/database.module.js';
 import { conversations, messages } from '../../db/schema.js';
@@ -1015,7 +1030,7 @@ const NOTE_SINCE_CHANGE = sql`${messages.conversationId} = ${conversations.id} a
  * A manager changed it himself (stage 10, part 103): took the conversation («Взять»), set or cleared
  * «AI не отвечает этому клиенту» — no hand-over of the AI.
  */
-const BY_MANAGER = sql`exists (select 1 from ${messages} where ${NOTE_SINCE_CHANGE} and starts_with(${messages.text}, ${MANAGER_NOTE_PREFIX}))`;
+const BY_MANAGER = sql`exists (select 1 from ${messages} where ${NOTE_SINCE_CHANGE} and starts_with(${messages.text}, ${MANAGER_NOTE_PREFIX}) and right(${messages.text}, ${TAKEN_WITH_QUESTIONS.length}::int) <> ${TAKEN_WITH_QUESTIONS} and strpos(${messages.text}, ${AI_ON_MARK}) = 0)`;
 
 /** It went to the managers as the AI does not answer the customer, the number or Instagram. */
 const AI_OFF = sql`exists (select 1 from ${messages} where ${NOTE_SINCE_CHANGE} and ${messages.text} in (${sql.join(
@@ -2502,7 +2517,7 @@ export function waitsForHolder(): SQL {
   // Written out with the names of the tables: drizzle leaves them out of a query of one table,
   // and an unnamed `id` in a subquery is the subquery's own.
   return sql.raw(
-    `("customers"."manager_id" is null and "customers"."erased_at" is null and "customers"."archived_at" is null and (exists (select 1 from "leads" "l" where "l"."customer_id" = "customers"."id" and "l"."status" in ('new', 'in_progress', 'booked')) or exists (select 1 from "conversations" "v" where "v"."customer_id" = "customers"."id" and ${HANDED_CONVERSATION})))`,
+    `("customers"."manager_id" is null and "customers"."erased_at" is null and "customers"."archived_at" is null and (exists (select 1 from "leads" "l" where "l"."customer_id" = "customers"."id" and "l"."status" in ('new', 'in_progress', 'booked')) or "customers"."id" in (select "v"."customer_id" from "conversations" "v" where ${HANDED_CONVERSATION})))`,
   );
 }
 ```
@@ -2706,7 +2721,7 @@ git commit -m "feat: an answer from the phone takes the mark away and no holder 
         t,
         common,
       ),
-    ).toBe('Бот выключен для клиента, ответа ещё нет · 2 ч');
+    ).toBe('Бот здесь не отвечает, ответа ещё нет · 2 ч');
   });
 
   it('says a deal stands', () => {
@@ -3163,7 +3178,7 @@ function reminderReason(item: Reasoned, now: number, t: TFunction<'deals'>): str
       // A mark of the AI, or why it will not answer (conversations.attention: «Клиент ждёт: …»).
       marked: '{{mark}} · {{time}}',
       handedOver: 'Передан менеджеру, ответа ещё нет · {{time}}',
-      aiOff: 'Бот выключен для клиента, ответа ещё нет · {{time}}',
+      aiOff: 'Бот здесь не отвечает, ответа ещё нет · {{time}}',
       stuck: 'Нет движения · {{time}}',
       noDueDate: 'Бронь без срока оплаты · {{time}}',
       noDueDateAny: 'Бронь без срока оплаты',
@@ -3635,6 +3650,11 @@ import { MANAGER } from '../test/render-app.js';
     const row = within(await table()).getByRole('row', { name: /Айгуль/ });
 
     await user.click(within(row).getByRole('button', { name: 'Молчит — закрыть' }));
+    // Asked once more: nothing is closed yet.
+    expect(
+      api.calls().find((call) => call.route === `POST /api/deals/${DEAL}/lose`),
+    ).toBeUndefined();
+    await user.click(within(row).getByRole('button', { name: 'Да, закрыть' }));
 
     await waitFor(() =>
       expect(
@@ -3642,6 +3662,20 @@ import { MANAGER } from '../test/render-app.js';
       ).toEqual({ reason: 'silent' }),
     );
     expect(addressNow().has('customer')).toBe(false);
+  });
+
+  it('offers no «Молчит — закрыть» for a booked deal (stage 10, part 103)', async () => {
+    const api = signedIn(STAFF);
+    withCrm(api, [
+      caseRow({
+        deal: dealSummary({ stage: 'booked' }),
+        action: action({ kind: 'deal_stuck', since: since(3 * 24 * 60) }),
+      }),
+    ]);
+    renderAt('/');
+    const row = within(await table()).getByRole('row', { name: /Айгуль/ });
+
+    expect(within(row).queryByRole('button', { name: 'Молчит — закрыть' })).toBeNull();
   });
 
   it('opens the card on the chat where the customer waits (stage 10, part 103)', async () => {
@@ -3982,6 +4016,9 @@ import { customerCardKey, todayKey } from '../deals/deals-keys.js';
       noAnswer: 'Ответ не нужен',
       dismissQuestion: 'Снять вопрос',
       silent: 'Молчит — закрыть',
+      silentAsk: 'Закрыть сделку с причиной «Молчит»? Её заявки будут отменены.',
+      silentYes: 'Да, закрыть',
+      silentNo: 'Нет',
     },
 ```
 
@@ -4030,7 +4067,7 @@ import {
 } from '@mantine/core';
 import { IconBell } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Link } from 'react-router';
 import { Responsible } from '../customers/responsible.js';
 import { dealErrorMessage } from '../deals/deals-error.js';
@@ -4087,6 +4124,7 @@ function CaseActions({ row }: { row: CrmRow }) {
     action.kind === 'deal_stuck' &&
     deal !== null &&
     deal.closedAt === null &&
+    deal.stage !== 'booked' &&
     deal.customer.erasedAt === null;
   if (!ofChat && !silent) return null;
   return (
@@ -4133,27 +4171,49 @@ function ChatButtons({ conversationId, question }: { conversationId: string; que
   );
 }
 
-/** «Молчит — закрыть»: the deal closes with the reason «Молчит»; the queue reads itself again. */
+/**
+ * «Молчит — закрыть»: asked once more (a tap on a phone is easily a wrong one; the leads of the deal
+ * are cancelled with it), then the deal closes with the reason «Молчит»; the queue reads itself again.
+ */
 function SilentButton({ dealId }: { dealId: string }) {
   const { t, common } = useDealsTranslation();
   const lose = useLoseDeal(dealId);
   const client = useQueryClient();
+  const [asked, setAsked] = useState(false);
   return (
     <>
-      <Button
-        size="compact-xs"
-        variant="light"
-        color="gray"
-        loading={lose.isPending}
-        onClick={() =>
-          lose.mutate(
-            { reason: 'silent' },
-            { onSuccess: () => void client.invalidateQueries({ queryKey: todayKey() }) },
-          )
-        }
-      >
-        {t('today.actions.silent')}
-      </Button>
+      {asked ? (
+        <>
+          <Text size="xs">{t('today.actions.silentAsk')}</Text>
+          <Button
+            size="compact-xs"
+            variant="light"
+            color="red"
+            loading={lose.isPending}
+            onClick={() =>
+              lose.mutate(
+                { reason: 'silent' },
+                { onSuccess: () => void client.invalidateQueries({ queryKey: todayKey() }) },
+              )
+            }
+          >
+            {t('today.actions.silentYes')}
+          </Button>
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            color="gray"
+            disabled={lose.isPending}
+            onClick={() => setAsked(false)}
+          >
+            {t('today.actions.silentNo')}
+          </Button>
+        </>
+      ) : (
+        <Button size="compact-xs" variant="light" color="gray" onClick={() => setAsked(true)}>
+          {t('today.actions.silent')}
+        </Button>
+      )}
       {lose.error && (
         <Text size="xs" c="red" role="alert">
           {dealErrorMessage(lose.error, t, common)}
@@ -4565,6 +4625,256 @@ git add apps/admin/src/api/conversations.ts apps/admin/src/conversations/use-con
 git commit -m "feat: «Ответ не нужен», «Снять вопрос» and «Молчит — закрыть» in the queue and the chat, the card on the chat of the case, everybody's cases for the owner, what to do second and under the name on a phone (stage 10, part 103)"
 ```
 
+## Итоговая проверка и исправление
+
+Итоговая проверка (`main..HEAD`) нашла шесть замечаний; исправлены одним коммитом `fix: review of part 103 — …` поверх задач 1–5, и в код ветки, и в текст плана (блоки выше уже содержат исправленный код; здесь — то, чего в них не было).
+
+1. **«Взять» на диалоге с вопросом бота убирало клиента из очереди совсем.** Заметка «Менеджер … взял диалог.» считалась действием менеджера (`BY_MANAGER`), хотя вопрос бота остался без ответа: клиент ждёт. Теперь `takeOver` считает открытые заметки AI (`openNotesOf`) до смены режима и пишет заметку «Менеджер … взял диалог. Вопрос бота ещё без ответа.» (`TAKEN_WITH_QUESTIONS`); `BY_MANAGER` такую заметку действием не считает — остаётся «Передан менеджеру» до ответа клиенту.
+2. **«Ответ не нужен» на вопросе бота: после следующего слова клиента старый вопрос возвращался.** `close(conversationId, managerId)` теперь, если открытые заметки есть, пишет ту же заметку о снятии вопросов, что и «Снять вопрос» (`questionsDismissedText`); контроллер передаёт `auth.manager.id`.
+3. **«Молчит — закрыть»**: не показывается у сделки на стадии `booked`; нажатие спрашивает ещё раз («Закрыть сделку с причиной «Молчит»? Её заявки будут отменены.» — «Да, закрыть» / «Нет»), закрытие — только после «Да, закрыть».
+4. **Производительность.** `CAME_AFTER_REPLY` — только у `channel = 'instagram'` и в окне дел (`withinWindow`); `waitsForHolder` — `"customers"."id" in (select "v"."customer_id" …)` вместо коррелированного `exists` (быстрее на объёме раздела 12; счёт и поведение те же).
+5. **Снятие отметки «AI не отвечает этому клиенту»** («Менеджер … снял отметку …», `AI_ON_MARK`) не гасит «Передан менеджеру»: `BY_MANAGER` не считает её действием над передачей AI (режим не менялся).
+6. **Текст `ai_off`**: «Бот здесь не отвечает, ответа ещё нет · {{time}}» — он показывается и при выключенном боте для номера и Instagram, не только «для клиента».
+
+#### Правка `apps/api/src/conversations/system-notes.ts`
+
+Было:
+
+```ts
+      reason: 'taken' | 'returned' | 'manager_reply' | 'ai_off' | 'ai_on';
+      managerId: string | null;
+    }
+```
+
+Стало:
+
+```ts
+      reason: 'taken' | 'returned' | 'manager_reply' | 'ai_off' | 'ai_on';
+      managerId: string | null;
+      /** `taken`: a note of the AI for the manager waited — the customer waits still (part 103). */
+      questions?: boolean;
+    }
+```
+
+Было:
+
+```ts
+      return `${manager} взял диалог.`;
+```
+
+Стало:
+
+```ts
+      return `${manager} взял диалог.${change.questions === true ? TAKEN_WITH_QUESTIONS : ''}`;
+```
+
+#### Правка `apps/api/src/conversations/conversation-modes.ts`
+
+Было:
+
+```ts
+        // (`queueReply`), so the two never wait for each other.
+        const changed = await this.#change(tx, conversationId, { mode: 'human', ...ACTED });
+```
+
+Стало:
+
+```ts
+        // (`queueReply`), so the two never wait for each other.
+        // A note of the AI for the manager waits: the customer waits still (stage 10, part 103).
+        const counted = await tx.execute<{ open: number }>(
+          sql`select ${openNotesOf(conversationId)} as open`,
+        );
+        const questions = Number(counted.rows[0]?.open ?? 0) > 0;
+        const changed = await this.#change(tx, conversationId, { mode: 'human', ...ACTED });
+```
+
+Было:
+
+```ts
+        if (before === 'ai') await addModeNote(tx, conversationId, { reason: 'taken', managerId });
+```
+
+Стало:
+
+```ts
+        if (before === 'ai') {
+          await addModeNote(tx, conversationId, {
+            reason: 'taken',
+            managerId,
+            ...(questions ? { questions: true } : {}),
+          });
+        }
+```
+
+Было:
+
+```ts
+  async close(conversationId: string): Promise<ModeOutcome> {
+```
+
+Стало:
+
+```ts
+  async close(conversationId: string, managerId: string | null = null): Promise<ModeOutcome> {
+```
+
+Было:
+
+```ts
+        if (outcome !== 'missing') await cancelQueuedAiReplies(tx, conversationId);
+        return outcome;
+```
+
+Стало:
+
+```ts
+        if (outcome === 'missing') return outcome;
+        await cancelQueuedAiReplies(tx, conversationId);
+        // «Ответ не нужен» answers the AI's notes too (stage 10, part 103): the customer's next
+        // message opens the conversation without them.
+        const counted = await tx.execute<{ open: number }>(
+          sql`select ${openNotesOf(conversationId)} as open`,
+        );
+        if (Number(counted.rows[0]?.open ?? 0) > 0) {
+          const [manager] =
+            managerId === null
+              ? []
+              : await tx
+                  .select({ name: managers.name })
+                  .from(managers)
+                  .where(eq(managers.id, managerId));
+          await addNote(tx, conversationId, questionsDismissedText(manager?.name ?? null));
+        }
+        return outcome;
+```
+
+#### Правка `apps/api/src/conversations/conversations.controller.ts`
+
+Было:
+
+```ts
+  async close(@Param('id', idPipe) id: string): Promise<ConversationSummary> {
+    return this.#after(id, await this.modes.close(id));
+```
+
+Стало:
+
+```ts
+  async close(
+    @Param('id', idPipe) id: string,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<ConversationSummary> {
+    return this.#after(id, await this.modes.close(id, auth.manager.id));
+```
+
+#### Правка `apps/api/test/today.int-spec.ts`
+
+Тесты сценариев замечаний; без кода падают: первый — `[]` вместо `handed_over`, второй — `total: 1` вместо 0, третий — `[]`. С кодом проходят (PostgreSQL 16 со стабом `uuidv7()`; в `today.int-spec.ts` 70 тестов).
+
+Было:
+
+```ts
+      expect(counts.customer_waiting).toBe(205);
+    });
+  });
+});
+```
+
+Стало:
+
+```ts
+      expect(counts.customer_waiting).toBe(205);
+    });
+  });
+
+  describe('what a manager did to a case of a bot question or a handover (stage 10, part 103)', () => {
+    const aiSaid = (conversationId: string, occurredAt: Date) =>
+      world.db.insert(messages).values({
+        conversationId,
+        channel: 'whatsapp',
+        direction: 'out',
+        author: 'ai',
+        type: 'text',
+        text: 'передам менеджеру',
+        occurredAt,
+        status: 'sent',
+      });
+    /** The customer asked, the bot noted a question for the manager and said it would pass it on. */
+    const asked = async () => {
+      const conversation = await chat({
+        lastCustomerMessageAt: ago(2 * HOUR),
+        lastMessageAt: ago(2 * HOUR - MINUTE),
+      });
+      await said(conversation.id, 'customer', ago(2 * HOUR));
+      await systemNote(
+        conversation.id,
+        ago(2 * HOUR - 30_000),
+        aiQuestionText('Есть ли аквапарк?'),
+      );
+      await aiSaid(conversation.id, ago(2 * HOUR - MINUTE));
+      return conversation;
+    };
+
+    it('«Взять» without an answer leaves the customer in the queue as «Передан менеджеру»', async () => {
+      const conversation = await asked();
+
+      const taken = await world.call('POST', `/conversations/${conversation.id}/takeover`);
+
+      expect(taken.statusCode).toBe(200);
+      const { items } = await read('?scope=all');
+      expect(items).toMatchObject([{ kind: 'handed_over', conversationId: conversation.id }]);
+    });
+
+    it("«Ответ не нужен» answers the question for good: the customer's next word, answered by the bot, is no case", async () => {
+      const conversation = await asked();
+
+      const closed = await world.call('POST', `/conversations/${conversation.id}/close`);
+
+      expect(closed.statusCode).toBe(200);
+      await said(conversation.id, 'customer', ago(10 * MINUTE));
+      await aiSaid(conversation.id, ago(9 * MINUTE));
+      await update(conversation.id, {
+        status: 'open',
+        lastCustomerMessageAt: ago(10 * MINUTE),
+        lastMessageAt: ago(9 * MINUTE),
+      });
+      await expect(read('?scope=all')).resolves.toMatchObject({ total: 0 });
+    });
+
+    it('clearing «AI не отвечает этому клиенту» is no action on the handover of the AI', async () => {
+      const conversation = await chat({
+        mode: 'human',
+        modeChangedAt: ago(2 * HOUR),
+        lastCustomerMessageAt: ago(2 * HOUR),
+        lastMessageAt: ago(2 * HOUR - MINUTE),
+      });
+      await systemNote(
+        conversation.id,
+        ago(2 * HOUR),
+        'AI передал диалог менеджеру: клиент просит менеджера.',
+      );
+      await systemNote(
+        conversation.id,
+        ago(HOUR),
+        noteText({ reason: 'ai_on', managerId: null }, 'Анна'),
+      );
+
+      const { items } = await read('?scope=all');
+
+      expect(items).toMatchObject([{ kind: 'handed_over', cause: 'handed_over' }]);
+    });
+  });
+});
+```
+
+- [ ] **Коммит исправления**
+
+```bash
+git add apps/api apps/admin docs/superpowers/plans/2026-11-17-stage-10
+git commit -m "fix: review of part 103 — «Взять» keeps the bot's question in the queue, «Ответ не нужен» answers it, «Молчит — закрыть» asks and skips a booked deal, faster queue queries, «Бот здесь не отвечает»"
+```
+
 ---
 ## Проверки
 
@@ -4581,7 +4891,7 @@ git commit -m "feat: «Ответ не нужен», «Снять вопрос»
 **Не проверено:** живой сервер и настоящие данные (сколько дел уйдёт из очереди по сроку 7 дней и сколько клиентов — из «Без ответственного»; как ведут себя Zernio и эхо Meta — их сообщения в базу не пишутся, очередь их не видит, как и раньше); PostgreSQL 18 — интеграционные тесты здесь шли на 16 с подменой `RETURNING old.mode`; живые обновления «Снять вопрос» в другой вкладке — по коду (`announce(conversation.updated)`, тестом не проверялось); снимки — с подменой API, не с базой.
 
 **Что менеджеру увидеть после выкладки.**
-1. «Нужно действие»: тексты «Клиент написал, нет ответа · 3 ч», «Бот ждёт ответа менеджера: <вопрос> · 1 ч», «Ответ клиенту не ушёл · 40 мин», «Передан менеджеру, ответа ещё нет · 2 ч», «Бот выключен для клиента, ответа ещё нет», «Клиент ждёт: бот не смог ответить · 30 мин»; время — от первого неотвеченного сообщения.
+1. «Нужно действие»: тексты «Клиент написал, нет ответа · 3 ч», «Бот ждёт ответа менеджера: <вопрос> · 1 ч», «Ответ клиенту не ушёл · 40 мин», «Передан менеджеру, ответа ещё нет · 2 ч», «Бот здесь не отвечает, ответа ещё нет», «Клиент ждёт: бот не смог ответить · 30 мин»; время — от первого неотвеченного сообщения.
 2. Под делом диалога — «Ответ не нужен» (закрывает диалог, дело уходит; новое сообщение клиента откроет его снова), у вопроса бота — ещё «Снять вопрос» (клиенту ничего не уходит, бот продолжает вести диалог); у «Застряли» — «Молчит — закрыть». Те же «Ответ не нужен» и «Снять вопрос» — в шапке чата рядом с «⋯».
 3. Старые законченные разговоры (последнее слово клиента или передача старше 7 дней) из «Клиент ждёт» и «Передан» ушли; по открытой сделке они теперь «Застряли». «Взять» больше не создаёт «Передан менеджеру».
 4. Ответ с телефона: пометка «Клиент ждёт: …» и плашка в чате пропадают; клиент, которому ответили с телефона, не висит в «Без ответственного», пока не напишет снова.

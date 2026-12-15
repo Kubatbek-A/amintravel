@@ -94,6 +94,8 @@ export type ModeChange =
   | {
       reason: 'taken' | 'returned' | 'manager_reply' | 'ai_off' | 'ai_on';
       managerId: string | null;
+      /** `taken`: a note of the AI for the manager waited — the customer waits still (part 103). */
+      questions?: boolean;
     }
   | { reason: 'phone' }
   /**
@@ -141,7 +143,7 @@ export function noteText(change: ModeChange, managerName: string | null): string
     case 'ai_failed':
       return 'AI дважды не смог ответить — диалог передан менеджеру.';
     case 'taken':
-      return `${manager} взял диалог.`;
+      return `${manager} взял диалог.${change.questions === true ? TAKEN_WITH_QUESTIONS : ''}`;
     case 'returned':
       return managerName === null ? 'Диалог возвращён AI.' : `${manager} вернул диалог AI.`;
     case 'manager_reply':
@@ -172,9 +174,18 @@ export function noteText(change: ModeChange, managerName: string | null): string
 export const MANAGER_NOTE_PREFIX = 'Менеджер';
 
 /**
+ * The end of the note of «Взять» while a note of the AI for the manager waited (stage 10, part 103):
+ * the conversation stays «Передан менеджеру» until a manager answers.
+ */
+export const TAKEN_WITH_QUESTIONS = ' Вопрос бота ещё без ответа.';
+
+/** The words of the note of a manager who cleared «AI не отвечает этому клиенту»: no change of the mode. */
+export const AI_ON_MARK = 'снял отметку «AI не отвечает этому клиенту»';
+
+/**
  * The notes of a conversation gone to the managers because the AI does not answer there — the
  * customer (by the list of the regular customers, a merge, a turn), the number of WhatsApp,
- * Instagram (stage 10, part 103: «Бот выключен для клиента, ответа ещё нет»).
+ * Instagram (stage 10, part 103: «Бот здесь не отвечает, ответа ещё нет»).
  */
 export const AI_OFF_NOTES: readonly string[] = [
   noteText({ reason: 'ai_off', managerId: null }, null),

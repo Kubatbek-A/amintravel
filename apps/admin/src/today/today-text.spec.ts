@@ -104,7 +104,7 @@ describe('the words of the queue', () => {
         t,
         common,
       ),
-    ).toBe('Бот выключен для клиента, ответа ещё нет · 2 ч');
+    ).toBe('Бот здесь не отвечает, ответа ещё нет · 2 ч');
   });
 
   it('says a deal stands', () => {

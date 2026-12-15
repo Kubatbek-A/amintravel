@@ -62,7 +62,7 @@ export const deals = {
       // A mark of the AI, or why it will not answer (conversations.attention: «Клиент ждёт: …»).
       marked: '{{mark}} · {{time}}',
       handedOver: 'Передан менеджеру, ответа ещё нет · {{time}}',
-      aiOff: 'Бот выключен для клиента, ответа ещё нет · {{time}}',
+      aiOff: 'Бот здесь не отвечает, ответа ещё нет · {{time}}',
       stuck: 'Нет движения · {{time}}',
       noDueDate: 'Бронь без срока оплаты · {{time}}',
       noDueDateAny: 'Бронь без срока оплаты',
@@ -80,6 +80,9 @@ export const deals = {
       noAnswer: 'Ответ не нужен',
       dismissQuestion: 'Снять вопрос',
       silent: 'Молчит — закрыть',
+      silentAsk: 'Закрыть сделку с причиной «Молчит»? Её заявки будут отменены.',
+      silentYes: 'Да, закрыть',
+      silentNo: 'Нет',
     },
     time: {
       now: 'меньше минуты',
