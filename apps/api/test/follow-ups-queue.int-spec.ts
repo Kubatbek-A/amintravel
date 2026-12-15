@@ -180,4 +180,14 @@ describe('the follow-ups in the queue', () => {
       .where(eq(followUps.id, plan));
     expect(await caseOf(stuck.customerId)).toMatchObject({ kind: 'deal_stuck' });
   });
+
+  it('a deal takes no reminder of its own any more', async () => {
+    const deal = await world.deal('discovery');
+
+    const response = await world.call('PATCH', `/deals/${deal.id}`, {
+      body: { reminder: { on: TODAY, text: 'Перезвонить' } },
+    });
+
+    expect(response.statusCode).toBe(400);
+  });
 });

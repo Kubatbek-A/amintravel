@@ -1,6 +1,7 @@
-import type { TodayItem } from '@amin/contracts';
+import { followUpToday, type TodayItem } from '@amin/contracts';
 import type { TFunction } from 'i18next';
 import { TIME_ZONE } from '../format.js';
+import { followUpLine, lineOfReminder } from '../follow-ups/follow-up-text.js';
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;
@@ -105,12 +106,23 @@ export function reasonText(
     case 'payment_due':
       return paymentReason(item, now, t);
     case 'reminder':
-      return reminderReason(item, now, t);
+      return reminderReason(item, now, t, common);
   }
 }
 
-/** A reminder (stage 10, part 46): its day — today, or how long overdue. */
-function reminderReason(item: Reasoned, now: number, t: TFunction<'deals'>): string {
+/**
+ * A follow-up (stage 10, part 107): «Обещал написать сегодня», «Думает с 12.12», «Молчит 3 дня»; of
+ * an API before the part — a reminder of a deal (part 46): its day, today or how long overdue.
+ */
+function reminderReason(
+  item: Reasoned,
+  now: number,
+  t: TFunction<'deals'>,
+  common: TFunction,
+): string {
+  if (item.reminder?.reason !== undefined) {
+    return followUpLine(lineOfReminder(item.reminder, now), followUpToday(new Date(now)), common);
+  }
   if (item.reminder === null) return t('today.reasons.reminderToday');
   const days = daysUntil(item.reminder.on, now);
   return days >= 0

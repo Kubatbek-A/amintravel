@@ -154,69 +154,7 @@ describe('the conveniences of the CRM', () => {
       expect(patches(api)).toHaveLength(0);
     });
   });
-
-  describe('a reminder', () => {
-    it('is set in the card of the customer and cleared there', async () => {
-      const api = signedIn(STAFF);
-      withCard(api, { deal: dealCard() });
-      api.on('GET', '/deals/assignees', { status: 200, body: { managers: [] } });
-      api.on('PATCH', `/deals/${DEAL}`, (init) => {
-        const body = JSON.parse(init.body as string) as {
-          reminder: { on: string; text: string } | null;
-        };
-        return { status: 200, body: dealCard({ reminder: body.reminder }) };
-      });
-      // The old address of the card of a deal opens the tab «Детали» of its customer.
-      const { user } = renderAt(`/deals?deal=${DEAL}&tab=details`);
-      const panel = await screen.findByRole('dialog', { name: 'Клиент' });
-
-      const on = await within(panel).findByLabelText('Когда');
-      fireEvent.change(on, { target: { value: '2027-01-15' } });
-      await user.type(within(panel).getByRole('textbox', { name: 'Что сделать' }), 'Перезвонить');
-      await user.click(within(panel).getByRole('button', { name: 'Напомнить' }));
-      await waitFor(() =>
-        expect(patches(api).at(-1)?.body).toEqual({
-          reminder: { on: '2027-01-15', text: 'Перезвонить' },
-        }),
-      );
-      expect(await within(panel).findByText('15 янв. 2027 г.: Перезвонить')).toBeInTheDocument();
-
-      await user.click(within(panel).getByRole('button', { name: 'Готово' }));
-      await waitFor(() => expect(patches(api).at(-1)?.body).toEqual({ reminder: null }));
-    });
-
-    it('asks for the text under its field', async () => {
-      const api = signedIn(STAFF);
-      withCard(api, { deal: dealCard() });
-      api.on('GET', '/deals/assignees', { status: 200, body: { managers: [] } });
-      const { user } = renderAt(`/?tab=open&customer=${CUSTOMER}&card=details`);
-      const panel = await screen.findByRole('dialog', { name: 'Клиент' });
-      await user.click(await within(panel).findByRole('button', { name: 'Напомнить' }));
-      expect(within(panel).getByText('Напишите, что сделать: до 200 знаков')).toBeInTheDocument();
-      expect(patches(api)).toHaveLength(0);
-    });
-
-    it('is in «Нужно действие» with its text and «Готово»', async () => {
-      const api = signedIn(STAFF);
-      withCrm(api, [
-        crmRow(dealSummary(), {
-          action: {
-            kind: 'reminder',
-            since: dealSummary().movedAt,
-            attention: null,
-            paymentDueOn: null,
-            reminder: { on: '2026-10-10', text: 'Перезвонить после обеда' },
-          },
-        }),
-      ]);
-      api.on('PATCH', `/deals/${DEAL}`, { status: 200, body: dealCard() });
-      const { user } = renderAt('/');
-      expect(await screen.findByText('Напоминание: Перезвонить после обеда')).toBeInTheDocument();
-      expect(screen.getByText(/Напоминание просрочено на/)).toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: 'Готово' }));
-      await waitFor(() => expect(patches(api).at(-1)?.body).toEqual({ reminder: null }));
-    });
-  });
+  // Stage 10, part 107: the reminder of a deal is a follow-up of the calendar (follow-ups.spec.tsx).
 
   describe('the card of a customer in one press', () => {
     it('opens the conversation, a new lead, the reminder and the search of a tour', async () => {
@@ -230,8 +168,8 @@ describe('the conveniences of the CRM', () => {
       );
       expect(within(actions).getByRole('button', { name: 'Новая заявка' })).toBeInTheDocument();
       // Changed: with an open deal «Новая сделка» is not offered (a second one cannot be opened);
-      // «Напоминание» is, for that deal.
-      expect(within(actions).getByRole('button', { name: 'Напоминание' })).toBeInTheDocument();
+      // «Отметка» of the calendar is (stage 10, part 107: the reminder of the deal before it).
+      expect(within(actions).getByRole('button', { name: 'Отметка' })).toBeInTheDocument();
       expect(
         within(actions).queryByRole('button', { name: 'Новая сделка' }),
       ).not.toBeInTheDocument();
@@ -247,9 +185,8 @@ describe('the conveniences of the CRM', () => {
       renderAt(`/?customer=${CUSTOMER}`);
       const actions = await screen.findByRole('group', { name: 'Действия с клиентом' });
       expect(within(actions).getByRole('button', { name: 'Новая сделка' })).toBeInTheDocument();
-      expect(
-        within(actions).queryByRole('button', { name: 'Напоминание' }),
-      ).not.toBeInTheDocument();
+      // Stage 10, part 107: «Отметка» without a deal too.
+      expect(within(actions).getByRole('button', { name: 'Отметка' })).toBeInTheDocument();
     });
 
     it('offers no conversation to a customer who has not written', async () => {

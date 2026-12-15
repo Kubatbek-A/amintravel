@@ -35,8 +35,10 @@ describe('the frame of the panel', () => {
     // stage 10, part 62); «Избранное» (part 63); «Отели турфирмы» of «AI-ассистент» at the end: the
     // photos of the hotels (stage 10, part 61); «Экскурсионные туры» — the managers keep them
     // (stage 10, part 97).
+    // Stage 10, part 107: «Календарь» right after «Клиенты».
     expect(links).toEqual([
       'Клиенты',
+      'Календарь',
       'Диалоги',
       'Поиск туров',
       'Избранное',
@@ -58,6 +60,8 @@ describe('the frame of the panel', () => {
       .map((link) => link.getAttribute('href'));
     expect(links).toEqual([
       '/',
+      // Stage 10, part 107.
+      '/calendar',
       '/conversations',
       '/search',
       '/favourites',

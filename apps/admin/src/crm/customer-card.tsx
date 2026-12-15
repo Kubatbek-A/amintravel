@@ -29,7 +29,7 @@ import {
   IconArchive,
   IconArchiveOff,
   IconArrowMerge,
-  IconBell,
+  IconBellPlus,
   IconBriefcase,
   IconDots,
   IconFileText,
@@ -54,7 +54,8 @@ import { useCustomer, useUpdateCustomer } from '../customers/use-customer.js';
 import { DealControls } from '../deals/deal-controls.js';
 import { DealDetailsForm } from '../deals/deal-details-form.js';
 import { DealHistory } from '../deals/deal-history.js';
-import { DealReminder } from '../deals/deal-reminder.js';
+import { CustomerFollowUps, FollowUpHistory } from '../follow-ups/customer-follow-ups.js';
+import { FollowUpDialog } from '../follow-ups/follow-up-dialog.js';
 import { amountText, NOTHING, STAGE_COLOR, tripDates } from '../deals/deal-text.js';
 import { dealErrorMessage } from '../deals/deals-error.js';
 import { useDealsTranslation } from '../deals/deals-i18n.js';
@@ -243,7 +244,7 @@ function HistoryTab({
   deal: DealCard | null;
   erased: boolean;
 }) {
-  const { t } = useDealsTranslation();
+  const { t, common } = useDealsTranslation();
   const [open, setOpen] = useState<string | null>(null);
   const past = card.deals.filter((item) => item.id !== deal?.id);
   return (
@@ -260,6 +261,11 @@ function HistoryTab({
           <CustomerHistory card={card} />
         </Stack>
       )}
+      {/* Stage 10, part 107: who set, moved, did which follow-up. */}
+      <Stack gap="xs">
+        <Title order={5}>{common('followUps.history.title')}</Title>
+        <FollowUpHistory customerId={card.customer.id} />
+      </Stack>
       <Stack gap="xs">
         <Title order={5}>{t('crm.card.past')}</Title>
         {past.length === 0 ? (
@@ -347,6 +353,8 @@ export function CustomerPanel({
   const [merged, setMerged] = useState(false);
   // «Не клиент» (stage 10, part 106): its window.
   const [marking, setMarking] = useState(false);
+  // A follow-up of the calendar (stage 10, part 107): its window.
+  const [following, setFollowing] = useState(false);
   const tabs = CARD_TABS.filter((item) => besideChat === undefined || item !== 'chat');
   const tab: CardTab = tabs.includes(asked) ? asked : tabs[0]!;
   const movedTo = card !== undefined && card.customer.id !== customerId ? card.customer.id : null;
@@ -526,14 +534,14 @@ export function CustomerPanel({
                 {t('crm.card.newLead')}
               </Button>
             )}
-            {openDeal !== null && (
+            {mark === null && (
               <Button
                 size="xs"
                 variant="light"
-                leftSection={<IconBell size={14} aria-hidden />}
-                onClick={() => onTab('details')}
+                leftSection={<IconBellPlus size={14} aria-hidden />}
+                onClick={() => setFollowing(true)}
               >
-                {t('crm.card.reminder')}
+                {common('followUps.mark')}
               </Button>
             )}
             {openDeal === null && mark === null && (
@@ -604,6 +612,12 @@ export function CustomerPanel({
         </Tabs.Panel>
         <Tabs.Panel value="details" pt="sm" style={SCROLL} data-scroll="tab">
           <Stack gap="lg">
+            {!erased && (
+              <CustomerFollowUps
+                customer={{ id: card.customer.id, title }}
+                canAdd={mark === null}
+              />
+            )}
             {dealCard === null ? (
               <Text size="sm" c="dimmed">
                 {t('crm.card.noDeal')}
@@ -612,7 +626,6 @@ export function CustomerPanel({
               <Stack gap="sm">
                 <Title order={5}>{t('crm.card.trip')}</Title>
                 <DealDetailsForm card={dealCard} />
-                <DealReminder key={dealCard.reminder?.on ?? 'none'} card={dealCard} />
               </Stack>
             )}
             {!erased && (
@@ -673,6 +686,12 @@ export function CustomerPanel({
       )}
       {marking && (
         <NotCustomerDialog customerId={card.customer.id} onClose={() => setMarking(false)} />
+      )}
+      {following && (
+        <FollowUpDialog
+          customer={{ id: card.customer.id, title }}
+          onClose={() => setFollowing(false)}
+        />
       )}
     </Box>
   );

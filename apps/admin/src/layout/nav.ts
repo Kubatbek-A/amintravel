@@ -5,6 +5,7 @@ import {
   IconBook2,
   IconBuildingSkyscraper,
   IconBuildingStore,
+  IconCalendarEvent,
   IconChartBar,
   IconChecklist,
   IconHeart,
@@ -25,6 +26,7 @@ import {
 export type NavLabel =
   | 'conversations'
   | 'customers'
+  | 'calendar'
   | 'search'
   | 'favourites'
   | 'analytics'
@@ -52,7 +54,7 @@ export interface NavItem {
    * A count beside it: the unread conversations; the cases of «Нужно действие» of the manager, with
    * the customers nobody holds who wait for a manager (stage 10, parts 57 and 62).
    */
-  badge?: 'unread' | 'action';
+  badge?: 'unread' | 'action' | 'calendar';
   /**
    * Of a group of the administrators, opened to the managers too: they see it at the end of «Работа»
    * (stage 10, part 61: «Отели турфирмы» — the photos of the hotels).
@@ -85,6 +87,8 @@ export const NAV: readonly NavGroup[] = [
       // The CRM on one page (stage 10, part 62; task 11, item 7): «Сегодня», «Клиенты»,
       // «Сделки» and «Заявки» are its tabs and its card; their addresses open it (app.tsx).
       { to: '/', label: 'customers', icon: IconAddressBook, end: true, badge: 'action' },
+      // Stage 10, part 107: the calendar of the follow-ups, «сегодня + просрочено» beside it.
+      { to: '/calendar', label: 'calendar', icon: IconCalendarEvent, badge: 'calendar' },
       { to: '/conversations', label: 'conversations', icon: IconMessages, badge: 'unread' },
       { to: '/search', label: 'search', icon: IconSearch },
       { to: '/favourites', label: 'favourites', icon: IconHeart },
