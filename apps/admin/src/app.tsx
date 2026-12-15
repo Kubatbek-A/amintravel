@@ -52,6 +52,10 @@ const ConversationsPage = lazySection(() =>
 const ConversationPage = lazySection(() =>
   import('./pages/conversation-page.js').then((module) => module.ConversationPage),
 );
+/** «Аналитика» (stage 10, part 105): the administrators' only. */
+const AnalyticsPage = lazySection(() =>
+  import('./pages/analytics-page.js').then((module) => module.AnalyticsPage),
+);
 /** The CRM on one page (stage 10, part 62): «Клиенты», the home page of the panel. */
 const CrmPage = lazySection(() => import('./pages/crm-page.js').then((module) => module.CrmPage));
 const AiPromptsPage = lazySection(() =>
@@ -125,6 +129,14 @@ export function AppRoutes() {
         <Route path="leads/:id" element={<OldLead />} />
         <Route path="search" element={<SearchPage />} />
         <Route path="favourites" element={<FavouritesPage />} />
+        <Route
+          path="analytics"
+          element={
+            <RequireRole role="admin">
+              <AnalyticsPage />
+            </RequireRole>
+          }
+        />
         <Route
           path="ai"
           element={

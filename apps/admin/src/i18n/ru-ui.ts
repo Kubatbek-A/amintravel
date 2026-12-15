@@ -16,6 +16,7 @@ export const ui = {
     leads: 'Заявки',
     search: 'Поиск туров',
     favourites: 'Избранное',
+    analytics: 'Аналитика',
     aiPrompts: 'Промпты',
     aiKnowledge: 'База знаний',
     aiHotels: 'Отели турфирмы',

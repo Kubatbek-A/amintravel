@@ -1,6 +1,7 @@
 import i18next, { type i18n } from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import type { alertsSystem } from './ru-alerts-system.js';
+import type { analytics } from './ru-analytics.js';
 import type { deals } from './ru-deals.js';
 import type { excursions } from './ru-excursions.js';
 import type { knowledge } from './ru-knowledge.js';
@@ -40,6 +41,8 @@ declare module 'i18next' {
       priorityHotels: typeof priorityHotels;
       /** The agency's excursion tours (stage 10, part 97): added when the page first opens. */
       excursions: typeof excursions;
+      /** «Аналитика» (stage 10, part 105): added when the page first opens. */
+      analytics: typeof analytics;
     };
   }
 }
