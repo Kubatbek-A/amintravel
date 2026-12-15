@@ -3,6 +3,9 @@ import { AnalyticsController } from '../analytics/analytics.controller.js';
 import { AnalyticsReader } from '../analytics/analytics-reader.js';
 import { ConversationsModule } from '../conversations/conversations.module.js';
 import { CustomerHolders } from '../customers/customer-holders.js';
+import { FollowUpsController } from '../follow-ups/follow-ups.controller.js';
+import { FollowUpsReader } from '../follow-ups/follow-ups-reader.js';
+import { FollowUpsStore } from '../follow-ups/follow-ups-store.js';
 import { CrmController } from './crm.controller.js';
 import { CrmReader } from './crm-reader.js';
 import { DealCardReader } from './deal-card-reader.js';
@@ -51,9 +54,13 @@ const TODAY_SOURCE_CLASSES = [
     TodayController,
     CrmController,
     AnalyticsController,
+    // Stage 10, part 107: the calendar of the follow-ups.
+    FollowUpsController,
   ],
   providers: [
     AnalyticsReader,
+    FollowUpsReader,
+    FollowUpsStore,
     DealsReader,
     DealCardReader,
     DealsStore,
