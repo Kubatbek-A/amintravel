@@ -152,14 +152,23 @@ export async function setHolder(
 }
 
 /**
+ * An open conversation of a manager (`human`), the conversation `"v"`, that waits for one (stage 10,
+ * part 103): no message of a manager went or goes after the customer's last word — one from the
+ * phone counts too, so a customer the managers answer from the phone alone (no manager is known
+ * there, nobody is given the customer) is not «Без ответственного» for ever; their next word is.
+ */
+export const HANDED_CONVERSATION = `"v"."status" = 'open' and "v"."mode" = 'human' and not exists (select 1 from "messages" "a" where "a"."conversation_id" = "v"."id" and "a"."author" = 'manager' and "a"."status" not in ('failed', 'cancelled') and "a"."occurred_at" >= coalesce("v"."last_customer_message_at", '-infinity'::timestamptz))`;
+
+/**
  * The customers nobody holds who wait for a manager (task 10, item 5): a lead in work (new, in
- * progress, booked) or an open conversation of a manager (`human`). Not erased, not archived. For a
- * query that has the row of the customer (`customers`); the subqueries name their own tables.
+ * progress, booked) or an open conversation of a manager that waits for one (HANDED_CONVERSATION).
+ * Not erased, not archived. For a query that has the row of the customer (`customers`); the
+ * subqueries name their own tables.
  */
 export function waitsForHolder(): SQL {
   // Written out with the names of the tables: drizzle leaves them out of a query of one table,
   // and an unnamed `id` in a subquery is the subquery's own.
   return sql.raw(
-    `("customers"."manager_id" is null and "customers"."erased_at" is null and "customers"."archived_at" is null and (exists (select 1 from "leads" "l" where "l"."customer_id" = "customers"."id" and "l"."status" in ('new', 'in_progress', 'booked')) or exists (select 1 from "conversations" "v" where "v"."customer_id" = "customers"."id" and "v"."status" = 'open' and "v"."mode" = 'human')))`,
+    `("customers"."manager_id" is null and "customers"."erased_at" is null and "customers"."archived_at" is null and (exists (select 1 from "leads" "l" where "l"."customer_id" = "customers"."id" and "l"."status" in ('new', 'in_progress', 'booked')) or exists (select 1 from "conversations" "v" where "v"."customer_id" = "customers"."id" and ${HANDED_CONVERSATION})))`,
   );
 }

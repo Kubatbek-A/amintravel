@@ -296,6 +296,55 @@ describe('who answers a conversation', () => {
       });
     });
 
+    it('takes away the mark for a manager, as an answer from the panel does (stage 10, part 103)', async () => {
+      const phone = numberOf();
+      const conversationId = await newConversation(phone);
+      await db
+        .update(conversations)
+        .set({ attention: 'ai_failed', attentionAt: new Date('2026-10-09T08:05:00Z') })
+        .where(eq(conversations.id, conversationId));
+
+      stored(await storeListing([phone]).recordFromPhone(fromPhone(phone)));
+
+      expect(await conversationOf(conversationId)).toMatchObject({
+        mode: 'human',
+        attention: null,
+        attentionAt: null,
+      });
+    });
+
+    it('leaves the customer in the archive: only their own message takes them out (stage 10, part 103)', async () => {
+      const phone = numberOf();
+      const conversationId = await newConversation(phone);
+      const { customerId } = await conversationOf(conversationId);
+      const archivedAt = async () =>
+        (
+          await db
+            .select({ at: customers.archivedAt })
+            .from(customers)
+            .where(eq(customers.id, customerId))
+        )[0]!.at;
+      await db
+        .update(customers)
+        .set({ archivedAt: new Date() })
+        .where(eq(customers.id, customerId));
+
+      stored(await storeListing([phone]).recordFromPhone(fromPhone(phone)));
+      expect(await archivedAt()).not.toBeNull();
+
+      stored(
+        await storeListing([phone]).recordInbound({
+          channel: 'whatsapp',
+          identities: [{ kind: 'phone', externalId: phone }],
+          externalId: `test-modes-${crypto.randomUUID()}`,
+          type: 'text',
+          text: 'А есть ещё варианты?',
+          occurredAt: new Date('2026-10-09T08:20:00Z'),
+        }),
+      );
+      expect(await archivedAt()).toBeNull();
+    });
+
     it('is stored once, and refused for a contact the allow-list does not have', async () => {
       const phone = numberOf();
       const store = storeListing([phone]);

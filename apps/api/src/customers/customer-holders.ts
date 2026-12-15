@@ -16,7 +16,12 @@ import { type Db, withTransaction } from '../db/client.js';
 import { DATABASE_POOL, InjectDb } from '../db/database.module.js';
 import { customers } from '../db/schema.js';
 import { SettingsService } from '../settings/settings.service.js';
-import { type HolderChange, setHolder, waitsForHolder } from './customer-holder.js';
+import {
+  HANDED_CONVERSATION,
+  type HolderChange,
+  setHolder,
+  waitsForHolder,
+} from './customer-holder.js';
 
 /** A time a subquery gave, as the driver gave it. */
 const dateOrNull = (value: string | Date | null): Date | null =>
@@ -26,9 +31,12 @@ const dateOrNull = (value: string | Date | null): Date | null =>
 const LEAD_SINCE = sql.raw(
   `(select min("l"."created_at") from "leads" "l" where "l"."customer_id" = "customers"."id" and "l"."status" in ('new', 'in_progress', 'booked'))`,
 );
-/** The oldest open conversation of a manager of the customer, when it changed to `human`. */
+/**
+ * The oldest open conversation of a manager of the customer that waits for one (stage 10, part
+ * 103: HANDED_CONVERSATION), when it changed to `human`.
+ */
 const HANDOFF_SINCE = sql.raw(
-  `(select min(coalesce("v"."mode_changed_at", "v"."created_at")) from "conversations" "v" where "v"."customer_id" = "customers"."id" and "v"."status" = 'open' and "v"."mode" = 'human')`,
+  `(select min(coalesce("v"."mode_changed_at", "v"."created_at")) from "conversations" "v" where "v"."customer_id" = "customers"."id" and ${HANDED_CONVERSATION})`,
 );
 /** The conversation written in last, and the open deal (the names of the tables written out). */
 const LATEST_CONVERSATION = sql.raw(

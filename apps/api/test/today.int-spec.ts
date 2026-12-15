@@ -1,5 +1,5 @@
 import { type TodayKind, type TodayResponse, TodayResponseSchema } from '@amin/contracts';
-import { eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { aiNoteText, aiQuestionText, noteText } from '../src/conversations/system-notes.js';
 import { conversations, customers, deals, managers, messages } from '../src/db/schema.js';
@@ -394,6 +394,46 @@ describe('GET /today', () => {
         question: 'Есть ли бесплатный вход в парки?',
       });
       expect(counts.customer_waiting).toBe(2);
+    });
+
+    it('ends when a manager takes the question off: nothing goes to the customer, the mode stays (stage 10, part 103)', async () => {
+      const conversation = await chat();
+      await noted(conversation.id, ago(HOUR), aiQuestionText('Есть ли аквапарк?'));
+      const shown = await world.call('GET', `/conversations/${conversation.id}`);
+      expect(shown.json()).toMatchObject({ aiQuestion: true });
+
+      const off = await world.call('POST', `/conversations/${conversation.id}/dismiss-questions`);
+
+      expect(off.statusCode).toBe(200);
+      expect(off.json()).toMatchObject({ mode: 'ai', status: 'open', aiQuestion: false });
+      await expect(read()).resolves.toMatchObject({ total: 0 });
+      const notes = await world.db
+        .select({ author: messages.author, text: messages.text })
+        .from(messages)
+        .where(eq(messages.conversationId, conversation.id))
+        .orderBy(asc(messages.occurredAt));
+      expect(notes.map((note) => note.author)).toEqual(['system', 'system']);
+      expect(notes[1]!.text).toMatch(
+        /^Вопрос бота снят: менеджер .+ решил, что ответ клиенту не нужен\.$/,
+      );
+
+      // Pressed again — nothing to take off; a new question waits again.
+      const again = await world.call('POST', `/conversations/${conversation.id}/dismiss-questions`);
+      expect(again.statusCode).toBe(200);
+      expect(
+        await world.db.select().from(messages).where(eq(messages.conversationId, conversation.id)),
+      ).toHaveLength(2);
+      await noted(
+        conversation.id,
+        new Date(Date.now() + 1_000),
+        aiQuestionText('А пляж песчаный?'),
+      );
+      await expect(read()).resolves.toMatchObject({ total: 1 });
+      const missing = await world.call(
+        'POST',
+        '/conversations/00000000-0000-7000-8000-000000000000/dismiss-questions',
+      );
+      expect(missing.statusCode).toBe(404);
     });
 
     it('counts from the oldest note of the window and gives its words, a long one cut (stage 10, part 103)', async () => {

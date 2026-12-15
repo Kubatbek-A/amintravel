@@ -217,6 +217,11 @@ export const ConversationSummarySchema = z.object({
    * conversation a manager holds; false for the AI's own.
    */
   aiAnswersOnReturn: z.boolean(),
+  /**
+   * The AI waits for a manager's answer to its note, of the last 7 days, in its own open
+   * conversation (stage 10, part 103): «Снять вопрос» takes it off. Absent from an API before it.
+   */
+  aiQuestion: z.boolean().optional(),
 });
 export type ConversationSummary = z.infer<typeof ConversationSummarySchema>;
 

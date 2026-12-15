@@ -4,11 +4,19 @@ import type pg from 'pg';
 import { type Tx, withTransaction } from '../db/client.js';
 import { DATABASE_POOL } from '../db/database.module.js';
 import { claimCustomerOfConversation } from '../customers/customer-holder.js';
-import { type ConversationMode, conversations, customers, messages } from '../db/schema.js';
+import { announce } from '../db/change-notifications.js';
+import {
+  type ConversationMode,
+  conversations,
+  customers,
+  managers,
+  messages,
+} from '../db/schema.js';
+import { openNotesOf } from './ai-questions.js';
 import { AiTurnSchedule } from './ai-turn-schedule.js';
 import { type ChannelAiOff, channelAiOff } from './channel-ai.js';
 import { withoutCustomerData } from './data-error.js';
-import { addModeNote } from './system-notes.js';
+import { addModeNote, addNote, questionsDismissedText } from './system-notes.js';
 
 /**
  * What an action did: `missing` — no such conversation; `ai_off` — refused: the AI does not answer
@@ -307,6 +315,36 @@ export class ConversationModes {
         });
         if (outcome !== 'missing') await cancelQueuedAiReplies(tx, conversationId);
         return outcome;
+      }),
+    );
+  }
+
+  /**
+   * «Снять вопрос» (stage 10, part 103): a manager says the AI's notes waiting in the conversation
+   * need no answer — a note of the system with their name closes them (openNote); nothing goes to
+   * the customer and the mode stays. `unchanged` when none waits. The row of the conversation is
+   * locked first (the order of a reply), and the panels learn of it (`conversation.updated`).
+   */
+  async dismissQuestions(conversationId: string, managerId: string): Promise<ModeOutcome> {
+    return withoutCustomerData('change a conversation', () =>
+      withTransaction(this.pool, async (tx): Promise<ModeOutcome> => {
+        const [row] = await tx
+          .select({ id: conversations.id })
+          .from(conversations)
+          .where(eq(conversations.id, conversationId))
+          .for('update');
+        if (row === undefined) return 'missing';
+        const counted = await tx.execute<{ open: number }>(
+          sql`select ${openNotesOf(conversationId)} as open`,
+        );
+        if (Number(counted.rows[0]?.open ?? 0) === 0) return 'unchanged';
+        const [manager] = await tx
+          .select({ name: managers.name })
+          .from(managers)
+          .where(eq(managers.id, managerId));
+        await addNote(tx, conversationId, questionsDismissedText(manager?.name ?? null));
+        await announce(tx, { type: 'conversation.updated', conversationId });
+        return 'changed';
       }),
     );
   }

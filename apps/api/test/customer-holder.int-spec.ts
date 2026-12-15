@@ -9,7 +9,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { MIGRATIONS_SCHEMA, MIGRATIONS_TABLE, runMigrations } from '../src/db/migrate.js';
 import { claimCustomer } from '../src/customers/customer-holder.js';
-import { conversations, customerChanges, managers } from '../src/db/schema.js';
+import { conversations, customerChanges, managers, messages } from '../src/db/schema.js';
 import { signIn } from './support/auth.js';
 import { createDatabase, dropDatabase } from './support/db-admin.js';
 import { DealSeed } from './support/deal-seed.js';
@@ -109,6 +109,55 @@ describe('the holder of a customer', () => {
     expect(await leadIds('?holder=none')).not.toContain(deal.leadIds[0]);
     expect(await leadIds('?holder=mine')).toContain(deal.leadIds[0]);
     expect(await conversationIds('mine')).toContain(deal.conversation.id);
+  });
+
+  it('a customer answered from the phone after their last word does not wait for a holder, until they write again (stage 10, part 103)', async () => {
+    const conversation = await world.fixtures.conversation({ name: 'С телефона' });
+    const lastWord = new Date(Date.now() - 60_000);
+    await world.db
+      .update(conversations)
+      .set({
+        mode: 'human',
+        modeChangedAt: lastWord,
+        lastCustomerMessageAt: lastWord,
+        lastMessageAt: lastWord,
+      })
+      .where(eq(conversations.id, conversation.id));
+    const waiting = async () =>
+      UnheldCustomersResponseSchema.parse(
+        (await world.call('GET', '/customers/unheld')).json(),
+      ).customers.map((item) => item.customer.id);
+    const unheldChats = async () =>
+      (await world.call('GET', '/conversations?filter=unheld'))
+        .json<{ conversations: { id: string }[] }>()
+        .conversations.map((item) => item.id);
+    expect(await waiting()).toContain(conversation.customerId);
+
+    // A message from the phone: no manager is known, nobody is given the customer.
+    const answered = new Date();
+    await world.db.insert(messages).values({
+      conversationId: conversation.id,
+      channel: 'whatsapp',
+      direction: 'out',
+      author: 'manager',
+      type: 'text',
+      text: 'Здравствуйте, это менеджер',
+      status: 'sent',
+      occurredAt: answered,
+    });
+    await world.db
+      .update(conversations)
+      .set({ lastMessageAt: answered })
+      .where(eq(conversations.id, conversation.id));
+    expect(await waiting()).not.toContain(conversation.customerId);
+    expect(await unheldChats()).not.toContain(conversation.id);
+
+    const again = new Date(answered.getTime() + 1_000);
+    await world.db
+      .update(conversations)
+      .set({ lastCustomerMessageAt: again, lastMessageAt: again })
+      .where(eq(conversations.id, conversation.id));
+    expect(await waiting()).toContain(conversation.customerId);
   });
 
   it('a switch-off: refused while the manager holds customers, then they go to the one chosen', async () => {

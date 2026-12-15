@@ -264,6 +264,19 @@ export class ConversationsController {
     return this.#after(id, await this.modes.close(id));
   }
 
+  /**
+   * «Снять вопрос» (stage 10, part 103): the AI's notes waiting for a manager need no answer — a note
+   * closes them; nothing goes to the customer, the mode stays.
+   */
+  @Post(':id/dismiss-questions')
+  @HttpCode(HttpStatus.OK)
+  async dismissQuestions(
+    @Param('id', idPipe) id: string,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<ConversationSummary> {
+    return this.#after(id, await this.modes.dismissQuestions(id, auth.manager.id));
+  }
+
   /** A manager read the conversation: its unread count goes to 0. */
   @Post(':id/read')
   @HttpCode(HttpStatus.OK)
