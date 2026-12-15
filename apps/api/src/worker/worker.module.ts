@@ -29,6 +29,7 @@ import { KgsRateStart } from '../kgs-rates/kgs-rate-start.js';
 import { KgsRateUpdater } from '../kgs-rates/kgs-rate-updater.js';
 import { KgsRatesModule } from '../kgs-rates/kgs-rates.module.js';
 import { DealSweep } from '../deals/deal-sweep.service.js';
+import { FollowUpSweep } from '../follow-ups/follow-up-sweep.js';
 import { DestinationCalendar } from '../destinations/destination-calendar.js';
 import { DestinationsModule } from '../destinations/destinations.module.js';
 import { loggerModule } from '../logging/logger.js';
@@ -170,6 +171,7 @@ function appJobHandlers(
   sweepEnabled: boolean,
   kgsRates: KgsRateUpdater,
   bookingNight: BookingNight,
+  followUpSweep: FollowUpSweep,
 ): JobHandler[] {
   return [
     jobHandler(cleanupQueue, async () => {
@@ -213,8 +215,11 @@ function appJobHandlers(
     // The alerts of the platform (stage 6, part 2); the counts of the run are the job's output.
     jobHandler(systemWatchQueue, () => system.run()),
     // The stages of the deals (stage 8, part 2); the counts of the run are the job's output.
-    jobHandler(dealSweepQueue, (job) =>
-      sweepEnabled ? sweep.run({ signal: job.signal }) : Promise.resolve({ skipped: true }),
+    // Stage 10, part 107: after the deals, the follow-ups the code keeps (FollowUpSweep).
+    jobHandler(dealSweepQueue, async (job) =>
+      sweepEnabled
+        ? { ...(await sweep.run({ signal: job.signal })), followUps: await followUpSweep.run() }
+        : { skipped: true },
     ),
     // A turn of the test chat of the «AI» section (stage 6, part 5b); its outcome is the job's output.
     jobHandler(aiTestTurnQueue, (job) => testChat.run(job.data.turnId, job.signal)),
@@ -326,6 +331,7 @@ export class WorkerModule {
         MonitorPinger,
         SystemWatch,
         DealSweep,
+        FollowUpSweep,
         HotelSync,
         HotelJobs,
         KgsRateStart,
@@ -352,6 +358,7 @@ export class WorkerModule {
             DealSweep,
             KgsRateUpdater,
             BookingNight,
+            FollowUpSweep,
           ],
           useFactory: (
             cleanup: CleanupService,
@@ -374,6 +381,7 @@ export class WorkerModule {
             sweep: DealSweep,
             kgsRates: KgsRateUpdater,
             bookingNight: BookingNight,
+            followUpSweep: FollowUpSweep,
           ): JobHandler[] => [
             ...appJobHandlers(
               cleanup,
@@ -399,6 +407,7 @@ export class WorkerModule {
               options.dealSweep ?? config.NODE_ENV !== 'test',
               kgsRates,
               bookingNight,
+              followUpSweep,
             ),
             ...(options.extraJobHandlers ?? []),
           ],
