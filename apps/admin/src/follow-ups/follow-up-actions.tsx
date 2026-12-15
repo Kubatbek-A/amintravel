@@ -30,8 +30,7 @@ export function FollowUpActions({
   const actions = useFollowUpActions();
   const [deleting, setDeleting] = useState(false);
   const open = row.doneAt === null;
-  const busy =
-    actions.update.isPending || actions.done.isPending || actions.remove.isPending;
+  const busy = actions.update.isPending || actions.done.isPending || actions.remove.isPending;
   const error = actions.update.error ?? actions.done.error ?? actions.remove.error;
   const move = (days: number) =>
     actions.update.mutate({ id: row.id, body: { dueOn: shiftedDay(row.dueOn, today, days) } });
@@ -76,10 +75,7 @@ export function FollowUpActions({
           </Menu.Target>
           <Menu.Dropdown>
             {FOLLOW_UP_MANAGER_OUTCOMES.map((outcome) => (
-              <Menu.Item
-                key={outcome}
-                onClick={() => actions.done.mutate({ id: row.id, outcome })}
-              >
+              <Menu.Item key={outcome} onClick={() => actions.done.mutate({ id: row.id, outcome })}>
                 {t(`followUps.outcomes.${outcome}`)}
               </Menu.Item>
             ))}
@@ -104,7 +100,12 @@ export function FollowUpActions({
             >
               {t('followUps.removeYes')}
             </Button>
-            <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setDeleting(false)}>
+            <Button
+              size="compact-xs"
+              variant="subtle"
+              color="gray"
+              onClick={() => setDeleting(false)}
+            >
               {t('followUps.removeNo')}
             </Button>
           </>

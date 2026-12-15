@@ -85,7 +85,9 @@ export function FollowUpDialog({
         ? {}
         : { dueTime: dueTime === '' ? null : dueTime }),
       ...(reason === followUp.reason ? {} : { reason }),
-      ...((words === '' ? null : words) === followUp.note ? {} : { note: words === '' ? null : words }),
+      ...((words === '' ? null : words) === followUp.note
+        ? {}
+        : { note: words === '' ? null : words }),
       ...((assignee === '' ? null : assignee) === (followUp.assignee?.id ?? null)
         ? {}
         : { assigneeId: assignee === '' ? null : assignee }),
@@ -101,13 +103,17 @@ export function FollowUpDialog({
     <Modal
       opened
       onClose={onClose}
-      title={followUp === undefined ? t('followUps.dialog.addTitle') : t('followUps.dialog.editTitle')}
+      title={
+        followUp === undefined ? t('followUps.dialog.addTitle') : t('followUps.dialog.editTitle')
+      }
       centered
     >
       {chosen === undefined ? (
         <Stack gap="xs">
           <Text size="sm">{t('followUps.dialog.chooseCustomer')}</Text>
-          <CustomerPicker onChoose={(picked) => setChosen({ id: picked.id, title: picked.title })} />
+          <CustomerPicker
+            onChoose={(picked) => setChosen({ id: picked.id, title: picked.title })}
+          />
         </Stack>
       ) : (
         <Stack
@@ -172,7 +178,9 @@ export function FollowUpDialog({
             onChange={(event) => setNote(event.currentTarget.value)}
             autosize
             minRows={2}
-            error={tooLong ? t('followUps.dialog.noteTooLong', { max: FOLLOW_UP_NOTE_MAX }) : undefined}
+            error={
+              tooLong ? t('followUps.dialog.noteTooLong', { max: FOLLOW_UP_NOTE_MAX }) : undefined
+            }
           />
           <NativeSelect
             label={t('followUps.dialog.assignee')}

@@ -109,7 +109,12 @@ export function CustomerFollowUps({
             ))
           )}
           {body.done.length > 0 && (
-            <Anchor component="button" type="button" size="sm" onClick={() => setShowDone(!showDone)}>
+            <Anchor
+              component="button"
+              type="button"
+              size="sm"
+              onClick={() => setShowDone(!showDone)}
+            >
               {showDone
                 ? t('followUps.doneHide')
                 : t('followUps.doneShow', { count: body.done.length })}
