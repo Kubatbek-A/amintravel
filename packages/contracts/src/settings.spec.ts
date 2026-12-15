@@ -114,6 +114,8 @@ describe('the settings registry', () => {
       // Stage 10, part 108: the nightly syncs at the suppliers off (the owner, 2026-12-15).
       'suppliers.nightlySync': false,
       'hotels.kompasPages': true,
+      // Stage 10, part 108: no request of the server to Booking.com (the owner, 2026-12-15).
+      'hotels.bookingRequests': false,
       'hotels.bookingLinks': true,
       'hotels.bookingDailyLimit': 400,
       'hotels.bookingNightly': 50,
@@ -273,6 +275,7 @@ describe('the settings registry', () => {
       'search.directionNames': { kind: 'texts', fields: ['names'], maxLength: 3000 },
       'suppliers.nightlySync': { kind: 'switch' },
       'hotels.kompasPages': { kind: 'switch' },
+      'hotels.bookingRequests': { kind: 'switch' },
       'hotels.bookingLinks': { kind: 'switch' },
       'hotels.bookingDailyLimit': { kind: 'integer', min: 0, max: 1000, unit: 'count' },
       'hotels.bookingNightly': { kind: 'integer', min: 0, max: 1000, unit: 'count' },

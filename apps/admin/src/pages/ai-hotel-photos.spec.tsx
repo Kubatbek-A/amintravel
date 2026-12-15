@@ -414,7 +414,7 @@ describe('the photos and the rooms of a hotel of «Отели турфирмы»
     await user.click(within(block).getByRole('button', { name: 'Найти ссылки Booking' }));
     expect(
       await within(block).findByText(
-        'Поиск ссылок выключен в настройках (Отели → «Искать ссылки на Booking.com») или дневной предел поисков — 0.',
+        'Поиск ссылок выключен в настройках (Отели → «Запросы к Booking.com» или «Искать ссылки на Booking.com») или дневной предел поисков — 0.',
       ),
     ).toBeInTheDocument();
     unmount();

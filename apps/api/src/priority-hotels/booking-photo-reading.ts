@@ -8,6 +8,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { gte, isNotNull, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
+import { bookingOn } from '../hotels/booking-requests.js';
 import { linkSearchLimited } from '../hotels/hotel-link-search.js';
 import { priorityHotelReads } from '../db/schema.js';
 import { QueueService } from '../queue/queue.module.js';
@@ -56,6 +57,11 @@ export class BookingPhotoReading {
     @Inject(BookingLinkHotels) private readonly links: Pick<BookingLinkHotels, 'run'>,
   ) {}
 
+  /** A switch of Booking.com as stored now, under «Запросы к Booking.com» (stage 10, part 108). */
+  #on(key: 'hotels.bookingLinks' | 'hotels.bookingPhotos'): Promise<boolean> {
+    return bookingOn((one) => this.settings.current(one), key);
+  }
+
   /**
    * Why the searches of the links of the list stop today (stage 10, part 82): switched off (or the
    * daily limit 0), the daily limit reached, half of the AI's money of the day spent — counted as
@@ -63,7 +69,7 @@ export class BookingPhotoReading {
    */
   async #searchStopped(now: Date): Promise<'off' | 'limit' | 'budget' | null> {
     const [on, limit] = await Promise.all([
-      this.settings.current('hotels.bookingLinks'),
+      this.#on('hotels.bookingLinks'),
       this.settings.current('hotels.bookingDailyLimit'),
     ]);
     if (!on || limit <= 0) return 'off';
@@ -77,7 +83,7 @@ export class BookingPhotoReading {
 
   /** Puts a reading in the queue now: none while one waits or runs, none with the reading off. */
   async run(): Promise<HotelPhotoReadingRun> {
-    if (!(await this.settings.current('hotels.bookingPhotos'))) return { status: 'off' };
+    if (!(await this.#on('hotels.bookingPhotos'))) return { status: 'off' };
     const id = await this.queue.enqueue(
       bookingPhotosQueue,
       {},
@@ -90,7 +96,7 @@ export class BookingPhotoReading {
     // Part 78: the hotels due and the hotels of the list by their pages, of one pass of the data.
     const [enabled, job, { waiting, links }, folder, nights, [read], nightly, stopped] =
       await Promise.all([
-        this.settings.current('hotels.bookingPhotos'),
+        this.#on('hotels.bookingPhotos'),
         this.queue.findPending(bookingPhotosQueue, BOOKING_PHOTOS_KEY),
         this.hotels.overview(now),
         hotelPhotoFolder(this.db, this.settings),

@@ -187,6 +187,19 @@ describe('the «Настройки» section', () => {
     ).toBeInTheDocument();
   });
 
+  it('shows «Запросы к Booking.com» first in «Отели», off, with what stops (stage 10, part 108)', async () => {
+    signedInAdmin();
+    renderApp('/settings/hotels');
+    const label = 'Запросы к Booking.com: фото, ссылки и сведения об отелях';
+    const row = await waitFor(() => settingRow('Отели', label));
+    expect(within(row).getByRole('switch', { name: label })).not.toBeChecked();
+    expect(
+      within(row).getByText(/Уже найденные ссылки, рейтинги, сведения и фото остаются/),
+    ).toBeInTheDocument();
+    const rows = within(screen.getByRole('table', { name: 'Отели' })).getAllByRole('row');
+    expect(rows[1]).toBe(row);
+  });
+
   it('opens the group of the address, and an old link to a group of the AI on «Настройки AI»', async () => {
     signedInAdmin();
     const view = renderApp('/settings/crm');

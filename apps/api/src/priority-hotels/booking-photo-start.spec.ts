@@ -15,6 +15,8 @@ function started(options: {
   links?: Partial<HotelPhotoLinksRun> | 'fail';
   /** Stage 10, part 78: the hotels of the list due for a reading now. */
   waitingHotels?: number;
+  /** «Запросы к Booking.com» (stage 10, part 108); on unless said. */
+  requests?: boolean;
 }) {
   const sent: { queue: string; options: object }[] = [];
   const lines: string[] = [];
@@ -27,7 +29,12 @@ function started(options: {
         return Promise.resolve(options.queued === undefined ? 'job-1' : options.queued);
       },
     } as never,
-    { current: () => Promise.resolve(options.enabled ?? true) } as never,
+    {
+      current: (key: string) =>
+        Promise.resolve(
+          key === 'hotels.bookingRequests' ? (options.requests ?? true) : (options.enabled ?? true),
+        ),
+    } as never,
     { hadBrowser: () => Promise.resolve(options.readBefore ?? false) },
     { waiting: () => Promise.resolve(options.waitingHotels ?? 0) },
     {
@@ -68,6 +75,15 @@ const LINKS: HotelPhotoLinksRun = {
  * a release.
  */
 describe('the first reading of Booking.com at the start of the worker', () => {
+  it('puts nothing in the queue while «Запросы к Booking.com» is off (stage 10, part 108)', async () => {
+    const { start, sent, searches } = started({ requests: false, waitingHotels: 5 });
+
+    expect(await start.firstPass()).toBe('skipped');
+    expect(await start.linksPass()).toBe('skipped');
+    expect(sent).toEqual([]);
+    expect(searches()).toBe(0);
+  });
+
   it('puts one reading in the queue, a few minutes later, with the key of the night', async () => {
     const { start, sent, lines } = started({});
     expect(await start.firstPass()).toBe('queued');

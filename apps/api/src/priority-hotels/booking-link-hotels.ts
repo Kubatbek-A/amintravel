@@ -5,6 +5,7 @@ import { InjectPinoLogger } from 'nestjs-pino';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import { hotelLinks, supplierCountries, supplierHotels, suppliers } from '../db/schema.js';
+import { bookingOn } from '../hotels/booking-requests.js';
 import { HOTEL_PAGES_SUPPLIER, HotelMatches } from '../hotels/hotel-matches.js';
 import { QueueService } from '../queue/queue.module.js';
 import {
@@ -148,6 +149,11 @@ export class BookingLinkHotels {
     @InjectPinoLogger(BookingLinkHotels.name) private readonly logger: BookingLinkHotelsLogger,
   ) {}
 
+  /** A switch of Booking.com, under «Запросы к Booking.com» (stage 10, part 108); `current` — as stored now. */
+  #on(key: 'hotels.bookingLinks' | 'hotels.bookingPhotos', current = false): Promise<boolean> {
+    return bookingOn((one) => (current ? this.settings.current(one) : this.settings.get(one)), key);
+  }
+
   /** The hotels of the list in their numbers; nothing is written. */
   async counts(): Promise<HotelPhotoLinks> {
     return (await this.#survey()).counts;
@@ -204,7 +210,7 @@ export class BookingLinkHotels {
   async queueSearches(limit: number): Promise<HotelPhotoLinks & { queued: number }> {
     const survey = await this.#survey();
     const counts = { ...survey.counts };
-    if (limit <= 0 || !(await this.settings.get('hotels.bookingLinks'))) {
+    if (limit <= 0 || !(await this.#on('hotels.bookingLinks'))) {
       return { ...counts, queued: 0 };
     }
     const pending = await this.#make(survey.wanted, counts);
@@ -236,7 +242,7 @@ export class BookingLinkHotels {
   async run(): Promise<HotelPhotoLinksRun> {
     // The switches as stored now: an administrator's change counts at once (BookingPhotoReading).
     const [on, limit] = await Promise.all([
-      this.settings.current('hotels.bookingLinks'),
+      this.#on('hotels.bookingLinks', true),
       this.settings.current('hotels.bookingDailyLimit'),
     ]);
     if (!on || limit <= 0) {
@@ -244,7 +250,7 @@ export class BookingLinkHotels {
     }
     const done = await this.queueSearches(limit);
     if (done.queued === 0) return { status: 'queued', ...done, reading: null };
-    if (!(await this.settings.current('hotels.bookingPhotos'))) {
+    if (!(await this.#on('hotels.bookingPhotos', true))) {
       return { status: 'queued', ...done, reading: 'off' };
     }
     const id = await this.queue.enqueue(

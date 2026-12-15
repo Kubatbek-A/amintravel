@@ -4,6 +4,7 @@ import { describeError } from '../conversations/data-error.js';
 import type { BookingNightStop, BookingNightVerdict } from '../db/schema.js';
 import { type BookingPage, readBookingPage } from '../hotels/booking-page.js';
 import type { BookingPhotoKind } from '../hotels/booking-photo-kinds.js';
+import { bookingOn } from '../hotels/booking-requests.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { SystemAlertsStore } from '../system/system-alerts-store.js';
 import {
@@ -81,6 +82,8 @@ export const DEFAULT_BOOKING_NIGHT_OPTIONS: BookingNightOptions = {
 export type BookingNightOutcome =
   | { outcome: 'no_browser_configured' }
   | { outcome: 'off' }
+  // Stage 10, part 108: «Запросы к Booking.com» off.
+  | { outcome: 'requests_off' }
   | {
       outcome: 'done';
       verdict: BookingNightVerdict;
@@ -138,6 +141,13 @@ export class BookingNight {
   ) {}
 
   async run(signal?: AbortSignal): Promise<BookingNightOutcome> {
+    // Stage 10, part 108: no request to Booking.com at all — no browser, no photo; the folder of
+    // the photos kept is watched all the same.
+    if (!(await this.settings.current('hotels.bookingRequests'))) {
+      await this.#watchFolder(this.options.now());
+      this.logger.info({}, 'booking.photos skipped: booking requests are off');
+      return { outcome: 'requests_off' };
+    }
     if (this.connect === null) {
       this.logger.info(
         {},
@@ -218,7 +228,10 @@ export class BookingNight {
           return;
         }
       }
-      if (index > 0 && !(await this.settings.current('hotels.bookingPhotos'))) {
+      if (
+        index > 0 &&
+        !(await bookingOn((key) => this.settings.current(key), 'hotels.bookingPhotos'))
+      ) {
         this.logger.info(
           { opened: night.opened },
           'booking night stopped: the reading was switched off',

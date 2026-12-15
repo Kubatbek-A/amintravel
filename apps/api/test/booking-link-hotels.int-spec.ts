@@ -195,6 +195,8 @@ describe('the search of the pages at Booking.com of the hotels of the list', () 
   beforeEach(async () => {
     values = {
       'hotels.bookingPhotoCountries': { countries: 'Атлантида' },
+      // Stage 10, part 108: the requests to Booking.com on, as before it.
+      'hotels.bookingRequests': true,
     };
     sent = [];
     waiting = new Set();
@@ -390,7 +392,10 @@ describe('the search of the pages at Booking.com of the hotels of the list', () 
     expect(sent).toEqual([]);
 
     // Nothing to search: no reading put.
-    values = { 'hotels.bookingPhotoCountries': { countries: 'Лемурия' } };
+    values = {
+      'hotels.bookingPhotoCountries': { countries: 'Лемурия' },
+      'hotels.bookingRequests': true,
+    };
     expect(await links.run()).toMatchObject({
       status: 'queued',
       total: 0,

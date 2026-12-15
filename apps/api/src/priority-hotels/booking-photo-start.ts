@@ -4,6 +4,7 @@ import type { AppConfig } from '../config/config.js';
 import { APP_CONFIG } from '../config/config.module.js';
 import { QueueService } from '../queue/queue.module.js';
 import { BOOKING_PHOTOS_KEY, bookingPhotosQueue } from '../queue/queues.js';
+import { bookingOn } from '../hotels/booking-requests.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { BookingLinkHotels } from './booking-link-hotels.js';
 import { BookingPhotoHotels } from './booking-photo-hotels.js';
@@ -54,6 +55,11 @@ export class BookingPhotoStart implements OnApplicationBootstrap {
     @InjectPinoLogger(BookingPhotoStart.name) private readonly logger: PinoLogger,
   ) {}
 
+  /** The reading on, under «Запросы к Booking.com» (stage 10, part 108), as stored now. */
+  #readingOn(): Promise<boolean> {
+    return bookingOn((key) => this.settings.current(key), 'hotels.bookingPhotos');
+  }
+
   async onApplicationBootstrap(): Promise<void> {
     if (this.config.NODE_ENV === 'test' || this.config.AMIN_RELEASE_CHECK) return;
     try {
@@ -73,7 +79,7 @@ export class BookingPhotoStart implements OnApplicationBootstrap {
 
   /** The searches of the pages of the hotels of the list waiting for one, while the reading is on. */
   async linksPass(): Promise<BookingLinksStartOutcome> {
-    if (!(await this.settings.current('hotels.bookingPhotos'))) return 'skipped';
+    if (!(await this.#readingOn())) return 'skipped';
     const run = await this.links.run();
     if (run.status === 'off' || run.queued === 0) return 'skipped';
     this.logger.info(
@@ -95,7 +101,7 @@ export class BookingPhotoStart implements OnApplicationBootstrap {
    * part 78 — hotels of the list are due now.
    */
   async firstPass(): Promise<BookingStartOutcome> {
-    if (!(await this.settings.current('hotels.bookingPhotos'))) return 'skipped';
+    if (!(await this.#readingOn())) return 'skipped';
     const first = !(await this.nights.hadBrowser());
     const waiting = first ? undefined : await this.hotels.waiting();
     if (waiting === 0) return 'skipped';

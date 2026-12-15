@@ -340,6 +340,8 @@ describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
     queued = [];
     logs = [];
     settings = {
+      // Stage 10, part 108: the requests to Booking.com on, as before it; a test of its own.
+      'hotels.bookingRequests': true,
       'hotels.bookingLinks': true,
       'hotels.bookingDailyLimit': 50,
       'ai.dailyBudgetUsd': 100,
@@ -659,6 +661,34 @@ describe('the links of the hotels for the customer (stage 6, part 5c)', () => {
     expect(model.requests).toHaveLength(0);
     expect((await row('9001'))?.status).toBe('pending');
     await db.delete(aiRuns).where(eq(aiRuns.source, 'test_chat'));
+  });
+
+  it('asks Booking.com nothing while «Запросы к Booking.com» is off: no search, no read, no job; what is kept is given (stage 10, part 108)', async () => {
+    const { kompas } = await storeOffers();
+    await links().linksFor([kompas], { ensure: true });
+    queued = [];
+    settings['hotels.bookingRequests'] = false;
+
+    // The links of the results: the page at Kompas, no search put in the queue, nothing to wait for.
+    const found = await links().linksFor([kompas], { ensure: true });
+    expect(found.get(kompas.id)!.hotel).toBe(
+      'https://kompastour.com/kg/rus/country/turkey/antalya/sunny_bay_resort/',
+    );
+    expect(queued).toEqual([]);
+    expect(await links().pendingSearches([kompas])).toEqual([]);
+    expect(await links().queueBackfill(10)).toBe(0);
+    expect(await links().factsToRead([kompas])).toEqual([]);
+    expect(await search().run(job(ids.kompas, '9001'))).toEqual({ outcome: 'off' });
+    expect(await search().readFacts(job(ids.kompas, '9001'))).toEqual({ outcome: 'off' });
+    expect(model.requests).toHaveLength(0);
+    expect((await row('9001'))?.status).toBe('pending');
+
+    // A page found before: given as it is; its facts are not read anew.
+    await withPage();
+    expect((await links().linksFor([kompas], { ensure: true })).get(kompas.id)!.hotel).toBe(PAGE);
+    expect(await links().factsToRead([kompas])).toEqual([]);
+    expect(queued).toEqual([]);
+    expect(model.requests).toHaveLength(0);
   });
 
   it('searches for the hotels of the list only while the day’s AI spend is under half the budget; a hotel shown to a customer — to the whole budget (stage 10, part 76)', async () => {
