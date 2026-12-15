@@ -450,8 +450,9 @@ describe('the tools of the excursion tours', () => {
       excursionsAsk: ['Турция'],
     });
     expect(asked.output).toMatchObject({ status: 'rest_kind_unknown', country: 'Турция' });
+    // Stage 10, part 102: the question of Turkey.
     expect(String(asked.output['message'])).toContain(
-      'отдых в отеле на море или экскурсионный тур по городам',
+      'Вас интересует экскурсионный групповой тур по городам Турции или отдых в отеле в Анталии?',
     );
     await expect(
       call(

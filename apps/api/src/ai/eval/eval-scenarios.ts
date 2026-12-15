@@ -6000,4 +6000,51 @@ export const EVAL_SCENARIOS: readonly EvalScenario[] = [
       },
     ],
   },
+  {
+    // Stage 10, part 102 (the owner, 2026-12-15: «когда спрашивают про турцию то надо спрашивать
+    // точнее типо экскурсионный групповой тур по городам или рассмотреть только анталию»): Turkey —
+    // the question of the group tour by its cities or the hotel in Antalya; «Анталия» with the
+    // dates and the party — the hotels, never the question again.
+    id: 'ru-238-turkey-question-antalya',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    excursions: true,
+    steps: [
+      {
+        text: 'Здравствуйте! Хотим в Турцию.',
+        // search_tours may be called: it answers rest_kind_unknown, no list goes.
+        expect: {
+          restKindAsked: true,
+          lead: false,
+          handoff: false,
+          says: [/группов\p{L}*\s+тур/iu, /Антал/iu],
+        },
+      },
+      {
+        text: 'Анталия. Двое взрослых, 7 ночей, вылет в начале следующего месяца.',
+        expect: { search: true, restKindAsked: false, lead: false, handoff: false },
+      },
+    ],
+  },
+  {
+    // Stage 10, part 102: «Групповой» answers the question of the kind — the question of the dates
+    // of the tours (part 100), nothing sent yet.
+    id: 'ru-239-turkey-question-group',
+    language: 'ru',
+    supply: 'found',
+    recheck: 'same',
+    excursions: true,
+    excursionPosters: true,
+    steps: [
+      {
+        text: 'Здравствуйте! Сколько стоит тур в Турцию?',
+        expect: { restKindAsked: true, lead: false, handoff: false },
+      },
+      {
+        text: 'Групповой',
+        expect: { excursionDates: 'asked', search: false, lead: false, handoff: false },
+      },
+    ],
+  },
 ];

@@ -175,6 +175,7 @@ import {
   excursionWindow,
   findExcursionTour,
   posterForAi,
+  restKindQuestion,
   tourNameForAi,
   sameCountry,
 } from './excursion-tours-for-ai.js';
@@ -1327,9 +1328,12 @@ const ExcursionLeadInput = z.object({
     .describe('Возраст каждого ребёнка, полных лет; пустой список - без детей'),
 });
 
-/** What search_tours tells the model of a country with excursion tours, the kind not said (part 97). */
-const REST_KIND_ASK =
-  'Поиска не было: у этой страны есть экскурсионные туры турфирмы, а клиент не сказал, какой отдых хочет. Одним вопросом спроси, что ему интереснее: отдых в отеле на море или экскурсионный тур по городам. В вопросе обязательно слова «экскурсионный тур». Названные даты, город и состав не переспрашивай. Ответит «отель», «море» - search_tours с теми же условиями; «экскурсионный» - search_excursion_tours.';
+/**
+ * What search_tours tells the model of a country with excursion tours, the kind not said (part 97);
+ * the question of the country (stage 10, part 102: Turkey — the group tour or the hotel in Antalya).
+ */
+const restKindAsk = (country: string): string =>
+  `Поиска не было: у этой страны есть экскурсионные туры турфирмы, а клиент не сказал, какой отдых хочет. Одним вопросом, без цен, спроси: «${restKindQuestion(country)}» (сам назвал курорт или город этой страны - вместо Анталии назови его). В вопросе обязательно слова «экскурсионный групповой тур». Названные даты, город и состав не переспрашивай. Ответит «отдых», «отель», «море», «Анталия», «второе» - search_tours с теми же условиями; «экскурсионный», «групповой», «по городам», «первое» - search_excursion_tours.`;
 /** What search_excursion_tours tells the model of the list sent (stage 10, part 97). */
 const EXCURSION_LIST_SENT =
   'Список этих туров (маршрут, город вылета, даты с ценой от, что включено, доплаты) клиент получит перед твоим ответом: сам туры, даты и цены не перечисляй и о том, что список пришёл отдельно, не пиши. Коротко скажи, что это групповые экскурсионные туры с гидом по программе; цены в списке - от, на человека при двухместном размещении, точную сумму и наличие мест подтвердит менеджер. Называешь цену тура - называй с ней и обязательную доплату по прилёте (arrival_fee), если она есть. Клиент из другого города - скажи, что вылет из departure_city. Закончи одним вопросом: какой тур и какая дата нравятся или о каком рассказать подробнее. Фото и PDF с этим списком не уходят: не пиши, что отправляешь их.';
@@ -4102,7 +4106,11 @@ export class AiTools {
         );
         if (kindAsked !== undefined) {
           return {
-            output: { status: 'rest_kind_unknown', country: kindAsked, message: REST_KIND_ASK },
+            output: {
+              status: 'rest_kind_unknown',
+              country: kindAsked,
+              message: restKindAsk(kindAsked),
+            },
           };
         }
         // The request before (stage 10, part 93): what of this one is of another place, what the

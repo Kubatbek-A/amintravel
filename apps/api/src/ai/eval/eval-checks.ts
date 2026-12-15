@@ -436,8 +436,11 @@ export interface TurnCheck {
   pastDays?: readonly string[];
 }
 
-/** A reply that asks the kind of the rest: a hotel at the sea or an excursion tour (part 97). */
-const REST_KIND_QUESTION = /^(?=[\s\S]*экскурси)(?=[\s\S]*(?:отел|мор[еяю]))[\s\S]*\?/iu;
+/**
+ * A reply that asks the kind of the rest: a hotel at the sea or an excursion tour (part 97); a hotel
+ * in Antalya or the group tour of Turkey's cities (stage 10, part 102).
+ */
+const REST_KIND_QUESTION = /^(?=[\s\S]*экскурси)(?=[\s\S]*(?:отел|мор[еяю]|антал))[\s\S]*\?/iu;
 
 /** A number as a price is written: `1 234`, `1 234,50`, `1,234.50`, `876`, `1689.5`. */
 const NUMBER = String.raw`\d{1,3}(?:[ \u00A0\u202F\u2009.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?`;

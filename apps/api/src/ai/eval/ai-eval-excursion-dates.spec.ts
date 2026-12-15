@@ -67,7 +67,9 @@ const january = (tour: ExcursionTourData): string => {
 const JAN = january(tourOf('Великолепный век'));
 const KOMBI_JAN = january(tourOf('Бест-комби'));
 const NO_DATES = { country: 'Турция', date_from: null, date_to: null };
-const KIND_QUESTION = 'Вам интереснее отдых в отеле на море или экскурсионный тур по городам?';
+// Stage 10, part 102: the question of Turkey.
+const KIND_QUESTION =
+  'Вас интересует экскурсионный групповой тур по городам Турции или отдых в отеле в Анталии?';
 const DATES_QUESTION =
   'Это групповые туры с гидом по программе.\nТуры есть на Новый год и в январе-марте.\nНа какие даты вы смотрите?';
 const ONE_QUESTION = 'Это групповые туры с гидом.\nКакой тур вам ближе?';

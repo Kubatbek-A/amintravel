@@ -84,7 +84,9 @@ const TURKEY = {
   occasion: null,
 };
 
-const KIND_QUESTION = 'Вам интереснее отдых в отеле на море или экскурсионный тур по городам?';
+// Stage 10, part 102: the question of Turkey.
+const KIND_QUESTION =
+  'Вас интересует экскурсионный групповой тур по городам Турции или отдых в отеле в Анталии?';
 
 describe('the excursion tours in the dialogues (stage 10, part 97)', () => {
   it('ru-230: Turkey with the dates and the party — the kind asked first; the tours, the program, the lead', async () => {

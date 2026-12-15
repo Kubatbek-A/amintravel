@@ -338,7 +338,10 @@ describe('the excursion tours for the AI', () => {
     const countries = excursionCountries([VEK, KOMBI]);
     const open = excursionLines(countries, true).join('\n');
     expect(open).toContain('Турция - «Великолепный век», «Бест-комби»');
-    expect(open).toContain('отдых в отеле на море или экскурсионный тур по городам');
+    // Stage 10, part 102: the question of Turkey.
+    expect(open).toContain(
+      'Вас интересует экскурсионный групповой тур по городам Турции или отдых в отеле в Анталии?',
+    );
     expect(open).toContain('rest_kind_unknown');
     const known = excursionLines(countries, false).join('\n');
     expect(known).toContain('search_excursion_tours');
