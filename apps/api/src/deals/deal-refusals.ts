@@ -17,6 +17,11 @@ const REFUSALS = {
     DealErrorCode.merged,
     'The deal closed in a merge of its customers',
   ],
+  not_customer: [
+    HttpStatus.CONFLICT,
+    DealErrorCode.notCustomer,
+    'The contact is marked as not a customer',
+  ],
   customer_erased: [
     HttpStatus.CONFLICT,
     DealErrorCode.customerErased,

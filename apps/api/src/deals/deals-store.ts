@@ -39,7 +39,9 @@ export type DealCreateOutcome =
   | 'customer_missing'
   | 'customer_erased'
   | 'open_exists'
-  | 'manager_unknown';
+  | 'manager_unknown'
+  // «Не клиент» (stage 10, part 106).
+  | 'not_customer';
 
 /** What a deal for a customer is opened with (`POST /deals` with `customerId`). */
 export type DealForCustomer = Extract<DealCreate, { customerId: string }>;
@@ -57,7 +59,13 @@ export type DealLoseOutcome =
   'lost' | 'missing' | 'closed' | 'customer_erased' | 'paid_confirm_required';
 
 export type DealReopenOutcome =
-  'reopened' | 'missing' | 'not_closed' | 'customer_erased' | 'open_exists' | 'merged';
+  | 'reopened'
+  | 'missing'
+  | 'not_closed'
+  | 'customer_erased'
+  | 'open_exists'
+  | 'merged'
+  | 'not_customer';
 
 export type NoteRemoveOutcome = 'removed' | 'missing' | 'forbidden';
 
@@ -90,6 +98,8 @@ export class DealsStore {
         const conversation = await lockCustomerOfConversation(tx, conversationId);
         if (conversation === undefined) return 'conversation_missing' as const;
         if (conversation.erasedAt !== null) return 'customer_erased' as const;
+        // «Не клиент» (stage 10, part 106): «Это клиент» first.
+        if (conversation.notCustomer !== null) return 'not_customer' as const;
         const at = new Date();
         const [previous] = await tx
           .select({ id: deals.id })
@@ -151,6 +161,7 @@ export class DealsStore {
         const customer = await lockCustomer(tx, input.customerId);
         if (customer === undefined) return 'customer_missing' as const;
         if (customer.erasedAt !== null) return 'customer_erased' as const;
+        if (customer.notCustomer !== null) return 'not_customer' as const;
         // The holder of the customer (stage 10, part 57): the one named becomes it; none named —
         // the manager asking, if nobody held the customer; null — as it is.
         if (input.assignedManagerId !== undefined && input.assignedManagerId !== null) {
@@ -378,11 +389,13 @@ export class DealsStore {
         withTransaction(this.pool, async (tx) => {
           const locked = await lockDeal(tx, id);
           if (locked === undefined) return 'missing';
-          const { deal, erased } = locked;
+          const { deal, erased, notCustomer } = locked;
           if (!isClosedStage(deal.stage)) return 'not_closed';
           // Its leads went to the deal that stayed; back in work it would split one customer again.
           if (deal.lostReason === 'merged') return 'merged';
           if (erased) return 'customer_erased';
+          // «Не клиент» (stage 10, part 106): «Это клиент» first, then the deal back in work.
+          if (notCustomer) return 'not_customer';
           const [open] = await tx
             .select({ id: deals.id })
             .from(deals)

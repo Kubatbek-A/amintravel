@@ -1,4 +1,4 @@
-import { formatPhoneNumber } from '@amin/contracts';
+import { formatPhoneNumber, type NotCustomerKind } from '@amin/contracts';
 import { eq, sql } from 'drizzle-orm';
 import type { Tx } from '../db/client.js';
 import { conversations, managers, messages } from '../db/schema.js';
@@ -99,6 +99,13 @@ export type ModeChange =
     }
   | { reason: 'phone' }
   /**
+   * «Не клиент» (stage 10, part 106): set by a manager (`kind` — what the contact is), or found by
+   * a message or a turn of the AI (no kind: the conversation of the AI went to the managers); taken
+   * away by a manager (`customer_again`).
+   */
+  | { reason: 'not_customer'; managerId: string | null; kind?: NotCustomerKind }
+  | { reason: 'customer_again'; managerId: string | null }
+  /**
    * «AI отвечает на этом номере» is off for the number of the conversation (stage 10, part 54);
    * «AI отвечает в Instagram» is off (part 85).
    */
@@ -128,6 +135,21 @@ const PHONE_NOT_KEPT: Record<HandoffPhone['kept'], string> = {
   shared: 'номер есть у другого клиента, в карточку не записан',
   other: 'у клиента другой номер, в карточку не записан',
 };
+
+/** The kinds of «Не клиент» in the words of a note (stage 10, part 106). */
+export const NOT_CUSTOMER_WORDS: Record<NotCustomerKind, string> = {
+  partner: 'партнёр или поставщик',
+  staff: 'сотрудник',
+  personal: 'личный контакт',
+  spam: 'спам',
+  other: 'другое',
+};
+
+/**
+ * The note of a conversation of the AI of a contact marked «Не клиент» that went to the managers
+ * by a message or a turn (stage 10, part 106).
+ */
+const NOT_CUSTOMER_FOUND = 'Контакт отмечен «Не клиент» — бот не отвечает, диалог у менеджеров.';
 
 /** The text of the note of a change; `managerName` — of the manager who made it, when known. */
 export function noteText(change: ModeChange, managerName: string | null): string {
@@ -168,6 +190,12 @@ export function noteText(change: ModeChange, managerName: string | null): string
       return 'AI выключен («AI отвечает клиентам») — его ответ клиенту не отправлен. Ответьте клиенту сами.';
     case 'ai_on':
       return `${manager} снял отметку «AI не отвечает этому клиенту»: диалог остаётся у менеджеров, «Вернуть AI» снова доступна.`;
+    case 'not_customer':
+      return change.kind === undefined
+        ? NOT_CUSTOMER_FOUND
+        : `${manager} отметил контакт: не клиент (${NOT_CUSTOMER_WORDS[change.kind]}) — бот не отвечает, сделки не открываются.`;
+    case 'customer_again':
+      return `${manager} снял отметку «Не клиент»: контакт снова в CRM. Диалог остаётся у менеджеров — «Вернуть AI», чтобы бот снова отвечал.`;
   }
 }
 
@@ -197,6 +225,8 @@ export const AI_OFF_NOTES: readonly string[] = [
   noteText({ reason: 'ai_off', managerId: null }, null),
   noteText({ reason: 'number_ai_off' }, null),
   noteText({ reason: 'instagram_ai_off' }, null),
+  // Stage 10, part 106: a contact marked «Не клиент».
+  noteText({ reason: 'not_customer', managerId: null }, null),
 ];
 
 /**

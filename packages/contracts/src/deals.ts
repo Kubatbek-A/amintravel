@@ -554,4 +554,9 @@ export const DealErrorCode = {
   noteForbidden: 'DEAL_NOTE_FORBIDDEN',
   /** 409: `reopen` of a deal closed by a merge of its customers: its leads went to the other. */
   merged: 'DEAL_MERGED',
+  /**
+   * 409: the customer is marked «Не клиент» (stage 10, part 106): no new deal, no lead by hand, no
+   * deal back in work until «Это клиент».
+   */
+  notCustomer: 'DEAL_NOT_CUSTOMER',
 } as const;

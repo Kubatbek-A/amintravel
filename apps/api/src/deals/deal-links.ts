@@ -187,7 +187,8 @@ export function lostValues(
  */
 export async function lockCustomer(tx: Tx, customerId: string) {
   const [customer] = await tx
-    .select({ erasedAt: customers.erasedAt })
+    // «Не клиент» (stage 10, part 106): a mark waited for is seen, as an erasure is.
+    .select({ erasedAt: customers.erasedAt, notCustomer: customers.notCustomer })
     .from(customers)
     .where(eq(customers.id, customerId))
     .for('key share');
@@ -205,7 +206,7 @@ const MERGES_WAITED_FOR = 3;
 export async function lockDeal(
   tx: Tx,
   dealId: string,
-): Promise<{ deal: DealRow; erased: boolean } | undefined> {
+): Promise<{ deal: DealRow; erased: boolean; notCustomer: boolean } | undefined> {
   for (let attempt = 0; attempt <= MERGES_WAITED_FOR; attempt += 1) {
     const [seen] = await tx
       .select({ customerId: deals.customerId })
@@ -215,7 +216,9 @@ export async function lockDeal(
     const customer = await lockCustomer(tx, seen.customerId);
     if (customer === undefined) continue;
     const [deal] = await tx.select().from(deals).where(eq(deals.id, dealId)).for('update');
-    return deal === undefined ? undefined : { deal, erased: customer.erasedAt !== null };
+    return deal === undefined
+      ? undefined
+      : { deal, erased: customer.erasedAt !== null, notCustomer: customer.notCustomer !== null };
   }
   return undefined;
 }
@@ -229,7 +232,9 @@ export async function lockCustomerOfConversation(tx: Tx, conversationId: string)
       .where(eq(conversations.id, conversationId));
     if (conversation === undefined) return undefined;
     const customer = await lockCustomer(tx, conversation.customerId);
-    if (customer !== undefined) return { ...conversation, erasedAt: customer.erasedAt };
+    if (customer !== undefined) {
+      return { ...conversation, erasedAt: customer.erasedAt, notCustomer: customer.notCustomer };
+    }
   }
   return undefined;
 }
