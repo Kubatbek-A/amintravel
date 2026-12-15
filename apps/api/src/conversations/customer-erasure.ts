@@ -21,6 +21,7 @@ import {
   deals,
   favouriteSearches,
   favouriteTours,
+  followUps,
   leadEvents,
   leads,
   messages,
@@ -452,6 +453,11 @@ export class CustomerErasure {
     await tx.delete(customerIdentities).where(eq(customerIdentities.customerId, customerId));
     // The history of the customer holds the names, the numbers and the notes (stage 10, part 46).
     await tx.delete(customerChanges).where(eq(customerChanges.customerId, customerId));
+    // The words of the follow-ups (stage 10, part 107): what the customer said, a manager's note.
+    await tx
+      .update(followUps)
+      .set({ note: null })
+      .where(and(eq(followUps.customerId, customerId), isNotNull(followUps.note)));
     // The favourites of the managers keep the tour without the link (stage 10, part 63).
     await tx
       .update(favouriteTours)

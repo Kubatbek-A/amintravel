@@ -10,7 +10,15 @@ import { eq, inArray } from 'drizzle-orm';
 import type { PinoLogger } from 'nestjs-pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { aiQuestionText } from '../src/conversations/system-notes.js';
-import { conversations, customers, deals, leads, messages, suppliers } from '../src/db/schema.js';
+import {
+  conversations,
+  customers,
+  deals,
+  followUps,
+  leads,
+  messages,
+  suppliers,
+} from '../src/db/schema.js';
 import { DealSweep } from '../src/deals/deal-sweep.service.js';
 import { DealWorld } from './support/deal-world.js';
 import { settingsStub } from './support/worker-test-module.js';
@@ -129,9 +137,15 @@ describe('a contact marked «Не клиент» is out of the CRM', () => {
       touchedAt: ago(21 * DAY),
     });
     const payment = await world.deal('booked', [], { paymentDueOn: inDays(-1) });
-    const reminder = await world.deal('discovery', [], {
-      reminderOn: inDays(0),
-      reminderText: 'Перезвонить',
+    // Stage 10, part 107: a manager's follow-up instead of the reminder of the deal.
+    const reminder = await world.deal('discovery');
+    await world.db.insert(followUps).values({
+      customerId: reminder.customerId,
+      dealId: reminder.id,
+      dueOn: inDays(0),
+      reason: 'manager',
+      author: 'manager',
+      note: 'Перезвонить',
     });
     cases = {
       wrote: wrote.customerId,

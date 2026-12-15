@@ -38,6 +38,8 @@ export function withJunior(first: Ranked, other: Ranked): Ranked {
     ...first,
     also: TODAY_SENIORITY.filter((kind) => also.has(kind)),
     paymentDueOn: first.paymentDueOn ?? other.paymentDueOn,
+    // The follow-up that is due rides along (stage 10, part 107).
+    reminder: first.reminder ?? other.reminder,
   };
 }
 
@@ -177,10 +179,7 @@ export class TodayReader {
           cause: row.cause,
           question: row.question,
           paymentDueOn: row.paymentDueOn,
-          reminder:
-            row.reminderOn === null || row.reminderText === null
-              ? null
-              : { on: row.reminderOn, text: row.reminderText },
+          reminder: row.reminder,
         },
       ];
     });

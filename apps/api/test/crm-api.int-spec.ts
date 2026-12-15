@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
 import { runMigrations } from '../src/db/migrate.js';
-import { conversations, customers, deals, leads, messages } from '../src/db/schema.js';
+import { conversations, customers, deals, followUps, leads, messages } from '../src/db/schema.js';
 import { signIn, type SignedInManager } from './support/auth.js';
 import { createTestApp } from './support/create-test-app.js';
 import { createDatabase, dropDatabase } from './support/db-admin.js';
@@ -216,8 +216,14 @@ describe('the CRM on one page', () => {
       stage: 'booked',
       factsSince: now,
       paymentDueOn: '2020-01-01',
-      reminderOn: '2020-01-01',
-      reminderText: 'Перезвонить',
+    });
+    // Stage 10, part 107: a manager's follow-up, overdue.
+    await db.insert(followUps).values({
+      customerId: id,
+      dueOn: '2020-01-01',
+      reason: 'manager',
+      author: 'manager',
+      note: 'Перезвонить',
     });
 
     const body = await queueOf(second);

@@ -1,6 +1,6 @@
 import type { CustomerMergeRefusal } from '@amin/contracts';
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
 import type pg from 'pg';
 import { avatarKeyOf } from '../channels/whatsapp/whatsapp-profiles.js';
@@ -26,6 +26,8 @@ import {
   deals,
   favouriteSearches,
   favouriteTours,
+  followUpEvents,
+  followUps,
   leads,
   type NewDeal,
 } from '../db/schema.js';
@@ -281,6 +283,22 @@ export class CustomerMerge {
       .update(favouriteSearches)
       .set({ customerId: survivorId })
       .where(eq(favouriteSearches.customerId, otherId));
+    // The follow-ups and their history follow the customer (stage 10, part 107); the open ones of
+    // the deal the merge closed go to the deal kept, which goes on.
+    if (kept !== undefined && closing !== undefined) {
+      await tx
+        .update(followUps)
+        .set({ dealId: kept.id })
+        .where(and(eq(followUps.dealId, closing.id), isNull(followUps.doneAt)));
+    }
+    await tx
+      .update(followUps)
+      .set({ customerId: survivorId })
+      .where(eq(followUps.customerId, otherId));
+    await tx
+      .update(followUpEvents)
+      .set({ customerId: survivorId })
+      .where(eq(followUpEvents.customerId, otherId));
     counts.notes =
       (
         await tx
