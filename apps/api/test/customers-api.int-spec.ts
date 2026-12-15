@@ -181,12 +181,14 @@ describe('the card of a customer', () => {
         'deals',
         'email',
         'instagram',
+        'notCustomer',
         'notes',
         'phones',
         'source',
         'sourceNote',
         'tags',
       ]);
+      expect(card.notCustomer).toBeNull();
     });
 
     it('shows every deal, newest first, and the customer without a deal', async () => {

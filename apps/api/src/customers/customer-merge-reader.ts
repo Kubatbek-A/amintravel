@@ -21,7 +21,7 @@ import {
   leads,
 } from '../db/schema.js';
 import { searchOf } from './customer-search.js';
-import { keptDeal, mergeRefusal } from './customer-merge-rules.js';
+import { keptDeal, mergeRefusal, notCustomerDropped } from './customer-merge-rules.js';
 
 type CustomerRow = typeof customers.$inferSelect;
 
@@ -57,6 +57,7 @@ export class CustomerMergeReader {
         other: other.party,
         refusal: mergeRefusal(survivor.side, other.side),
         tagsAfter: new Set([...survivor.side.tags, ...other.side.tags]).size,
+        notCustomerDropped: notCustomerDropped(survivor.row, other.row),
         openDeals:
           kept === undefined || closed === undefined
             ? null
@@ -135,6 +136,7 @@ export class CustomerMergeReader {
       ...new Set([...chats, ...identities].map((item) => item.channel)),
     ].sort();
     return {
+      row,
       side: {
         id: row.id,
         erasedAt: row.erasedAt,

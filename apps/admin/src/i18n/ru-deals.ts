@@ -116,6 +116,8 @@ export const deals = {
     other: 'Другое',
     customer_erased: 'Клиент удалён',
     merged: 'Объединена с другой',
+    // Stage 10, part 106: the contact was marked «Не клиент».
+    not_customer: 'Не клиент',
   },
   // Who made the last move when no manager is named (DEAL_EVENT_ACTORS, @amin/contracts).
   actors: {
@@ -329,6 +331,7 @@ export const deals = {
         archived: 'В архиве',
         aiOff: 'AI не отвечает',
         manager: 'Ответственный',
+        notCustomer: 'Не клиент',
       },
     },
     // «AI не отвечает этому клиенту» (stage 10, part 20): CustomerCard.aiOff.
@@ -360,6 +363,9 @@ export const deals = {
         'Останется сделка на стадии «{{kept}}». Вторая открытая сделка («{{closed}}») закроется с причиной «Объединена с другой»; её заявки перейдут к оставшейся и не будут отменены.',
       closedBooked:
         'Закрываемая сделка уже на стадии «{{closed}}»: её срок оплаты и напоминание о нём не перейдут, если оставшаяся сделка не на «Брони».',
+      // Stage 10, part 106: CustomerMergePreview.notCustomerDropped.
+      notCustomerDropped:
+        'Отметка «Не клиент» будет снята: она есть только у одной из записей, а объединённая запись — клиент.',
       final: 'Объединение нельзя отменить: разделить клиентов обратно будет невозможно.',
       wordLabel: 'Напишите «{{word}}», чтобы подтвердить',
       submit: 'Объединить',
@@ -526,6 +532,8 @@ export const deals = {
       noteNotFound: 'Этой заметки уже нет',
       noteForbidden: 'Удалить заметку может её автор или администратор',
       merged: 'Сделка закрыта при объединении клиентов: её заявки перешли к другой сделке',
+      notCustomer:
+        'Контакт отмечен «Не клиент»: сделку и заявку открыть нельзя. Сначала нажмите «Это клиент».',
     },
   },
   // The board by stage (stage 10, part 46).

@@ -87,6 +87,11 @@ export const CustomerMergePreviewSchema = z.object({
   refusal: z.enum(CUSTOMER_MERGE_REFUSALS).nullable(),
   tagsAfter: z.number().int(),
   openDeals: MergeOpenDealsSchema.nullable(),
+  /**
+   * One of the two is marked «Не клиент» and the other is not (stage 10, part 106): the record that
+   * stays is a customer, the mark goes. Absent from an API before the part.
+   */
+  notCustomerDropped: z.boolean().optional(),
 });
 export type CustomerMergePreview = z.infer<typeof CustomerMergePreviewSchema>;
 

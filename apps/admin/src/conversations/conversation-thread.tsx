@@ -23,6 +23,7 @@ import {
   IconRefresh,
   IconTrash,
   IconUser,
+  IconUserOff,
 } from '@tabler/icons-react';
 import { useDocumentVisibility } from '@mantine/hooks';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -33,6 +34,7 @@ import type { ConversationAction } from '../api/conversations.js';
 import { errorMessage } from '../api/error-message.js';
 import { useCurrentManager } from '../auth/session.js';
 import { formatTime } from '../format.js';
+import { NotCustomerDialog, NotCustomerNotice } from '../customers/not-customer.js';
 import { Responsible } from '../customers/responsible.js';
 import { ConversationBadges } from './conversation-badges.js';
 import { customerTitle } from './conversation-text.js';
@@ -51,8 +53,8 @@ import {
   useMessages,
 } from './use-conversations.js';
 
-/** The dialogs the menu «⋯» opens. */
-type Dialog = 'shown' | 'name' | 'erase';
+/** The dialogs the menu «⋯» opens; `notCustomer` — «Не клиент» (stage 10, part 106). */
+type Dialog = 'shown' | 'name' | 'erase' | 'notCustomer';
 
 /**
  * The actions a manager may take on the conversation as it is now: taking it from the AI; giving
@@ -68,10 +70,13 @@ function actionsOf(conversation: ConversationSummary) {
 }
 
 /**
- * What the line under «Вернуть AI» says: the AI does not answer the customer (stage 10, part 20),
- * or whether it answers at once (part 14).
+ * What the line under «Вернуть AI» says: the contact is marked «Не клиент» (stage 10, part 106),
+ * the AI does not answer the customer (part 20), or whether it answers at once (part 14).
  */
-function returnHintOf(conversation: ConversationSummary): 'aiOff' | 'now' | 'later' {
+function returnHintOf(
+  conversation: ConversationSummary,
+): 'notCustomer' | 'aiOff' | 'now' | 'later' {
+  if ((conversation.notCustomer ?? null) !== null) return 'notCustomer';
   if (conversation.aiOff) return 'aiOff';
   return conversation.aiAnswersOnReturn ? 'now' : 'later';
 }
@@ -259,6 +264,8 @@ export function ConversationThread({
       : null;
   const attentionKey =
     current.attention === null ? null : `${current.attention}:${current.attentionAt ?? ''}`;
+  // «Не клиент» (stage 10, part 106): the kind; null — a customer.
+  const notCustomer = current.notCustomer ?? null;
 
   const menu = (
     <Menu position="bottom-end" width={240}>
@@ -289,6 +296,14 @@ export function ConversationThread({
             onClick={() => setDialog('name')}
           >
             {t('conversations.customer.name.edit')}
+          </Menu.Item>
+        )}
+        {!erased && notCustomer === null && (
+          <Menu.Item
+            leftSection={<IconUserOff size={16} aria-hidden />}
+            onClick={() => setDialog('notCustomer')}
+          >
+            {t('notCustomer.open')}
           </Menu.Item>
         )}
         {actions.includes('close') && (
@@ -418,7 +433,7 @@ export function ConversationThread({
                 key={name}
                 variant={name === 'takeover' ? 'filled' : 'default'}
                 loading={action.isPending && action.variables === name}
-                disabled={name === 'return-to-ai' && current.aiOff}
+                disabled={name === 'return-to-ai' && (current.aiOff || notCustomer !== null)}
                 onClick={() => action.mutate(name)}
               >
                 {t(`conversations.conversation.actions.${name}`)}
@@ -457,6 +472,12 @@ export function ConversationThread({
               holder={current.assignedManager}
               compact={compact}
             />
+          </Box>
+        )}
+        {/* The card beside or around the chat says it itself: the page of the chat alone. */}
+        {!erased && !compact && notCustomer !== null && (
+          <Box mb={6}>
+            <NotCustomerNotice customerId={current.customer.id} kind={notCustomer} />
           </Box>
         )}
         {actions.includes('return-to-ai') && (
@@ -512,6 +533,9 @@ export function ConversationThread({
           conversationId={current.id}
           customerId={current.customer.id}
         />
+      )}
+      {dialog === 'notCustomer' && (
+        <NotCustomerDialog customerId={current.customer.id} onClose={() => setDialog(undefined)} />
       )}
     </Box>
   );

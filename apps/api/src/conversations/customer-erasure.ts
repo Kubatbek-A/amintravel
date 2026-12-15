@@ -473,6 +473,8 @@ export class CustomerErasure {
         avatarKey: null,
         profileCheckedAt: null,
         sourceNote: null,
+        // A manager's words about a contact marked «Не клиент» (stage 10, part 106); the mark stays.
+        notCustomerNote: null,
         instagram: null,
         extraPhones: [],
         email: null,

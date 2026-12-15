@@ -315,6 +315,11 @@ export class ConversationsController {
         errorCode: ConversationsErrorCode.aiOff,
       });
     }
+    if (outcome === 'not_customer') {
+      throw new HttpException('The contact is marked as not a customer', HttpStatus.CONFLICT, {
+        errorCode: ConversationsErrorCode.notCustomer,
+      });
+    }
     const conversation = outcome === 'missing' ? undefined : await this.reader.get(id);
     if (conversation === undefined) throw missing();
     return conversation;

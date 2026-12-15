@@ -7,6 +7,7 @@ import {
   mergeRefusal,
   type MergeProfile,
   type MergeSide,
+  notCustomerDropped,
   type OpenDealRank,
 } from './customer-merge-rules.js';
 
@@ -38,7 +39,56 @@ const profile = (overrides: Partial<MergeProfile> = {}): MergeProfile => ({
   birthday: null,
   city: null,
   archivedAt: null,
+  notCustomer: null,
+  notCustomerNote: null,
+  notCustomerAt: null,
+  notCustomerBy: null,
   ...overrides,
+});
+
+/** «Не клиент» of a record (stage 10, part 106). */
+const marked = (kind: 'partner' | 'spam', at: string) =>
+  profile({
+    notCustomer: kind,
+    notCustomerNote: `слова ${kind}`,
+    notCustomerAt: new Date(at),
+    notCustomerBy: `manager-${kind}`,
+  });
+
+describe('«Не клиент» in a merge', () => {
+  it('stays when both records had it: the kind, the words, when and who of the record that stays', () => {
+    const survivor = marked('partner', '2026-12-10T00:00:00Z');
+    const other = marked('spam', '2026-12-11T00:00:00Z');
+    expect(mergedCustomerValues(survivor, other)).toMatchObject({
+      notCustomer: 'partner',
+      notCustomerNote: 'слова partner',
+      notCustomerAt: new Date('2026-12-10T00:00:00Z'),
+      notCustomerBy: 'manager-partner',
+    });
+    expect(notCustomerDropped(survivor, other)).toBe(false);
+    expect(mergeNoteText(survivor, other, mergedCustomerValues(survivor, other))).toBeNull();
+  });
+
+  it('goes when one of them is a customer, and the note says whose it was', () => {
+    const one = marked('spam', '2026-12-10T00:00:00Z');
+    for (const [survivor, other, whose] of [
+      [one, profile(), 'у другой записи'],
+      [profile(), one, 'у этой записи'],
+    ] as const) {
+      const merged = mergedCustomerValues(survivor, other);
+      expect(merged).toMatchObject({
+        notCustomer: null,
+        notCustomerNote: null,
+        notCustomerAt: null,
+        notCustomerBy: null,
+      });
+      expect(notCustomerDropped(survivor, other)).toBe(true);
+      expect(mergeNoteText(survivor, other, merged)).toBe(
+        `При объединении с другой записью не перенесено: отметка «Не клиент» (спам) — ${whose} её не было.`,
+      );
+    }
+    expect(notCustomerDropped(profile(), profile())).toBe(false);
+  });
 });
 
 const TAGS = (prefix: string, count: number) =>

@@ -11,7 +11,7 @@ import {
   type UnreadConversations,
 } from '@amin/contracts';
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, isNotNull, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
@@ -83,6 +83,7 @@ const SUMMARY = {
   profileCheckedAt: customers.profileCheckedAt,
   erasedAt: customers.erasedAt,
   aiOff: customers.aiOff,
+  notCustomer: customers.notCustomer,
   mode: conversations.mode,
   status: conversations.status,
   preexisting: conversations.preexisting,
@@ -159,13 +160,17 @@ export class ConversationsReader {
       open: eq(conversations.status, 'open'),
       mine: and(eq(conversations.status, 'open'), eq(customers.managerId, managerId)),
       unheld: and(eq(conversations.status, 'open'), waitsForHolder()),
-      // As the queue: a mark of the AI in its own open conversation (stage 10, part 103).
+      // As the queue: a mark of the AI in its own open conversation (stage 10, part 103), not of
+      // a contact marked «Не клиент» (part 106).
       attention: and(
         isNotNull(conversations.attention),
         eq(conversations.mode, 'ai'),
         eq(conversations.status, 'open'),
+        isNull(customers.notCustomer),
       ),
       closed: eq(conversations.status, 'closed'),
+      // Every conversation of the contacts marked «Не клиент» (stage 10, part 106).
+      not_customers: isNotNull(customers.notCustomer),
     };
     const rows = await withoutCustomerData('read the conversations', () =>
       summariesOf(
@@ -440,6 +445,7 @@ export class ConversationsReader {
         status: row.status,
         preexisting: row.preexisting,
         aiOff: row.aiOff,
+        notCustomer: row.notCustomer,
         assignedManager:
           row.assignedId === null || row.assignedName === null
             ? null
@@ -461,6 +467,7 @@ export class ConversationsReader {
         aiAnswersOnReturn:
           row.mode === 'human' &&
           !row.aiOff &&
+          row.notCustomer === null &&
           listedNow &&
           answersOnReturn(
             said.find((entry) => entry.conversationId === row.id),

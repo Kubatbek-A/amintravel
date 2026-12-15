@@ -1011,8 +1011,16 @@ export const CUSTOMER_CHANGE_FIELDS = [
   'archived',
   'aiOff',
   'manager',
+  'notCustomer',
 ] as const;
 export type CustomerChangeField = (typeof CUSTOMER_CHANGE_FIELDS)[number];
+/**
+ * «Не клиент» (stage 10, part 106): the kinds of a contact who is not a customer and the longest
+ * words about one — `NOT_CUSTOMER_KINDS`, `NOT_CUSTOMER_NOTE_MAX` of @amin/contracts (a test checks).
+ */
+export const NOT_CUSTOMER_KINDS = ['partner', 'staff', 'personal', 'spam', 'other'] as const;
+export type NotCustomerKind = (typeof NOT_CUSTOMER_KINDS)[number];
+export const NOT_CUSTOMER_NOTE_MAX = 200;
 
 /** A customer: one person, whatever channels they wrote through. */
 export const customers = pgTable(
@@ -1065,6 +1073,22 @@ export const customers = pgTable(
      * conversations. Stays after an erasure; a merge keeps it when either record had it.
      */
     aiOff: boolean('ai_off').notNull().default(false),
+    /**
+     * «Не клиент» (stage 10, part 106; the owner: «Делай отметку»): the contact is not a customer —
+     * a partner or a supplier, an employee, a personal contact, spam, another. Out of the CRM, the
+     * queue and «Аналитика» for all time; the bot does not answer them, no deal is opened for them;
+     * their conversations stay in «Диалоги». Empty — a customer. A manager or an administrator sets
+     * it and takes it away («Это клиент»); the history of the customer and the notes of the
+     * conversations tell of both. Stays after an erasure (its words go); a merge keeps it only when
+     * both records had it.
+     */
+    notCustomer: text('not_customer', { enum: NOT_CUSTOMER_KINDS }),
+    /** A manager's words about the contact; empty — none. Goes with an erasure. */
+    notCustomerNote: text('not_customer_note'),
+    /** When it was marked: set with the mark, empty without it. */
+    notCustomerAt: timestamp('not_customer_at', { withTimezone: true }),
+    /** Who marked; empty — a manager since deleted. */
+    notCustomerBy: uuid('not_customer_by').references(() => managers.id, { onDelete: 'set null' }),
     /**
      * The customer's Instagram username as a manager wrote it (stage 10, part 46); empty — none
      * written. A message of Instagram finds the customer by the identity of the kind
@@ -1130,6 +1154,12 @@ export const customers = pgTable(
     check(
       'customers_city_check',
       sql`char_length(${t.city}) between 1 and ${sql.raw(String(CUSTOMER_CITY_MAX))}`,
+    ),
+    check('customers_not_customer_check', sql`${t.notCustomer} in ${sqlList(NOT_CUSTOMER_KINDS)}`),
+    // The kind and its time together; words only with a kind.
+    check(
+      'customers_not_customer_mark_check',
+      sql`(${t.notCustomer} is null) = (${t.notCustomerAt} is null) and (${t.notCustomerNote} is null or ${t.notCustomer} is not null) and char_length(${t.notCustomerNote}) between 1 and ${sql.raw(String(NOT_CUSTOMER_NOTE_MAX))}`,
     ),
   ],
 );
@@ -2658,6 +2688,8 @@ export const DEAL_ALL_LOST_REASONS = [
   'other',
   'customer_erased',
   'merged',
+  // Stage 10, part 106: the contact was marked «Не клиент».
+  'not_customer',
 ] as const;
 export const DEAL_EVENT_KINDS = [
   'created',

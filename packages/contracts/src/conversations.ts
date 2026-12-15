@@ -1,6 +1,7 @@
 import * as z from 'zod';
 import { WhatsAppAccountIdSchema } from './channels.js';
 import { ErrorLogCursorSchema } from './error-log.js';
+import { NOT_CUSTOMER_KINDS } from './not-customer.js';
 
 /*
  * The «Диалоги» section (spec, section 9; stage 3, part 6): the conversations the platform stored —
@@ -82,9 +83,17 @@ export type AttachmentExtractStatus = (typeof ATTACHMENT_EXTRACT_STATUSES)[numbe
 /**
  * The lists of «Диалоги»: `mine` — the open conversations of the customers the manager holds;
  * `unheld` (stage 10, part 57) — the open ones of the customers nobody holds who wait for a manager
- * (a lead in work or a conversation of a manager).
+ * (a lead in work or a conversation of a manager); `not_customers` (stage 10, part 106) — every
+ * conversation of the contacts marked «Не клиент», who are in no `attention` and no `unheld`.
  */
-export const CONVERSATION_FILTERS = ['open', 'mine', 'unheld', 'attention', 'closed'] as const;
+export const CONVERSATION_FILTERS = [
+  'open',
+  'mine',
+  'unheld',
+  'attention',
+  'closed',
+  'not_customers',
+] as const;
 export type ConversationFilter = (typeof CONVERSATION_FILTERS)[number];
 
 /** Conversations on a page of a list, and messages on a page of a conversation. */
@@ -191,6 +200,11 @@ export const ConversationSummarySchema = z.object({
    * regular customer of the agency): «Вернуть AI» is refused until a manager clears the mark.
    */
   aiOff: z.boolean(),
+  /**
+   * «Не клиент» of the customer (stage 10, part 106): its kind; null — a customer. The bot does not
+   * answer and «Вернуть AI» is refused while it stands. Absent from an API before the part.
+   */
+  notCustomer: z.enum(NOT_CUSTOMER_KINDS).nullable().optional(),
   assignedManager: z.object({ id: z.uuid(), name: z.string() }).nullable(),
   /** The customer's messages since a manager last read the conversation. */
   unreadCount: z.int().min(0),
@@ -410,4 +424,9 @@ export const ConversationsErrorCode = {
    * the conversation is not given back to it.
    */
   aiOff: 'CONVERSATION_AI_OFF',
+  /**
+   * 409: the contact is marked «Не клиент» (stage 10, part 106): the conversation is not given back
+   * to the AI until «Это клиент».
+   */
+  notCustomer: 'CONVERSATION_NOT_CUSTOMER',
 } as const;

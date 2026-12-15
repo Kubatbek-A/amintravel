@@ -28,7 +28,8 @@ export interface CaseOf {
  * The cases over the conversations: the customers' erased ones are out, and each row carries the
  * deal of its customer — the open one, or the newest closed one (the quiet term of section 4.3).
  * A case is held by the holder of the customer (stage 10, part 57). A customer in the archive has
- * none (stage 10, part 103): their new message takes them out of it (ConversationsStore).
+ * none (stage 10, part 103): their new message takes them out of it (ConversationsStore). Nor has a
+ * contact marked «Не клиент» (stage 10, part 106), whatever they write.
  */
 export function conversationRowsQuery(
   db: Db,
@@ -84,6 +85,7 @@ export function conversationRowsQuery(
         eq(customers.id, conversations.customerId),
         isNull(customers.erasedAt),
         isNull(customers.archivedAt),
+        isNull(customers.notCustomer),
       ),
     )
     .leftJoinLateral(deal, sql`true`)
@@ -104,7 +106,7 @@ export function fromConversations(
 /**
  * The cases over the open deals: the conversation of the deal gives the channel; a deal without a
  * conversation (stage 10, part 46) has none. The holder is the customer's. The customers' erased
- * ones are out, and those in the archive (stage 10, part 103).
+ * ones are out, those in the archive (stage 10, part 103), those marked «Не клиент» (part 106).
  */
 export function dealRowsQuery(
   db: Db,
@@ -136,6 +138,7 @@ export function dealRowsQuery(
         eq(customers.id, deals.customerId),
         isNull(customers.erasedAt),
         isNull(customers.archivedAt),
+        isNull(customers.notCustomer),
       ),
     )
     .where(and(condition, inAudience(audience, holder)))

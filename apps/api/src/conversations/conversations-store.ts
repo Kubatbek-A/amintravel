@@ -182,7 +182,7 @@ export class ConversationsStore {
     return withoutCustomerData('store a message', () =>
       withTransaction(this.pool, async (tx) => {
         const { customerId, otherCustomers } = await this.#customerOf(tx, message, from);
-        const aiOff = await this.#aiOff(
+        const { aiOff, notCustomer } = await this.#aiOff(
           tx,
           customerId,
           regular || (await this.#knownRegular(tx, message.channel, customerId)),
@@ -196,18 +196,23 @@ export class ConversationsStore {
           message,
           customerId,
           from,
-          aiOff || channelOff !== null,
+          aiOff || notCustomer || channelOff !== null,
         );
-        // The AI does not answer the customer (stage 10, part 20): a conversation of the AI goes to
-        // the managers — marked by the list now, or meanwhile; no turn is set below.
-        if (aiOff || channelOff !== null) {
+        // The AI does not answer the customer (stage 10, part 20), nor a contact marked «Не клиент»
+        // (part 106): a conversation of the AI goes to the managers — marked by the list now, or
+        // meanwhile; no turn is set below.
+        if (aiOff || notCustomer || channelOff !== null) {
           if (await handToManagers(tx, conversation, null)) {
             await addModeNote(
               tx,
               conversation,
-              aiOff ? { reason: 'ai_off', managerId: null } : { reason: channelOff! },
+              notCustomer
+                ? { reason: 'not_customer', managerId: null }
+                : aiOff
+                  ? { reason: 'ai_off', managerId: null }
+                  : { reason: channelOff! },
             );
-          } else if (!aiOff && created && from === 'customer') {
+          } else if (!aiOff && !notCustomer && created && from === 'customer') {
             // A conversation the customer begins while the AI is off in the channel is the
             // managers' from the outset: the note says why the AI is silent (part 85).
             await addModeNote(tx, conversation, { reason: channelOff! });
@@ -506,12 +511,16 @@ export class ConversationsStore {
   }
 
   /**
-   * Whether the AI does not answer the customer (`customers.ai_off`, stage 10, part 20). A number
-   * of `whatsapp.regularNumbers` (`listed`) marks the customer first — at the first message, or at
-   * the next one after the number was added; the mark a manager cleared comes back so while the
-   * number stays listed.
+   * Whether the AI does not answer the customer (`customers.ai_off`, stage 10, part 20), and
+   * whether the customer is marked «Не клиент» (part 106). A number of `whatsapp.regularNumbers`
+   * (`listed`) marks the customer first — at the first message, or at the next one after the
+   * number was added; the mark a manager cleared comes back so while the number stays listed.
    */
-  async #aiOff(tx: Tx, customerId: string, listed: boolean): Promise<boolean> {
+  async #aiOff(
+    tx: Tx,
+    customerId: string,
+    listed: boolean,
+  ): Promise<{ aiOff: boolean; notCustomer: boolean }> {
     if (listed) {
       await tx
         .update(customers)
@@ -519,10 +528,13 @@ export class ConversationsStore {
         .where(and(eq(customers.id, customerId), eq(customers.aiOff, false)));
     }
     const [row] = await tx
-      .select({ aiOff: customers.aiOff })
+      .select({ aiOff: customers.aiOff, notCustomer: customers.notCustomer })
       .from(customers)
       .where(eq(customers.id, customerId));
-    return row?.aiOff === true;
+    return {
+      aiOff: row?.aiOff === true,
+      notCustomer: row !== undefined && row.notCustomer !== null,
+    };
   }
 
   /**

@@ -66,7 +66,9 @@ export class LeadsController {
       });
     }
     if (outcome === 'manager_unknown') throw managerUnknown();
-    if (outcome === 'customer_erased' || outcome === 'closed') throw dealRefusal(outcome);
+    if (outcome === 'customer_erased' || outcome === 'closed' || outcome === 'not_customer') {
+      throw dealRefusal(outcome);
+    }
     this.logger.info(
       {
         leadId: outcome.id,

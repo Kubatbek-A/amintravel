@@ -132,12 +132,16 @@ export class OutgoingMessages {
     @Inject(SettingsService) private readonly settings: Pick<SettingsService, 'current'>,
   ) {}
 
+  /**
+   * Whether the AI does not answer the customer: «AI не отвечает этому клиенту» (stage 10, part
+   * 20), or the contact is marked «Не клиент» (part 106).
+   */
   async #aiOff(tx: Tx, customerId: string): Promise<boolean> {
     const [row] = await tx
-      .select({ aiOff: customers.aiOff })
+      .select({ aiOff: customers.aiOff, notCustomer: customers.notCustomer })
       .from(customers)
       .where(eq(customers.id, customerId));
-    return row?.aiOff === true;
+    return row !== undefined && (row.aiOff || row.notCustomer !== null);
   }
 
   async queueReply(reply: OutgoingReply, options: QueueOptions = {}): Promise<QueueOutcome> {

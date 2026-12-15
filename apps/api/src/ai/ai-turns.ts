@@ -63,13 +63,15 @@ export const AI_FAILURES_BEFORE_HANDOFF = SETTINGS['ai.failuresBeforeHandoff'].d
  * `budget` — the AI spent its daily limit; `regular` — the AI does not answer the customer
  * (`customers.ai_off`, stage 10, part 20: marked after the turn was set) — the conversation goes to
  * the managers; `channel_down` — Instagram's account is not connected, or must be connected again
- * (stage 10, part 29): nothing the AI wrote would reach the customer.
+ * (stage 10, part 29): nothing the AI wrote would reach the customer; `not_customer` — the contact
+ * is marked «Не клиент» (stage 10, part 106: meanwhile) — the conversation goes to the managers.
  */
 export type SkipReason =
   | 'missing'
   | 'not_ai'
   | 'closed'
   | 'regular'
+  | 'not_customer'
   | 'attention'
   | 'disabled'
   | 'not_listed'
@@ -301,11 +303,15 @@ export class AiTurns {
   ): Promise<Gate> {
     if (conversation.mode !== 'ai') return { kind: 'skip', reason: 'not_ai' };
     if (conversation.status === 'closed') return { kind: 'skip', reason: 'closed' };
-    // The AI does not answer the customer (stage 10, part 20), in any channel: marked meanwhile.
+    // The AI does not answer the customer (stage 10, part 20), nor a contact marked «Не клиент»
+    // (part 106), in any channel: marked meanwhile.
     const [customer] = await tx
-      .select({ aiOff: customers.aiOff })
+      .select({ aiOff: customers.aiOff, notCustomer: customers.notCustomer })
       .from(customers)
       .where(eq(customers.id, conversation.customerId));
+    if (customer !== undefined && customer.notCustomer !== null) {
+      return { kind: 'skip', reason: 'not_customer' };
+    }
     if (customer?.aiOff === true) return { kind: 'skip', reason: 'regular' };
     // «AI отвечает на этом номере» (stage 10, part 54) or «AI отвечает в Instagram» (part 85) off
     // in «Каналы»: switched off meanwhile.
@@ -506,6 +512,10 @@ export class AiTurns {
     // The customer the AI does not answer (stage 10, part 20): their conversation is the managers'.
     if (reason === 'regular' && (await handToManagers(tx, conversationId, null))) {
       await addModeNote(tx, conversationId, { reason: 'ai_off', managerId: null });
+    }
+    // A contact marked «Не клиент» (stage 10, part 106): the same, with a note of its own.
+    if (reason === 'not_customer' && (await handToManagers(tx, conversationId, null))) {
+      await addModeNote(tx, conversationId, { reason: 'not_customer', managerId: null });
     }
     return { kind: 'skipped', reason };
   }

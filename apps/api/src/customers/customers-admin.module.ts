@@ -9,6 +9,7 @@ import { CustomersController } from './customers.controller.js';
 import { CustomersList } from './customers-list.js';
 import { CustomersReader } from './customers-reader.js';
 import { CustomersStore } from './customers-store.js';
+import { NotCustomers } from './not-customers.js';
 
 /**
  * The card of a customer (stage 8, part 8) and the merge of two customers (part 9), in the web role
@@ -25,6 +26,8 @@ import { CustomersStore } from './customers-store.js';
     CustomerHolders,
     CustomerMerge,
     CustomerMergeReader,
+    // «Не клиент» (stage 10, part 106).
+    NotCustomers,
     fileStorageProvider,
   ],
 })

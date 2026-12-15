@@ -7,6 +7,7 @@ import {
 } from './conversations.js';
 import { CUSTOMER_NAME_MAX } from './conversations.js';
 import { ErrorLogCursorSchema } from './error-log.js';
+import { NOT_CUSTOMER_KINDS } from './not-customer.js';
 import { normalizePhoneNumber } from './phone-numbers.js';
 import {
   CUSTOMER_NOTE_MAX,
@@ -28,6 +29,18 @@ import {
 
 const Iso = z.iso.datetime({ offset: true });
 const ManagerRefSchema = z.object({ id: z.uuid(), name: z.string() });
+
+/**
+ * The mark «Не клиент» of a customer (stage 10, part 106): the kind, a manager's words (null — none;
+ * gone with an erasure), when and who marked (null — a manager since deleted).
+ */
+export const NotCustomerViewSchema = z.object({
+  kind: z.enum(NOT_CUSTOMER_KINDS),
+  note: z.string().nullable(),
+  at: Iso,
+  by: ManagerRefSchema.nullable(),
+});
+export type NotCustomerView = z.infer<typeof NotCustomerViewSchema>;
 
 /** How many tags `GET /crm/tags` suggests. */
 export const CRM_TAGS_SUGGESTED = 20;
@@ -319,6 +332,8 @@ export const CUSTOMER_CHANGE_FIELDS = [
   'archived',
   'aiOff',
   'manager',
+  // «Не клиент» (stage 10, part 106): the kind before and after; null — a customer.
+  'notCustomer',
 ] as const;
 export type CustomerChangeField = (typeof CUSTOMER_CHANGE_FIELDS)[number];
 
@@ -376,6 +391,11 @@ export const CustomerCardSchema = z.object({
    * managers'.
    */
   aiOff: z.boolean(),
+  /**
+   * «Не клиент» (stage 10, part 106): out of the CRM and «Аналитика», the bot does not answer; null
+   * — a customer. Absent from an API before the part.
+   */
+  notCustomer: NotCustomerViewSchema.nullable().optional(),
   /** The holder of the customer (stage 10, part 57): one for all their conversations, leads, deals. */
   assignedManager: ManagerRefSchema.nullable(),
   tags: z.array(z.string()),
@@ -464,4 +484,9 @@ export const CustomerErrorCode = {
   contactTaken: 'CUSTOMER_CONTACT_TAKEN',
   /** 422: the holder named is not an active manager (stage 10, part 57). */
   managerUnknown: 'CUSTOMER_MANAGER_UNKNOWN',
+  /**
+   * 409: «Не клиент» is refused while the contact has a booking or money (stage 10, part 106): an
+   * open deal at «Бронь», «Оплата», «В поездке», a paid lead of it, a booked lead.
+   */
+  notCustomerBooked: 'CUSTOMER_NOT_CUSTOMER_BOOKED',
 } as const;

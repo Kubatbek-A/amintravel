@@ -141,6 +141,9 @@ function Confirm({
                 })}
               </List.Item>
             )}
+            {preview.notCustomerDropped === true && (
+              <List.Item>{t('customer.merge.notCustomerDropped')}</List.Item>
+            )}
             <List.Item>
               <Text fw={600} span size="sm">
                 {t('customer.merge.final')}

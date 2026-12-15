@@ -70,7 +70,9 @@ export type LeadCreateOutcome =
   | 'owner_missing'
   | 'customer_erased'
   | 'closed'
-  | 'manager_unknown';
+  | 'manager_unknown'
+  // «Не клиент» (stage 10, part 106): no lead, no deal by hand.
+  | 'not_customer';
 
 /** The columns a manager writes over the offer, those of the change that differ from the lead. */
 function tripValuesOf(
@@ -515,6 +517,7 @@ export class LeadsStore {
           const customer = await lockCustomer(tx, customerId);
           if (customer === undefined) return 'owner_missing';
           if (customer.erasedAt !== null) return 'customer_erased';
+          if (customer.notCustomer !== null) return 'not_customer';
           [deal] = await tx
             .select()
             .from(deals)

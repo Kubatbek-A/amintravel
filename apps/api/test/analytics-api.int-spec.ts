@@ -362,6 +362,63 @@ describe('GET /analytics', () => {
       .set({ preexisting: true })
       .where(eq(conversations.id, k.conversationId!));
 
+    // N: marked «Не клиент» (stage 10, part 106) on 10 December, after it all — counts nowhere, for
+    // all time: a new WhatsApp contact of November, the manager's, a deal to the payment and back,
+    // a deal lost as too expensive, the leads of every kind, the answers of the bot and of the
+    // manager, a hand-over of the bot, a search that found nothing.
+    const n = await person('N', '2026-11-12T00:00:00Z', 'whatsapp', {
+      managerId: manager,
+      notCustomer: 'partner',
+      notCustomerAt: at('2026-12-10T00:00:00Z'),
+    });
+    const nDeal = await deal(
+      'N',
+      n,
+      '2026-11-12T00:00:00Z',
+      'returned',
+      [
+        ['offers_shown', '2026-11-12T01:00:00Z'],
+        ['booked', '2026-11-13T00:00:00Z'],
+        ['paid', '2026-11-14T00:00:00Z'],
+        ['returned', '2026-11-20T00:00:00Z'],
+      ],
+      {
+        amount: 800,
+        currency: 'USD',
+        destination: 'Турция',
+        tripFrom: '2027-01-15',
+        closedAt: at('2026-11-20T00:00:00Z'),
+      },
+    );
+    await deal('N2', n, '2026-11-21T00:00:00Z', 'lost', [['lost', '2026-11-22T00:00:00Z']], {
+      lostReason: 'expensive',
+      lostFromStage: 'new_contact',
+      closedAt: at('2026-11-22T00:00:00Z'),
+      destination: 'Анталия',
+    });
+    await lead(n, '2026-11-12T02:00:00Z', 'ai', nDeal);
+    await lead(n, '2026-11-12T03:00:00Z', 'excursion', nDeal);
+    await lead(n, '2026-11-12T04:00:00Z', 'manager', nDeal);
+    await say(n, 'customer', '2026-11-12T00:00:00Z');
+    await say(n, 'ai', '2026-11-12T00:00:05Z');
+    await say(n, 'customer', '2026-11-12T05:00:00Z');
+    await say(n, 'manager', '2026-11-12T05:00:10Z', { managerId: manager });
+    await say(n, 'system', '2026-11-12T06:00:00Z', {
+      text: noteText({ reason: 'asked', topic: 'customer_asked', summary: 'x' }, null),
+    });
+    await search(n, 'Египет', 0, '2026-11-12T07:00:00Z');
+
+    // O: a customer of September marked and taken back (stage 10, part 106): the deal of November
+    // the mark closed was no request — not in the requests, the funnel or the demand.
+    const o = await person('O', '2026-09-05T00:00:00Z', 'whatsapp');
+    await deal('O', o, '2026-11-17T00:00:00Z', 'lost', [['lost', '2026-11-18T00:00:00Z']], {
+      lostReason: 'not_customer',
+      lostFromStage: 'discovery',
+      closedAt: at('2026-11-18T00:00:00Z'),
+      destination: 'Анталия',
+      tripFrom: '2027-01-12',
+    });
+
     // A search a supplier failed in (partial) found nothing by its fault, not the bot's.
     await search(a, 'Египет', 0, '2026-11-04T00:00:00Z', true);
 

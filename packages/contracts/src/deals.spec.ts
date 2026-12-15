@@ -36,7 +36,7 @@ describe('the values of a deal', () => {
       'silent',
       'other',
     ]);
-    expect(DEAL_SERVICE_LOST_REASONS).toEqual(['customer_erased', 'merged']);
+    expect(DEAL_SERVICE_LOST_REASONS).toEqual(['customer_erased', 'merged', 'not_customer']);
     expect(DEAL_ALL_LOST_REASONS).toEqual([...DEAL_LOST_REASONS, ...DEAL_SERVICE_LOST_REASONS]);
   });
 

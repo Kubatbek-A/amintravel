@@ -15,11 +15,14 @@ import {
   type DealNoteCreate,
   DealNoteCreateSchema,
   type DealNoteView,
+  type NotCustomerMark,
+  NotCustomerMarkSchema,
   type UnheldCustomersResponse,
 } from '@amin/contracts';
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpException,
   HttpStatus,
@@ -41,6 +44,7 @@ import { CustomerHolders } from './customer-holders.js';
 import { CustomersList } from './customers-list.js';
 import { CustomersReader } from './customers-reader.js';
 import { CustomersStore } from './customers-store.js';
+import { NotCustomers } from './not-customers.js';
 
 /** An id that is not a UUID is a malformed request (400). */
 const customerIdPipe = new ZodValidationPipe(z.uuid().transform((id) => id.toLowerCase()));
@@ -64,6 +68,7 @@ export class CustomersController {
     private readonly store: CustomersStore,
     private readonly customers: CustomersList,
     private readonly holders: CustomerHolders,
+    private readonly notCustomers: NotCustomers,
     @InjectPinoLogger(CustomersController.name) private readonly logger: PinoLogger,
   ) {}
 
@@ -182,6 +187,54 @@ export class CustomersController {
         archived: change.archived,
       },
       'customer changed',
+    );
+    return this.#read(id);
+  }
+
+  /**
+   * «Не клиент» (stage 10, part 106): the kind and a manager's words; the open deal closes, a
+   * booking or money refuses the mark (409). Answers with the card. The log names the ids, the kind,
+   * whether words were given and the outcome — never the words.
+   */
+  @Put(':id/not-customer')
+  async markNotCustomer(
+    @Param('id', customerIdPipe) id: string,
+    @Body(new ZodValidationPipe(NotCustomerMarkSchema)) body: NotCustomerMark,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<CustomerCard> {
+    const outcome = await this.notCustomers.mark(id, body, auth.manager.id);
+    if (outcome === 'missing') throw customerMissing();
+    if (outcome === 'customer_erased') throw dealRefusal('customer_erased');
+    if (outcome === 'booked') {
+      throw new HttpException('The contact has a booking or money', HttpStatus.CONFLICT, {
+        errorCode: CustomerErrorCode.notCustomerBooked,
+      });
+    }
+    this.logger.info(
+      {
+        customerId: id,
+        managerId: auth.manager.id,
+        kind: body.kind,
+        note: body.note !== undefined,
+        outcome,
+      },
+      'customer marked not a customer',
+    );
+    return this.#read(id);
+  }
+
+  /** «Это клиент» (stage 10, part 106): the mark goes; the deals it closed stay closed. */
+  @Delete(':id/not-customer')
+  async unmarkNotCustomer(
+    @Param('id', customerIdPipe) id: string,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<CustomerCard> {
+    const outcome = await this.notCustomers.unmark(id, auth.manager.id);
+    if (outcome === 'missing') throw customerMissing();
+    if (outcome === 'customer_erased') throw dealRefusal('customer_erased');
+    this.logger.info(
+      { customerId: id, managerId: auth.manager.id, outcome },
+      'customer is a customer again',
     );
     return this.#read(id);
   }

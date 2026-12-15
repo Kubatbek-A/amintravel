@@ -222,6 +222,7 @@ describe('the conversations of the admin panel', () => {
       status: 'open',
       preexisting: false,
       aiOff: false,
+      notCustomer: null,
       assignedManager: null,
       unreadCount: 2,
       attention: null,

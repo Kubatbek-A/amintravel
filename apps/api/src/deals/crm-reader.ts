@@ -138,9 +138,13 @@ function searchOf(q: string): SQL {
   return sql`(${customerListSearch(q)} or exists (select 1 from ${leads} left join ${offers} on ${offers.id} = ${leads.offerId} where ${leads.customerId} = ${customers.id} and ${LEAD_HOTEL} ilike ${pattern}))`;
 }
 
-/** The filters of «Сделки», of the customer and the current deal. */
+/**
+ * The filters of «Сделки», of the customer and the current deal. A contact marked «Не клиент»
+ * (stage 10, part 106) is in no tab, no count and no list of the CRM.
+ */
 function filtersOf(filter: CrmFilter, managerId: string, withStages = true): SQL | undefined {
   return and(
+    isNull(customers.notCustomer),
     !withStages || filter.stages === undefined ? undefined : inArray(deals.stage, filter.stages),
     filter.assignee === undefined ? undefined : assigneeOf(filter.assignee, managerId),
     filter.channel === undefined ? undefined : eq(conversations.channel, filter.channel),

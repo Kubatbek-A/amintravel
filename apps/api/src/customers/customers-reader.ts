@@ -129,6 +129,14 @@ export class CustomersReader {
               .where(eq(managers.id, customer.managerId)),
       ]);
       const holder = holders[0] ?? null;
+      // Who marked «Не клиент» (stage 10, part 106): read only for a contact marked.
+      const [marker] =
+        customer.notCustomerBy === null
+          ? []
+          : await this.db
+              .select({ id: managers.id, name: managers.name })
+              .from(managers)
+              .where(eq(managers.id, customer.notCustomerBy));
       return {
         customer: {
           id: customer.id,
@@ -150,6 +158,15 @@ export class CustomersReader {
         source: customer.source,
         sourceNote: erased ? null : customer.sourceNote,
         aiOff: customer.aiOff,
+        notCustomer:
+          customer.notCustomer === null || customer.notCustomerAt === null
+            ? null
+            : {
+                kind: customer.notCustomer,
+                note: erased ? null : customer.notCustomerNote,
+                at: customer.notCustomerAt.toISOString(),
+                by: marker ?? null,
+              },
         assignedManager: holder,
         tags: tags.map((row) => row.tag),
         notes: notes.map((note): DealNoteView => ({

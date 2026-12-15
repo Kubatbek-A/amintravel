@@ -46,21 +46,27 @@ const DAY_MS = 86_400_000;
 const epochMs = (value: SQL) => sql`floor(extract(epoch from ${value}) * 1000)::float8`;
 const dateOf = (ms: number | null): Date | null => (ms === null ? null : new Date(ms));
 
-/** The leads no deal holds; the erased customers' are left out of the query, and of the limit (К2). */
+/**
+ * The leads no deal holds; the erased customers' are left out of the query, and of the limit (К2),
+ * and those marked «Не клиент» (stage 10, part 106): their lead waits for «Это клиент». A cancelled
+ * lead is no fact for a deal (the mark cancels the leads no deal holds yet): it opens none.
+ */
 export function leadsWithoutDeal(limit: number): SQL {
   return sql`select l.id, l.customer_id as "customerId", l.conversation_id as "conversationId",
       ${epochMs(sql`l.created_at`)} as "createdAtMs", v.channel
     from leads l
     join customers c on c.id = l.customer_id
     join conversations v on v.id = l.conversation_id
-    where l.deal_id is null and c.erased_at is null
+    where l.deal_id is null and l.status <> 'cancelled' and c.erased_at is null
+      and c.not_customer is null
     order by l.created_at, l.id
     limit ${limit}`;
 }
 
 /**
  * The conversations that open a deal now (section 4.3). `last_message_at` is here for its index: it
- * is never earlier than the customer's latest message.
+ * is never earlier than the customer's latest message. A contact marked «Не клиент» (stage 10, part
+ * 106) opens none.
  */
 export function conversationsForNewDeal(cutoff: Date, quietDays: number, limit: number): SQL {
   const since = cutoff.toISOString();
@@ -76,6 +82,7 @@ export function conversationsForNewDeal(cutoff: Date, quietDays: number, limit: 
       where v.last_message_at > ${since}::timestamptz
         and v.last_customer_message_at > ${since}::timestamptz
         and c.erased_at is null
+        and c.not_customer is null
         and not exists (
           select 1 from deals o where o.customer_id = v.customer_id
             and o.stage not in ('returned', 'lost')
@@ -307,17 +314,20 @@ export class DealSweep {
   }
 
   /**
-   * The customer, `FOR KEY SHARE` so an erasure (`FOR UPDATE`) is waited for and seen; undefined
-   * when erased or gone. Not `FOR SHARE`: a reply of the AI locks its conversation and then writes
-   * this row, and the insert of a deal takes the conversation's key: that is a deadlock.
+   * The customer, `FOR KEY SHARE` so an erasure or the mark «Не клиент» (`FOR UPDATE`; stage 10,
+   * part 106) is waited for and seen; undefined when erased, marked or gone. Not `FOR SHARE`: a
+   * reply of the AI locks its conversation and then writes this row, and the insert of a deal takes
+   * the conversation's key: that is a deadlock.
    */
   async #customer(tx: Tx, customerId: string) {
     const [customer] = await tx
-      .select({ erasedAt: customers.erasedAt })
+      .select({ erasedAt: customers.erasedAt, notCustomer: customers.notCustomer })
       .from(customers)
       .where(eq(customers.id, customerId))
       .for('key share');
-    return customer === undefined || customer.erasedAt !== null ? undefined : customer;
+    return customer === undefined || customer.erasedAt !== null || customer.notCustomer !== null
+      ? undefined
+      : customer;
   }
 
   async #openDeal(tx: Tx, customerId: string): Promise<string | undefined> {

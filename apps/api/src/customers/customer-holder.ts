@@ -162,13 +162,13 @@ export const HANDED_CONVERSATION = `"v"."status" = 'open' and "v"."mode" = 'huma
 /**
  * The customers nobody holds who wait for a manager (task 10, item 5): a lead in work (new, in
  * progress, booked) or an open conversation of a manager that waits for one (HANDED_CONVERSATION).
- * Not erased, not archived. For a query that has the row of the customer (`customers`); the
- * subqueries name their own tables.
+ * Not erased, not archived, not marked «Не клиент» (stage 10, part 106). For a query that has the
+ * row of the customer (`customers`); the subqueries name their own tables.
  */
 export function waitsForHolder(): SQL {
   // Written out with the names of the tables: drizzle leaves them out of a query of one table,
   // and an unnamed `id` in a subquery is the subquery's own.
   return sql.raw(
-    `("customers"."manager_id" is null and "customers"."erased_at" is null and "customers"."archived_at" is null and (exists (select 1 from "leads" "l" where "l"."customer_id" = "customers"."id" and "l"."status" in ('new', 'in_progress', 'booked')) or "customers"."id" in (select "v"."customer_id" from "conversations" "v" where ${HANDED_CONVERSATION})))`,
+    `("customers"."manager_id" is null and "customers"."erased_at" is null and "customers"."archived_at" is null and "customers"."not_customer" is null and (exists (select 1 from "leads" "l" where "l"."customer_id" = "customers"."id" and "l"."status" in ('new', 'in_progress', 'booked')) or "customers"."id" in (select "v"."customer_id" from "conversations" "v" where ${HANDED_CONVERSATION})))`,
   );
 }
