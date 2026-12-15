@@ -2760,7 +2760,8 @@ export const deals = pgTable(
     childrenAges: smallint('children_ages').array(),
     /**
      * A manager's reminder on the deal (stage 10, part 46: «перезвонить»): the day it is due and its
-     * text; in «Сегодня» from that day in Bishkek until a manager clears it. Both or neither.
+     * text. Both or neither. Not read and not written since stage 10, part 107: migration 0133 made
+     * each a manager's follow-up (`follow_ups`); a later part drops the columns.
      */
     reminderOn: date('reminder_on', { mode: 'string' }),
     reminderText: text('reminder_text'),
@@ -2856,6 +2857,122 @@ export const dealEvents = pgTable(
     check('deal_events_to_stage_check', sql`${t.toStage} in ${sqlList(DEAL_ALL_STAGES)}`),
     check('deal_events_fact_check', sql`${t.fact} in ${sqlList(DEAL_EVENT_FACTS)}`),
     check('deal_events_comment_check', sql`char_length(${t.comment}) between 1 and 2000`),
+  ],
+);
+
+/*
+ * The calendar of the follow-ups (stage 10, part 107 — the owner: «что у нас происходит с
+ * клиентами которые говорят я подумаю, или перестают отвечать … мне бы добавить календарь»): the
+ * day a manager writes to a customer. The lists are those of @amin/contracts (a test checks).
+ */
+export const FOLLOW_UP_REASONS = ['thinking', 'will_write', 'silent', 'manager'] as const;
+export type FollowUpReason = (typeof FOLLOW_UP_REASONS)[number];
+export const FOLLOW_UP_AUTHORS = ['bot', 'manager'] as const;
+export const FOLLOW_UP_OUTCOMES = [
+  'done',
+  'wrote',
+  'answered',
+  'not_relevant',
+  'customer_wrote',
+  'deal_closed',
+] as const;
+export type FollowUpOutcome = (typeof FOLLOW_UP_OUTCOMES)[number];
+export const FOLLOW_UP_EVENT_KINDS = ['created', 'changed', 'done', 'deleted'] as const;
+export const FOLLOW_UP_ACTORS = ['bot', 'manager', 'system'] as const;
+export const FOLLOW_UP_NOTE_MAX = 300;
+
+/**
+ * A follow-up of a customer: the day in Bishkek (`due_on`) and a time if any, why, «примерно», a
+ * few words, who set it (`author`: the bot — and the code — or a manager; a manager's change makes
+ * it a manager's), who writes (`assignee_id`; empty — the customer's holder), since when
+ * (`since_at`: the customer said it, the offer went unanswered), and how it ended. `deal_id` — the
+ * open deal of the customer when it was set: its close ends it. Several open ones per customer.
+ */
+export const followUps = pgTable(
+  'follow_ups',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    customerId: uuid('customer_id')
+      .notNull()
+      .references(() => customers.id, { onDelete: 'cascade' }),
+    dealId: uuid('deal_id').references(() => deals.id, { onDelete: 'set null' }),
+    dueOn: date('due_on', { mode: 'string' }).notNull(),
+    /** `HH:MM`; empty — any time of the day. */
+    dueTime: text('due_time'),
+    reason: text('reason', { enum: FOLLOW_UP_REASONS }).notNull(),
+    approx: boolean('approx').notNull().default(false),
+    note: text('note'),
+    author: text('author', { enum: FOLLOW_UP_AUTHORS }).notNull(),
+    /** The manager who set it; empty for the bot, the code and the transfer of 0133. */
+    createdBy: uuid('created_by').references(() => managers.id, { onDelete: 'set null' }),
+    assigneeId: uuid('assignee_id').references(() => managers.id, { onDelete: 'set null' }),
+    sinceAt: timestamp('since_at', { withTimezone: true }).notNull().defaultNow(),
+    doneAt: timestamp('done_at', { withTimezone: true }),
+    outcome: text('outcome', { enum: FOLLOW_UP_OUTCOMES }),
+    doneBy: uuid('done_by').references(() => managers.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index('follow_ups_open_due_idx')
+      .on(t.dueOn, t.id)
+      .where(sql`${t.doneAt} is null`),
+    index('follow_ups_open_customer_idx')
+      .on(t.customerId)
+      .where(sql`${t.doneAt} is null`),
+    index('follow_ups_customer_id_idx').on(t.customerId, t.createdAt),
+    index('follow_ups_deal_id_idx').on(t.dealId),
+    index('follow_ups_done_idx')
+      .on(t.doneAt, t.id)
+      .where(sql`${t.doneAt} is not null`),
+    check('follow_ups_reason_check', sql`${t.reason} in ${sqlList(FOLLOW_UP_REASONS)}`),
+    check('follow_ups_author_check', sql`${t.author} in ${sqlList(FOLLOW_UP_AUTHORS)}`),
+    check('follow_ups_outcome_check', sql`${t.outcome} in ${sqlList(FOLLOW_UP_OUTCOMES)}`),
+    check(
+      'follow_ups_done_check',
+      sql`(${t.doneAt} is null) = (${t.outcome} is null) and (${t.doneBy} is null or ${t.doneAt} is not null)`,
+    ),
+    check(
+      'follow_ups_note_check',
+      sql`char_length(${t.note}) between 1 and ${sql.raw(String(FOLLOW_UP_NOTE_MAX))}`,
+    ),
+    check('follow_ups_due_time_check', sql`${t.dueTime} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`),
+  ],
+);
+export type FollowUpRowOfDb = typeof followUps.$inferSelect;
+
+/**
+ * The history of the follow-ups of a customer: only added to. `due_on` — the day after the event,
+ * `from_due_on` — the day before it when it moved. A deleted follow-up keeps its entries.
+ */
+export const followUpEvents = pgTable(
+  'follow_up_events',
+  {
+    id: uuid('id')
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    followUpId: uuid('follow_up_id').references(() => followUps.id, { onDelete: 'set null' }),
+    customerId: uuid('customer_id')
+      .notNull()
+      .references(() => customers.id, { onDelete: 'cascade' }),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+    kind: text('kind', { enum: FOLLOW_UP_EVENT_KINDS }).notNull(),
+    actor: text('actor', { enum: FOLLOW_UP_ACTORS }).notNull(),
+    managerId: uuid('manager_id').references(() => managers.id, { onDelete: 'set null' }),
+    reason: text('reason', { enum: FOLLOW_UP_REASONS }),
+    dueOn: date('due_on', { mode: 'string' }),
+    fromDueOn: date('from_due_on', { mode: 'string' }),
+    outcome: text('outcome', { enum: FOLLOW_UP_OUTCOMES }),
+  },
+  (t) => [
+    index('follow_up_events_customer_id_idx').on(t.customerId, t.at),
+    index('follow_up_events_follow_up_id_idx').on(t.followUpId),
+    check('follow_up_events_kind_check', sql`${t.kind} in ${sqlList(FOLLOW_UP_EVENT_KINDS)}`),
+    check('follow_up_events_actor_check', sql`${t.actor} in ${sqlList(FOLLOW_UP_ACTORS)}`),
+    check('follow_up_events_reason_check', sql`${t.reason} in ${sqlList(FOLLOW_UP_REASONS)}`),
+    check('follow_up_events_outcome_check', sql`${t.outcome} in ${sqlList(FOLLOW_UP_OUTCOMES)}`),
   ],
 );
 

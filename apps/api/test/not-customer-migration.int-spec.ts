@@ -68,7 +68,8 @@ describe('migration 0132_not_customer', () => {
   });
 
   it('adds the mark; every customer there is stays a customer', async () => {
-    expect(await runMigrations(database.url)).toEqual({ applied: 1 });
+    // 0132 and 0133 of part 107.
+    expect(await runMigrations(database.url)).toEqual({ applied: 2 });
 
     const { rows } = await client.query(
       `SELECT not_customer, not_customer_note, not_customer_at, not_customer_by
@@ -139,8 +140,9 @@ describe('migration 0132_not_customer', () => {
   it('changes nothing when run again', async () => {
     const before = await client.query('SELECT * FROM customers WHERE id = $1', [customerId]);
 
-    expect(await reopenMigrationsFrom(client, '0132_not_customer')).toBe(1);
-    expect(await runMigrations(database.url)).toEqual({ applied: 1 });
+    expect(await reopenMigrationsFrom(client, '0132_not_customer')).toBe(2);
+    // 0132 and 0133 of part 107.
+    expect(await runMigrations(database.url)).toEqual({ applied: 2 });
 
     const after = await client.query('SELECT * FROM customers WHERE id = $1', [customerId]);
     expect(after.rows).toEqual(before.rows);

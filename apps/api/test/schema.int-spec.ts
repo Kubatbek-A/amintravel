@@ -35,7 +35,7 @@ describe('schema constraints', () => {
     // are deleted, not truncated: the prompts refer to them (`set null`), and their first versions
     // (migration 0023) are shared by every file of the run.
     await pool.query(
-      'TRUNCATE TABLE manager_sessions, settings, settings_history, customer_notes, deal_events, lead_events, leads, deals, conversation_offers, ai_test_turns, tool_calls, ai_tool_traces, ai_runs, ai_turns, favourite_tours, offers, searches, media_runs, attachments, messages, conversation_child_beds, conversations',
+      'TRUNCATE TABLE manager_sessions, settings, settings_history, follow_up_events, follow_ups, customer_notes, deal_events, lead_events, leads, deals, conversation_offers, ai_test_turns, tool_calls, ai_tool_traces, ai_runs, ai_turns, favourite_tours, offers, searches, media_runs, attachments, messages, conversation_child_beds, conversations',
     );
     await pool.query('DELETE FROM managers');
   });
@@ -240,6 +240,16 @@ describe('schema constraints', () => {
       'favourite_tours_offer_id_idx',
       'favourite_tours_pkey',
       'file_removals_pkey',
+      // Stage 10, part 107 (migration 0133): the follow-ups of the calendar.
+      'follow_up_events_customer_id_idx',
+      'follow_up_events_follow_up_id_idx',
+      'follow_up_events_pkey',
+      'follow_ups_customer_id_idx',
+      'follow_ups_deal_id_idx',
+      'follow_ups_done_idx',
+      'follow_ups_open_customer_idx',
+      'follow_ups_open_due_idx',
+      'follow_ups_pkey',
       // Stage 10, part 52: the facts of the hotels at Booking.com.
       'hotel_facts_hotel_link_id_source_key',
       'hotel_facts_pkey',
