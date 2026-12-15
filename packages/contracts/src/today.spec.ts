@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CONVERSATION_ATTENTIONS } from './conversations.js';
 import {
   TODAY_ATTENTIONS,
+  TODAY_CAUSES,
   TODAY_ITEMS_MAX,
   TODAY_KINDS,
   TODAY_SCOPES,
@@ -101,6 +102,24 @@ describe('the queue «Сегодня»', () => {
       TodayResponseSchema.safeParse({ items: [{ ...ITEM, kind: 'other' }], counts, total: 1 })
         .success,
     ).toBe(false);
+  });
+
+  it('tells where a case comes from, and the words of the note of the AI (stage 10, part 103)', () => {
+    expect(TODAY_CAUSES).toEqual([
+      'customer_wrote',
+      'ai_mark',
+      'ai_idle',
+      'ai_question',
+      'reply_failed',
+      'handed_over',
+      'ai_off',
+    ]);
+    expect(
+      TodayItemSchema.parse({ ...ITEM, cause: 'ai_question', question: 'Есть ли аквапарк?' }),
+    ).toMatchObject({ cause: 'ai_question', question: 'Есть ли аквапарк?' });
+    // The API before the part gives neither: the old item still reads.
+    expect(TodayItemSchema.safeParse(ITEM).success).toBe(true);
+    expect(TodayItemSchema.safeParse({ ...ITEM, cause: 'other' }).success).toBe(false);
   });
 
   it('reads a reminder of a deal and a case without a conversation (stage 10, part 46)', () => {

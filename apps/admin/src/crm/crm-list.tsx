@@ -9,23 +9,27 @@ import {
   Stack,
   Text,
   UnstyledButton,
+  useMatches,
   VisuallyHidden,
 } from '@mantine/core';
 import { IconBell } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
+import { type ReactNode, useState } from 'react';
 import { Link } from 'react-router';
 import { Responsible } from '../customers/responsible.js';
 import { dealErrorMessage } from '../deals/deals-error.js';
 import { todayKey } from '../deals/deals-keys.js';
-import { useUpdateDeal } from '../deals/use-deal.js';
+import { useLoseDeal, useUpdateDeal } from '../deals/use-deal.js';
 import { customerTitle } from '../conversations/conversation-text.js';
+import { conversationsErrorMessage } from '../conversations/conversations-error.js';
+import { useConversationAction } from '../conversations/use-conversations.js';
 import { amountText, idleDays, NOTHING, STAGE_COLOR, tripDates } from '../deals/deal-text.js';
 import { DealQuickActions } from '../deals/deal-quick-actions.js';
 import { DealsBoard } from '../deals/deals-board.js';
 import { useDealsTranslation } from '../deals/deals-i18n.js';
 import { formatDateTime } from '../format.js';
 import { priceText } from '../search/search-text.js';
-import { reasonText } from '../today/today-text.js';
+import { paymentDueText, reasonText } from '../today/today-text.js';
 import { type Column, DataTable } from '../ui/data-table.js';
 import { type CrmAddress, crmSearchOf } from './crm-address.js';
 
@@ -34,10 +38,18 @@ import { type CrmAddress, crmSearchOf } from './crm-address.js';
  * the current affair; a table, or a board by stage, under the same filters.
  */
 
-/** What is to be done now, and since when: the case of the queue, or nobody holds the customer. */
+/**
+ * What is to be done now, and since when: the case of the queue, a payment under it (stage 10, part
+ * 103), or nobody holds the customer. «Передан менеджеру» once: nobody holds a customer the AI
+ * handed over — the column «Ответственный» says it; the line «Без ответственного» stays for a lead
+ * and for a row without a case.
+ */
 export function TodoText({ row, now }: { row: CrmRow; now: number }) {
   const { t, common } = useDealsTranslation();
-  if (row.action === null && row.unheld === null) {
+  const { action } = row;
+  const unheld =
+    row.unheld !== null && (action === null || row.unheld.reason === 'lead') ? row.unheld : null;
+  if (action === null && unheld === null) {
     return (
       <Text size="sm" c="dimmed">
         {NOTHING}
@@ -46,21 +58,142 @@ export function TodoText({ row, now }: { row: CrmRow; now: number }) {
   }
   return (
     <Stack gap={0}>
-      {row.action !== null && (
-        <Text size="sm" fw={500} c={row.action.kind === 'customer_waiting' ? 'orange' : undefined}>
-          {reasonText(row.action, now, t, common)}
+      {action !== null && (
+        <Text size="sm" fw={500} c={action.kind === 'customer_waiting' ? 'orange' : undefined}>
+          {reasonText(action, now, t, common)}
         </Text>
       )}
-      {row.action?.reminder != null && row.deal !== null && (
-        <ReminderLine dealId={row.deal.id} text={row.action.reminder.text} />
+      {action !== null &&
+        action.kind !== 'payment_due' &&
+        action.also?.includes('payment_due') === true && (
+          <Text size="xs">{paymentDueText(action.paymentDueOn, now, t)}</Text>
+        )}
+      {action?.reminder != null && row.deal !== null && (
+        <ReminderLine dealId={row.deal.id} text={action.reminder.text} />
       )}
-      {row.unheld !== null && (
-        <Text size="xs" c={row.unheld.overdue ? 'red' : 'orange'}>
-          {common(`responsible.unheld.${row.unheld.reason}`)} ·{' '}
-          {common('responsible.unheld.since', { time: formatDateTime(row.unheld.since) })}
+      {unheld !== null && (
+        <Text size="xs" c={unheld.overdue ? 'red' : 'orange'}>
+          {common(`responsible.unheld.${unheld.reason}`)} ·{' '}
+          {common('responsible.unheld.since', { time: formatDateTime(unheld.since) })}
         </Text>
       )}
+      <CaseActions row={row} />
     </Stack>
+  );
+}
+
+/**
+ * What a row of the queue does at once (stage 10, part 103): «Ответ не нужен» — a case of a
+ * conversation closes it (the action «Закрыть диалог»; the customer's next message opens it again);
+ * «Снять вопрос» — the bot's questions need no answer; «Молчит — закрыть» — a stuck deal closes with
+ * the reason «Молчит», as in the card. A button is no click on the row: the card stays closed.
+ */
+function CaseActions({ row }: { row: CrmRow }) {
+  const { action, deal } = row;
+  if (action === null) return null;
+  const chat = action.conversationId ?? null;
+  const ofChat =
+    chat !== null && (action.kind === 'customer_waiting' || action.kind === 'handed_over');
+  const silent =
+    action.kind === 'deal_stuck' &&
+    deal !== null &&
+    deal.closedAt === null &&
+    deal.stage !== 'booked' &&
+    deal.customer.erasedAt === null;
+  if (!ofChat && !silent) return null;
+  return (
+    <Group gap={4} mt={4} wrap="wrap">
+      {ofChat && chat !== null && (
+        <ChatButtons conversationId={chat} question={action.cause === 'ai_question'} />
+      )}
+      {silent && deal !== null && <SilentButton dealId={deal.id} />}
+    </Group>
+  );
+}
+
+/** «Снять вопрос» (a question of the bot) and «Ответ не нужен» of the chat of a case. */
+function ChatButtons({ conversationId, question }: { conversationId: string; question: boolean }) {
+  const { t, common } = useDealsTranslation();
+  const act = useConversationAction(conversationId);
+  return (
+    <>
+      {question && (
+        <Button
+          size="compact-xs"
+          variant="light"
+          loading={act.isPending && act.variables === 'dismiss-questions'}
+          onClick={() => act.mutate('dismiss-questions')}
+        >
+          {t('today.actions.dismissQuestion')}
+        </Button>
+      )}
+      <Button
+        size="compact-xs"
+        variant="light"
+        color="gray"
+        loading={act.isPending && act.variables === 'close'}
+        onClick={() => act.mutate('close')}
+      >
+        {t('today.actions.noAnswer')}
+      </Button>
+      {act.error && (
+        <Text size="xs" c="red" role="alert">
+          {conversationsErrorMessage(act.error, common)}
+        </Text>
+      )}
+    </>
+  );
+}
+
+/**
+ * «Молчит — закрыть»: asked once more (a tap on a phone is easily a wrong one; the leads of the deal
+ * are cancelled with it), then the deal closes with the reason «Молчит»; the queue reads itself again.
+ */
+function SilentButton({ dealId }: { dealId: string }) {
+  const { t, common } = useDealsTranslation();
+  const lose = useLoseDeal(dealId);
+  const client = useQueryClient();
+  const [asked, setAsked] = useState(false);
+  return (
+    <>
+      {asked ? (
+        <>
+          <Text size="xs">{t('today.actions.silentAsk')}</Text>
+          <Button
+            size="compact-xs"
+            variant="light"
+            color="red"
+            loading={lose.isPending}
+            onClick={() =>
+              lose.mutate(
+                { reason: 'silent' },
+                { onSuccess: () => void client.invalidateQueries({ queryKey: todayKey() }) },
+              )
+            }
+          >
+            {t('today.actions.silentYes')}
+          </Button>
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            color="gray"
+            disabled={lose.isPending}
+            onClick={() => setAsked(false)}
+          >
+            {t('today.actions.silentNo')}
+          </Button>
+        </>
+      ) : (
+        <Button size="compact-xs" variant="light" color="gray" onClick={() => setAsked(true)}>
+          {t('today.actions.silent')}
+        </Button>
+      )}
+      {lose.error && (
+        <Text size="xs" c="red" role="alert">
+          {dealErrorMessage(lose.error, t, common)}
+        </Text>
+      )}
+    </>
   );
 }
 
@@ -100,15 +233,20 @@ function ReminderLine({ dealId, text }: { dealId: string; text: string }) {
   );
 }
 
-/** The name opens the card; the number, the Instagram name under it. */
+/**
+ * The name opens the card; the number, the Instagram name under it; on a phone what is to be done
+ * too (`todo`, stage 10, part 103).
+ */
 function CustomerCell({
   row,
   address,
   onSelect,
+  todo,
 }: {
   row: CrmRow;
   address: CrmAddress;
   onSelect: (id: string) => void;
+  todo?: ReactNode;
 }) {
   const { t, common } = useDealsTranslation();
   const title = customerTitle(row.customer, common);
@@ -152,6 +290,7 @@ function CustomerCell({
           {t('crm.archived')}
         </Badge>
       )}
+      {todo !== undefined && <Box mt={4}>{todo}</Box>}
     </>
   );
 }
@@ -251,9 +390,10 @@ function LastMessageCell({ row }: { row: CrmRow }) {
 }
 
 /**
- * The table: from the narrowest window — the customer, the stage, the trip, what is to be done and
- * who holds the customer; from 1200 px the lead and the last message; from 1400 px the channel and
- * the tags. A row opens the card; ⋮ — the stage, the holder, a note without it.
+ * The table: from the narrowest window — the customer, what is to be done (stage 10, part 103: the
+ * second column; under the name on a phone, below 768 px, where the table scrolls sideways), the
+ * stage, the trip and who holds the customer; from 1200 px the lead and the last message; from
+ * 1400 px the channel and the tags. A row opens the card; ⋮ — the stage, the holder, a note.
  */
 export function CrmTable({
   rows,
@@ -278,13 +418,23 @@ export function CrmTable({
     address.tab === 'action'
       ? undefined
       : { active: address.sort === sort, onToggle: () => onSort(sort) };
+  const phone = useMatches({ base: true, sm: false });
+  const todo = (row: CrmRow) => <TodoText row={row} now={now} />;
   const columns: Column<CrmRow>[] = [
     {
       key: 'customer',
       header: t('crm.columns.customer'),
       width: 180,
-      cell: (row) => <CustomerCell row={row} address={address} onSelect={onSelect} />,
+      cell: (row) => (
+        <CustomerCell
+          row={row}
+          address={address}
+          onSelect={onSelect}
+          todo={phone ? todo(row) : undefined}
+        />
+      ),
     },
+    ...(phone ? [] : [{ key: 'todo', header: t('crm.columns.todo'), cell: todo }]),
     {
       key: 'stage',
       header: t('crm.columns.stage'),
@@ -298,18 +448,13 @@ export function CrmTable({
       cell: (row) => <TripCell row={row} />,
     },
     {
-      key: 'todo',
-      header: t('crm.columns.todo'),
-      cell: (row) => <TodoText row={row} now={now} />,
-    },
-    {
       key: 'holder',
       header: t('crm.columns.holder'),
       cell: (row) =>
         row.holder === null && row.customer.erasedAt === null ? (
           // «Взять себе» in the row, as the list «Без ответственного» had it (stage 10, part 57).
           <Box onClick={(event) => event.stopPropagation()}>
-            <Responsible customerId={row.customer.id} holder={null} compact />
+            <Responsible customerId={row.customer.id} holder={null} compact bare />
           </Box>
         ) : (
           <Text size="sm">{row.holder?.name ?? t('nobody')}</Text>

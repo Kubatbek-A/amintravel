@@ -1,10 +1,30 @@
 import type { CrmAction, CrmRow } from '@amin/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { STAFF, conversation, customer, signedIn } from '../test/conversations.js';
-import { crmRow, lastRows, rowsCalls, rowsOf, withCard, withCrm } from '../test/crm.js';
+import {
+  AT,
+  ID,
+  OTHER,
+  STAFF,
+  conversation,
+  customer,
+  message,
+  signedIn,
+  withConversation,
+} from '../test/conversations.js';
+import {
+  crmCountCalls,
+  crmRow,
+  lastRows,
+  rowsCalls,
+  rowsOf,
+  withCard,
+  withCrm,
+} from '../test/crm.js';
+import { customerCard } from '../test/customers.js';
 import { DEAL, DEAL_2, addressNow, dealCard, dealSummary, renderAt } from '../test/deals.js';
 import type { MockResponse } from '../test/fetch-mock.js';
+import { MANAGER } from '../test/render-app.js';
 
 const since = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 const table = () => screen.findByRole('table', { name: 'Клиенты' });
@@ -53,7 +73,7 @@ describe('the CRM page: the tab «Нужно действие»', () => {
     renderAt('/');
 
     const row = within(await table()).getByRole('row', { name: /Айгуль/ });
-    expect(row).toHaveTextContent('Ждёт ответа 12 мин');
+    expect(row).toHaveTextContent('Клиент написал, нет ответа · 12 мин');
     expect(row).toHaveTextContent('Заявка');
     // The channel is a column of the windows from 1400 px: hidden on the test's narrower one.
     expect(within(row).getByRole('link', { name: 'Instagram', hidden: true })).toBeInTheDocument();
@@ -64,6 +84,234 @@ describe('the CRM page: the tab «Нужно действие»', () => {
       'true',
     );
     expect(lastRows(api).get('tab')).toBe('action');
+  });
+
+  it('says «Передан менеджеру» once for a customer nobody holds, and the holder without its label (stage 10, part 103)', async () => {
+    const api = signedIn(STAFF);
+    withCrm(api, [
+      caseRow({
+        action: action({ kind: 'handed_over', cause: 'handed_over', since: since(120) }),
+        unheld: { reason: 'handoff', since: since(120), overdue: false },
+      }),
+    ]);
+
+    renderAt('/');
+
+    const row = within(await table()).getByRole('row', { name: /Айгуль/ });
+    expect(row).toHaveTextContent('Передан менеджеру, ответа ещё нет · 2 ч');
+    expect(row).not.toHaveTextContent('Передан менеджеру ·');
+    expect(within(row).getByText('Никто')).toBeInTheDocument();
+    expect(row).not.toHaveTextContent('Ответственный:');
+  });
+
+  it('shows a payment under the senior case, and a lead nobody took (stage 10, part 103)', async () => {
+    const api = signedIn(STAFF);
+    withCrm(api, [
+      caseRow({
+        action: action({
+          cause: 'ai_question',
+          question: 'Есть ли аквапарк?',
+          paymentDueOn: '2020-01-01',
+          also: ['payment_due'],
+        }),
+        unheld: { reason: 'lead', since: since(30), overdue: false },
+      }),
+    ]);
+
+    renderAt('/');
+
+    const row = within(await table()).getByRole('row', { name: /Айгуль/ });
+    expect(row).toHaveTextContent('Бот ждёт ответа менеджера: Есть ли аквапарк? · 12 мин');
+    expect(row).toHaveTextContent('Оплата просрочена на');
+    expect(row).toHaveTextContent('Заявка ·');
+  });
+
+  it('«Снять вопрос» and «Ответ не нужен» in the row act on the chat of the case, without the card (stage 10, part 103)', async () => {
+    const api = signedIn(STAFF);
+    withCrm(api, [
+      caseRow({
+        action: action({ cause: 'ai_question', question: 'Есть ли аквапарк?', conversationId: ID }),
+      }),
+    ]);
+    api.on('POST', `/conversations/${ID}/dismiss-questions`, {
+      status: 200,
+      body: conversation({ aiQuestion: false }),
+    });
+    api.on('POST', `/conversations/${ID}/close`, {
+      status: 200,
+      body: conversation({ status: 'closed' }),
+    });
+    const posted = () =>
+      api
+        .calls()
+        .map((call) => call.route)
+        .filter((route) => route.startsWith('POST '));
+    const { user } = renderAt('/');
+    const row = within(await table()).getByRole('row', { name: /Айгуль/ });
+    const reads = rowsCalls(api).length;
+
+    await user.click(within(row).getByRole('button', { name: 'Снять вопрос' }));
+
+    await waitFor(() =>
+      expect(posted()).toContain(`POST /api/conversations/${ID}/dismiss-questions`),
+    );
+    await waitFor(() => expect(rowsCalls(api).length).toBeGreaterThan(reads));
+    expect(addressNow().has('customer')).toBe(false);
+
+    await user.click(within(row).getByRole('button', { name: 'Ответ не нужен' }));
+
+    await waitFor(() => expect(posted()).toContain(`POST /api/conversations/${ID}/close`));
+    expect(addressNow().has('customer')).toBe(false);
+  });
+
+  it('offers «Ответ не нужен» for a hand-over, not «Снять вопрос», and nothing for a payment (stage 10, part 103)', async () => {
+    const api = signedIn(STAFF);
+    withCrm(api, [
+      caseRow({ action: action({ kind: 'handed_over', conversationId: ID }) }),
+      crmRow(
+        dealSummary({
+          id: DEAL_2,
+          customer: customer({ id: DEAL_2, name: 'Бакыт', phone: null }),
+        }),
+        { action: action({ kind: 'payment_due', paymentDueOn: '2020-01-01', conversationId: ID }) },
+      ),
+    ]);
+
+    renderAt('/');
+
+    const handed = within(await table()).getByRole('row', { name: /Айгуль/ });
+    expect(within(handed).getByRole('button', { name: 'Ответ не нужен' })).toBeInTheDocument();
+    expect(within(handed).queryByRole('button', { name: 'Снять вопрос' })).toBeNull();
+    const due = within(await table()).getByRole('row', { name: /Бакыт/ });
+    expect(within(due).queryByRole('button', { name: 'Ответ не нужен' })).toBeNull();
+  });
+
+  it('«Молчит — закрыть» closes a stuck deal with the reason «Молчит» (stage 10, part 103)', async () => {
+    const api = signedIn(STAFF);
+    withCrm(api, [caseRow({ action: action({ kind: 'deal_stuck', since: since(3 * 24 * 60) }) })]);
+    api.on('POST', `/deals/${DEAL}/lose`, { status: 200, body: dealCard() });
+    const { user } = renderAt('/');
+    const row = within(await table()).getByRole('row', { name: /Айгуль/ });
+
+    await user.click(within(row).getByRole('button', { name: 'Молчит — закрыть' }));
+    // Asked once more: nothing is closed yet.
+    expect(
+      api.calls().find((call) => call.route === `POST /api/deals/${DEAL}/lose`),
+    ).toBeUndefined();
+    await user.click(within(row).getByRole('button', { name: 'Да, закрыть' }));
+
+    await waitFor(() =>
+      expect(
+        api.calls().find((call) => call.route === `POST /api/deals/${DEAL}/lose`)?.body,
+      ).toEqual({ reason: 'silent' }),
+    );
+    expect(addressNow().has('customer')).toBe(false);
+  });
+
+  it('offers no «Молчит — закрыть» for a booked deal (stage 10, part 103)', async () => {
+    const api = signedIn(STAFF);
+    withCrm(api, [
+      caseRow({
+        deal: dealSummary({ stage: 'booked' }),
+        action: action({ kind: 'deal_stuck', since: since(3 * 24 * 60) }),
+      }),
+    ]);
+    renderAt('/');
+    const row = within(await table()).getByRole('row', { name: /Айгуль/ });
+
+    expect(within(row).queryByRole('button', { name: 'Молчит — закрыть' })).toBeNull();
+  });
+
+  it('opens the card on the chat where the customer waits (stage 10, part 103)', async () => {
+    const api = signedIn(STAFF);
+    const card = customerCard({
+      conversations: [
+        {
+          id: ID,
+          channel: 'whatsapp',
+          status: 'open',
+          mode: 'ai',
+          lastMessageAt: AT,
+          whatsappNumber: { id: 1, name: 'Основной' },
+        },
+        {
+          id: OTHER,
+          channel: 'instagram',
+          status: 'open',
+          mode: 'human',
+          lastMessageAt: AT,
+          whatsappNumber: null,
+        },
+      ],
+    });
+    withCard(api, { card, rows: [caseRow({ action: action({ conversationId: OTHER }) })] });
+    withConversation(api, conversation({ id: OTHER, channel: 'instagram', whatsappNumber: null }), [
+      message(),
+    ]);
+    const { user } = renderAt('/');
+
+    await user.click(within(await table()).getByRole('row', { name: /Айгуль/ }));
+
+    const chats = await screen.findByRole('tablist', { name: 'Диалоги клиента' });
+    expect(within(chats).getByRole('tab', { name: /Instagram/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+  });
+
+  it("shows an administrator everybody's cases first, and the menu counts them so (stage 10, part 103)", async () => {
+    const api = signedIn(MANAGER);
+    withCrm(api);
+    const { user } = renderAt('/');
+
+    await table();
+    expect(new URLSearchParams(rowsCalls(api)[0]?.search).get('scope')).toBe('all');
+    expect(addressNow().has('scope')).toBe(false);
+    await waitFor(() => expect(crmCountCalls(api).length).toBeGreaterThan(0));
+    expect(
+      crmCountCalls(api).map((call) => new URLSearchParams(call.search).get('scope')),
+    ).not.toContain('mine_or_none');
+
+    await user.click(screen.getByRole('radio', { name: 'Мои и ничьи' }));
+
+    await waitFor(() => expect(lastRows(api).get('scope')).toBe('mine_or_none'));
+    expect(addressNow().get('scope')).toBe('mine_or_none');
+  });
+
+  it('says what is to be done in the second column, and under the name on a phone (stage 10, part 103)', async () => {
+    const api = signedIn(STAFF);
+    withCrm(api, [caseRow()]);
+    renderAt('/');
+
+    const headers = within(await table())
+      .getAllByRole('columnheader')
+      .map((header) => header.textContent);
+    expect(headers.slice(0, 2)).toEqual(['Клиент', 'Что сделать']);
+  });
+
+  it('on a phone says what is to be done under the name, without its column (stage 10, part 103)', async () => {
+    const dom = (window as unknown as { happyDOM: { setInnerWidth: (width: number) => void } })
+      .happyDOM;
+    dom.setInnerWidth(390);
+    try {
+      const api = signedIn(STAFF);
+      withCrm(api, [caseRow()]);
+      renderAt('/');
+
+      const list = await table();
+      await waitFor(() =>
+        expect(
+          within(list)
+            .getAllByRole('columnheader')
+            .map((header) => header.textContent),
+        ).not.toContain('Что сделать'),
+      );
+      const [name] = within(list).getAllByRole('cell');
+      expect(name).toHaveTextContent('Айгуль');
+      expect(name).toHaveTextContent('Клиент написал, нет ответа · 12 мин');
+    } finally {
+      dom.setInnerWidth(1024);
+    }
   });
 
   it('shows the title and a loader, not an empty page, while the queue is read', async () => {
@@ -211,9 +459,9 @@ describe('the CRM page: the tab «Нужно действие»', () => {
     renderAt('/');
 
     const row = within(await table()).getByRole('row', { name: /Айгуль/ });
-    // Changed: «Сделки ещё нет» is «Без этапа»; a click opens the card (its chat), the link of the
-    // channel leads to the conversation.
-    expect(row).toHaveTextContent('Без этапа');
+    // Changed: «Сделки ещё нет» is «Без стадии» (stage 10, part 103: «Стадия», as «Сделки»); a click
+    // opens the card (its chat), the link of the channel leads to the conversation.
+    expect(row).toHaveTextContent('Без стадии');
     expect(within(row).getByRole('link', { name: 'WhatsApp', hidden: true })).toHaveAttribute(
       'href',
       `/conversations/${conversation().id}`,

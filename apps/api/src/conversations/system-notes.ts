@@ -49,6 +49,18 @@ export const AI_NOTE_PREFIX = aiNoteText('');
 export const AI_QUESTION_PREFIX = aiQuestionText('');
 
 /**
+ * How the note begins that takes the AI's waiting notes off («Снять вопрос», stage 10, part 103):
+ * the notes before it wait no more (openNote); nothing goes to the customer, the mode stays.
+ */
+export const QUESTIONS_DISMISSED_PREFIX = 'Вопрос бота снят: ';
+
+/** The note of «Снять вопрос»; `managerName` — of the manager who pressed it, when known. */
+export function questionsDismissedText(managerName: string | null): string {
+  const manager = managerName === null ? 'менеджер' : `менеджер ${managerName}`;
+  return `${QUESTIONS_DISMISSED_PREFIX}${manager} решил, что ответ клиенту не нужен.`;
+}
+
+/**
  * How the AI hands a conversation to a manager (spec, section 7 «Передача менеджеру»): a lead was
  * made (`lead`), the AI called `handoff_to_human` (`asked`), the AI's turn failed twice in a row
  * (`ai_failed`, part 4). Its last reply carries it (OutgoingMessages).
@@ -82,6 +94,8 @@ export type ModeChange =
   | {
       reason: 'taken' | 'returned' | 'manager_reply' | 'ai_off' | 'ai_on';
       managerId: string | null;
+      /** `taken`: a note of the AI for the manager waited — the customer waits still (part 103). */
+      questions?: boolean;
     }
   | { reason: 'phone' }
   /**
@@ -129,7 +143,7 @@ export function noteText(change: ModeChange, managerName: string | null): string
     case 'ai_failed':
       return 'AI дважды не смог ответить — диалог передан менеджеру.';
     case 'taken':
-      return `${manager} взял диалог.`;
+      return `${manager} взял диалог.${change.questions === true ? TAKEN_WITH_QUESTIONS : ''}`;
     case 'returned':
       return managerName === null ? 'Диалог возвращён AI.' : `${manager} вернул диалог AI.`;
     case 'manager_reply':
@@ -152,6 +166,34 @@ export function noteText(change: ModeChange, managerName: string | null): string
 }
 
 /**
+ * How a note of a manager's own action begins (stage 10, part 103): taking the conversation
+ * («Менеджер … взял диалог.»), the mark «AI не отвечает этому клиенту» set or cleared by a manager.
+ * After such a note at the change of the mode or later the conversation is no case of «Передан
+ * менеджеру»: a manager has it in hand.
+ */
+export const MANAGER_NOTE_PREFIX = 'Менеджер';
+
+/**
+ * The end of the note of «Взять» while a note of the AI for the manager waited (stage 10, part 103):
+ * the conversation stays «Передан менеджеру» until a manager answers.
+ */
+export const TAKEN_WITH_QUESTIONS = ' Вопрос бота ещё без ответа.';
+
+/** The words of the note of a manager who cleared «AI не отвечает этому клиенту»: no change of the mode. */
+export const AI_ON_MARK = 'снял отметку «AI не отвечает этому клиенту»';
+
+/**
+ * The notes of a conversation gone to the managers because the AI does not answer there — the
+ * customer (by the list of the regular customers, a merge, a turn), the number of WhatsApp,
+ * Instagram (stage 10, part 103: «Бот здесь не отвечает, ответа ещё нет»).
+ */
+export const AI_OFF_NOTES: readonly string[] = [
+  noteText({ reason: 'ai_off', managerId: null }, null),
+  noteText({ reason: 'number_ai_off' }, null),
+  noteText({ reason: 'instagram_ai_off' }, null),
+];
+
+/**
  * Writes the note of the system of a change of who answers the conversation (spec, section 7: every
  * change of the mode is written in the conversation), in the caller's transaction, which holds the
  * conversation's row. A note is ours: `received`, never sent (migration 0024), and the AI does not
@@ -172,13 +214,26 @@ export async function addModeNote(
       .where(eq(managers.id, change.managerId));
     managerName = manager?.name ?? null;
   }
+  await addNote(tx, conversationId, noteText(change, managerName), at);
+}
+
+/**
+ * Writes a note of the system with this text in the conversation, in the caller's transaction: ours,
+ * `received`, never sent, not read by the AI. `at` — its time; the transaction's otherwise.
+ */
+export async function addNote(
+  tx: Tx,
+  conversationId: string,
+  text: string,
+  at?: Date,
+): Promise<void> {
   await tx.insert(messages).values({
     conversationId,
     channel: sql`(select ${conversations.channel} from ${conversations} where ${conversations.id} = ${conversationId})`,
     direction: 'out',
     author: 'system',
     type: 'text',
-    text: noteText(change, managerName),
+    text,
     status: 'received',
     occurredAt: at ?? sql`now()`,
   });

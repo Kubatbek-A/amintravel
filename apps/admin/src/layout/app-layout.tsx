@@ -23,8 +23,12 @@ import { useUnheldCustomers } from '../customers/unheld-customers.js';
 import { crmAddressOf } from '../crm/crm-address.js';
 import { useCrmCounts } from '../crm/use-crm.js';
 
-/** The CRM page as it opens: «Нужно действие», no filter. */
+/**
+ * The CRM page as it opens: «Нужно действие», no filter — everybody's cases for an administrator
+ * (stage 10, part 103).
+ */
 const DEFAULT_CRM = crmAddressOf(new URLSearchParams());
+const ADMIN_CRM = crmAddressOf(new URLSearchParams(), 'all');
 import { useCurrentManager, useLogout } from '../auth/session.js';
 import { useUnreadConversations } from '../conversations/use-conversations.js';
 import { useRealtime } from '../realtime/use-realtime.js';
@@ -59,7 +63,9 @@ export function AppLayout() {
   const unheld = useUnheldCustomers(active).data?.count ?? 0;
   // «Нужно действие» of this manager (stage 10, part 62): the count of its tab without filters, as
   // the CRM page reads it (one request, the same cache).
-  const action = useCrmCounts(DEFAULT_CRM, active).data?.tabs.action ?? 0;
+  const action =
+    useCrmCounts(me.data?.role === 'admin' ? ADMIN_CRM : DEFAULT_CRM, active).data?.tabs.action ??
+    0;
   const groups = navFor(me.data?.role);
 
   return (

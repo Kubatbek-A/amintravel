@@ -181,7 +181,7 @@ export class ConversationsStore {
     const regular = await this.policy.regular(message.channel, message.identities);
     return withoutCustomerData('store a message', () =>
       withTransaction(this.pool, async (tx) => {
-        const { customerId, otherCustomers } = await this.#customerOf(tx, message);
+        const { customerId, otherCustomers } = await this.#customerOf(tx, message, from);
         const aiOff = await this.#aiOff(
           tx,
           customerId,
@@ -314,6 +314,9 @@ export class ConversationsStore {
               mode: 'human',
               modeChangedAt: message.occurredAt,
               lastMessageAt: latest,
+              // An answer, as one from the panel: the mark for a manager goes (stage 10, part 103).
+              attention: null,
+              attentionAt: null,
             })
             .where(
               and(
@@ -381,6 +384,7 @@ export class ConversationsStore {
   async #customerOf(
     tx: Tx,
     message: InboundMessage | PhoneMessage,
+    from: 'customer' | 'phone',
   ): Promise<{ customerId: string; otherCustomers: string[] }> {
     // The same locks as the erasure of a customer (stage 6, part 4): lockIdentities.
     await lockIdentities(
@@ -418,12 +422,16 @@ export class ConversationsStore {
       customerId = created!.id;
     } else {
       customerId = found.customerId;
-      // A customer in the archive who writes again is back in the list (stage 10, part 46).
-      const [back] = await tx
-        .update(customers)
-        .set({ archivedAt: null, updatedAt: sql`now()` })
-        .where(and(eq(customers.id, customerId), isNotNull(customers.archivedAt)))
-        .returning({ id: customers.id });
+      // A customer in the archive who writes again is back in the list (stage 10, part 46); a
+      // message of a manager from the phone leaves them there (stage 10, part 103).
+      const [back] =
+        from === 'customer'
+          ? await tx
+              .update(customers)
+              .set({ archivedAt: null, updatedAt: sql`now()` })
+              .where(and(eq(customers.id, customerId), isNotNull(customers.archivedAt)))
+              .returning({ id: customers.id })
+          : [];
       if (back !== undefined) {
         await recordChanges(
           tx,

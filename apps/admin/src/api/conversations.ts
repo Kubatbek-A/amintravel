@@ -29,8 +29,12 @@ import {
 } from '@amin/contracts';
 import { apiRequest } from './client.js';
 
-/** What a manager does to a conversation besides replying. */
-export type ConversationAction = 'takeover' | 'return-to-ai' | 'close' | 'read';
+/**
+ * What a manager does to a conversation besides replying; `dismiss-questions` — «Снять вопрос»
+ * (stage 10, part 103).
+ */
+export type ConversationAction =
+  'takeover' | 'return-to-ai' | 'close' | 'read' | 'dismiss-questions';
 
 /** `?a=1&b=2` of the values that are set; empty when none is. */
 function queryString(values: Record<string, string | undefined>): string {

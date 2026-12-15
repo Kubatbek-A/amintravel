@@ -260,8 +260,24 @@ export class ConversationsController {
   /** The conversation is done; the customer's next message opens it again. */
   @Post(':id/close')
   @HttpCode(HttpStatus.OK)
-  async close(@Param('id', idPipe) id: string): Promise<ConversationSummary> {
-    return this.#after(id, await this.modes.close(id));
+  async close(
+    @Param('id', idPipe) id: string,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<ConversationSummary> {
+    return this.#after(id, await this.modes.close(id, auth.manager.id));
+  }
+
+  /**
+   * «Снять вопрос» (stage 10, part 103): the AI's notes waiting for a manager need no answer — a note
+   * closes them; nothing goes to the customer, the mode stays.
+   */
+  @Post(':id/dismiss-questions')
+  @HttpCode(HttpStatus.OK)
+  async dismissQuestions(
+    @Param('id', idPipe) id: string,
+    @CurrentAuth() auth: AuthContext,
+  ): Promise<ConversationSummary> {
+    return this.#after(id, await this.modes.dismissQuestions(id, auth.manager.id));
   }
 
   /** A manager read the conversation: its unread count goes to 0. */

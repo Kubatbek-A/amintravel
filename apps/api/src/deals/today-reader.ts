@@ -14,6 +14,9 @@ import type { Db } from '../db/client.js';
 import { InjectDb } from '../db/database.module.js';
 import { customers, managers } from '../db/schema.js';
 import {
+  ALSO_KINDS,
+  TODAY_RANK,
+  TODAY_SENIORITY,
   TODAY_SOURCE_LIMIT,
   TODAY_SOURCES,
   type TodayRow,
@@ -22,23 +25,44 @@ import {
 
 export type Ranked = TodayRow & { readonly rank: number };
 
-/** One case for a deal (or for a conversation without one): the senior one. */
+/**
+ * `first` with what `other`, a case of the same deal or customer, adds (stage 10, part 103): its
+ * kind and its own junior ones among ALSO_KINDS, and the due date of a payment.
+ */
+export function withJunior(first: Ranked, other: Ranked): Ranked {
+  const also = new Set(first.also ?? []);
+  for (const kind of [other.kind, ...(other.also ?? [])]) {
+    if (kind !== first.kind && ALSO_KINDS.includes(kind)) also.add(kind);
+  }
+  return {
+    ...first,
+    also: TODAY_SENIORITY.filter((kind) => also.has(kind)),
+    paymentDueOn: first.paymentDueOn ?? other.paymentDueOn,
+  };
+}
+
+/**
+ * One case for a deal (or for a conversation without one): the senior one (TODAY_SENIORITY), at the
+ * best priority of the deal (stage 10, part 103: a payment over a stuck deal keeps its place).
+ */
 function oneForEachDeal(rows: readonly Ranked[]): Ranked[] {
   const senior = [...rows].sort(
     (a, b) =>
-      a.rank - b.rank ||
-      TODAY_KINDS.indexOf(a.kind) - TODAY_KINDS.indexOf(b.kind) ||
+      TODAY_SENIORITY.indexOf(a.kind) - TODAY_SENIORITY.indexOf(b.kind) ||
       a.since.getTime() - b.since.getTime(),
   );
   const kept = new Map<string, Ranked>();
   for (const row of senior) {
     const key = row.dealId ?? row.conversationId ?? row.customerId;
     const first = kept.get(key);
-    if (first === undefined) kept.set(key, row);
-    // Within one priority a case keeps the longest wait of its deal.
-    else if (first.rank === row.rank && row.since < first.since) {
-      kept.set(key, { ...first, since: row.since });
+    if (first === undefined) {
+      kept.set(key, row);
+      continue;
     }
+    // Within one priority a case keeps the longest wait of its deal.
+    const since =
+      TODAY_RANK[first.kind] === row.rank && row.since < first.since ? row.since : first.since;
+    kept.set(key, { ...withJunior(first, row), since, rank: Math.min(first.rank, row.rank) });
   }
   return [...kept.values()];
 }
@@ -150,6 +174,8 @@ export class TodayReader {
           stage: row.stage,
           assignedManager: holder === undefined ? null : { id: holder.id, name: holder.name },
           attention: row.attention,
+          cause: row.cause,
+          question: row.question,
           paymentDueOn: row.paymentDueOn,
           reminder:
             row.reminderOn === null || row.reminderText === null

@@ -4,7 +4,7 @@ import { createI18n } from '../i18n/i18n.js';
 import { deals } from '../i18n/ru-deals.js';
 import { todayItem } from '../test/today.js';
 import { DEALS_NS } from '../deals/deals-i18n.js';
-import { elapsedText, reasonText } from './today-text.js';
+import { elapsedText, paymentDueText, reasonText } from './today-text.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -34,36 +34,82 @@ describe('the words of the queue', () => {
     expect(elapsedText(at(21 * DAY), NOW, t)).toBe('21 день');
   });
 
-  it('says a customer waits', () => {
+  // Stage 10, part 103: who waits for whom, by where the case comes from.
+  it('says a customer wrote and got no answer', () => {
+    expect(
+      reasonText(todayItem({ since: at(12 * MINUTE), cause: 'customer_wrote' }), NOW, t, common),
+    ).toBe('Клиент написал, нет ответа · 12 мин');
+    // An API before the part sends no cause.
     expect(reasonText(todayItem({ since: at(12 * MINUTE) }), NOW, t, common)).toBe(
-      'Ждёт ответа 12 мин',
+      'Клиент написал, нет ответа · 12 мин',
     );
   });
 
-  it('says why the AI could not answer', () => {
+  it('says the bot waits for an answer of a manager, with its question', () => {
+    const question = (text: string | null) =>
+      reasonText(
+        todayItem({ since: at(3 * HOUR), cause: 'ai_question', question: text }),
+        NOW,
+        t,
+        common,
+      );
+    expect(question('Есть ли аквапарк?')).toBe(
+      'Бот ждёт ответа менеджера: Есть ли аквапарк? · 3 ч',
+    );
+    expect(question(null)).toBe('Бот ждёт ответа менеджера · 3 ч');
+  });
+
+  it('says the answer did not go', () => {
     expect(
-      reasonText(todayItem({ since: at(12 * MINUTE), attention: 'ai_failed' }), NOW, t, common),
-    ).toBe('Ждёт менеджера: AI не смог ответить, 12 мин');
+      reasonText(todayItem({ since: at(3 * HOUR), cause: 'reply_failed' }), NOW, t, common),
+    ).toBe('Ответ клиенту не ушёл · 3 ч');
+  });
+
+  it('says why the AI could not answer: the customer waits', () => {
+    expect(
+      reasonText(
+        todayItem({ since: at(12 * MINUTE), cause: 'ai_mark', attention: 'ai_failed' }),
+        NOW,
+        t,
+        common,
+      ),
+    ).toBe('Клиент ждёт: бот не смог ответить · 12 мин');
+    expect(
+      reasonText(todayItem({ since: at(12 * MINUTE), attention: 'late_message' }), NOW, t, common),
+    ).toBe('Клиент ждёт: сообщение пришло поздно · 12 мин');
   });
 
   it('says the AI is off, or the contact is off its list', () => {
     expect(
-      reasonText(todayItem({ since: at(12 * MINUTE), attention: 'ai_disabled' }), NOW, t, common),
-    ).toBe('Ждёт менеджера: AI выключен, 12 мин');
+      reasonText(
+        todayItem({ since: at(12 * MINUTE), cause: 'ai_idle', attention: 'ai_disabled' }),
+        NOW,
+        t,
+        common,
+      ),
+    ).toBe('Клиент ждёт: бот выключен · 12 мин');
     expect(
       reasonText(todayItem({ since: at(3 * HOUR), attention: 'ai_not_listed' }), NOW, t, common),
-    ).toBe('Контакт вне списка: ответить из админки нельзя, 3 ч');
+    ).toBe('Клиент ждёт: контакт вне списка, ответить из админки нельзя · 3 ч');
   });
 
-  it('says a conversation was handed over', () => {
+  it('says a conversation was handed over and nobody answered yet', () => {
     expect(reasonText(todayItem({ kind: 'handed_over', since: at(HOUR) }), NOW, t, common)).toBe(
-      'AI передал, никто не взял: 1 ч',
+      'Передан менеджеру, ответа ещё нет · 1 ч',
     );
+    expect(
+      reasonText(
+        todayItem({ kind: 'handed_over', cause: 'ai_off', since: at(2 * HOUR) }),
+        NOW,
+        t,
+        common,
+      ),
+    ).toBe('Бот здесь не отвечает, ответа ещё нет · 2 ч');
   });
 
   it('says a deal stands', () => {
     expect(reasonText(todayItem({ kind: 'deal_stuck', since: at(3 * DAY) }), NOW, t, common)).toBe(
-      'Нет движения 3 дня',
+      'Нет движения · 3 дня',
     );
   });
 
@@ -92,7 +138,13 @@ describe('the words of the queue', () => {
     });
 
     it('says a booking has no date', () => {
-      expect(due(null)).toBe('Бронь без срока оплаты 3 дня');
+      expect(due(null)).toBe('Бронь без срока оплаты · 3 дня');
+    });
+
+    it('says the payment of a case under another one, without its time (stage 10, part 103)', () => {
+      expect(paymentDueText('2026-11-09', NOW, t)).toBe('Оплата просрочена на 1 день');
+      expect(paymentDueText('2026-11-10', NOW, t)).toBe('Срок оплаты сегодня');
+      expect(paymentDueText(null, NOW, t)).toBe('Бронь без срока оплаты');
     });
   });
 });

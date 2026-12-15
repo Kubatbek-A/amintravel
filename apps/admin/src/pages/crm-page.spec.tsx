@@ -75,10 +75,11 @@ describe('the CRM page: the list', () => {
     expect(within(row).getByText('Турция')).toBeInTheDocument();
     expect(within(row).getByText('3 нояб. 2026 г. – 10 нояб. 2026 г.')).toBeInTheDocument();
     expect(within(row).getByText('1 000 USD')).toBeInTheDocument();
-    // Nobody holds the customer: «Взять себе» in the row, as «Без ответственного» had it.
-    expect(within(row).getByText('Ответственный: Никто')).toBeInTheDocument();
+    // Nobody holds the customer: «Взять себе» in the row, as «Без ответственного» had it; the cell
+    // under «Ответственный» says only «Никто» (stage 10, part 103).
+    expect(within(row).getByText('Никто')).toBeInTheDocument();
     expect(within(row).getByRole('button', { name: 'Взять себе' })).toBeInTheDocument();
-    expect(within(row).getByText(/^Ждёт ответа/)).toBeInTheDocument();
+    expect(within(row).getByText(/^Клиент написал, нет ответа/)).toBeInTheDocument();
     expect(within(row).getByText('Rixos Premium')).toBeInTheDocument();
     expect(within(row).getByText(/Новая · ещё 1/)).toBeInTheDocument();
     // The sum of the newest lead beside the tour (the «Заявки» section showed it).
@@ -165,7 +166,7 @@ describe('the CRM page: the list', () => {
     expect(within(lost).getAllByText('—').length).toBeGreaterThanOrEqual(3);
 
     const bare = within(table).getByRole('row', { name: /Гуля/ });
-    expect(within(bare).getByText('Без этапа')).toBeInTheDocument();
+    expect(within(bare).getByText('Без стадии')).toBeInTheDocument();
   });
 
   it('filters the table by a counter of the stages, and takes the filter off the same way', async () => {
@@ -268,12 +269,12 @@ describe('the CRM page: the list', () => {
     await user.click(screen.getByRole('button', { name: 'Показать ещё' }));
     await waitFor(() => expect(lastRows(api).get('before')).toBe(MOVED_CURSOR));
 
-    await user.click(await screen.findByRole('button', { name: 'Этап' }));
+    await user.click(await screen.findByRole('button', { name: 'Стадия' }));
 
     await waitFor(() => expect(lastRows(api).get('sort')).toBe('stage'));
     expect(lastRows(api).has('before')).toBe(false);
     expect(addressNow().get('sort')).toBe('stage');
-    expect(await screen.findByRole('columnheader', { name: /Этап/ })).toHaveAttribute(
+    expect(await screen.findByRole('columnheader', { name: /Стадия/ })).toHaveAttribute(
       'aria-sort',
       'other',
     );

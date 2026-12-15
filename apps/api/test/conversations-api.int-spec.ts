@@ -203,6 +203,7 @@ describe('the conversations of the admin panel', () => {
 
     expect(entries.find((entry) => entry.id === listed.id)).toEqual({
       aiAnswersOnReturn: false,
+      aiQuestion: false,
       id: listed.id,
       channel: 'whatsapp',
       whatsappNumber: { id: 1, name: 'Основной' },
@@ -263,6 +264,20 @@ describe('the conversations of the admin panel', () => {
     expect(await idsOf('?filter=attention')).toEqual([waiting.id]);
     expect(await idsOf('?filter=closed')).toEqual([closed.id]);
     expect((await call('GET', '/conversations?filter=all')).statusCode).toBe(400);
+  });
+
+  it('lists as waiting for a manager only an open conversation of the AI with a mark, as the queue does (stage 10, part 103)', async () => {
+    const marked = { attention: 'ai_failed' as const, attentionAt: new Date() };
+    const waiting = await conversation(1, marked);
+    const human = await conversation(2, { ...marked, mode: 'human' });
+    const closed = await conversation(3, { ...marked, status: 'closed' });
+    const ours = new Set([waiting.id, human.id, closed.id]);
+
+    const ids = (await list('?filter=attention')).conversations
+      .map((entry) => entry.id)
+      .filter((id) => ours.has(id));
+
+    expect(ids).toEqual([waiting.id]);
   });
 
   it('finds the conversations by a part of a name, a number or an Instagram username, in one channel', async () => {

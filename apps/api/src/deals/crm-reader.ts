@@ -40,7 +40,7 @@ import { microsOf } from '../db/time-cursor.js';
 import { LEAD_HOTEL, LEAD_PRICE } from '../leads/lead-fields.js';
 import { assigneeOf, daysAgo, DEAL_IS_CLOSED, STAGE_RANK, tripMonthOf } from './deals-reader.js';
 import { DealsReader } from './deals-reader.js';
-import { type Ranked, TodayReader } from './today-reader.js';
+import { type Ranked, TodayReader, withJunior } from './today-reader.js';
 
 /*
  * The CRM on one page (stage 10, part 62; task 11): one row — one customer with the current affair,
@@ -238,12 +238,21 @@ function idsUnder(db: Db, where: SQL | undefined) {
     .where(where);
 }
 
-/** One case for each customer, the first of the queue. */
+/**
+ * One case for each customer, the first of the queue, with the junior reminders and payments of
+ * the others (stage 10, part 103).
+ */
 function oneForEachCustomer(cases: readonly Ranked[]): Map<string, Ranked> {
   const first = new Map<string, Ranked>();
-  for (const item of cases) if (!first.has(item.customerId)) first.set(item.customerId, item);
+  for (const item of cases) {
+    const kept = first.get(item.customerId);
+    first.set(item.customerId, kept === undefined ? item : withJunior(kept, item));
+  }
   return first;
 }
+
+/** The kinds a row is counted and found by: its case and the junior ones (stage 10, part 103). */
+const kindsOf = (item: Ranked): readonly TodayKind[] => [item.kind, ...(item.also ?? [])];
 
 /**
  * How long a read of the queue serves the CRM page: its rows and its counts are asked at once, and
@@ -335,8 +344,9 @@ export class CrmReader {
     const kept: Ranked[] = [];
     for (const item of cases.values()) {
       if (!passed.has(item.customerId)) continue;
-      counts[item.kind] += 1;
-      if (query.kind === undefined || item.kind === query.kind) kept.push(item);
+      const kinds = kindsOf(item);
+      for (const kind of kinds) counts[kind] += 1;
+      if (query.kind === undefined || kinds.includes(query.kind)) kept.push(item);
     }
     const shown = kept.slice(0, query.limit);
     const found = await withoutCustomerData('read the customers of the CRM', () =>
@@ -525,6 +535,10 @@ export class CrmReader {
                 kind: item.kind,
                 since: item.since.toISOString(),
                 attention: item.attention,
+                cause: item.cause,
+                question: item.question,
+                conversationId: item.conversationId,
+                also: [...(item.also ?? [])],
                 paymentDueOn: item.paymentDueOn,
                 reminder:
                   item.reminderOn === null || item.reminderText === null

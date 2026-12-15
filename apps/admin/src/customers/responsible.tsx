@@ -50,12 +50,18 @@ export function Responsible({
   customerId,
   holder,
   compact = false,
+  bare = false,
   disabled = false,
 }: {
   customerId: string;
   holder: HolderRef | null;
   /** Without the choice of another: the name and «Взять себе» only (a row of a list). */
   compact?: boolean;
+  /**
+   * `compact` in a column «Ответственный»: the name without the label (stage 10, part 103: not
+   * «Ответственный: Никто» under the header «Ответственный»).
+   */
+  bare?: boolean;
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
@@ -82,7 +88,8 @@ export function Responsible({
       <Group gap="xs" wrap="wrap" align="flex-end">
         {compact ? (
           <Text size="sm">
-            {t('responsible.label')}: {holder?.name ?? t('responsible.nobody')}
+            {!bare && `${t('responsible.label')}: `}
+            {holder?.name ?? t('responsible.nobody')}
           </Text>
         ) : (
           <NativeSelect

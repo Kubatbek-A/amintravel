@@ -1,3 +1,4 @@
+import type { TodayCause } from '@amin/contracts';
 import { Injectable } from '@nestjs/common';
 import { inArray, type SQL, sql } from 'drizzle-orm';
 import { ContactPolicy, type ContactRule } from '../../conversations/contact-policy.js';
@@ -12,21 +13,31 @@ import {
   type IdentityKind,
 } from '../../db/schema.js';
 import { SettingsService } from '../../settings/settings.service.js';
-import { conversationRowsQuery, fromConversations } from './today-rows.js';
-import { TODAY_RANK, type TodayAudience, type TodayRow, type TodaySource } from './today-source.js';
+import { conversationRowsQuery, fromConversations, WAITS_SINCE } from './today-rows.js';
+import {
+  CASE_WINDOW_DAYS,
+  TODAY_RANK,
+  type TodayAudience,
+  type TodayRow,
+  type TodaySource,
+} from './today-source.js';
 
 /**
  * How long a case of this source lives after the customer's last word. Past it, an open deal (not
  * `paid` or `in_trip`) is `deal_stuck` from `crm.stuckDaysEarly` (5 days by default) on; a customer
  * without such a deal stays only unread in «Диалоги». Without the window, a word left unanswered in
  * any earlier spell of the AI being off comes back on top of the queue the next time it is off.
+ * Stage 10, part 103: the window of every case of a conversation.
  */
-export const AI_IDLE_WINDOW_DAYS = 7;
+export const AI_IDLE_WINDOW_DAYS = CASE_WINDOW_DAYS;
 
 /** The AI's own conversation, without a mark, in which the customer spoke last, within the window. */
 const UNANSWERED = sql`${conversations.status} = 'open' and ${conversations.mode} = 'ai' and ${conversations.attention} is null and ${conversations.lastMessageAt} = ${conversations.lastCustomerMessageAt} and ${conversations.lastCustomerMessageAt} > now() - make_interval(days => ${AI_IDLE_WINDOW_DAYS}::int)`;
 
-const SINCE = sql<Date>`${conversations.lastCustomerMessageAt}`.mapWith(conversations.createdAt);
+/** Since the first word after the last reply (stage 10, part 103). */
+const SINCE = sql<Date>`${WAITS_SINCE}`.mapWith(conversations.createdAt);
+
+const CAUSE = { cause: sql<TodayCause>`'ai_idle'` };
 
 /**
  * The contact of the conversation is refused by the rule: the branches of `ruleAddresses` in SQL, as
@@ -75,7 +86,7 @@ export function aiIdleQuery(db: Db, audience: TodayAudience, limit: number, stat
   const condition = state.enabled
     ? sql`${UNANSWERED} and ${refusedByRules(state.rules)}`
     : UNANSWERED;
-  return conversationRowsQuery(db, audience, limit, condition, SINCE);
+  return conversationRowsQuery(db, audience, limit, condition, SINCE, CAUSE);
 }
 
 /** A turn under a live lease: the AI is answering. A lease run out is a worker gone, and counts for nothing. */
@@ -97,7 +108,7 @@ export function aiMissedQuery(
   instagramMaxReplyAgeMinutes: number = maxReplyAgeMinutes,
 ) {
   const condition = sql`${UNANSWERED} and not ${refusedByRules(rules)} and ${conversations.aiDueAt} is null and not ${TURN_RUNNING} and ${conversations.lastCustomerMessageAt} < now() - make_interval(mins => (case when ${conversations.channel} = 'instagram' then ${instagramMaxReplyAgeMinutes} else ${maxReplyAgeMinutes} end)::int)`;
-  return conversationRowsQuery(db, audience, limit, condition, SINCE);
+  return conversationRowsQuery(db, audience, limit, condition, SINCE, CAUSE);
 }
 
 /**

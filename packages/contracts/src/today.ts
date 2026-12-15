@@ -33,6 +33,31 @@ export const TODAY_ATTENTIONS = [
 ] as const;
 export type TodayAttention = (typeof TODAY_ATTENTIONS)[number];
 
+/**
+ * Where a case comes from (stage 10, part 103 — the owner: «про ждет ответа непонятно кто и кого»):
+ * `customer_wrote` — a manager has the conversation and the customer's word is unanswered;
+ * `ai_mark` — the AI could not answer, its mark (`attention`) says why; `ai_idle` — the customer
+ * spoke last and the AI will not answer (it is off, the contact is off its rule, the word came too
+ * late; `attention` says which); `ai_question` — the AI waits for a manager's answer to its note
+ * (`question`); `reply_failed` — the answer the customer was given did not go; `handed_over` — the
+ * AI handed the conversation over and no manager has answered; `ai_off` — it went to the managers
+ * as the AI does not answer this customer, number or Instagram, and no manager has answered. Null
+ * for the cases of a deal.
+ */
+export const TODAY_CAUSES = [
+  'customer_wrote',
+  'ai_mark',
+  'ai_idle',
+  'ai_question',
+  'reply_failed',
+  'handed_over',
+  'ai_off',
+] as const;
+export type TodayCause = (typeof TODAY_CAUSES)[number];
+
+/** The longest words of the AI's note a case gives (`question`), «…» included. */
+export const TODAY_QUESTION_MAX = 120;
+
 /** The queue is worked from the top down, without paging. */
 export const TODAY_ITEMS_MAX = 200;
 
@@ -61,6 +86,10 @@ export const TodayItemSchema = z.object({
   assignedManager: z.object({ id: z.uuid(), name: z.string() }).nullable(),
   /** Why the AI could not answer, for `customer_waiting`. */
   attention: z.enum(TODAY_ATTENTIONS).nullable(),
+  /** Where the case comes from (stage 10, part 103); absent from an API before the part. */
+  cause: z.enum(TODAY_CAUSES).nullable().optional(),
+  /** `ai_question`: the words of the AI's note, at most TODAY_QUESTION_MAX; null — none. */
+  question: z.string().nullable().optional(),
   /** The due date of the payment, for `payment_due`. */
   paymentDueOn: z.iso.date().nullable(),
   /**

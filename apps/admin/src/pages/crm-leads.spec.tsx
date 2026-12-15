@@ -165,7 +165,7 @@ describe('the leads on the CRM page', () => {
     expect(within(row).getByText('+996555123456')).toBeInTheDocument();
     expect(within(row).getByText('Rixos Downtown')).toBeInTheDocument();
     expect(within(row).getByText('Новая · ещё 1')).toBeInTheDocument();
-    expect(within(row).getByText('Ответственный: Никто')).toBeInTheDocument();
+    expect(within(row).getByText('Никто')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Показать ещё' }));
     expect(await within(table).findByRole('row', { name: /Бакыт/ })).toBeInTheDocument();

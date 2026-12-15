@@ -31,6 +31,8 @@ import { AiTurnSchedule, answersOnReturn, SAID } from './ai-turn-schedule.js';
 import { ContactPolicy, type ContactIdentity } from './contact-policy.js';
 import { waitsForHolder } from '../customers/customer-holder.js';
 import { contains, searchOf } from '../customers/customer-search.js';
+import { withinWindow } from '../deals/today-sources/today-source.js';
+import { OPEN_NOTE } from './ai-questions.js';
 import { withoutCustomerData } from './data-error.js';
 
 /** The message a message answers, read beside it. */
@@ -92,6 +94,8 @@ const SUMMARY = {
   lastMessageAt: conversations.lastMessageAt,
   createdAt: conversations.createdAt,
   cursorMicros: microsOf(conversations.lastMessageAt),
+  // A note of the AI waits for a manager, as the queue counts it (stage 10, part 103).
+  aiQuestion: sql<boolean>`(${conversations.status} = 'open' and ${conversations.mode} = 'ai' and exists (select 1 from ${messages} where ${OPEN_NOTE} and ${withinWindow(sql`${messages.occurredAt}`)}))`,
 };
 
 /** Conversations with their customer and its holder, newest first by the latest message. */
@@ -155,7 +159,12 @@ export class ConversationsReader {
       open: eq(conversations.status, 'open'),
       mine: and(eq(conversations.status, 'open'), eq(customers.managerId, managerId)),
       unheld: and(eq(conversations.status, 'open'), waitsForHolder()),
-      attention: isNotNull(conversations.attention),
+      // As the queue: a mark of the AI in its own open conversation (stage 10, part 103).
+      attention: and(
+        isNotNull(conversations.attention),
+        eq(conversations.mode, 'ai'),
+        eq(conversations.status, 'open'),
+      ),
       closed: eq(conversations.status, 'closed'),
     };
     const rows = await withoutCustomerData('read the conversations', () =>
@@ -459,6 +468,7 @@ export class ConversationsReader {
             conditions,
             now,
           ),
+        aiQuestion: row.aiQuestion,
       };
     });
   }
