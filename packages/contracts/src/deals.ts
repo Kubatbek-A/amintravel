@@ -256,7 +256,10 @@ export const DealSummarySchema = z.object({
   /** Who travels (stage 10, part 46): the adults and each child's age; null — not known. */
   adults: z.int().nullable(),
   childrenAges: z.array(z.int()).nullable(),
-  /** A manager's reminder (stage 10, part 46): the day and the text; null — none. */
+  /**
+   * A manager's reminder (stage 10, part 46): always null since stage 10, part 107 — the reminders
+   * are the follow-ups of the customer (`/follow-ups`); kept for the panels of the release before.
+   */
   reminder: z.object({ on: z.iso.date(), text: z.string() }).nullable(),
   lostReason: z.enum(DEAL_ALL_LOST_REASONS).nullable(),
   assignedManager: ManagerRefSchema.nullable(),
@@ -480,11 +483,7 @@ export const DealUpdateSchema = z
     /** Who travels (stage 10, part 46): null takes it away. */
     adults: AdultsSchema.nullable().optional(),
     childrenAges: ChildrenAgesSchema.nullable().optional(),
-    /** A reminder: the day and the text; null takes it away («Готово»). */
-    reminder: z
-      .strictObject({ on: DealDateSchema, text: typed(DEAL_REMINDER_MAX) })
-      .nullable()
-      .optional(),
+    // No `reminder` since stage 10, part 107: a manager's reminder is a follow-up (`/follow-ups`).
     comment: typed(DEAL_COMMENT_MAX).optional(),
   })
   .refine((update) => Object.values(update).some((value) => value !== undefined), {

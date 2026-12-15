@@ -1,8 +1,25 @@
 import * as z from 'zod';
 import { CONVERSATION_ATTENTIONS, CONVERSATION_CHANNELS } from './conversations.js';
 import { DEAL_ALL_STAGES, DealCustomerSchema } from './deals.js';
+import { FOLLOW_UP_REASONS } from './follow-ups.js';
 
 const Iso = z.iso.datetime({ offset: true });
+
+/**
+ * The follow-up of the customer that is due (stage 10, part 107; before it — the reminder of the
+ * deal of part 46, `on` and `text` alone): its day, its words (empty — none), and since the part
+ * its id, why, «примерно», the time and since when.
+ */
+export const TodayReminderSchema = z.object({
+  on: z.iso.date(),
+  text: z.string(),
+  id: z.uuid().optional(),
+  reason: z.enum(FOLLOW_UP_REASONS).optional(),
+  approx: z.boolean().optional(),
+  time: z.string().nullable().optional(),
+  setAt: Iso.optional(),
+});
+export type TodayReminder = z.infer<typeof TodayReminderSchema>;
 
 /**
  * The kinds of a case in the queue «Сегодня» (stage 8, part 7; the spec of the CRM, section 6), in
@@ -93,10 +110,10 @@ export const TodayItemSchema = z.object({
   /** The due date of the payment, for `payment_due`. */
   paymentDueOn: z.iso.date().nullable(),
   /**
-   * The reminder of the deal that is due (stage 10, part 46), whatever the kind of the case: a
-   * manager's «перезвонить» shows on the case of its deal; null — none due.
+   * The follow-up of the customer that is due (stage 10, part 107), whatever the kind of the case:
+   * it shows on the case of its customer; null — none due.
    */
-  reminder: z.object({ on: z.iso.date(), text: z.string() }).nullable(),
+  reminder: TodayReminderSchema.nullable(),
 });
 export type TodayItem = z.infer<typeof TodayItemSchema>;
 

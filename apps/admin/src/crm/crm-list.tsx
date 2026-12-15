@@ -1,4 +1,4 @@
-import { type CrmRow, type DealSort, formatPhoneNumber } from '@amin/contracts';
+import { type CrmRow, type DealSort, followUpToday, formatPhoneNumber } from '@amin/contracts';
 import {
   Anchor,
   Badge,
@@ -12,14 +12,21 @@ import {
   useMatches,
   VisuallyHidden,
 } from '@mantine/core';
-import { IconBell } from '@tabler/icons-react';
+import { IconBell, IconBellPlus } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { Link } from 'react-router';
 import { Responsible } from '../customers/responsible.js';
 import { dealErrorMessage } from '../deals/deals-error.js';
-import { todayKey } from '../deals/deals-keys.js';
-import { useLoseDeal, useUpdateDeal } from '../deals/use-deal.js';
+import { followUpsKey, todayKey } from '../deals/deals-keys.js';
+import { useLoseDeal } from '../deals/use-deal.js';
+import { FollowUpDialog } from '../follow-ups/follow-up-dialog.js';
+import {
+  followUpErrorMessage,
+  followUpLine,
+  lineOfReminder,
+} from '../follow-ups/follow-up-text.js';
+import { useFollowUpActions } from '../follow-ups/use-follow-ups.js';
 import { customerTitle } from '../conversations/conversation-text.js';
 import { conversationsErrorMessage } from '../conversations/conversations-error.js';
 import { useConversationAction } from '../conversations/use-conversations.js';
@@ -68,8 +75,8 @@ export function TodoText({ row, now }: { row: CrmRow; now: number }) {
         action.also?.includes('payment_due') === true && (
           <Text size="xs">{paymentDueText(action.paymentDueOn, now, t)}</Text>
         )}
-      {action?.reminder != null && row.deal !== null && (
-        <ReminderLine dealId={row.deal.id} text={action.reminder.text} />
+      {action?.reminder != null && (
+        <ReminderLine reminder={action.reminder} riding={action.kind !== 'reminder'} now={now} />
       )}
       {unheld !== null && (
         <Text size="xs" c={unheld.overdue ? 'red' : 'orange'}>
@@ -94,20 +101,50 @@ function CaseActions({ row }: { row: CrmRow }) {
   const chat = action.conversationId ?? null;
   const ofChat =
     chat !== null && (action.kind === 'customer_waiting' || action.kind === 'handed_over');
+  // «Молчит — закрыть» of a stuck deal, and of «Молчит» of the calendar (stage 10, part 107).
   const silent =
-    action.kind === 'deal_stuck' &&
+    (action.kind === 'deal_stuck' ||
+      (action.kind === 'reminder' && action.reminder?.reason === 'silent')) &&
     deal !== null &&
     deal.closedAt === null &&
     deal.stage !== 'booked' &&
     deal.customer.erasedAt === null;
-  if (!ofChat && !silent) return null;
   return (
     <Group gap={4} mt={4} wrap="wrap">
       {ofChat && chat !== null && (
         <ChatButtons conversationId={chat} question={action.cause === 'ai_question'} />
       )}
       {silent && deal !== null && <SilentButton dealId={deal.id} />}
+      {row.customer.erasedAt === null && <MarkButton row={row} />}
     </Group>
+  );
+}
+
+/** «Отметка» of a row of the queue (stage 10, part 107): a follow-up of this customer. */
+function MarkButton({ row }: { row: CrmRow }) {
+  const { common } = useDealsTranslation();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button
+        size="compact-xs"
+        variant="subtle"
+        color="gray"
+        leftSection={<IconBellPlus size={12} aria-hidden />}
+        onClick={(event) => {
+          event.stopPropagation();
+          setOpen(true);
+        }}
+      >
+        {common('followUps.mark')}
+      </Button>
+      {open && (
+        <FollowUpDialog
+          customer={{ id: row.customer.id, title: customerTitle(row.customer, common) }}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
   );
 }
 
@@ -149,7 +186,7 @@ function ChatButtons({ conversationId, question }: { conversationId: string; que
  * «Молчит — закрыть»: asked once more (a tap on a phone is easily a wrong one; the leads of the deal
  * are cancelled with it), then the deal closes with the reason «Молчит»; the queue reads itself again.
  */
-function SilentButton({ dealId }: { dealId: string }) {
+export function SilentButton({ dealId }: { dealId: string }) {
   const { t, common } = useDealsTranslation();
   const lose = useLoseDeal(dealId);
   const client = useQueryClient();
@@ -167,7 +204,13 @@ function SilentButton({ dealId }: { dealId: string }) {
             onClick={() =>
               lose.mutate(
                 { reason: 'silent' },
-                { onSuccess: () => void client.invalidateQueries({ queryKey: todayKey() }) },
+                {
+                  onSuccess: () => {
+                    void client.invalidateQueries({ queryKey: todayKey() });
+                    // The follow-ups of the deal end with it (stage 10, part 107).
+                    void client.invalidateQueries({ queryKey: followUpsKey() });
+                  },
+                },
               )
             }
           >
@@ -198,35 +241,48 @@ function SilentButton({ dealId }: { dealId: string }) {
 }
 
 /**
- * The text of a reminder that is due, and «Готово» that takes it away (as «Сегодня» had it, stage
- * 10, part 46); the list reads itself again after it.
+ * The follow-up that is due (stage 10, part 107; before it — the reminder of the deal of part 46):
+ * why, when riding along another case, and its words, with «Готово» that marks it done; the list
+ * reads itself again after it.
  */
-function ReminderLine({ dealId, text }: { dealId: string; text: string }) {
+function ReminderLine({
+  reminder,
+  riding,
+  now,
+}: {
+  reminder: NonNullable<NonNullable<CrmRow['action']>['reminder']>;
+  riding: boolean;
+  now: number;
+}) {
   const { t, common } = useDealsTranslation();
-  const done = useUpdateDeal(dealId);
-  const client = useQueryClient();
+  const { done } = useFollowUpActions();
+  const id = reminder.id;
   return (
     <Group gap={4} wrap="nowrap" align="center" onClick={(event) => event.stopPropagation()}>
       <IconBell size={12} aria-hidden />
       <Text size="xs" style={{ flex: 1, overflowWrap: 'anywhere' }}>
-        {t('today.reminder', { text })}
+        {[
+          riding
+            ? followUpLine(lineOfReminder(reminder, now), followUpToday(new Date(now)), common)
+            : '',
+          reminder.text === '' ? '' : t('today.reminder', { text: reminder.text }),
+        ]
+          .filter((part) => part !== '')
+          .join(' · ')}
       </Text>
-      <Button
-        size="compact-xs"
-        variant="light"
-        loading={done.isPending}
-        onClick={() =>
-          done.mutate(
-            { reminder: null },
-            { onSuccess: () => void client.invalidateQueries({ queryKey: todayKey() }) },
-          )
-        }
-      >
-        {t('today.reminderDone')}
-      </Button>
+      {id !== undefined && (
+        <Button
+          size="compact-xs"
+          variant="light"
+          loading={done.isPending}
+          onClick={() => done.mutate({ id, outcome: 'done' })}
+        >
+          {t('today.reminderDone')}
+        </Button>
+      )}
       {done.error && (
         <Text size="xs" c="red" role="alert">
-          {dealErrorMessage(done.error, t, common)}
+          {followUpErrorMessage(done.error, common)}
         </Text>
       )}
     </Group>

@@ -100,7 +100,8 @@ describe('a note for the manager without a handoff (stage 10, part 37a)', () => 
   it('comes last but find_facts of part 90 and the excursion tours of part 97: the cache of the prompt resets once each', () => {
     const tools = toolsNoting([]);
 
-    expect(tools.definitions.at(-5)!.name).toBe('note_for_manager');
+    // Stage 10, part 107: set_follow_up last.
+    expect(tools.definitions.at(-6)!.name).toBe('note_for_manager');
     expect(describedBy(tools, 'note_for_manager')).toContain('не передавая');
   });
 

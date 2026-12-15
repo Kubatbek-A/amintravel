@@ -27,6 +27,8 @@ import {
   customerTags,
   deals,
   fileRemovals,
+  followUpEvents,
+  followUps,
   leads,
   offers,
   settings,
@@ -266,8 +268,48 @@ describe('the merge of two customers', () => {
         // Stage 10, part 63: «Избранное» follows the customer.
         { tbl: 'favourite_searches', col: 'customer_id' },
         { tbl: 'favourite_tours', col: 'customer_id' },
+        // Stage 10, part 107: the follow-ups and their history follow the customer.
+        { tbl: 'follow_up_events', col: 'customer_id' },
+        { tbl: 'follow_ups', col: 'customer_id' },
         { tbl: 'leads', col: 'customer_id' },
       ]);
+    });
+
+    it('moves the follow-ups and their history; the open ones of the closed deal go to the kept one (stage 10, part 107)', async () => {
+      const survivor = await onWhatsapp(await world.deal('lead', ['new']));
+      const other = await onInstagram(await world.deal('discovery'));
+      const [followUp] = await world.db
+        .insert(followUps)
+        .values({
+          customerId: other.customerId,
+          dealId: other.id,
+          dueOn: '2030-01-01',
+          reason: 'thinking',
+          author: 'bot',
+        })
+        .returning({ id: followUps.id });
+      await world.db.insert(followUpEvents).values({
+        followUpId: followUp!.id,
+        customerId: other.customerId,
+        kind: 'created',
+        actor: 'bot',
+        reason: 'thinking',
+        dueOn: '2030-01-01',
+      });
+
+      expect((await merge(survivor.customerId, other.customerId)).statusCode).toBe(200);
+
+      const [moved] = await world.db.select().from(followUps).where(eq(followUps.id, followUp!.id));
+      expect(moved).toMatchObject({
+        customerId: survivor.customerId,
+        dealId: survivor.id,
+        doneAt: null,
+      });
+      const history = await world.db
+        .select()
+        .from(followUpEvents)
+        .where(eq(followUpEvents.followUpId, followUp!.id));
+      expect(history).toMatchObject([{ customerId: survivor.customerId, kind: 'created' }]);
     });
 
     it('moves the conversations, the leads, all the deals, the notes, the tags and the identities', async () => {

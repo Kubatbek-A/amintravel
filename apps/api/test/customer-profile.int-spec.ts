@@ -22,6 +22,7 @@ import {
   customerIdentities,
   customers,
   deals,
+  followUps,
 } from '../src/db/schema.js';
 import { SettingsService } from '../src/settings/settings.service.js';
 import { signIn, type SignedInManager } from './support/auth.js';
@@ -371,10 +372,16 @@ describe('the profile of a customer', () => {
       const opened = await world.call('POST', '/deals', { body: { customerId: id } });
       expect(opened.statusCode).toBe(201);
       const dealId = DealCardSchema.parse(opened.json()).id;
-      const reminded = await world.call('PATCH', `/deals/${dealId}`, {
-        body: { reminder: { on: '2031-01-01', text: 'перезвонить Айгуль' } },
+      // Stage 10, part 107: the words of a follow-up are a manager's free words too.
+      const reminded = await world.call('POST', '/follow-ups', {
+        body: {
+          customerId: id,
+          dueOn: '2027-01-01',
+          reason: 'manager',
+          note: 'перезвонить Айгуль',
+        },
       });
-      expect(reminded.statusCode).toBe(200);
+      expect(reminded.statusCode).toBe(201);
       const erase = await world.call('POST', `/customers/${id}/erase`, {
         body: { confirm: CUSTOMER_ERASE_WORD },
         as: world.admin,
@@ -382,6 +389,11 @@ describe('the profile of a customer', () => {
       expect(erase.statusCode).toBe(200);
       const [deal] = await world.db.select().from(deals).where(eq(deals.id, dealId));
       expect(deal).toMatchObject({ reminderText: null, reminderOn: null });
+      const [followUp] = await world.db
+        .select()
+        .from(followUps)
+        .where(eq(followUps.customerId, id));
+      expect(followUp).toMatchObject({ note: null, dueOn: '2027-01-01' });
       const [row] = await world.db.select().from(customers).where(eq(customers.id, id));
       expect(row).toMatchObject({
         manualName: null,

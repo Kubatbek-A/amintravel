@@ -23,6 +23,7 @@ import {
   dealCountsKey,
   dealListsKey,
   crmRowsKey,
+  followUpsKey,
   todayKey,
 } from '../deals/deals-keys.js';
 import { UNHELD_KEY } from '../customers/responsible.js';
@@ -145,6 +146,8 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
       return;
     case 'deal.created':
     case 'deal.updated':
+      // A closed deal ends its follow-ups (stage 10, part 107).
+      add(followUpsKey());
       add(dealListsKey());
       add(dealCountsKey());
       add(dealCardKey(event.dealId));
@@ -156,6 +159,8 @@ function apply(add: (queryKey: readonly unknown[]) => void, event: RealtimeEvent
     // The notes, the tags, the source, the name of a customer, or an erasure: every card and list
     // that names the customer.
     case 'customer.updated':
+      // The follow-ups of the customer announce themselves so (stage 10, part 107).
+      add(followUpsKey());
       add(dealListsKey());
       add(dealCountsKey());
       add(dealCardsKey());

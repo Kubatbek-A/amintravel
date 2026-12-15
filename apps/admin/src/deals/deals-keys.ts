@@ -22,3 +22,8 @@ export const todayKey = () => [...DEALS_KEY, 'today'] as const;
  */
 export const crmKey = () => [...todayKey(), 'crm'] as const;
 export const crmRowsKey = () => [...crmKey(), 'rows'] as const;
+/**
+ * The calendar of the follow-ups (stage 10, part 107): its lists, the count of the menu, the block
+ * of a card — under DEALS_KEY, so `resync` reads them again too.
+ */
+export const followUpsKey = () => [...DEALS_KEY, 'follow-ups'] as const;

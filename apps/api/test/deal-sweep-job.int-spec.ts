@@ -85,9 +85,11 @@ describe('the job deal.sweep in the worker', () => {
     }
 
     expect(job?.state).toBe('completed');
+    // Stage 10, part 107: and the follow-ups the code keeps.
     expect(Object.keys(job?.output ?? {}).sort()).toEqual([
       'created',
       'failed',
+      'followUps',
       'leads',
       'moved',
       'read',

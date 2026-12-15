@@ -249,6 +249,7 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
     // photo asked by get_excursion_tour, +301.
     // Stage 10, part 102: the nearest dates of the excursion tours sent at once, one question, +291;
     // the list of the nearest day of the hotels shown by the code, +235.
+    // Stage 10, part 107: set_follow_up of «подумаю» and «напишу позже», +354.
     expect(now).toBeLessThanOrEqual(
       AI_RULES_BEFORE * 1.05 +
         242 +
@@ -288,7 +289,8 @@ describe('the rules moved from AI_RULES to the prompts (stage 10, part 12)', () 
         1094 +
         301 +
         291 +
-        235,
+        235 +
+        354,
     );
   });
 

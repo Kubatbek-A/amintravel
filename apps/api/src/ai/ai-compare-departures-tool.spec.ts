@@ -586,7 +586,8 @@ describe('the tool compare_departures (stage 10, part 35b)', () => {
     expect(searches).toHaveLength(0);
     // Stage 10, part 37a: note_for_manager after it; part 90: find_facts after that; part 97: the
     // three tools of the excursion tours last.
-    const definition = tools.definitions.at(-6)!;
+    // Stage 10, part 107: set_follow_up last.
+    const definition = tools.definitions.at(-7)!;
     expect(definition.name).toBe('compare_departures');
     expect(definition.description).toContain('откуда дешевле');
     expect(definition.description).toContain('Список клиенту не отправляется');

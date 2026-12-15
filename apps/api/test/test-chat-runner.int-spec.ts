@@ -335,6 +335,8 @@ describe('the turn of the test chat', () => {
       'search_excursion_tours',
       'get_excursion_tour',
       'create_excursion_lead',
+      // Stage 10, part 107.
+      'set_follow_up',
     ]);
     expect(request).toMatchObject({ model: 'gpt-6-luna', store: false, tool_choice: 'auto' });
     const input = request!.input as { role: string; content: string }[];

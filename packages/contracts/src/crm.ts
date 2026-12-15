@@ -16,6 +16,7 @@ import {
   TODAY_ITEMS_MAX,
   TODAY_KINDS,
   TODAY_SCOPES,
+  TodayReminderSchema,
 } from './today.js';
 import { UNHELD_REASONS } from './customers-crm.js';
 
@@ -89,7 +90,8 @@ export const CrmActionSchema = z.object({
    */
   also: z.array(z.enum(TODAY_KINDS)).optional(),
   paymentDueOn: z.iso.date().nullable(),
-  reminder: z.object({ on: z.iso.date(), text: z.string() }).nullable(),
+  /** The follow-up that is due (stage 10, part 107). */
+  reminder: TodayReminderSchema.nullable(),
 });
 export type CrmAction = z.infer<typeof CrmActionSchema>;
 

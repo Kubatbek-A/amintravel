@@ -22,6 +22,7 @@ import { SystemAlerts } from '../alerts/system-alerts.js';
 import { useUnheldCustomers } from '../customers/unheld-customers.js';
 import { crmAddressOf } from '../crm/crm-address.js';
 import { useCrmCounts } from '../crm/use-crm.js';
+import { useFollowUpCounts } from '../follow-ups/use-follow-ups.js';
 
 /**
  * The CRM page as it opens: «Нужно действие», no filter — everybody's cases for an administrator
@@ -66,6 +67,12 @@ export function AppLayout() {
   const action =
     useCrmCounts(me.data?.role === 'admin' ? ADMIN_CRM : DEFAULT_CRM, active).data?.tabs.action ??
     0;
+  // «Календарь» (stage 10, part 107): today's and the overdue follow-ups of the default scope.
+  const followUps = useFollowUpCounts(
+    me.data?.role === 'admin' ? 'all' : 'mine_or_none',
+    active,
+  ).data;
+  const calendar = (followUps?.today ?? 0) + (followUps?.overdue ?? 0);
   const groups = navFor(me.data?.role);
 
   return (
@@ -151,6 +158,15 @@ export function AppLayout() {
                           </Badge>
                         )}
                       </Group>
+                    ) : item.badge === 'calendar' && calendar > 0 ? (
+                      <Badge
+                        size="sm"
+                        circle={calendar < 10}
+                        color="red"
+                        aria-label={t('layout.calendar', { count: calendar })}
+                      >
+                        {calendar > 99 ? '99+' : calendar}
+                      </Badge>
                     ) : item.badge === 'unread' && unread > 0 ? (
                       <Badge
                         size="sm"

@@ -16,6 +16,7 @@ import {
 } from '@mantine/core';
 import {
   IconArrowLeft,
+  IconBellPlus,
   IconCircleCheck,
   IconDots,
   IconListDetails,
@@ -35,6 +36,7 @@ import { errorMessage } from '../api/error-message.js';
 import { useCurrentManager } from '../auth/session.js';
 import { formatTime } from '../format.js';
 import { NotCustomerDialog, NotCustomerNotice } from '../customers/not-customer.js';
+import { FollowUpDialog } from '../follow-ups/follow-up-dialog.js';
 import { Responsible } from '../customers/responsible.js';
 import { ConversationBadges } from './conversation-badges.js';
 import { customerTitle } from './conversation-text.js';
@@ -53,8 +55,11 @@ import {
   useMessages,
 } from './use-conversations.js';
 
-/** The dialogs the menu «⋯» opens; `notCustomer` — «Не клиент» (stage 10, part 106). */
-type Dialog = 'shown' | 'name' | 'erase' | 'notCustomer';
+/**
+ * The dialogs the menu «⋯» opens; `notCustomer` — «Не клиент» (stage 10, part 106); `followUp` — a
+ * follow-up of the calendar, by its button beside «⋯» (part 107).
+ */
+type Dialog = 'shown' | 'name' | 'erase' | 'notCustomer' | 'followUp';
 
 /**
  * The actions a manager may take on the conversation as it is now: taking it from the AI; giving
@@ -461,6 +466,16 @@ export function ConversationThread({
               {t('conversations.conversation.noAnswer')}
             </Button>
           )}
+          {/* Stage 10, part 107: a follow-up of the calendar — the day a manager writes. */}
+          {!erased && notCustomer === null && (
+            <Button
+              variant="default"
+              leftSection={<IconBellPlus size={16} aria-hidden />}
+              onClick={() => setDialog('followUp')}
+            >
+              {t('followUps.mark')}
+            </Button>
+          )}
           {menu}
         </Group>
       </Group>
@@ -536,6 +551,12 @@ export function ConversationThread({
       )}
       {dialog === 'notCustomer' && (
         <NotCustomerDialog customerId={current.customer.id} onClose={() => setDialog(undefined)} />
+      )}
+      {dialog === 'followUp' && (
+        <FollowUpDialog
+          customer={{ id: current.customer.id, title }}
+          onClose={() => setDialog(undefined)}
+        />
       )}
     </Box>
   );

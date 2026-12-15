@@ -56,6 +56,10 @@ const ConversationPage = lazySection(() =>
 const AnalyticsPage = lazySection(() =>
   import('./pages/analytics-page.js').then((module) => module.AnalyticsPage),
 );
+/** «Календарь» (stage 10, part 107): the follow-ups of the customers, both roles. */
+const CalendarPage = lazySection(() =>
+  import('./pages/calendar-page.js').then((module) => module.CalendarPage),
+);
 /** The CRM on one page (stage 10, part 62): «Клиенты», the home page of the panel. */
 const CrmPage = lazySection(() => import('./pages/crm-page.js').then((module) => module.CrmPage));
 const AiPromptsPage = lazySection(() =>
@@ -127,6 +131,7 @@ export function AppRoutes() {
         <Route path="customers/:id" element={<OldCustomer />} />
         <Route path="leads" element={<OldLeads />} />
         <Route path="leads/:id" element={<OldLead />} />
+        <Route path="calendar" element={<CalendarPage />} />
         <Route path="search" element={<SearchPage />} />
         <Route path="favourites" element={<FavouritesPage />} />
         <Route

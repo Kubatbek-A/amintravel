@@ -469,7 +469,8 @@ describe('the tools of the excursion tours', () => {
 
   it('comes last, three tools; the lead answers a consent and is never answered again by the pass', () => {
     const names = toolsWith([]).definitions.map((definition) => definition.name);
-    expect(names.slice(-4)).toEqual([
+    // Stage 10, part 107: set_follow_up last.
+    expect(names.slice(-5, -1)).toEqual([
       'find_facts',
       'search_excursion_tours',
       'get_excursion_tour',

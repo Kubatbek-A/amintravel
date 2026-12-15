@@ -544,10 +544,7 @@ export class CrmReader {
                 conversationId: item.conversationId,
                 also: [...(item.also ?? [])],
                 paymentDueOn: item.paymentDueOn,
-                reminder:
-                  item.reminderOn === null || item.reminderText === null
-                    ? null
-                    : { on: item.reminderOn, text: item.reminderText },
+                reminder: item.reminder,
               },
         unheld:
           waiting === undefined

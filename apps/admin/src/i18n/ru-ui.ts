@@ -12,6 +12,7 @@ export const ui = {
     today: 'Сегодня',
     conversations: 'Диалоги',
     customers: 'Клиенты',
+    calendar: 'Календарь',
     deals: 'Сделки',
     leads: 'Заявки',
     search: 'Поиск туров',

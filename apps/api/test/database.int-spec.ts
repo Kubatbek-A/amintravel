@@ -63,6 +63,9 @@ describe('database module', () => {
       'favourite_searches',
       'favourite_tours',
       'file_removals',
+      // Stage 10, part 107: the calendar of the follow-ups.
+      'follow_up_events',
+      'follow_ups',
       // Stage 10, part 52.
       'hotel_facts',
       'hotel_links',

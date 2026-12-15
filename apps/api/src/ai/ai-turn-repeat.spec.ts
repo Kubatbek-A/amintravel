@@ -221,6 +221,8 @@ describe('a tool called again with the same arguments in a pass (stage 10, part 
       'handoff_to_human',
       'note_for_manager',
       'send_hotel_photos',
+      // Stage 10, part 107.
+      'set_follow_up',
     ]);
     for (const name of NOT_REPEATED) expect(repeatKey(name, '{}')).toBeUndefined();
   });

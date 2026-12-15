@@ -93,7 +93,8 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 100: the files of the tours by the code, promised only when they go; the photo asked.
       // part 102: the nearest dates of the excursion tours sent at once, one question of the date;
       // the list of the nearest day of the hotels shown by the code (nearest_shown, nearest_search).
-    ).toBe('618e87a897da455719f7dc3ed4cf58f56a7e8704275842cffb76b2744e395448');
+      // part 107: set_follow_up of «подумаю» and «напишу позже», no word of it to the customer.
+    ).toBe('c1b8d563b933052cac37534b6687c0cd008399424f997551dffa593251612f86');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {

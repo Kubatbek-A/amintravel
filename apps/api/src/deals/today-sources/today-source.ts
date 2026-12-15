@@ -1,4 +1,4 @@
-import type { TodayCause, TodayItem, TodayKind, TodayScope } from '@amin/contracts';
+import type { TodayCause, TodayItem, TodayKind, TodayReminder, TodayScope } from '@amin/contracts';
 import { type SQL, sql } from 'drizzle-orm';
 import { managers } from '../../db/schema.js';
 
@@ -26,9 +26,11 @@ export interface TodayRow {
   /** `ai_question`: the words of the AI's note; null otherwise. */
   readonly question: string | null;
   readonly paymentDueOn: string | null;
-  /** The reminder of the deal when it is due (stage 10, part 46), whatever the kind. */
-  readonly reminderOn: string | null;
-  readonly reminderText: string | null;
+  /**
+   * The follow-up of the customer that is due (stage 10, part 107): of the case of the follow-up,
+   * and of every case of the customer by withJunior.
+   */
+  readonly reminder: TodayReminder | null;
   /** The junior cases of the deal or customer, of ALSO_KINDS (stage 10, part 103). */
   readonly also?: readonly TodayKind[];
 }

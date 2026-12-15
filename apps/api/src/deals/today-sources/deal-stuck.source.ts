@@ -13,6 +13,12 @@ const MOVED_AT =
     deals.stageChangedAt,
   );
 
+/**
+ * No open follow-up of the customer is ahead (stage 10, part 107 — «отметка — это план»): a deal
+ * waits for its day; on the day the follow-up is a case of its own.
+ */
+const NO_PLAN = sql`not exists (select 1 from follow_ups f where f.customer_id = ${deals.customerId} and f.done_at is null and f.due_on > (now() at time zone 'Asia/Bishkek')::date)`;
+
 export function dealStuckQuery(
   db: Db,
   audience: TodayAudience,
@@ -20,7 +26,7 @@ export function dealStuckQuery(
   days: { readonly early: number; readonly late: number },
 ) {
   const threshold = sql`case when ${deals.stage} in ('lead', 'booked') then ${days.late}::int else ${days.early}::int end`;
-  const stuck = sql`${DEAL_IS_OPEN} and ${deals.stage} not in ('paid', 'in_trip') and ${MOVED_AT} <= now() - make_interval(days => ${threshold})`;
+  const stuck = sql`${DEAL_IS_OPEN} and ${deals.stage} not in ('paid', 'in_trip') and ${MOVED_AT} <= now() - make_interval(days => ${threshold}) and ${NO_PLAN}`;
   return dealRowsQuery(db, audience, limit, stuck, MOVED_AT);
 }
 

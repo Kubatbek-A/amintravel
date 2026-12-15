@@ -56,10 +56,11 @@ describe('the CRM page: the list', () => {
 
     const menu = await screen.findByRole('navigation', { name: 'Меню' });
     const links = await within(menu).findAllByRole('link');
+    // Stage 10, part 107: «Календарь» right after «Клиенты».
     expect(links.slice(0, 3).map((link) => link.textContent?.replace(/\d+/g, ''))).toEqual([
       'Клиенты',
+      'Календарь',
       'Диалоги',
-      'Поиск туров',
     ]);
     expect(within(menu).queryByRole('link', { name: /Сделки|Заявки|Сегодня/ })).toBeNull();
 

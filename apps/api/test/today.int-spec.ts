@@ -2,7 +2,14 @@ import { type TodayKind, type TodayResponse, TodayResponseSchema } from '@amin/c
 import { asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
 import { aiNoteText, aiQuestionText, noteText } from '../src/conversations/system-notes.js';
-import { conversations, customers, deals, managers, messages } from '../src/db/schema.js';
+import {
+  conversations,
+  customers,
+  deals,
+  followUps,
+  managers,
+  messages,
+} from '../src/db/schema.js';
 import { signIn, type SignedInManager } from './support/auth.js';
 import { DealWorld } from './support/deal-world.js';
 
@@ -1000,9 +1007,15 @@ describe('GET /today', () => {
       await archive((await chat({ mode: 'human', modeChangedAt: ago(HOUR) })).customerId);
       await archive((await stuck('lead')).customerId);
       await archive((await world.deal('booked', [], { paymentDueOn: inDays(0) })).customerId);
-      const reminded = await world.deal('lead', [], {
-        reminderOn: inDays(-1),
-        reminderText: 'Перезвонить',
+      // Stage 10, part 107: a manager's follow-up instead of the reminder of the deal.
+      const reminded = await world.deal('lead');
+      await world.db.insert(followUps).values({
+        customerId: reminded.customerId,
+        dealId: reminded.id,
+        dueOn: inDays(-1),
+        reason: 'manager',
+        author: 'manager',
+        note: 'Перезвонить',
       });
       expect((await read('?scope=all')).total).toBe(1);
       await archive(reminded.customerId);

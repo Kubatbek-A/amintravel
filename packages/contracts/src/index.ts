@@ -15,6 +15,7 @@ export * from './customer-merge.js';
 export * from './customers-crm.js';
 export * from './deals.js';
 export * from './favourites.js';
+export * from './follow-ups.js';
 export * from './deliveries.js';
 export * from './error-log.js';
 export * from './errors.js';

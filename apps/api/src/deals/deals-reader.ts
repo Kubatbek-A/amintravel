@@ -184,8 +184,6 @@ const SUMMARY = {
   paymentDueOn: deals.paymentDueOn,
   adults: deals.adults,
   childrenAges: deals.childrenAges,
-  reminderOn: deals.reminderOn,
-  reminderText: deals.reminderText,
   lostReason: deals.lostReason,
   assignedId: managers.id,
   assignedName: managers.name,
@@ -360,10 +358,8 @@ export class DealsReader {
         paymentDueOn: row.paymentDueOn,
         adults: row.adults,
         childrenAges: row.childrenAges,
-        reminder:
-          row.reminderOn === null || row.reminderText === null
-            ? null
-            : { on: row.reminderOn, text: row.reminderText },
+        // The follow-ups of the customer instead (stage 10, part 107).
+        reminder: null,
         lostReason: row.lostReason,
         assignedManager:
           row.assignedId === null || row.assignedName === null

@@ -18,6 +18,7 @@ import {
 import { openQuestionsOf } from '../conversations/ai-questions.js';
 import { aiNoteText, aiQuestionText } from '../conversations/system-notes.js';
 import type { ExcursionTourData } from '../excursions/excursion-tours.js';
+import { type BotFollowUp, setBotFollowUp } from '../follow-ups/bot-follow-ups.js';
 import { OfferRecheck } from '../search/offer-recheck.service.js';
 import { toCents } from '../money/money.js';
 import type { FinalPrice } from '../search/final-price.js';
@@ -640,6 +641,14 @@ export class AiLeads {
       if (known !== null) return known === phone ? 'kept' : 'other';
       return keepWrittenPhone(tx, conversation.customerId, phone);
     });
+  }
+
+  /**
+   * The follow-up the AI sets (stage 10, part 107): «подумаю», «напишу через три дня» — a day of the
+   * calendar on which a manager writes to the customer. The AI never writes first.
+   */
+  async followUp(conversationId: string, input: BotFollowUp): Promise<void> {
+    await setBotFollowUp(this.db, conversationId, input);
   }
 
   /**
