@@ -13,7 +13,8 @@ import { AI_FAILED_NOTE, AI_HANDED_PREFIX } from '../conversations/system-notes.
  * `customer_id`, `deal_id`, `at`, `amount`, `currency` — and the list behind the number is the same
  * rows (AnalyticsReader.items). Aggregates in SQL; no row of a customer leaves the database for a
  * count. Everywhere: an erased customer counts for nothing (a merged one is gone with its row), nor
- * does a deal the system closed (`merged`, `customer_erased`).
+ * does a contact marked «Не клиент» (stage 10, part 106) — for all time, not since the mark — nor a
+ * deal the system closed (`merged`, `customer_erased`, `not_customer`).
  */
 
 /** Days of Bishkek, both included. */
@@ -30,10 +31,13 @@ const endOf = (days: Days) => sql`(${days.to}::date + 1)::timestamp at time zone
 export const inDays = (time: SQL, days: Days): SQL =>
   sql`${time} >= ${startOf(days)} and ${time} < ${endOf(days)}`;
 
-/** The customer of `c` is not erased. */
-const LIVE = sql`c.erased_at is null`;
-/** The deal `d` was not closed by the system: a merge of two customers, an erasure. */
-const REAL_DEAL = sql`d.lost_reason is distinct from 'merged' and d.lost_reason is distinct from 'customer_erased'`;
+/** The customer of `c` is not erased, and is a customer (not «Не клиент», stage 10, part 106). */
+const LIVE = sql`c.erased_at is null and c.not_customer is null`;
+/**
+ * The deal `d` was not closed by the system: a merge of two customers, an erasure, the mark «Не
+ * клиент» (stage 10, part 106: the contact taken back, the deal the mark closed was no request).
+ */
+const REAL_DEAL = sql`d.lost_reason is distinct from 'merged' and d.lost_reason is distinct from 'customer_erased' and d.lost_reason is distinct from 'not_customer'`;
 
 /** The place of a stage on the way of a deal, from 1 (`new_contact`); null for `lost`. */
 const STAGES = sql.raw(`array[${DEAL_STAGES.map((stage) => `'${stage}'`).join(', ')}]::text[]`);
