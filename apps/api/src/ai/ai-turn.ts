@@ -64,6 +64,8 @@ export const NOT_REPEATED: ReadonlySet<string> = new Set([
   'handoff_to_human',
   'note_for_manager',
   'send_hotel_photos',
+  // Stage 10, part 107: a follow-up of the calendar.
+  'set_follow_up',
   CHOOSE_OFFERS,
 ]);
 

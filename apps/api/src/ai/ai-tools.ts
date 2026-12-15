@@ -2,6 +2,7 @@ import {
   BUDGET_CURRENCIES,
   type ChildPlaces,
   daysBetween,
+  followUpToday,
   FALLBACK_DEPARTURES_MAX,
   fallbackCities,
   HOTEL_PHOTOS_TO_SEND,
@@ -33,6 +34,7 @@ import {
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { FunctionTool } from 'openai/resources/responses/responses';
 import * as z from 'zod';
+import { botFollowUpDay } from '../follow-ups/follow-up-dates.js';
 import type { ReplyList } from '../conversations/reply-list.js';
 import type { ReplyFile } from '../conversations/reply-files.js';
 import type { ReplyPhotos } from '../conversations/reply-photos.js';
@@ -1223,6 +1225,36 @@ const HandoffInput = z.object({
     ),
 });
 
+/** What `set_follow_up` takes (stage 10, part 107): the day is the code's (botFollowUpDay). */
+const FollowUpInput = z.object({
+  reason: z
+    .enum(['thinking', 'will_write'])
+    .describe(
+      'thinking - клиент думает («подумаю», «посоветуюсь», «пока думаем»); will_write - обещал написать сам («напишу позже», «через три дня», «после зарплаты»)',
+    ),
+  when: z
+    .string()
+    .max(100)
+    .nullable()
+    .describe(
+      'Слова клиента о сроке, как он их написал: «через три дня», «в понедельник», «после зарплаты»; срока нет - null',
+    ),
+  date: z
+    .string()
+    .max(10)
+    .nullable()
+    .describe(
+      'Дата срока YYYY-MM-DD, если она ясна из слов клиента; иначе null. День считает система',
+    ),
+  note: z
+    .string()
+    .max(200)
+    .nullable()
+    .describe(
+      'Для менеджера одной фразой: что клиент сказал и о каком варианте, например «Думает над Rixos на 20-27.01, посоветуется с мужем»; без телефонов',
+    ),
+});
+
 /** What `note_for_manager` takes (stage 10, part 37a). */
 const ManagerNoteInput = z.object({
   note: z
@@ -1452,6 +1484,9 @@ const FACTS_WEB_WAIT_MS = 40_000;
 export const NOTED_FOR_MANAGER =
   'Пометка для менеджера оставлена в диалоге, диалог остаётся у тебя: ответь клиенту и продолжай подбор. О пометке клиенту не пиши - скажи, что этот пункт уточнит менеджер.';
 const NOTE_EMPTY = 'Пометка пустая: напиши одной фразой, о чём спросил клиент.';
+/** What the model reads when it set a follow-up (stage 10, part 107: «Пишет менеджер»). */
+export const FOLLOW_UP_SET =
+  'Отметка для менеджера поставлена: в этот день он сам напишет клиенту. Клиенту о ней не пиши и не обещай написать первым; ответь клиенту как обычно.';
 
 /** What the model is told of a lead made, or made before. */
 const LEAD_DONE =
@@ -2910,7 +2945,13 @@ export class AiTools {
       Partial<
         Pick<
           AiLeads,
-          'keepPhone' | 'noteForManager' | 'phoneAsks' | 'questionForManager' | 'createExcursion'
+          | 'keepPhone'
+          | 'noteForManager'
+          | 'phoneAsks'
+          | 'questionForManager'
+          | 'createExcursion'
+          // A follow-up of the calendar (stage 10, part 107); none — the test chat: none is set.
+          | 'followUp'
         >
       >,
     @Inject(PromptsStore) private readonly prompts: Pick<PromptsStore, 'active'>,
@@ -2980,6 +3021,8 @@ export class AiTools {
       this.#searchExcursionTours(),
       this.#getExcursionTour(),
       this.#createExcursionLead(),
+      // Stage 10, part 107: the follow-ups of the calendar, last; the cache of the prompt resets once.
+      this.#setFollowUp(),
     ];
     this.#tools = new Map(specs.map((spec) => [spec.name, spec]));
     this.definitions = Object.freeze(
@@ -6761,6 +6804,37 @@ export class AiTools {
               ? { phone: { number: phone, kept } }
               : {}),
           },
+        };
+      },
+    });
+  }
+
+  /**
+   * A follow-up of the calendar (stage 10, part 107 — the owner: «клиенты которые говорят я подумаю
+   * … или напишу позже или через три дня»; «Пишет менеджер»): the day a manager writes to the
+   * customer, of the customer's words by the code (botFollowUpDay) — never the model's alone. The
+   * AI tells the customer nothing of it and never promises to write first.
+   */
+  #setFollowUp() {
+    return tool({
+      name: 'set_follow_up',
+      description:
+        'Ставит менеджеру отметку в календаре: в этот день менеджер сам напишет клиенту. Вызывай, когда клиент говорит, что подумает («подумаю», «посоветуюсь», «пока думаем»), или обещает написать позже сам («напишу через три дня», «в понедельник», «после зарплаты», «в следующем месяце»). День считает система по словам клиента. Клиенту об отметке не пиши и не обещай, что напишешь сам: ответь как обычно.',
+      schema: FollowUpInput,
+      run: async (input, context): Promise<ToolOutcome> => {
+        const day = botFollowUpDay(
+          { reason: input.reason, when: input.when, date: input.date },
+          followUpToday(),
+        );
+        const note = input.note?.trim() ?? '';
+        await this.leads.followUp?.(context.conversationId, {
+          reason: input.reason,
+          dueOn: day.dueOn,
+          approx: day.approx,
+          note: note === '' ? null : note,
+        });
+        return {
+          output: { status: 'set', due_on: day.dueOn, approx: day.approx, message: FOLLOW_UP_SET },
         };
       },
     });
