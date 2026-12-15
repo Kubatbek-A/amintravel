@@ -78,6 +78,16 @@ export const CrmActionSchema = z.object({
   cause: z.enum(TODAY_CAUSES).nullable().optional(),
   /** `ai_question`: the words of the AI's note; null — none. */
   question: z.string().nullable().optional(),
+  /**
+   * The conversation of the case — where the customer waits; null for a deal without one (stage 10,
+   * part 103: the card opens its chat).
+   */
+  conversationId: z.uuid().nullable().optional(),
+  /**
+   * The junior cases of the customer the row shows under this one, counted and found by their
+   * filter too: a reminder, a payment (stage 10, part 103).
+   */
+  also: z.array(z.enum(TODAY_KINDS)).optional(),
   paymentDueOn: z.iso.date().nullable(),
   reminder: z.object({ on: z.iso.date(), text: z.string() }).nullable(),
 });

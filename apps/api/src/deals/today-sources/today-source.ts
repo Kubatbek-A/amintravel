@@ -29,6 +29,8 @@ export interface TodayRow {
   /** The reminder of the deal when it is due (stage 10, part 46), whatever the kind. */
   readonly reminderOn: string | null;
   readonly reminderText: string | null;
+  /** The junior cases of the deal or customer, of ALSO_KINDS (stage 10, part 103). */
+  readonly also?: readonly TodayKind[];
 }
 
 /**
@@ -65,6 +67,25 @@ export const CASE_WINDOW_DAYS = 7;
 /** A time within CASE_WINDOW_DAYS of now. */
 export const withinWindow = (time: SQL): SQL =>
   sql`${time} > now() - make_interval(days => ${CASE_WINDOW_DAYS}::int)`;
+
+/**
+ * Which case of a deal shows when it has several (stage 10, part 103: an overdue payment of a
+ * booking is «Оплата», not «Застряли»): the customer, a hand-over, a reminder, a payment, a stuck
+ * deal. The place in the queue is the best priority of the cases of the deal.
+ */
+export const TODAY_SENIORITY: readonly TodayKind[] = [
+  'customer_waiting',
+  'handed_over',
+  'reminder',
+  'payment_due',
+  'deal_stuck',
+];
+
+/**
+ * The kinds a row of the CRM shows, counts and finds by their filter under its senior case too
+ * (stage 10, part 103): a reminder, a payment.
+ */
+export const ALSO_KINDS: readonly TodayKind[] = ['reminder', 'payment_due'];
 
 /** How many cases one source reads; the counters are true up to this. */
 export const TODAY_SOURCE_LIMIT = 5_000;

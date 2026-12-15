@@ -1,5 +1,6 @@
 import { CrmCountsSchema, CrmRowsResponseSchema } from '@amin/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
@@ -185,5 +186,59 @@ describe('the CRM on one page', () => {
     const customerIds = body.rows.map((row) => row.customer.id);
     expect(new Set(customerIds).size).toBe(customerIds.length);
     for (const row of body.rows) expect(row.action).not.toBeNull();
+  });
+
+  it('counts and finds a payment and a reminder under the senior case, and names the conversation of the case (stage 10, part 103)', async () => {
+    // A read of the queue serves the requests of 2 s of one manager: each read here is another's.
+    const [first, second] = [
+      await signIn(app, { role: 'admin' }),
+      await signIn(app, { role: 'admin' }),
+    ];
+    const queueOf = async (as: SignedInManager, kind?: string) => {
+      const response = await get(
+        `/crm/rows?tab=action&scope=all${kind === undefined ? '' : `&kind=${kind}`}`,
+        as,
+      );
+      expect(response.statusCode).toBe(200);
+      return CrmRowsResponseSchema.parse(response.json());
+    };
+    const before = (await queueOf(first)).queue!;
+    const id = await customer('Ждёт Оплаты');
+    const chatId = await chat(id);
+    const now = new Date();
+    await db
+      .update(conversations)
+      .set({ mode: 'human', lastCustomerMessageAt: now, lastMessageAt: now })
+      .where(eq(conversations.id, chatId));
+    await db.insert(deals).values({
+      customerId: id,
+      conversationId: chatId,
+      stage: 'booked',
+      factsSince: now,
+      paymentDueOn: '2020-01-01',
+      reminderOn: '2020-01-01',
+      reminderText: 'Перезвонить',
+    });
+
+    const body = await queueOf(second);
+
+    const row = body.rows.find((item) => item.customer.id === id);
+    expect(row?.action).toMatchObject({
+      kind: 'customer_waiting',
+      cause: 'customer_wrote',
+      conversationId: chatId,
+      paymentDueOn: '2020-01-01',
+      also: ['reminder', 'payment_due'],
+    });
+    expect(body.queue!.total).toBe(before.total + 1);
+    expect(body.queue!.counts).toMatchObject({
+      customer_waiting: before.counts.customer_waiting + 1,
+      reminder: before.counts.reminder + 1,
+      payment_due: before.counts.payment_due + 1,
+    });
+    for (const kind of ['reminder', 'payment_due']) {
+      const found = await queueOf(second, kind);
+      expect(found.rows.map((item) => item.customer.id)).toContain(id);
+    }
   });
 });

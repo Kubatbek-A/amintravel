@@ -718,6 +718,20 @@ describe('GET /today', () => {
       });
     });
 
+    it('is the payment of a booking over its stuck deal, in the place of the stuck one (stage 10, part 103)', async () => {
+      const due = await stuck('booked', { paymentDueOn: inDays(-12) });
+      const other = await stuck('discovery', {
+        stageChangedAt: ago(10 * DAY),
+        touchedAt: ago(10 * DAY),
+      });
+
+      const { items, counts } = await read();
+
+      expect(items.map((item) => item.dealId)).toEqual([due.id, other.id]);
+      expect(items[0]).toMatchObject({ kind: 'payment_due', paymentDueOn: inDays(-12) });
+      expect(counts).toMatchObject({ payment_due: 1, deal_stuck: 1 });
+    });
+
     it('for two conversations of a customer, the older of the two', async () => {
       const deal = await world.deal('lead');
       await update(deal.conversation.id, {
@@ -926,6 +940,31 @@ describe('GET /today', () => {
       await erase((await chat({ mode: 'human', modeChangedAt: ago(HOUR) })).customerId);
       await erase((await stuck('lead')).customerId);
       await erase((await world.deal('booked', [], { paymentDueOn: inDays(0) })).customerId);
+
+      await expect(read('?scope=all')).resolves.toMatchObject({ total: 0 });
+    });
+  });
+
+  describe('customers in the archive (stage 10, part 103)', () => {
+    const archive = async (customerId: string) => {
+      await world.db
+        .update(customers)
+        .set({ archivedAt: ago(HOUR) })
+        .where(eq(customers.id, customerId));
+    };
+
+    it('leave every source', async () => {
+      await archive((await waitingChat()).customerId);
+      await archive((await chat({ attention: 'ai_failed', attentionAt: ago(HOUR) })).customerId);
+      await archive((await chat({ mode: 'human', modeChangedAt: ago(HOUR) })).customerId);
+      await archive((await stuck('lead')).customerId);
+      await archive((await world.deal('booked', [], { paymentDueOn: inDays(0) })).customerId);
+      const reminded = await world.deal('lead', [], {
+        reminderOn: inDays(-1),
+        reminderText: 'Перезвонить',
+      });
+      expect((await read('?scope=all')).total).toBe(1);
+      await archive(reminded.customerId);
 
       await expect(read('?scope=all')).resolves.toMatchObject({ total: 0 });
     });
