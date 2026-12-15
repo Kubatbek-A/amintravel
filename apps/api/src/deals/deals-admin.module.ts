@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { AnalyticsController } from '../analytics/analytics.controller.js';
+import { AnalyticsReader } from '../analytics/analytics-reader.js';
 import { ConversationsModule } from '../conversations/conversations.module.js';
 import { CustomerHolders } from '../customers/customer-holders.js';
 import { CrmController } from './crm.controller.js';
@@ -38,7 +40,7 @@ const TODAY_SOURCE_CLASSES = [
 /**
  * The «Сделки» section (stage 8), in the web role only: the reading and the writing of the deals,
  * the notes and the saved filters. The job `deal.sweep` lives in the worker. The database comes
- * from its global module.
+ * from its global module. «Аналитика» (stage 10, part 105) is here too: it reads the queue.
  */
 @Module({
   imports: [ConversationsModule],
@@ -48,8 +50,10 @@ const TODAY_SOURCE_CLASSES = [
     DealFiltersController,
     TodayController,
     CrmController,
+    AnalyticsController,
   ],
   providers: [
+    AnalyticsReader,
     DealsReader,
     DealCardReader,
     DealsStore,
