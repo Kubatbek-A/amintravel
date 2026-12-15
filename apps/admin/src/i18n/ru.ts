@@ -1830,6 +1830,8 @@ export const ru = {
       unheld: 'Без ответственного',
       attention: 'Ждут менеджера',
       closed: 'Закрытые',
+      // Stage 10, part 106: the contacts marked «Не клиент».
+      not_customers: 'Не клиенты',
     },
     empty: {
       open: 'Открытых диалогов нет.',
@@ -1837,6 +1839,7 @@ export const ru = {
       unheld: 'Все клиенты с заявками и передачами взяты.',
       attention: 'Ни один диалог не ждёт менеджера.',
       closed: 'Закрытых диалогов нет.',
+      not_customers: 'Контактов с отметкой «Не клиент» нет.',
     },
     more: 'Показать ещё',
     // The search and the channel of the list (stage 9, part 2).

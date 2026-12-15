@@ -46,6 +46,7 @@ import {
   mergeRefusal,
   type MergeSide,
 } from './customer-merge-rules.js';
+import { recordChanges } from './customer-changes.js';
 import { setHolder } from './customer-holder.js';
 import { survivorOf } from './merged-customers.js';
 
@@ -310,6 +311,12 @@ export class CustomerMerge {
     if (kept !== undefined) await this.#settleKeptDeal(tx, kept, closing, managerId, at);
 
     const merged = mergedCustomerValues(survivor, other);
+    // «Не клиент» of the record that stays goes, the other a customer (stage 10, part 106).
+    if (survivor.notCustomer !== null && merged.notCustomer === null) {
+      await recordChanges(tx, survivorId, managerId, [
+        { field: 'notCustomer', before: survivor.notCustomer, after: null },
+      ]);
+    }
     const note = mergeNoteText(survivor, other, merged);
     if (note !== null) {
       await tx.insert(customerNotes).values({ customerId: survivorId, managerId, text: note });

@@ -20,9 +20,10 @@ import { addModeNote, addNote, questionsDismissedText } from './system-notes.js'
 
 /**
  * What an action did: `missing` — no such conversation; `ai_off` — refused: the AI does not answer
- * the customer (`customers.ai_off`, stage 10, part 20).
+ * the customer (`customers.ai_off`, stage 10, part 20); `not_customer` — refused: the contact is
+ * marked «Не клиент» (stage 10, part 106).
  */
-export type ModeOutcome = 'changed' | 'unchanged' | 'missing' | 'ai_off';
+export type ModeOutcome = 'changed' | 'unchanged' | 'missing' | 'ai_off' | 'not_customer';
 
 /**
  * The mode a conversation had before an update that returns it: PostgreSQL 18 reads `old` in
@@ -210,16 +211,23 @@ export async function handToManagers(
   return true;
 }
 
-/** Whether the AI does not answer the customer of the conversation (`customers.ai_off`). */
-async function aiOffOf(tx: Tx, conversationId: string): Promise<boolean> {
+/**
+ * Why the conversation is not given back to the AI: the contact is marked «Не клиент» (stage 10,
+ * part 106), the AI does not answer the customer (`customers.ai_off`); null — it may be.
+ */
+async function aiRefusalOf(
+  tx: Tx,
+  conversationId: string,
+): Promise<'not_customer' | 'ai_off' | null> {
   const [row] = await tx
-    .select({ aiOff: customers.aiOff })
+    .select({ aiOff: customers.aiOff, notCustomer: customers.notCustomer })
     .from(conversations)
     .innerJoin(customers, eq(customers.id, conversations.customerId))
     .where(eq(conversations.id, conversationId));
+  if (row !== undefined && row.notCustomer !== null) return 'not_customer';
   // Or the AI does not answer on the number of the conversation (stage 10, part 54), or in
   // Instagram (part 85).
-  return row?.aiOff === true || (await channelAiOff(tx, conversationId)) !== null;
+  return row?.aiOff === true || (await channelAiOff(tx, conversationId)) !== null ? 'ai_off' : null;
 }
 
 /**
@@ -293,7 +301,8 @@ export class ConversationModes {
     const conditions = (await this.turns?.returnConditions()) ?? null;
     return withoutCustomerData('change a conversation', () =>
       withTransaction(this.pool, async (tx): Promise<ModeOutcome> => {
-        if (await aiOffOf(tx, conversationId)) return 'ai_off';
+        const refused = await aiRefusalOf(tx, conversationId);
+        if (refused !== null) return refused;
         const { outcome, before } = await this.#change(tx, conversationId, {
           mode: 'ai',
           // The AI starts its failures in a row over: a manager gave it the conversation back.

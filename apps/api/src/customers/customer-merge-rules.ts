@@ -4,6 +4,7 @@ import {
   DEAL_STAGES,
   type DealStage,
 } from '@amin/contracts';
+import { NOT_CUSTOMER_WORDS } from '../conversations/system-notes.js';
 import type { customers } from '../db/schema.js';
 
 /*
@@ -72,6 +73,10 @@ export type MergeProfile = Pick<
   | 'birthday'
   | 'city'
   | 'archivedAt'
+  | 'notCustomer'
+  | 'notCustomerNote'
+  | 'notCustomerAt'
+  | 'notCustomerBy'
 >;
 
 /** What the record that stays is written with. The picture stays its own (the plan of part 9). */
@@ -95,9 +100,22 @@ function mergedExtraPhones(survivor: MergeProfile, other: MergeProfile): string[
   return [...new Set(all)].filter((phone) => phone !== main);
 }
 
+/**
+ * «Не клиент» of one record, the other a customer (stage 10, part 106): the record that stays is a
+ * customer, the mark goes — a contact who is not a customer would get the other's open deal.
+ */
+export function notCustomerDropped(
+  survivor: Pick<MergeProfile, 'notCustomer'>,
+  other: Pick<MergeProfile, 'notCustomer'>,
+): boolean {
+  return (survivor.notCustomer === null) !== (other.notCustomer === null);
+}
+
 /** The record that stays: what it has, then what the other has. */
 export function mergedCustomerValues(survivor: MergeProfile, other: MergeProfile): MergedValues {
   const sameSource = survivor.source === null || survivor.source === other.source;
+  // «Не клиент» (stage 10, part 106): only when both were; then as the record that stays has it.
+  const notCustomer = survivor.notCustomer !== null && other.notCustomer !== null;
   return {
     name: survivor.name ?? other.name,
     manualName: survivor.manualName ?? other.manualName,
@@ -122,6 +140,10 @@ export function mergedCustomerValues(survivor: MergeProfile, other: MergeProfile
     city: survivor.city ?? other.city,
     archivedAt:
       survivor.archivedAt !== null && other.archivedAt !== null ? survivor.archivedAt : null,
+    notCustomer: notCustomer ? survivor.notCustomer : null,
+    notCustomerNote: notCustomer ? survivor.notCustomerNote : null,
+    notCustomerAt: notCustomer ? survivor.notCustomerAt : null,
+    notCustomerBy: notCustomer ? survivor.notCustomerBy : null,
   };
 }
 
@@ -169,6 +191,12 @@ export function mergeNoteText(
   if (differs(merged.email, other.email)) left.push(`почта — ${cut(other.email)}`);
   if (differs(merged.birthday, other.birthday)) left.push(`день рождения — ${other.birthday}`);
   if (differs(merged.city, other.city)) left.push(`город — ${cut(other.city)}`);
+  // «Не клиент» of one record only (stage 10, part 106): the record that stays is a customer.
+  const kind = survivor.notCustomer ?? other.notCustomer;
+  if (notCustomerDropped(survivor, other) && kind !== null) {
+    const whose = survivor.notCustomer === null ? 'у этой записи' : 'у другой записи';
+    left.push(`отметка «Не клиент» (${NOT_CUSTOMER_WORDS[kind]}) — ${whose} её не было`);
+  }
   return left.length === 0
     ? null
     : `При объединении с другой записью не перенесено: ${left.join('; ')}.`;
