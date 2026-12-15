@@ -78,6 +78,7 @@ function Count({
     <Anchor
       component="button"
       type="button"
+      w="fit-content"
       fw={700}
       fz={size}
       lh={1.2}
