@@ -83,8 +83,9 @@ export class FollowUpSweep {
               select 1 from follow_ups f where f.customer_id = d.customer_id and f.done_at is null
             )
             and not exists (
-              select 1 from follow_ups f
-              where f.customer_id = d.customer_id and f.reason = 'silent' and f.since_at >= r.at
+              select 1 from follow_up_events e
+              where e.customer_id = d.customer_id and e.kind = 'created' and e.reason = 'silent'
+                and e.at >= r.at
             )
           order by r.at, d.id
           limit ${FOLLOW_UP_SILENT_LIMIT}

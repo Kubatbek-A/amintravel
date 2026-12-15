@@ -195,5 +195,25 @@ describe('the follow-ups the code keeps', () => {
       .where(eq(followUps.id, silent!.id));
     expect(await sweep.run()).toMatchObject({ silent: 0 });
     expect(await silentOf(deal.customerId)).toHaveLength(1);
+
+    // Deleted by a manager — not again for that reply either.
+    expect(
+      (await world.call('DELETE', `/follow-ups/${silent!.id}`, { as: world.admin })).statusCode,
+    ).toBe(204);
+    expect(await sweep.run()).toMatchObject({ silent: 0 });
+  });
+
+  it('does not set «Молчит» again when a manager changed it to their own and closed it', async () => {
+    const deal = await offered(
+      (FOLLOW_UP_SILENT_DAYS + 2) * DAY,
+      (FOLLOW_UP_SILENT_DAYS + 1) * DAY,
+    );
+    expect(await sweep.run()).toMatchObject({ silent: 1 });
+    const [silent] = await silentOf(deal.customerId);
+    await world.db
+      .update(followUps)
+      .set({ reason: 'manager', author: 'manager', doneAt: new Date(), outcome: 'done' })
+      .where(eq(followUps.id, silent!.id));
+    expect(await sweep.run()).toMatchObject({ silent: 0 });
   });
 });

@@ -49,6 +49,17 @@ describe('the day of the customer’s words', () => {
     }
   });
 
+  it('does not take other words for a weekday or a date', () => {
+    expect(dayOfWords('когда будут средства', TODAY)).toBeNull();
+    expect(dayOfWords('через 1.5 месяца', TODAY)).toBeNull();
+    expect(dayOfWords('в среду', TODAY)).toEqual({ dueOn: '2026-12-16', approx: false });
+    expect(dayOfWords('по средам', TODAY)).toEqual({ dueOn: '2026-12-16', approx: false });
+  });
+
+  it('does not fail on a count that is not a day', () => {
+    expect(dayOfWords('через 99999999999 дней', TODAY)).toBeNull();
+  });
+
   it('reads the salary and the holidays by the month', () => {
     expect(dayOfWords('после зарплаты', '2026-12-21')).toEqual({
       dueOn: '2027-01-06',
@@ -95,6 +106,12 @@ describe('the day of a follow-up the bot sets', () => {
       dueOn: '2026-12-22',
       approx: true,
     });
+  });
+
+  it('does not take a day that is not (the 29th of February of a common year)', () => {
+    expect(
+      botFollowUpDay({ reason: 'will_write', when: 'потом', date: '2027-02-29' }, TODAY),
+    ).toEqual({ dueOn: '2026-12-22', approx: true });
   });
 
   it('never before today, never past six months', () => {

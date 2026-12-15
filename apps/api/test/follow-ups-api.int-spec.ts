@@ -361,6 +361,11 @@ describe('the API of the follow-ups', () => {
       expect(
         await bulk({ ids: [today, overdue, later, MISSING], action: { kind: 'done' } }),
       ).toEqual({ changed: 2, skipped: 2 });
+      // A done one is not changed by a move.
+      expect(await bulk({ ids: [today], action: { kind: 'shift', days: 1 } })).toEqual({
+        changed: 0,
+        skipped: 1,
+      });
       expect(
         await bulk(
           { ids: [later], action: { kind: 'assign', assigneeId: world.manager.manager.id } },

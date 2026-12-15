@@ -1422,6 +1422,17 @@ describe('the day of the customer’s words', () => {
     }
   });
 
+  it('does not take other words for a weekday or a date', () => {
+    expect(dayOfWords('когда будут средства', TODAY)).toBeNull();
+    expect(dayOfWords('через 1.5 месяца', TODAY)).toBeNull();
+    expect(dayOfWords('в среду', TODAY)).toEqual({ dueOn: '2026-12-16', approx: false });
+    expect(dayOfWords('по средам', TODAY)).toEqual({ dueOn: '2026-12-16', approx: false });
+  });
+
+  it('does not fail on a count that is not a day', () => {
+    expect(dayOfWords('через 99999999999 дней', TODAY)).toBeNull();
+  });
+
   it('reads the salary and the holidays by the month', () => {
     expect(dayOfWords('после зарплаты', '2026-12-21')).toEqual({
       dueOn: '2027-01-06',
@@ -1468,6 +1479,12 @@ describe('the day of a follow-up the bot sets', () => {
       dueOn: '2026-12-22',
       approx: true,
     });
+  });
+
+  it('does not take a day that is not (the 29th of February of a common year)', () => {
+    expect(
+      botFollowUpDay({ reason: 'will_write', when: 'потом', date: '2027-02-29' }, TODAY),
+    ).toEqual({ dueOn: '2026-12-22', approx: true });
   });
 
   it('never before today, never past six months', () => {
@@ -1545,7 +1562,7 @@ const COUNTS: Record<string, number> = {
 const WEEKDAYS: readonly (readonly [RegExp, number])[] = [
   [word('понедельник\\p{L}*|пн'), 1],
   [word('вторник\\p{L}*|вт'), 2],
-  [word('сред\\p{L}*|ср'), 3],
+  [word('сред(?:а|е|у|ы|ам)|ср'), 3],
   [word('четверг\\p{L}*|чт'), 4],
   [word('пятниц\\p{L}*|пт'), 5],
   [word('суббот\\p{L}*|сб'), 6],
@@ -1595,7 +1612,7 @@ function nextDate(today: string, month: number, day: number): string {
 /** A count: digits or a word (`три`, `пару`); none — one. */
 function countOf(text: string | undefined): number | null {
   if (text === undefined || text === '') return 1;
-  if (/^\d+$/.test(text)) return Number(text);
+  if (/^\d{1,4}$/.test(text)) return Number(text);
   return COUNTS[text] ?? null;
 }
 
@@ -1630,7 +1647,10 @@ export function dayOfWords(words: string, today: string): FollowUpDay | null {
   const month = Number(today.slice(5, 7));
   const date = Number(today.slice(8, 10));
 
-  const numeric = /(?<!\d)(\d{1,2})[./](\d{1,2})(?:[./](\d{2}|\d{4}))?(?!\d)/u.exec(text);
+  const numeric =
+    /(?<!\d)(\d{1,2})[./](\d{1,2})(?:[./](\d{2}|\d{4}))?(?!\d|\s*(?:дн|ден|сут|недел|мес|год|час))/u.exec(
+      text,
+    );
   if (numeric !== null) {
     const [day, inMonth] = [Number(numeric[1]), Number(numeric[2])];
     if (day >= 1 && day <= 31 && inMonth >= 1 && inMonth <= 12) {
@@ -1709,7 +1729,9 @@ export function botFollowUpDay(
   const modelDate =
     input.date !== null &&
     /^\d{4}-\d{2}-\d{2}$/.test(input.date) &&
-    !Number.isNaN(Date.parse(input.date))
+    !Number.isNaN(Date.parse(input.date)) &&
+    // A day that is (2027-02-29 is not: Date.parse takes it as the 1st of March).
+    shiftDay(input.date, 0) === input.date
       ? about(input.date)
       : null;
   const found =
@@ -2107,6 +2129,11 @@ describe('the API of the follow-ups', () => {
       expect(
         await bulk({ ids: [today, overdue, later, MISSING], action: { kind: 'done' } }),
       ).toEqual({ changed: 2, skipped: 2 });
+      // A done one is not changed by a move.
+      expect(await bulk({ ids: [today], action: { kind: 'shift', days: 1 } })).toEqual({
+        changed: 0,
+        skipped: 1,
+      });
       expect(
         await bulk(
           { ids: [later], action: { kind: 'assign', assigneeId: world.manager.manager.id } },
@@ -2824,7 +2851,11 @@ export class FollowUpsStore {
           }
         }),
       );
-      if (outcome === 'changed' || outcome === 'unchanged' || outcome === 'done') changed += 1;
+      const ok =
+        outcome === 'changed' ||
+        outcome === 'unchanged' ||
+        (action.kind === 'done' && outcome === 'done');
+      if (ok) changed += 1;
       else skipped += 1;
     }
     return { changed, skipped };
@@ -4707,6 +4738,26 @@ describe('the follow-ups the code keeps', () => {
       .where(eq(followUps.id, silent!.id));
     expect(await sweep.run()).toMatchObject({ silent: 0 });
     expect(await silentOf(deal.customerId)).toHaveLength(1);
+
+    // Deleted by a manager — not again for that reply either.
+    expect(
+      (await world.call('DELETE', `/follow-ups/${silent!.id}`, { as: world.admin })).statusCode,
+    ).toBe(204);
+    expect(await sweep.run()).toMatchObject({ silent: 0 });
+  });
+
+  it('does not set «Молчит» again when a manager changed it to their own and closed it', async () => {
+    const deal = await offered(
+      (FOLLOW_UP_SILENT_DAYS + 2) * DAY,
+      (FOLLOW_UP_SILENT_DAYS + 1) * DAY,
+    );
+    expect(await sweep.run()).toMatchObject({ silent: 1 });
+    const [silent] = await silentOf(deal.customerId);
+    await world.db
+      .update(followUps)
+      .set({ reason: 'manager', author: 'manager', doneAt: new Date(), outcome: 'done' })
+      .where(eq(followUps.id, silent!.id));
+    expect(await sweep.run()).toMatchObject({ silent: 0 });
   });
 });
 ```
@@ -4836,8 +4887,9 @@ export class FollowUpSweep {
               select 1 from follow_ups f where f.customer_id = d.customer_id and f.done_at is null
             )
             and not exists (
-              select 1 from follow_ups f
-              where f.customer_id = d.customer_id and f.reason = 'silent' and f.since_at >= r.at
+              select 1 from follow_up_events e
+              where e.customer_id = d.customer_id and e.kind = 'created' and e.reason = 'silent'
+                and e.at >= r.at
             )
           order by r.at, d.id
           limit ${FOLLOW_UP_SILENT_LIMIT}
@@ -9236,7 +9288,9 @@ Expected: PASS.
 | Часть 107 | Столбцы `deals.reminder_on`, `reminder_text` и индекс `deals_reminder_idx` не читаются с части 107 (перенесены в отметки) | Удалить отдельной миграцией в следующей части |
 | Часть 107 | Даты «после зарплаты» (6-е и 21-е), «после праздников» (11 января, 24 марта) — допущение автора | Владелец поправит, если у клиентов иначе |
 | Часть 107 | «Молчит» ставится по стадии сделки («Предложены туры», «Выбран тур») и последнему ушедшему ответу, без разбора текста ответа | Наблюдение |
-| Часть 107 | Напоминание, поставленное старой версией в минуты выкладки после миграции, не перенесётся | Наблюдение (окно — минуты) |
+| Часть 107 | Напоминание, поставленное или снятое («Готово») старой версией в минуты выкладки после миграции, не перенесётся: новое не появится, снятое останется открытой отметкой | Наблюдение (окно — минуты); менеджер снимает её «Готово» |
+| Часть 107 | Шаги FollowUpSweep и FollowUpsStore.#locked блокируют отметку раньше клиента (KEY SHARE через запись истории), объединение и удаление данных — клиента раньше отметок: возможна взаимная блокировка (обрывается одна сторона) | Следующая часть: в #locked сначала lockCustomer по customer_id отметки; в обходе — построчно или с SKIP LOCKED |
+| Часть 107 | Отметку менеджера без created_by (перенос 0133, правленая отметка бота) удаляет только администратор | По просьбе владельца |
 | Часть 107 | Сценариев `ai-eval` на `set_follow_up` нет; живой модели не проверено, вызывает ли она инструмент на «подумаю» | Координатор после выкладки: тестовый чат «подумаю» / «напишу через три дня» — в разборе хода вызов `set_follow_up` |
 ```
 
@@ -9257,6 +9311,7 @@ Expected: PASS.
 - **Задача 6.** Падали 13 из 98 в 10 файлах (`unknown_tool`; места инструментов прежних частей сдвинулись на один; длина правил). Интеграционный `bot-follow-ups` до кода не запускался. При применении: хэш правил по умолчанию (`settings-in-texts.spec.ts`) — новое значение из вывода теста, правка добавлена в план. После кода: `src/ai` — `Test Files 161 passed`, `Tests 1314 passed`; `bot-follow-ups` и `ai-test-chat` — `Tests 28 passed`. Prettier: одно `describe` (синхронизировано).
 - **Задача 7.** Падали: админка `7 failed | 10 passed` в 5 файлах (нет `follow-up-text.js`, `calendar-page.js`, пункта «Календарь», кнопок «Отметка»); API — `PATCH` сделки с `reminder` `200` вместо `400`. При применении: названия дней недели — ключи `mon`…`sun` (числовые ключи не проходят типы i18next, `TS2345`); цена с пробелами `Intl` — тест строит её `priceText`; меню в `crm-page.spec.tsx` (второй — «Календарь») — правка добавлена в план; линтер `react-hooks/set-state-in-effect` — направление пишется в адрес `useDebouncedCallback`, без эффекта; лишний импорт `shiftedDay`. После кода: все тесты админки — `Test Files 118 passed`, `Tests 1021 passed`; `follow-ups-queue`, `deals-api`, `deals-manual` — `Tests 34 passed`.
 - **Весь интеграционный набор** на PostgreSQL 16: `Test Files 7 failed | 261 passed (268)`, `Tests 8 failed | 2606 passed (2614)`. Три — перечни инструментов `ai-tools.int-spec.ts`, `ai-turn.int-spec.ts`, `test-chat-runner.int-spec.ts` (нет `set_follow_up`): исправлено (`4e86e3d2`), повторно — проходят. Остальные пять — не этой части: `ai-tables` (`23503` вместо `23001` — PostgreSQL 18), `search-retention-race` (2, то же различие), `ai-usage-api` (порядок моделей по тексту в локали кластера), `channel-event-chats` (план запроса PostgreSQL 16 выбирает другой индекс — на `main` `f1b3a966` падает так же). Полный прогон на PostgreSQL 18 — CI.
+- **Исправления итоговой проверки (шаг 3).** Падали 6 тестов: `follow-up-sweep` — оба теста «Молчит» (`silent: 1` вместо `0` после удаления отметки менеджером и после смены причины на `manager` с закрытием); `follow-ups-api` bulk — `{ changed: 1, skipped: 0 }` вместо `{ changed: 0, skipped: 1 }` для выполненной отметки; `follow-up-dates.spec` — `Expected null, got { dueOn: '2026-12-16' }` («когда будут средства»), `RangeError: Invalid time value` («через 99999999999 дней»), `{ dueOn: '2027-02-29' }` вместо `'2026-12-22'`. После кода: `follow-up-sweep`, `follow-ups-api`, `bot-follow-ups` — `Test Files 3 passed`, `Tests 18 passed`; `src/follow-ups` — `Tests 40 passed`. Проверка «Молчит» читает историю (`follow_up_events`, `created`/`silent`), а не отметки: удалённая и переделанная менеджером отметка не возвращается для того же ответа.
 - **Конец части:** `pnpm typecheck` — exit 0; `pnpm lint` — exit 0; `pnpm format:check` — exit 0 (после `39ed1f33`); `pnpm test:unit` — `Test Files 513 passed (513)`, `Tests 5185 passed | 1 skipped (5186)`; `pnpm build` — exit 0; `bash scripts/e2e-smoke.sh` (временный PostgreSQL 16) — `migrate: "applied":124`, `admin served: 1`, `page: 200 text/html; charset=utf-8`, `api 404: 404 application/json; charset=utf-8`, `e2e exit: 0 5 passed`, `web exit: 0`, `error lines: 0`. Сверка плана с кодом (`check-plan.mjs`): `checked 149, mismatches 1` — блок «Файл» `follow-ups-queue.int-spec.ts` задачи 4 (задача 7 дописала в него тест; итог — правка задачи 7).
 
 ## Что не проверено

@@ -49,7 +49,7 @@ const COUNTS: Record<string, number> = {
 const WEEKDAYS: readonly (readonly [RegExp, number])[] = [
   [word('понедельник\\p{L}*|пн'), 1],
   [word('вторник\\p{L}*|вт'), 2],
-  [word('сред\\p{L}*|ср'), 3],
+  [word('сред(?:а|е|у|ы|ам)|ср'), 3],
   [word('четверг\\p{L}*|чт'), 4],
   [word('пятниц\\p{L}*|пт'), 5],
   [word('суббот\\p{L}*|сб'), 6],
@@ -99,7 +99,7 @@ function nextDate(today: string, month: number, day: number): string {
 /** A count: digits or a word (`три`, `пару`); none — one. */
 function countOf(text: string | undefined): number | null {
   if (text === undefined || text === '') return 1;
-  if (/^\d+$/.test(text)) return Number(text);
+  if (/^\d{1,4}$/.test(text)) return Number(text);
   return COUNTS[text] ?? null;
 }
 
@@ -134,7 +134,10 @@ export function dayOfWords(words: string, today: string): FollowUpDay | null {
   const month = Number(today.slice(5, 7));
   const date = Number(today.slice(8, 10));
 
-  const numeric = /(?<!\d)(\d{1,2})[./](\d{1,2})(?:[./](\d{2}|\d{4}))?(?!\d)/u.exec(text);
+  const numeric =
+    /(?<!\d)(\d{1,2})[./](\d{1,2})(?:[./](\d{2}|\d{4}))?(?!\d|\s*(?:дн|ден|сут|недел|мес|год|час))/u.exec(
+      text,
+    );
   if (numeric !== null) {
     const [day, inMonth] = [Number(numeric[1]), Number(numeric[2])];
     if (day >= 1 && day <= 31 && inMonth >= 1 && inMonth <= 12) {
@@ -213,7 +216,9 @@ export function botFollowUpDay(
   const modelDate =
     input.date !== null &&
     /^\d{4}-\d{2}-\d{2}$/.test(input.date) &&
-    !Number.isNaN(Date.parse(input.date))
+    !Number.isNaN(Date.parse(input.date)) &&
+    // A day that is (2027-02-29 is not: Date.parse takes it as the 1st of March).
+    shiftDay(input.date, 0) === input.date
       ? about(input.date)
       : null;
   const found =

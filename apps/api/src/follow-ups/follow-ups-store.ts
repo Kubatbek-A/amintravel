@@ -192,7 +192,11 @@ export class FollowUpsStore {
           }
         }),
       );
-      if (outcome === 'changed' || outcome === 'unchanged' || outcome === 'done') changed += 1;
+      const ok =
+        outcome === 'changed' ||
+        outcome === 'unchanged' ||
+        (action.kind === 'done' && outcome === 'done');
+      if (ok) changed += 1;
       else skipped += 1;
     }
     return { changed, skipped };
