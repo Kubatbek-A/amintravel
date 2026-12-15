@@ -1,7 +1,7 @@
 import { type TodayKind, type TodayResponse, TodayResponseSchema } from '@amin/contracts';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from 'vitest';
-import { aiNoteText, aiQuestionText } from '../src/conversations/system-notes.js';
+import { aiNoteText, aiQuestionText, noteText } from '../src/conversations/system-notes.js';
 import { conversations, customers, deals, managers, messages } from '../src/db/schema.js';
 import { signIn, type SignedInManager } from './support/auth.js';
 import { DealWorld } from './support/deal-world.js';
@@ -77,6 +77,37 @@ describe('GET /today', () => {
       heldAt,
     });
   };
+  /** A message of the conversation; `createdAt` — when it was stored (stage 10, part 103). */
+  const said = async (
+    conversationId: string,
+    author: 'customer' | 'manager',
+    occurredAt: Date,
+    createdAt: Date = occurredAt,
+  ) => {
+    await world.db.insert(messages).values({
+      conversationId,
+      channel: 'whatsapp',
+      direction: author === 'customer' ? 'in' : 'out',
+      author,
+      type: 'text',
+      text: 'x',
+      occurredAt,
+      createdAt,
+      status: author === 'customer' ? 'received' : 'sent',
+    });
+  };
+  /** A note of the system in the conversation. */
+  const systemNote = (conversationId: string, occurredAt: Date, text: string) =>
+    world.db.insert(messages).values({
+      conversationId,
+      channel: 'whatsapp',
+      direction: 'out',
+      author: 'system',
+      type: 'text',
+      text,
+      occurredAt,
+      status: 'received',
+    });
 
   beforeAll(async () => {
     world = await DealWorld.create(inject('adminUrl'));
@@ -129,17 +160,24 @@ describe('GET /today', () => {
   });
 
   describe('a customer waits', () => {
-    it('is a conversation of a manager in which the customer spoke last', async () => {
+    // Stage 10, part 103: since the first word after the last reply, not the last word.
+    it('is a conversation of a manager in which the customer spoke last, since their first word after the last reply', async () => {
       const conversation = await waitingChat();
+      await said(conversation.id, 'customer', ago(5 * HOUR));
+      await said(conversation.id, 'manager', ago(4 * HOUR));
+      await said(conversation.id, 'customer', ago(3 * HOUR));
+      await said(conversation.id, 'customer', ago(HOUR));
 
       const { items, counts } = await read();
 
       expect(items).toHaveLength(1);
       expect(items[0]).toMatchObject({
         kind: 'customer_waiting',
+        cause: 'customer_wrote',
         conversationId: conversation.id,
-        since: ago(HOUR).toISOString(),
+        since: ago(3 * HOUR).toISOString(),
         attention: null,
+        question: null,
       });
       expect(counts.customer_waiting).toBe(1);
     });
@@ -151,6 +189,7 @@ describe('GET /today', () => {
 
       expect(items[0]).toMatchObject({
         kind: 'customer_waiting',
+        cause: 'ai_mark',
         conversationId: conversation.id,
         attention: 'ai_failed',
         since: ago(2 * HOUR).toISOString(),
@@ -180,6 +219,7 @@ describe('GET /today', () => {
 
       expect(items[0]).toMatchObject({
         kind: 'customer_waiting',
+        cause: 'reply_failed',
         conversationId: conversation.id,
         since: ago(HOUR).toISOString(),
       });
@@ -258,6 +298,60 @@ describe('GET /today', () => {
 
       await expect(read()).resolves.toMatchObject({ counts: { customer_waiting: 1 } });
     });
+
+    it('is a word come late after the reply, older than it: a message of Instagram (stage 10, part 103)', async () => {
+      const conversation = await chat({
+        mode: 'human',
+        lastCustomerMessageAt: ago(20 * MINUTE),
+        lastMessageAt: ago(10 * MINUTE),
+      });
+      await said(conversation.id, 'manager', ago(10 * MINUTE));
+      // Written before the reply, stored after it.
+      await said(conversation.id, 'customer', ago(20 * MINUTE), ago(MINUTE));
+
+      const { items } = await read();
+
+      expect(items[0]).toMatchObject({
+        kind: 'customer_waiting',
+        cause: 'customer_wrote',
+        conversationId: conversation.id,
+        since: ago(20 * MINUTE).toISOString(),
+      });
+
+      // An answer after it ends it.
+      const now = new Date();
+      await said(conversation.id, 'manager', now, now);
+      await update(conversation.id, { lastMessageAt: now });
+      await expect(read()).resolves.toMatchObject({ total: 0 });
+    });
+
+    it('goes after the days of the window: the stuck deal shows then (stage 10, part 103)', async () => {
+      const deal = await stuck('lead');
+      await update(deal.conversation.id, {
+        mode: 'human',
+        lastCustomerMessageAt: ago(8 * DAY),
+        lastMessageAt: ago(8 * DAY),
+      });
+      const failed = await waitingChat({
+        lastCustomerMessageAt: ago(8 * DAY),
+        lastMessageAt: ago(8 * DAY),
+      });
+      await managerSaid(failed.id, ago(8 * DAY - HOUR), 'failed');
+
+      const { items, counts } = await read();
+
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ kind: 'deal_stuck', dealId: deal.id });
+      expect(counts.customer_waiting).toBe(0);
+
+      await update(deal.conversation.id, {
+        lastCustomerMessageAt: ago(6 * DAY),
+        lastMessageAt: ago(6 * DAY),
+      });
+      await expect(read()).resolves.toMatchObject({
+        items: [{ kind: 'customer_waiting', cause: 'customer_wrote', dealId: deal.id }],
+      });
+    });
   });
 
   describe('a note of the AI for the manager waits (stage 10, part 90)', () => {
@@ -293,11 +387,33 @@ describe('GET /today', () => {
       expect(items.find((item) => item.conversationId === other.id)).toBeDefined();
       expect(items.find((item) => item.conversationId === conversation.id)).toMatchObject({
         kind: 'customer_waiting',
+        cause: 'ai_question',
         conversationId: conversation.id,
         since: ago(3 * HOUR).toISOString(),
         attention: null,
+        question: 'Есть ли бесплатный вход в парки?',
       });
       expect(counts.customer_waiting).toBe(2);
+    });
+
+    it('counts from the oldest note of the window and gives its words, a long one cut (stage 10, part 103)', async () => {
+      const conversation = await chat();
+      await noted(conversation.id, ago(8 * DAY), aiQuestionText('Есть ли аквапарк?'));
+      await noted(conversation.id, ago(2 * HOUR), aiNoteText('Клиент просит скидку 5%'));
+      await noted(conversation.id, ago(HOUR), aiQuestionText('А пляж песчаный?'));
+      const long = await chat();
+      await noted(long.id, ago(HOUR), aiQuestionText('Б'.repeat(200)));
+
+      const { items } = await read();
+
+      expect(items.find((item) => item.conversationId === conversation.id)).toMatchObject({
+        cause: 'ai_question',
+        since: ago(2 * HOUR).toISOString(),
+        question: 'Клиент просит скидку 5%',
+      });
+      expect(items.find((item) => item.conversationId === long.id)?.question).toBe(
+        `${'Б'.repeat(119)}…`,
+      );
     });
 
     it('ends when a manager answers or the mode changes, and is not one older than the window', async () => {
@@ -327,10 +443,35 @@ describe('GET /today', () => {
 
       expect(items[0]).toMatchObject({
         kind: 'handed_over',
+        cause: 'handed_over',
         conversationId: conversation.id,
         since: ago(2 * HOUR).toISOString(),
       });
       expect(counts.handed_over).toBe(1);
+    });
+
+    it('is not a conversation a manager took: «Взять» hands over nothing (stage 10, part 103)', async () => {
+      const conversation = await chat();
+
+      const taken = await world.call('POST', `/conversations/${conversation.id}/takeover`);
+      expect(taken.statusCode).toBe(200);
+
+      await expect(read('?scope=all')).resolves.toMatchObject({ total: 0 });
+    });
+
+    it('says the AI does not answer there when the conversation went to the managers for it (stage 10, part 103)', async () => {
+      const conversation = await chat({ mode: 'human', modeChangedAt: ago(HOUR) });
+      await systemNote(conversation.id, ago(HOUR), noteText({ reason: 'number_ai_off' }, null));
+
+      await expect(read()).resolves.toMatchObject({
+        items: [{ kind: 'handed_over', cause: 'ai_off', since: ago(HOUR).toISOString() }],
+      });
+    });
+
+    it('goes after the days of the window (stage 10, part 103)', async () => {
+      await chat({ mode: 'human', modeChangedAt: ago(8 * DAY) });
+
+      await expect(read()).resolves.toMatchObject({ total: 0 });
     });
 
     it('stays for the holder of the customer: a taken customer is handed over still, until a manager answers', async () => {

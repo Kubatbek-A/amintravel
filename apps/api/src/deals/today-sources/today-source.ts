@@ -1,4 +1,4 @@
-import type { TodayItem, TodayKind, TodayScope } from '@amin/contracts';
+import type { TodayCause, TodayItem, TodayKind, TodayScope } from '@amin/contracts';
 import { type SQL, sql } from 'drizzle-orm';
 import { managers } from '../../db/schema.js';
 
@@ -21,6 +21,10 @@ export interface TodayRow {
   readonly stage: TodayItem['stage'];
   readonly assignedManagerId: string | null;
   readonly attention: TodayItem['attention'];
+  /** Where the case comes from (stage 10, part 103); null for the cases of a deal. */
+  readonly cause: TodayCause | null;
+  /** `ai_question`: the words of the AI's note; null otherwise. */
+  readonly question: string | null;
   readonly paymentDueOn: string | null;
   /** The reminder of the deal when it is due (stage 10, part 46), whatever the kind. */
   readonly reminderOn: string | null;
@@ -48,6 +52,19 @@ export const TODAY_RANK: Record<TodayKind, number> = {
   deal_stuck: 2,
   payment_due: 3,
 };
+
+/**
+ * How long a case of a conversation lives (stage 10, part 103 — the owner: «а если диалог закончен
+ * там так и будет так стоят ждет ответа??»): a word of the customer a manager left unanswered, a
+ * conversation handed over and never answered, a reply that did not go, a note of the AI, a word
+ * the AI will not answer. Past these days the case goes, and an open deal is «Застряли» by its own
+ * thresholds (`crm.stuckDaysEarly`, `crm.stuckDaysLate` — shorter). The days of part 66.
+ */
+export const CASE_WINDOW_DAYS = 7;
+
+/** A time within CASE_WINDOW_DAYS of now. */
+export const withinWindow = (time: SQL): SQL =>
+  sql`${time} > now() - make_interval(days => ${CASE_WINDOW_DAYS}::int)`;
 
 /** How many cases one source reads; the counters are true up to this. */
 export const TODAY_SOURCE_LIMIT = 5_000;

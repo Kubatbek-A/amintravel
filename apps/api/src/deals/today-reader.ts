@@ -150,6 +150,8 @@ export class TodayReader {
           stage: row.stage,
           assignedManager: holder === undefined ? null : { id: holder.id, name: holder.name },
           attention: row.attention,
+          cause: row.cause,
+          question: row.question,
           paymentDueOn: row.paymentDueOn,
           reminder:
             row.reminderOn === null || row.reminderText === null

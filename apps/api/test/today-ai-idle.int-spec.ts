@@ -249,6 +249,7 @@ describe('GET /today: a customer nobody answers', () => {
       expect(total).toBe(1);
       expect(items[0]).toMatchObject({
         kind: 'customer_waiting',
+        cause: 'ai_idle',
         conversationId: conversation.id,
         attention: DISABLED,
         since: ago(HOUR).toISOString(),

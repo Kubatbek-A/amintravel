@@ -525,6 +525,8 @@ export class CrmReader {
                 kind: item.kind,
                 since: item.since.toISOString(),
                 attention: item.attention,
+                cause: item.cause,
+                question: item.question,
                 paymentDueOn: item.paymentDueOn,
                 reminder:
                   item.reminderOn === null || item.reminderText === null

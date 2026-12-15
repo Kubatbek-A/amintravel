@@ -152,6 +152,25 @@ export function noteText(change: ModeChange, managerName: string | null): string
 }
 
 /**
+ * How a note of a manager's own action begins (stage 10, part 103): taking the conversation
+ * («Менеджер … взял диалог.»), the mark «AI не отвечает этому клиенту» set or cleared by a manager.
+ * After such a note at the change of the mode or later the conversation is no case of «Передан
+ * менеджеру»: a manager has it in hand.
+ */
+export const MANAGER_NOTE_PREFIX = 'Менеджер';
+
+/**
+ * The notes of a conversation gone to the managers because the AI does not answer there — the
+ * customer (by the list of the regular customers, a merge, a turn), the number of WhatsApp,
+ * Instagram (stage 10, part 103: «Бот выключен для клиента, ответа ещё нет»).
+ */
+export const AI_OFF_NOTES: readonly string[] = [
+  noteText({ reason: 'ai_off', managerId: null }, null),
+  noteText({ reason: 'number_ai_off' }, null),
+  noteText({ reason: 'instagram_ai_off' }, null),
+];
+
+/**
  * Writes the note of the system of a change of who answers the conversation (spec, section 7: every
  * change of the mode is written in the conversation), in the caller's transaction, which holds the
  * conversation's row. A note is ours: `received`, never sent (migration 0024), and the AI does not
