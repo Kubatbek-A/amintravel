@@ -42,6 +42,7 @@ export const SETTINGS_PAGE_GROUPS = [
   'business',
   'crm',
   'search',
+  'suppliers',
   'hotels',
   'whatsapp',
   'instagram',

@@ -31,6 +31,8 @@ export const SETTING_GROUPS = [
   'media',
   'pace',
   'search',
+  // Stage 10, part 108: the nightly syncs at the suppliers.
+  'suppliers',
   'hotels',
   'business',
   'whatsapp',
@@ -837,6 +839,15 @@ export const SETTINGS = {
     max: 3_000,
     check: (text) => parseDirectionNames(text).errors,
   }),
+  /**
+   * The nightly jobs that ask the suppliers (stage 10, part 108 — the owner, 2026-12-15: «Выключи
+   * ночные синхронизации с поставщиками»): the catalogs (`catalog.sync-all`), the site map and the
+   * pages of the hotels at Kompas (`hotel.sync`), the calendar of the departures
+   * (`destination.sync`). Off by default: the catalogs, the new hotels and the calendar stay as
+   * they are, and no catalog is called stale (`catalog_stale`); a sync of a catalog asked in
+   * «Поставщики» goes on, and so do the searches at Booking.com and the som rates of Kompas.
+   */
+  'suppliers.nightlySync': switchSetting('suppliers', false),
   /*
    * The hotels across the suppliers (stage 6, part 5c): the pages of the hotels at Kompas and the
    * links at Booking.com. On by default: the owner asked for exactly this behaviour.
