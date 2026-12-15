@@ -135,6 +135,8 @@ function whereOf(filter: Conditions, managerId: string): SQL | undefined {
   const views = { open: DEAL_IS_OPEN, closed: DEAL_IS_CLOSED, all: undefined };
   return and(
     views[filter.view],
+    // «Не клиент» (stage 10, part 106): their deals are in no list.
+    isNull(customers.notCustomer),
     filter.stages === undefined ? undefined : inArray(deals.stage, filter.stages),
     filter.assignee === undefined ? undefined : assigneeOf(filter.assignee, managerId),
     filter.channel === undefined ? undefined : eq(conversations.channel, filter.channel),

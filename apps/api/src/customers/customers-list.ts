@@ -60,6 +60,8 @@ export class CustomersList {
         this.db,
         and(
           isNull(customers.erasedAt),
+          // «Не клиент» (stage 10, part 106): no customer of the list, nor of «Новая сделка».
+          isNull(customers.notCustomer),
           query.archived === 'yes' ? isNotNull(customers.archivedAt) : isNull(customers.archivedAt),
           query.q === undefined ? undefined : customerListSearch(query.q),
           query.source === undefined ? undefined : eq(customers.source, query.source),
