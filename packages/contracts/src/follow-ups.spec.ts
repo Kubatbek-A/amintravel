@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  FOLLOW_UP_RANGE_MAX,
   FOLLOW_UP_REASONS,
   FOLLOW_UP_SCOPES,
   FollowUpBulkSchema,
@@ -122,5 +123,8 @@ describe('the follow-ups', () => {
       limit: 500,
     });
     expect(FollowUpsQuerySchema.safeParse({ overdue: 'yes' }).success).toBe(false);
+    // Stage 10, part 109: a week or a month of the grid asks for up to 2 000.
+    expect(FollowUpsQuerySchema.parse({ limit: '2000' }).limit).toBe(FOLLOW_UP_RANGE_MAX);
+    expect(FollowUpsQuerySchema.safeParse({ limit: '2001' }).success).toBe(false);
   });
 });

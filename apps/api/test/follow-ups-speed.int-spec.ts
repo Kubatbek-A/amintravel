@@ -1,5 +1,13 @@
 import { appendFileSync, writeFileSync } from 'node:fs';
-import { FollowUpsQuerySchema, followUpToday, shiftDay, TodayQuerySchema } from '@amin/contracts';
+import {
+  FollowUpsQuerySchema,
+  followUpToday,
+  monthEnd,
+  monthStart,
+  shiftDay,
+  TodayQuerySchema,
+  weekStart,
+} from '@amin/contracts';
 import { sql, type SQL } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
@@ -20,6 +28,11 @@ const MEASURE_FILE = process.env['FOLLOW_UPS_MEASURE'];
 const SUITE_BOUND_MS = 2_000;
 /** The target of a read of the calendar and of the queue, ms (section 12 of the spec of the CRM). */
 const TARGET_MS = 100;
+/**
+ * The target of a read of the grid of a month at its most, 2 000 rows (stage 10, part 109): four
+ * times the rows of a list; the SQL takes about half of it, the rest is the rows made into JSON.
+ */
+const GRID_TARGET_MS = 250;
 const RUNS = 3;
 
 const median = (values: readonly number[]) =>
@@ -162,6 +175,28 @@ describe('the speed of the calendar of the follow-ups', () => {
           admin,
         ),
       plan: () => sql`select 1`,
+    },
+    {
+      // Stage 10, part 109: the grid of a month reads its weeks whole, up to 2 000 rows.
+      name: 'the calendar, the grid of a month, everybody, 2 000 rows',
+      target: GRID_TARGET_MS,
+      run: () =>
+        calendar.list(
+          query({
+            scope: 'all',
+            from: weekStart(monthStart(today)),
+            to: shiftDay(weekStart(monthEnd(today)), 6),
+            limit: '2000',
+          }),
+          admin,
+        ),
+      plan: () =>
+        followUpRowsSql(
+          sql`f.done_at is null and f.due_on between ${weekStart(monthStart(today))}::date
+            and ${shiftDay(weekStart(monthEnd(today)), 6)}::date`,
+          'due',
+          2001,
+        ),
     },
     {
       name: 'the calendar, the overdue, everybody',
