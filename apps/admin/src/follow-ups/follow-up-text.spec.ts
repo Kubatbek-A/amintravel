@@ -3,13 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { createI18n } from '../i18n/i18n.js';
 import { priceText } from '../search/search-text.js';
 import {
+  byTime,
   followUpLine,
   historyLine,
   lineOfReminder,
+  monthTitle,
   offerText,
   quickDay,
   shiftedDay,
   shortDay,
+  weekTitle,
 } from './follow-up-text.js';
 
 const t = createI18n().t;
@@ -124,5 +127,22 @@ describe('the words of a follow-up', () => {
     expect(
       historyLine(event({ kind: 'done', actor: 'system', outcome: 'customer_wrote' }), t),
     ).toBe('Система: «Думает» — Клиент написал сам');
+  });
+
+  // Stage 10, part 109: the titles of the grids.
+  it('names a month and a week of the calendar', () => {
+    expect(monthTitle('2026-12-16', t)).toBe('Декабрь 2026');
+    expect(monthTitle('2027-05-01', t)).toBe('Май 2027');
+    expect(weekTitle('2026-12-14', '2026-12-20', t)).toBe('14–20 декабря 2026');
+    expect(weekTitle('2026-11-30', '2026-12-06', t)).toBe('30 ноября – 6 декабря 2026');
+    expect(weekTitle('2026-12-28', '2027-01-03', t)).toBe('28 декабря 2026 – 3 января 2027');
+  });
+
+  it('puts the follow-ups of a day of no time first, then by the time', () => {
+    expect(
+      byTime([{ dueTime: '15:00' }, { dueTime: null }, { dueTime: '09:30' }]).map(
+        (row) => row.dueTime,
+      ),
+    ).toEqual([null, '09:30', '15:00']);
   });
 });
