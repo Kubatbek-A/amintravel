@@ -1,24 +1,20 @@
 import {
   CONVERSATION_CHANNELS,
   DEAL_ALL_STAGES,
+  FOLLOW_UP_RANGE_MAX,
   FOLLOW_UP_REASONS,
   FOLLOW_UP_SCOPES,
   type FollowUpRow,
   type FollowUpScope,
   followUpToday,
-  monthEnd,
   monthStart,
   shiftDay,
   shiftMonths,
-  weekdayOf,
   weekStart,
 } from '@amin/contracts';
 import {
   ActionIcon,
   Alert,
-  Anchor,
-  Badge,
-  Box,
   Button,
   Center,
   Checkbox,
@@ -28,45 +24,45 @@ import {
   NativeSelect,
   Paper,
   SegmentedControl,
-  SimpleGrid,
   Stack,
   Text,
   TextInput,
-  UnstyledButton,
+  Title,
   useMatches,
 } from '@mantine/core';
 import { useDebouncedCallback } from '@mantine/hooks';
 import { IconChevronLeft, IconChevronRight, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { useSearchParams } from 'react-router';
 import { useCurrentManager } from '../auth/session.js';
-import { customerTitle } from '../conversations/conversation-text.js';
-import { customerHref } from '../crm/crm-address.js';
 import { useDealsTranslation } from '../deals/deals-i18n.js';
 import { useAssignees } from '../deals/use-deals.js';
-import { REASON_COLOR } from '../follow-ups/customer-follow-ups.js';
-import { FollowUpActions } from '../follow-ups/follow-up-actions.js';
+import {
+  CalendarLegend,
+  dayOfRow,
+  MonthGrid,
+  monthGridRange,
+  useDragMove,
+  WeekColumns,
+  weekdayName,
+} from '../follow-ups/calendar-grids.js';
+import { FollowUpCard, FollowUpPanel } from '../follow-ups/follow-up-card.js';
 import { FollowUpDialog } from '../follow-ups/follow-up-dialog.js';
 import {
-  daysSince,
   followUpErrorMessage,
-  followUpLine,
-  offerText,
+  monthTitle,
   shortDay,
+  weekTitle,
 } from '../follow-ups/follow-up-text.js';
 import { useFollowUpActions, useFollowUps } from '../follow-ups/use-follow-ups.js';
 import { Page } from '../ui/page.js';
 
-/** The views of the calendar: today, the overdue, a week, a month. */
-const VIEWS = ['today', 'overdue', 'week', 'month'] as const;
+/** The views of the calendar: a month first, as a calendar opens (stage 10, part 109). */
+const VIEWS = ['month', 'week', 'today', 'overdue'] as const;
 type View = (typeof VIEWS)[number];
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** The done follow-ups the view «Просрочено» shows: of these last days. */
 const DONE_DAYS = 30;
-/** The days of the week from Monday, by their names of `followUps.page.weekdays`. */
-const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
-/** The name of the day of the week of `day`. */
-const weekdayName = (day: string) => WEEKDAYS[weekdayOf(day) - 1] ?? 'mon';
 
 /** The filters of the calendar, as its address has them. */
 interface CalendarFilters {
@@ -88,7 +84,7 @@ const FILTER_KEYS = ['manager', 'reason', 'channel', 'stage', 'destination'] as 
 function filtersOf(params: URLSearchParams, defaultScope: FollowUpScope): CalendarFilters {
   const at = params.get('at');
   return {
-    view: VIEWS.find((value) => value === params.get('view')) ?? 'today',
+    view: VIEWS.find((value) => value === params.get('view')) ?? 'month',
     at: at !== null && ISO_DAY.test(at) ? at : null,
     done: params.get('done') === '1',
     overdueOnly: params.get('overdue') === '1',
@@ -104,7 +100,7 @@ function filtersOf(params: URLSearchParams, defaultScope: FollowUpScope): Calend
 /** The address of the page: nothing that is a default. */
 function paramsOf(filters: CalendarFilters, defaultScope: FollowUpScope): URLSearchParams {
   const params = new URLSearchParams();
-  if (filters.view !== 'today') params.set('view', filters.view);
+  if (filters.view !== 'month') params.set('view', filters.view);
   if (filters.at !== null && (filters.view === 'week' || filters.view === 'month')) {
     params.set('at', filters.at);
   }
@@ -126,11 +122,11 @@ function rangeOf(filters: CalendarFilters, today: string): [string, string] | nu
     case 'week':
       return [weekStart(at), shiftDay(weekStart(at), 6)];
     case 'month':
-      return [monthStart(at), monthEnd(at)];
+      return monthGridRange(at);
   }
 }
 
-/** The query of `GET /follow-ups` of the filters. */
+/** The query of `GET /follow-ups` of the filters: a week and a month — every row of their days. */
 function queryOf(filters: CalendarFilters, today: string): string {
   const query = new URLSearchParams();
   if (filters.done) query.set('status', 'done');
@@ -144,101 +140,24 @@ function queryOf(filters: CalendarFilters, today: string): string {
   }
   query.set('scope', filters.scope);
   for (const key of FILTER_KEYS) if (filters[key] !== '') query.set(key, filters[key]);
+  if (filters.view === 'week' || filters.view === 'month') {
+    query.set('limit', String(FOLLOW_UP_RANGE_MAX));
+  }
   return query.toString();
 }
 
-/** The day a row stands under: its day, or the day it was done. */
-const dayOfRow = (row: FollowUpRow) =>
-  row.doneAt === null ? row.dueOn : followUpToday(new Date(row.doneAt));
-
-/** One follow-up of the calendar: who, why, what was offered, the channel, who writes, actions. */
-function CalendarRow({
-  row,
-  today,
-  selected,
-  onSelect,
-  onEdit,
-}: {
-  row: FollowUpRow;
-  today: string;
-  selected: boolean;
-  onSelect: (on: boolean) => void;
-  onEdit: () => void;
-}) {
-  const { t, common } = useDealsTranslation();
-  const title = customerTitle(row.customer, common);
-  const silent =
-    row.lastCustomerMessageAt === null ? null : daysSince(row.lastCustomerMessageAt, today);
+/** «Ср, 16.12 · сегодня»; a past day red. */
+function DayHead({ day, today }: { day: string; today: string }) {
+  const { common } = useDealsTranslation();
   return (
-    <Paper withBorder p="xs" data-follow-up={row.id}>
-      <Group gap="xs" align="flex-start" wrap="nowrap">
-        {row.doneAt === null && row.canChange && (
-          <Checkbox
-            mt={2}
-            checked={selected}
-            onChange={(event) => onSelect(event.currentTarget.checked)}
-            aria-label={common('followUps.page.select', { name: title })}
-          />
-        )}
-        <Stack gap={2} style={{ minWidth: 0, flex: 1 }}>
-          <Group gap={6} wrap="wrap">
-            {row.dueTime !== null && (
-              <Text size="sm" fw={700}>
-                {row.dueTime}
-              </Text>
-            )}
-            <Anchor component={Link} to={customerHref(row.customer.id)} fw={600} size="sm">
-              {title}
-            </Anchor>
-            <Badge variant="light" color={REASON_COLOR[row.reason]}>
-              {common(`followUps.reasons.${row.reason}`)}
-            </Badge>
-            {row.author === 'bot' && (
-              <Badge variant="outline" color="gray" size="xs">
-                {common('followUps.byBot')}
-              </Badge>
-            )}
-          </Group>
-          <Text size="sm">{followUpLine(row, today, common)}</Text>
-          {row.note !== null && (
-            <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
-              {row.note}
-            </Text>
-          )}
-          {row.offer !== null && (
-            <Text size="xs" style={{ overflowWrap: 'anywhere' }}>
-              {offerText(row.offer, common)}
-            </Text>
-          )}
-          <Text size="xs" c="dimmed">
-            {[
-              row.deal === null
-                ? null
-                : [t(`stages.${row.deal.stage}`), row.deal.destination].filter(Boolean).join(', '),
-              row.channel === null ? null : common(`conversations.channels.${row.channel}`),
-              common('followUps.holder', {
-                name: row.holder?.name ?? common('followUps.nobody'),
-              }),
-              silent === null
-                ? null
-                : common('followUps.silentDays', {
-                    days: common('followUps.days', { count: silent }),
-                  }),
-              row.doneAt === null || row.outcome === null
-                ? null
-                : common(`followUps.outcomes.${row.outcome}`),
-            ]
-              .filter((part) => part !== null && part !== '')
-              .join(' · ')}
-          </Text>
-          <FollowUpActions row={row} today={today} onEdit={onEdit} />
-        </Stack>
-      </Group>
-    </Paper>
+    <Text fw={700} size="sm" c={day < today ? 'red' : undefined}>
+      {common(`followUps.page.weekdays.${weekdayName(day)}`)}, {shortDay(day)}
+      {day === today ? ` · ${common('followUps.page.today')}` : ''}
+    </Text>
   );
 }
 
-/** The rows under their days: «Вт, 15.12 · сегодня». */
+/** The rows under their days. */
 function DayList({
   rows,
   today,
@@ -252,20 +171,16 @@ function DayList({
   onChoose: (id: string, on: boolean) => void;
   onEdit: (row: FollowUpRow) => void;
 }) {
-  const { common } = useDealsTranslation();
   const days = [...new Set(rows.map(dayOfRow))];
   return (
     <Stack gap="md">
       {days.map((day) => (
         <Stack key={day} gap={6} role="group" aria-label={shortDay(day)}>
-          <Text fw={700} size="sm" c={day < today ? 'red' : undefined}>
-            {common(`followUps.page.weekdays.${weekdayName(day)}`)}, {shortDay(day)}
-            {day === today ? ` · ${common('followUps.page.today')}` : ''}
-          </Text>
+          <DayHead day={day} today={today} />
           {rows
             .filter((row) => dayOfRow(row) === day)
             .map((row) => (
-              <CalendarRow
+              <FollowUpCard
                 key={row.id}
                 row={row}
                 today={today}
@@ -280,88 +195,15 @@ function DayList({
   );
 }
 
-/** A month on a wide screen: the days with how many follow-ups each; a day opens its list. */
-function MonthGrid({
-  from,
-  rows,
-  today,
-  day,
-  onDay,
-}: {
-  from: string;
-  rows: readonly FollowUpRow[];
-  today: string;
-  day: string | null;
-  onDay: (day: string) => void;
-}) {
-  const { common } = useDealsTranslation();
-  const first = weekStart(from);
-  const last = monthEnd(from);
-  const cells: string[] = [];
-  for (let at = first; at <= last || weekdayOf(at) !== 1; at = shiftDay(at, 1)) cells.push(at);
-  return (
-    <SimpleGrid cols={7} spacing={4} role="grid" aria-label={common('followUps.page.views.month')}>
-      {WEEKDAYS.map((weekday) => (
-        <Text key={weekday} size="xs" c="dimmed" ta="center">
-          {common(`followUps.page.weekdays.${weekday}`)}
-        </Text>
-      ))}
-      {cells.map((cell) => {
-        const ofDay = rows.filter((row) => dayOfRow(row) === cell);
-        const inMonth = cell.slice(0, 7) === from.slice(0, 7);
-        return (
-          <UnstyledButton
-            key={cell}
-            onClick={() => onDay(cell)}
-            aria-pressed={day === cell}
-            aria-label={common('followUps.page.dayCount', {
-              day: shortDay(cell),
-              count: ofDay.length,
-            })}
-            p={4}
-            mih={64}
-            style={{
-              border: '1px solid var(--mantine-color-default-border)',
-              borderRadius: 'var(--mantine-radius-sm)',
-              opacity: inMonth ? 1 : 0.45,
-              background:
-                day === cell
-                  ? 'var(--mantine-color-blue-light)'
-                  : cell === today
-                    ? 'var(--mantine-color-yellow-light)'
-                    : undefined,
-            }}
-          >
-            <Text size="xs" fw={cell === today ? 700 : 400}>
-              {Number(cell.slice(8, 10))}
-            </Text>
-            {ofDay.length > 0 && (
-              <Group gap={2}>
-                {FOLLOW_UP_REASONS.map((reason) => {
-                  const count = ofDay.filter((row) => row.reason === reason).length;
-                  return count === 0 ? null : (
-                    <Badge key={reason} size="xs" variant="light" color={REASON_COLOR[reason]}>
-                      {count}
-                    </Badge>
-                  );
-                })}
-              </Group>
-            )}
-          </UnstyledButton>
-        );
-      })}
-    </SimpleGrid>
-  );
-}
-
 /**
  * «Календарь» (stage 10, part 107 — the owner: «мне бы добавить календарь очень удобный чтобы
- * отслеживать это все очень удобно. с фильтрами»): the follow-ups of the customers — today, the
- * overdue, a week, a month (a grid on a wide screen, the list by days on a phone); the filters —
- * whose, the manager, why, the channel, the stage, the place, only the overdue, the done ones — in
- * the address; a row — who, why and since when, what was offered, what to do; many at once —
- * «Перенести», «Готово», «Назначить ответственного». «Добавить» finds the customer. A manager writes
- * to the customer: the bot only sets follow-ups.
+ * отслеживать это все очень удобно. с фильтрами»; part 109 — «а почему календарь выглядит не как
+ * календарь? а просто как список»): the follow-ups of the customers. It opens on a month from
+ * Monday — the names in the days with the colour of why, a day's list under it, a follow-up opened
+ * in a panel or dragged to another day; a week in seven columns; today and the overdue as lists; on
+ * a phone a month of dots and a week as a list. The filters — whose, the manager, why, the channel,
+ * the stage, the place, only the overdue, the done ones — in the address; many at once in the
+ * lists. A manager writes to the customer: the bot only sets follow-ups.
  */
 export function CalendarPage() {
   const { t, common } = useDealsTranslation();
@@ -377,13 +219,17 @@ export function CalendarPage() {
   const wide = useMatches({ base: false, md: true });
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<FollowUpRow | null>(null);
+  const [opened, setOpened] = useState<string | null>(null);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [day, setDay] = useState<string | null>(null);
   const [assignTo, setAssignTo] = useState('');
+  // The follow-ups dragged to a day stand there until the calendar is read again after the change.
+  const [moved, setMoved] = useState<ReadonlyMap<string, string>>(new Map());
 
   const write = (next: Partial<CalendarFilters>) => {
     setChosen(new Set());
     setDay(null);
+    setOpened(null);
     setParams(paramsOf({ ...filters, ...next }, defaultScope), { replace: true });
   };
   // The place goes to the address when the manager stops typing.
@@ -391,12 +237,34 @@ export function CalendarPage() {
     if (value.trim() !== filters.destination) write({ destination: value.trim() });
   }, 400);
 
-  const rows = list.data?.rows ?? [];
+  const rows = (list.data?.rows ?? []).map((row) => {
+    const dueOn = moved.get(row.id);
+    return dueOn === undefined ? row : { ...row, dueOn };
+  });
+  const moveTo = (row: FollowUpRow, dueOn: string) => {
+    setMoved((now) => new Map(now).set(row.id, dueOn));
+    void actions.update
+      .mutateAsync({ id: row.id, body: { dueOn } })
+      .catch(() => undefined)
+      .finally(() =>
+        setMoved((now) => {
+          const next = new Map(now);
+          next.delete(row.id);
+          return next;
+        }),
+      );
+  };
+  const drag = useDragMove(today, moveTo);
+  const at = filters.at ?? today;
   const range = rangeOf(filters, today);
-  const shown =
-    filters.view === 'month' && wide && day !== null
-      ? rows.filter((row) => dayOfRow(row) === day)
-      : rows;
+  const month = filters.view === 'month';
+  const columns = filters.view === 'week' && wide;
+  // The day listed under a month: the one chosen; on a phone — today, when the grid has it.
+  const listedDay = !month
+    ? null
+    : (day ?? (!wide && range !== null && today >= range[0] && today <= range[1] ? today : null));
+  const listed = listedDay === null ? rows : rows.filter((row) => dayOfRow(row) === listedDay);
+  const open = opened === null ? null : (rows.find((row) => row.id === opened) ?? null);
   const ids = [...chosen].filter((id) => rows.some((row) => row.id === id));
   const choose = (id: string, on: boolean) => {
     const next = new Set(chosen);
@@ -406,15 +274,18 @@ export function CalendarPage() {
   };
   const bulk = (action: Parameters<typeof actions.bulk.mutate>[0]['action']) =>
     actions.bulk.mutate({ ids, action }, { onSuccess: () => setChosen(new Set()) });
-  const step = (forward: boolean) => {
-    const at = filters.at ?? today;
+  const step = (forward: boolean) =>
     write({
       at:
         filters.view === 'week'
           ? shiftDay(weekStart(at), forward ? 7 : -7)
           : shiftMonths(monthStart(at), forward ? 1 : -1),
     });
-  };
+  const title = month
+    ? monthTitle(at, common)
+    : range === null
+      ? ''
+      : weekTitle(range[0], range[1], common);
 
   return (
     <Page
@@ -432,14 +303,14 @@ export function CalendarPage() {
             aria-label={common('followUps.page.view')}
             value={filters.view}
             onChange={(value) =>
-              write({ view: VIEWS.find((item) => item === value) ?? 'today', at: null })
+              write({ view: VIEWS.find((item) => item === value) ?? 'month', at: null })
             }
             data={VIEWS.map((value) => ({
               value,
               label: common(`followUps.page.views.${value}`),
             }))}
           />
-          {(filters.view === 'week' || filters.view === 'month') && range !== null && (
+          {(filters.view === 'week' || month) && (
             <Group gap={4} wrap="nowrap">
               <ActionIcon
                 variant="default"
@@ -448,9 +319,9 @@ export function CalendarPage() {
               >
                 <IconChevronLeft size={16} aria-hidden />
               </ActionIcon>
-              <Text size="sm" fw={600}>
-                {shortDay(range[0])} – {shortDay(range[1])}
-              </Text>
+              <Title order={3} fz="md" miw={wide ? 200 : undefined} ta="center">
+                {title}
+              </Title>
               <ActionIcon
                 variant="default"
                 aria-label={common('followUps.page.next')}
@@ -458,7 +329,7 @@ export function CalendarPage() {
               >
                 <IconChevronRight size={16} aria-hidden />
               </ActionIcon>
-              <Button size="compact-sm" variant="subtle" onClick={() => write({ at: null })}>
+              <Button size="compact-sm" variant="default" onClick={() => write({ at: null })}>
                 {common('followUps.page.toToday')}
               </Button>
             </Group>
@@ -537,7 +408,7 @@ export function CalendarPage() {
             }}
             w={160}
           />
-          {(filters.view === 'week' || filters.view === 'month') && !filters.done && (
+          {(filters.view === 'week' || month) && !filters.done && (
             <Checkbox
               label={common('followUps.page.filters.overdueOnly')}
               checked={filters.overdueOnly}
@@ -642,28 +513,88 @@ export function CalendarPage() {
           )
         ) : (
           <>
-            {filters.view === 'month' && wide && range !== null && (
+            {(month || columns) && <CalendarLegend movable={wide} />}
+            {actions.update.error && (
+              <Alert color="red" role="alert">
+                {followUpErrorMessage(actions.update.error, common)}
+              </Alert>
+            )}
+            {month && (
               <MonthGrid
+                at={at}
+                rows={rows}
+                today={today}
+                wide={wide}
+                day={listedDay}
+                onDay={(next) => setDay(wide && day === next ? null : next)}
+                onOpen={(row) => setOpened(row.id)}
+                drag={drag}
+              />
+            )}
+            {columns && range !== null && (
+              <WeekColumns
                 from={range[0]}
                 rows={rows}
                 today={today}
-                day={day}
-                onDay={(next) => setDay(day === next ? null : next)}
+                onOpen={(row) => setOpened(row.id)}
+                drag={drag}
               />
             )}
-            {shown.length === 0 ? (
-              <Text c="dimmed">{common('followUps.page.empty')}</Text>
-            ) : (
-              <Box>
+            {month && listedDay !== null && (
+              <Stack
+                gap={6}
+                role="region"
+                aria-label={common('followUps.page.dayOf', { day: shortDay(listedDay) })}
+              >
+                <Group justify="space-between" wrap="nowrap">
+                  <DayHead day={listedDay} today={today} />
+                  {wide && (
+                    <Button
+                      size="compact-sm"
+                      variant="subtle"
+                      color="gray"
+                      onClick={() => setDay(null)}
+                    >
+                      {common('followUps.page.hideDay')}
+                    </Button>
+                  )}
+                </Group>
+                {listed.length === 0 ? (
+                  <Text size="sm" c="dimmed">
+                    {common('followUps.page.empty')}
+                  </Text>
+                ) : (
+                  listed.map((row) => (
+                    <FollowUpCard
+                      key={row.id}
+                      row={row}
+                      today={today}
+                      selected={chosen.has(row.id)}
+                      onSelect={(on) => choose(row.id, on)}
+                      onEdit={() => setEditing(row)}
+                    />
+                  ))
+                )}
+              </Stack>
+            )}
+            {month && listedDay === null && !wide && (
+              <Text size="sm" c="dimmed">
+                {common('followUps.page.pickDay')}
+              </Text>
+            )}
+            {!month &&
+              !columns &&
+              (listed.length === 0 ? (
+                <Text c="dimmed">{common('followUps.page.empty')}</Text>
+              ) : (
                 <DayList
-                  rows={shown}
+                  rows={listed}
                   today={today}
                   chosen={chosen}
                   onChoose={choose}
                   onEdit={setEditing}
                 />
-              </Box>
-            )}
+              ))}
             {list.data.more && (
               <Text size="sm" c="dimmed">
                 {common('followUps.page.more', { count: rows.length })}
@@ -672,6 +603,17 @@ export function CalendarPage() {
           </>
         )}
       </Stack>
+      {open !== null && (
+        <FollowUpPanel
+          row={open}
+          today={today}
+          onEdit={() => {
+            setOpened(null);
+            setEditing(open);
+          }}
+          onClose={() => setOpened(null)}
+        />
+      )}
       {adding && <FollowUpDialog onClose={() => setAdding(false)} />}
       {editing !== null && <FollowUpDialog followUp={editing} onClose={() => setEditing(null)} />}
     </Page>

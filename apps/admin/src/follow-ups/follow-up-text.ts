@@ -22,6 +22,54 @@ import { priceText } from '../search/search-text.js';
 /** `2026-12-15` → `15.12`. */
 export const shortDay = (day: string): string => `${day.slice(8, 10)}.${day.slice(5, 7)}`;
 
+/** The months, by their names of `followUps.page.months` and `followUps.page.monthsOf`. */
+const MONTHS = [
+  'jan',
+  'feb',
+  'mar',
+  'apr',
+  'may',
+  'jun',
+  'jul',
+  'aug',
+  'sep',
+  'oct',
+  'nov',
+  'dec',
+] as const;
+const monthOf = (day: string) => MONTHS[Number(day.slice(5, 7)) - 1] ?? 'jan';
+/** `2026-12-05` → `5`. */
+const dateOf = (day: string) => Number(day.slice(8, 10));
+
+/** The title of a month of the calendar: «Декабрь 2026» (stage 10, part 109). */
+export function monthTitle(day: string, t: TFunction): string {
+  return t('followUps.page.monthTitle', {
+    month: t(`followUps.page.months.${monthOf(day)}`),
+    year: day.slice(0, 4),
+  });
+}
+
+/**
+ * The title of a week: «14–20 декабря 2026», «30 ноября – 6 декабря 2026», «28 декабря 2026 –
+ * 3 января 2027».
+ */
+export function weekTitle(from: string, to: string, t: TFunction): string {
+  const of = (day: string) => t(`followUps.page.monthsOf.${monthOf(day)}`);
+  const year = (day: string) => day.slice(0, 4);
+  if (year(from) !== year(to)) {
+    return `${dateOf(from)} ${of(from)} ${year(from)} – ${dateOf(to)} ${of(to)} ${year(to)}`;
+  }
+  if (from.slice(0, 7) !== to.slice(0, 7)) {
+    return `${dateOf(from)} ${of(from)} – ${dateOf(to)} ${of(to)} ${year(to)}`;
+  }
+  return `${dateOf(from)}–${dateOf(to)} ${of(to)} ${year(to)}`;
+}
+
+/** The follow-ups of a day: those of no time first, then by the time; the order kept otherwise. */
+export function byTime<T extends { dueTime: string | null }>(rows: readonly T[]): T[] {
+  return [...rows].sort((a, b) => (a.dueTime ?? '').localeCompare(b.dueTime ?? ''));
+}
+
 /** Whole days from a time to `today`, both in Bishkek; never below zero. */
 export function daysSince(iso: string, today: string): number {
   return Math.max(0, daysBetween(followUpToday(new Date(iso)), today));

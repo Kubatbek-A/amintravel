@@ -63,6 +63,11 @@ export const FOLLOW_UP_BOT_DAYS_MAX = 183;
 export const FOLLOW_UP_DAYS_MAX = 730;
 /** The rows of one read of the calendar. */
 export const FOLLOW_UP_LIST_MAX = 500;
+/**
+ * The rows of one read of a week or a month (stage 10, part 109): the grid shows every day of it,
+ * so it asks for more than a list does.
+ */
+export const FOLLOW_UP_RANGE_MAX = 2_000;
 /** The follow-ups of one bulk action. */
 export const FOLLOW_UP_BULK_MAX = 200;
 /** The days of the calendar are those of Bishkek. */
@@ -226,7 +231,7 @@ export const FollowUpsQuerySchema = z.object({
   stage: z.preprocess(blankless, z.enum(DEAL_ALL_STAGES).optional()),
   /** The place of the deal: its words anywhere in it, any case. */
   destination: z.preprocess(blankless, z.string().trim().min(1).max(100).optional()),
-  limit: z.coerce.number().int().min(1).max(FOLLOW_UP_LIST_MAX).default(FOLLOW_UP_LIST_MAX),
+  limit: z.coerce.number().int().min(1).max(FOLLOW_UP_RANGE_MAX).default(FOLLOW_UP_LIST_MAX),
 });
 export type FollowUpsQuery = z.infer<typeof FollowUpsQuerySchema>;
 

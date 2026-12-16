@@ -206,6 +206,11 @@ describe('the API of the follow-ups', () => {
       expect(page.rows).toHaveLength(1);
       expect(page.more).toBe(true);
       expect(page.today).toBe(TODAY);
+      // Stage 10, part 109: a week or a month of the grid reads up to 2 000 rows.
+      expect((await list(`scope=all&from=${day(-1)}&to=${day(6)}&limit=2000`)).rows).toHaveLength(
+        3,
+      );
+      expect((await call('GET', '/follow-ups?scope=all&limit=2001')).statusCode).toBe(400);
     });
 
     it('filters by the manager, the reason, the channel, the stage, the place, the scope', async () => {
