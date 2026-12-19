@@ -6,6 +6,7 @@
  */
 
 import * as z from 'zod';
+import { normalizeName } from './hotel-names.js';
 
 /** An address of https (the pages of the suppliers' own search, stage 10, part 58). */
 const HTTPS_URL = z.url({ protocol: /^https$/ });
@@ -197,6 +198,74 @@ export function parseCountrySuppliers(text: string): {
   }
   if (rules.length > COUNTRY_SUPPLIERS_MAX) errors.push(`Не больше ${COUNTRY_SUPPLIERS_MAX} стран`);
   return { rules, errors };
+}
+
+/** A country and the city its searches depart from when the customer named none (stage 10, part 110). */
+export interface CountryDeparture {
+  readonly country: string;
+  readonly city: string;
+}
+/** The countries of `search.countryDepartures` at most, and the longest name of a country or a city. */
+export const COUNTRY_DEPARTURES_MAX = 50;
+export const COUNTRY_DEPARTURE_NAME_MAX = 60;
+
+/**
+ * The cities of the departure by the country of `search.countryDepartures` (stage 10, part 110 —
+ * the owner, 2026-12-19: the tours to the UAE first from Almaty) — a line «Страна: город», the
+ * countries of one city by commas («ОАЭ, Оман: Алматы») — and what is wrong in them; a country once
+ * (normalizeName: without regard to case, spaces and «ё»).
+ */
+export function parseCountryDepartures(text: string): {
+  rules: CountryDeparture[];
+  errors: string[];
+} {
+  const rules: CountryDeparture[] = [];
+  const errors: string[] = [];
+  const seen = new Map<string, number>();
+  for (const { line, at } of textLines(text)) {
+    const fail = (why: string) => errors.push(`Строка ${at}: ${why}`);
+    const colon = line.indexOf(':');
+    if (colon < 0) {
+      fail('нет двоеточия — пишите «Страна: город вылета», например «ОАЭ: Алматы»');
+      continue;
+    }
+    const city = line.slice(colon + 1).trim();
+    const countries = line
+      .slice(0, colon)
+      .split(',')
+      .map((one) => one.trim());
+    if (city === '' || countries.some((one) => one === '')) {
+      fail('нужны страна и город через двоеточие: «Страна: город вылета»');
+      continue;
+    }
+    if ([city, ...countries].some((one) => one.length > COUNTRY_DEPARTURE_NAME_MAX)) {
+      fail(`название длиннее ${COUNTRY_DEPARTURE_NAME_MAX} символов`);
+      continue;
+    }
+    for (const country of countries) {
+      const key = normalizeName(country);
+      const before = seen.get(key);
+      if (before !== undefined) {
+        fail(`«${country}» уже есть в строке ${before}`);
+        continue;
+      }
+      seen.set(key, at);
+      rules.push({ country, city });
+    }
+  }
+  if (rules.length > COUNTRY_DEPARTURES_MAX) {
+    errors.push(`Не больше ${COUNTRY_DEPARTURES_MAX} стран`);
+  }
+  return { rules, errors };
+}
+
+/** The city of the rule of `country` (normalizeName: case, spaces, «ё»); undefined — none. */
+export function countryDepartureOf(
+  rules: readonly CountryDeparture[],
+  country: string,
+): string | undefined {
+  const key = normalizeName(country);
+  return rules.find((rule) => normalizeName(rule.country) === key)?.city;
 }
 
 /** A page of a supplier's own search: the code of the supplier and the address of the page. */

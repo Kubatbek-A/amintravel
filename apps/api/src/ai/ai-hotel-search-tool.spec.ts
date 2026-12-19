@@ -92,7 +92,12 @@ type Supply =
  * The tools over a finder giving `hotels` and a search that finds as `supply` says; the searches
  * asked, and the offers of the conversation placed in lists as ConversationOffers places them.
  */
-function world(hotels: HotelCandidate[], supply: Supply, stopped = '') {
+function world(
+  hotels: HotelCandidate[],
+  supply: Supply,
+  stopped = '',
+  own: Partial<Record<SettingKey, unknown>> = {},
+) {
   const searches: { query: SearchQuery; options: SearchOptions }[] = [];
   const asked: { name: string; where: unknown }[] = [];
   const offers = new Map<string, StoredOffer>();
@@ -104,7 +109,9 @@ function world(hotels: HotelCandidate[], supply: Supply, stopped = '') {
       Promise.resolve(
         key === 'ai.stoppedDestinations'
           ? { countries: stopped, reason: 'визовый режим' }
-          : settingDefinition(key).default,
+          : Object.hasOwn(own, key)
+            ? own[key]
+            : settingDefinition(key).default,
       ),
   } as never;
   const search = {
@@ -463,5 +470,31 @@ describe('the nearest dates of a hotel', () => {
       { from: addDays(TODAY, 5), to: addDays(TODAY, 35) },
       { from: addDays(TODAY, 1), to: addDays(TODAY, 3) },
     ]);
+  });
+});
+
+describe('find_hotel_tours of a country of the rule of the departure (stage 10, part 110)', () => {
+  const RULE = { 'search.countryDepartures': { departures: 'ОАЭ: Алматы' } };
+  const citiesOf = (searches: { query: SearchQuery }[]) => [
+    ...new Set(searches.map((one) => one.query.departure)),
+  ];
+
+  it('searches the hotel from the city of the rule of its country when the customer named none, and says so', async () => {
+    const { tools, searches } = world([WYNDHAM], 'found', '', RULE);
+
+    const result = await ask(tools);
+
+    expect(result.output).toMatchObject({ status: 'found', departure_by_rule: 'Алматы' });
+    expect(citiesOf(searches)).toEqual(['Алматы']);
+  });
+
+  it('searches from the city the customer named, without a word of the rule', async () => {
+    const { tools, searches } = world([WYNDHAM], 'found', '', RULE);
+
+    const result = await ask(tools, { departure: 'Бишкек' });
+
+    expect(result.output['status']).toBe('found');
+    expect(result.output).not.toHaveProperty('departure_by_rule');
+    expect(citiesOf(searches)).toEqual(['Бишкек']);
   });
 });
