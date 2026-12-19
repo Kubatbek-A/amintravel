@@ -165,8 +165,8 @@ describe('migration 0131_phone_answered_marks', () => {
     const before = await conversations();
     const written = await messages();
 
-    // 0131, 0132 of part 106 and 0133 of part 107.
-    expect(await runMigrations(database.url)).toEqual({ applied: 3 });
+    // 0131, 0132 of part 106, 0133 of part 107 and 0134 of part 110.
+    expect(await runMigrations(database.url)).toEqual({ applied: 4 });
 
     const after = await conversations();
     for (const name of ['answered', 'closed'] as const) {
@@ -198,9 +198,9 @@ describe('migration 0131_phone_answered_marks', () => {
     const before = await conversations();
     const written = await messages();
 
-    expect(await reopenMigrationsFrom(client, '0131_phone_answered_marks')).toBe(3);
-    // 0131, 0132 of part 106 and 0133 of part 107.
-    expect(await runMigrations(database.url)).toEqual({ applied: 3 });
+    expect(await reopenMigrationsFrom(client, '0131_phone_answered_marks')).toBe(4);
+    // 0131, 0132 of part 106, 0133 of part 107 and 0134 of part 110.
+    expect(await runMigrations(database.url)).toEqual({ applied: 4 });
 
     expect(await conversations()).toEqual(before);
     expect(await messages()).toEqual(written);

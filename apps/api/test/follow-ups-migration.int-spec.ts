@@ -111,7 +111,7 @@ describe('migration 0133_follow_ups', () => {
   });
 
   it('brings the reminders of the deals over as a manager’s follow-ups; the deals stay', async () => {
-    expect(await runMigrations(database.url)).toEqual({ applied: 1 });
+    expect(await runMigrations(database.url)).toEqual({ applied: 2 });
 
     expect(await followUps()).toEqual([
       {
@@ -249,8 +249,8 @@ describe('migration 0133_follow_ups', () => {
   it('changes nothing when run again', async () => {
     const before = await followUps();
 
-    expect(await reopenMigrationsFrom(client, '0133_follow_ups')).toBe(1);
-    expect(await runMigrations(database.url)).toEqual({ applied: 1 });
+    expect(await reopenMigrationsFrom(client, '0133_follow_ups')).toBe(2);
+    expect(await runMigrations(database.url)).toEqual({ applied: 2 });
 
     expect(await followUps()).toEqual(before);
     const { rows } = await client.query<{ n: number }>(

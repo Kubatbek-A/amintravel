@@ -17,6 +17,7 @@ import {
   searchColumns,
 } from '../src/knowledge/knowledge-store.js';
 import { createDatabase, dropDatabase } from './support/db-admin.js';
+import { dropMigrationData } from './support/migration-data.js';
 
 const QUIET = { info: () => undefined, warn: () => undefined } as unknown as PinoLogger;
 
@@ -41,6 +42,8 @@ describe('the search of the knowledge base', () => {
     const database = await createDatabase(inject('adminUrl'), 'amin_migrate');
     created.push(database.name);
     await runMigrations(database.url);
+    // Without the article of migration 0134 (stage 10, part 110): the test writes its own.
+    await dropMigrationData(database.url);
     pool = new pg.Pool({ connectionString: database.url, max: 4 });
     db = createDb(pool);
     store = new KnowledgeStore(db, pool, QUIET);

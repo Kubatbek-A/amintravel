@@ -11,6 +11,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { and, eq } from 'drizzle-orm';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { AGENCY_UAE } from '../src/ai/prompt-additions.js';
 import { PromptsStore } from '../src/ai/prompts-store.js';
 import type { Db } from '../src/db/client.js';
 import { DATABASE } from '../src/db/database.module.js';
@@ -306,11 +307,14 @@ describe('the prompts of the «AI» section', () => {
       const { rows } = await client.query<{ version: number; active: boolean; content: string }>(
         "SELECT version, active, content FROM prompts WHERE key = 'system.agency' ORDER BY version",
       );
+      // Migration 0134 (stage 10, part 110) adds the block of the UAE to the administrator's text.
       expect(rows.map((row) => [row.version, row.active])).toEqual([
         [1, false],
-        [2, true],
+        [2, false],
+        [3, true],
       ]);
       expect(rows[1]!.content).toBe('Офис в Бишкеке');
+      expect(rows[2]!.content).toBe(`Офис в Бишкеке\n\n${AGENCY_UAE}`);
     } finally {
       await client.end();
     }

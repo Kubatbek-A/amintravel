@@ -79,6 +79,9 @@ describe('what system.watch reads', () => {
     await ensureQueuesAt(database.url);
     pool = new pg.Pool({ connectionString: database.url, max: 4 });
     db = createDb(pool);
+    // Migration 0134 (stage 10, part 110) switched the nightly syncs on just now: no catalog would
+    // be stale for 48 hours. The tests switch them themselves.
+    await db.delete(settings).where(eq(settings.key, 'suppliers.nightlySync'));
     dir = mkdtempSync(join(tmpdir(), 'amin-watch-'));
     server = createServer((_request, response) => {
       response.statusCode = answer;
