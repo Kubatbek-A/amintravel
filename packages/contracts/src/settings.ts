@@ -844,7 +844,7 @@ export const SETTINGS = {
    * The city of the departure by the country when the customer named none (stage 10, part 110 — the
    * owner, 2026-12-19: «Надо им показывать в первую очередь туры из Алматы в Дубай … В приоритете
    * из Алматы»): a line «Страна: город» (parseCountryDepartures). Empty by default — every country
-   * from `search.defaultDeparture`; migration 0134 stores «ОАЭ: Алматы».
+   * from `search.defaultDeparture`; migration 0134 stores «ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы».
    */
   'search.countryDepartures': oneTextSetting('search', 'departures', '', {
     min: 0,

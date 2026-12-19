@@ -3,9 +3,9 @@
 -- поставщиками ночную»). Data only, no change of the schema; run again, nothing changes.
 -- 1. «Ночные обновления у поставщиков» (`suppliers.nightlySync`) on: a stored false becomes true,
 --    none stored - true is stored (the default is true again since this part); written to the
---    history of the settings without a manager. The row's updated_at is when the syncs came back
+--    history of the settings without a manager. Its row of the history is when the syncs came back
 --    on: the alert «Каталог поставщика устарел» waits 48 hours from it (SystemReadings).
--- 2. «Город вылета по странам» (`search.countryDepartures`): «ОАЭ: Алматы», unless an
+-- 2. «Город вылета по странам» (`search.countryDepartures`): «ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы», unless an
 --    administrator stored a value of it; to the history too.
 -- 3. «Правила агентства» (`system.agency`): a new active version - the active text and the block
 --    «ОАЭ (Дубай):» at its end (src/ai/prompt-additions.ts: AGENCY_UAE, a test compares them). Not
@@ -30,10 +30,10 @@ VALUES ('suppliers.nightlySync', 'true'::jsonb, NULL)
 ON CONFLICT ("key") DO UPDATE SET "value" = 'true'::jsonb, "updated_by" = NULL
 WHERE "settings"."value" <> 'true'::jsonb;--> statement-breakpoint
 INSERT INTO "settings_history" ("key", "old_value", "new_value", "manager_id")
-SELECT 'search.countryDepartures', NULL, '{"departures": "ОАЭ: Алматы"}'::jsonb, NULL
+SELECT 'search.countryDepartures', NULL, '{"departures": "ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы"}'::jsonb, NULL
 WHERE NOT EXISTS (SELECT 1 FROM "settings" WHERE "key" = 'search.countryDepartures');--> statement-breakpoint
 INSERT INTO "settings" ("key", "value", "updated_by")
-VALUES ('search.countryDepartures', '{"departures": "ОАЭ: Алматы"}'::jsonb, NULL)
+VALUES ('search.countryDepartures', '{"departures": "ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы"}'::jsonb, NULL)
 ON CONFLICT ("key") DO NOTHING;--> statement-breakpoint
 CREATE TEMPORARY TABLE "prompts_0134" AS
 SELECT "key", "content" || E'\n\n' || $agency0134$ОАЭ (Дубай):
@@ -44,7 +44,7 @@ SELECT "key", "content" || E'\n\n' || $agency0134$ОАЭ (Дубай):
 - Виза в ОАЭ: взрослая 110 $, детская 40 $. Оформление сейчас занимает от 3 до 7 рабочих дней, подавать лучше минимум за неделю до вылета. Для визы клиент просто присылает нам в этот чат:
   • фото хорошего качества заграничного паспорта (паспорт должен быть действителен не меньше 6 месяцев после поездки);
   • цветное цифровое фото на белом фоне, как на паспорт; подойдёт и селфи на белом фоне.
-  Больше ничего не нужно. О визе говори, когда клиент спрашивает о ней, о документах или о полной стоимости поездки. На Новый год напомни, что визу нужно оформить заранее.$agency0134$ AS "content"
+  Больше ничего не нужно. Оформить визу лучше заранее, особенно на Новый год.$agency0134$ AS "content"
 FROM "prompts"
 WHERE "key" = 'system.agency' AND "active"
   AND NOT ("version" = 1 AND "created_by" IS NULL)
@@ -62,7 +62,7 @@ WITH "texts" ("head", "body") AS (
   VALUES ($head0134$виза в оаэ виза оаэ дубай эмираты документы$head0134$, $body0134$виза в оаэ: взрослая 110 $, детская 40 $. оформление сейчас занимает от 3 до 7 рабочих дней, подавать лучше минимум за неделю до вылета. для визы клиент просто присылает нам в этот чат:
 • фото хорошего качества заграничного паспорта (паспорт должен быть действителен не меньше 6 месяцев после поездки);
 • цветное цифровое фото на белом фоне, как на паспорт; подойдет и селфи на белом фоне.
-больше ничего не нужно. о визе говори, когда клиент спрашивает о ней, о документах или о полной стоимости поездки. на новый год напомни, что визу нужно оформить заранее.$body0134$)
+больше ничего не нужно. оформить визу лучше заранее, особенно на новый год.$body0134$)
 ), "article" AS (
   INSERT INTO "knowledge_articles"
     ("active", "language", "tags", "title", "content", "version", "search", "keywords")
@@ -70,7 +70,7 @@ WITH "texts" ("head", "body") AS (
     $visa0134$Виза в ОАЭ: взрослая 110 $, детская 40 $. Оформление сейчас занимает от 3 до 7 рабочих дней, подавать лучше минимум за неделю до вылета. Для визы клиент просто присылает нам в этот чат:
 • фото хорошего качества заграничного паспорта (паспорт должен быть действителен не меньше 6 месяцев после поездки);
 • цветное цифровое фото на белом фоне, как на паспорт; подойдёт и селфи на белом фоне.
-Больше ничего не нужно. О визе говори, когда клиент спрашивает о ней, о документах или о полной стоимости поездки. На Новый год напомни, что визу нужно оформить заранее.$visa0134$,
+Больше ничего не нужно. Оформить визу лучше заранее, особенно на Новый год.$visa0134$,
     1,
     setweight(to_tsvector('russian'::regconfig, "texts"."head"), 'A')
       || setweight(to_tsvector('russian'::regconfig, "texts"."body"), 'B')

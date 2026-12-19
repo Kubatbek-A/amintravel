@@ -694,7 +694,7 @@ const OneRoomTold = z
  * of `search.countryDepartures` departs from its city when none is named).
  */
 const DEPARTURE_ASKED = Name.nullable().describe(
-  'Город вылета, только если клиент его назвал; null — Бишкек, а страну из правил турфирмы — из её города (departure_by_rule в ответе)',
+  'Город вылета — передавай только город, названный клиентом; null — город по умолчанию или правила страны (departure_by_rule в ответе)',
 );
 
 const SearchToursInput = z.object({
@@ -4314,7 +4314,11 @@ export class AiTools {
           typeof usedCountry === 'string' ? usedCountry : input.country,
           input.departure_only === true,
         );
-        if (home.rule && (SEARCHED_STATUSES as readonly unknown[]).includes(status)) {
+        if (
+          home.rule &&
+          outcome.output['departure_changed'] !== true &&
+          (SEARCHED_STATUSES as readonly unknown[]).includes(status)
+        ) {
           outcome = {
             ...outcome,
             output: {
@@ -6295,8 +6299,11 @@ export class AiTools {
             // The flight asked (stage 10, part 34c): what, and its near dates beside another one.
             ...(flight === undefined ? {} : { flight_asked: flightName(flight) }),
             ...(flightDates === undefined ? {} : { flight_dates: flightDates }),
-            // Stage 10, part 110: searched from the city of the rule of the country.
-            ...(home.rule ? { departure_by_rule: plain(home.city, SEARCH_NAME_MAX_LENGTH) } : {}),
+            // Stage 10, part 110: searched from the city of the rule of the country (not when the
+            // list is of another city: departure_changed tells it).
+            ...(home.rule && moved === undefined
+              ? { departure_by_rule: plain(home.city, SEARCH_NAME_MAX_LENGTH) }
+              : {}),
             ...(moved === undefined
               ? {}
               : {

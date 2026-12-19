@@ -85,7 +85,10 @@ const SHOWN: ShownOffer = {
 };
 
 /** The tools with the rules `departures` (none — the default) and every search they asked. */
-function toolsWith(departures?: string) {
+function toolsWith(
+  departures?: string,
+  more: { fallback?: string; from?: Readonly<Record<string, SearchResults>> } = {},
+) {
   const asked: SearchQuery[] = [];
   let numbered = false;
   const results: SearchResults = {
@@ -102,8 +105,11 @@ function toolsWith(departures?: string) {
     {
       search: (query) => {
         asked.push(query);
-        return Promise.resolve(results);
+        return Promise.resolve(more.from?.[query.departure] ?? results);
       },
+      ...(more.fallback === undefined
+        ? {}
+        : { departuresTo: () => Promise.resolve(['Алматы', 'Ташкент']) }),
     },
     { options: unused },
     {
@@ -119,7 +125,9 @@ function toolsWith(departures?: string) {
         Promise.resolve(
           key === 'search.countryDepartures' && departures !== undefined
             ? { departures }
-            : settingDefinition(key).default,
+            : key === 'search.fallbackDepartures' && more.fallback !== undefined
+              ? { cities: more.fallback }
+              : settingDefinition(key).default,
         ),
     } as never,
     { create: unused },
@@ -171,6 +179,29 @@ describe('search_tours of a country of the rule of the departure (stage 10, part
     expect(result.output).toMatchObject({ departure_by_rule: 'Алматы', status: 'found' });
     expect(result.output).not.toHaveProperty('departure_changed');
     expect(result.output).not.toHaveProperty('departure_note');
+  });
+
+  it('does not tell of the rule when the list is of another city: departure_changed tells it (review of part 110)', async () => {
+    const none: SearchResults = {
+      kind: 'unknown',
+      field: 'country',
+      values: ['ОАЭ'],
+      options: [],
+    } as unknown as SearchResults;
+    const { tools, cities } = toolsWith(RULES, {
+      fallback: 'Алматы, Ташкент',
+      from: { Алматы: none },
+    });
+
+    const result = await search(tools);
+
+    expect(cities()).toEqual(['Алматы', 'Ташкент']);
+    expect(result.output).toMatchObject({
+      status: 'found',
+      departure_used: 'Ташкент',
+      departure_changed: true,
+    });
+    expect(result.output).not.toHaveProperty('departure_by_rule');
   });
 
   it('reads the country in any case and spacing', async () => {

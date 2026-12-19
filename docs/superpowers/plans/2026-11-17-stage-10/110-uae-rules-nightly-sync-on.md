@@ -65,9 +65,9 @@ ORDER BY s.code COLLATE "C", r.name COLLATE "C", h.name COLLATE "C";
 
 ## Решения автора (владелец их прочитает)
 
-1. **Ночные обновления снова включены:** значение по умолчанию `suppliers.nightlySync` — `true`; миграция 0134 записывает `true` в `settings` (была `false` — заменяется, не было строки — вставляется; `updated_by` NULL; строка истории без менеджера). Записанная строка нужна, чтобы её `updated_at` был моментом включения. Подсказка переключателя дополнена «По умолчанию включено» и словами о тревоге. Комментарии части 108 «off by default» исправлены. `hotels.bookingRequests` (Booking.com) не трогается — остаётся выключенным.
-2. **Без ложной тревоги после включения:** `catalog_stale` считает поставщика устаревшим, только если и последняя синхронизация, и момент включения настройки (`settings.updated_at` строки `suppliers.nightlySync`; нет строки — не учитывается) старше 48 ч (`greatest(…)`). После выкладки тревога не поднимется до первой ночи; не обновится каталог и двое суток после включения — поднимется, как раньше. Включение владельцем в админке даёт то же самое.
-3. **Город вылета по стране — настройка «Город вылета по странам»** (`search.countryDepartures`, «Настройки» → «Поиск»): строка «Страна: город» (несколько стран одного города — через запятую), страна сравнивается без регистра, пробелов и «ё». По умолчанию пусто (тесты и мир `ai-eval` не меняются); миграция 0134 записывает «ОАЭ: Алматы», если администратор не задал своего. `search_tours` и `find_hotel_tours`: клиент не назвал город (`departure` пусто) и не сказал «только из своего города» (`departure_only`) — поиск страны из настройки идёт из её города; этот город для поиска — «город клиента» (`departure_changed` не выдаётся; пусто из Алматы — запасные города, как обычно). В ответе первым полем `departure_by_rule: "Алматы"`; описание: «первой строкой скажи, что показываешь вылет оттуда (почему — в правилах агентства); следующие поиски этой страны — тоже без departure, пока клиент сам не назовёт город». Клиент назвал город (в том числе «из Бишкека») — ищется из него. Страна, переданная местом («Дубай» → `country_used` «ОАЭ»), получает правило при повторе в ОАЭ.
+1. **Ночные обновления снова включены:** значение по умолчанию `suppliers.nightlySync` — `true`; миграция 0134 записывает `true` в `settings` (была `false` — заменяется, не было строки — вставляется; `updated_by` NULL; строка истории без менеджера). Строка истории (без менеджера) нужна, чтобы моментом включения была её последняя запись. Подсказка переключателя дополнена «По умолчанию включено» и словами о тревоге. Комментарии части 108 «off by default» исправлены. `hotels.bookingRequests` (Booking.com) не трогается — остаётся выключенным.
+2. **Без ложной тревоги после включения:** `catalog_stale` считает поставщика устаревшим, только если и последняя синхронизация, и момент включения настройки (последняя строка `settings_history` по `suppliers.nightlySync` — включение или «Сбросить» администратором, миграция 0134; нет строки — не учитывается; строка `settings` не годится: «Сбросить» её удаляет) старше 48 ч (`greatest(…)`). После выкладки тревога не поднимется до первой ночи; не обновится каталог и двое суток после включения — поднимется, как раньше. Включение владельцем в админке даёт то же самое.
+3. **Город вылета по стране — настройка «Город вылета по странам»** (`search.countryDepartures`, «Настройки» → «Поиск»): строка «Страна: город» (несколько стран одного города — через запятую), страна сравнивается без регистра, пробелов и «ё». По умолчанию пусто (тесты и мир `ai-eval` не меняются); миграция 0134 записывает «ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы» (страна — только по точному названию, названия поставщиков перечислены), если администратор не задал своего. `search_tours` и `find_hotel_tours`: клиент не назвал город (`departure` пусто) и не сказал «только из своего города» (`departure_only`) — поиск страны из настройки идёт из её города; этот город для поиска — «город клиента» (`departure_changed` не выдаётся; пусто из Алматы — запасные города, как обычно; список из запасного города (`departure_changed`) — без `departure_by_rule`). В ответе первым полем `departure_by_rule: "Алматы"`; описание: «первой строкой скажи, что показываешь вылет оттуда (почему — в правилах агентства); следующие поиски этой страны — тоже без departure, пока клиент сам не назовёт город». Клиент назвал город (в том числе «из Бишкека») — ищется из него. Страна, переданная местом («Дубай» → `country_used` «ОАЭ»), получает правило при повторе в ОАЭ.
 4. **Авиакомпания и район — правилом агентства, описания не мешают:** поле `airline` — «которую назвал клиент … или правила агентства для направления» (пример «Flydubai» в перечне), то же в описании `search_tours`; поле `resorts` — «Курорты или районы страны (Dubai Marina, Кемер)». Пустой поиск с `airline` по-прежнему отвечает `nothing_found` с `flight_dates` — второй поиск без авиакомпании делает модель по правилу агентства (код послабления не добавляю: список с другим перелётом под условием клиента — отдельный разговор).
 5. **«Правила агентства»:** миграция 0134 — новая действующая версия = действующая + `\n\n` + блок «ОАЭ (Дубай):» (`AGENCY_UAE` в `prompt-additions.ts`; тест сверяет с миграцией). Не пишется, если блок «ОАЭ (Дубай):» уже есть, если действующая — черновик 0029 (версия 1 без автора: его владелец заменяет целиком; так же общая база тестов остаётся без блока), если текст вышел бы длиннее 20 000. Автор — NULL (как у всех версий миграций). Прежняя версия — в истории.
 6. **Тексты.** Дословно из задания, кроме двух длинных тире «—» в первом пункте блока — заменены коротким дефисом « - » (правило части 25: в промптах нет длинных тире, тесты всех блоков `prompt-additions` это проверяют; модель повторяет знаки промптов).
@@ -267,7 +267,7 @@ import { eq, sql } from 'drizzle-orm';
 
 ```ts
   messages,
-  settings,
+  settingsHistory,
   supplierErrors,
 ```
 
@@ -284,10 +284,16 @@ import { eq, sql } from 'drizzle-orm';
 ```ts
   it('calls no catalog stale within 48 hours after the nightly syncs were switched on (stage 10, part 110)', async () => {
     const before = (await readings().read(NOW)).suppliers?.staleCatalogs;
-    // The row of the setting is written when it is switched: its updated_at is when.
+    // The last change of the setting in its history is when it was switched (or reset).
     const switched = (at: Date) =>
-      db.insert(settings).values({ key: 'suppliers.nightlySync', value: true, updatedAt: at });
-    const unswitched = () => db.delete(settings).where(eq(settings.key, 'suppliers.nightlySync'));
+      db.insert(settingsHistory).values({
+        key: 'suppliers.nightlySync',
+        oldValue: false,
+        newValue: true,
+        createdAt: at,
+      });
+    const unswitched = () =>
+      db.delete(settingsHistory).where(eq(settingsHistory.key, 'suppliers.nightlySync'));
     try {
       expect(before).toBeGreaterThan(0);
       await switched(ago(60 * MINUTE));
@@ -423,7 +429,7 @@ Expected: FAIL — значение по умолчанию `false`; перек�
 ```ts
   mediaRuns,
   messages,
-  settings,
+  settingsHistory,
   supplierErrors,
   suppliers,
 ```
@@ -446,10 +452,11 @@ Expected: FAIL — значение по умолчанию `false`; перек�
 ```ts
     const nightly = await this.settings.get('suppliers.nightlySync');
     // Stage 10, part 110: switched (back) on, a catalog is stale 48 hours after the switch at the
-    // earliest — the night comes first. The row of the setting is written when it is switched
-    // (migration 0134 too); none — the default, no switch to wait for (greatest skips a null).
-    const switchedOn = sql`(select ${settings.updatedAt} from ${settings}
-      where ${settings.key} = 'suppliers.nightlySync')`;
+    // earliest — the night comes first. The last change of the setting in its history (an
+    // administrator's switch or reset, migration 0134); none — never changed, no switch to wait
+    // for (greatest skips a null).
+    const switchedOn = sql`(select max(${settingsHistory.createdAt}) from ${settingsHistory}
+      where ${settingsHistory.key} = 'suppliers.nightlySync')`;
     const watched =
       configured.length === 0 || !nightly
         ? sql`false`
@@ -544,7 +551,7 @@ describe('the city of the departure by the country', () => {
 
 ```ts
       'search.directionNames': { names: '' },
-      // Stage 10, part 110: none by default; migration 0134 stores «ОАЭ: Алматы».
+      // Stage 10, part 110: none by default; migration 0134 stores «ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы».
       'search.countryDepartures': { departures: '' },
       // Stage 10, part 108: the nightly syncs at the suppliers off (the owner, 2026-12-15); part 110:
 ```
@@ -656,7 +663,10 @@ const SHOWN: ShownOffer = {
 };
 
 /** The tools with the rules `departures` (none — the default) and every search they asked. */
-function toolsWith(departures?: string) {
+function toolsWith(
+  departures?: string,
+  more: { fallback?: string; from?: Readonly<Record<string, SearchResults>> } = {},
+) {
   const asked: SearchQuery[] = [];
   let numbered = false;
   const results: SearchResults = {
@@ -673,8 +683,11 @@ function toolsWith(departures?: string) {
     {
       search: (query) => {
         asked.push(query);
-        return Promise.resolve(results);
+        return Promise.resolve(more.from?.[query.departure] ?? results);
       },
+      ...(more.fallback === undefined
+        ? {}
+        : { departuresTo: () => Promise.resolve(['Алматы', 'Ташкент']) }),
     },
     { options: unused },
     {
@@ -690,7 +703,9 @@ function toolsWith(departures?: string) {
         Promise.resolve(
           key === 'search.countryDepartures' && departures !== undefined
             ? { departures }
-            : settingDefinition(key).default,
+            : key === 'search.fallbackDepartures' && more.fallback !== undefined
+              ? { cities: more.fallback }
+              : settingDefinition(key).default,
         ),
     } as never,
     { create: unused },
@@ -742,6 +757,29 @@ describe('search_tours of a country of the rule of the departure (stage 10, part
     expect(result.output).toMatchObject({ departure_by_rule: 'Алматы', status: 'found' });
     expect(result.output).not.toHaveProperty('departure_changed');
     expect(result.output).not.toHaveProperty('departure_note');
+  });
+
+  it('does not tell of the rule when the list is of another city: departure_changed tells it (review of part 110)', async () => {
+    const none: SearchResults = {
+      kind: 'unknown',
+      field: 'country',
+      values: ['ОАЭ'],
+      options: [],
+    } as unknown as SearchResults;
+    const { tools, cities } = toolsWith(RULES, {
+      fallback: 'Алматы, Ташкент',
+      from: { Алматы: none },
+    });
+
+    const result = await search(tools);
+
+    expect(cities()).toEqual(['Алматы', 'Ташкент']);
+    expect(result.output).toMatchObject({
+      status: 'found',
+      departure_used: 'Ташкент',
+      departure_changed: true,
+    });
+    expect(result.output).not.toHaveProperty('departure_by_rule');
   });
 
   it('reads the country in any case and spacing', async () => {
@@ -1042,7 +1080,7 @@ export interface SupplierSearchPage {
    * The city of the departure by the country when the customer named none (stage 10, part 110 — the
    * owner, 2026-12-19: «Надо им показывать в первую очередь туры из Алматы в Дубай … В приоритете
    * из Алматы»): a line «Страна: город» (parseCountryDepartures). Empty by default — every country
-   * from `search.defaultDeparture`; migration 0134 stores «ОАЭ: Алматы».
+   * from `search.defaultDeparture`; migration 0134 stores «ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы».
    */
   'search.countryDepartures': oneTextSetting('search', 'departures', '', {
     min: 0,
@@ -1072,7 +1110,7 @@ export interface SupplierSearchPage {
         // Stage 10, part 110.
         countryDepartures: {
           label: 'Город вылета по странам',
-          hint: 'Откуда AI ищет туры в страну, если клиент сам не назвал город вылета: строка на правило «Страна: город», например «ОАЭ: Алматы»; несколько стран одного города — через запятую. AI первой строкой говорит клиенту, откуда показан вылет (почему — пишите в «Правилах агентства»). Клиент назвал город — ищется из него; сказал, что летит только из своего города, — из города по умолчанию. Пусто — все страны из города вылета по умолчанию.',
+          hint: 'Откуда AI ищет туры в страну, если клиент сам не назвал город вылета: строка на правило «Страна: город», например «ОАЭ: Алматы»; несколько стран одного города — через запятую. Страну пишите, как в каталогах поставщиков; у разных поставщиков названия могут отличаться — перечислите их через запятую. AI первой строкой говорит клиенту, откуда показан вылет (почему — пишите в «Правилах агентства»). Клиент назвал город — ищется из него; сказал, что летит только из своего города, — из города по умолчанию. Пусто — все страны из города вылета по умолчанию.',
         },
 ```
 
@@ -1189,7 +1227,7 @@ const SearchToursInput = z.object({
  * of `search.countryDepartures` departs from its city when none is named).
  */
 const DEPARTURE_ASKED = Name.nullable().describe(
-  'Город вылета, только если клиент его назвал; null — Бишкек, а страну из правил турфирмы — из её города (departure_by_rule в ответе)',
+  'Город вылета — передавай только город, названный клиентом; null — город по умолчанию или правила страны (departure_by_rule в ответе)',
 );
 
 const SearchToursInput = z.object({
@@ -1335,7 +1373,11 @@ const SearchToursInput = z.object({
           typeof usedCountry === 'string' ? usedCountry : input.country,
           input.departure_only === true,
         );
-        if (home.rule && (SEARCHED_STATUSES as readonly unknown[]).includes(status)) {
+        if (
+          home.rule &&
+          outcome.output['departure_changed'] !== true &&
+          (SEARCHED_STATUSES as readonly unknown[]).includes(status)
+        ) {
           outcome = {
             ...outcome,
             output: {
@@ -1439,8 +1481,11 @@ const SearchToursInput = z.object({
 ```ts
             ...(flight === undefined ? {} : { flight_asked: flightName(flight) }),
             ...(flightDates === undefined ? {} : { flight_dates: flightDates }),
-            // Stage 10, part 110: searched from the city of the rule of the country.
-            ...(home.rule ? { departure_by_rule: plain(home.city, SEARCH_NAME_MAX_LENGTH) } : {}),
+            // Stage 10, part 110: searched from the city of the rule of the country (not when the
+            // list is of another city: departure_changed tells it).
+            ...(home.rule && moved === undefined
+              ? { departure_by_rule: plain(home.city, SEARCH_NAME_MAX_LENGTH) }
+              : {}),
             ...(moved === undefined
               ? {}
               : {
@@ -1454,6 +1499,98 @@ const SearchToursInput = z.object({
 Expected: PASS.
 
 - [ ] **Step 5: Коммит** `feat: «Город вылета по странам» — a country of the rule searched from its city when the customer named none, said first (departure_by_rule); the airline and the district of the agency's rules let in by the descriptions (stage 10, part 110)`
+
+#### Правка `apps/api/src/ai/ai-context.ts`
+
+Было:
+
+```ts
+город вылета не спрашивай — ${values.departure}, если не назван другой.
+```
+
+Стало:
+
+```ts
+город вылета не спрашивай и в departure не передавай, пока клиент сам его не назвал: поиск сам возьмёт ${values.departure} (или город правила страны).
+```
+
+#### Правка `apps/api/src/ai/settings-in-texts.spec.ts`
+
+Было:
+
+```ts
+    expect(rules).toContain('город вылета не спрашивай — Алматы, если не назван другой.');
+```
+
+Стало:
+
+```ts
+    expect(rules).toContain(
+      'город вылета не спрашивай и в departure не передавай, пока клиент сам его не назвал: поиск сам возьмёт Алматы (или город правила страны).',
+    );
+```
+
+#### Правка `apps/api/src/dev-seed.ts`
+
+Было:
+
+```ts
+      'Виза в ОАЭ',
+```
+
+Стало:
+
+```ts
+      'Виза в Египет',
+```
+
+#### Правка `apps/api/src/ai/prompt-additions.spec.ts`
+
+Было:
+
+```ts
+        235 +
+        354,
+```
+
+Стало:
+
+```ts
+        235 +
+        354 +
+        79,
+```
+
+#### Правка `apps/api/src/ai/prompt-additions.spec.ts`
+
+Было:
+
+```ts
+    // Stage 10, part 107: set_follow_up of «подумаю» and «напишу позже», +354.
+```
+
+Стало:
+
+```ts
+    // Stage 10, part 107: set_follow_up of «подумаю» and «напишу позже», +354.
+    // Stage 10, part 110 (final review): the departure is not passed until the customer named it,
+    // the search takes the city of the setting or of the rule of the country, +79.
+```
+
+#### Правка `apps/api/src/ai/settings-in-texts.spec.ts`
+
+Было:
+
+```ts
+    ).toBe('c1b8d563b933052cac37534b6687c0cd008399424f997551dffa593251612f86');
+```
+
+Стало:
+
+```ts
+      // part 110 (final review): the departure is not passed until the customer named it.
+    ).toBe('805fdd6edee76f6e3eb1e27943d2f450dd02001a190a58f32ed9a33a8932430d');
+```
 
 ### Task 3: Миграция 0134 — ночные обновления, правило вылета ОАЭ, «Правила агентства», статья «Виза в ОАЭ»
 
@@ -1516,6 +1653,7 @@ describe('migration 0134: the UAE and the nightly syncs (stage 10, part 110)', (
       'не меньше 6 месяцев',
       'подойдёт и селфи на белом фоне',
       'Больше ничего не нужно',
+      'Оформить визу лучше заранее, особенно на Новый год',
     ]) {
       expect([words, AGENCY_UAE.includes(words)]).toEqual([words, true]);
     }
@@ -1549,9 +1687,10 @@ describe('migration 0134: the UAE and the nightly syncs (stage 10, part 110)', (
       (one) => JSON.parse(one[1]!) as unknown,
     );
     const value = SETTINGS['search.countryDepartures'].schema.parse(stored);
-    expect(countryDepartureOf(parseCountryDepartures(value.departures).rules, 'ОАЭ')).toBe(
-      'Алматы',
-    );
+    const { rules } = parseCountryDepartures(value.departures);
+    for (const name of ['ОАЭ', 'Объединённые Арабские Эмираты', 'Эмираты', 'UAE']) {
+      expect(countryDepartureOf(rules, name)).toBe('Алматы');
+    }
   });
 });
 ```
@@ -1589,7 +1728,7 @@ export const AGENCY_UAE = `ОАЭ (Дубай):
 - Виза в ОАЭ: взрослая 110 $, детская 40 $. Оформление сейчас занимает от 3 до 7 рабочих дней, подавать лучше минимум за неделю до вылета. Для визы клиент просто присылает нам в этот чат:
   • фото хорошего качества заграничного паспорта (паспорт должен быть действителен не меньше 6 месяцев после поездки);
   • цветное цифровое фото на белом фоне, как на паспорт; подойдёт и селфи на белом фоне.
-  Больше ничего не нужно. О визе говори, когда клиент спрашивает о ней, о документах или о полной стоимости поездки. На Новый год напомни, что визу нужно оформить заранее.`;
+  Больше ничего не нужно. Оформить визу лучше заранее, особенно на Новый год.`;
 
 /**
  * The article of the knowledge base migration 0134 writes (stage 10, part 110): the visa of the
@@ -1601,7 +1740,7 @@ export const UAE_VISA_ARTICLE = {
   content: `Виза в ОАЭ: взрослая 110 $, детская 40 $. Оформление сейчас занимает от 3 до 7 рабочих дней, подавать лучше минимум за неделю до вылета. Для визы клиент просто присылает нам в этот чат:
 • фото хорошего качества заграничного паспорта (паспорт должен быть действителен не меньше 6 месяцев после поездки);
 • цветное цифровое фото на белом фоне, как на паспорт; подойдёт и селфи на белом фоне.
-Больше ничего не нужно. О визе говори, когда клиент спрашивает о ней, о документах или о полной стоимости поездки. На Новый год напомни, что визу нужно оформить заранее.`,
+Больше ничего не нужно. Оформить визу лучше заранее, особенно на Новый год.`,
 } as const;
 
 export const SALES_CHILD_PLACES_LINES: readonly (readonly [string, string])[] = [
@@ -1615,9 +1754,9 @@ export const SALES_CHILD_PLACES_LINES: readonly (readonly [string, string])[] = 
 -- поставщиками ночную»). Data only, no change of the schema; run again, nothing changes.
 -- 1. «Ночные обновления у поставщиков» (`suppliers.nightlySync`) on: a stored false becomes true,
 --    none stored - true is stored (the default is true again since this part); written to the
---    history of the settings without a manager. The row's updated_at is when the syncs came back
+--    history of the settings without a manager. Its row of the history is when the syncs came back
 --    on: the alert «Каталог поставщика устарел» waits 48 hours from it (SystemReadings).
--- 2. «Город вылета по странам» (`search.countryDepartures`): «ОАЭ: Алматы», unless an
+-- 2. «Город вылета по странам» (`search.countryDepartures`): «ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы», unless an
 --    administrator stored a value of it; to the history too.
 -- 3. «Правила агентства» (`system.agency`): a new active version - the active text and the block
 --    «ОАЭ (Дубай):» at its end (src/ai/prompt-additions.ts: AGENCY_UAE, a test compares them). Not
@@ -1642,10 +1781,10 @@ VALUES ('suppliers.nightlySync', 'true'::jsonb, NULL)
 ON CONFLICT ("key") DO UPDATE SET "value" = 'true'::jsonb, "updated_by" = NULL
 WHERE "settings"."value" <> 'true'::jsonb;--> statement-breakpoint
 INSERT INTO "settings_history" ("key", "old_value", "new_value", "manager_id")
-SELECT 'search.countryDepartures', NULL, '{"departures": "ОАЭ: Алматы"}'::jsonb, NULL
+SELECT 'search.countryDepartures', NULL, '{"departures": "ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы"}'::jsonb, NULL
 WHERE NOT EXISTS (SELECT 1 FROM "settings" WHERE "key" = 'search.countryDepartures');--> statement-breakpoint
 INSERT INTO "settings" ("key", "value", "updated_by")
-VALUES ('search.countryDepartures', '{"departures": "ОАЭ: Алматы"}'::jsonb, NULL)
+VALUES ('search.countryDepartures', '{"departures": "ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы"}'::jsonb, NULL)
 ON CONFLICT ("key") DO NOTHING;--> statement-breakpoint
 CREATE TEMPORARY TABLE "prompts_0134" AS
 SELECT "key", "content" || E'\n\n' || $agency0134$ОАЭ (Дубай):
@@ -1656,7 +1795,7 @@ SELECT "key", "content" || E'\n\n' || $agency0134$ОАЭ (Дубай):
 - Виза в ОАЭ: взрослая 110 $, детская 40 $. Оформление сейчас занимает от 3 до 7 рабочих дней, подавать лучше минимум за неделю до вылета. Для визы клиент просто присылает нам в этот чат:
   • фото хорошего качества заграничного паспорта (паспорт должен быть действителен не меньше 6 месяцев после поездки);
   • цветное цифровое фото на белом фоне, как на паспорт; подойдёт и селфи на белом фоне.
-  Больше ничего не нужно. О визе говори, когда клиент спрашивает о ней, о документах или о полной стоимости поездки. На Новый год напомни, что визу нужно оформить заранее.$agency0134$ AS "content"
+  Больше ничего не нужно. Оформить визу лучше заранее, особенно на Новый год.$agency0134$ AS "content"
 FROM "prompts"
 WHERE "key" = 'system.agency' AND "active"
   AND NOT ("version" = 1 AND "created_by" IS NULL)
@@ -1674,7 +1813,7 @@ WITH "texts" ("head", "body") AS (
   VALUES ($head0134$виза в оаэ виза оаэ дубай эмираты документы$head0134$, $body0134$виза в оаэ: взрослая 110 $, детская 40 $. оформление сейчас занимает от 3 до 7 рабочих дней, подавать лучше минимум за неделю до вылета. для визы клиент просто присылает нам в этот чат:
 • фото хорошего качества заграничного паспорта (паспорт должен быть действителен не меньше 6 месяцев после поездки);
 • цветное цифровое фото на белом фоне, как на паспорт; подойдет и селфи на белом фоне.
-больше ничего не нужно. о визе говори, когда клиент спрашивает о ней, о документах или о полной стоимости поездки. на новый год напомни, что визу нужно оформить заранее.$body0134$)
+больше ничего не нужно. оформить визу лучше заранее, особенно на новый год.$body0134$)
 ), "article" AS (
   INSERT INTO "knowledge_articles"
     ("active", "language", "tags", "title", "content", "version", "search", "keywords")
@@ -1682,7 +1821,7 @@ WITH "texts" ("head", "body") AS (
     $visa0134$Виза в ОАЭ: взрослая 110 $, детская 40 $. Оформление сейчас занимает от 3 до 7 рабочих дней, подавать лучше минимум за неделю до вылета. Для визы клиент просто присылает нам в этот чат:
 • фото хорошего качества заграничного паспорта (паспорт должен быть действителен не меньше 6 месяцев после поездки);
 • цветное цифровое фото на белом фоне, как на паспорт; подойдёт и селфи на белом фоне.
-Больше ничего не нужно. О визе говори, когда клиент спрашивает о ней, о документах или о полной стоимости поездки. На Новый год напомни, что визу нужно оформить заранее.$visa0134$,
+Больше ничего не нужно. Оформить визу лучше заранее, особенно на Новый год.$visa0134$,
     1,
     setweight(to_tsvector('russian'::regconfig, "texts"."head"), 'A')
       || setweight(to_tsvector('russian'::regconfig, "texts"."body"), 'B')
@@ -1848,7 +1987,11 @@ describe('migration 0134_uae_rules_nightly_syncs', () => {
     expect(await runMigrations(ownerUrl)).toEqual({ applied: 1 });
 
     expect(await settingsOf(owner)).toEqual([
-      { key: 'search.countryDepartures', value: { departures: 'ОАЭ: Алматы' }, updated_by: null },
+      {
+        key: 'search.countryDepartures',
+        value: { departures: 'ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы' },
+        updated_by: null,
+      },
       { key: 'suppliers.nightlySync', value: true, updated_by: null },
     ]);
     expect(await historyOf(owner)).toEqual([
@@ -1856,16 +1999,18 @@ describe('migration 0134_uae_rules_nightly_syncs', () => {
       {
         key: 'search.countryDepartures',
         old_value: null,
-        new_value: { departures: 'ОАЭ: Алматы' },
+        new_value: { departures: 'ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы' },
         manager_id: null,
       },
     ]);
     expect(
-      SETTINGS['search.countryDepartures'].schema.safeParse({ departures: 'ОАЭ: Алматы' }).success,
+      SETTINGS['search.countryDepartures'].schema.safeParse({
+        departures: 'ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы',
+      }).success,
     ).toBe(true);
-    // The switch is now: the alert of a stale catalog waits from it.
+    // The switch is now, in the history: the alert of a stale catalog waits from it.
     const { rows: switched } = await owner.query<{ fresh: boolean }>(
-      "SELECT updated_at > now() - interval '1 hour' AS fresh FROM settings WHERE key = 'suppliers.nightlySync'",
+      "SELECT created_at > now() - interval '1 hour' AS fresh FROM settings_history WHERE key = 'suppliers.nightlySync' ORDER BY id DESC LIMIT 1",
     );
     expect(switched).toEqual([{ fresh: true }]);
     expect(await agencyOf(owner)).toEqual([
@@ -1903,7 +2048,11 @@ describe('migration 0134_uae_rules_nightly_syncs', () => {
     expect(await runMigrations(created[1]!.url)).toEqual({ applied: 1 });
 
     expect(await settingsOf(clean)).toEqual([
-      { key: 'search.countryDepartures', value: { departures: 'ОАЭ: Алматы' }, updated_by: null },
+      {
+        key: 'search.countryDepartures',
+        value: { departures: 'ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы' },
+        updated_by: null,
+      },
       { key: 'suppliers.nightlySync', value: true, updated_by: null },
     ]);
     expect(await historyOf(clean)).toEqual([
@@ -1911,7 +2060,7 @@ describe('migration 0134_uae_rules_nightly_syncs', () => {
       {
         key: 'search.countryDepartures',
         old_value: null,
-        new_value: { departures: 'ОАЭ: Алматы' },
+        new_value: { departures: 'ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы' },
         manager_id: null,
       },
     ]);
@@ -2202,7 +2351,7 @@ import { dropMigrationData } from './support/migration-data.js';
     db = createDb(pool);
     // Migration 0134 (stage 10, part 110) switched the nightly syncs on just now: no catalog would
     // be stale for 48 hours. The tests switch them themselves.
-    await db.delete(settings).where(eq(settings.key, 'suppliers.nightlySync'));
+    await db.delete(settingsHistory).where(eq(settingsHistory.key, 'suppliers.nightlySync'));
     dir = mkdtempSync(join(tmpdir(), 'amin-watch-'));
 ```
 
@@ -2369,3 +2518,4 @@ Expected: PASS (кроме известных расхождений PostgreSQL 
 - **Конец части:** `pnpm typecheck` — код 0; `pnpm lint` — код 0; `pnpm format:check` — код 0; `pnpm test:unit` — `Test Files 518 passed (518)`, `Tests 5230 passed | 1 skipped (5231)`; `pnpm build` — код 0, `check-no-eval: 70 chunks load without new Function()`. Сверка плана с деревом (`check-plan.mjs`) — `checked 64, mismatches 0` (до этого раздела).
 - **Длины:** блок «ОАЭ (Дубай):» — 1 244 знака; статья — 559 знаков; описание `search_tours` — +≈330 знаков (`departure_by_rule`, `airline`), поля `departure`, `airline`, `resorts` — +≈170.
 - **Не проверено:** полный прогон на PostgreSQL 18 (CI); `bash scripts/e2e-smoke.sh` не запускался (админка изменена только строками настроек); живой модели (`ai-eval`) не было — послушается ли модель правила «первой строкой — вылет из Алматы» и `airline: Flydubai`, проверит координатор; `ai-eval` на сервере читает настройки сервера, поэтому после 0134 сценарии ОАЭ без названного города будут искать из Алматы (мир `ai-eval` продаёт ОАЭ из всех городов, кроме сценариев с `routes`, где клиент сам называет Бишкек).
+- **Исправления итоговой проверки:** `departure_by_rule` не выдаётся вместе с `departure_changed` (`search_tours`, `find_hotel_tours`; тест в `ai-country-departures.spec.ts` — красный без правки, зелёный с ней); момент включения ночных обновлений — последняя строка `settings_history` по `suppliers.nightlySync` (после «Сбросить» строки `settings` нет; `system-readings.int-spec.ts` красный на старом коде); правило страны — «ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы»; правило `AI_RULES` — «в departure не передавай, пока клиент сам не назвал»; в статье о визе две последние фразы заменены одной; в сиде `dev-seed.ts` статья «Виза в Египет». Временный PostgreSQL 16 в `/tmp/pg110` остановлен и удалён.

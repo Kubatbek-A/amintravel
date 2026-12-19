@@ -17,7 +17,7 @@ import {
   customers,
   mediaRuns,
   messages,
-  settings,
+  settingsHistory,
   supplierErrors,
   suppliers,
   whatsappSession,
@@ -81,7 +81,7 @@ describe('what system.watch reads', () => {
     db = createDb(pool);
     // Migration 0134 (stage 10, part 110) switched the nightly syncs on just now: no catalog would
     // be stale for 48 hours. The tests switch them themselves.
-    await db.delete(settings).where(eq(settings.key, 'suppliers.nightlySync'));
+    await db.delete(settingsHistory).where(eq(settingsHistory.key, 'suppliers.nightlySync'));
     dir = mkdtempSync(join(tmpdir(), 'amin-watch-'));
     server = createServer((_request, response) => {
       response.statusCode = answer;
@@ -289,10 +289,16 @@ describe('what system.watch reads', () => {
 
   it('calls no catalog stale within 48 hours after the nightly syncs were switched on (stage 10, part 110)', async () => {
     const before = (await readings().read(NOW)).suppliers?.staleCatalogs;
-    // The row of the setting is written when it is switched: its updated_at is when.
+    // The last change of the setting in its history is when it was switched (or reset).
     const switched = (at: Date) =>
-      db.insert(settings).values({ key: 'suppliers.nightlySync', value: true, updatedAt: at });
-    const unswitched = () => db.delete(settings).where(eq(settings.key, 'suppliers.nightlySync'));
+      db.insert(settingsHistory).values({
+        key: 'suppliers.nightlySync',
+        oldValue: false,
+        newValue: true,
+        createdAt: at,
+      });
+    const unswitched = () =>
+      db.delete(settingsHistory).where(eq(settingsHistory.key, 'suppliers.nightlySync'));
     try {
       expect(before).toBeGreaterThan(0);
       await switched(ago(60 * MINUTE));

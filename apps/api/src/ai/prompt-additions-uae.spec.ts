@@ -48,6 +48,7 @@ describe('migration 0134: the UAE and the nightly syncs (stage 10, part 110)', (
       'не меньше 6 месяцев',
       'подойдёт и селфи на белом фоне',
       'Больше ничего не нужно',
+      'Оформить визу лучше заранее, особенно на Новый год',
     ]) {
       expect([words, AGENCY_UAE.includes(words)]).toEqual([words, true]);
     }
@@ -81,8 +82,9 @@ describe('migration 0134: the UAE and the nightly syncs (stage 10, part 110)', (
       (one) => JSON.parse(one[1]!) as unknown,
     );
     const value = SETTINGS['search.countryDepartures'].schema.parse(stored);
-    expect(countryDepartureOf(parseCountryDepartures(value.departures).rules, 'ОАЭ')).toBe(
-      'Алматы',
-    );
+    const { rules } = parseCountryDepartures(value.departures);
+    for (const name of ['ОАЭ', 'Объединённые Арабские Эмираты', 'Эмираты', 'UAE']) {
+      expect(countryDepartureOf(rules, name)).toBe('Алматы');
+    }
   });
 });

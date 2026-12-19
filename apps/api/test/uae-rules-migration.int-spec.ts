@@ -92,7 +92,11 @@ describe('migration 0134_uae_rules_nightly_syncs', () => {
     expect(await runMigrations(ownerUrl)).toEqual({ applied: 1 });
 
     expect(await settingsOf(owner)).toEqual([
-      { key: 'search.countryDepartures', value: { departures: 'ОАЭ: Алматы' }, updated_by: null },
+      {
+        key: 'search.countryDepartures',
+        value: { departures: 'ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы' },
+        updated_by: null,
+      },
       { key: 'suppliers.nightlySync', value: true, updated_by: null },
     ]);
     expect(await historyOf(owner)).toEqual([
@@ -100,16 +104,18 @@ describe('migration 0134_uae_rules_nightly_syncs', () => {
       {
         key: 'search.countryDepartures',
         old_value: null,
-        new_value: { departures: 'ОАЭ: Алматы' },
+        new_value: { departures: 'ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы' },
         manager_id: null,
       },
     ]);
     expect(
-      SETTINGS['search.countryDepartures'].schema.safeParse({ departures: 'ОАЭ: Алматы' }).success,
+      SETTINGS['search.countryDepartures'].schema.safeParse({
+        departures: 'ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы',
+      }).success,
     ).toBe(true);
-    // The switch is now: the alert of a stale catalog waits from it.
+    // The switch is now, in the history: the alert of a stale catalog waits from it.
     const { rows: switched } = await owner.query<{ fresh: boolean }>(
-      "SELECT updated_at > now() - interval '1 hour' AS fresh FROM settings WHERE key = 'suppliers.nightlySync'",
+      "SELECT created_at > now() - interval '1 hour' AS fresh FROM settings_history WHERE key = 'suppliers.nightlySync' ORDER BY id DESC LIMIT 1",
     );
     expect(switched).toEqual([{ fresh: true }]);
     expect(await agencyOf(owner)).toEqual([
@@ -147,7 +153,11 @@ describe('migration 0134_uae_rules_nightly_syncs', () => {
     expect(await runMigrations(created[1]!.url)).toEqual({ applied: 1 });
 
     expect(await settingsOf(clean)).toEqual([
-      { key: 'search.countryDepartures', value: { departures: 'ОАЭ: Алматы' }, updated_by: null },
+      {
+        key: 'search.countryDepartures',
+        value: { departures: 'ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы' },
+        updated_by: null,
+      },
       { key: 'suppliers.nightlySync', value: true, updated_by: null },
     ]);
     expect(await historyOf(clean)).toEqual([
@@ -155,7 +165,7 @@ describe('migration 0134_uae_rules_nightly_syncs', () => {
       {
         key: 'search.countryDepartures',
         old_value: null,
-        new_value: { departures: 'ОАЭ: Алматы' },
+        new_value: { departures: 'ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы' },
         manager_id: null,
       },
     ]);
