@@ -23,9 +23,8 @@ function syncsWith(value?: boolean) {
  * nightly jobs that ask the suppliers run only while `suppliers.nightlySync` is on.
  */
 describe('the nightly jobs of the suppliers', () => {
-  it('ask nothing while the nightly syncs are off, their default: a line, and the job is done', async () => {
-    expect(SETTINGS['suppliers.nightlySync'].default).toBe(false);
-    const { syncs, keys, lines } = syncsWith();
+  it('ask nothing while the nightly syncs are off: a line, and the job is done', async () => {
+    const { syncs, keys, lines } = syncsWith(false);
     let ran = 0;
 
     const output = await syncs.run('destination.sync', () => {
@@ -52,6 +51,21 @@ describe('the nightly jobs of the suppliers', () => {
     );
 
     expect(output).toEqual({ queued: ['kompas'], alreadyQueued: [], skipped: [] });
+    expect(lines).toEqual([]);
+  });
+
+  it('are on by default again (stage 10, part 110): the work runs', async () => {
+    expect(SETTINGS['suppliers.nightlySync'].default).toBe(true);
+    const { syncs, lines } = syncsWith();
+    let ran = 0;
+
+    const output = await syncs.run('destination.sync', () => {
+      ran += 1;
+      return Promise.resolve({ directions: 3 });
+    });
+
+    expect(ran).toBe(1);
+    expect(output).toEqual({ directions: 3 });
     expect(lines).toEqual([]);
   });
 

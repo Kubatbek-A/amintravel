@@ -81,7 +81,7 @@ describe('catalog sync jobs', () => {
     await db.execute(
       sql`DELETE FROM pgboss.job WHERE name IN ('catalog.sync', 'catalog.sync-all', 'destination.sync', 'dead-letter')`,
     );
-    // The nightly syncs back to their default (off, stage 10, part 108).
+    // The nightly syncs back to their default (on again since stage 10, part 110).
     await db.delete(settings).where(eq(settings.key, 'suppliers.nightlySync'));
     app.get(SettingsService).invalidate();
     await db
@@ -241,7 +241,9 @@ describe('catalog sync jobs', () => {
     });
   });
 
-  it('asks nothing of the suppliers at night while the nightly syncs are off, their default (stage 10, part 108)', async () => {
+  it('asks nothing of the suppliers at night while the nightly syncs are off (stage 10, part 108)', async () => {
+    await db.insert(settings).values({ key: 'suppliers.nightlySync', value: false });
+    app.get(SettingsService).invalidate();
     serveSyntheticCatalog(fake, SHAPE);
     const queue = app.get(QueueService);
 

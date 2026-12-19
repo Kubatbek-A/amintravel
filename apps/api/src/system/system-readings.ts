@@ -14,6 +14,7 @@ import {
   kgsRates,
   mediaRuns,
   messages,
+  settings,
   supplierErrors,
   suppliers,
   whatsappAccounts,
@@ -284,11 +285,17 @@ export class SystemReadings {
     // Stage 10, part 108: while the nightly syncs at the suppliers are off no catalog is synced at
     // night, and none is called stale (`catalog_stale`).
     const nightly = await this.settings.get('suppliers.nightlySync');
+    // Stage 10, part 110: switched (back) on, a catalog is stale 48 hours after the switch at the
+    // earliest — the night comes first. The row of the setting is written when it is switched
+    // (migration 0134 too); none — the default, no switch to wait for (greatest skips a null).
+    const switchedOn = sql`(select ${settings.updatedAt} from ${settings}
+      where ${settings.key} = 'suppliers.nightlySync')`;
     const watched =
       configured.length === 0 || !nightly
         ? sql`false`
         : sql`${suppliers.enabled} and ${suppliers.envIndex} in ${configured}
-            and coalesce(${suppliers.lastSyncAt}, ${suppliers.createdAt}) < ${stale}::timestamptz`;
+            and greatest(coalesce(${suppliers.lastSyncAt}, ${suppliers.createdAt}), ${switchedOn})
+              < ${stale}::timestamptz`;
     const auth = sql`${supplierErrors.code} = 'auth' and ${supplierErrors.occurredAt} > ${hour}::timestamptz`;
     const { rows } = await withoutCustomerData('read the state of the suppliers', () =>
       this.db.execute<{

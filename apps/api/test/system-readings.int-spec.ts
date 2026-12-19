@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { PinoLogger } from 'nestjs-pino';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
@@ -17,6 +17,7 @@ import {
   customers,
   mediaRuns,
   messages,
+  settings,
   supplierErrors,
   suppliers,
   whatsappSession,
@@ -280,6 +281,27 @@ describe('what system.watch reads', () => {
         .update(suppliers)
         .set({ lastSyncAt: ago(60 * MINUTE) })
         .where(sql`${suppliers.code} = 'kompas'`);
+    }
+  });
+
+  it('calls no catalog stale within 48 hours after the nightly syncs were switched on (stage 10, part 110)', async () => {
+    const before = (await readings().read(NOW)).suppliers?.staleCatalogs;
+    // The row of the setting is written when it is switched: its updated_at is when.
+    const switched = (at: Date) =>
+      db.insert(settings).values({ key: 'suppliers.nightlySync', value: true, updatedAt: at });
+    const unswitched = () => db.delete(settings).where(eq(settings.key, 'suppliers.nightlySync'));
+    try {
+      expect(before).toBeGreaterThan(0);
+      await switched(ago(60 * MINUTE));
+      expect((await readings().read(NOW)).suppliers).toMatchObject({
+        staleCatalogs: 0,
+        staleSupplier: null,
+      });
+      await unswitched();
+      await switched(ago(3 * 24 * 60 * MINUTE));
+      expect((await readings().read(NOW)).suppliers?.staleCatalogs).toBe(before);
+    } finally {
+      await unswitched();
     }
   });
 
