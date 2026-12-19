@@ -206,7 +206,9 @@ describe('the prices of the days of the calendar (stage 10, part 77)', () => {
     ]);
     expect(priceRequests(kompasFake).map((request) => request.params['CHECKIN_END'])).toEqual([
       lastDayOfMonth(MONTH).replaceAll('-', ''),
-      `${MONTH.replace('-', '')}15`,
+      // The first, shorter half ends on the middle day: the 15th of 30 or 31 days, the 14th of
+      // February's 28 (MONTH moves with the day of the run).
+      `${MONTH.replace('-', '')}${String(Math.floor(Number(lastDayOfMonth(MONTH).slice(8, 10)) / 2)).padStart(2, '0')}`,
       lastDayOfMonth(MONTH).replaceAll('-', ''),
     ]);
   });
