@@ -212,12 +212,12 @@ describe('the «Настройки» section', () => {
     expect(await screen.findByRole('heading', { name: 'Настройки AI' })).toBeInTheDocument();
   });
 
-  it('switches the nightly updates at the suppliers on in «Поставщики»: off until an administrator does (stage 10, part 108)', async () => {
+  it('switches the nightly updates at the suppliers off in «Поставщики»: on by default again (stage 10, part 110)', async () => {
     const api = signedInAdmin();
     api.on('PUT', '/settings/suppliers.nightlySync', {
       status: 200,
       body: {
-        setting: view('suppliers.nightlySync', { value: true, overridden: true }),
+        setting: view('suppliers.nightlySync', { value: false, overridden: true }),
         changed: true,
       },
     });
@@ -228,8 +228,9 @@ describe('the «Настройки» section', () => {
       within(row).getByText(/каталог, новые отели и календарь вылетов не обновляются/),
     ).toBeInTheDocument();
     expect(within(row).getByText(/«Поставщики» → «Обновить каталог»/)).toBeInTheDocument();
+    expect(within(row).getByText(/По умолчанию включено/)).toBeInTheDocument();
     const toggle = within(row).getByRole('switch', { name: label });
-    expect(toggle).not.toBeChecked();
+    expect(toggle).toBeChecked();
 
     await user.click(toggle);
 
@@ -237,7 +238,7 @@ describe('the «Настройки» section', () => {
       expect(requests(api, 'PUT /api/settings/suppliers.nightlySync')).toHaveLength(1);
     });
     expect(requests(api, 'PUT /api/settings/suppliers.nightlySync')[0]?.body).toEqual({
-      value: true,
+      value: false,
     });
   });
 

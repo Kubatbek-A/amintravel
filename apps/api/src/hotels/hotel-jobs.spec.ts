@@ -97,9 +97,9 @@ describe('the night of the hotels', () => {
     expect(sitemaps).toEqual([true, true, true, true]);
   });
 
-  it('asks nothing of Kompas while the nightly syncs at the suppliers are off, their default (stage 10, part 108)', async () => {
-    expect(SETTINGS['suppliers.nightlySync'].default).toBe(false);
+  it('asks nothing of Kompas while the nightly syncs at the suppliers are off (stage 10, part 108)', async () => {
     const { jobs, asked, order, sitemaps, lines } = nightOf({
+      'suppliers.nightlySync': false,
       'hotels.bookingNightly': 7,
       'hotels.bookingDailyLimit': 100,
     });

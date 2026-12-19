@@ -94,7 +94,8 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
       // part 102: the nearest dates of the excursion tours sent at once, one question of the date;
       // the list of the nearest day of the hotels shown by the code (nearest_shown, nearest_search).
       // part 107: set_follow_up of «подумаю» and «напишу позже», no word of it to the customer.
-    ).toBe('c1b8d563b933052cac37534b6687c0cd008399424f997551dffa593251612f86');
+      // part 110 (final review): the departure is not passed until the customer named it.
+    ).toBe('805fdd6edee76f6e3eb1e27943d2f450dd02001a190a58f32ed9a33a8932430d');
   });
 
   it('writes the city, the line of the prices, the meal codes and the cases of the handoff of the settings', async () => {
@@ -108,7 +109,9 @@ describe('the rules and the texts by the settings (stage 10, part 11)', () => {
         }),
       ),
     );
-    expect(rules).toContain('город вылета не спрашивай — Алматы, если не назван другой.');
+    expect(rules).toContain(
+      'город вылета не спрашивай и в departure не передавай, пока клиент сам его не назвал: поиск сам возьмёт Алматы (или город правила страны).',
+    );
     expect(rules).toContain('Строку «цены на сегодня» система пишет в каждом списке вариантов');
     expect(rules).toContain('Питание по его коду называй словами (BB — завтраки): это не вопрос');
     expect(rules).toContain('\n- Сразу передавай менеджеру: группа от 10 человек; круиз.\n');

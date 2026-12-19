@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { PinoLogger } from 'nestjs-pino';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
@@ -17,6 +17,7 @@ import {
   customers,
   mediaRuns,
   messages,
+  settingsHistory,
   supplierErrors,
   suppliers,
   whatsappSession,
@@ -78,6 +79,9 @@ describe('what system.watch reads', () => {
     await ensureQueuesAt(database.url);
     pool = new pg.Pool({ connectionString: database.url, max: 4 });
     db = createDb(pool);
+    // Migration 0134 (stage 10, part 110) switched the nightly syncs on just now: no catalog would
+    // be stale for 48 hours. The tests switch them themselves.
+    await db.delete(settingsHistory).where(eq(settingsHistory.key, 'suppliers.nightlySync'));
     dir = mkdtempSync(join(tmpdir(), 'amin-watch-'));
     server = createServer((_request, response) => {
       response.statusCode = answer;
@@ -280,6 +284,33 @@ describe('what system.watch reads', () => {
         .update(suppliers)
         .set({ lastSyncAt: ago(60 * MINUTE) })
         .where(sql`${suppliers.code} = 'kompas'`);
+    }
+  });
+
+  it('calls no catalog stale within 48 hours after the nightly syncs were switched on (stage 10, part 110)', async () => {
+    const before = (await readings().read(NOW)).suppliers?.staleCatalogs;
+    // The last change of the setting in its history is when it was switched (or reset).
+    const switched = (at: Date) =>
+      db.insert(settingsHistory).values({
+        key: 'suppliers.nightlySync',
+        oldValue: false,
+        newValue: true,
+        createdAt: at,
+      });
+    const unswitched = () =>
+      db.delete(settingsHistory).where(eq(settingsHistory.key, 'suppliers.nightlySync'));
+    try {
+      expect(before).toBeGreaterThan(0);
+      await switched(ago(60 * MINUTE));
+      expect((await readings().read(NOW)).suppliers).toMatchObject({
+        staleCatalogs: 0,
+        staleSupplier: null,
+      });
+      await unswitched();
+      await switched(ago(3 * 24 * 60 * MINUTE));
+      expect((await readings().read(NOW)).suppliers?.staleCatalogs).toBe(before);
+    } finally {
+      await unswitched();
     }
   });
 

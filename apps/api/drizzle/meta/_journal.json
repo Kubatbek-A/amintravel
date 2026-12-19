@@ -869,6 +869,13 @@
       "when": 1797346800000,
       "tag": "0133_follow_ups",
       "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1797681600000,
+      "tag": "0134_uae_rules_nightly_syncs",
+      "breakpoints": true
     }
   ]
 }

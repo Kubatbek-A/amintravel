@@ -76,8 +76,8 @@ export const cleanupQueue = defineQueue<Record<string, never>>(CLEANUP_QUEUE, {}
 export const CATALOG_SYNC_QUEUE = 'catalog.sync';
 /**
  * Daily: puts a `catalog.sync` job in the queue for every enabled, configured supplier — while the
- * nightly syncs at the suppliers are on (`suppliers.nightlySync`, stage 10, part 108: off by
- * default; the job then asks nothing, NightlySupplierSyncs). Its schedule stays either way.
+ * nightly syncs at the suppliers are on (`suppliers.nightlySync`, stage 10, part 108; on by default
+ * again since part 110; off, the job asks nothing, NightlySupplierSyncs). Its schedule stays.
  */
 export const CATALOG_SYNC_ALL_QUEUE = 'catalog.sync-all';
 /**

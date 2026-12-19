@@ -28,6 +28,7 @@ import { KNOWLEDGE_NOT_FOUND } from '../src/knowledge/knowledge-search.js';
 import { signIn, type SignedInManager } from './support/auth.js';
 import { createTestApp } from './support/create-test-app.js';
 import { createDatabase, dropDatabase } from './support/db-admin.js';
+import { dropMigrationData } from './support/migration-data.js';
 import { createLogCapture } from './support/log-capture.js';
 
 const UNKNOWN = '01923d4e-0000-7000-8000-000000000000';
@@ -55,6 +56,8 @@ describe('the knowledge base of the «AI» section', () => {
     const database = await createDatabase(inject('adminUrl'), 'amin_migrate');
     created.push(database.name);
     await runMigrations(database.url);
+    // Without the article of migration 0134 (stage 10, part 110): the test writes its own.
+    await dropMigrationData(database.url);
     app = await createTestApp({
       databaseUrl: database.url,
       logLevel: 'info',

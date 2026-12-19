@@ -111,8 +111,11 @@ describe('the settings registry', () => {
           'kompas = https://online.kz.kompastour.com/search_tour\ncrystalbay = https://booking.crystalbay.com/search_tour',
       },
       'search.directionNames': { names: '' },
-      // Stage 10, part 108: the nightly syncs at the suppliers off (the owner, 2026-12-15).
-      'suppliers.nightlySync': false,
+      // Stage 10, part 110: none by default; migration 0134 stores «ОАЭ, Объединённые Арабские Эмираты, Эмираты, UAE: Алматы».
+      'search.countryDepartures': { departures: '' },
+      // Stage 10, part 108: the nightly syncs at the suppliers off (the owner, 2026-12-15); part 110:
+      // on again (the owner, 2026-12-19: «включи обратно синхронизацию с поставщиками ночную»).
+      'suppliers.nightlySync': true,
       'hotels.kompasPages': true,
       // Stage 10, part 108: no request of the server to Booking.com (the owner, 2026-12-15).
       'hotels.bookingRequests': false,
@@ -273,6 +276,7 @@ describe('the settings registry', () => {
       'search.earlyDepartureUntil': { kind: 'texts', fields: ['time'], maxLength: 5 },
       'search.supplierSearchPages': { kind: 'texts', fields: ['pages'], maxLength: 1000 },
       'search.directionNames': { kind: 'texts', fields: ['names'], maxLength: 3000 },
+      'search.countryDepartures': { kind: 'texts', fields: ['departures'], maxLength: 1000 },
       'suppliers.nightlySync': { kind: 'switch' },
       'hotels.kompasPages': { kind: 'switch' },
       'hotels.bookingRequests': { kind: 'switch' },

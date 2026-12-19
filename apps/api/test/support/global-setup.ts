@@ -1,8 +1,8 @@
-import pg from 'pg';
 import type { TestProject } from 'vitest/node';
 import { runMigrations } from '../../src/db/migrate.js';
 import { ensureQueuesAt } from '../../src/queue/pg-boss.js';
 import { createDatabase, DEFAULT_ADMIN_URL, dropDatabase, dropStaleDatabases } from './db-admin.js';
+import { dropMigrationData } from './migration-data.js';
 
 declare module 'vitest' {
   export interface ProvidedContext {
@@ -10,17 +10,6 @@ declare module 'vitest' {
     databaseUrl: string;
     /** Maintenance database of the same server, for tests that create databases of their own. */
     adminUrl: string;
-  }
-}
-
-/** The excursion tours of a database deleted, their dates with them (ON DELETE CASCADE). */
-async function dropExcursionTours(url: string): Promise<void> {
-  const client = new pg.Client({ connectionString: url });
-  await client.connect();
-  try {
-    await client.query('DELETE FROM excursion_tours');
-  } finally {
-    await client.end();
   }
 }
 
@@ -44,9 +33,12 @@ export default async function setup(project: TestProject): Promise<() => Promise
     created = await createDatabase(adminUrl, 'amin_test');
     await runMigrations(created.url);
     // The partner's excursion tours of migration 0128 (stage 10, part 98) out of the run database:
-    // with them every turn of the AI of Turkey would ask the kind of the rest first. The tests write
-    // the tours they need; excursion-tours-migration.int-spec.ts reads those of the migration.
-    await dropExcursionTours(created.url);
+    // with them every turn of the AI of Turkey would ask the kind of the rest first. Stage 10, part
+    // 110: the article «Виза в ОАЭ» and the settings of 0134 too (a search of the knowledge base, a
+    // search of the UAE of a test would find them). The tests write the rows they need;
+    // excursion-tours-migration.int-spec.ts and uae-rules-migration.int-spec.ts read those of the
+    // migrations.
+    await dropMigrationData(created.url);
     // The same step as `dist/migrate.js`: the run database gets the queues of the registry too.
     await ensureQueuesAt(created.url);
   } catch (error) {
